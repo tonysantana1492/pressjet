@@ -35,7 +35,7 @@
 <label id="edit-oidc-subject-row" hidden>Account subject <input id="edit-oidc-subject" maxlength="255" autocomplete="off"></label>
 <div class="actions"><button type="button" class="secondary" id="close-member-editor">Cancel</button><button>Save permissions</button></div>
 </form>
-<details class="more" id="new-member">
+<details class="more" id="new-member"{{manual_visibility}}>
 <summary>Add a team member</summary>
 <form id="create-member" class="card panel">
 <label>Display name <input id="new-member-name" maxlength="120" required></label>
@@ -46,6 +46,19 @@
 <button>Add member</button>
 </form>
 </details>
+<section id="team-invitation-panel" class="card panel" aria-labelledby="invite-title"{{invite_visibility}}>
+<h3 id="invite-title">Invite a teammate</h3>
+<form id="invite-member" class="form-fields">
+<label>Display name <input id="invite-name" maxlength="120" autocomplete="off" required></label>
+<label>Work email <input type="email" id="invite-email" maxlength="254" autocomplete="off" required></label>
+<label>Role <select id="invite-role"><option value="viewer">Viewer</option><option value="sender">Sender</option><option value="admin">Administrator</option></select></label>
+<div class="actions"><button class="primary" type="submit">Send invitation</button></div>
+</form>
+<h3>Pending invitations</h3>
+<p id="no-team-invites" hidden>No pending invitations.</p>
+<ul id="team-invites" class="people"></ul>
+<button class="secondary" type="button" id="more-team-invites" hidden>Load more invitations</button>
+</section>
 <details class="more" id="team-audit">
 <summary>Access history</summary>
 <ul class="people" id="team-events"></ul>

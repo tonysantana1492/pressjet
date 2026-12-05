@@ -11,7 +11,7 @@ use serde_json::json;
 
 use super::super::{App, digest, email_access, new_id, oidc::Provider};
 use super::registration::{self, Signup};
-use super::{Failure, Result, read_body_limited, sessions};
+use super::{Failure, Result, read_body_limited, sessions, team_invites};
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -51,7 +51,7 @@ pub(super) async fn start(State(app): State<Arc<App>>, request: Request) -> Resu
         signup.validate()?;
     }
     let email = address(&app, &input.email)?;
-    let identity = format!("email:{}", digest(email.as_bytes()));
+    let identity = identity(&email);
     let signup =
         input.signup.as_ref().map(|names| (names.company_name.trim(), names.display_name.trim()));
     let mut connection = app.db.get().await?;
@@ -66,6 +66,7 @@ pub(super) async fn start(State(app): State<Arc<App>>, request: Request) -> Resu
             previous: previous.as_deref(),
             signup,
             oidc_binding: None,
+            team_invite_id: None,
         },
     )
     .await?;
@@ -93,6 +94,10 @@ pub(super) fn address(app: &App, email: &str) -> Result<String> {
     Ok(format!("{}@{}", parsed.user(), parsed.domain().to_ascii_lowercase()))
 }
 
+pub(super) fn identity(email: &str) -> String {
+    format!("email:{}", digest(email.as_bytes()))
+}
+
 struct Challenge<'a> {
     email: &'a str,
     identity: &'a str,
@@ -100,6 +105,7 @@ struct Challenge<'a> {
     previous: Option<&'a str>,
     signup: Option<(&'a str, &'a str)>,
     oidc_binding: Option<&'a str>,
+    team_invite_id: Option<&'a str>,
 }
 
 async fn enqueue(app: &App, tx: &Transaction<'_>, challenge: Challenge<'_>) -> Result<bool> {
@@ -112,14 +118,16 @@ async fn enqueue(app: &App, tx: &Transaction<'_>, challenge: Challenge<'_>) -> R
     let queued = tx.execute(
         "INSERT INTO signing_cloud_email_attempts
            (id, identity, email, rate_key, panel_origin, smtp, browser_sha, previous_session_sha,
-            signup_company, signup_name, expires_at, oidc_binding)
-         SELECT $1,$2,$3,$4,$5,$6,$7,$8,$9,$10,clock_timestamp() + make_interval(secs => $11::int),$12
-         WHERE ($9::text IS NOT NULL OR EXISTS(SELECT 1 FROM signing_cloud_registrations WHERE identity = $2))
+            signup_company, signup_name, expires_at, oidc_binding, team_invite_id)
+         SELECT $1,$2,$3,$4,$5,$6,$7,$8,$9,$10,clock_timestamp() + make_interval(secs => $11::int),$12,$13
+         WHERE ($9::text IS NOT NULL OR $13::text IS NOT NULL OR EXISTS(
+           SELECT 1 FROM signing_cloud_members m JOIN signing_cloud_registrations r ON r.workspace_id = m.workspace_id
+           WHERE m.oidc_identity = $2 AND m.active))
            AND NOT EXISTS(SELECT 1 FROM signing_cloud_email_attempts
                           WHERE rate_key = $4 AND created_at > clock_timestamp() - interval '60 seconds')",
         &[&attempt, &challenge.identity, &challenge.email, &rate_key, &app.panel_origin,
           &app.mail_mode.smtp(), &browser_sha, &challenge.previous, &company, &name,
-          &email_access::LINK_SECONDS, &challenge.oidc_binding],
+          &email_access::LINK_SECONDS, &challenge.oidc_binding, &challenge.team_invite_id],
     ).await?;
     Ok(queued != 0)
 }
@@ -144,6 +152,39 @@ pub(super) async fn verify_signup(
             previous,
             signup: Some(names),
             oidc_binding: Some(&provider.binding),
+            team_invite_id: None,
+        },
+    )
+    .await?;
+    Ok(queued.then(|| {
+        browser_cookie(
+            app.panel_origin.starts_with("https://"),
+            &browser,
+            email_access::LINK_SECONDS,
+        )
+    }))
+}
+
+pub(super) async fn verify_team_invite(
+    app: &App,
+    tx: &Transaction<'_>,
+    id: &str,
+    email: &str,
+    identity: &str,
+    previous: Option<&str>,
+) -> Result<Option<HeaderValue>> {
+    let browser = new_id()?;
+    let queued = enqueue(
+        app,
+        tx,
+        Challenge {
+            email,
+            identity,
+            browser: &browser,
+            previous,
+            signup: None,
+            oidc_binding: None,
+            team_invite_id: Some(id),
         },
     )
     .await?;
@@ -189,30 +230,44 @@ pub(super) async fn confirm(State(app): State<Arc<App>>, request: Request) -> Re
             "UPDATE signing_cloud_email_attempts SET used_at = clock_timestamp()
          WHERE id = $1 AND browser_sha = $2 AND panel_origin = $3 AND smtp = $4
            AND expires_at > clock_timestamp() AND used_at IS NULL
-         RETURNING identity, previous_session_sha, signup_company, signup_name, oidc_binding",
+         RETURNING identity, previous_session_sha, signup_company, signup_name, oidc_binding, team_invite_id",
             &[&id, &browser, &app.panel_origin, &app.mail_mode.smtp()],
         )
         .await?
         .ok_or_else(invalid)?;
     let identity: &str = attempt.get(0);
     let names = attempt.get::<_, Option<&str>>(2).zip(attempt.get::<_, Option<&str>>(3));
-    let (access, signup) = match attempt.get::<_, Option<&str>>(4) {
-        Some(binding) => {
-            let provider = app
-                .oidc
-                .values()
-                .find(|provider| {
-                    provider.binding == binding && provider.method.is_some() && provider.signup()
-                })
-                .ok_or_else(invalid)?;
-            (registration::Access::Oidc(provider), Some(names.ok_or_else(invalid)?))
+    let (workspace, access) = if let Some(invite) = attempt.get::<_, Option<&str>>(5) {
+        if !app.email_access.enabled() {
+            return Err(invalid());
         }
-        None if app.email_access.enabled() => {
-            (registration::Access::Email, names.filter(|_| app.email_access.signup()))
-        }
-        None => return Err(invalid()),
+        (
+            Some(team_invites::accept(&app, &tx, invite, identity).await?),
+            registration::Access::Email,
+        )
+    } else if let Some(binding) = attempt.get::<_, Option<&str>>(4) {
+        let provider = app
+            .oidc
+            .values()
+            .find(|provider| {
+                provider.binding == binding && provider.method.is_some() && provider.signup()
+            })
+            .ok_or_else(invalid)?;
+        (
+            registration::workspace(&tx, identity, Some(names.ok_or_else(invalid)?)).await?,
+            registration::Access::Oidc(provider),
+        )
+    } else if app.email_access.enabled() {
+        let workspace = if let Some(names) = names.filter(|_| app.email_access.signup()) {
+            registration::workspace(&tx, identity, Some(names)).await?
+        } else {
+            registration::email_workspace(&tx, identity).await?
+        };
+        (workspace, registration::Access::Email)
+    } else {
+        return Err(invalid());
     };
-    let Some(workspace) = registration::workspace(&tx, identity, signup).await? else {
+    let Some(workspace) = workspace else {
         tx.commit().await?;
         return Err(invalid());
     };

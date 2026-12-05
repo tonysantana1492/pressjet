@@ -46,7 +46,8 @@ pub(super) async fn session(
              oidc_binding, email_access)
          SELECT $1,$2,m.workspace_id,'session',clock_timestamp() + make_interval(secs => $3::int),
                 m.id,m.access_version,$4,$7
-         FROM signing_cloud_members m WHERE m.workspace_id = $5 AND m.oidc_identity = $6 AND m.active",
+         FROM signing_cloud_members m WHERE m.workspace_id = $5 AND m.oidc_identity = $6 AND m.active
+           AND (NOT $7::boolean OR EXISTS(SELECT 1 FROM signing_cloud_registrations r WHERE r.workspace_id = m.workspace_id))",
         &[&digest(token.as_bytes()), &&key[..], &sessions::SESSION_SECONDS,
           &binding, &workspace, &identity, &email],
     ).await?;
@@ -60,6 +61,22 @@ pub(super) async fn session(
     )
     .await?;
     Ok(true)
+}
+
+pub(super) async fn email_workspace(
+    tx: &Transaction<'_>,
+    identity: &str,
+) -> Result<Option<String>> {
+    let row = tx
+        .query_opt(
+            "SELECT m.workspace_id FROM signing_cloud_members m
+         JOIN signing_cloud_registrations r ON r.workspace_id = m.workspace_id
+         WHERE m.oidc_identity = $1 AND m.active
+         ORDER BY (r.owner_id = m.id) DESC, m.workspace_id LIMIT 1",
+            &[&identity],
+        )
+        .await?;
+    Ok(row.map(|row| row.get(0)))
 }
 
 pub(super) async fn workspace(

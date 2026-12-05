@@ -88,7 +88,8 @@ def run(binary, database, container, out):
             assert profile["organizationName"] == "Andes Legal"
             assert profile["member"]["displayName"] == "Ana" and profile["member"]["role"] == "admin"
             call(url, "", "GET", "/cloud/v1/organization", headers=session)
-            call(url, "", "GET", "/cloud/v1/team/members", expected=403, headers=session)
+            members = call(url, "", "GET", "/cloud/v1/team/members", headers=session)["members"]
+            assert [m["id"] for m in members if m["workspaceOwner"]] == [profile["member"]["id"]]
             call(url, "", "DELETE", SESSION, expected=204, headers=session)
             call(url, "", "GET", SESSION, expected=401, headers=session)
 

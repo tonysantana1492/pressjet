@@ -18,7 +18,7 @@ pub(super) enum Role {
 }
 
 impl Role {
-    fn as_str(self) -> &'static str {
+    pub(super) fn as_str(self) -> &'static str {
         match self {
             Self::Admin => "admin",
             Self::Sender => "sender",
@@ -43,7 +43,7 @@ pub(super) struct Member {
     pub access_version: i64,
 }
 
-async fn admin<'a>(app: &'a App, headers: &HeaderMap) -> Result<Actor<'a>> {
+pub(super) async fn admin<'a>(app: &'a App, headers: &HeaderMap) -> Result<Actor<'a>> {
     let actor = actor(app, headers).await?;
     if !actor.team_admin() {
         return Err(Failure::new(StatusCode::FORBIDDEN, "team_admin_required"));
@@ -81,15 +81,27 @@ pub async fn list(
         .get()
         .await?
         .query(
-            "SELECT id, external_id, display_name, role, active, version, oidc_identity IS NOT NULL
-         FROM signing_cloud_members WHERE workspace_id = $1 AND ($2::text IS NULL OR id > $2)
-           AND ($3::text IS NULL OR external_id = $3)
-         ORDER BY id LIMIT 101",
+            "SELECT m.id, m.external_id, m.display_name, m.role, m.active, m.version,
+                    COALESCE(m.oidc_identity LIKE 'oidc:%',false), COALESCE(r.owner_id = m.id,false)
+         FROM signing_cloud_members m LEFT JOIN signing_cloud_registrations r ON r.workspace_id = m.workspace_id
+         WHERE m.workspace_id = $1 AND ($2::text IS NULL OR m.id > $2)
+           AND ($3::text IS NULL OR m.external_id = $3)
+         ORDER BY m.id LIMIT 101",
             &[&actor.workspace.project, &page.after, &page.external_id],
         )
         .await?;
     let after = (rows.len() > 100).then(|| rows[99].get::<_, &str>(0));
-    let members: Vec<_> = rows.iter().take(100).map(member).collect();
+    let members: Vec<_> = rows
+        .iter()
+        .take(100)
+        .map(|row| {
+            let mut result = member(row);
+            if row.get::<_, bool>(7) {
+                result["workspaceOwner"] = json!(true);
+            }
+            result
+        })
+        .collect();
     Ok(Json(json!({"members": members, "after": after})))
 }
 
@@ -131,7 +143,7 @@ fn member_write_error(error: tokio_postgres::Error) -> Failure {
     }
 }
 
-fn display_name(value: &str) -> Result<&str> {
+pub(super) fn display_name(value: &str) -> Result<&str> {
     let value = value.trim();
     if value.is_empty() || value.chars().count() > 120 || value.chars().any(char::is_control) {
         return Err(Failure::bad("invalid_member_name"));
@@ -169,6 +181,9 @@ pub async fn create(
     request: Request,
 ) -> Result<(StatusCode, Json<Value>)> {
     let actor = admin(&app, request.headers()).await?;
+    if actor.organization_name.is_some() {
+        return Err(Failure::new(StatusCode::FORBIDDEN, "team_invitation_required"));
+    }
     let (_, input): (_, Create) = read_body(&app, request).await?;
     let name = display_name(&input.display_name)?;
     let project = &actor.workspace.project;
@@ -186,7 +201,7 @@ pub async fn create(
         .query_one(
             "INSERT INTO signing_cloud_members (workspace_id, id, external_id, display_name, role, oidc_identity)
          VALUES ($1,$2,$3,$4,$5,$6)
-         RETURNING id, external_id, display_name, role, active, version, oidc_identity IS NOT NULL",
+         RETURNING id, external_id, display_name, role, active, version, COALESCE(oidc_identity LIKE 'oidc:%',false)",
             &[project, &id, &external_id, &name, &input.role.as_str(), &binding],
         )
         .await.map_err(member_write_error)?;
@@ -219,15 +234,25 @@ pub async fn edit(
 ) -> Result<Json<Value>> {
     let actor = admin(&app, request.headers()).await?;
     let (_, input): (_, Edit) = read_body(&app, request).await?;
+    if actor.organization_name.is_some() && input.oidc.is_some() {
+        return Err(Failure::bad("invalid_oidc_provider"));
+    }
     let name = display_name(&input.display_name)?;
     let mut db = app.db.get().await?;
     let tx = db.transaction().await?;
     let previous = tx.query_opt(
-        "SELECT version, oidc_identity FROM signing_cloud_members WHERE workspace_id = $1 AND id = $2 FOR UPDATE",
+        "SELECT m.version, m.oidc_identity, COALESCE(r.owner_id = m.id,false)
+         FROM signing_cloud_members m LEFT JOIN signing_cloud_registrations r ON r.workspace_id = m.workspace_id
+         WHERE m.workspace_id = $1 AND m.id = $2 FOR UPDATE OF m",
         &[&actor.workspace.project, &id],
     ).await?.ok_or_else(Failure::missing)?;
     if previous.get::<_, i64>(0) != input.version {
         return Err(Failure::conflict("member_changed"));
+    }
+    if previous.get::<_, bool>(2)
+        && (!input.active || input.role != Role::Admin || input.oidc.is_some())
+    {
+        return Err(Failure::conflict("workspace_owner_protected"));
     }
     let old_binding: Option<&str> = previous.get(1);
     let binding: Option<String> = match input.oidc {
@@ -242,7 +267,7 @@ pub async fn edit(
          SET display_name = $3, role = $4, active = $5, oidc_identity = $6, version = version + 1,
              access_version = access_version + (role <> $4 OR active <> $5 OR oidc_identity IS DISTINCT FROM $6)::int
          WHERE workspace_id = $1 AND id = $2
-         RETURNING id, external_id, display_name, role, active, version, oidc_identity IS NOT NULL",
+         RETURNING id, external_id, display_name, role, active, version, COALESCE(oidc_identity LIKE 'oidc:%',false)",
             &[&actor.workspace.project, &id, &name, &input.role.as_str(), &input.active, &binding],
         )
         .await.map_err(member_write_error)?;

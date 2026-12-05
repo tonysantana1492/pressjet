@@ -198,6 +198,10 @@ impl Mail {
                 eprintln!("PressJet could not access the account email queue");
                 tokio::time::sleep(Duration::from_secs(2)).await;
             }
+            if self.deliver_team_invite(db).await.is_err() {
+                eprintln!("PressJet could not access the team invitation queue");
+                tokio::time::sleep(Duration::from_secs(2)).await;
+            }
         }
     }
 
@@ -237,19 +241,9 @@ impl Mail {
         let body = format!(
             "Use this one-time link in the browser that requested it. It expires in 10 minutes.\n\n{link}\n\nIf you did not request this link, you can ignore this message.\n"
         );
-        let message = address.parse::<Mailbox>().ok().and_then(|to| {
-            Message::builder()
-                .from(self.from.clone())
-                .to(to)
-                .subject("Your PressJet Cloud sign-in link")
-                .message_id(Some(format!("<{id}.access@{}>", self.from.email.domain())))
-                .body(body)
-                .ok()
-        });
-        let status = match message {
-            Some(message) => self.transmit(message, attempt).await,
-            None => "failed",
-        };
+        let status = self
+            .transmit_access(address, id, "Your PressJet Cloud sign-in link", body, attempt)
+            .await;
         let delay = 2_i32.pow((attempt - 1).clamp(0, 7) as u32);
         db.get()
             .await?
@@ -261,6 +255,81 @@ impl Mail {
             )
             .await?;
         Ok(())
+    }
+
+    async fn deliver_team_invite(&self, db: &Pool) -> Result<(), Box<dyn std::error::Error>> {
+        let Some(job) = db.get().await?.query_opt(
+            "WITH next AS (
+                SELECT i.id, o.display_name FROM signing_cloud_team_invites i
+                JOIN signing_cloud_workspaces w ON w.id = i.workspace_id
+                JOIN signing_cloud_organizations o ON o.id = w.organization_id
+                JOIN signing_cloud_members m ON m.workspace_id = i.workspace_id AND m.id = i.invited_by
+                  AND m.active AND m.role = 'admin' AND m.access_version = i.inviter_version
+                WHERE i.smtp = $1 AND NOT i.delivery_finished AND i.revoked_at IS NULL AND i.accepted_at IS NULL
+                  AND i.attempt < $2 AND i.claim_until <= clock_timestamp() AND i.expires_at > clock_timestamp()
+                ORDER BY i.claim_until, i.id FOR UPDATE OF i SKIP LOCKED LIMIT 1
+             )
+             UPDATE signing_cloud_team_invites i
+             SET attempt = i.attempt + 1, claim_until = clock_timestamp() + interval '30 seconds'
+             FROM next WHERE i.id = next.id
+             RETURNING i.id, i.email, i.panel_origin, i.attempt, next.display_name, i.role",
+            &[&self.mode.smtp(), &MAX_ATTEMPTS],
+        ).await? else {
+            return Ok(());
+        };
+        let id: &str = job.get(0);
+        let address: &str = job.get(1);
+        let origin: &str = job.get(2);
+        let attempt: i64 = job.get(3);
+        let link = format!(
+            "{origin}/team-invitation#{id}.{}",
+            email_access::invitation_proof(&self.link_secret, id),
+        );
+        let workspace: &str = job.get(4);
+        let role = match job.get::<_, &str>(5) {
+            "admin" => "administrator",
+            "sender" => "sender",
+            _ => "viewer",
+        };
+        let body = format!(
+            "You were invited to join {workspace} on PressJet Cloud.\nRole: {role}\n\nOpen the invitation within 7 days and verify your email to join.\n\n{link}\n"
+        );
+        let status = self
+            .transmit_access(address, id, "Your PressJet Cloud team invitation", body, attempt)
+            .await;
+        let delay = 2_i32.pow((attempt - 1).clamp(0, 7) as u32);
+        db.get()
+            .await?
+            .execute(
+                "UPDATE signing_cloud_team_invites SET delivery_finished = $3,
+                 claim_until = clock_timestamp() + make_interval(secs => $4::int),
+                 delivered_at = CASE WHEN $5 THEN clock_timestamp() ELSE NULL END
+             WHERE id = $1 AND attempt = $2 AND revoked_at IS NULL AND accepted_at IS NULL",
+                &[&id, &attempt, &(status != "queued"), &delay, &(status == "accepted")],
+            )
+            .await?;
+        Ok(())
+    }
+
+    async fn transmit_access(
+        &self,
+        address: &str,
+        id: &str,
+        subject: &str,
+        body: String,
+        attempt: i64,
+    ) -> &'static str {
+        let Ok(to) = address.parse::<Mailbox>() else { return "failed" };
+        let Ok(message) = Message::builder()
+            .from(self.from.clone())
+            .to(to)
+            .subject(subject)
+            .message_id(Some(format!("<{id}.access@{}>", self.from.email.domain())))
+            .body(body)
+        else {
+            return "failed";
+        };
+        self.transmit(message, attempt).await
     }
 
     async fn deliver_one(&self, db: &Pool) -> Result<(), Box<dyn std::error::Error>> {

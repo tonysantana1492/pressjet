@@ -14,6 +14,7 @@ mod personal;
 mod registration;
 mod revisions;
 mod sessions;
+mod team_invites;
 mod usage_invoices;
 
 use std::borrow::Cow;
@@ -127,6 +128,7 @@ async fn project<'a>(app: &'a App, headers: &HeaderMap) -> Result<Cow<'a, Projec
 struct Actor<'a> {
     workspace: Cow<'a, Project>,
     organization_name: Option<String>,
+    email_identity: Option<String>,
     key_id: String,
     verification_codes: bool,
     member: Option<Member>,
@@ -138,13 +140,11 @@ impl Actor<'_> {
     }
 
     fn team_admin(&self) -> bool {
-        self.organization_name.is_none()
-            && self
-                .member
-                .as_ref()
-                .map_or(self.workspace.team_admin || self.workspace.organization_admin, |member| {
-                    member.role == Role::Admin
-                })
+        self.member
+            .as_ref()
+            .map_or(self.workspace.team_admin || self.workspace.organization_admin, |member| {
+                member.role == Role::Admin
+            })
     }
 
     fn organization_admin(&self) -> bool {
@@ -174,6 +174,7 @@ async fn actor<'a>(app: &'a App, headers: &HeaderMap) -> Result<Actor<'a>> {
         Ok(Actor {
             workspace: Cow::Borrowed(grant(app, &key)?),
             organization_name: None,
+            email_identity: None,
             key_id: key.id.clone(),
             verification_codes: key.sign_verification_codes,
             member: None,
@@ -542,12 +543,18 @@ pub(super) fn router(app: Arc<App>) -> Router {
         .route("/cloud/v1/team/members", get(cloud_team::list).post(cloud_team::create))
         .route("/cloud/v1/team/members/{id}", axum::routing::put(cloud_team::edit))
         .route("/cloud/v1/team/events", get(cloud_team::events))
+        .route("/cloud/v1/team/invitations", get(team_invites::list).post(team_invites::create))
+        .route("/cloud/v1/team/invitations/{id}", axum::routing::delete(team_invites::revoke))
+        .route("/cloud/v1/workspaces", get(sessions::workspaces))
+        .route("/cloud/v1/workspaces/switch", post(sessions::switch_workspace))
         .route("/cloud/v1/team/members/{id}/panel-links", post(sessions::issue_member))
         .route_layer(limited.clone())
         .route_layer(middleware::from_fn_with_state(app.clone(), sender_origin));
     let sessions = Router::new()
         .route("/register", get(registration_page))
         .route("/email-access", get(email_access_page))
+        .route("/team-invitation", get(team_invitation_page))
+        .route("/cloud/v1/team/invitations/verify", post(team_invites::verify))
         .route("/cloud/v1/email-access", post(email_access::start))
         .route("/cloud/v1/email-access/confirm", post(email_access::confirm))
         .route("/cloud/v1/registration", post(oidc::register))
@@ -575,6 +582,7 @@ pub(super) fn router(app: Arc<App>) -> Router {
         .route("/firmar", get(signing_page))
         .route("/signing.js", get(|| async { asset(include_str!("ui/signing.js"), "text/javascript; charset=utf-8") }))
         .route("/cloud-email-access.js", get(|| async { asset(include_str!("ui/cloud-email-access.js"), "text/javascript; charset=utf-8") }))
+        .route("/cloud-team-invitation.js", get(|| async { asset(include_str!("ui/cloud-team-invitation.js"), "text/javascript; charset=utf-8") }))
         .route("/cloud-registration.js", get(|| async { asset(include_str!("ui/cloud-registration.js"), "text/javascript; charset=utf-8") }))
         .route("/cloud-workflows.js", get(|| async { asset(include_str!("ui/cloud-workflows.js"), "text/javascript; charset=utf-8") }))
         .route("/cloud-organization.js", get(|| async { asset(include_str!("ui/cloud-organization.js"), "text/javascript; charset=utf-8") }))
@@ -619,6 +627,7 @@ async fn workspace(State(app): State<Arc<App>>, headers: HeaderMap) -> Response 
             .replacen("{{team_link}}", team, 1)
             .replacen("{{signing_label}}", label, 1)
             .replacen("{{workflows_link}}", workflows, 1)
+            .replacen("{{email_workspaces}}", if actor.email_identity.is_some() { "true" } else { "false" }, 1)
             .replacen("{{project}}", &name, 1)).into_response()
     })
     .await
@@ -663,7 +672,16 @@ async fn workspace_team(State(app): State<Arc<App>>, headers: HeaderMap) -> Resp
                     format!("<option value=\"{id}\">{}</option>", html_text(&provider.label))
                 })
                 .collect();
-            Html(include_str!("ui/team.html").replace("{{oidc_choices}}", &choices)).into_response()
+            let public = actor.organization_name.is_some();
+            let invite = if public && app.email_access.enabled() { "" } else { " hidden" };
+            let manual = if public { " hidden" } else { "" };
+            Html(
+                include_str!("ui/team.html")
+                    .replace("{{invite_visibility}}", invite)
+                    .replace("{{manual_visibility}}", manual)
+                    .replace("{{oidc_choices}}", &choices),
+            )
+            .into_response()
         } else {
             StatusCode::FORBIDDEN.into_response()
         }
@@ -764,6 +782,14 @@ async fn email_access_page(State(app): State<Arc<App>>) -> Response {
         let visibility = if app.email_access.enabled() { "" } else { " hidden" };
         Html(include_str!("ui/email-access.html").replace("{{request_visibility}}", visibility))
             .into_response()
+    } else {
+        Failure::missing().into_response()
+    }
+}
+
+async fn team_invitation_page(State(app): State<Arc<App>>) -> Response {
+    if app.email_access.enabled() {
+        page(include_str!("ui/team-invitation.html"))
     } else {
         Failure::missing().into_response()
     }

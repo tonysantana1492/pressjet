@@ -352,12 +352,41 @@ ALTER TABLE signing_cloud_members ADD COLUMN IF NOT EXISTS oidc_identity text;
 CREATE UNIQUE INDEX IF NOT EXISTS signing_cloud_member_oidc_scope
     ON signing_cloud_members (workspace_id, oidc_identity) WHERE oidc_identity IS NOT NULL;
 
+CREATE INDEX IF NOT EXISTS signing_cloud_active_identity ON signing_cloud_members (oidc_identity)
+    WHERE active AND oidc_identity IS NOT NULL;
+
 CREATE TABLE IF NOT EXISTS signing_cloud_registrations (
     identity text PRIMARY KEY,
     workspace_id text NOT NULL UNIQUE,
     owner_id text NOT NULL,
     FOREIGN KEY (workspace_id, owner_id) REFERENCES signing_cloud_members (workspace_id, id)
 );
+
+CREATE TABLE IF NOT EXISTS signing_cloud_team_invites (
+    id text PRIMARY KEY,
+    workspace_id text NOT NULL REFERENCES signing_cloud_registrations (workspace_id),
+    email text NOT NULL,
+    identity text NOT NULL,
+    display_name text NOT NULL,
+    role text NOT NULL CHECK (role IN ('admin','sender','viewer')),
+    invited_by text NOT NULL,
+    inviter_version bigint NOT NULL,
+    panel_origin text NOT NULL,
+    smtp boolean NOT NULL,
+    expires_at timestamptz NOT NULL,
+    claim_until timestamptz NOT NULL DEFAULT clock_timestamp(),
+    attempt bigint NOT NULL DEFAULT 0,
+    delivery_finished boolean NOT NULL DEFAULT false,
+    delivered_at timestamptz,
+    accepted_at timestamptz,
+    revoked_at timestamptz,
+    UNIQUE (workspace_id, identity),
+    FOREIGN KEY (workspace_id, invited_by) REFERENCES signing_cloud_members (workspace_id, id)
+);
+
+CREATE INDEX IF NOT EXISTS signing_cloud_team_invite_pending
+    ON signing_cloud_team_invites (smtp, claim_until)
+    WHERE NOT delivery_finished AND accepted_at IS NULL AND revoked_at IS NULL;
 
 CREATE TABLE IF NOT EXISTS signing_cloud_member_events (
     cursor bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
@@ -507,6 +536,7 @@ CREATE TABLE IF NOT EXISTS signing_cloud_email_attempts (
 );
 
 ALTER TABLE signing_cloud_email_attempts ADD COLUMN IF NOT EXISTS oidc_binding text;
+ALTER TABLE signing_cloud_email_attempts ADD COLUMN IF NOT EXISTS team_invite_id text;
 
 CREATE INDEX IF NOT EXISTS signing_cloud_email_expiry ON signing_cloud_email_attempts (expires_at);
 CREATE INDEX IF NOT EXISTS signing_cloud_email_cooldown ON signing_cloud_email_attempts (rate_key, created_at);

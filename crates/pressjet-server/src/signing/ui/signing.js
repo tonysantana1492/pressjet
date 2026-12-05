@@ -54,6 +54,9 @@ const messages = {
   layout_invalid: "The template has layout errors.",
   workspace_read_only: "Your workspace role has read-only access to sent agreements.",
   team_admin_required: "This page requires a workspace administrator.",
+  team_invitation_exists: "This email already has a membership or a pending invitation here.",
+  workspace_owner_protected: "The workspace owner's access must stay active.",
+  invalid_account_email: "Enter a valid work email address.",
   member_already_exists: "This account already belongs to the workspace.",
   member_changed: "The member changed in another session. Refresh the page and try again.",
   invalid_member_external_id: "Enter an external account ID without spaces.",
@@ -551,6 +554,22 @@ function workspace() {
     location.replace("/?next=workspace");
   });
   if (element("team")) team();
+  const picker = element("workspace-picker");
+  if (picker?.dataset.emailWorkspaces === "true") {
+    const select = element("workspace-picker-id");
+    json("/cloud/v1/workspaces").then(({workspaces, current}) => {
+      if (workspaces.length < 2) return;
+      select.replaceChildren(...workspaces.map(({id, displayName}) => new Option(displayName, id)));
+      select.value = current;
+      picker.hidden = false;
+    }).catch(error => notice(error.message));
+    bind(picker, "submit", async () => {
+      await request("/cloud/v1/workspaces/switch", {
+        method: "POST", body: JSON.stringify({workspaceId: select.value}),
+      });
+      location.reload();
+    });
+  }
 }
 
 function team() {
@@ -560,6 +579,11 @@ function team() {
   const editor = element("edit-member");
   const moreMembers = element("more-members");
   const moreEvents = element("more-team-events");
+  const moreInvites = element("more-team-invites");
+  const pendingInvites = element("team-invites");
+  const inviteForm = element("invite-member");
+  const invitePanel = element("team-invitation-panel");
+  const manualMember = element("new-member");
   const newProvider = element("new-oidc-provider");
   const editProvider = element("edit-oidc-provider");
   const external = element("new-member-external");
@@ -579,6 +603,7 @@ function team() {
   let selected;
   let memberCursor;
   let eventCursor;
+  let inviteCursor;
 
   function memberRow(member) {
     const row = document.createElement("li");
@@ -588,7 +613,8 @@ function team() {
     const name = document.createElement("b");
     name.textContent = member.displayName;
     const summary = document.createElement("span");
-    summary.textContent = `${roles[member.role]} · ${member.active ? "Active" : "Inactive"} · ${member.externalId}${member.oidcLinked ? " · Single sign-on" : ""}`;
+    const externalId = manualMember.hidden && member.workspaceOwner ? "" : ` · ${member.externalId}`;
+    summary.textContent = `${roles[member.role]} · ${member.active ? "Active" : "Inactive"}${member.workspaceOwner ? " · Owner" : ""}${externalId}${member.oidcLinked ? " · Single sign-on" : ""}`;
     details.append(name, summary);
     const edit = document.createElement("button");
     edit.type = "button";
@@ -600,10 +626,12 @@ function team() {
       element("member-form-title").textContent = `Edit ${member.displayName}`;
       element("edit-member-name").value = member.displayName;
       element("edit-member-role").value = member.role;
+      element("edit-member-role").disabled = Boolean(member.workspaceOwner);
       element("edit-member-active").checked = member.active;
+      element("edit-member-active").disabled = Boolean(member.workspaceOwner);
       editProvider.value = "";
       editProvider.options[1].hidden = !member.oidcLinked;
-      element("edit-oidc-choice").hidden = !member.oidcLinked && editProvider.options.length < 3;
+      element("edit-oidc-choice").hidden = manualMember.hidden || (!member.oidcLinked && editProvider.options.length < 3);
       element("edit-oidc-subject").value = "";
       refreshEditProvider();
       editor.hidden = false;
@@ -637,10 +665,57 @@ function team() {
     moreEvents.hidden = eventCursor == null;
   }
 
+  async function invitations(after) {
+    const page = await json(`${base}/invitations${after ? `?after=${encodeURIComponent(after)}` : ""}`);
+    const delivery = {queued: "Queued", accepted: "Accepted by the mail server", failed: "Delivery failed"};
+    const rows = page.invitations.map((invitation) => {
+      const row = document.createElement("li");
+      row.className = "person";
+      const details = document.createElement("div");
+      details.className = "who";
+      const email = document.createElement("b");
+      email.textContent = invitation.email;
+      const data = document.createElement("span");
+      data.textContent = `${roles[invitation.role]} · ${delivery[invitation.delivery]} · Expires ${new Date(invitation.expiresAt).toLocaleString()}`;
+      details.append(email, data);
+      const revoke = document.createElement("button");
+      revoke.type = "button";
+      revoke.className = "secondary";
+      revoke.textContent = "Revoke";
+      revoke.setAttribute("aria-label", `Revoke invitation for ${invitation.email}`);
+      bind(revoke, "click", async () => {
+        if (!confirm(`Revoke the invitation for ${invitation.email}?`)) return;
+        await request(`${base}/invitations/${encodeURIComponent(invitation.id)}`, {method: "DELETE"});
+        await invitations();
+        notice("Invitation revoked.");
+      });
+      row.append(details, revoke);
+      return row;
+    });
+    if (after) pendingInvites.append(...rows);
+    else pendingInvites.replaceChildren(...rows);
+    inviteCursor = page.after;
+    moreInvites.hidden = !inviteCursor;
+    element("no-team-invites").hidden = pendingInvites.children.length !== 0;
+  }
+
   async function refresh() {
     await members();
+    if (!invitePanel.hidden) await invitations();
     if (element("team-audit").open) await events();
   }
+
+  bind(inviteForm, "submit", async () => {
+    await json(`${base}/invitations`, {method: "POST", body: JSON.stringify({
+      displayName: element("invite-name").value,
+      email: element("invite-email").value,
+      role: element("invite-role").value,
+    })});
+    inviteForm.reset();
+    await invitations();
+    notice("Invitation queued.");
+  });
+  bind(moreInvites, "click", () => invitations(inviteCursor));
 
   bind(moreMembers, "click", () => members(memberCursor));
   bind(moreEvents, "click", () => events(eventCursor));

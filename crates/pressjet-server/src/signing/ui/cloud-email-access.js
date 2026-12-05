@@ -40,6 +40,8 @@ async function submit(button, path, data) {
     const payload = await response.json();
     const problems = {
       invalid_email_access_link: "Open the link in the browser that requested it, or request a new link.",
+      invalid_team_invitation: "This team invitation has expired or was revoked. Ask your workspace administrator to send a new one.",
+      member_already_exists: "You already have an account in this workspace. Sign in with your work email.",
       invalid_account_email: "Enter a valid email address.",
     };
     error.textContent = problems[payload.error?.code] ?? "Could not finish. Try again in a moment.";

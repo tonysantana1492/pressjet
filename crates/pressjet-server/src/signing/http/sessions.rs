@@ -127,6 +127,7 @@ fn stored_actor<'a>(app: &'a App, row: &tokio_postgres::Row) -> Result<(Actor<'a
         Actor {
             workspace: Cow::Borrowed(workspace),
             organization_name: None,
+            email_identity: None,
             key_id: key.id.clone(),
             verification_codes: member.is_none() && key.sign_verification_codes,
             member,
@@ -139,25 +140,24 @@ fn public_actor(row: &tokio_postgres::Row) -> Result<Actor<'static>> {
     let name: String = row.get::<_, Option<_>>(7).ok_or_else(|| unauthorized(LOGIN_NEEDED))?;
     let id: String = row.get(2);
     let project: String = row.get(1);
+    let role = Role::stored(row.get(5))?;
+    let is_owner: bool = row.get(9);
+    let email_identity = row.get::<_, bool>(8).then(|| row.get(10));
     Ok(Actor {
         workspace: Cow::Owned(Project {
             project,
             templates: Vec::new(),
             signer_ui: None,
             organization: None,
-            organization_admin: true,
+            organization_admin: is_owner,
             team_admin: false,
             stripe_customer_id: None,
         }),
         organization_name: Some(name),
+        email_identity,
         key_id: id.clone(),
         verification_codes: false,
-        member: Some(Member {
-            id,
-            display_name: row.get(4),
-            role: Role::Admin,
-            access_version: row.get(3),
-        }),
+        member: Some(Member { id, display_name: row.get(4), role, access_version: row.get(3) }),
     })
 }
 
@@ -188,10 +188,13 @@ pub(super) async fn current_actor<'a>(app: &'a App, headers: &HeaderMap) -> Resu
         .await?
         .query_opt(
             "SELECT g.key_digest, g.project, g.member_id, g.member_access_version, g.display_name,
-                    g.role, t.oidc_binding, o.display_name, t.email_access
+                    g.role, t.oidc_binding, o.display_name, t.email_access,
+                    COALESCE(r.owner_id = g.member_id,false), m.oidc_identity
          FROM signing_panel_grants g JOIN signing_panel_tokens t USING (token_sha)
-         LEFT JOIN signing_cloud_registrations r ON r.workspace_id = g.project AND r.owner_id = g.member_id
-         LEFT JOIN signing_cloud_organizations o ON o.id = r.workspace_id AND g.role = 'admin'
+         LEFT JOIN signing_cloud_registrations r ON r.workspace_id = g.project
+         LEFT JOIN signing_cloud_workspaces w ON w.id = r.workspace_id
+         LEFT JOIN signing_cloud_organizations o ON o.id = w.organization_id AND g.role IS NOT NULL
+         LEFT JOIN signing_cloud_members m ON m.workspace_id = g.project AND m.id = g.member_id
          WHERE g.token_sha = $1 AND g.kind = 'session' AND g.expires_at > clock_timestamp()",
             &[&digest(token.as_bytes())],
         )
@@ -205,6 +208,69 @@ pub(super) async fn current_actor<'a>(app: &'a App, headers: &HeaderMap) -> Resu
         };
     }
     stored_actor(app, &row).map(|(actor, _)| actor)
+}
+
+pub(super) async fn workspaces(
+    State(app): State<Arc<App>>,
+    headers: HeaderMap,
+) -> Result<Json<Value>> {
+    let actor = current_actor(&app, &headers).await?;
+    let identity = actor.email_identity.as_deref().ok_or_else(Failure::missing)?;
+    let rows = app
+        .db
+        .get()
+        .await?
+        .query(
+            "SELECT m.workspace_id, o.display_name FROM signing_cloud_members m
+         JOIN signing_cloud_registrations r ON r.workspace_id = m.workspace_id
+         JOIN signing_cloud_workspaces w ON w.id = r.workspace_id
+         JOIN signing_cloud_organizations o ON o.id = w.organization_id
+         WHERE m.oidc_identity = $1 AND m.active ORDER BY o.display_name, m.workspace_id",
+            &[&identity],
+        )
+        .await?;
+    let workspaces: Vec<_> = rows
+        .into_iter()
+        .map(|row| json!({"id": row.get::<_, &str>(0), "displayName": row.get::<_, &str>(1)}))
+        .collect();
+    Ok(Json(json!({"workspaces": workspaces, "current": actor.workspace.project})))
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct WorkspaceSwitch {
+    workspace_id: String,
+}
+
+pub(super) async fn switch_workspace(
+    State(app): State<Arc<App>>,
+    request: Request,
+) -> Result<Response> {
+    let secure = require_panel_origin(&app, request.headers())?;
+    let actor = current_actor(&app, request.headers()).await?;
+    let identity = actor.email_identity.as_deref().ok_or_else(Failure::missing)?;
+    let token =
+        cookie_token(request.headers(), secure).ok_or_else(|| unauthorized(LOGIN_NEEDED))?;
+    let token_sha = digest(token.as_bytes());
+    let (_, input): (_, WorkspaceSwitch) = super::read_body_limited(&app, request, 1024).await?;
+    // Changing workspaces preserves the original session expiry. Recheck both memberships
+    // against the session so a concurrent revocation cannot restore access.
+    let updated = app.db.get().await?.execute(
+        "UPDATE signing_panel_tokens t
+         SET project = target.workspace_id, member_id = target.id, member_access_version = target.access_version
+         FROM signing_cloud_members target
+         JOIN signing_cloud_registrations r ON r.workspace_id = target.workspace_id
+         WHERE t.token_sha = $1 AND t.kind = 'session' AND t.email_access AND t.expires_at > clock_timestamp()
+           AND target.workspace_id = $2 AND target.oidc_identity = $3 AND target.active
+           AND EXISTS (SELECT 1 FROM signing_cloud_members source
+               WHERE source.workspace_id = t.project AND source.id = t.member_id AND source.active
+                 AND source.access_version = t.member_access_version AND source.oidc_identity = $3)",
+        &[&token_sha, &input.workspace_id, &identity],
+    ).await?;
+    if updated == 0 {
+        return Err(Failure::missing());
+    }
+    Ok(StatusCode::NO_CONTENT.into_response())
 }
 
 #[derive(Deserialize)]
@@ -312,6 +378,7 @@ pub(super) async fn open(State(app): State<Arc<App>>, request: Request) -> Resul
             Actor {
                 workspace: Cow::Borrowed(grant(&app, &key)?),
                 organization_name: None,
+                email_identity: None,
                 key_id: key.id.clone(),
                 verification_codes: key.sign_verification_codes,
                 member: None,

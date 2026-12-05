@@ -409,9 +409,27 @@ existing workspace.
 
 The administrator can upload a PDF from **Send for signature**, choose how many people
 must sign, assign their signature fields, send the agreement and view organization usage.
-Public registration grants access to the initial administrator. Additional team account
-onboarding is available for workspaces set up through the team configuration described
-above. Configure Stripe customers and usage rates separately.
+Public registration creates the workspace owner. Configure Stripe customers and usage rates separately.
+
+### Invite teammates to a public workspace
+
+With `PRESSJET_CLOUD_EMAIL_ACCESS=signin` or `signup` and the signing mail worker running,
+the owner or an administrator opens **Manage team** and enters the teammate's name,
+work email and role. The invitation expires after seven days and can be revoked while
+pending. The invitee opens it, requests a verification link and confirms that link
+in the same browser. PressJet creates the membership once and records the inviter in
+**Access history**. Returning teammates use **Sign in with email**.
+
+The same verified mailbox can hold different roles in distinct workspaces. The workspace
+picker appears when the email session has access to more than one. Access follows the
+selected workspace, and switching preserves the session's expiration. Changing a member's
+role or activation invalidates their session. The workspace owner retains administrator
+access and controls the public organization's billing settings.
+
+For integrations, use `GET` and `POST /cloud/v1/team/invitations` to list and queue
+workspace invitations and `DELETE /cloud/v1/team/invitations/{id}` to revoke one.
+The recipient starts browser verification at `POST /cloud/v1/team/invitations/verify`
+and confirms the emailed proof at `POST /cloud/v1/email-access/confirm`.
 
 ## Organization administration and subscription billing
 

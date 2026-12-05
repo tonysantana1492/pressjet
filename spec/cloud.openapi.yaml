@@ -527,6 +527,125 @@ paths:
         - {name: format, in: query, schema: {type: string, enum: [json, csv]}}
       responses:
         "200": {description: "Workspace report, in JSON or CSV"}
+  /team/invitations:
+    get:
+      summary: List pending invitations for a publicly registered workspace
+      security:
+        - workspaceSession: []
+      parameters:
+        - {name: after, in: query, schema: {type: string}}
+      responses:
+        "200":
+          description: Pending invitations and next cursor
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [invitations, after]
+                properties:
+                  invitations: {type: array, maxItems: 100, items: {$ref: "#/components/schemas/TeamInvitation"}}
+                  after: {type: [string, "null"]}
+        "403": {description: Team administrator required}
+        "404": {description: Invitations unavailable in this workspace}
+    post:
+      summary: Queue an email invitation to a publicly registered workspace
+      security:
+        - workspaceSession: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [email, displayName, role]
+              properties:
+                email: {type: string, format: email, maxLength: 254}
+                displayName: {type: string, minLength: 1, maxLength: 120}
+                role: {$ref: "#/components/schemas/TeamRole"}
+      responses:
+        "201":
+          description: Invitation queued
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/TeamInvitation"}
+        "403": {description: Team administrator and panel origin required}
+        "404": {description: Invitations unavailable in this workspace}
+        "409": {description: The email already has a membership or pending invitation}
+  /team/invitations/{id}:
+    parameters:
+      - $ref: "#/components/parameters/Id"
+    delete:
+      summary: Revoke a pending team invitation
+      security:
+        - workspaceSession: []
+      responses:
+        "204": {description: Invitation revoked}
+        "403": {description: Team administrator and panel origin required}
+        "404": {description: Pending invitation unavailable in this workspace}
+  /team/invitations/verify:
+    post:
+      summary: Request browser-bound verification for the invited mailbox
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [token]
+              properties:
+                token: {type: string}
+      responses:
+        "202": {description: Verification email queued and browser confirmation cookie issued}
+        "401": {description: Invitation is invalid, revoked, used or expired}
+        "403": {description: Panel origin required}
+        "404": {description: Email access is disabled}
+        "429": {description: A verification message was recently requested}
+  /workspaces:
+    get:
+      summary: List workspaces accessible to the current email session
+      security:
+        - workspaceSession: []
+      responses:
+        "200":
+          description: Authorized workspaces and the current workspace ID
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [workspaces, current]
+                properties:
+                  current: {type: string}
+                  workspaces:
+                    type: array
+                    items:
+                      type: object
+                      required: [id, displayName]
+                      properties:
+                        id: {type: string}
+                        displayName: {type: string}
+        "404": {description: Workspace selection unavailable for this session}
+  /workspaces/switch:
+    post:
+      summary: Switch the current email session to another authorized workspace
+      security:
+        - workspaceSession: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [workspaceId]
+              properties:
+                workspaceId: {type: string}
+      responses:
+        "204": {description: Workspace changed without extending the session}
+        "403": {description: Panel origin required}
+        "404": {description: Workspace unavailable for this session}
   /team/members:
     get:
       summary: List members in an administered workspace
@@ -546,7 +665,7 @@ paths:
                   after: {type: [string, "null"]}
         "403": {description: Team administrator required}
     post:
-      summary: Add a team member to the workspace
+      summary: Add a team member to an operator-configured workspace
       requestBody:
         required: true
         content:
@@ -602,7 +721,7 @@ paths:
               schema: {$ref: "#/components/schemas/TeamMember"}
         "403": {description: Team administrator required}
         "404": {description: Member unavailable in this workspace}
-        "409": {description: Member version changed or the OIDC account is already linked}
+        "409": {description: Member version changed, the OIDC account is already linked, or workspace owner access is protected}
   /team/members/{id}/panel-links:
     parameters:
       - $ref: "#/components/parameters/Id"
@@ -986,6 +1105,16 @@ components:
       properties:
         provider: {type: string, minLength: 1, maxLength: 64, pattern: '^[a-z0-9-]+$'}
         subject: {type: string, minLength: 1, maxLength: 255, pattern: '^[!-~]+$'}
+    TeamInvitation:
+      type: object
+      required: [id, email, displayName, role, expiresAt, delivery]
+      properties:
+        id: {type: string}
+        email: {type: string, format: email}
+        displayName: {type: string}
+        role: {$ref: "#/components/schemas/TeamRole"}
+        expiresAt: {type: string, format: date-time}
+        delivery: {type: string, enum: [queued, accepted, failed]}
     TeamMember:
       type: object
       required: [id, externalId, displayName, role, active, version, oidcLinked]
@@ -997,6 +1126,7 @@ components:
         active: {type: boolean}
         version: {type: integer, minimum: 1}
         oidcLinked: {type: boolean}
+        workspaceOwner: {type: boolean, const: true}
     TemplateVersion:
       type: object
       additionalProperties: false

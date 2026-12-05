@@ -37,8 +37,16 @@ impl Mode {
 pub(super) const LINK_SECONDS: i32 = 600;
 
 pub(super) fn proof(secret: &[u8], attempt: &str) -> String {
+    sign(secret, b"pressjet-cloud-email-access-v1\0", attempt)
+}
+
+pub(super) fn invitation_proof(secret: &[u8], invite: &str) -> String {
+    sign(secret, b"pressjet-cloud-team-invite-v1\0", invite)
+}
+
+fn sign(secret: &[u8], domain: &[u8], attempt: &str) -> String {
     let mut mac = Hmac::<Sha256>::new_from_slice(secret).expect("HMAC accepts this key length");
-    mac.update(b"pressjet-cloud-email-access-v1\0");
+    mac.update(domain);
     mac.update(attempt.as_bytes());
     URL_SAFE_NO_PAD.encode(mac.finalize().into_bytes())
 }
