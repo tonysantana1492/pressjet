@@ -782,5 +782,48 @@ pub fn redact_flattened_with(
     pixels::write(&source, &regions, limits, false, &deadline).map_err(|e| e.to_string())
 }
 
+/// Renders the visual redaction reference or its masked copy with the same raster pipeline.
+/// Rectangle coordinates are fractions of the displayed crop, including the page rotation.
+pub fn visual_redaction_pdf(
+    bytes: &[u8],
+    regions: Option<&[RedactionRegion]>,
+    limits: &Limits,
+) -> Result<Vec<u8>> {
+    let deadline = Deadline::start(&RedactionOptions::default());
+    let source = Source::open(bytes, limits, &deadline)?;
+    let mut mapped = Vec::new();
+    if let Some(regions) = regions {
+        if regions.is_empty() || regions.len() > MAX_RECTS {
+            return Err(RedactionError::InvalidRegion);
+        }
+        for region in regions {
+            let size = source
+                .sizes
+                .get(region.page.wrapping_sub(1))
+                .ok_or(RedactionError::InvalidRegion)?;
+            let right = region.x + region.width;
+            let bottom = region.y + region.height;
+            if !(region.x >= 0.0
+                && region.y >= 0.0
+                && right <= 1.0 + f64::EPSILON
+                && bottom <= 1.0 + f64::EPSILON)
+            {
+                return Err(RedactionError::InvalidRegion);
+            }
+            let x = region.x * size.width;
+            let y = region.y * size.height;
+            mapped.push(RedactionRegion {
+                page: region.page,
+                x,
+                y,
+                width: right.min(1.0) * size.width - x,
+                height: bottom.min(1.0) * size.height - y,
+            });
+        }
+    }
+    source.validate_regions(&mapped)?;
+    pixels::write(&source, &mapped, limits, false, &deadline)
+}
+
 #[cfg(test)]
 mod tests;

@@ -74,7 +74,7 @@ pub use redact::{
     RedactionError, RedactionOptions, RedactionPageReview, RedactionPlan, RedactionPlanKey,
     RedactionRegion, RedactionReviewReason, apply_redaction, apply_redaction_with, plan_redaction,
     plan_redaction_with, preview_redaction, preview_redaction_with, redact_flattened,
-    redact_flattened_with,
+    redact_flattened_with, visual_redaction_pdf,
 };
 pub use sign::{ApprovalChain, Identity, Signer, requested_level, sign_pdf, stamp_signing_time};
 pub use signing_flow::MAX_CLOUD_PDF_BYTES;

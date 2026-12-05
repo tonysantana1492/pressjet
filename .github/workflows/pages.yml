@@ -30,6 +30,7 @@ jobs:
           python-version: '3.12'
       - run: |
           cargo build --release --locked --target wasm32-wasip1 -p pressjet-wasm --lib
+          cargo build --release --locked --target wasm32-wasip1 -p pressjet-wasm --lib --no-default-features --features visual-redaction --target-dir target/wasm-redaction
           (cd sdks/typescript && pnpm install --frozen-lockfile && pnpm build)
           scripts/build-site-runtime.sh
           cp llms.txt web/llms.txt

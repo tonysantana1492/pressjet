@@ -3,6 +3,7 @@
 set -euo pipefail
 wasm=${1:-target/wasm32-wasip1/release/pressjet_wasm.wasm}
 cp bench/results/competitors-2026-11-30-summary.csv web/assets/service-benchmark-summary.csv
+redaction_wasm=${2:-target/wasm-redaction/wasm32-wasip1/release/pressjet_wasm.wasm}
 runtime=web/assets/runtime
 mkdir -p "$runtime/wasi" "$runtime/licenses"
 npm ci --prefix tools/site --include=dev --ignore-scripts --no-audit --no-fund
@@ -12,6 +13,9 @@ cp "$shim/LICENSE-MIT" "$runtime/licenses/wasi-shim.txt"
 cp LICENSE.md "$runtime/licenses/engine.md"
 cp NOTICE THIRD-PARTY-LICENSES.txt LICENSES/Apache-2.0.txt crates/pressjet-engine/fonts/*.txt "$runtime/licenses/"
 cp "$wasm" "$runtime/pressjet.wasm"
+if [[ -f "$redaction_wasm" ]]; then
+  cp "$redaction_wasm" "$runtime/redaction.wasm"
+fi
 # One module fetch starts the browser renderer and its in-memory WASI host.
 NODE_PATH="$PWD/tools/site/node_modules" tools/site/node_modules/.bin/esbuild sdks/wasm/renderer.js \
   --bundle --format=esm --minify --target=es2022 --outfile="$runtime/renderer.js"

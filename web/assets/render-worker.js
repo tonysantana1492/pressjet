@@ -3,15 +3,26 @@ import { expandTemplate } from "./runtime/template.js";
 
 import { invoiceBatchLayout } from "./invoice-batch.js";
 
-const modulePromise = WebAssembly.compileStreaming(
-  fetch(new URL("./runtime/pressjet.wasm", import.meta.url)),
-);
+const modules = new Map();
+function loadModule(filename) {
+  if (!modules.has(filename)) {
+    modules.set(filename, WebAssembly.compileStreaming(fetch(new URL("./runtime/" + filename, import.meta.url))));
+  }
+  return modules.get(filename);
+}
 
 let renderer;
 let inputLimit;
 self.onmessage = async ({ data: request }) => {
   try {
-    const module = await modulePromise;
+    if (request.visualRedaction) {
+      const redactRenderer = createRenderer(await loadModule("redaction.wasm"));
+      const { source, rectangles } = request.visualRedaction;
+      const pdf = await redactRenderer.visualRedaction(source, rectangles);
+      self.postMessage({ pdf }, [pdf.buffer]);
+      return;
+    }
+    const module = await loadModule("pressjet.wasm");
     const started = performance.now();
     const maxInputBytes = (request.layout || request.invoiceBatch ? 4 : 2) * 1024 * 1024;
     if (inputLimit !== maxInputBytes) {

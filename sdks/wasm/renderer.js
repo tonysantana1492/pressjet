@@ -34,9 +34,10 @@ export function createRenderer(module, { maxInputBytes = maxBytes } = {}) {
   }
   if (!(module instanceof WebAssembly.Module)) throw new TypeError("Expected a compiled WebAssembly.Module");
   const exports = WebAssembly.Module.exports(module).map(({ name }) => name);
-  const reusable = exports.includes("pressjet_render");
+  const canRender = exports.includes("pressjet_render");
+  const reusable = canRender || exports.includes("pressjet_visual_redaction");
   // Reactors built before the inspect flag lack this export and read any non-zero flags as HTML.
-  const inspectable = reusable && exports.includes("pressjet_abi_version");
+  const inspectable = canRender && exports.includes("pressjet_abi_version");
   let current;
 
   async function instantiate() {
@@ -85,6 +86,7 @@ export function createRenderer(module, { maxInputBytes = maxBytes } = {}) {
     }
   }
   async function render(mode, request, inspect = false) {
+    if (reusable && !canRender) throw new Error("This engine module cannot render documents");
     if (inspect && !inspectable) throw new Error("This engine module cannot inspect a render");
     const input = encoder.encode(JSON.stringify(request));
     if (input.length > maxInputBytes) throw new RangeError(`Render input exceeds ${maxInputBytes} bytes`);
@@ -177,6 +179,19 @@ export function createRenderer(module, { maxInputBytes = maxBytes } = {}) {
       }
       const { bytes } = await invoke("assemble", packet, (_, instance) => instance.exports[name]());
       return bytes;
+    },
+    async visualRedaction(pdf, rectangles = null) {
+      const name = "pressjet_visual_redaction";
+      if (!reusable || !exports.includes(name)) throw new Error("This engine module cannot redact PDFs");
+      pdfBytes(pdf);
+      const selection = encoder.encode(JSON.stringify(rectangles));
+      if (selection.length > 64 * 1024) throw new RangeError("Redaction selections exceed 64 KiB");
+      const bytes = new Uint8Array(4 + selection.length + pdf.length);
+      new DataView(bytes.buffer).setUint32(0, selection.length, true);
+      bytes.set(selection, 4);
+      bytes.set(pdf, 4 + selection.length);
+      const { bytes: result } = await invoke("visual-redaction", bytes, (_, instance) => instance.exports[name]());
+      return result;
     },
     async renderDocument(layout, options) {
       const { inspect, fields } = inspection(options ?? {});

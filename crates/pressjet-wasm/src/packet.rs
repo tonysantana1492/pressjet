@@ -1,6 +1,11 @@
 use std::io::{self, Read, Write};
 
-use pressjet_engine::{Limits, PacketPage, assemble_pdf_pages, merge_input_info, merge_pdf_slices};
+use pressjet_engine::Limits;
+#[cfg(feature = "document-rendering")]
+use pressjet_engine::{PacketPage, assemble_pdf_pages, merge_input_info, merge_pdf_slices};
+#[cfg(feature = "visual-redaction")]
+use pressjet_engine::{RedactionRegion, visual_redaction_pdf};
+#[cfg(feature = "document-rendering")]
 use serde_json::json;
 
 const MAX_PDF_BYTES: usize = 16 * 1024 * 1024;
@@ -21,12 +26,14 @@ fn output(bytes: &[u8]) -> io::Result<()> {
     stdout.flush()
 }
 
+#[cfg(feature = "document-rendering")]
 pub fn preflight() -> Result<(), Box<dyn std::error::Error>> {
     let (pages, has_form) = merge_input_info(&input(MAX_PDF_BYTES)?, &Limits::default())?;
     output(&serde_json::to_vec(&json!({"pages": pages, "hasForm": has_form}))?)?;
     Ok(())
 }
 
+#[cfg(feature = "document-rendering")]
 pub fn merge() -> Result<(), Box<dyn std::error::Error>> {
     let limits = Limits::default();
     let bytes = input(MAX_PDF_BYTES + limits.maximum_pages * LENGTH_BYTES)?;
@@ -39,6 +46,7 @@ pub fn merge() -> Result<(), Box<dyn std::error::Error>> {
     Ok(())
 }
 
+#[cfg(feature = "document-rendering")]
 pub fn assemble() -> Result<(), Box<dyn std::error::Error>> {
     let limits = Limits::default();
     let bytes = input(MAX_PDF_BYTES + LENGTH_BYTES * (1 + 4 * limits.maximum_pages))?;
@@ -48,7 +56,26 @@ pub fn assemble() -> Result<(), Box<dyn std::error::Error>> {
     Ok(())
 }
 
+/// One length-prefixed JSON value (null or rectangles), then the unmodified source PDF.
+#[cfg(feature = "visual-redaction")]
+pub fn visual_redaction() -> Result<(), Box<dyn std::error::Error>> {
+    const MAX_SELECTION_BYTES: usize = 64 * 1024;
+    let bytes = input(MAX_PDF_BYTES + LENGTH_BYTES + MAX_SELECTION_BYTES)?;
+    let (size, data) =
+        bytes.split_first_chunk::<LENGTH_BYTES>().ok_or("Invalid redaction input")?;
+    let length = u32::from_le_bytes(*size) as usize;
+    let (rectangles, pdf) = data.split_at_checked(length).ok_or("Incomplete redaction input")?;
+    if length > MAX_SELECTION_BYTES || pdf.len() > MAX_PDF_BYTES {
+        return Err("Redaction input exceeds the size limit".into());
+    }
+    let rectangles: Option<Vec<RedactionRegion>> = serde_json::from_slice(rectangles)?;
+    let limits = Limits { maximum_pixels: 12_000_000, ..Limits::default() };
+    output(&visual_redaction_pdf(pdf, rectangles.as_deref(), &limits)?)?;
+    Ok(())
+}
+
 /// Count and triples of little-endian integers precede the usual merge framing.
+#[cfg(feature = "document-rendering")]
 fn page_packet(bytes: &[u8], maximum: usize) -> Result<(Vec<PacketPage>, &[u8]), &'static str> {
     let (count, bytes) = bytes.split_first_chunk::<LENGTH_BYTES>().ok_or("Invalid page packet")?;
     let count = u32::from_le_bytes(*count) as usize;
@@ -74,6 +101,7 @@ fn page_packet(bytes: &[u8], maximum: usize) -> Result<(Vec<PacketPage>, &[u8]),
 }
 
 /// Each input is a little-endian byte count followed by the original PDF bytes.
+#[cfg(feature = "document-rendering")]
 fn pdf_slices(mut bytes: &[u8], maximum_count: usize) -> Result<Vec<&[u8]>, &'static str> {
     let mut sources = Vec::new();
     let mut total = 0;
@@ -95,7 +123,7 @@ fn pdf_slices(mut bytes: &[u8], maximum_count: usize) -> Result<Vec<&[u8]>, &'st
     Ok(sources)
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "document-rendering"))]
 mod tests {
     use super::pdf_slices;
 
