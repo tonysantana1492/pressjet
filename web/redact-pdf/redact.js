@@ -119,6 +119,7 @@ function repaintMarks(draft) {
 async function showPage(number) {
   if (!viewer || !Number.isInteger(number) || number < 1 || number > (count ?? Infinity)) return;
   const current = viewer;
+  setDraw(false);
   page = number;
   pageInput.value = String(page);
   surface.hidden = true;

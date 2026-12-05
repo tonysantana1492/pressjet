@@ -149,3 +149,12 @@ for prereleases and renders a PDF after installing the published package.
 To retry for an existing GitHub release, run the Release workflow on `main` with the release tag and
 `publish_wasm` enabled. A rerun checks the registry checksum and OIDC connection if the version
 is already available.
+
+### Optional visual redaction reactor
+
+Build the crate with `--no-default-features --features visual-redaction` to create the
+redaction-only module. Pass it to `createRenderer` and call `visualRedaction(source)` for the
+unmasked reference. Then call `visualRedaction(source, rectangles)` for the masked copy.
+The input PDF is kept by the caller and each rectangle uses the displayed page number and
+fractions of the displayed crop. A masked copy is image-only. See
+[the visual redaction guide](https://pressjet.dev/docs/guides/redaction/) for the review flow.

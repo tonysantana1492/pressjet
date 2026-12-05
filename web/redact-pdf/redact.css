@@ -2,6 +2,7 @@
 .packet-heading label.btn:focus-within { outline: 2px solid var(--ink); outline-offset: 3px; }
 .redact-workspace { grid-template-columns: minmax(0, 7fr) minmax(0, 4fr); margin-top: 14px; }
 .redact-pages { margin-bottom: 10px; }
+.redact-pages [aria-pressed="true"] { background: var(--ink); color: var(--paper); }
 .redact-pages input, .redact-coordinates input {
   width: 4.5em;
   padding: 5px;
