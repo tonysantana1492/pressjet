@@ -8,6 +8,11 @@ All notable changes are listed here. The format follows
 
 ### Added
 
+- A horizontal scaling benchmark, `bench/scale/run.py`, with a Compose stack of PostgreSQL, MinIO,
+  two `api` and N one-CPU `worker` processes. Run on 1, 2 and 4 workers with a 10,000-record batch
+  and 2,000 single jobs, it lost and duplicated no document, including when a worker was killed in
+  the middle, and measured 2.04 times the throughput of one worker at four on its host; what limits
+  it is in `docs/performance.md`.
 - The local console can manage a tenancy server. With `PRESSJET_ADMIN_URL` and
   `PRESSJET_ADMIN_TOKEN_FILE` it lists and creates organizations and projects, issues and revokes
   keys (the secret is shown once and never kept), edits template revisions with a preview, reports

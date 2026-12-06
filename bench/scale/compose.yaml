@@ -1,0 +1,98 @@
+# Horizontal scaling run: one PostgreSQL, one MinIO, two `api` processes and N one-CPU `worker`
+# processes of the same Pressjet binary. run.py starts it for each N (`--scale worker=N`) and
+# supplies every variable below; run it by hand only to look around.
+#
+# For benchmarking only. The MinIO image is a frozen archive that receives no security updates.
+# PostgreSQL listens on a Unix socket shared by the containers through a volume, since Pressjet
+# reaches its database over a socket or loopback only.
+name: pjscale
+x-pressjet: &pressjet
+  image: debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0
+  user: "65532:65532"
+  entrypoint: ["/usr/local/bin/pressjet"]
+  command: ["serve"]
+  depends_on:
+    postgres:
+      condition: service_healthy
+    minio:
+      condition: service_healthy
+  secrets:
+    - s3_secret
+  volumes: &pressjet-volumes
+    - socket:/var/run/postgresql
+    - ${PRESSJET_BINARY:?Set PRESSJET_BINARY}:/usr/local/bin/pressjet:ro
+    - ${PRESSJET_KEYS_FILE:?Set PRESSJET_KEYS_FILE}:/etc/pressjet/keys.json:ro
+    - ${PRESSJET_TEMPLATES:?Set PRESSJET_TEMPLATES}:/srv/templates:ro
+  environment: &pressjet-environment
+    PRESSJET_PORT: "8080"
+    PRESSJET_API_KEYS_FILE: /etc/pressjet/keys.json
+    PRESSJET_JOBS_DATABASE_URL: "host=/var/run/postgresql user=pressjet dbname=pressjet_jobs password=${PRESSJET_POSTGRES_PASSWORD:?Set PRESSJET_POSTGRES_PASSWORD}"
+    PRESSJET_TEMPLATE_DIR: /srv/templates
+    PRESSJET_ARTIFACT_STORE: s3
+    PRESSJET_S3_ENDPOINT: http://minio:9000
+    PRESSJET_S3_BUCKET: pressjet-artifacts
+    PRESSJET_S3_ACCESS_KEY_ID: pressjet
+    PRESSJET_S3_SECRET_ACCESS_KEY_FILE: /run/secrets/s3_secret
+    PRESSJET_METRICS_TOKEN: ${PRESSJET_METRICS_TOKEN:?Set PRESSJET_METRICS_TOKEN}
+    PRESSJET_MAX_REQUEST_BYTES: "67108864"
+    PRESSJET_ACCESS_LOG: "false"
+services:
+  postgres:
+    image: postgres:17-alpine@sha256:f9cf3e1f0066f0eb0c48707d864f0ac5941e9ff454a072077d97a4d278d07d73
+    command: ["postgres", "-c", "listen_addresses=", "-c", "shared_preload_libraries=pg_stat_statements"]
+    environment:
+      POSTGRES_USER: pressjet
+      POSTGRES_DB: pressjet_jobs
+      POSTGRES_PASSWORD: ${PRESSJET_POSTGRES_PASSWORD:?Set PRESSJET_POSTGRES_PASSWORD}
+      POSTGRES_INITDB_ARGS: "--auth-local=scram-sha-256"
+    volumes:
+      - db:/var/lib/postgresql/data
+      - socket:/var/run/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h /var/run/postgresql -U pressjet -d pressjet_jobs"]
+      interval: 2s
+      timeout: 2s
+      retries: 15
+  minio:
+    image: bitnamilegacy/minio:2025.7.23-debian-12-r5@sha256:6dabb4a2088c9a79908de3bc05f4586c23ad2182c8908e7e3acbf61c1467fb20
+    environment:
+      MINIO_ROOT_USER: pressjet
+      MINIO_ROOT_PASSWORD_FILE: /run/secrets/s3_secret
+      MINIO_DEFAULT_BUCKETS: pressjet-artifacts
+    secrets:
+      - s3_secret
+    volumes:
+      - objects:/bitnami/minio/data
+    healthcheck:
+      test: ["CMD", "curl", "-fs", "http://127.0.0.1:9000/minio/health/live"]
+      interval: 2s
+      timeout: 2s
+      retries: 30
+  api1:
+    <<: *pressjet
+    ports: ["127.0.0.1:${PRESSJET_API1_PORT:?Set PRESSJET_API1_PORT}:8080"]
+    environment:
+      <<: *pressjet-environment
+      PRESSJET_ROLE: api
+      PRESSJET_WORKERS: "2"
+  api2:
+    <<: *pressjet
+    ports: ["127.0.0.1:${PRESSJET_API2_PORT:?Set PRESSJET_API2_PORT}:8080"]
+    environment:
+      <<: *pressjet-environment
+      PRESSJET_ROLE: api
+      PRESSJET_WORKERS: "2"
+  # One CPU each; run.py starts them with `--scale worker=N`.
+  worker:
+    <<: *pressjet
+    cpus: 1
+    environment:
+      <<: *pressjet-environment
+      PRESSJET_ROLE: worker
+secrets:
+  s3_secret:
+    file: ${PRESSJET_S3_SECRET_FILE:?Set PRESSJET_S3_SECRET_FILE}
+volumes:
+  db:
+  socket:
+  objects:

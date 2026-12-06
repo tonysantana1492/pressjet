@@ -53,6 +53,67 @@ binary digest. [Driver and reproduction](../bench/competitors/README.md#paired-f
 [signing load experiments](../bench/signing) and [agent results](agents/README.md#what-is-measured)
 are separate workload families.
 
+## Scaling across workers
+
+The December 6, 2026 run moved one workload across 1, 2 and 4 one-CPU `worker` processes, with two
+`api` processes, PostgreSQL 17.12 and MinIO 2025.7.23 (artifacts in the bucket). From eight client
+threads it submitted one batch of 10,000 one-page records of the gallery `invoice` template and 2,000
+single HTML jobs, and every run started on a fresh database. The host was an Intel Core i7-1265U
+(12 logical CPUs, 30.5 GiB, Linux 7.0.0, Docker 29.1.3) that also ran the clients, the two api
+processes, PostgreSQL and MinIO, and some unrelated containers of another project, so the load
+average before each run (2.4 to 5.3, partly the previous run's tail) is in the result file. The server
+binary was built from commit `2c074a4` (release profile, glibc). The row `4, one killed` stopped one
+worker with `SIGKILL` when four were busy and about half the documents were done; the other three
+finished its work once its claim ran out.
+
+| Workers | PDFs/s | Speed-up | p50 / p95 of a single job | Lost | Duplicated | Peak PostgreSQL connections |
+| --- | ---: | ---: | --- | ---: | ---: | ---: |
+| 1 | 37.95 | 1.00 | 0.22 s / 1.03 s | 0 | 0 | 14 |
+| 2 | 57.67 | 1.52 | 0.16 s / 0.94 s | 0 | 0 | 18 |
+| 4 | 77.58 | 2.04 | 0.12 s / 0.95 s | 0 | 0 | 23 |
+| 4, one killed | 74.57 | 1.96 | 0.12 s / 0.48 s | 0 | 0 | 23 |
+
+Zero documents were lost or duplicated in all four runs: after each, every job and batch record had
+one distinct artifact, and the objects in MinIO (12,000) matched the keys in the database one for
+one. In the killed run one job was run a second time (its attempt count is 2) and wrote the same key.
+The 12,000 PDFs per run are 10,000 batch records and 2,000 single jobs; the 10,000 records took 316,
+208, 155 and 161 seconds.
+
+**The target of 3.2 times at four workers was not met: the speed-up was 2.04 (51 % efficiency).** The
+claim query is not the cause: it took 0.36 to 0.44 ms per claim and 4.3 to 5.3 s in all at every
+size (`pg_stat_statements`, recorded in the result file). Two things limit it on this host:
+
+* *Upload to the artifact store.* A sequential 14.5 KB `PUT` to this MinIO took about 15 ms (one
+  single-disk volume, every object synced), more than half of the 26 ms one worker needs per
+  document, and 1, 2 and 4 concurrent uploaders reached only 61, 74 and 93 `PUT`s per second. With
+  MinIO's objects in memory (the diagnostic run below) one worker did 52.6 PDFs/s instead of 38.0.
+* *Settling a batch record.* Every finished record runs one transaction that locks the batch's row
+  and counts the batch's 10,000 job rows, 4.8 to 5.2 ms each time, so 10,000 records spend about 50
+  seconds in a section that only one worker can be in at a time, whatever the number of workers. That
+  is a sixth to a fifth of one worker's time and, by Amdahl's law, caps four workers near 2.5 to 2.7
+  times before any other cost. With four workers, only 2.7 of 4 had a job running on average while 10,000 were
+  queued.
+
+The same run with MinIO's objects on a memory volume (`--objects-tmpfs`, a diagnostic and not a
+deployment) took the disk out of the upload:
+
+| Workers | PDFs/s | Speed-up | p50 / p95 of a single job | Lost | Duplicated | Peak PostgreSQL connections |
+| --- | ---: | ---: | --- | ---: | ---: | ---: |
+| 1 | 52.62 | 1.00 | 0.16 s / 0.99 s | 0 | 0 | 13 |
+| 2 | 94.13 | 1.79 | 0.07 s / 1.00 s | 0 | 0 | 17 |
+| 4 | 121.14 | 2.30 | 0.06 s / 1.00 s | 0 | 0 | 25 |
+| 4, one killed | 117.01 | 2.22 | 0.07 s / 0.38 s | 0 | 0 | 21 |
+
+That is 2.30 times at four workers, still short of 3.2, close to what 50 seconds of serialized
+settling predicts (50 s plus a quarter of the remaining 178 s is 95 s; 99 s was measured). Eight
+Python client threads, two api processes, PostgreSQL (up to 1.4 cores) and MinIO shared the 12
+logical CPUs with the workers, but the host was about 25 % busy on average, so it was not
+CPU-bound. The result is for this host and this storage: a production object store with
+parallel durable writes, or a settle step that does not count the whole batch for each record, would
+change it. [Method, containers and raw per-second series](../bench/scale/README.md) ·
+[Raw results](../bench/results/scale-2026-12-06.json) ·
+[In-memory objects](../bench/results/scale-2026-12-06-memory-store.json)
+
 ## Reproduce and interpret a change
 
 Run the [comparison harness](../bench/competitors/README.md#reproduce) from the repository root
