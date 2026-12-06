@@ -208,6 +208,48 @@ const pdf = await client.html(await readFile("invoice.html", "utf8"), {
 });
 ```
 
+## Charts
+
+`<pressjet-chart>` draws a native [`chart`](document-format.md) node: a bar, line, area, pie,
+donut or scatter chart set as vector shapes with real text labels.
+
+```html
+<pressjet-chart kind="bar" alt="Revenue rose each quarter, from 3 to 5 million"
+  data='{"categories":["Q1","Q2"],"series":[{"name":"Revenue","values":[3,5]}]}'
+  style="width:360px;height:200px"></pressjet-chart>
+```
+
+The `data` attribute holds a JSON object with the chart's data members only: `categories`,
+`series` and `points`, as the chart node takes them, in at most 256 KiB. The other properties are
+attributes:
+
+| Attribute | Chart property |
+| --- | --- |
+| `kind` (required) | `kind`: `bar`, `line`, `area`, `pie`, `donut` or `scatter` |
+| `alt` | `alt` |
+| `stacked`, `horizontal`, `value-labels`, `grid`, `data-table` | `stacked`, `horizontal`, `valueLabels`, `grid`, `dataTable`: empty or `true` is on, `false` is off |
+| `legend` | `legend`: `none`, `top`, `bottom` or `right` |
+| `axis-min`, `axis-max`, `axis-title` | `axis.minimum`, `axis.maximum`, `axis.title` |
+
+The CSS `width` and `height` are the chart's size, a length from 48px to 1920px (36 pt to
+1440 pt); without them the chart is 360 by 200 points. Its other box properties (margins, padding,
+borders, background, `break-*`, `position`) apply to a block around the chart, as they would to a
+`div` holding it, and the labels take the inherited font family. The element is always a block.
+Its content is not read, so it can hold a fallback for browsers.
+
+A chart the native node would refuse never stops the document: malformed JSON, an unknown
+attribute or `data` member, a value outside the chart's rules (a negative slice of a pie, an axis
+whose minimum is not below its maximum, more than 2,000 values) or a size out of range is reported
+as `ignored_html`, naming the reason, and the chart is not drawn. A chart too small for its
+labels is left out the same way: the finding says "make it at least W × H pt", the size at which
+its plot, ticks, categories, legend and axis title fit. The size is a generous estimate, not a
+measurement, so a chart a little above it may still have room to spare. A chart with
+`visibility: hidden` is not drawn and not reported, as a form control is not.
+
+Under `pdf-ua-1` and `pdf-ua-2` a chart without `alt` is refused and fails the document, exactly
+as an image without `alt` does. This is the one deliberate exception to "a chart never stops the
+document": the profile requires alternative text, and a chart cannot supply it for the author.
+
 ## Fillable controls
 
 Use named `input`, `textarea` and `select` controls in the native HTML renderer.

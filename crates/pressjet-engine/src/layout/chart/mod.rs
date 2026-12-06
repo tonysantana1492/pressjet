@@ -2258,4 +2258,275 @@ mod tests {
         // Value labels never show float noise.
         assert!(text_of(&first).contains(&"0.3".to_owned()), "{:?}", text_of(&first));
     }
+
+    /// A `<pressjet-chart>` element with the properties of a chart node: data in `data`, the
+    /// other properties as attributes, and the size as CSS pixels.
+    fn element(chart: &Map<String, Value>) -> String {
+        let escape = |text: &str| text.replace('&', "&amp;").replace('"', "&quot;");
+        let mut attributes = String::new();
+        let mut data = Map::new();
+        let mut css = String::new();
+
+        for (key, value) in chart {
+            let mut attribute = |name: &str, text: String| {
+                attributes.push_str(&format!(" {name}=\"{}\"", escape(&text)));
+            };
+
+            match key.as_str() {
+                "categories" | "series" | "points" => {
+                    data.insert(key.clone(), value.clone());
+                }
+                "kind" | "alt" | "legend" | "grid" | "stacked" | "horizontal" => {
+                    attribute(key, value.as_str().map_or_else(|| value.to_string(), str::to_owned));
+                }
+                "valueLabels" => attribute("value-labels", value.to_string()),
+                "dataTable" => attribute("data-table", value.to_string()),
+                "axis" => {
+                    for (key, value) in value.as_object().expect("an axis object") {
+                        match key.as_str() {
+                            "minimum" => attribute("axis-min", value.to_string()),
+                            "maximum" => attribute("axis-max", value.to_string()),
+                            _ => attribute("axis-title", value.as_str().expect("a title").into()),
+                        }
+                    }
+                }
+                "style" => {
+                    for (key, value) in value.as_object().expect("a style object") {
+                        let points = value.as_f64().expect("a length in points");
+
+                        css.push_str(&format!("{key}:{}px;", points / 0.75));
+                    }
+                }
+                _ => panic!("no attribute for {key}"),
+            }
+        }
+
+        format!(
+            "<pressjet-chart{attributes} data=\"{}\" style=\"{css}\"></pressjet-chart>",
+            escape(&Value::Object(data).to_string())
+        )
+    }
+
+    /// The chart nodes HTML compiles to, and its `ignored_html` findings.
+    fn compiled(html: &str) -> (Vec<Value>, Vec<String>) {
+        let request = json!({ "version": 1, "html": html });
+        let compiled = pressjet_html::compile(
+            request.as_object().expect("an object"),
+            &crate::font_families(),
+        )
+        .expect("HTML with a chart compiles");
+        let charts = nodes(&compiled.body["layout"])
+            .into_iter()
+            .filter(|node| node["type"] == "chart")
+            .cloned()
+            .collect();
+        let ignored = compiled
+            .diagnostics
+            .list
+            .iter()
+            .filter(|entry| entry.code == "ignored_html")
+            .map(|entry| entry.message.clone())
+            .collect();
+
+        (charts, ignored)
+    }
+
+    /// The HTML compiler cannot read the engine's chart rules, so it repeats them: across every
+    /// kind with data and options that reach each refusal, it draws a chart exactly when this
+    /// node draws it, the same chart, and reports the element otherwise.
+    #[test]
+    fn html_charts_are_refused_exactly_where_chart_nodes_are() {
+        let long = "x".repeat(201);
+        let many_categories: Vec<String> = (0..367).map(|day| day.to_string()).collect();
+        let thirteen: Vec<Value> = (0..13).map(|_| json!({ "values": [1] })).collect();
+        let data = [
+            json!({ "categories": ["A", "B", "C"], "series": [{ "name": "s", "values": [1, 2, 3] }] }),
+            json!({ "series": [{ "values": [1, -2, 3] }, { "values": [4, 5, -6] }] }),
+            json!({ "categories": ["A", "B"], "series": [{ "values": [3, -1] }] }),
+            json!({ "categories": ["A", "B"], "series": [{ "values": [0, 0] }] }),
+            json!({ "categories": ["A", "B"], "series": [{ "values": [1e308, 1e308] }] }),
+            json!({ "series": [{ "values": [1e308, 1] }, { "values": [1e308, 1] }] }),
+            json!({ "series": [{ "values": [-1e308] }, { "values": [-1e308] }] }),
+            json!({ "categories": ["A", "B"], "series": [{ "values": [1] }] }),
+            json!({ "series": [{ "values": [1, 2] }, { "values": [1] }] }),
+            json!({ "series": [{ "values": [] }] }),
+            json!({ "categories": [], "series": [{ "values": [] }] }),
+            json!({ "categories": ["A"], "series": [{ "values": [1], "color": "#0af" }] }),
+            json!({ "series": [{ "values": [1], "color": "blue" }] }),
+            json!({ "series": [{ "values": [1], "color": "#0a" }] }),
+            json!({ "series": thirteen }),
+            json!({ "series": [{ "values": vec![1; 2_001] }] }),
+            json!({ "categories": many_categories, "series": [{ "values": [1] }] }),
+            json!({ "categories": [long], "series": [{ "values": [1] }] }),
+            json!({ "categories": [1], "series": [{ "values": [1] }] }),
+            json!({ "categories": "A", "series": [{ "values": [1] }] }),
+            json!({ "series": [{ "values": [1], "label": "x" }] }),
+            json!({ "series": [{ "name": 5, "values": [1] }] }),
+            json!({ "series": [{ "name": long, "values": [1] }] }),
+            json!({ "series": [] }),
+            json!({ "series": [1] }),
+            json!({ "series": [{ "name": "s" }] }),
+            json!({ "series": [{ "values": [1, "2"] }] }),
+            json!({ "series": { "values": [1] } }),
+            json!({}),
+            json!({ "points": [{ "values": [[1, 2], [3, 4]] }] }),
+            json!({ "points": [{ "values": [[-5, -3], [2, -1]] }, { "values": [[0, 9]] }] }),
+            json!({ "points": [{ "values": [[1]] }] }),
+            json!({ "points": [{ "values": [[1, "2"]] }] }),
+            json!({ "points": [{ "values": [] }] }),
+            json!({ "points": [{ "values": [[1, 2]] }], "categories": ["A"] }),
+            json!({ "points": [{ "values": [[1, 2]] }], "series": [{ "values": [1] }] }),
+            json!({ "points": [{ "values": [[1, 2]], "color": "#123456", "name": "p" }] }),
+        ];
+        let options = [
+            json!({}),
+            json!({ "alt": "What the chart shows" }),
+            json!({ "alt": "x".repeat(2_001) }),
+            json!({ "stacked": true }),
+            json!({ "stacked": false }),
+            json!({ "horizontal": true }),
+            json!({ "valueLabels": true }),
+            json!({ "grid": true }),
+            json!({ "grid": false }),
+            json!({ "dataTable": true }),
+            json!({ "legend": "top" }),
+            json!({ "axis": { "minimum": 10 } }),
+            json!({ "axis": { "maximum": -10 } }),
+            json!({ "axis": { "minimum": 5, "maximum": 1 } }),
+            json!({ "axis": { "minimum": -1, "maximum": 0.5 } }),
+            json!({ "axis": { "title": "EUR" } }),
+            json!({ "axis": { "title": "x".repeat(201) } }),
+            json!({ "stacked": true, "axis": { "minimum": 0, "maximum": 1 } }),
+            json!({ "style": { "width": 300, "height": 150 } }),
+            json!({ "style": { "width": 30 } }),
+            json!({ "style": { "height": 1_500 } }),
+        ];
+        let (mut drawn, mut refused, mut too_small, mut careful) = (0, 0, 0, 0);
+
+        for kind in ["bar", "line", "area", "pie", "donut", "scatter"] {
+            for data in &data {
+                for options in &options {
+                    let mut chart = properties(json!({ "kind": kind }));
+
+                    chart.extend(properties(data.clone()));
+                    chart.extend(properties(options.clone()));
+
+                    let html = element(&chart);
+                    let (charts, ignored) = compiled(&html);
+                    let case = || format!("{}", Value::Object(chart.clone()));
+
+                    match lower(&chart, "") {
+                        // A chart the engine draws but the compiler finds too small for its
+                        // labels is the margin the compiler keeps.
+                        Ok(_)
+                            if charts.is_empty()
+                                && ignored.iter().any(|entry| entry.contains("too small")) =>
+                        {
+                            careful += 1;
+                        }
+                        Ok(native) => {
+                            assert_eq!(charts.len(), 1, "drawn natively, not in HTML: {}", case());
+                            assert!(ignored.is_empty(), "{}: {ignored:?}", case());
+                            let from_html = properties(charts[0]["properties"].clone());
+
+                            assert_eq!(lower(&from_html, ""), Ok(native), "{}", case());
+                            drawn += 1;
+                        }
+                        // The compiler asks for more room than the labels can take, and
+                        // never draws what the engine would refuse.
+                        Err(reason) if reason.contains("too small for its labels") => {
+                            if charts.is_empty() {
+                                assert_eq!(ignored.len(), 1, "{}: {ignored:?}", case());
+                                assert!(ignored[0].contains("too small"), "{ignored:?}");
+                            } else {
+                                too_small += 1;
+                            }
+                        }
+                        Err(reason) => {
+                            assert!(
+                                charts.is_empty(),
+                                "drawn in HTML, not natively: {reason}: {}",
+                                case()
+                            );
+                            assert_eq!(ignored.len(), 1, "{}: {ignored:?}", case());
+                            assert!(ignored[0].starts_with("a pressjet-chart is not drawn"));
+                            refused += 1;
+                        }
+                    }
+                }
+            }
+        }
+
+        // Both outcomes are well represented, and the compiler's margin costs few charts.
+        assert!(drawn > 300 && refused > 2_000, "{drawn} drawn, {refused} refused");
+        assert_eq!(too_small, 0, "{too_small} drawn in HTML and too small for the engine");
+        assert!(careful < drawn / 10, "{careful} left out for their size, {drawn} drawn");
+    }
+    /// A chart the compiler draws is never one the engine refuses for its size, whatever its
+    /// features and numbers, from the smallest sizes up.
+    #[test]
+    fn html_charts_the_compiler_draws_are_never_too_small_for_the_engine() {
+        let data = [
+            json!({ "categories": ["A", "B", "C"], "series": [
+                { "name": "first", "values": [1, 2, 3] }, { "name": "second", "values": [3, -2, 1] }] }),
+            json!({ "categories": ["Q1", "Q2"], "series": [
+                { "name": "small", "values": [0.00012, 0.5] }, { "values": [-0.3, 1234.5678] }] }),
+            json!({ "categories": ["A", "B"], "series": [{ "values": [123456789012.0, -987654321098.0] }] }),
+            json!({ "points": [{ "name": "p", "values": [[0.001, 5], [1e15, -3]] }] }),
+            json!({ "points": [{ "values": [[-1e30, 1], [1e30, 2]] }, { "values": [[0, 0]] }] }),
+        ];
+        let options = [
+            json!({}),
+            json!({ "legend": "top", "axis": { "title": "EUR" } }),
+            json!({ "legend": "bottom", "valueLabels": true }),
+            json!({ "legend": "right", "valueLabels": true, "axis": { "title": "EUR" } }),
+            json!({ "horizontal": true, "valueLabels": true }),
+            json!({ "horizontal": true, "legend": "right", "axis": { "title": "EUR" } }),
+            json!({ "stacked": true, "legend": "top", "valueLabels": true }),
+            json!({ "dataTable": true, "legend": "none" }),
+        ];
+        let sizes: Vec<f64> = [36.0, 48.0, 60.0, 80.0, 110.0, 150.0, 220.0, 360.0].to_vec();
+        let (mut drawn, mut left_out) = (0, 0);
+
+        for kind in ["bar", "line", "area", "pie", "donut", "scatter"] {
+            for data in &data {
+                for options in &options {
+                    for width in &sizes {
+                        for height in &sizes {
+                            let mut chart = properties(json!({ "kind": kind }));
+
+                            chart.extend(properties(data.clone()));
+                            chart.extend(properties(options.clone()));
+                            chart.insert(
+                                "style".into(),
+                                json!({ "width": width, "height": height }),
+                            );
+
+                            let (charts, ignored) = compiled(&element(&chart));
+
+                            if charts.is_empty() {
+                                left_out += usize::from(
+                                    ignored.iter().any(|entry| entry.contains("too small")),
+                                );
+                                continue;
+                            }
+
+                            let from_html = properties(charts[0]["properties"].clone());
+
+                            if let Err(reason) = lower(&from_html, "") {
+                                assert!(
+                                    !reason.contains("too small"),
+                                    "{reason}: {}",
+                                    Value::Object(chart.clone())
+                                );
+                            }
+                            drawn += 1;
+                        }
+                    }
+                }
+            }
+        }
+
+        assert!(drawn > 500 && left_out > 500, "{drawn} drawn, {left_out} left out for their size");
+    }
 }

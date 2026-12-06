@@ -12,7 +12,7 @@ use crate::css::{
 };
 use crate::diagnostics::Diagnostics;
 use crate::dom::{Child, Element, Svg};
-use crate::paint;
+use crate::{chart, paint};
 
 /// Properties every element takes from its parent unless it sets its own, with [`TYPOGRAPHY`].
 const INHERITED: [&str; 16] = [
@@ -1770,7 +1770,9 @@ impl<'a> Context<'a> {
                         }
                     }
 
-                    if field_kind(&self.elements[child]).is_some() {
+                    if field_kind(&self.elements[child]).is_some()
+                        || self.elements[child].is_chart()
+                    {
                         self.flush_block_run(index, &mut run, &mut output, &mut pending_break);
                         if let Some((mut field, break_after)) = self.block(child) {
                             if pending_break {
@@ -1975,6 +1977,7 @@ impl<'a> Context<'a> {
 
                 (is_block(display) && display != "inline-block")
                     || field_kind(&self.elements[*child]).is_some()
+                    || (self.elements[*child].is_chart() && display != "none")
                     || self.has_block_child(*child)
             }
             Child::Text(_) => false,
@@ -2476,9 +2479,17 @@ impl<'a> Context<'a> {
             return self.image(index).map(|image| (image, break_after));
         }
 
+        // Like a form field, a chart that is not visible takes no space and is not checked.
+        if self.elements[index].is_chart()
+            && self.style_of(index).get("visibility") == Some("hidden")
+        {
+            return None;
+        }
+
         self.check_family(index);
 
         let (mut value, trailing_break) = match display.as_str() {
+            _ if self.elements[index].is_chart() => (self.chart(index)?, false),
             "table" | "inline-table" => (self.table(index)?, false),
             "grid" | "inline-grid" => (self.grid(index)?, false),
             "list-item" => (self.list_item(index)?, false),
@@ -2500,6 +2511,36 @@ impl<'a> Context<'a> {
         let value = if in_block { unwrap_plain_wrapper(value) } else { value };
 
         Some((value, break_after || (in_flow && trailing_break)))
+    }
+
+    /// A `<pressjet-chart>`: the native chart, in a view that takes the element's box and flow
+    /// properties, so a grid track or a flex size set on the item never reaches the chart's own
+    /// size. An element the chart would refuse is reported and draws nothing.
+    fn chart(&mut self, index: usize) -> Option<Value> {
+        let computed = &self.computed[index];
+        let chart = match chart::properties(&self.elements[index], computed, self.root_size) {
+            Ok(properties) => node("chart", properties, Vec::new()),
+            Err(reason) => {
+                self.diagnostics.warn(
+                    "ignored_html",
+                    format!("a pressjet-chart is not drawn: {reason}"),
+                    "Correct the attribute or data it names; see the chart node in the document format.",
+                );
+                return None;
+            }
+        };
+        let parent = self.elements[index].parent.map(|parent| &self.computed[parent]);
+        let mut style = box_style(computed, self.root_size, parent);
+
+        // The chart's width and height are its own.
+        for key in
+            ["width", "height", "minWidth", "minHeight", "maxWidth", "maxHeight", "boxSizing"]
+        {
+            style.remove(key);
+        }
+        self.flex_item(index, &mut style);
+
+        Some(node("view", with_style(style), vec![chart]))
     }
 
     fn plain_block(&mut self, index: usize, display: &str) -> Option<(Value, bool)> {
