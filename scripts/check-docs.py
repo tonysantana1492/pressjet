@@ -210,6 +210,8 @@ SITE_PAGES = [
     ("Get started", "/get-started/", "Install the CLI, server or an SDK"),
     ("Agent setup playbook", "/get-started.md", "Steps a coding agent follows to install and connect PressJet"),
     ("Blog", "/blog/", "Integration guides and case studies"),
+    ("FAQ", "/faq/", "Short answers about templates, signing, standards, licensing and hosting"),
+    ("Templates", "/templates/", "Reusable PDF templates, the template registry and the visual builder"),
 ]
 
 
@@ -273,6 +275,47 @@ def home_page(data, original):
     return updated
 
 
+# ---------------------------------------------------------------- FAQ
+
+
+def faq_markdown(faq):
+    lines = [
+        "# Frequently asked questions",
+        "",
+        "Short answers about what PressJet does and does not do. Each one links to the guide with the",
+        "details. The [FAQ page on pressjet.dev](https://pressjet.dev/faq/) has the same answers.",
+        "",
+    ]
+    for item in faq["questions"]:
+        lines += [f"## {item['q']}", "", item["a"], "", f"[Read more]({item['more']})", ""]
+    return "\n".join(lines)
+
+
+def faq_html(faq):
+    import html
+    out = []
+    for item in faq["questions"]:
+        more = docs_url(item["more"]).removeprefix(SITE)
+        out.append(
+            f'        <article class="faq-item"><h2 class="h3">{html.escape(item["q"])}</h2>'
+            f'<p>{html.escape(item["a"])}</p><a class="card-action" href="..{more}">Read more →</a></article>'
+        )
+    return "\n".join(out)
+
+
+def faq_jsonld(faq):
+    data = {
+        "@context": "https://schema.org",
+        "@type": "FAQPage",
+        "mainEntity": [
+            {"@type": "Question", "name": item["q"], "acceptedAnswer": {"@type": "Answer", "text": item["a"]}}
+            for item in faq["questions"]
+        ],
+    }
+    body = json.dumps(data, ensure_ascii=False, indent=2).replace("\n", "\n    ")
+    return f'    <script type="application/ld+json">\n    {body}\n    </script>'
+
+
 # ---------------------------------------------------------------- outputs
 
 
@@ -291,7 +334,15 @@ def outputs(data):
     home = WEB / "index.html"
     text = between(matrix.read_text(), "CAPABILITIES", capability_table(data), matrix)
     text = between(text, "EVIDENCE", evidence_table(data), matrix)
+    faq = json.loads((DOCS / "faq.json").read_text())
+    require(all(item["q"].endswith("?") and item["a"] and ((DOCS / item["more"].partition("#")[0]).is_file() or item["more"] == "changelog.md")
+                for item in faq["questions"]), "docs/faq.json: each question needs an answer and an existing guide")
+    page = WEB / "faq/index.html"
+    faq_page = between(page.read_text(), "FAQ", faq_html(faq), page)
+    faq_page = between(faq_page, "FAQ-JSONLD", faq_jsonld(faq), page)
     return {
+        DOCS / "faq.md": faq_markdown(faq) + "\n",
+        page: faq_page,
         matrix: text,
         DOCS / "features.md": features_page(data),
         readme: between(readme.read_text(), "FEATURES", readme_block(data), readme),

@@ -17,6 +17,7 @@ nav:
   - Get started:
       - Overview: index.md
       - Everything PressJet does: features.md
+      - Frequently asked questions: faq.md
       - Generate your first PDF: quickstart.md
       - Choose where to run: run-modes.md
       - Install PressJet: beta.md
@@ -40,8 +41,16 @@ nav:
       - Paginated statement: examples/statement.md
       - Shipping labels: examples/shipping-labels.md
       - Design templates with an AI agent: agents/templates.md
-  - Migrate:
+  - Compare and migrate:
       - Compare alternatives: comparison.md
+      - PressJet vs Forme: vs/forme.md
+      - PressJet vs Gotenberg: vs/gotenberg.md
+      - PressJet vs headless Chrome: vs/chromium.md
+      - PressJet vs WeasyPrint: vs/weasyprint.md
+      - PressJet vs react-pdf: vs/react-pdf.md
+      - PressJet vs DocRaptor: vs/docraptor.md
+      - PressJet vs Docusign: vs/docusign.md
+      - PressJet vs SignuDoc: vs/signudoc.md
       - Plan a migration: migrate-to-pressjet.md
       - Puppeteer and Playwright: migrations/chromium.md
       - Gotenberg: migrations/gotenberg.md
@@ -150,7 +159,7 @@ extra:
     Get started: {icon: play, tone: "#ff6038", tint: "rgb(255,191,175)"}
     Build documents: {icon: document, tone: "#2f6fd1", tint: "rgb(172,197,237)"}
     Templates: {icon: template, tone: "#7b4bb0", tint: "rgb(202,183,223)"}
-    Migrate: {icon: merge, tone: "#c48a00", tint: "rgb(231,208,153)"}
+    Compare and migrate: {icon: merge, tone: "#c48a00", tint: "rgb(231,208,153)"}
     Signing: {icon: signature, tone: "#1f7a4d", tint: "rgb(165,202,184)"}
     Integrate: {icon: plugin, tone: "#2f6fd1", tint: "rgb(172,197,237)"}
     Deploy and operate: {icon: server, tone: "#4a5a54", tint: "rgb(183,189,187)"}

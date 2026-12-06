@@ -511,3 +511,6 @@
   .press .packet-heading .pj-h1{font-size:44px}
   .press .tool-mast{margin-bottom:24px}
 }
+.press .faq-item{display:flex;flex-direction:column;gap:10px;padding-top:20px;border-top:1.5px solid var(--ink)}
+.press .faq-item h2{margin:0}
+.press .faq-item p{margin:0;font-size:17px;line-height:1.6;max-width:760px}
