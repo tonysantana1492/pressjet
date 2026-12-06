@@ -164,6 +164,7 @@ fn title(code: &str) -> &'static str {
         "invalid_template" => "The template is not valid",
         "storage_unavailable" => "This server has no database to keep documents in",
         "invalid_request" => "The request is malformed",
+        "invalid_json" => "The request body is not JSON",
         "invalid_document" => "The document cannot be rendered",
         "pdf_already_signed" => "The PDF is already signed",
         "pdf_has_form_fields" => "The PDF has form fields",
