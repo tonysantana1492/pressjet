@@ -1270,24 +1270,38 @@ impl Inspector<'_> {
                     vec![("overflow", details)],
                 );
             } else if let Some((holder, holder_rect)) = parent.filter(|(holder, _)| {
-                holder.kind == Kind::View && !node.style.absolute && !generated
+                // Of the nodes a chart was lowered to, only its box is checked against the
+                // chart's own view, which takes the width of the view that holds the chart.
+                let chart_box = generated && self.pointers.chart(holder.id) == Some(holder.id);
+
+                holder.kind == Kind::View && !node.style.absolute && (!generated || chart_box)
             }) {
                 let over = rect.beyond(&holder_rect);
                 let passes = over.map(|amount| amount > TOLERANCE);
 
                 if passes.contains(&true) {
                     let (phrase, details) = describe(over, passes);
+                    let (what, fix) = if chart {
+                        (
+                            "chart",
+                            "A chart is drawn at its style width and height: set its width and height to fit the view that holds it.",
+                        )
+                    } else {
+                        (
+                            kind_name(node),
+                            "A fixed size on a view neither clips nor shrinks its content. Remove the fixed size on the parent, or make this node smaller.",
+                        )
+                    };
 
                     self.find(
                         "overflows_parent",
                         Severity::Warning,
                         node,
                         format!(
-                            "the {} reaches {phrase} of the {} that holds it and may cover what follows",
-                            kind_name(node),
+                            "the {what} reaches {phrase} of the {} that holds it and may cover what follows",
                             kind_name(holder)
                         ),
-                        "A fixed size on a view neither clips nor shrinks its content. Remove the fixed size on the parent, or make this node smaller.",
+                        fix,
                         vec![("overflow", details)],
                     );
                 }
@@ -1981,6 +1995,43 @@ mod tests {
         assert_eq!(outside.len(), 1, "{huge}");
         assert_eq!(outside[0]["pointer"], "/children/0/children/0");
         assert!(outside[0]["fix"].as_str().is_some_and(|fix| fix.starts_with("A chart")), "{huge}");
+    }
+
+    #[test]
+    fn a_chart_wider_than_its_view_is_reported_at_the_chart() {
+        let chart = node(
+            "chart",
+            json!({ "kind": "bar", "alt": "Revenue", "categories": ["A", "B"],
+            "series": [{ "values": [3, 5] }], "style": { "width": 360, "height": 150 } }),
+            vec![],
+        );
+        let narrow =
+            document(vec![node("view", json!({ "style": { "width": 200 } }), vec![chart.clone()])]);
+        let narrowed = report(&narrow);
+        let overflow: Vec<&Value> = narrowed["diagnostics"]
+            .as_array()
+            .expect("diagnostics")
+            .iter()
+            .filter(|finding| finding["code"] == "overflows_parent")
+            .collect();
+
+        assert_eq!(overflow.len(), 1, "{narrowed}");
+        assert_eq!(overflow[0]["pointer"], "/children/0/children/0/children/0");
+        assert!(
+            overflow[0]["message"]
+                .as_str()
+                .is_some_and(|message| message.starts_with("the chart reaches"))
+        );
+        assert!(
+            overflow[0]["fix"].as_str().is_some_and(|fix| fix.starts_with("A chart is drawn")),
+            "{narrowed}"
+        );
+        assert_eq!(overflow[0]["overflow"], json!({ "right": 160.0 }), "{narrowed}");
+
+        // In a view wide enough, nothing is reported.
+        let wide = document(vec![node("view", json!({ "style": { "width": 400 } }), vec![chart])]);
+
+        assert!(codes(&report(&wide)).is_empty(), "{}", report(&wide));
     }
 
     /// The `(code, pointer)` of every diagnostic, in order.
