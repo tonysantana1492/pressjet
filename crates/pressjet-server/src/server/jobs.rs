@@ -117,6 +117,8 @@ pub(crate) async fn configure(
         store: store.clone(),
         retention_days: artifacts.retention_days,
         lease: render_timeout + LEASE_MARGIN,
+        queue: queue.clone(),
+        outbox: outbox.clone(),
     };
     tokio::spawn(render_loop(worker, pool, queue.clone(), outbox.clone()));
     if !webhooks.is_empty() {
@@ -409,12 +411,24 @@ impl Jobs {
         if !job.template_available {
             return Err(Failure::new(404, "not_found"));
         }
-        let row = tx.query_one(
-            "SELECT count(*) FILTER (WHERE state IN ('queued','running')), count(*) FILTER
-                 (WHERE created_at >= (date_trunc('day', now() AT TIME ZONE 'UTC') AT TIME ZONE 'UTC'))
-             FROM pressjet_jobs WHERE project = $1 AND batch_id IS NULL", &[&job.project],
-        ).await.map_err(unavailable)?;
-        if row.get::<_, i64>(0) >= MAX_ACTIVE || row.get::<_, i64>(1) >= MAX_DAILY {
+        // Two counts, each by its own index range: the jobs still active, and today's.
+        let active = tx
+            .query_one(
+                "SELECT count(*) FROM pressjet_jobs
+             WHERE project = $1 AND state IN ('queued','running') AND batch_id IS NULL",
+                &[&job.project],
+            )
+            .await
+            .map_err(unavailable)?;
+        let daily = tx
+            .query_one(
+                "SELECT count(*) FROM pressjet_jobs WHERE project = $1 AND batch_id IS NULL
+               AND created_at >= (date_trunc('day', now() AT TIME ZONE 'UTC') AT TIME ZONE 'UTC')",
+                &[&job.project],
+            )
+            .await
+            .map_err(unavailable)?;
+        if active.get::<_, i64>(0) >= MAX_ACTIVE || daily.get::<_, i64>(0) >= MAX_DAILY {
             return Err(Failure::new(429, "job_quota"));
         }
         let mut random = [0_u8; 24];
@@ -626,6 +640,24 @@ struct Worker {
     retention_days: u32,
     /// How long a claim holds its job: the render timeout and [`LEASE_MARGIN`].
     lease: Duration,
+    /// Woken when a settled batch queues a merge, and when it queues a completion notice.
+    queue: Arc<Notify>,
+    outbox: Arc<Notify>,
+}
+
+/// Settles a batch after one of its jobs finished, and wakes what that queued.
+async fn settle(worker: &Worker, batch: &str) -> Result<(), Error> {
+    worker_wake(worker, batches::settle(&worker.database, batch).await?);
+    Ok(())
+}
+
+fn worker_wake(worker: &Worker, wake: batches::Wake) {
+    if wake.queue {
+        worker.queue.notify_one();
+    }
+    if wake.outbox {
+        worker.outbox.notify_one();
+    }
 }
 
 async fn render_loop(worker: Worker, pool: Pool, queue: Arc<Notify>, outbox: Arc<Notify>) {
@@ -679,7 +711,8 @@ async fn cleanup(worker: &Worker) -> Result<(), Error> {
         )
         .await?;
     // The batches whose last job finished without settling them, and those that are over.
-    let stalled = batches::settle_stalled(&worker.database).await;
+    let stalled =
+        batches::settle_stalled(&worker.database).await.map(|wake| worker_wake(worker, wake));
     let removed = batches::remove_old(&worker.database).await;
     artifacts.and(documents).and(stalled).and(removed)
 }
@@ -803,7 +836,14 @@ async fn merged(worker: &Worker, pool: &Pool, job: &Claimed) -> Result<Bytes, Fa
         });
     }
     let mut parts = Vec::with_capacity(rows.len());
+    // Up to 10,000 parts are fetched one by one, which may take longer than the claim lasts: the
+    // lease is renewed a few times within it, and the merge stops when it was lost.
+    let mut renewed = tokio::time::Instant::now();
     for row in &rows {
+        if renewed.elapsed() >= worker.lease / 4 {
+            hold_lease(worker, job).await?;
+            renewed = tokio::time::Instant::now();
+        }
         let key: &str = row.get("artifact_key");
         let pdf = worker
             .store
@@ -814,6 +854,8 @@ async fn merged(worker: &Worker, pool: &Pool, job: &Claimed) -> Result<Bytes, Fa
         // A bookmark is titled by the record's position, counted from one.
         parts.push((format!("Record {}", row.get::<_, i32>("batch_index") + 1), pdf));
     }
+    // The merge itself may take up to the render timeout, which a lease renewed now covers.
+    hold_lease(worker, job).await?;
     let body = crate::protocol::encode_merge_body(&parts);
     drop(parts);
     let scope = Sha256::digest(job.project.as_bytes()).into();
@@ -829,6 +871,21 @@ async fn merged(worker: &Worker, pool: &Pool, job: &Claimed) -> Result<Bytes, Fa
     pool.submit_served(Operation::Merge, &scope, None, tenant, payload, ())
         .await
         .map(|(pdf, _)| pdf)
+}
+
+/// Extends the claim of a job that is still being worked on for another lease. A claim another
+/// replica has taken over, or that was finished, is not extended, and the work stops.
+async fn hold_lease(worker: &Worker, job: &Claimed) -> Result<(), Failure> {
+    let client = worker.database.get().await.map_err(unavailable)?;
+    let held = client
+        .execute(
+            "UPDATE pressjet_jobs SET ready_at = clock_timestamp() + make_interval(secs => $3)
+             WHERE id = $1 AND attempts = $2 AND state = 'running'",
+            &[&job.id, &job.attempts, &worker.lease.as_secs_f64()],
+        )
+        .await
+        .map_err(unavailable)?;
+    if held == 1 { Ok(()) } else { Err(Failure::new(503, "server_busy")) }
 }
 
 /// The pages of a rendered PDF, counted by a worker so this process never parses it.
@@ -1055,7 +1112,7 @@ async fn finish(
     if finished == 1
         && let Some(batch) = &job.batch
     {
-        batches::settle(&worker.database, batch).await?;
+        settle(worker, batch).await?;
     }
     Ok(())
 }
@@ -1119,7 +1176,7 @@ async fn keep_document(
     }
     tx.commit().await?;
     if let Some(batch) = &job.batch {
-        batches::settle(&worker.database, batch).await?;
+        settle(worker, batch).await?;
     }
 
     Ok(())
@@ -1237,6 +1294,8 @@ mod tests {
                 store,
                 retention_days: days,
                 lease: Duration::from_secs(30) + LEASE_MARGIN,
+                queue: Arc::new(Notify::new()),
+                outbox: Arc::new(Notify::new()),
             }
         }
 
@@ -1954,6 +2013,244 @@ mod tests {
             let kept_key = artifact::job_key(&kept.project, &kept.month, &kept.id);
             assert_eq!(store.get(&kept_key).await.expect("get"), Some(b"%PDF-b".to_vec()));
             assert!(row(&database, &kept.id).await.is_some());
+        }
+
+        #[tokio::test]
+        async fn the_batch_migration_runs_over_a_table_with_rows_and_keeps_checking_new_ones() {
+            let Some(database) = database().await else { return };
+            let mut random = [0_u8; 8];
+            getrandom::fill(&mut random).expect("random");
+            let name = format!(
+                "migration_{}",
+                random.iter().map(|b| format!("{b:02x}")).collect::<String>()
+            );
+            let client = database.get().await.expect("client");
+            client.batch_execute(&format!("CREATE SCHEMA {name}")).await.expect("schema");
+            let url = std::env::var("PRESSJET_TEST_DATABASE_URL").expect("url");
+            let mut config: tokio_postgres::Config = url.parse().expect("url");
+            config.options(format!("-c search_path={name}"));
+            let scoped = Database::builder(Manager::new(config, NoTls))
+                .max_size(2)
+                .runtime(Runtime::Tokio1)
+                .build()
+                .expect("pool");
+
+            // The table as it was before batches, holding a row.
+            let old = scoped.get().await.expect("client");
+            old.batch_execute(include_str!("jobs/schema.sql")).await.expect("old schema");
+            old.execute(
+                "INSERT INTO pressjet_jobs (id, project, idempotency_key, request_hash, operation)
+                 VALUES ('old', 'p', 'k', '\\x00', 'html')",
+                &[],
+            )
+            .await
+            .expect("an old row");
+            drop(old);
+
+            migrate(&scoped).await.expect("the migration");
+            migrate(&scoped).await.expect("and again");
+
+            let client = scoped.get().await.expect("client");
+            let insert = |id: &'static str, operation: &'static str| {
+                let client = &client;
+                async move {
+                    client
+                        .execute(
+                            "INSERT INTO pressjet_jobs (id, project, idempotency_key, request_hash, operation)
+                             VALUES ($1, 'p', $1, '\\x00', $2)",
+                            &[&id, &operation],
+                        )
+                        .await
+                }
+            };
+            insert("merging", "merge").await.expect("a merge job");
+            let refused = insert("other", "pdf").await.expect_err("a new row is still checked");
+            assert_eq!(refused.code(), Some(&tokio_postgres::error::SqlState::CHECK_VIOLATION));
+            let rows = client
+                .query_one("SELECT count(*) FROM pressjet_jobs WHERE id = 'old'", &[])
+                .await
+                .expect("count");
+            assert_eq!(rows.get::<_, i64>(0), 1);
+            // The constraint is not validated, so the migration scans nothing under its lock.
+            let validated = client
+                .query_one(
+                    "SELECT convalidated FROM pg_constraint
+                     WHERE conrelid = 'pressjet_jobs'::regclass AND conname = 'pressjet_jobs_operation_check'",
+                    &[],
+                )
+                .await
+                .expect("constraint");
+            assert!(!validated.get::<_, bool>(0));
+            drop(client);
+            drop(scoped);
+            let client = database.get().await.expect("client");
+            client.batch_execute(&format!("DROP SCHEMA {name} CASCADE")).await.expect("drop");
+        }
+
+        #[tokio::test]
+        async fn a_merge_holds_its_lease_while_it_works_and_stops_when_the_claim_was_lost() {
+            let Some(database) = database().await else { return };
+            let job = running_job(&database).await;
+            let worker = worker(&database, Arc::new(PostgresStore::new(database.clone())), 7);
+            let client = database.get().await.expect("client");
+            client
+                .execute(
+                    "UPDATE pressjet_jobs SET ready_at = clock_timestamp() WHERE id = $1",
+                    &[&job.id],
+                )
+                .await
+                .expect("lease spent");
+
+            hold_lease(&worker, &job).await.expect("held");
+            let left = client
+                .query_one(
+                    "SELECT extract(epoch FROM ready_at - clock_timestamp())::float8
+                     FROM pressjet_jobs WHERE id = $1",
+                    &[&job.id],
+                )
+                .await
+                .expect("lease")
+                .get::<_, f64>(0);
+            assert!(left > 30.0, "lease left: {left}");
+            // Another replica claimed the job again.
+            client
+                .execute(
+                    "UPDATE pressjet_jobs SET attempts = attempts + 1 WHERE id = $1",
+                    &[&job.id],
+                )
+                .await
+                .expect("claimed again");
+            let lost = hold_lease(&worker, &job).await.expect_err("lost");
+            assert_eq!(lost.status, 503);
+        }
+
+        #[tokio::test]
+        async fn settling_wakes_the_queue_for_a_merge_and_the_outbox_for_a_notice() {
+            let Some(database) = database().await else { return };
+            let worker = worker(&database, Arc::new(PostgresStore::new(database.clone())), 30);
+            let project = format!("test-{}", random());
+            let (_, queued) = queue_batch(&database, &project, batches::Output::Merged, 1).await;
+            let id = queued["id"].as_str().expect("id");
+            let client = database.get().await.expect("client");
+            client
+                .execute(
+                    "UPDATE pressjet_jobs SET state = 'succeeded', request = NULL, finished_at = now()
+                     WHERE batch_id = $1",
+                    &[&id],
+                )
+                .await
+                .expect("a finished record");
+            let woken = |notify: &Arc<Notify>| {
+                let notify = notify.clone();
+                async move {
+                    tokio::time::timeout(Duration::from_millis(200), notify.notified())
+                        .await
+                        .is_ok()
+                }
+            };
+
+            settle(&worker, id).await.expect("settled");
+            assert!(woken(&worker.queue).await, "the merge job wakes the queue");
+            assert!(!woken(&worker.outbox).await);
+
+            // The merge failed: the batch is over, and its notice wakes the outbox.
+            client
+                .execute(
+                    "UPDATE pressjet_jobs SET state = 'failed', finished_at = now()
+                     WHERE batch_id = $1 AND operation = 'merge'",
+                    &[&id],
+                )
+                .await
+                .expect("a failed merge");
+            client
+                .execute("UPDATE pressjet_batches SET notify = true WHERE id = $1", &[&id])
+                .await
+                .expect("notify");
+            settle(&worker, id).await.expect("settled");
+            assert!(woken(&worker.outbox).await, "the notice wakes the outbox");
+            assert!(!woken(&worker.queue).await);
+        }
+
+        #[tokio::test]
+        async fn a_merge_failure_is_listed_first_whatever_the_number_of_failed_records() {
+            let Some(database) = database().await else { return };
+            let project = format!("test-{}", random());
+            let (batches, queued) =
+                queue_batch(&database, &project, batches::Output::Merged, 1_001).await;
+            let id = queued["id"].as_str().expect("id");
+            let client = database.get().await.expect("client");
+            client
+                .execute(
+                    "UPDATE pressjet_jobs SET state = 'failed', error = 'render_failed', request = NULL,
+                         finished_at = now() WHERE batch_id = $1",
+                    &[&id],
+                )
+                .await
+                .expect("failed records");
+            client
+                .execute(
+                    "INSERT INTO pressjet_jobs
+                     (id, project, idempotency_key, request_hash, operation, batch_id, state, error,
+                      finished_at)
+                     VALUES ('merge-' || $1::text, $2, 'merge:' || $1::text, '\\x00', 'merge', $1,
+                             'failed', 'limit_exceeded', now())",
+                    &[&id, &project],
+                )
+                .await
+                .expect("a failed merge");
+
+            let response = batches.status(&project, id).await.expect("status");
+            let body = to_bytes(response.into_body(), 1 << 20).await.expect("body");
+            let status: Value = serde_json::from_slice(&body).expect("JSON");
+
+            assert_eq!(status["errors"].as_array().map(Vec::len), Some(1_000));
+            assert_eq!(status["errors"][0]["index"], Value::Null);
+            assert_eq!(status["errors"][0]["code"], "limit_exceeded");
+        }
+
+        #[tokio::test]
+        async fn the_quota_counts_a_projects_waiting_records_and_refuses_what_goes_over() {
+            let Some(database) = database().await else { return };
+            let project = format!("test-{}", random());
+            queue_batch(&database, &project, batches::Output::Files, 10_000).await;
+            queue_batch(&database, &project, batches::Output::Files, 10_000).await;
+            let batches =
+                batches::Batches::new(database.clone(), Arc::new(Notify::new()), |_| false);
+            let submit = |project: String| {
+                let batches = &batches;
+                async move {
+                    batches
+                        .submit(batches::Queued {
+                            project: &project,
+                            verification: None,
+                            template_id: "invoice",
+                            template_digest: "digest",
+                            template: br#"{"v":1}"#,
+                            token: &format!("key-{}", random()),
+                            hash: [7; 32],
+                            output: batches::Output::Files,
+                            notify: false,
+                            records: vec![br#"{"version":1,"data":{}}"#.to_vec()],
+                        })
+                        .await
+                }
+            };
+
+            let refused = submit(project.clone()).await.err().expect("over the active limit");
+            assert_eq!((refused.status, refused.code), (429, "job_quota"));
+            // Another project has its own count.
+            assert!(submit(format!("other-{}", random())).await.is_ok());
+            // Records that finished are no longer waiting; the day's count still holds them.
+            let client = database.get().await.expect("client");
+            client
+                .execute(
+                    "UPDATE pressjet_jobs SET state = 'succeeded', request = NULL, finished_at = now()
+                     WHERE project = $1",
+                    &[&project],
+                )
+                .await
+                .expect("finished");
+            assert!(submit(project).await.is_ok(), "the active count fell, the daily one has room");
         }
     }
 }

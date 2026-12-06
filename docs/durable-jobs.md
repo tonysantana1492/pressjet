@@ -77,8 +77,16 @@ bookmark titled `Record 1`, `Record 2` and so on for each, and `merged` holds th
 Records that failed are left out of it. The merged PDF may have at most `PRESSJET_MAX_PAGES` pages
 and `PRESSJET_MAX_RESPONSE_BYTES` bytes; a batch that goes beyond them ends `failed` with the
 reason in `errors` (with an `index` of `null`), and its records' PDFs are removed by the next
-cleanup after the merge, whichever way it ends. A batch and its jobs are kept for 30 days after
-they finish.
+cleanup after the merge, whichever way it ends. A merged batch of more records than
+`PRESSJET_MAX_PAGES` is refused when it is submitted with `422 limit_exceeded`, since every record
+is at least a page. A batch and its job rows, and so the counts in its status, are kept for 30 days
+after they finish; the documents of a `files` batch follow `PRESSJET_ARTIFACT_RETENTION_DAYS`
+instead, so they may go earlier or last longer than the status that lists them.
+
+Run this version on every replica before the first batch is queued: a replica of an older version
+claims a batch's records and its merge job and fails them, because it does not know them. The
+upgrade adds columns and indexes without taking a lock on existing jobs, so replicas of both
+versions can run while the rolling update goes on, as long as no batch is submitted.
 
 A batch is queued with all its records in one transaction: the batch row, and one row of
 `pressjet_jobs` for each record, written by one multi-row `INSERT … SELECT FROM unnest(…)`, so a
@@ -96,7 +104,8 @@ when the batch finishes, signed as the job notices are; without a receiver the f
 A worker renders one record at a time, so a batch of 1,000 invoices of two pages takes about half a
 minute on one process; start more replicas to share a larger one.
 
-Every worker keeps up to 64 parsed templates (16 MiB of template text at most), the least recently
+Every worker keeps up to 64 parsed templates, counted at ten times their text since that is about
+what they take once parsed (so about 1.6 MiB of template text at most), the least recently
 used dropped first, so the template of a batch is parsed once by each worker instead of once for
 each record.
 

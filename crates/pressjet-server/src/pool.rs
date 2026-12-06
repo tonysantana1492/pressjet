@@ -1013,6 +1013,11 @@ impl Pool {
         self.shared.config.limits.maximum_response_bytes
     }
 
+    /// The most pages a document may have.
+    pub fn maximum_pages(&self) -> usize {
+        self.shared.config.limits.maximum_pages
+    }
+
     pub fn new(config: Arc<Config>) -> std::io::Result<Pool> {
         Ok(Pool::with_executable(config, std::env::current_exe()?))
     }

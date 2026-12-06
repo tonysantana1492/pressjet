@@ -61,7 +61,9 @@ BEGIN
         ALTER TABLE pressjet_jobs ADD COLUMN error_detail text;
     END IF;
     -- A merged batch's last job joins its PDFs. The constraint is replaced only when it does not
-    -- allow that yet, and validated apart from taking the lock.
+    -- allow that yet. It is left NOT VALID: it still checks every new row, and validating it would scan
+    -- the whole table under a lock that blocks the other replicas. The rows already there are the
+    -- operations the old constraint allowed, which this one allows too.
     IF EXISTS (SELECT 1 FROM pg_constraint
         WHERE conrelid = 'pressjet_jobs'::regclass AND conname = 'pressjet_jobs_operation_check'
           AND pg_get_constraintdef(oid) NOT LIKE '%merge%')
@@ -69,7 +71,6 @@ BEGIN
         ALTER TABLE pressjet_jobs DROP CONSTRAINT pressjet_jobs_operation_check;
         ALTER TABLE pressjet_jobs ADD CONSTRAINT pressjet_jobs_operation_check
             CHECK (operation IN ('html', 'template', 'merge')) NOT VALID;
-        ALTER TABLE pressjet_jobs VALIDATE CONSTRAINT pressjet_jobs_operation_check;
     END IF;
 END
 $batch_jobs_migration$;
@@ -81,3 +82,22 @@ BEGIN
     END IF;
 END
 $batch_jobs_index$;
+-- The counts a submission is checked against, each from its own index so that neither scans a
+-- project's finished jobs: the jobs still active (plain jobs and batch records apart), and a
+-- batch project's records of the day. Created only when missing, without a lock.
+DO $batch_quota_indexes$
+BEGIN
+    IF to_regclass('pressjet_jobs_active_plain') IS NULL THEN
+        CREATE INDEX pressjet_jobs_active_plain ON pressjet_jobs (project)
+            WHERE state IN ('queued', 'running') AND batch_id IS NULL;
+    END IF;
+    IF to_regclass('pressjet_jobs_active_batch') IS NULL THEN
+        CREATE INDEX pressjet_jobs_active_batch ON pressjet_jobs (project)
+            WHERE state IN ('queued', 'running') AND batch_index IS NOT NULL;
+    END IF;
+    IF to_regclass('pressjet_jobs_daily_batch') IS NULL THEN
+        CREATE INDEX pressjet_jobs_daily_batch ON pressjet_jobs (project, created_at)
+            WHERE batch_index IS NOT NULL;
+    END IF;
+END
+$batch_quota_indexes$;

@@ -232,6 +232,11 @@ def main():
             assert code == 409 and refused["code"] == "idempotency_conflict", (code, refused)
             assert sql(f"SELECT count(*) FROM pressjet_batches WHERE project = '{project}'") == "1"
 
+            # A merged batch of more records than the page limit is refused before it renders.
+            code, refused = call("POST", template, {"records": [{"number": n} for n in range(2001)],
+                                                    "output": "merged", "idempotencyKey": "too-many"})
+            assert code == 422 and refused["code"] == "limit_exceeded", (code, refused)
+
             # 3. One invalid record ends the batch partial; the others complete.
             records = [invoice(number) for number in range(20)]
             records[7] = {**records[7], "items": "not a list"}

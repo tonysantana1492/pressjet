@@ -23,9 +23,20 @@ use crate::protocol::{decode_merge_body, read_job, write_result};
 /// recently is dropped to make room. A batch renders one template for every record, and the
 /// template is parsed once instead of once for each.
 pub(crate) const MAXIMUM_COMPILED_TEMPLATES: usize = 64;
-/// The most template text the cache holds in all, so 64 large templates cannot take a worker's
-/// memory; a template larger than this is parsed for its job and not kept.
+/// What the cache holds is parsed JSON, which lives on the worker's heap, under the same
+/// `RLIMIT_DATA` cap as every job. A parsed value takes several times its text (a `Value` node,
+/// its key and its allocations per token), so each entry is weighed at this many bytes for each
+/// byte of its text, a conservative estimate.
+const PARSED_BYTES_PER_TEXT_BYTE: usize = 10;
+/// The most estimated heap the cached templates may take in all (about 1.6 MiB of template text),
+/// so 64 large templates cannot take a worker's memory; a template weighing more than this is
+/// parsed for its job and not kept.
 const MAXIMUM_TEMPLATE_CACHE_BYTES: usize = 16 * 1024 * 1024;
+
+/// The estimated heap of the parsed form of a template with this much text.
+fn parsed_weight(text_bytes: usize) -> usize {
+    text_bytes.saturating_mul(PARSED_BYTES_PER_TEXT_BYTE)
+}
 
 struct CachedTemplate {
     digest: [u8; 32],
@@ -52,7 +63,9 @@ impl TemplateCache {
         Some(template)
     }
 
-    fn insert(&mut self, digest: [u8; 32], bytes: usize, template: Arc<Value>) {
+    /// Keeps a template parsed from `text_bytes` of text, weighed by [`parsed_weight`].
+    fn insert(&mut self, digest: [u8; 32], text_bytes: usize, template: Arc<Value>) {
+        let bytes = parsed_weight(text_bytes);
         if bytes > MAXIMUM_TEMPLATE_CACHE_BYTES {
             return;
         }
@@ -425,16 +438,30 @@ mod tests {
     #[test]
     fn the_cache_is_bounded_in_bytes_and_keeps_no_template_larger_than_its_budget() {
         let mut cache = TemplateCache::default();
-        let third = MAXIMUM_TEMPLATE_CACHE_BYTES / 3 + 1;
+        // Text that weighs a little over a third of the budget once parsed.
+        let third = MAXIMUM_TEMPLATE_CACHE_BYTES / 3 / PARSED_BYTES_PER_TEXT_BYTE + 1;
 
         for number in 0..3 {
             cache.insert(digest(number), third, Arc::new(template("t")));
         }
         assert_eq!(cache.entries.len(), 2, "the third pushed the first out");
         assert!(cache.bytes <= MAXIMUM_TEMPLATE_CACHE_BYTES);
-        cache.insert(digest(9), MAXIMUM_TEMPLATE_CACHE_BYTES + 1, Arc::new(template("t")));
+        // Text under the budget as text, but over it once parsed, is not kept either.
+        let heavy = MAXIMUM_TEMPLATE_CACHE_BYTES / PARSED_BYTES_PER_TEXT_BYTE + 1;
+        assert!(heavy < MAXIMUM_TEMPLATE_CACHE_BYTES);
+        cache.insert(digest(9), heavy, Arc::new(template("t")));
         assert!(cache.get(&digest(9)).is_none());
         assert_eq!(cache.entries.len(), 2);
+    }
+
+    #[test]
+    fn an_entry_is_weighed_by_its_parsed_size_not_its_text() {
+        let mut cache = TemplateCache::default();
+
+        cache.insert(digest(1), 1000, Arc::new(template("t")));
+
+        assert_eq!(cache.bytes, 1000 * PARSED_BYTES_PER_TEXT_BYTE);
+        assert_eq!(parsed_weight(usize::MAX), usize::MAX);
     }
 
     #[test]

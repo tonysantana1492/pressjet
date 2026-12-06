@@ -245,6 +245,20 @@ impl App {
                 if submission.records.0.is_empty() {
                     return Err(invalid("A batch holds at least one record"));
                 }
+                // Each record makes at least a page, and the merge may not make more than a
+                // document may have: a batch that cannot be merged is refused before it renders.
+                if submission.output == Output::Merged
+                    && submission.records.0.len() > self.pool.maximum_pages()
+                {
+                    return Err(Failure {
+                        detail: Some(format!(
+                            "A merged batch of {} records would have more than the {} pages a document may",
+                            submission.records.0.len(),
+                            self.pool.maximum_pages()
+                        ).into()),
+                        ..Failure::new(422, "limit_exceeded")
+                    });
+                }
                 // The key is in the body, or in the header jobs take it from; two that differ
                 // name no request.
                 let token = match (submission.idempotency_key, header_key) {
@@ -377,17 +391,25 @@ impl Batches {
                 accepted(row.get("id"), row.get("state"), row.get("total"), row.get("output"));
             return Ok(Saved { created: false, json });
         }
-        let usage = tx
+        // Two counts, each by its own index range, as for plain jobs.
+        let active = tx
             .query_one(
-                "SELECT count(*) FILTER (WHERE state IN ('queued','running')),
-                    count(*) FILTER (WHERE created_at >=
-                        (date_trunc('day', now() AT TIME ZONE 'UTC') AT TIME ZONE 'UTC'))
-                 FROM pressjet_jobs WHERE project = $1 AND batch_index IS NOT NULL",
+                "SELECT count(*) FROM pressjet_jobs
+                 WHERE project = $1 AND state IN ('queued','running') AND batch_index IS NOT NULL",
                 &[&batch.project],
             )
             .await
-            .map_err(unavailable)?;
-        let (active, daily) = (usage.get::<_, i64>(0), usage.get::<_, i64>(1));
+            .map_err(unavailable)?
+            .get::<_, i64>(0);
+        let daily = tx
+            .query_one(
+                "SELECT count(*) FROM pressjet_jobs WHERE project = $1 AND batch_index IS NOT NULL
+                   AND created_at >= (date_trunc('day', now() AT TIME ZONE 'UTC') AT TIME ZONE 'UTC')",
+                &[&batch.project],
+            )
+            .await
+            .map_err(unavailable)?
+            .get::<_, i64>(0);
         if active + total as i64 > MAX_ACTIVE_RECORDS || daily + total as i64 > MAX_DAILY_RECORDS {
             return Err(Failure::new(429, "job_quota"));
         }
@@ -459,12 +481,13 @@ impl Batches {
             )
             .await
             .map_err(unavailable)?;
-        // Each failed record, with the reason it failed; the merge's own failure has no index.
+        // Each failed record, with the reason it failed. The merge's own failure has no index and comes
+        // first, so the cap on listed errors never cuts it off.
         let failures = client
             .query(
                 "SELECT batch_index, error, error_detail FROM pressjet_jobs
                  WHERE batch_id = $1 AND state = 'failed'
-                 ORDER BY batch_index NULLS LAST LIMIT $2",
+                 ORDER BY batch_index NULLS FIRST LIMIT $2",
                 &[&id, &MAX_LISTED_ERRORS],
             )
             .await
@@ -512,23 +535,31 @@ impl Batches {
     }
 }
 
+/// What a settled batch left waiting: a merge job in the queue, a completion notice in the outbox.
+/// The caller wakes them, so they do not wait for the next poll.
+#[derive(Clone, Copy, Debug, Default)]
+pub(super) struct Wake {
+    pub(super) queue: bool,
+    pub(super) outbox: bool,
+}
+
 /// Looks at a batch after one of its jobs finished, and does what the batch is waiting for. When
 /// the last record of a merged batch has finished, queues the job that joins the PDFs; when
 /// nothing is left to run, records the batch's outcome and queues its completion notice. Serialized
 /// by the batch's row, and each finishing job calls it after its own commit, so whichever job
 /// finishes last is the one that sees all of them finished.
-pub(super) async fn settle(database: &Database, id: &str) -> Result<(), Error> {
+pub(super) async fn settle(database: &Database, id: &str) -> Result<Wake, Error> {
     let mut client = database.get().await?;
     let tx = client.transaction().await?;
     let Some(batch) = tx
         .query_opt(
-            "SELECT project, output, request_hash FROM pressjet_batches
+            "SELECT project, output, request_hash, notify FROM pressjet_batches
              WHERE id = $1 AND state = 'running' FOR UPDATE",
             &[&id],
         )
         .await?
     else {
-        return Ok(());
+        return Ok(Wake::default());
     };
     let counts = tx
         .query_one(
@@ -545,7 +576,7 @@ pub(super) async fn settle(database: &Database, id: &str) -> Result<(), Error> {
         (counts.get::<_, i64>(0), counts.get::<_, i64>(1), counts.get::<_, i64>(2));
     let (merges, merge_state) = (counts.get::<_, i64>(3), counts.get::<_, Option<&str>>(4));
     if pending > 0 {
-        return Ok(());
+        return Ok(Wake::default());
     }
 
     let merged = batch.get::<_, &str>("output") == "merged";
@@ -570,10 +601,10 @@ pub(super) async fn settle(database: &Database, id: &str) -> Result<(), Error> {
         )
         .await?;
         tx.commit().await?;
-        return Ok(());
+        return Ok(Wake { queue: true, outbox: false });
     }
     if merged && merges > 0 && matches!(merge_state, Some("queued" | "running")) {
-        return Ok(());
+        return Ok(Wake::default());
     }
 
     let state = if merged && merge_state != Some("succeeded") && succeeded > 0 {
@@ -603,14 +634,15 @@ pub(super) async fn settle(database: &Database, id: &str) -> Result<(), Error> {
         )
         .await?;
     }
+    let notice = batch.get::<_, bool>("notify");
     tx.commit().await?;
 
-    Ok(())
+    Ok(Wake { queue: false, outbox: notice })
 }
 
 /// Settles the batches that are running but have nothing left to run: a worker that stopped after
 /// its job committed and before it settled the batch leaves one.
-pub(super) async fn settle_stalled(database: &Database) -> Result<(), Error> {
+pub(super) async fn settle_stalled(database: &Database) -> Result<Wake, Error> {
     let client = database.get().await?;
     let stalled = client
         .query(
@@ -622,11 +654,22 @@ pub(super) async fn settle_stalled(database: &Database) -> Result<(), Error> {
         )
         .await?;
     drop(client);
+    let mut wake = Wake::default();
     for row in stalled {
-        settle(database, row.get("id")).await?;
+        // One batch that cannot be settled holds up none of the others; the next sweep tries it
+        // again.
+        match settle(database, row.get("id")).await {
+            Ok(next) => {
+                wake.queue |= next.queue;
+                wake.outbox |= next.outbox;
+            }
+            Err(error) => {
+                eprintln!("PressJet batch {}: {}", row.get::<_, &str>("id"), error);
+            }
+        }
     }
 
-    Ok(())
+    Ok(wake)
 }
 
 /// Removes the batches that finished long ago and no longer have a job.

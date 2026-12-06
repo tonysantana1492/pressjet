@@ -331,7 +331,16 @@ async fn claim(
     let client = database.get().await?;
     let lease = REQUEST_TIMEOUT.as_secs_f64() + 5.0;
 
-    for source in [Source::Job, Source::Batch] {
+    // The source tried first alternates, so a long run of one kind of notice does not keep the
+    // other waiting; the other is tried whenever the first has none ready.
+    static TURN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+    let sources = if TURN.fetch_xor(true, std::sync::atomic::Ordering::Relaxed) {
+        [Source::Batch, Source::Job]
+    } else {
+        [Source::Job, Source::Batch]
+    };
+
+    for source in sources {
         let table = source.table();
         let row = client.query_opt(
             format!(
