@@ -41,7 +41,7 @@ PressJet is free to self-host, including for commercial products that render the
 
 ## Is there a hosted PressJet service?
 
-Not yet. PressJet runs on your infrastructure: Docker, Docker Compose, Kubernetes with a Helm chart, Vercel, or the Linux and macOS binaries. PressJet Cloud is a signing platform you deploy yourself.
+Not yet. PressJet runs on your infrastructure: Docker, Docker Compose, Kubernetes with a Helm chart, Vercel, or the Linux and macOS binaries. Despite its name, PressJet Cloud is a signing platform you deploy yourself, not a hosted service.
 
 [Read more](self-hosting.md)
 
@@ -59,13 +59,13 @@ PDF/A-2b, PDF/A-3b, PDF/A-4 and PDF/A-4f for archiving, PDF/UA-1 and PDF/UA-2 fo
 
 ## Can PressJet edit existing PDFs?
 
-Yes. It merges PDFs, paints stamps, signature images and watermarks over pages, redacts content permanently, encrypts with AES-256 and permissions, rasterizes pages to images, reorders, rotates, splits and extracts pages, and fills and flattens AcroForm fields.
+Yes. Over HTTP, the SDKs and the CLI it merges PDFs, paints stamps, signature images and watermarks over pages, rasterizes pages to images, encrypts with AES-256 and permissions, and signs. The CLI and Rust also redact content permanently and flatten forms, and Rust fills form fields. Reordering, rotating, splitting and extracting pages run in the browser packet builder, Rust and WebAssembly.
 
 [Read more](pdf-operations.md)
 
 ## What digital signatures does PressJet support?
 
-PAdES B-B, B-T, B-LT and B-LTA with RSA, RSA-PSS and ECDSA, DocMDP certification, sequential approvals, archive renewal and offline validation. Keys can come from a PKCS#12 file, a PKCS#11 HSM, AWS KMS, Azure Key Vault or Google Cloud KMS, and RFC 3161 timestamps and OCSP or CRL data are embedded for long-term validation.
+PAdES B-B, B-T, B-LT and B-LTA with RSA, RSA-PSS and ECDSA, DocMDP certification, sequential approvals, archive renewal and offline validation, with RFC 3161 timestamps and OCSP or CRL data embedded for long-term validation. The server signs with a PKCS#12 certificate; the Rust SDK can also use keys in a PKCS#11 HSM, AWS KMS, Azure Key Vault or Google Cloud KMS, or a remote signer.
 
 [Read more](pdf-signatures.md)
 

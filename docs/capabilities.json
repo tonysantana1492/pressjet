@@ -866,7 +866,7 @@
       "notes": "Runs on the PressJet Sign server at /cloud/v1: multi-document envelopes, signer/approver/witness/reader/cc roles, visual field placement, reminders, delegation, email and access codes, embedded signing, signed webhooks, envelope templates, bulk send, public forms, workflows, teams, OIDC SSO, MFA, audit chain, CSC and eID Easy signatures, Stripe billing. Contract in spec/cloud.openapi.yaml.",
       "openapi": [],
       "group": "Electronic signing",
-      "description": "Run a full electronic signature platform on your infrastructure: multi-document envelopes, signer, approver, witness, reader and copy roles, visual field placement, reminders, delegation, access codes, embedded signing, webhooks, envelope templates, bulk send, public forms, teams with SSO and MFA, an audit chain, and qualified signatures through CSC and eID Easy.",
+      "description": "Run a full electronic signature platform on your own infrastructure (it is self-hosted, not a hosted service): multi-document envelopes, signer, approver, witness, reader and copy roles, visual field placement, reminders, delegation, access codes, embedded signing, webhooks, envelope templates, bulk send, public forms, teams with SSO and MFA, an audit chain, and qualified signatures through CSC and eID Easy.",
       "docs": "cloud.md"
     },
     {
@@ -1460,7 +1460,7 @@
       "id": "template-builder",
       "name": "Visual template builder",
       "group": "Templates",
-      "description": "Compose a template from pages and blocks in the browser, bind blocks to sample data, and export it for the CLI, SDKs or server.",
+      "description": "Compose a template from pages and blocks in the browser, bind blocks to sample data, add tables and conditional blocks, and download the PDF or save the template.",
       "docs": "guides/visual-templates.md",
       "surfaces": [
         "Web"
