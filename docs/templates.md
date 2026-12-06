@@ -112,5 +112,5 @@ only that grammar can be saved as `{"v": 1, "root": ...}` and rendered anywhere.
 - [Template gallery](examples/index.md)
 - [Design templates with an AI agent](agents/templates.md)
 - Signing has its own templates: [PressJet Sign](signing.md) prepares agreements from a template,
-  and [PressJet Cloud envelope templates](cloud.md#workspace-templates-forms-and-bulk-sends) reuse
+  and [PressJet Cloud envelope templates](cloud/templates-and-bulk-send.md) reuse
   documents, recipients and fields.

@@ -48,6 +48,14 @@ act on the report it prints.
 - [Keys in an HSM or cloud KMS](https://pressjet.dev/docs/pdf-signatures/#algorithms-and-trust): Sign with keys held in a PKCS#11 HSM, AWS KMS, Azure Key Vault or Google Cloud KMS, or hand the digest to a remote signer and finish the signature later.
 - [PressJet Sign: signing server with sender and signer pages](https://pressjet.dev/docs/signing/): Send an agreement to up to 32 signers in sequential or parallel stages from your own server, with a sender dashboard, signer pages, email invitations, recorded consent, and a sealed PDF with signed evidence.
 - [PressJet Cloud: self-hosted e-signature platform](https://pressjet.dev/docs/cloud/): Run a full electronic signature platform on your infrastructure: multi-document envelopes, signer, approver, witness, reader and copy roles, visual field placement, reminders, delegation, access codes, embedded signing, webhooks, envelope templates, bulk send, public forms, teams with SSO and MFA, an audit chain, and qualified signatures through CSC and eID Easy.
+- [Multi-document envelopes, roles and field placement](https://pressjet.dev/docs/cloud/envelopes/): Send up to 16 PDFs to up to 128 recipients as signers, approvers, witnesses, readers or copies, place eleven field types on the pages in the sender panel, and add reminders, deadlines, delegation and reassignment.
+- [Signer verification codes and identity checks](https://pressjet.dev/docs/cloud/envelopes/): Require an emailed one-time code or a private access code before a recipient opens an agreement, verify legal names with eID Easy, and ask for MFA again at the point of signing.
+- [Embedded signing](https://pressjet.dev/docs/cloud/embedded-signing/): Show the PressJet Cloud signing page inside your application in an iframe, restricted to your origins, and react to its postMessage events.
+- [Agreement webhooks, events and reports](https://pressjet.dev/docs/cloud/webhooks-and-reports/): Receive HMAC-signed webhooks when agreements change, with a delivery log and retries, follow a server-sent event stream, and export agreement reports.
+- [Envelope templates, bulk send, public forms and workflows](https://pressjet.dev/docs/cloud/templates-and-bulk-send/): Reuse documents, recipients and fields as versioned envelope templates, send one agreement per CSV row, publish forms anyone can sign, schedule sends and chain agreements with conditional workflows.
+- [Personal certificates, remote and qualified signatures](https://pressjet.dev/docs/cloud/certificates/): Let signers sign with their own certificate, a remote certificate through the Cloud Signature Consortium API, or advanced and qualified electronic signatures and ID cards through eID Easy.
+- [Teams, roles, single sign-on and billing](https://pressjet.dev/docs/cloud/team-and-sign-in/): Run workspaces for teams with roles and invitations, OIDC single sign-on, Google and Microsoft sign-in, MFA, scoped integration keys, monthly plan limits and Stripe billing.
+- [Audit chain, verification page and regulated records](https://pressjet.dev/docs/cloud/security-and-compliance/): Keep a tamper-evident audit chain with SIEM export, issue a completion certificate, offer a public page that verifies a completed PDF by its hash, set retention and legal hold, and turn on 21 CFR Part 11-style regulated records.
 - [Signing API: agreements in your own database](https://pressjet.dev/docs/signing-library/): Run multi-signer agreements without PressJet storing them: each call returns the sealed envelope state and the effects to perform, and your application keeps them in its own database (tested with PostgreSQL, MySQL, MongoDB and SQLite).
 - [Signed evidence and audit trail](https://pressjet.dev/docs/signing-workflows/): Seal each completed agreement with CMS-signed evidence of who reviewed, consented and decided, verifiable offline with the bundled verifier.
 - [Durable jobs, batches and webhooks](https://pressjet.dev/docs/durable-jobs/): Render asynchronously with jobs that survive restarts, batches of up to 10,000 records merged or one file each, idempotency keys and signed completion webhooks.
@@ -120,14 +128,26 @@ act on the report it prints.
 
 - [Electronic signing overview](https://pressjet.dev/docs/signing-workflows/)
 - [PressJet Sign](https://pressjet.dev/docs/signing/)
-- [PressJet Cloud](https://pressjet.dev/docs/cloud/)
-- [Signing API (your own database)](https://pressjet.dev/docs/signing-library/)
 - [Sender and signer pages](https://pressjet.dev/docs/signing-pages/)
 - [PressJet Sign API reference](https://pressjet.dev/docs/signing-api/)
+- [PressJet Cloud](https://pressjet.dev/docs/cloud/)
+- [Cloud: envelopes](https://pressjet.dev/docs/cloud/envelopes/)
+- [Cloud: templates, bulk send and forms](https://pressjet.dev/docs/cloud/templates-and-bulk-send/)
+- [Cloud: embedded signing](https://pressjet.dev/docs/cloud/embedded-signing/)
+- [Cloud: webhooks and reports](https://pressjet.dev/docs/cloud/webhooks-and-reports/)
+- [Cloud: email delivery](https://pressjet.dev/docs/cloud/email/)
+- [Cloud: team and sign-in](https://pressjet.dev/docs/cloud/team-and-sign-in/)
+- [Cloud: certificates and qualified signatures](https://pressjet.dev/docs/cloud/certificates/)
+- [Cloud: organizations and billing](https://pressjet.dev/docs/cloud/billing/)
+- [Cloud: security and compliance](https://pressjet.dev/docs/cloud/security-and-compliance/)
+- [Cloud: deploy, verify and recover](https://pressjet.dev/docs/cloud/operations/)
+- [Signing API (your own database)](https://pressjet.dev/docs/signing-library/)
+- [Signing API recipes for your database](https://pressjet.dev/docs/integrations/databases/)
 - [PDF signatures, validation and encryption](https://pressjet.dev/docs/pdf-signatures/)
 
 ### Integrate
 
+- [Integrations](https://pressjet.dev/docs/integrations/)
 - [SDKs and frameworks](https://pressjet.dev/docs/sdks/)
 - [PDF operations](https://pressjet.dev/docs/pdf-operations/)
 - [HTTP API overview](https://pressjet.dev/docs/http-api/)

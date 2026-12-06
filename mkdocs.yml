@@ -54,12 +54,24 @@ nav:
   - Signing:
       - Electronic signing overview: signing-workflows.md
       - PressJet Sign: signing.md
-      - PressJet Cloud: cloud.md
-      - Signing API (your own database): signing-library.md
       - Sender and signer pages: signing-pages.md
       - PressJet Sign API reference: signing-api.md
+      - PressJet Cloud: cloud.md
+      - "Cloud: envelopes": cloud/envelopes.md
+      - "Cloud: templates, bulk send and forms": cloud/templates-and-bulk-send.md
+      - "Cloud: embedded signing": cloud/embedded-signing.md
+      - "Cloud: webhooks and reports": cloud/webhooks-and-reports.md
+      - "Cloud: email delivery": cloud/email.md
+      - "Cloud: team and sign-in": cloud/team-and-sign-in.md
+      - "Cloud: certificates and qualified signatures": cloud/certificates.md
+      - "Cloud: organizations and billing": cloud/billing.md
+      - "Cloud: security and compliance": cloud/security-and-compliance.md
+      - "Cloud: deploy, verify and recover": cloud/operations.md
+      - Signing API (your own database): signing-library.md
+      - Signing API recipes for your database: integrations/databases.md
       - PDF signatures, validation and encryption: pdf-signatures.md
   - Integrate:
+      - Integrations: integrations.md
       - SDKs and frameworks: sdks.md
       - PDF operations: pdf-operations.md
       - HTTP API overview: http-api.md

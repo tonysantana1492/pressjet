@@ -4,18 +4,18 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1" />
     <meta name="theme-color" content="#f7f5ee" />
-    <title>PressJet Sign · Self-hosted electronic signatures for PDFs</title>
+    <title>PressJet signing · Self-hosted electronic signature workflows</title>
     <link rel="icon" href="../pressjet-icon.svg" />
     <link rel="preload" href="../assets/fonts/Geist-Variable.woff2" as="font" type="font/woff2" crossorigin />
     <link rel="stylesheet" href="../assets/site.css" />
     <link rel="stylesheet" href="../assets/press.css" />
     <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Caveat:wght@500;600;700&amp;family=Permanent+Marker&amp;display=swap" />
     <link rel="canonical" href="https://pressjet.dev/signing/" />
-    <meta name="description" content="Send agreements to signers in order, seal the final PDF with your certificate and keep signed evidence, all on your own servers." />
+    <meta name="description" content="Self-hosted electronic signatures: PressJet Sign with sender and signer pages, PressJet Cloud with multi-document envelopes, roles, embedded signing, webhooks, templates, bulk send, SSO and qualified signatures, or the Signing API with agreements in your own database." />
     <meta property="og:type" content="website" />
     <meta property="og:url" content="https://pressjet.dev/signing/" />
-    <meta property="og:title" content="PressJet Sign · Self-hosted electronic signatures for PDFs" />
-    <meta property="og:description" content="Send agreements to signers in order, seal the final PDF with your certificate and keep signed evidence, all on your own servers." />
+    <meta property="og:title" content="PressJet signing · Self-hosted electronic signature workflows" />
+    <meta property="og:description" content="Self-hosted electronic signatures: PressJet Sign with sender and signer pages, PressJet Cloud with multi-document envelopes, roles, embedded signing, webhooks, templates, bulk send, SSO and qualified signatures, or the Signing API with agreements in your own database." />
     <meta property="og:site_name" content="PressJet" />
     <meta property="og:image" content="https://pressjet.dev/assets/pressjet-social-invoice-batch.jpg" />
     <meta name="twitter:card" content="summary_large_image" />
@@ -48,9 +48,9 @@
         </div>
         <div class="wrap sign-hero">
           <div class="stack" style="flex: 1 1 460px; min-width: 0; gap: 24px">
-            <span class="kicker">PressJet Sign · Beta 9</span>
+            <span class="kicker">Electronic signing · Beta 9</span>
             <h1 class="display sign-hero-title" style="font-size: clamp(48px, 6.6vw, 92px); line-height: 0.92; letter-spacing: -0.07em">Sign it in <em style="color: #fff4d6">ink</em>.<br />Seal it in <span style="font-family: var(--mono); font-weight: 500; letter-spacing: -0.06em; color: var(--accent)">math</span>.</h1>
-            <p class="lede" style="font-size: 19px; max-width: 500px">Send an agreement for signature from your own infrastructure. Each person reviews and signs in order. The workflow records consent and seals the final PDF with signed evidence.</p>
+            <p class="lede" style="font-size: 19px; max-width: 500px">Send agreements for signature from your own infrastructure. People review and sign in the order you choose, PressJet records their consent, and seals the final PDF with your certificate and signed evidence.</p>
             <div class="quick-actions">
               <a class="btn accent lg" href="../docs/signing-workflows/">Set up signing</a>
               <a class="btn cream lg" href="../beta.html#vercel-signing-demo">Deploy signing demo</a>
@@ -92,6 +92,37 @@
               </span>
             </div>
           </figure>
+        </div>
+      </section>
+
+
+      <section class="wrap stack" id="modes" style="padding-top: 72px; padding-bottom: 24px; gap: 18px" aria-labelledby="modes-title">
+        <div class="split">
+          <h2 class="h2" id="modes-title">Three ways <em>to sign</em>.</h2>
+          <p class="muted" style="margin: 0; max-width: 380px">All three run in the same image, on your servers, free to self-host.</p>
+        </div>
+        <div class="grid-cards feature-grid-pairs">
+          <a class="card feature-card" id="pressjet-sign" href="../docs/signing/"><div class="body"><span class="kicker" style="font-size: 12px">PressJet Sign</span><b class="title">Signing with pages included</b><span class="muted">A signing server with a sender dashboard and signer pages. Up to 32 signers in sequential or parallel stages, email invitations, a sealed PDF and signed evidence, stored in PostgreSQL.</span><code>pressjet signing serve</code><span class="card-action">Set up PressJet Sign →</span></div></a>
+          <a class="card feature-card" id="pressjet-cloud" href="../docs/cloud/"><div class="body"><span class="kicker" style="font-size: 12px">PressJet Cloud</span><b class="title">A full e-signature platform you host</b><span class="muted">Envelopes of up to 16 PDFs and 128 recipients with signer, approver, witness, reader and copy roles, reminders, embedded signing, webhooks, envelope templates, bulk send, teams with SSO and qualified signatures.</span><code>/cloud/v1/envelopes</code><span class="card-action">Explore PressJet Cloud →</span></div></a>
+          <a class="card feature-card" id="signing-api" href="../docs/signing-library/"><div class="body"><span class="kicker" style="font-size: 12px">Signing API</span><b class="title">Agreements in your own database</b><span class="muted">PressJet processes each step and returns the new state; your app stores it in its own database. Tested with PostgreSQL, MySQL, MongoDB and SQLite, from every SDK.</span><code>POST /v1/signing/decide</code><span class="card-action">Use your own database →</span></div></a>
+          <a class="card feature-card" id="compare-modes" href="../docs/signing-workflows/"><div class="body"><span class="kicker" style="font-size: 12px">Compare</span><b class="title">Which one fits?</b><span class="muted">Screens, storage, signer limits, identity checks, integrations and evidence for each mode, side by side.</span><code>docs/signing-workflows</code><span class="card-action">Compare the modes →</span></div></a>
+        </div>
+      </section>
+
+      <section class="wrap stack" id="platform" style="padding-top: 32px; padding-bottom: 24px; gap: 18px" aria-labelledby="platform-title">
+        <div class="split">
+          <h2 class="h2" id="platform-title">Everything a signing <em>platform</em> needs.</h2>
+          <p class="muted" style="margin: 0; max-width: 380px">PressJet Cloud, on the same server as PressJet Sign.</p>
+        </div>
+        <div class="grid-cards feature-grid-pairs">
+          <a class="card feature-card" href="../docs/cloud/envelopes/"><div class="body"><span class="kicker" style="font-size: 12px">Envelopes</span><b class="title">Many documents, many roles</b><span class="muted">Place eleven field types on the pages, choose the order, add deadlines and reminders, and let recipients delegate or be reassigned.</span><span class="card-action">Send an envelope →</span></div></a>
+          <a class="card feature-card" href="../docs/cloud/embedded-signing/"><div class="body"><span class="kicker" style="font-size: 12px">Embedded signing</span><b class="title">Sign inside your app</b><span class="muted">Show the signing page in an iframe restricted to your origins, and react to its events.</span><span class="card-action">Embed signing →</span></div></a>
+          <a class="card feature-card" href="../docs/cloud/webhooks-and-reports/"><div class="body"><span class="kicker" style="font-size: 12px">Webhooks · Events · Reports</span><b class="title">Know when anything changes</b><span class="muted">HMAC-signed webhooks with a delivery log and retries, an event stream and exportable reports.</span><span class="card-action">Receive webhooks →</span></div></a>
+          <a class="card feature-card" href="../docs/cloud/templates-and-bulk-send/"><div class="body"><span class="kicker" style="font-size: 12px">Templates · Bulk send · Forms</span><b class="title">Send a thousand at once</b><span class="muted">Envelope templates, one agreement per CSV row, public forms anyone can sign and conditional workflows.</span><span class="card-action">Reuse and scale →</span></div></a>
+          <a class="card feature-card" href="../docs/cloud/certificates/"><div class="body"><span class="kicker" style="font-size: 12px">CSC · eID Easy · Certificates</span><b class="title">Advanced and qualified signatures</b><span class="muted">Personal certificates, remote signing through the Cloud Signature Consortium, and advanced and qualified signatures and ID cards through eID Easy.</span><span class="card-action">Add qualified signing →</span></div></a>
+          <a class="card feature-card" href="../docs/cloud/envelopes/"><div class="body"><span class="kicker" style="font-size: 12px">Signer checks</span><b class="title">Know who is signing</b><span class="muted">Email one-time codes, private access codes, eID identity checks and MFA at the point of signing.</span><span class="card-action">Verify signers →</span></div></a>
+          <a class="card feature-card" href="../docs/cloud/team-and-sign-in/"><div class="body"><span class="kicker" style="font-size: 12px">Teams · SSO · Billing</span><b class="title">Run it for your whole company</b><span class="muted">Workspaces with roles, OIDC single sign-on, Google and Microsoft sign-in, integration keys, plan limits and Stripe billing.</span><span class="card-action">Set up your team →</span></div></a>
+          <a class="card feature-card" href="../docs/cloud/security-and-compliance/"><div class="body"><span class="kicker" style="font-size: 12px">Audit · Compliance</span><b class="title">Proof that holds up</b><span class="muted">A tamper-evident audit chain with SIEM export, a completion certificate, a public verification page, retention and legal hold, and regulated records.</span><span class="card-action">Review the controls →</span></div></a>
         </div>
       </section>
 
@@ -140,7 +171,7 @@
             <span class="kicker">For developers</span>
             <h2 class="h3" id="dev-title">Start an agreement <em>from your app</em>.</h2>
             <p class="lede" style="font-size: 16px">Prepare a revision from your template, then open an envelope for its signers. PressJet sends the invitations in order and publishes the sealed PDF and evidence.</p>
-            <a class="link" style="color: var(--peach)" href="../docs/signing-api/">All signing endpoints<span class="ext" aria-hidden="true"></span></a>
+            <a class="link" style="color: var(--peach)" href="../docs/signing-workflows/#which-api-is-which">All signing APIs<span class="ext" aria-hidden="true"></span></a>
           </div>
 <div class="codebox api-shell"><div class="bar"><span>HTTP sequence</span></div>
 <pre id="signing-workflow" tabindex="0"><span class="verb">POST</span> /v1/signing/revisions <span class="dim">→ revisionId, pdfSha256</span>
