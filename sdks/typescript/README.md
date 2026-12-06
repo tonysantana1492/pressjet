@@ -1,10 +1,12 @@
 # pressjet
 
-**Beta 9** · [Install this SDK from the versioned GitHub release](https://github.com/tonysantana1492/pressjet/blob/main/docs/beta.md#choose-an-sdk).
+**Beta 9** · [Documentation](https://pressjet.dev/docs/sdks/typescript/) · [What PressJet does](https://pressjet.dev/docs/features/)
 
-The official TypeScript and JavaScript SDK for [PressJet](https://github.com/tonysantana1492/pressjet),
-the open PDF rendering service. Build documents with plain functions or JSX, and render, preview,
-merge, rasterize and sign PDFs on a PressJet server.
+The official TypeScript and JavaScript SDK for [PressJet](https://pressjet.dev/), self-hosted PDF
+infrastructure. Build documents with plain functions, JSX or HTML and render them locally in Node.js
+or on a PressJet server. Render stored templates one at a time or in batches; preview, merge,
+overlay, rasterize, encrypt and sign PDFs (PAdES); and run e-signature agreements stored in your
+own database. The package also installs the `pressjet` CLI and its MCP server.
 
 - The HTTP client uses the runtime’s built-in fetch.
 - Runs on Node 22+, Deno, Bun, browsers and edge runtimes: it only needs `fetch`.

@@ -2,16 +2,18 @@
 
 <!-- mcp-name: dev.pressjet/pressjet -->
 
-**Beta 9** · [Install this SDK from the versioned GitHub release](https://github.com/tonysantana1492/pressjet/blob/main/docs/beta.md#choose-an-sdk).
+**Beta 9** · [Documentation](https://pressjet.dev/docs/sdks/python/) · [What PressJet does](https://pressjet.dev/docs/features/)
 
-The official Python SDK for [PressJet](https://github.com/tonysantana1492/pressjet), an open PDF
-rendering service. Build a document tree with plain functions and render it to PDF, preview it as
-images, draw flows, merge, rasterize and sign PDFs.
+The official Python SDK for [PressJet](https://pressjet.dev/), self-hosted PDF infrastructure.
+Render PDFs from HTML or a document tree built with plain functions, render stored templates one at
+a time or in batches, preview, merge, overlay, rasterize, encrypt and sign PDFs (PAdES), and run
+e-signature agreements stored in your own database. The Linux and macOS wheels also install the
+`pressjet` CLI and its MCP server.
 
 - Python 3.11+, fully typed (`py.typed`), no dependencies beyond the standard library.
 - A synchronous `Client` and an `asyncio` `AsyncClient` with the same methods.
 - Retries, timeouts and typed errors as described in the
-  [SDK design](https://github.com/tonysantana1492/pressjet/blob/main/docs/sdk-design.md).
+  [SDK design](https://pressjet.dev/docs/sdk-design/).
 
 ## Install
 

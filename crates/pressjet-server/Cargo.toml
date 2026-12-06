@@ -1,6 +1,6 @@
 [package]
 name = "pressjet-server"
-description = "The PressJet server: PDF rendering over HTTP with API keys, rate limits and isolated worker processes."
+description = "PressJet server and CLI: HTML and JSON to PDF over HTTP, templates, PDF operations, PAdES and e-signature workflows, durable jobs and an MCP server for AI agents."
 readme = "../../README.md"
 version.workspace = true
 edition.workspace = true
@@ -9,8 +9,10 @@ license-file.workspace = true
 publish.workspace = true
 repository.workspace = true
 authors.workspace = true
-keywords.workspace = true
-categories.workspace = true
+homepage.workspace = true
+documentation = "https://pressjet.dev/docs/cli/"
+keywords = ["pdf", "html-to-pdf", "server", "mcp", "cli"]
+categories = ["command-line-utilities", "web-programming::http-server", "rendering"]
 
 [[bin]]
 name = "pressjet"

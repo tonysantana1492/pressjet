@@ -1,12 +1,25 @@
 {
   "name": "pressjet",
-  "description": "PressJet tools for local PDF generation in Claude Code.",
-  "owner": { "name": "PressJet" },
+  "description": "PressJet: create, check, preview, merge and sign PDFs from Claude Code.",
+  "owner": {
+    "name": "PressJet"
+  },
   "plugins": [
     {
       "name": "pressjet",
       "source": "./plugins/claude-code",
-      "description": "Generate and check PDF invoices, reports and other documents with PressJet."
+      "description": "Create, check, preview, merge and sign PDFs (invoices, reports, contracts, statements) from JSON documents or reusable templates.",
+      "homepage": "https://pressjet.dev/docs/guides/claude-code-plugin/",
+      "keywords": [
+        "pdf",
+        "pdf-generation",
+        "invoice",
+        "report",
+        "template",
+        "mcp",
+        "pressjet"
+      ],
+      "category": "productivity"
     }
   ]
 }

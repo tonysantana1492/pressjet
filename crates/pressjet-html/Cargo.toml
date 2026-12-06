@@ -1,6 +1,6 @@
 [package]
 name = "pressjet-html"
-description = "Compiles print HTML and CSS into PressJet's native document tree, so HTML renders with the same engine as JSON."
+description = "HTML and print CSS to PDF without a browser: compiles HTML into PressJet's native document tree, so it renders with the same engine as JSON."
 readme = "../../README.md"
 version.workspace = true
 edition.workspace = true
@@ -9,8 +9,10 @@ license-file.workspace = true
 publish.workspace = true
 repository.workspace = true
 authors.workspace = true
-keywords.workspace = true
-categories.workspace = true
+homepage.workspace = true
+documentation = "https://pressjet.dev/docs/html/"
+keywords = ["pdf", "html-to-pdf", "html", "css", "print"]
+categories = ["rendering", "web-programming"]
 
 [dependencies]
 base64.workspace = true

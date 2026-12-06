@@ -36,19 +36,19 @@ await writeFile(join(destination, "index.cjs"), 'module.exports = require.resolv
 const platforms = {
   gnu: {
     name: `pressjet-linux-${arch}`,
-    description: `Native Pressjet PDF renderer for Linux ${arch} with glibc 2.28 or later`,
+    description: `PressJet native binary for Linux ${arch} (glibc 2.28 or later): PDF renderer, CLI and MCP server. Installed by the pressjet package.`,
     os: ["linux"],
     libc: ["glibc"],
   },
   musl: {
     name: `pressjet-linux-${arch}-musl`,
-    description: `Static native Pressjet PDF renderer for Linux ${arch} (musl, Alpine and older glibc)`,
+    description: `PressJet static native binary for Linux ${arch} (musl, Alpine and older glibc): PDF renderer, CLI and MCP server. Installed by the pressjet package.`,
     os: ["linux"],
     libc: ["musl"],
   },
   darwin: {
     name: `pressjet-darwin-${arch}`,
-    description: `Native Pressjet PDF renderer for macOS 12 or later on ${arch === "arm64" ? "Apple silicon" : "Intel"}`,
+    description: `PressJet native binary for macOS 12 or later on ${arch === "arm64" ? "Apple silicon" : "Intel"}: PDF renderer, CLI and MCP server. Installed by the pressjet package.`,
     os: ["darwin"],
   },
 };
@@ -60,8 +60,14 @@ const manifest = {
   description,
   license: "SEE LICENSE IN LICENSE.md",
   repository: { type: "git", url: "git+https://github.com/tonysantana1492/pressjet.git" },
+  homepage: "https://pressjet.dev/docs/sdks/typescript/",
+  keywords: ["pressjet", "pdf", "pdf-generation", "html-to-pdf", "cli", "mcp-server", "native-binary"],
   os,
   cpu: [arch],
   ...(libcs ? { libc: libcs } : {}),
 };
 await writeFile(join(destination, "package.json"), JSON.stringify(manifest, null, 2) + "\n");
+await writeFile(
+  join(destination, "README.md"),
+  `# ${name}\n\n${description}\n\nInstall [\`pressjet\`](https://www.npmjs.com/package/pressjet) instead: npm installs the binary for your platform automatically.\n\nPressJet renders PDFs from JSON or HTML without a browser, fills templates, edits and signs PDFs, and runs e-signature workflows. [Documentation](https://pressjet.dev/docs/) · [Website](https://pressjet.dev/)\n`,
+);

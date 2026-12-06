@@ -31,8 +31,7 @@ and PDF/UA-2 documents, where each field takes its place in the reading order.
 ```
 
 Render it like any other document with `pressjet render`, `POST /v1/generate` or an SDK. Every
-SDK can build fields: the TypeScript, Python and PHP builders have a `field` helper, and any SDK
-can send the JSON above.
+HTTP SDK can build fields with its `field` helper (`Field` in Go), or send the JSON above.
 
 ## Fill and flatten an existing form
 
