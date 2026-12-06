@@ -8,6 +8,7 @@
 <link rel="icon" href="/pressjet-icon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="/signing.css">
 <script src="/signing.js" defer></script>
+<script src="/cloud-workspace-home.js" defer></script>
 </head>
 <body>
 <div class="cloud">
@@ -48,16 +49,19 @@
 <label>Switch workspace <select id="workspace-picker-id"></select></label>
 <button type="submit" class="secondary">Open workspace</button>
 </form>
+<section class="home-stats" id="home-stats" aria-label="Last 30 days" hidden>
+<div class="stat dark"><span>Pending signatures</span><b id="home-pending">—</b><i id="home-pending-note">open agreements</i></div>
+<div class="stat"><span>Completed · 30 days</span><b id="home-completed">—</b><i>sealed and archived</i></div>
+<div class="stat"><span>Completion rate</span><b id="home-rate">—</b><i id="home-rate-note">of agreements sent</i></div>
+<div class="stat"><span>Time to complete</span><b id="home-mean">—</b><i>from send to sealed</i></div>
+</section>
 <div class="home-grid">
 <section class="card" aria-labelledby="workspace-signing-title">
 <span class="numbered">01</span>
-<h2 id="workspace-signing-title">Electronic signatures</h2>
-<p class="card-lede">Find agreements and follow their signing progress.</p>
-<ol class="list">
-<li class="row"><span class="tile">PDF</span><span class="grow"><b>Upload a PDF</b><span>Place signature and initials fields on its pages.</span></span></li>
-<li class="row"><span class="tile accent">SIG</span><span class="grow"><b>Send for signature</b><span>Recipients receive their own signing link.</span></span></li>
-<li class="row"><span class="tile good">LOG</span><span class="grow"><b>Follow the progress</b><span>See who opened, signed or declined.</span></span></li>
-</ol>
+<h2 id="workspace-signing-title">Needs attention <span class="pill warn" id="attention-count" hidden></span></h2>
+<p class="card-lede" id="attention-lede">Agreements still waiting for signatures, newest first.</p>
+<ol class="list attention" id="attention-list"></ol>
+<p class="fine" id="attention-empty" hidden>Nothing is waiting. New agreements appear here until everyone has signed.</p>
 <div class="actions"><a class="button secondary" href="/workspace/signing">Open agreements</a></div>
 </section>
 <section class="card" aria-labelledby="start-title">
