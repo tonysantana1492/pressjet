@@ -1,5 +1,7 @@
 # Render and edit PDFs in Rust
 
+The `pressjet` crate renders HTML and JSON to PDF inside your Rust process, with no server or browser, and fills forms, overlays, redacts, merges and signs PDFs, including sequential approvals and Signing API agreements.
+
 The in-process SDK is distributed separately from the HTTP server. It is published on crates.io
 ([API reference](https://docs.rs/pressjet/0.1.0-beta.9/pressjet/)):
 

@@ -1,5 +1,7 @@
 # Merge, overlay, rasterize, and sign PDFs
 
+These endpoints work with PDFs you already have: `POST /v1/merge` combines them, `POST /v1/overlay` paints stamps and watermarks, `POST /v1/rasterize` renders pages as images, and `POST /v1/sign` signs them.
+
 These endpoints operate on existing files. The JSON contract uses base64 for binary inputs. HTTP responses that contain PDF bytes can be saved directly.
 
 ## Merge PDFs

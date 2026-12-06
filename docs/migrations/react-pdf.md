@@ -1,5 +1,7 @@
 # Migrate from react-pdf
 
+PressJet can render your existing react-pdf components with the `@pressjet/wasm/react-pdf` adapter, or the same documents as JSX or HTML, and adds an HTTP server, PDF/A, PDF/UA, Factur-X and signatures. [PressJet vs react-pdf](../vs/react-pdf.md)
+
 Keep your data interfaces and component boundaries. Decide whether you want to stay with JSX or move to semantic HTML for print CSS and table pagination.
 
 | Current component | Native PressJet JSX | React HTML adapter |

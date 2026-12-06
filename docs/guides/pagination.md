@@ -1,5 +1,7 @@
 # Pagination and repeating headers
 
+PressJet flows content across as many pages as it needs. It repeats headers and footers on every page, prints page numbers and totals, repeats table headers, and keeps blocks, headings and rows together, in both JSON documents and HTML with print CSS.
+
 Start with the page dimensions your users need to print. Set page margins before laying out the body. Test with enough records to reach a second page.
 
 ## Set size, margins, and page numbers

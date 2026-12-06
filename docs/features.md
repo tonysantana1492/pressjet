@@ -31,7 +31,7 @@ This page lists all 58 capabilities, each with the guide that explains it. The
 - **[Reusable templates with data binding](templates.md)**. Save a layout once as a versioned template and render it with JSON data from the CLI, the SDKs, MCP or POST /v1/templates/{id}/render; text, images, barcodes and charts bind to data fields and lists repeat per record.
 - **[Versioned template registry](guides/template-registry.md)**. Store templates on the server from a directory or, with tenancy, as per-project revisions that are validated on upload, previewed, activated and rolled back; callers render the active revision by ID.
 - **[Starter templates](examples/index.md)**. Start from bundled dispatch-slip, dispatch-list and section-report templates in the npm package, and from the invoice, statement and shipping-label examples in the template gallery.
-- **[Visual template builder](guides/visual-templates.md)**. Compose a template from pages and blocks in the browser, bind blocks to sample data, and export it for the CLI, SDKs or server.
+- **[Visual template builder](guides/visual-templates.md)**. Compose a template from pages and blocks in the browser, bind blocks to sample data, add tables and conditional blocks, and download the PDF or save the template.
 
 ## PDF operations
 
@@ -59,7 +59,7 @@ This page lists all 58 capabilities, each with the guide that explains it. The
 ## Electronic signing
 
 - **[PressJet Sign: signing server with sender and signer pages](signing.md)**. Send an agreement to up to 32 signers in sequential or parallel stages from your own server, with a sender dashboard, signer pages, email invitations, recorded consent, and a sealed PDF with signed evidence.
-- **[PressJet Cloud: self-hosted e-signature platform](cloud.md)**. Run a full electronic signature platform on your infrastructure: multi-document envelopes, signer, approver, witness, reader and copy roles, visual field placement, reminders, delegation, access codes, embedded signing, webhooks, envelope templates, bulk send, public forms, teams with SSO and MFA, an audit chain, and qualified signatures through CSC and eID Easy.
+- **[PressJet Cloud: self-hosted e-signature platform](cloud.md)**. Run a full electronic signature platform on your own infrastructure (it is self-hosted, not a hosted service): multi-document envelopes, signer, approver, witness, reader and copy roles, visual field placement, reminders, delegation, access codes, embedded signing, webhooks, envelope templates, bulk send, public forms, teams with SSO and MFA, an audit chain, and qualified signatures through CSC and eID Easy.
 - **[Multi-document envelopes, roles and field placement](cloud/envelopes.md)**. Send up to 16 PDFs to up to 128 recipients as signers, approvers, witnesses, readers or copies, place eleven field types on the pages in the sender panel, and add reminders, deadlines, delegation and reassignment.
 - **[Signer verification codes and identity checks](cloud/envelopes.md)**. Require an emailed one-time code or a private access code before a recipient opens an agreement, verify legal names with eID Easy, and ask for MFA again at the point of signing.
 - **[Embedded signing](cloud/embedded-signing.md)**. Show the PressJet Cloud signing page inside your application in an iframe, restricted to your origins, and react to its postMessage events.

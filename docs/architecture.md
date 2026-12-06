@@ -1,5 +1,7 @@
 # Architecture
 
+PressJet is a Rust workspace: `pressjet-engine` lays out, paginates and writes PDFs, `pressjet-html` compiles print HTML into the engine's document tree, `pressjet-pades` signs and validates, and `pressjet-server` is the CLI, the HTTP server with isolated worker processes, the signing server and the MCP server.
+
 ```text
  client ──HTTP──▶ pressjet serve ──frames over stdin/stdout──▶ pressjet worker (×N)
                   │ keys, rate limits, CORS                    │ pressjet-engine

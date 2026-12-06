@@ -4,6 +4,8 @@ description: "Install PressJet Beta 9: one-command installer, Docker image, npm,
 
 # Install PressJet Beta 9
 
+Install PressJet with one command, run the Docker image, add an SDK from npm, PyPI, crates.io, the Go module proxy or Composer, or download the Linux and macOS binaries. Every channel carries Beta 9.
+
 [Download v0.1.0-beta.9](https://github.com/tonysantana1492/pressjet/releases/tag/v0.1.0-beta.9) · [Benchmarks](https://pressjet.dev/benchmarks/) · [Blog](https://pressjet.dev/blog/)
 
 The GitHub prerelease distributes the Linux x86-64 and ARM64 executables as a glibc build (the default, glibc 2.28 or later) and a static musl build (Alpine and older glibc), the macOS Apple silicon and Intel executables, the Node renderer packages for each of them, the TypeScript/JavaScript SDK, CLI wheels for glibc, musl and macOS, a universal Python SDK wheel and a source archive, Go and PHP SDK archives, the template gallery, and the WebAssembly SDK. The HTTP document format stays at version 1. Keep the binary, SDK and optional HTML worker on matching beta versions.

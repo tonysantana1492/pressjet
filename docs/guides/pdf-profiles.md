@@ -1,5 +1,7 @@
 # Accessible and archival PDFs
 
+Request a profile and PressJet writes a conforming file: PDF/UA-1 or PDF/UA-2 for accessibility, PDF/A-2b, PDF/A-3b, PDF/A-4 or PDF/A-4f for archiving, a PDF/A and PDF/UA combination, or a Factur-X and ZUGFeRD e-invoice. This guide shows how to request each one and validate the result.
+
 Choose the profile your recipient or workflow requires. PDF/UA targets document accessibility. PDF/A targets long-term preservation. A combination requires validation for each requested profile.
 
 ## Build a tagged document
