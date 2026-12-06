@@ -15,7 +15,7 @@ The latest tagged GitHub release is **v0.1.0-beta.9**. The documentation site bu
 | Go | `sdks/go/v0.1.0-beta.9` | [Module proxy metadata](https://proxy.golang.org/github.com/tonysantana1492/pressjet/sdks/go/@v/v0.1.0-beta.9.info) · [Install](beta.md#choose-an-sdk) |
 | PHP | Beta 9 ZIP through GitHub Releases | Use the Composer path repository in the [install guide](beta.md#choose-an-sdk). |
 | crates.io | `pressjet`, `pressjet-engine`, `pressjet-html` and `pressjet-pades` at `0.1.0-beta.9` | [Rust facade](https://docs.rs/pressjet/0.1.0-beta.9/pressjet/) · [Engine](https://docs.rs/pressjet-engine/0.1.0-beta.9/pressjet_engine/) · [HTML](https://docs.rs/pressjet-html/0.1.0-beta.9/pressjet_html/) · [PAdES](https://docs.rs/pressjet-pades/0.1.0-beta.9/pressjet_pades/) · [Rust guide](guides/rust.md) |
-| MCP Registry | `dev.pressjet/pressjet` Beta 7 | [Registry record](https://registry.modelcontextprotocol.io/v0.1/servers?search=dev.pressjet%2Fpressjet) |
+| MCP Registry | `dev.pressjet/pressjet` `0.1.0-beta.9` (latest) | [Registry record](https://registry.modelcontextprotocol.io/v0.1/servers?search=dev.pressjet%2Fpressjet) |
 | `main` | Source build | [Rust build](guides/rust.md) · [Deployment](self-hosting.md) · [Capability catalog](capabilities.md) |
 
 ## Published release · Beta 9 { #pressjet-beta-9 }
