@@ -83,6 +83,7 @@ act on the report it prints.
 ### Get started
 
 - [Overview](https://pressjet.dev/docs/)
+- [Frequently asked questions](https://pressjet.dev/docs/faq/)
 - [Generate your first PDF](https://pressjet.dev/docs/quickstart/)
 - [Choose where to run](https://pressjet.dev/docs/run-modes/)
 - [Install PressJet](https://pressjet.dev/docs/beta/)
@@ -111,9 +112,17 @@ act on the report it prints.
 - [Shipping labels](https://pressjet.dev/docs/examples/shipping-labels/)
 - [Design templates with an AI agent](https://pressjet.dev/docs/agents/templates/)
 
-### Migrate
+### Compare and migrate
 
 - [Compare alternatives](https://pressjet.dev/docs/comparison/)
+- [PressJet vs Forme](https://pressjet.dev/docs/vs/forme/)
+- [PressJet vs Gotenberg](https://pressjet.dev/docs/vs/gotenberg/)
+- [PressJet vs headless Chrome](https://pressjet.dev/docs/vs/chromium/)
+- [PressJet vs WeasyPrint](https://pressjet.dev/docs/vs/weasyprint/)
+- [PressJet vs react-pdf](https://pressjet.dev/docs/vs/react-pdf/)
+- [PressJet vs DocRaptor](https://pressjet.dev/docs/vs/docraptor/)
+- [PressJet vs Docusign](https://pressjet.dev/docs/vs/docusign/)
+- [PressJet vs SignuDoc](https://pressjet.dev/docs/vs/signudoc/)
 - [Plan a migration](https://pressjet.dev/docs/migrate-to-pressjet/)
 - [Puppeteer and Playwright](https://pressjet.dev/docs/migrations/chromium/)
 - [Gotenberg](https://pressjet.dev/docs/migrations/gotenberg/)
@@ -206,6 +215,8 @@ act on the report it prints.
 - [Get started](https://pressjet.dev/get-started/): Install the CLI, server or an SDK
 - [Agent setup playbook](https://pressjet.dev/get-started.md): Steps a coding agent follows to install and connect PressJet
 - [Blog](https://pressjet.dev/blog/): Integration guides and case studies
+- [FAQ](https://pressjet.dev/faq/): Short answers about templates, signing, standards, licensing and hosting
+- [Templates](https://pressjet.dev/templates/): Reusable PDF templates, the template registry and the visual builder
 - [Browser playground](https://pressjet.dev/playground/): Render JSON or HTML to PDF in the browser and compare both authoring paths, with no install.
 
 ## Optional

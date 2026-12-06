@@ -74,7 +74,7 @@ def footer(prefix):
           </div>
           {group("Product", [("Features", "features/"), ("Templates", "templates/"), ("Signing", "signing/"), ("Benchmarks", "benchmarks/"), ("Playground", "playground/"), ("Template builder", "template-builder/")])}
           {group("Developers", [("Get started", "get-started/"), ("Install beta", "beta.html"), ("Docs", docs), ("Changelog", docs + "changelog/"), ("HTML to PDF", "html-to-pdf/"), ("GitHub", github)])}
-          {group("Learn", [("Use cases", "use-cases/"), ("Digital signatures", "digital-signatures/"), ("Blog", "blog/"), ("Discussions", github + "/discussions"), ("Sponsor", "https://github.com/sponsors/tonysantana1492")])}
+          {group("Learn", [("Use cases", "use-cases/"), ("FAQ", "faq/"), ("Compare alternatives", docs + "comparison/"), ("Digital signatures", "digital-signatures/"), ("Blog", "blog/"), ("Discussions", github + "/discussions"), ("Sponsor", "https://github.com/sponsors/tonysantana1492")])}
         </div>
         <div class="footer-base"><span>© 2026 Tony Santana. PressJet is a project by <a href="https://tonysantana.dev" rel="author">Tony Santana</a>.</span><a href="{prefix}assets/NOTICES.txt">Logo and font notices</a></div>
       </div>
