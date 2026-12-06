@@ -29,8 +29,9 @@ Contact: privacy@pressjet.dev · [[POSTAL_ADDRESS]]
 - Card numbers. Stripe collects them directly, under its own privacy policy, as an independent
   controller.
 - IP addresses or user agents in the API access log.
-- Analytics or advertising data. The website has no analytics, cookies or trackers, and it loads
-  nothing from third-party sites.
+- Analytics or advertising data. The website has no analytics, cookies or trackers. Most pages load
+  fonts from Google Fonts (`fonts.googleapis.com`), so a visitor's IP address and browser details
+  reach Google when such a page is opened.
 
 The website is hosted on GitHub Pages. GitHub, as host, may process visitors' IP addresses under
 its own privacy statement. The browser examples on the site run on your device and send nothing to
@@ -81,7 +82,7 @@ California resident, you have the rights the CCPA gives, which this section cove
 ## Security
 
 We protect data with the measures described in the [DPA](dpa.md#annex-ii-security-measures). For
-example, documents are processed only in memory, secret keys are stored only as hashes, and all
+example, the stateless render API processes documents only in memory, secret keys are stored only as hashes, and all
 traffic is encrypted with TLS.
 
 ## Children

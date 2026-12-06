@@ -60,7 +60,7 @@
               <div class="pj-console">
                 <div class="pj-console-bar"><i></i><i></i><i></i><span>~ · zsh</span></div>
                 <ol class="pj-console-body" aria-hidden="true">
-                  <li><span class="c-prompt">$</span> docker run … pressjet:0.1.0-beta.7</li>
+                  <li><span class="c-prompt">$</span> docker run … pressjet:0.1.0-beta.9</li>
                   <li class="c-dim">listening on 127.0.0.1:8080</li>
                   <li><span class="c-prompt">$</span> curl …/health</li>
                   <li>{"status":<span class="c-str">"ok"</span>}</li>
@@ -82,26 +82,26 @@
         <h2 class="pj-h2" id="run-title">Choose how to run PressJet<span class="pj-dot">.</span></h2>
         <div class="seg" role="tablist" aria-label="Run mode" data-tabs="run" data-manual>
           <button type="button" role="tab" aria-selected="true" data-value="docker">Docker</button>
-          <button type="button" role="tab" aria-selected="false" data-value="binary">Linux binary</button>
+          <button type="button" role="tab" aria-selected="false" data-value="binary">Binary</button>
           <button type="button" role="tab" aria-selected="false" data-value="browser">Browser only</button>
         </div>
         <div class="stack" data-for="run" data-value="docker">
-          <p>Start the published Beta 7 API. You need Docker, OpenSSL and curl.</p>
+          <p>Start the published Beta 9 API. You need Docker, OpenSSL and curl.</p>
           <div class="codebox">
             <div class="bar"><span>Shell</span><button type="button" class="copy" data-copy="#run-docker">Copy</button></div>
 <pre id="run-docker" tabindex="0">export PRESSJET_API_KEY="$(openssl rand -hex 32)"
 docker run --rm --detach --name pressjet-quickstart \
   --publish 127.0.0.1:8080:8080 \
   --env PRESSJET_API_KEY \
-  ghcr.io/tonysantana1492/pressjet:0.1.0-beta.7</pre>
+  ghcr.io/tonysantana1492/pressjet:0.1.0-beta.9</pre>
           </div>
         </div>
         <div class="stack" data-for="run" data-value="binary" hidden>
-          <p>Download the Beta 7 executable for Linux x86-64 or ARM64. You need the GitHub CLI, OpenSSL and curl. Run the next steps in the same terminal.</p>
+          <p>Download the Beta 9 executable for Linux (glibc 2.28 or later) on x86-64 or ARM64. On Alpine or an older glibc, replace <code>gnu</code> with <code>musl</code> in the name. On macOS, use <code>aarch64-apple-darwin</code> or <code>x86_64-apple-darwin</code>. You need the GitHub CLI, OpenSSL and curl. Run the next steps in the same terminal.</p>
           <div class="codebox">
             <div class="bar"><span>Shell</span><button type="button" class="copy" data-copy="#run-binary">Copy</button></div>
-<pre id="run-binary" tabindex="0">tag=v0.1.0-beta.7
-name="pressjet-$tag-$(uname -m)-unknown-linux-musl"
+<pre id="run-binary" tabindex="0">tag=v0.1.0-beta.9
+name="pressjet-$tag-$(uname -m)-unknown-linux-gnu"
 gh release download "$tag" -R tonysantana1492/pressjet \
   -p "$name.tar.gz" -p "$name.tar.gz.sha256"
 sha256sum -c "$name.tar.gz.sha256"
@@ -152,35 +152,35 @@ pressjet_pid=$!</pre>
                 <button type="button" role="tab" aria-selected="false" data-value="wasm">Browser</button>
               </div>
               <div class="codebox" data-for="sdk" data-value="node">
-                <div class="bar"><span>Node.js 22+ · Linux x64 or ARM64</span><button type="button" class="copy" data-copy="#sdk-node">Copy</button></div>
-<pre id="sdk-node" tabindex="0">release=https://github.com/tonysantana1492/pressjet/releases/download/v0.1.0-beta.7
+                <div class="bar"><span>Node.js 22+ · Linux glibc 2.28+, x64 or ARM64</span><button type="button" class="copy" data-copy="#sdk-node">Copy</button></div>
+<pre id="sdk-node" tabindex="0">release=https://github.com/tonysantana1492/pressjet/releases/download/v0.1.0-beta.9
 arch=$(node -p 'process.arch')
-npm install "$release/pressjet-0.1.0-beta.7.tgz" "$release/pressjet-linux-$arch-0.1.0-beta.7.tgz"</pre>
+npm install "$release/pressjet-0.1.0-beta.9.tgz" "$release/pressjet-linux-$arch-0.1.0-beta.9.tgz"</pre>
               </div>
               <div class="codebox" data-for="sdk" data-value="python" hidden>
-                <div class="bar"><span>Python 3.11+ · in a virtual environment</span><button type="button" class="copy" data-copy="#sdk-python">Copy</button></div>
-<pre id="sdk-python" tabindex="0">release=https://github.com/tonysantana1492/pressjet/releases/download/v0.1.0-beta.7
+                <div class="bar"><span>Python 3.11+ · Linux glibc 2.28+ · in a virtual environment</span><button type="button" class="copy" data-copy="#sdk-python">Copy</button></div>
+<pre id="sdk-python" tabindex="0">release=https://github.com/tonysantana1492/pressjet/releases/download/v0.1.0-beta.9
 arch=$(uname -m)
-python -m pip install "$release/pressjet-0.1.0b7-py3-none-manylinux_2_17_$arch.musllinux_1_2_$arch.whl"</pre>
+python -m pip install "$release/pressjet-0.1.0b9-py3-none-manylinux_2_28_$arch.whl"</pre>
               </div>
               <div class="codebox" data-for="sdk" data-value="go" hidden>
                 <div class="bar"><span>Go 1.26+</span><button type="button" class="copy" data-copy="#sdk-go">Copy</button></div>
-<pre id="sdk-go" tabindex="0">go get github.com/tonysantana1492/pressjet/sdks/go@v0.1.0-beta.7</pre>
+<pre id="sdk-go" tabindex="0">go get github.com/tonysantana1492/pressjet/sdks/go@v0.1.0-beta.9</pre>
               </div>
               <div class="codebox" data-for="sdk" data-value="php" hidden>
                 <div class="bar"><span>PHP 8.3+ · Composer path repository</span><button type="button" class="copy" data-copy="#sdk-php">Copy</button></div>
-<pre id="sdk-php" tabindex="0">gh release download v0.1.0-beta.7 -R tonysantana1492/pressjet -p pressjet-php-v0.1.0-beta.7.zip
+<pre id="sdk-php" tabindex="0">gh release download v0.1.0-beta.9 -R tonysantana1492/pressjet -p pressjet-php-v0.1.0-beta.9.zip
 mkdir -p packages/pressjet
-unzip -q pressjet-php-v0.1.0-beta.7.zip -d packages/pressjet
-composer config repositories.pressjet '{"type":"path","url":"packages/pressjet","options":{"versions":{"pressjet/pressjet":"0.1.0-beta.7"}}}'
-composer require pressjet/pressjet:0.1.0-beta.7</pre>
+unzip -q pressjet-php-v0.1.0-beta.9.zip -d packages/pressjet
+composer config repositories.pressjet '{"type":"path","url":"packages/pressjet","options":{"versions":{"pressjet/pressjet":"0.1.0-beta.9"}}}'
+composer require pressjet/pressjet:0.1.0-beta.9</pre>
               </div>
               <div class="codebox" data-for="sdk" data-value="wasm" hidden>
                 <div class="bar"><span>Browser and edge workers · React, Preact, Vue and Svelte</span><button type="button" class="copy" data-copy="#sdk-wasm">Copy</button></div>
-<pre id="sdk-wasm" tabindex="0">gh release download v0.1.0-beta.7 -R tonysantana1492/pressjet \
-  -p pressjet-wasm-0.1.0-beta.7.tgz -p pressjet-wasm-0.1.0-beta.7.tgz.sha256
-sha256sum -c pressjet-wasm-0.1.0-beta.7.tgz.sha256
-npm install ./pressjet-wasm-0.1.0-beta.7.tgz</pre>
+<pre id="sdk-wasm" tabindex="0">gh release download v0.1.0-beta.9 -R tonysantana1492/pressjet \
+  -p pressjet-wasm-0.1.0-beta.9.tgz -p pressjet-wasm-0.1.0-beta.9.tgz.sha256
+sha256sum -c pressjet-wasm-0.1.0-beta.9.tgz.sha256
+npm install ./pressjet-wasm-0.1.0-beta.9.tgz</pre>
               </div>
               <div class="quick-actions"><a class="btn sm" href="../docs/sdks/">SDK guides and examples</a></div>
 

@@ -43,7 +43,7 @@ as `FIDELITY_COMMIT`.
 ## Gate A: same bytes or same look (`golden.py`)
 
 `golden.json` records, per fixture, the commit whose output is the reference (`baseline`,
-`7ed026a` for every fixture) and the sha256 of the PDF it renders (`pdf`), plus the poppler
+`7ed026a` for 30 of the 34 fixtures; `spec-defects`, `justify-hyphenate`, `gradient-card` and `shadow-card` were accepted later) and the sha256 of the PDF it renders (`pdf`), plus the poppler
 version it was recorded with. `html` fixtures also carry `tree`: the sha256 of the native JSON
 tree `pressjet compile <file.html>` prints on stdout.
 
@@ -200,7 +200,7 @@ harmless variant / weakest border defect, ink per pixel of length):
 
 (28 fixtures: `invoice-500`, `invoice-6600`, `report-240` and `lease50` were left out of this wide
 sweep for time, which also predates treating the page beyond its edge as white; the final run
-below covers all 32.)
+below covers all 32, the corpus size at `c05ade5`; it has 34 fixtures now.)
 
 Without the edge allowance no setting works (harmless up to 213, borders from 102); with it,
 128-pixel segments give the widest margin and a window of 4 the best of those at share 0.35.
@@ -238,7 +238,7 @@ Known floors:
   pixel, which the one-pixel tolerances absorb; 1.5 pt (three pixels) fails (tile 18.8 %, ink
   1273). Images carry no word boxes.
 
-Measured margins on `c05ade5` with poppler 25.03.0 (`calibrate.py`, all 32 fixtures and 7
+Measured margins on `c05ade5` with poppler 25.03.0 (`calibrate.py`, all 32 fixtures of the corpus at that commit (34 now) and 7
 variants, 0 on the wrong side: every harmless variant passes, every defect fails):
 
 | check | limit | harmless worst | defects |
@@ -402,7 +402,7 @@ Fixtures known to differ from Chromium by design stay in and only record their d
 `margin-boxes` uses `string-set` and running elements in page margin boxes, and
 `justify-hyphenate` relies on `hyphens: auto`.
 
-### Baseline (`c05ade5`, poppler 25.03.0, Chromium 156.0.8078.108)
+### Baseline (recorded at `c05ade5`, ratcheted since; poppler 25.03.0, Chromium 156.0.8078.108)
 
 | fixture | pages (Pressjet / Chromium) | text | strict | tolerant | worst page | words_close | worst page word mean (pt) | word_delta_pt |
 |---|---|---|---|---|---|---|---|---|
@@ -425,9 +425,11 @@ Fixtures known to differ from Chromium by design stay in and only record their d
 | floats | 1 / 1 | differs | 8.53 % | 7.72 % | 7.72 % | 0 | 170.61 | inf |
 | margin-boxes | 3 / 3 | differs | 0.89 % | 0.72 % | 1.64 % | 4 | 22.64 | inf |
 | lists-nested | 1 / 1 | differs | 3.92 % | 3.36 % | 3.36 % | 0 | 12.67 | inf |
-| justify-hyphenate | 1 / 1 | differs | 5.21 % | 4.21 % | 4.21 % | 0 | 100.80 | inf |
+| justify-hyphenate | 1 / 1 | differs | 5.11 % | 4.12 % | 4.12 % | 0 | 88.16 | inf |
 | rtl-arabic-hebrew | 1 / 1 | differs | 3.26 % | 2.84 % | 2.84 % | 0 | 67.00 | inf |
 | borders-radius-backgrounds | 1 / 1 | differs | 14.05 % | 8.37 % | 8.37 % | 0 | 293.69 | inf |
+| gradient-card | 1 / 1 | same | 6.74 % | 0.42 % | 0.42 % | 14 | 0.46 | 0.991 |
+| shadow-card | 1 / 1 | same | 11.92 % | 2.72 % | 2.72 % | 0 | 5.53 | 5.973 |
 
 Worst five by `tolerant`, the input to Phase F:
 
@@ -441,9 +443,9 @@ The three leases are one document family (`bench/leases`) with the same worst wo
 likely share a cause; next come `addendum` 7.77 % (the same family) and `floats` 7.72 %. Of the
 fixtures whose words all match, `mixed-font-baseline` (14.2 pt), `simple-invoice` (12.4 pt) and the
 leases (9.6 pt) are furthest; twelve fixtures have `word_delta_pt` `inf`. `words_close` is 0 on
-thirteen fixtures: on them no word lies within 0.5 pt of Chromium's (a vertical offset of the whole
+fourteen of the 24 fixtures: on them no word lies within 0.5 pt of Chromium's (a vertical offset of the whole
 text is enough), so it guards word positions only on `notice`, `addendum`, the leases, `site-html`,
-`table-page-break`, `mixed-font-baseline` and `margin-boxes`; elsewhere word positions are held by
+`table-page-break`, `mixed-font-baseline`, `margin-boxes` and `gradient-card`; elsewhere word positions are held by
 `word_mean_pages`. Where the text wraps differently from Chromium's, the longest common subsequence
 pairs some words with occurrences lines away, so those means run to tens or hundreds of points
 (`borders-radius-backgrounds` 293.7, `floats` 170.6); they still hold the pairing as recorded, and a

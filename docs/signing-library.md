@@ -1,9 +1,8 @@
 # Signing with your own database
 
-This interface requires a development build from main. See
-[release availability](release-notes.md) and [electronic signing responsibilities](signing-workflows.md).
+See [release availability](release-notes.md) and [electronic signing responsibilities](signing-workflows.md).
 
-**Requires the Beta 9 release candidate or a newer server.** If you installed Beta 7, start with the [PostgreSQL signing pilot](signing.md).
+**Requires Beta 9 or a newer server.** If you installed Beta 7, start with the [PostgreSQL signing pilot](signing.md).
 
 PressJet can run a multi-signer agreement without keeping any of it. Your application stores each
 agreement, called an *envelope*, in its own database: PostgreSQL, MySQL, MongoDB or any store that
@@ -27,7 +26,7 @@ next to your own data, or want to sign your own PDFs with drawn signatures.
 | Signatures | Typed name and initials | Typed, or a drawn PNG |
 | After completion | Download the sealed PDF and evidence | Also void the agreement and issue a VOIDED copy |
 | The signer's IP address and browser | Seen by PressJet on the connection | Reported by your application |
-| Evidence format | `pressjet-signing-evidence-v1` | `pressjet-signing-evidence-v2` |
+| Evidence format | `pressjet-signing-evidence-v1`, or `-v3` for staged agreements | `pressjet-signing-evidence-v2` |
 
 The Python, TypeScript, Go and PHP SDKs each have a signing group with the same eleven methods. The
 Rust SDK runs the same steps in-process:

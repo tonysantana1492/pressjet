@@ -7,7 +7,7 @@
 
 - **No one has registered or applied for "PRESSJET" as a word mark** at the USPTO, nor at the EU and
   national offices that TMview covers.
-- The package names and GitHub names are free. **pressjet.com and pressjet.io are taken.**
+- The package and GitHub names were free on the search date; the crates.io, npm and PyPI names are now used by this project's published packages. **pressjet.com and pressjet.io are taken.**
 - The main risk comes from marks with the same words in printing machinery, especially
   Fujifilm's pending **JET PRESS** application, which also covers class 9.
 - Recommendation: file at the USPTO in classes 9 and 42, describing the goods as PDF document
@@ -42,9 +42,10 @@ Several marks in the results combine "PRESS" with something else: PRESSNET (Niko
 
 | Item | Status |
 | --- | --- |
-| crates.io `pressjet`, npm `pressjet`, PyPI `pressjet`, Packagist `pressjet/pressjet` | Free. Publish or reserve them before someone else does |
+| crates.io `pressjet`, npm `pressjet`, PyPI `pressjet` | Free on the search date. Now used by this project's published packages ([release notes](../release-notes.md)) |
+| Packagist `pressjet/pressjet` | Free on the search date |
 | GitHub `pressjet` (org or user) | Free. Create the organization |
-| pressjet.dev, pressjet.app, pressjet.net | Free. **Register pressjet.dev now:** the legal drafts use privacy@pressjet.dev |
+| pressjet.dev, pressjet.app, pressjet.net | Free on the search date. pressjet.dev now serves this project's website, and the legal drafts use privacy@pressjet.dev |
 | pressjet.com | Registered since 2004 and parked for sale on Afternic |
 | pressjet.io | Registered by someone else, with no website (Hetzner DNS) |
 
@@ -62,8 +63,8 @@ US examiners and courts compare the overall impression of the marks and how rela
 
 ## Next steps
 
-1. Register pressjet.dev and create the GitHub organization. Reserve the package names by
-   publishing the 0.1.0 SDKs under those names.
+1. Create the GitHub organization if wanted. pressjet.dev and the crates.io, npm and PyPI package
+   names are already in use by this project.
 2. Ask a US trademark attorney for a clearance opinion on the Fujifilm JET PRESS conflict. A flat fee
    is typically a few hundred to about US$1,500.
 3. If the opinion is positive, file at the USPTO on the Base application (US$350 per class):

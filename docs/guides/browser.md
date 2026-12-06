@@ -37,7 +37,7 @@ const { pdf, diagnostics } = await renderPdf(renderer, <Invoice number="42" />, 
 });
 ```
 
-On main, `@pressjet/wasm/react-pdf` separately maps a supported subset of
+`@pressjet/wasm/react-pdf` separately maps a supported subset of
 `@react-pdf/renderer` components. This is component compatibility for migration, with a
 different line breaker and documented differences in nodes and styles.
 [Adapter and limitations](../../sdks/wasm/README.md#render-existing-react-pdf-components)

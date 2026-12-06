@@ -27,7 +27,7 @@ bundled database with more than one replica.
 Make a key and a key file, then install with it:
 
 ```sh
-docker run --rm ghcr.io/tonysantana1492/pressjet:0.1.0-beta.7 keys new --id my-backend
+docker run --rm ghcr.io/tonysantana1492/pressjet:0.1.0-beta.9 keys new --id my-backend
 # Keep the printed API key for the client; put the key file entry in keys.json:
 #   {"keys": [{"id": "my-backend", "hash": "sha256:..."}]}
 kubectl create secret generic pressjet-keys --from-file=keys.json
@@ -42,7 +42,7 @@ kubectl port-forward svc/pressjet 8080:80
 curl http://127.0.0.1:8080/health
 ```
 
-Add keys by updating the Secret: the server reads the new file within a minute, without restarting.
+Add keys by updating the Secret: the server reloads the file within 5 seconds of Kubernetes updating the mounted file, which Kubernetes does on its own schedule, without restarting.
 
 ## Size it
 

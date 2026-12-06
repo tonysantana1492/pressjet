@@ -85,6 +85,10 @@ Lengths are points. "Past" an edge means by more than 0.5 pt.
 | `ignored_css` | warning | HTML only: a property, at-rule, selector or page size the print profile cannot honour; it is left out. | |
 | `ignored_html` | warning | HTML only: content that is not rendered, such as scripts. | |
 | `missing_resource` | error or warning | HTML only: an image that is not attached (error), or a style sheet or font file that is not (warning). | |
+| `html_too_deep` | error | HTML only: elements nest more than 512 levels deep (`<html>` counts as the first). | |
+| `html_too_many_elements` | error | HTML only: the parser would create far more elements than the size of the HTML explains. | |
+| `html_too_large` | error | HTML only: more elements and comments, styles or layout nodes than a document within the server's node limit can hold. See [HTML](html.md). | |
+| `unsupported_svg` | error | HTML only: an inline SVG the renderer cannot draw. See [HTML](html.md). | |
 
 ## What it does not see
 
@@ -100,7 +104,7 @@ document format can produce it. The definitions above are the contract; the fixt
 
 ## Inspection report
 
-`pressjet check` says what is wrong. On main, `pressjet inspect` explains how the document was laid out: the
+`pressjet check` says what is wrong. `pressjet inspect` explains how the document was laid out: the
 pages, why a block broke or moved to the next page, how long each phase took and which fonts were
 used. The JSON report (`--json-report`) also lists every box on its page. It renders the document, so it can also write the PDF.
 

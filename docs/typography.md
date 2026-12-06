@@ -1,12 +1,12 @@
 # Advanced typography
 
 Pressjet composes a paragraph from shaped glyphs, inline objects and Unicode break opportunities.
-The development engine uses **HarfRust 0.12**. Beta 7 used Rustybuzz and already supported
+The engine uses **HarfRust 0.16**. Beta 7 used Rustybuzz and already supported
 OpenType shaping, bidirectional text, First Fit and discretionary soft hyphens. The properties that
 tune composition, `textWrap`, `hyphens`, `fontFeatureSettings`, `fontVariantNumeric`, `maxLines`
 and `textOverflow`, are described in the [document format](document-format.md#styles).
 [Engine dependencies](../crates/pressjet-engine/Cargo.toml) ·
-[Beta 7 text implementation](https://github.com/tonysantana1492/pressjet/blob/v0.1.0-beta.7/crates/pressjet-engine/src/layout/text.rs)
+[Beta 9 text implementation](https://github.com/tonysantana1492/pressjet/blob/v0.1.0-beta.9/crates/pressjet-engine/src/layout/text.rs)
 
 ## Shape character runs
 
@@ -60,7 +60,7 @@ whitespace wrapper.
 The paginator consumes line ranges and enforces the available height, `orphans`, `widows`,
 keep rules and explicit breaks. Pagination reuses measured lines when the width and layout
 permit. For a page in a narrow column, look at `check` findings for broken words, overflow
-and missing glyphs, and use development `inspect` to inspect the resolved fonts and cuts.
+and missing glyphs, and use `inspect` to inspect the resolved fonts and cuts.
 [Pagination and tests](../crates/pressjet-engine/src/layout/paginate.rs) ·
 [Layout diagnostics](layout-report.md) · [Inspection schema](../spec/inspection.schema.json)
 
@@ -87,7 +87,7 @@ DejaVu Sans. Test representative text with the real fonts for each language and 
 
 ## Reuse and bound expensive work
 
-On main, built-in fonts load lazily from static bytes. Installed faces are shared per process.
+Built-in fonts load lazily from static bytes. Installed faces are shared per process.
 Request font-cache keys include the caller scope, face metadata and a content digest. The cache
 is bounded by entry count and estimated bytes. Admission bounds source size and shaping metadata,
 including expanded OpenType tables. A face retains its HarfRust shaper data and a small set of

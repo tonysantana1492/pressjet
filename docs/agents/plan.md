@@ -1,7 +1,7 @@
 # Pressjet for AI agents: plan
 
 The initial 16-session study established a baseline for the agent workflow. The follow-up
-compares the default and Pressjet configurations across 72 sessions. Beta 2 ships the native CLI
+compares the default and Pressjet configurations across 72 sessions. The native CLI ships
 through npm and PyPI, with clean installs verified on both supported Linux architectures. The
 TypeScript SDK includes local templates with data and bounded expansion.
 [Agent benchmark](../../reports/pdf-agent-benchmark.md) · [Template authoring and scaling](../../reports/pdf-generation-tokens.md)
@@ -55,8 +55,7 @@ repetition per cell, so it indicates and does not prove.
   agent still writes code; the gain is that the code describes a layout instead of drawing one.
   Templates with data (phase 3), with loops in the format, would remove the script and are now
   the item with the largest expected effect on tokens.
-- The authoring format gate: 5 of 8 Pressjet runs rendered on the first try and the other 3 were
-  refused once and rendered on the second. The refusals were two mistakes: `marginVertical` (which
+- The authoring format gate: some Pressjet runs were refused once and rendered on the second try. The refusals were two mistakes: `marginVertical` (which
   the format lacks although it has `paddingVertical`) and `fixed` written inside `style`. Both
   point at the format, not at the model: add `marginVertical` and `marginHorizontal` to the
   specification, and the report now says where `fixed` belongs. The JSON tree stays; no new markup
@@ -100,9 +99,9 @@ not, keep the tree and publish provider-safe schema profiles for structured outp
 
 ### Phase 2: MCP in the binary
 
-- Implemented in source: [`pressjet mcp` over stdio](README.md#connect-an-mcp-client-over-stdio),
+- Implemented: [`pressjet mcp` over stdio](README.md#connect-an-mcp-client-over-stdio),
   with the 2026-07-28 stateless revision and the 2025-11-25 handshake.
-- Implemented in source: [`POST /mcp` over Streamable HTTP](README.md#connect-an-mcp-client-over-http)
+- Implemented: [`POST /mcp` over Streamable HTTP](README.md#connect-an-mcp-client-over-http)
   on the existing server, with scoped artifact links and authenticated downloads.
 - Tools, one operation each, with `title` and `readOnlyHint` or `destructiveHint`:
   `check_document` (read), `render_document` (write), `preview_pages` (writes local PNGs over stdio), `merge_pdfs`
@@ -125,7 +124,7 @@ not, keep the tree and publish provider-safe schema profiles for structured outp
   `pressjet-template`. Beta 3 also provides `pressjet template check` and
   `pressjet template render` for the same v1 files.
   [Authoring contract and examples](templates.md)
-- Hosted templates stored by content digest and rendered with data (`template` + `data`), so a repeated
+- Hosted templates, stored by content digest and rendered with data (`template` + `data`), so a repeated
   document spends no layout tokens. The agent designs the template once and proves it with the
   layout report.
 - JSON Patch editing for the remote MCP channel only. In the sandbox the document is a file the

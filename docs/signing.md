@@ -4,8 +4,7 @@ badge: Pilot
 
 # Local native signing pilot
 
-This guide describes the development pilot. The Beta 7 server supports two ordered recipients.
-Main expands the workflow to up to 32 participants. See the
+This guide describes the pilot. A workflow has up to 32 participants. See the
 [workflow comparison](signing-workflows.md) for the storage-neutral signing API and each
 integration's responsibilities.
 
@@ -134,7 +133,7 @@ A customer can host their own sender dashboard, signer page, or both. The signin
 document preparation, recipient authorization, turn order, consent, receipts, retries and
 publication. Use the same endpoints for the built-in and custom experiences.
 
-The [sender and signer pages](signing-pages.md) guide covers the built-in workspace, opening the panel from your application, and custom pages. The [signing API](signing-api.md) lists every endpoint and the evidence each acceptance records.
+The [sender and signer pages](signing-pages.md) guide covers the built-in workspace, opening the panel from your application, and custom pages. The [signing API](signing-api.md) lists the sender, recipient and panel-session endpoints and the evidence each acceptance records. The OIDC sign-in routes are described in [Pressjet Cloud](cloud.md).
 
 ## Verify and test
 

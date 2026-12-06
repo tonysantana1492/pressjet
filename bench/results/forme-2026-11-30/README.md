@@ -30,7 +30,7 @@ per engine. The candidate still trailed Forme on Anvil in the short Node verific
 [Candidate Chrome observations](candidate-chrome.jsonl) · [Candidate Node observations](candidate-node.jsonl)
 
 At an offered 12 requests per second in the mixed Node lane, both engines returned 90 validated
-PDFs. PressJet delivered a median of 11.78 PDFs/s across three runs and Forme delivered 5.27.
+PDFs. PressJet delivered 11.78 PDFs/s in one run and Forme delivered 5.27.
 The Forme trials also had 1.23 s p95 client arrival lag, so these trials describe the behavior
 on this shared host and do not establish a capacity limit.
 

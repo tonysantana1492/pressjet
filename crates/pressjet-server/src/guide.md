@@ -52,10 +52,11 @@ empty. Unknown keys are refused, never ignored.
 | Node | Properties | Children |
 | --- | --- | --- |
 | `document` | `title`, `author`, `lang`, `hyphenationExceptions`, `created`, `conformance`, `verification` | `page` |
-| `page` | `size` (`LETTER` default, `A4`, `LEGAL`, `A5`, `A4 landscape`, `"210mm 297mm"`), `style` | `view`, `text`, `image`, `barcode`, `table`, `chart` |
-| `view` | `style`, `fixed`, `hideOnFirstPage`, `wrap`, `break`, `keepTogether`, `keepWithNext`, `role`, `id` | `view`, `text`, `image`, `barcode`, `table`, `chart` |
-| `text` | `style`, `fixed`, `hideOnFirstPage`, `wrap`, `break`, `keepTogether`, `keepWithNext`, `pageNumberText`, `role`, `level`, `id` | strings and nested `text` (spans) |
-| `image` | `src` (a PNG or JPEG file path, or base64), `style`, `fixed`, `break`, `alt`, `id` | none |
+| `page` | `size` (`LETTER` default, `A4`, `LEGAL`, `A5`, `A4 landscape`, `"210mm 297mm"`), `style` | `view`, `text`, `image`, `svg`, `barcode`, `table`, `chart` |
+| `view` | `style`, `fixed`, `hideOnFirstPage`, `wrap`, `break`, `keepTogether`, `keepWithNext`, `role`, `id` | `view`, `text`, `image`, `svg`, `barcode`, `table`, `chart` |
+| `text` | `style`, `fixed`, `hideOnFirstPage`, `wrap`, `break`, `keepTogether`, `keepWithNext`, `pageNumberText`, `role`, `level`, `id`, `href` | strings and nested `text` (spans) |
+| `image` | `src` (a PNG or JPEG file path, or base64), `style`, `fixed`, `break`, `alt`, `id`, `href` | none |
+| `svg` | `src` (required, SVG markup), `style`, `fixed`, `hideOnFirstPage`, `break`, `keepWithNext`, `role`, `alt`, `id`, `href` | none |
 | `barcode` | `format` (`qr`, `pdf417`, `datamatrix`, `code128`), `value`, `errorCorrection`, `columns`, `style`, `alt`, `id` | none |
 | `table` | `columns` (header strings or `{ header, width, align, style }`), `rows` (lists of cells: strings, numbers, `null` or nodes), `style`, `headerStyle`, `rowStyle`, `repeatHeader`, `keepWithNext`, `break`, `id` | none |
 | `chart` | `kind` (`bar`, `line`, `area`, `pie`, `donut`, `scatter`), `categories`, `series` (`{ name, values, color }`; `points` for scatter), `stacked`, `horizontal`, `legend`, `valueLabels`, `grid`, `dataTable`, `axis`, `style` (`width`, `height`), `alt`, `id` | none |
@@ -82,8 +83,9 @@ padding. Use the page's `padding` as the margins.
 - Fonts: `Helvetica` (default), `Times-Roman`, `Courier`, `Archivo`, or a list such as
   `"Brand, Archivo, sans-serif"`; regular, bold and `fontStyle: "italic"`, `textDecoration:
   "underline"`. Your own faces go in the request's `fonts` (`[{ "family", "src" }]`, `src` a
-  .ttf path or base64). No links or vector drawing. Latin, Greek, Cyrillic, arrows, math and
-  technical symbols and check marks are covered; emoji, CJK, Arabic and Hebrew are not.
+  .ttf path or base64). Links are `href` on `text`, `image` and `svg`. Latin, Greek, Cyrillic, arrows, math and
+  technical symbols and check marks are covered, and Arabic and Hebrew through the bundled DejaVu Sans
+  fallback; emoji and CJK are not.
 - Justified or narrow text: `textWrap: "pretty"` plans the breaks of a whole paragraph so no line
   is left loose, and `"balance"` evens out a heading. `hyphens: "auto"` divides long words at
   syllables, but only with a `lang` on the text, a view or the document; a word to protect or
@@ -209,7 +211,7 @@ and the `fixed` header repeats on each page the table reaches.
 | --- | --- |
 | `invalid_document` | A key, type or value the format does not have. All are listed at once. |
 | `missing_glyph` | Characters no embedded font can draw; they would print as boxes. |
-| `unsupported_script` | Right-to-left text, which is not supported yet. |
+| `unsupported_script` | Reserved for scripts whose layout the engine does not support. |
 | `outside_page` | A node reaches past the page edge and is cut off. |
 | `overflows_parent` | A node is larger than the view that holds it and may cover what follows. |
 | `cramped_lines` | Lines are closer together than the text is tall and overlap. |

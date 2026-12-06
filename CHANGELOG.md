@@ -6,6 +6,8 @@ All notable changes are listed here. The format follows
 
 ## Unreleased
 
+## 0.1.0-beta.9
+
 ### Added
 
 - A horizontal scaling benchmark, `bench/scale/run.py`, with a Compose stack of PostgreSQL, MinIO,

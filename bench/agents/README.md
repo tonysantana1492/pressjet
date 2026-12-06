@@ -57,7 +57,7 @@ not test the exact font size or inset. The four general tasks retain their origi
 The four original tasks were written before any agent ran, and are not changed after seeing results. Writing
 them exposed one gap, closed before the first run: the data sheet contains `⌀` (U+2300), which
 the embedded fonts did not have, so a symbol font (DejaVu Sans) was added to the engine as a
-fallback. No task uses CJK, Arabic, Hebrew or emoji, which Pressjet cannot draw yet; a task that
+fallback. No task uses CJK or emoji, which the bundled fonts do not cover; a task that
 did would fail in the Pressjet arm.
 
 [reference/build.py](reference/build.py) builds a Pressjet document for each task, to show that
@@ -149,4 +149,4 @@ Review the evidence for private content before attaching it to the benchmark rel
 the asset for as long as its measurements are cited. The original checked-in studies remain
 available for offline reproduction.
 
-The current tables are in the [README](../../README.md#agents).
+The latest tables are in the [phase 2 study](results/2026-11-29-phase2/README.md).

@@ -8,15 +8,15 @@ their own validation and trust policy. [Digital signatures](pdf-signatures.md)
 
 ## Choose deployment and storage
 
-| Responsibility | PostgreSQL pilot | Storage-neutral signing on main |
+| Responsibility | PostgreSQL pilot | Storage-neutral signing |
 | --- | --- | --- |
 | Service or library | `pressjet signing serve`, `worker` and optional `mail` processes | Ordinary HTTP server, or in-process Rust with `pressjet::signing` |
-| Documents and signers | Registry template and exact review bytes. Beta 7 accepts two distinct recipients. Main supports up to 32 signers in sequential or parallel stages. | Templates or supported unsigned PDFs with boxes. 1–32 ordered participants and at most 256 marks. Use `signer-1` for a one-person agreement. |
+| Documents and signers | Registry template and exact review bytes. Up to 32 signers in sequential or parallel stages. | Templates or supported unsigned PDFs with boxes. 1–32 ordered participants and at most 256 marks. Use `signer-1` for a one-person agreement. |
 | Review UI and marks | Included sender and recipient pages, or build your own over the API. Typed names and initials. | Caller supplies the UI. Typed or drawn PNG signatures and initials. |
 | Persistence and concurrency | PostgreSQL stores revisions, envelopes, receipts and leased jobs. Preparation is idempotent. Transactions guard acceptance and finalization. | Caller stores the sealed envelope verbatim and commits each transition with a version check, event append and delivery work. |
 | Notifications | Manual links or configured SMTP worker for invitations and completion. | Pressjet returns invitation, seal and completion effects. The caller dispatches them idempotently. |
 | Stop a workflow | Decline or revoke an open envelope. | Decline, revoke or expire an open agreement. Void a completed agreement and issue a separate VOIDED copy. |
-| Verification | CMS v1 evidence and sealed PDF. | Authenticated revisions, envelopes and event chains, plus CMS v2 evidence and a sealed PDF. |
+| Verification | CMS v1 evidence (v3 for staged agreements) and sealed PDF. | Authenticated revisions, envelopes and event chains, plus CMS v2 evidence and a sealed PDF. |
 
 [Stateful pilot](signing.md) · [Pilot API](signing-api.md) · [Storage-neutral how-to and examples](signing-library.md)
 

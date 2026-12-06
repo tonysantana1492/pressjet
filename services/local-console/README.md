@@ -33,8 +33,8 @@ Run without Compose by setting `PRESSJET_BINARY` to the candidate executable and
 
 ## Admin mode
 
-Set `PRESSJET_ADMIN_URL` (the server's base URL) and `PRESSJET_ADMIN_TOKEN_FILE` (a file holding its
-`PRESSJET_ADMIN_TOKEN_FILE` token) and the console manages a server started with
+Set `PRESSJET_ADMIN_URL` (the server's base URL) and `PRESSJET_ADMIN_TOKEN_FILE` (a file holding the
+server's admin token) and the console manages a server started with
 `PRESSJET_AUTH=postgres` instead of its own database. Setting only one of them stops the start;
 setting neither keeps local mode unchanged. Nothing is written to disk in this mode.
 

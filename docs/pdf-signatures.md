@@ -1,9 +1,8 @@
 # PDF signatures: PAdES, validation and encryption
 
-Beta 7 supports PAdES B-B with a PKCS#12 RSA key, PKCS#1 v1.5 and SHA-256. Main adds
-the four baseline levels in the `pressjet-pades` Rust crate, signature validation for
-supported detached CMS/CAdES PDFs, and an AES-256 encryption operation. The settings and
-interfaces below describe main. [Release availability](release-notes.md)
+Beta 9 supports the four PAdES baseline levels in the `pressjet-pades` Rust crate,
+signature validation for supported detached CMS/CAdES PDFs, and an AES-256 encryption
+operation. Beta 7 supported PAdES B-B with a PKCS#12 RSA key, PKCS#1 v1.5 and SHA-256. [Release availability](release-notes.md)
 
 | Level | What it adds | Needs |
 | --- | --- | --- |

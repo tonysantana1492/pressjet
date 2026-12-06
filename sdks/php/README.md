@@ -1,6 +1,6 @@
 # Pressjet for PHP
 
-**Beta 7** · [Install this SDK from the versioned GitHub release](https://github.com/tonysantana1492/pressjet/blob/main/docs/beta.md#choose-an-sdk).
+**Beta 9** · [Install this SDK from the versioned GitHub release](https://github.com/tonysantana1492/pressjet/blob/main/docs/beta.md#choose-an-sdk).
 
 The official PHP SDK for [Pressjet](https://github.com/tonysantana1492/pressjet), the open PDF
 rendering service. It gives you builders for document trees and a client for the Pressjet HTTP API.
@@ -69,7 +69,7 @@ use function Pressjet\{document, page, view, text, image, barcode, svg, pageNumb
   names a node: the PDF carries it as a named destination and `check()` reports where it landed.
 - On the document, `lang` is a language tag such as `'en'` or `'es-MX'`, `created` is when it was
   made (ISO 8601, or a `DateTimeInterface` sent as RFC 3339 in UTC), and `conformance` is
-  `'pdf-a-2b'`, `'pdf-ua-1'` or a list of both. PDF/UA-1 needs `title` and `lang`; PDF/A-2b
+  `'pdf-a-2b'`, `'pdf-a-3b'`, `'pdf-a-4'`, `'pdf-a-4f'`, `'pdf-ua-1'`, `'pdf-ua-2'` or a list of them. PDF/UA-1 needs `title` and `lang`; PDF/A-2b
   needs `created`.
 
   ```php
@@ -492,8 +492,8 @@ bytes keyed by the image's `src`. See [binary HTML images](../../docs/html.md#bi
 | `stylesheets` | Print CSS, as strings. |
 | `images` | Resource names mapped to raw PNG or JPEG bytes (or `Base64` values). No URL is fetched. |
 | `omitImages` | Resource names to leave out. |
-| `profile` | `standard` (the default), `pdf-ua-1` or `pdf-a-2b`. |
-| `conformance` | `pdf-a-2b`, `pdf-ua-1` or a list of both. |
+| `profile` | `standard` (the default), `pdf-ua-1`, `pdf-ua-2`, `pdf-a-2b`, `pdf-a-3b`, `pdf-a-4` or `pdf-a-4f`. |
+| `conformance` | `pdf-a-2b`, `pdf-a-3b`, `pdf-a-4`, `pdf-a-4f`, `pdf-ua-1`, `pdf-ua-2` or a list of them. |
 | `created` | When the document was made, ISO 8601 or a `DateTimeInterface`; needed for PDF/A-2b. |
 | `lang` | The language when the HTML has no `lang` attribute. |
 | `fontFamily` | The default family when the CSS names none. |

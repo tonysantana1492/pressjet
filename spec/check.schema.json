@@ -162,7 +162,11 @@
             "invalid_request",
             "ignored_css",
             "ignored_html",
-            "missing_resource"
+            "missing_resource",
+            "html_too_deep",
+            "html_too_many_elements",
+            "html_too_large",
+            "unsupported_svg"
           ]
         },
         "severity": {

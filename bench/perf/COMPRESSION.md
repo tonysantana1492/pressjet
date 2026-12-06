@@ -17,7 +17,7 @@ published dependency, so a patched copy is not an option.
 Rule (plan 02 Task 18): adopt a cheaper setting only if the corpus grows by at most 5 % and Gate A
 `--require visual` and Gate B pass.
 
-Output over the 32 fidelity fixtures (`bench/fidelity`, which include `invoice-1/100/500/6600` and
+Output over the 32 fidelity fixtures of that commit (`bench/fidelity`, 34 today), which include `invoice-1/100/500/6600` and
 `report-240` mirroring the perf cases):
 
 | setting | total bytes | vs level 6 | perf-mirror fixtures |
@@ -26,7 +26,7 @@ Output over the 32 fidelity fixtures (`bench/fidelity`, which include `invoice-1
 | content streams uncompressed | 11,685,508 | 7.90x | 7,764,690 (15.25x) |
 
 `report-240` grows 21x, `invoice-6600` 14x. The renders are visually identical (Gate A
-`--require visual`: 0 differing pixels on all 32), but the size rule fails by two orders of
+`--require visual`: 0 differing pixels on all 32 at that commit), but the size rule fails by two orders of
 magnitude, and the larger output also fails the perf gate on memory.
 
 Perf gate (`run.sh`, CPU 2; instructions per render and `peak_anon_kib`):

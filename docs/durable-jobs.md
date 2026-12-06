@@ -125,31 +125,17 @@ refused with `429 job_quota`. With `"webhook": true`, and a receiver configured 
 below, one `batch.<state>` notice (`batch.succeeded`, `batch.partial` or `batch.failed`) is sent
 when the batch finishes, signed as the job notices are; without a receiver the flag is ignored.
 
-A worker renders one record at a time, so a batch of 1,000 invoices of two pages takes about half a
-minute on one process; start more replicas to share a larger one.
+A worker renders one record at a time; start more replicas to share a larger batch.
 
 Every worker keeps up to 64 parsed templates, counted at ten times their text since that is about
 what they take once parsed (so about 1.6 MiB of template text at most), the least recently
 used dropped first, so the template of a batch is parsed once by each worker instead of once for
 each record.
 
-The processor time per PDF, measured with `python3 scripts/check-batches.py --measure` on one
-Linux host (Docker, cgroup v2; the gallery `invoice`, two pages, 1,000 records one at a time,
-median of three rounds, from the containers' cgroup counters):
-
-| 1,000 PDFs | Pressjet container | Pressjet, PostgreSQL and MinIO |
-| --- | --- | --- |
-| single renders, `POST /v1/templates/invoice/render` | 1.9 ms per PDF | 2.1 ms per PDF |
-| single renders that keep the PDF (`"store": true`) | 4.3 ms per PDF | 8.8 ms per PDF |
-| one batch of 1,000 records (`"output": "files"`) | 3.9 ms per PDF | 14.5 ms per PDF |
-
-A batch keeps every PDF as a document, so it is compared with the renders that keep theirs: the
-Pressjet process spends about the same, 4.3 and 3.9 ms per PDF (a stored PDF is counted for its pages by
-a worker and uploaded to the store), but counting PostgreSQL and MinIO the whole stack spends about two thirds
-more for a batch (the share of each was not measured separately; the claim query of a worker does not scale with the queue, see [scaling](guides/scaling.md)). Next to renders that keep nothing, a batch is not cheaper: it
-spends 2.1 times the CPU of the Pressjet container, and the cost is the persistence a batch gives
-(its records survive a restart, and its PDFs are kept) rather than rendering. A batch is chosen
-for that, and for its single request, not for a saving of processor time.
+`python3 scripts/check-batches.py --measure` measures the processor time per PDF of single renders, of
+renders that keep the PDF and of a batch on your own host, from the containers' cgroup counters. A
+batch keeps every PDF as a document, so it is chosen for its single request and for the persistence
+it gives (its records survive a restart, and its PDFs are kept), not for a saving of processor time.
 
 ## Roles and fairness
 

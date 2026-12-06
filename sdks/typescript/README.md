@@ -1,6 +1,6 @@
 # pressjet
 
-**Beta 7** · [Install this SDK from the versioned GitHub release](https://github.com/tonysantana1492/pressjet/blob/main/docs/beta.md#choose-an-sdk).
+**Beta 9** · [Install this SDK from the versioned GitHub release](https://github.com/tonysantana1492/pressjet/blob/main/docs/beta.md#choose-an-sdk).
 
 The official TypeScript and JavaScript SDK for [Pressjet](https://github.com/tonysantana1492/pressjet),
 the open PDF rendering service. Build documents with plain functions or JSX, and render, preview,
@@ -13,8 +13,8 @@ merge, rasterize and sign PDFs on a Pressjet server.
 ## Install
 
 ```sh
-release=https://github.com/tonysantana1492/pressjet/releases/download/v0.1.0-beta.7
-npm install "$release/pressjet-0.1.0-beta.7.tgz"
+release=https://github.com/tonysantana1492/pressjet/releases/download/v0.1.0-beta.9
+npm install "$release/pressjet-0.1.0-beta.9.tgz"
 ```
 
 ## Export a PDF locally in Node.js
@@ -35,11 +35,10 @@ For local rendering on Linux, also install the platform package from the same re
 
 ```sh
 arch=$(node -p 'process.arch')
-npm install "$release/pressjet-linux-$arch-0.1.0-beta.7.tgz"
+npm install "$release/pressjet-linux-$arch-0.1.0-beta.9.tgz"
 ```
 
-Up to 0.1.0-beta.7, `pressjet-linux-<arch>` holds a static build that runs on any Linux. Later
-releases split it: `pressjet-linux-<arch>` holds the glibc build (glibc 2.28 or later) and
+`pressjet-linux-<arch>` holds the glibc build (glibc 2.28 or later) and
 `pressjet-linux-<arch>-musl` the static build. `pressjet` lists both as optional dependencies, the
 package manager installs the one for your C library, and the SDK uses the static build on musl and
 on glibc older than 2.28. npm does not compare glibc versions, so on an older glibc (Amazon Linux 2,
@@ -48,7 +47,7 @@ archive, or add the static package at the SDK's version with
 `npm install --force pressjet-linux-<arch>-musl@<version>`. npm refuses that package on glibc, so
 later installs that add or update it need `--force` again.
 
-From the first release after 0.1.0-beta.7, `pressjet-darwin-arm64` and `pressjet-darwin-x64` carry the
+`pressjet-darwin-arm64` and `pressjet-darwin-x64` carry the
 macOS build (macOS 12 or later), and `pressjet` lists them as optional dependencies too.
 
 Keep optional dependencies enabled when installing. When bundling a Node app, keep the SDK and its native
@@ -179,7 +178,7 @@ each series' `values` may be `["field", name]`. See `docs/guides/charts.md`.
 
 `document()` also takes `lang` (such as `"en"`, needed for PDF/UA-1), `created` (a `Date`, sent as
 RFC 3339 in UTC, or an ISO 8601 string; needed for PDF/A-2b), `conformance` (`"pdf-a-2b"`,
-`"pdf-ua-1"` or both in an array) and `verification`, a code on every page that
+`"pdf-a-3b"`, `"pdf-a-4"`, `"pdf-a-4f"`, `"pdf-ua-1"`, `"pdf-ua-2"` or an array of them) and `verification`, a code on every page that
 [`verify`](#verification-codes) reads back.
 
 ```ts
@@ -553,8 +552,8 @@ print CSS into a document and renders it with the same engine as `generate`. The
 | `stylesheets`  | Print style sheets as CSS text, up to 8.                                                         |
 | `images`       | Resource names mapped to PNG or JPEG bytes, base64 or `data:` URLs, up to 16. No URL is fetched. |
 | `omitImages`   | Image names left out on purpose.                                                                 |
-| `profile`      | `standard` (the default), `pdf-ua-1` or `pdf-a-2b`.                                              |
-| `conformance`  | `"pdf-a-2b"`, `"pdf-ua-1"` or both in an array.                                                  |
+| `profile`      | `standard` (the default), `pdf-ua-1`, `pdf-ua-2`, `pdf-a-2b`, `pdf-a-3b`, `pdf-a-4` or `pdf-a-4f`. |
+| `conformance`  | `"pdf-a-2b"`, `"pdf-a-3b"`, `"pdf-a-4"`, `"pdf-a-4f"`, `"pdf-ua-1"`, `"pdf-ua-2"` or an array of them. |
 | `created`      | When the document was made, a `Date` (sent as RFC 3339 in UTC) or a string; needed for PDF/A-2b. |
 | `lang`         | The document's language when the HTML has no `lang` attribute.                                   |
 | `fontFamily`   | The default family when the CSS names none.                                                      |

@@ -1,7 +1,7 @@
 # Compatibility and limitations
 
 Check the [release notes](release-notes.md) and [feature matrix](capabilities.md) before
-selecting a package. The GitHub prerelease, Cargo release and development workspace have
+selecting a package. The GitHub prerelease, Cargo release and source workspace can have
 different interfaces. Pin a package and its engine together when you compare output across
 versions.
 
@@ -14,7 +14,7 @@ versions.
 | WebAssembly | Renderer and JS SDK version, runtime support for the module, worker execution, and host budgets. Rendering adapters operate on documented subsets of framework output. [Browser and edge](guides/browser.md) |
 | Signatures | Certificate algorithm and trust policy, vendor-specific inputs, timestamp and revocation services, and acceptable PDF changes. [Digital signatures](pdf-signatures.md) |
 | Signing UX | The signing pilot and storage-neutral state machine have different ownership and feature boundaries. Deploy with your own authentication and governance requirements. [Electronic signing](signing-workflows.md) |
-| Delivery | Linux binaries and matching SDK runtime versions are the packaged surface. Service isolation, deployed limits, load mix and large document memory determine achievable throughput. [Deployment](self-hosting.md) · [Performance](performance.md) |
+| Delivery | Linux and macOS binaries and matching SDK runtime versions are the packaged surface. Service isolation, deployed limits, load mix and large document memory determine achievable throughput. [Deployment](self-hosting.md) · [Performance](performance.md) |
 
 Check output beyond byte comparison when upgrading. Extract text, compare page and box geometry,
 inspect bookmarks and form state, and run the applicable standards validators. Compare signatures

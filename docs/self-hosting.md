@@ -9,7 +9,7 @@ non-root user.
 [Configure a server](guides/server-configuration.md){ .pj-action }
 [Set up signing](signing.md){ .pj-action }
 
-The commands under **Run it** use the published Beta 7 image. The configuration reference covers the current source tree. Check `pressjet serve --help` and `GET /v1/info` against your installed build when applying an example.
+The commands under **Run it** use the published Beta 9 image. The configuration reference covers the current source tree. Check `pressjet serve --help` and `GET /v1/info` against your installed build when applying an example.
 
 ## Run it
 
@@ -18,7 +18,7 @@ export PRESSJET_API_KEY="$(openssl rand -hex 32)"
 docker run -d --name pressjet -p 127.0.0.1:8080:8080 \
   --read-only --memory 1g --cpus 2 \
   -e PRESSJET_API_KEY \
-  ghcr.io/tonysantana1492/pressjet:0.1.0-beta.7
+  ghcr.io/tonysantana1492/pressjet:0.1.0-beta.9
 ```
 
 `GET /health` returns `200` with `status` set to `ok`. The image's `HEALTHCHECK` uses
@@ -101,7 +101,7 @@ production URL in one sitting and download the files you want to keep.
 
 ## Use your own database for signing
 
-The Beta 9 RC [stateless signing API](signing-library.md) lets your application store the envelope in its
+The [stateless signing API](signing-library.md) lets your application store the envelope in its
 own database and send the invitations. PressJet validates invitation tokens, enforces the signing
 order, and seals the PDF with signed evidence.
 
@@ -228,20 +228,15 @@ timeouts: the server's limits protect one process, not a public edge.
 When a mixed workload needs a latency target, `PRESSJET_SHORT_JOB_WAIT_MS` lets small native HTML and generate requests keep their place in the regular queue while waiting to use the reserved worker. Eligibility uses a JSON body of at most 16 KiB. Body size is a scheduling estimate. Multipart requests, reference renders and other operations use the regular workers. The pool enforces the configured worker count, queue limit, per-key admission and job deadline across both paths.
 
 - A worker renders one job at a time, so `PRESSJET_WORKERS` equal to the CPUs is right for most
-  loads. A worker may grow up to `PRESSJET_WORKER_HEAP_MB`; a 500-page invoice needed
-  `PRESSJET_WORKER_HEAP_MB=900` and fails at the default 512. The warm service measured about
-  15–28 MiB on the [invoice benchmark](../bench/competitors/README.md), including charged file
+  loads. A worker may grow up to `PRESSJET_WORKER_HEAP_MB`. The warm service measured about
+  10–26 MiB on the [invoice benchmark](../bench/competitors/README.md), including charged file
   cache.
-- A worker keeps some of the memory a large document used after the job ends. Measured on x86-64,
-  in MiB resident for the glibc build (the one the Docker image runs) and the static musl build: 13
-  and 11 after the start-up render; 13–21 and 13–24 after a mix of one-page to 330-row invoices and
-  reports; 43 and 26 after a 1,650-row invoice; 63 and 152 after a 6,600-row invoice; 235 and 151
-  after an 8,000-row HTML invoice. The default `PRESSJET_WORKER_RECYCLE_RSS_MIB=96` replaces only
-  workers left that large: on glibc the 6,600-row invoice stays under it and its worker is kept,
-  on musl it is replaced. A replaced worker's caches of request fonts and decoded images go with
-  it, and those caches count toward its resident memory, so heavy use of large request fonts or
-  images can by itself bring a worker to the threshold and have it replaced.
-- On the [page-count benchmark](../README.md#page-count-and-concurrent-clients) a page cost
+- A worker keeps some of the memory a large document used after the job ends. The default
+  `PRESSJET_WORKER_RECYCLE_RSS_MIB=96` replaces only workers left that large. A replaced worker's
+  caches of request fonts and decoded images go with it, and those caches count toward its resident
+  memory, so heavy use of large request fonts or images can by itself bring a worker to the
+  threshold and have it replaced.
+- On the [page-count benchmark](performance.md#startup-scale-and-concurrency) a page cost
   1.3–2.6 ms of CPU, and one pinned CPU served 593 one-page documents per second to one client
   (p95 2.2 ms) and 791 to eight clients (p95 13.7 ms). Heavy images and very dense pages cost
   more. Measure your own documents with `bench/bench.py`.
@@ -320,7 +315,8 @@ its entry lists `sign` in `operations`; otherwise `/v1/sign` and the MCP `sign_p
 ```json
 { "id": "billing-service", "hash": "sha256:…",
   "operations": ["generate", "draw", "merge", "overlay", "preview", "rasterize", "sign", "html",
-                 "check", "verify", "template-render", "signing"] }
+                 "check", "verify", "template-render", "signing", "validate-signatures",
+                 "encrypt"] }
 ```
 
 The signature records the server's clock. `signingTime` may be left out; a value more than 300
@@ -426,7 +422,8 @@ keys, and entries with `"signVerificationCodes": false`, get unsigned codes.
 Releases after 0.1.0-beta.7 include Linux binaries for glibc 2.28+, and a static musl build for
 Alpine and older systems (`pressjet-<tag>-<arch>-unknown-linux-gnu.tar.gz` and
 `…-unknown-linux-musl.tar.gz`, for `x86_64` and `aarch64`); 0.1.0-beta.7 and earlier ship only the
-static build. Prefer the glibc build where it runs: on one core it renders about 1.4 times as many
+static build. Beta 9 and later also include macOS binaries (`…-apple-darwin.tar.gz`, for
+`aarch64` and `x86_64`). Prefer the glibc build where it runs: on one core it renders about 1.4 times as many
 one-page documents per second as the static build
 ([measurement](../bench/perf/ALLOCATOR.md#glibc-vs-static-musl)). On a glibc older than 2.28
 (Amazon Linux 2, CentOS 7, Ubuntu 18.04) use the static build. Build one yourself with Rust 1.100+:
@@ -504,18 +501,18 @@ services/html/check-deployment.sh pressjet:local results.csv
 python3 bench/html_service.py --plot results.csv results.png
 ```
 
-The command measures the deployment under test. The figures below come from the [service benchmark](../bench/competitors/README.md) of 29 November 2026 on an Intel Core i7-1265U: a release build, one pinned logical CPU and 1 GiB per container, one worker, and 21 warm sequential requests per cell. HTML went to `POST /v1/html` on the default native path.
+The command measures the deployment under test. The figures below come from the [service benchmark](../bench/competitors/README.md) of 30 November 2026 on an Intel Core i7-1265U: a release build, one pinned logical CPU and 1 GiB per container, one worker, and 21 warm sequential requests per cell. HTML went to `POST /v1/html` on the default native path.
 
 | Invoice items | Input | HTTP median | CPU median | Peak RAM¹ |
 | ---: | --- | ---: | ---: | ---: |
-| 1 | HTML | 2.51 ms | 1.98 ms | 15.07 MiB |
-| 1 | JSON | 2.00 ms | 1.52 ms | 15.32 MiB |
-| 100 | HTML | 13.46 ms | 12.39 ms | 16.18 MiB |
-| 100 | JSON | 7.77 ms | 7.43 ms | 16.39 MiB |
-| 500 | HTML | 57.31 ms | 55.72 ms | 28.04 MiB |
-| 500 | JSON | 31.95 ms | 31.47 ms | 28.41 MiB |
+| 1 | HTML | 6.19 ms | 4.25 ms | 9.75 MiB |
+| 1 | JSON | 5.38 ms | 3.74 ms | 9.98 MiB |
+| 100 | HTML | 35.03 ms | 34.30 ms | 12.76 MiB |
+| 100 | JSON | 18.52 ms | 17.70 ms | 12.43 MiB |
+| 500 | HTML | 108.21 ms | 107.26 ms | 25.65 MiB |
+| 500 | JSON | 52.73 ms | 51.97 ms | 25.65 MiB |
 
-¹ Median of per-request peaks of the container's cgroup `memory.current`, which includes the warm service and charged file cache. These samples measure one host and workload. [Summary CSV](../bench/results/competitors-2026-11-29-summary.csv)
+¹ Median of per-request peaks of the container's cgroup `memory.current`, which includes the warm service and charged file cache. These samples measure one host and workload. [Summary CSV](../bench/results/competitors-2026-11-30-summary.csv)
 
 ## Render a stored template
 
@@ -553,7 +550,7 @@ project keys, validation and activation of template revisions, and a local usage
 
 ## Certify a PDF
 
-On main, add `"certify": true` to the existing signature object in `POST /v1/sign` to declare the
+Add `"certify": true` to the existing signature object in `POST /v1/sign` to declare the
 document final. The signing service adds the document modification policy to the same
 certificate-backed signature. The certification option requires an unsigned PDF with
 no existing permissions dictionary. Use the [recipient PDF verifier](product-delivery/reader-acceptance.md#verify-a-delivered-pdf)
@@ -613,4 +610,4 @@ curl -fsS http://127.0.0.1:8787/v1/html \
   -d '{"version":1,"html":"<p>Local invoice</p>"}' -o invoice.pdf
 ```
 
-Open the benchmark at http://127.0.0.1:4173/#forme. The website serves files from the local web directory. Build the playground assets with the [WASM package instructions](../sdks/wasm/README.md). Both ports bind to loopback. The local API uses a 1 GiB limit, one logical CPU, two workers and a 115 ms small-job wait. `PRESSJET_LOCAL_CPUSET` chooses a logical CPU available to Docker (default `0`). `PRESSJET_LOCAL_CPUS` controls the CPU quota. When changing the worker count, set `PRESSJET_LOCAL_WORKERS` and `PRESSJET_LOCAL_SHORT_WAIT_MS` together. For a single FIFO worker, set them to `1` and `0` respectively. Set `PRESSJET_LOCAL_MEMORY` to change the memory limit. Use the same environment with `docker compose -f deploy/local.compose.yml down` to stop the demo.
+Open the benchmark at http://127.0.0.1:4173/benchmarks/#forme. The website serves files from the local web directory. Build the playground assets with the [WASM package instructions](../sdks/wasm/README.md). Both ports bind to loopback. The local API uses a 1 GiB limit, one logical CPU, two workers and a 115 ms small-job wait. `PRESSJET_LOCAL_CPUSET` chooses a logical CPU available to Docker (default `0`). `PRESSJET_LOCAL_CPUS` controls the CPU quota. When changing the worker count, set `PRESSJET_LOCAL_WORKERS` and `PRESSJET_LOCAL_SHORT_WAIT_MS` together. For a single FIFO worker, set them to `1` and `0` respectively. Set `PRESSJET_LOCAL_MEMORY` to change the memory limit. Use the same environment with `docker compose -f deploy/local.compose.yml down` to stop the demo.

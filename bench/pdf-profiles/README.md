@@ -31,5 +31,5 @@ verapdf --flavour ua2 page-destination.pdf
 The first output passed the automated profile. The second failed ISO 14289-2 clause 8.8 because
 its bookmark resolves to a page object. The experiment is restricted to one heading and one
 paragraph. The native writer now emits namespaces and structure destinations. The test above covers
-the current profile. Interactive fields use default PDF output.
+the current profile.
 [PDF Association](https://pdfa.org/wtpdf/) · [veraPDF validation](https://docs.verapdf.org/validation/)

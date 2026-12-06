@@ -4,9 +4,15 @@ Use one renderer in-process for print HTML and CSS, tagged PDFs, forms, signing,
 and reviewed redaction. The caller provides all document data, images, fonts, and certificates.
 No server or browser runtime is required.
 
+Published on [crates.io](https://crates.io/crates/pressjet) (`0.1.0-beta.9`):
+
+```sh
+cargo add pressjet@0.1.0-beta.9
+```
+
 ```toml
 [dependencies]
-pressjet = { git = "https://github.com/tonysantana1492/pressjet", branch = "release/beta-8" }
+pressjet = "0.1.0-beta.9"
 ```
 
 ```rust
@@ -31,9 +37,8 @@ to generate a tagged form and its redaction preview. To sign its synthetic fixtu
 pass a PKCS#12 file and supply `PRESSJET_TEST_P12_PASSWORD` and an ISO 8601
 `PRESSJET_TEST_SIGNING_TIME`.
 
-The SDK is prepared as a versioned package. Registry publication depends on publishing the
-`pressjet-html` and `pressjet-engine` dependencies and enabling publication in the release
-manifests. The Git dependency above is available before that registry release.
+To track `main` instead of a release, depend on the Git repository:
+`pressjet = { git = "https://github.com/tonysantana1492/pressjet" }`.
 
 ## Signing with your own database
 

@@ -11,7 +11,7 @@ Keep your data interfaces and component boundaries. Decide whether you want to s
 
 ## Choose an adapter
 
-The drop-in `@pressjet/wasm/react-pdf` adapter requires the Beta 9 release candidate. For the published Beta 7 WASM package, use the [React HTML adapter](../guides/browser.md#render-framework-components).
+The drop-in `@pressjet/wasm/react-pdf` adapter requires Beta 9. For the Beta 7 WASM package, use the [React HTML adapter](../guides/browser.md#render-framework-components).
 
 For native JSX, set `jsxImportSource` to `pressjet` and review [the supported node and style properties](../document-format.md#coming-from-react-pdf). For semantic HTML, keep your React data props and use [the WASM React adapter](../guides/browser.md#render-framework-components). With either route, check font family and weight mapping before comparing page breaks.
 

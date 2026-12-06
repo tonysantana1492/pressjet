@@ -46,11 +46,10 @@ reader via command-line arguments.
 
 ### Recorded pilot
 
-With a three-page reference PDF, the encrypted revision occupied 7,465 bytes and the
-protected signed copy was about 16,237 bytes. The opening password preserved print permission
+With a three-page reference PDF, the opening password preserved print permission
 and restricted copying and editing. pyHanko verified certificate trust and full-file
 coverage with the test root. Poppler reopened the same encrypted copy and independently
 verified the signed byte ranges. A wrong opening password failed and changing a signed
 header byte invalidated the signature.
 
-[Incremental-writer API](https://docs.pyhanko.eu/en/v0.37.0/api-docs/pyhanko.pdf_utils.html#pyhanko.pdf_utils.incremental_writer.IncrementalPdfFileWriter.encrypt)
+[Incremental-writer API](https://docs.pyhanko.eu/en/v0.38.2/api-docs/pyhanko.pdf_utils.html#pyhanko.pdf_utils.incremental_writer.IncrementalPdfFileWriter.encrypt)

@@ -2443,6 +2443,11 @@ components:
             - event_chain_broken
             - clock_behind
             - signing_failed
+            - timestamp_authority_not_configured
+            - timestamp_failed
+            - revocation_failed
+            - signature_completion_failed
+            - invalid_json
         detail:
           type: string
           description: For invalid requests and documents, what is wrong and where (a JSON Pointer).

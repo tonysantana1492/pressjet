@@ -2,7 +2,7 @@
 
 Requires VS Code 1.95 or later and a local PressJet binary with the `pressjet dev` command. Install
 the binary and add it to PATH, or set `pressjet.binary` to its path. Prebuilt binaries are available
-for Linux x64 and ARM64. [PressJet releases](https://github.com/tonysantana1492/pressjet/releases)
+for Linux and macOS (x64 and ARM64). [PressJet releases](https://github.com/tonysantana1492/pressjet/releases)
 
 Open a trusted local project, select a template in the editor, and run
 **PressJet: Open Local Preview**. A matching `.data.json` file is selected

@@ -44,7 +44,7 @@
     <meta property="og:image:height" content="630" />
     <meta
       property="og:image:alt"
-      content="Pressjet homepage showing the folded P and a 24.4 ms median HTTP time for a 20-page invoice batch."
+      content="PressJet homepage: the headline Generate PDFs from JSON and HTML, fast, beside a 17-page invoice stamped with a 52.73 ms median HTTP time for 500 items."
     />
     <meta name="twitter:card" content="summary_large_image" />
     <meta
@@ -61,7 +61,7 @@
     />
     <meta
       name="twitter:image:alt"
-      content="Pressjet homepage showing the folded P and a 24.4 ms median HTTP time for a 20-page invoice batch."
+      content="PressJet homepage: the headline Generate PDFs from JSON and HTML, fast, beside a 17-page invoice stamped with a 52.73 ms median HTTP time for 500 items."
     />
     <script type="application/ld+json">
       {
@@ -284,7 +284,7 @@ file_put_contents('customer-packet.pdf', $signed);</code></pre>
           </div>
           <h2 id="section-2">Read two results from the verifier</h2>
           <p>
-            Pressjet applies a PAdES B-B signature with RSA and SHA-256. Run
+            By default Pressjet applies a PAdES B-B signature, using RSA PKCS#1 v1.5 with SHA-256 unless the key is ECDSA. Run
             <code>pdfsig customer-packet.pdf</code> on the bytes you intend to
             deliver. Inspect which certificate signed it and whether the
             signature covers the document. Then check certificate trust on the

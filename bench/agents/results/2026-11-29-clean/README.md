@@ -41,10 +41,10 @@ shorter turns re-reading a cached context.
 
 The report asks for a header on every page after the first. Pressjet's format has no way to say
 "from page 2 on", and neither the skill nor the guide gives a recipe. All five Claude Code report
-sessions tried a property that does not exist (`minPresenceAhead`, `hideOnFirstPage`, `render`),
+sessions tried a property that did not exist at the time (`minPresenceAhead`, `hideOnFirstPage`, `render`),
 searched the guide, and finally split the document into two page templates, guessing how much
 content fits on the first. That costs two or three turns. A first-page condition for fixed
-nodes is the next change to make.
+nodes was added afterwards as `hideOnFirstPage`; see the [phase 2 study](../2026-11-29-phase2/README.md).
 
 ## Method
 

@@ -30,10 +30,8 @@ PDF, the pilot checks rendered pixels at 144 dpi and recovers the complete text 
 order. It accepts up to 40 PDF pages, 32 MiB source bytes and 48 million pixels per pass.
 PDFs with signature evidence, encryption, forms, tags or output intents are outside the OCR pilot.
 
-Two synthetic two-page scans used English and Spanish text, with a rotated second page
-and accents in the Spanish sample. Tesseract 5.5.0 recognized all 22 English words and all
-24 Spanish words. Preparation took 0.31–0.76 seconds per page and the process peak was
-about 81 MiB on a Core i7-1265U Linux host. Poppler extracted both texts in reading order
+The pilot was tried on synthetic two-page scans in English and Spanish, with a rotated second
+page and accents in the Spanish sample. Poppler extracted both texts in reading order
 after application. Pixels matched at 144 dpi. These are samples of clean, typed material.
 
 ## Inspect and optimize
@@ -52,13 +50,8 @@ original sizes and digests. Signed, encrypted or incrementally updated PDFs and 
 declared output intents are outside the optimization pilot. The sampled pixel and tag checks
 cover the reported properties.
 
-| Fixture | Original | Optimized | Saved |
-| --- | ---: | ---: | ---: |
-| Local invoice | 31,438 bytes | 29,153 bytes | 2,285 bytes |
-| Tagged inventory with a link | 17,913 bytes | 15,432 bytes | 2,481 bytes |
-
-Both candidates reopened with the same text and page pixels. The tagged sample also kept its
-link and structure fingerprint. The pilot used qpdf 12.3.2.
+Both sample candidates reopened with the same text and page pixels. The tagged sample also
+kept its link and structure fingerprint.
 
 [Tesseract word data](https://tesseract-ocr.github.io/tessdoc/Command-Line-Usage.html)
 · [qpdf lossless compression options](https://qpdf.readthedocs.io/en/stable/cli.html#optimizing-file-size)

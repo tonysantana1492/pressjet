@@ -1,10 +1,10 @@
 # Render and edit PDFs in Rust
 
-The in-process SDK is distributed separately from the HTTP server. Start with the published [Beta 8 Rust crate](https://docs.rs/pressjet/0.1.0-beta.8/pressjet/). The HTML example below works with Beta 8. Development-only APIs use a path dependency to the checkout of main.
+The in-process SDK is distributed separately from the HTTP server. Start with the published [Beta 9 Rust crate](https://docs.rs/pressjet/0.1.0-beta.9/pressjet/).
 
 ```toml
 [dependencies]
-pressjet = "=0.1.0-beta.8"
+pressjet = "=0.1.0-beta.9"
 ```
 
 ```rust
@@ -28,7 +28,7 @@ Register a compressed image with `add_image` and a font with `add_font`. The ren
 resolves named image sources against its resources. HTML can also carry embedded images and
 inline CSS. Resource access belongs to the caller, so the SDK never fetches a URL or reads a path.
 
-The published Rust facade supports basic forms, a redaction plan lifecycle and sequential approvals. On main, the renderer also exposes overlays, additional redaction options and storage-neutral signing.
+The Rust facade supports basic forms, a redaction plan lifecycle, sequential approvals, overlays, additional redaction options and storage-neutral signing.
 
 For interactive forms, render the native tree or HTML controls and call `form_values` or
 `fill_form`. `flatten_form` accepts supported unsigned forms and preserves field reading order in tagged documents. `merge` borrows PDF
@@ -54,7 +54,7 @@ This API covers approvals of supported unlocked fields on a single unsigned sour
 Certification and resumed external revisions require their own workflow. The in-memory
 example can write a PDF approved by two separate PKCS#12 identities.
 
-## Signing with your own database (Beta 9 RC) { #signing-with-your-own-database }
+## Signing with your own database { #signing-with-your-own-database }
 
 The `pressjet::signing` module runs a multi-signer agreement in-process, over a sealed
 JSON envelope that you keep in your own database. PressJet stores nothing.
@@ -131,5 +131,5 @@ The PAdES, engine and HTML dependencies must be available in the selected regist
 SDK there. For candidate builds, use a path dependency pointing at `crates/pressjet` in a checkout of the candidate revision.
 
 GitHub Actions verifies the packages in CI and attaches them to tagged GitHub releases.
-See the [release workflow in the repository](https://github.com/tonysantana1492/pressjet/blob/release/beta-8/CONTRIBUTING.md#creating-a-release)
+See the [release workflow in the repository](https://github.com/tonysantana1492/pressjet/blob/main/CONTRIBUTING.md#creating-a-release)
 for crates.io publication and the clean-install check.

@@ -70,7 +70,7 @@ available API version, and the document format stays versioned as described in t
 - We may terminate these terms with 30 days' notice. We may terminate or suspend immediately for
   non-payment after notice, a serious breach of section 3, or where the law requires it.
 - On termination your keys stop working, and we delete account data as the
-  [retention policy](retention.md) describes. Pressjet does not store Customer Content beyond the
+  [retention policy](retention.md) describes. The stateless render API does not store Customer Content beyond the
   periods in that policy, so there is nothing to export.
 
 ## 7. Confidentiality and security

@@ -28,21 +28,9 @@ the rotated page and its form value, and render it with Poppler for a visual che
 annex using the [signing harness](../../scripts/check-native-signing.py), which tracks the
 revision and digest accepted by each participant.
 
-## Browser sample
+## Observational pilot
 
-On a Core i7-1265U Linux host with Chrome 157.0.8103.38, a local site checked the first visible
-page and a jump from page 3 to the last page using a generated contract. The desktop viewport
-was 1280 px wide and the narrow viewport was 390 px. Each size used a first render and a repeat
-in the same context. Browser launch was outside the timer.
-
-| Pages | Desktop first visible page | Narrow viewport first visible page | Desktop jump | Narrow viewport jump |
-| --- | --- | --- | --- | --- |
-| 1 | 219–332 ms | 223–317 ms | | |
-| 20 | 215–224 ms | 213–214 ms | 118–148 ms | 93–120 ms |
-| 200 | 353–361 ms | 222–241 ms | 113–115 ms | 108–117 ms |
-
-Browser timings include UI automation and the loopback server. Use several runs for a
-performance comparison. For an observational pilot, record whether the participant corrects
+For an observational pilot, record whether the participant corrects
 the total, finds the relevant annex and locates the rotated field without assistance. Record
 time to locate the first issue and edits to the wrong element. Use desktop keyboard, pointer
 and touch separately.

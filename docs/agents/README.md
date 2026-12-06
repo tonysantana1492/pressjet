@@ -102,7 +102,7 @@ instance in a multi-replica deployment, and download any file you need to retain
    report. `pressjet check doc.json` prints the report only. `--png page --scale 0.6 --pages 1,3`
    writes chosen pages as images when the agent needs to look.
 2. **The guide.** `pressjet guide` prints the format, the rules that prevent most mistakes and the
-   meaning of each diagnostic, in about 1,900 words. It is
+   meaning of each diagnostic, in about 2,200 words. It is
    [crates/pressjet-server/src/guide.md](../../crates/pressjet-server/src/guide.md).
 3. **The Agent Skill.** [skills/pressjet-pdf](../../skills/README.md) carries a short version of
    the guide as a `SKILL.md`, so Claude Code, Codex and other agents that read skills pick it up
@@ -143,8 +143,8 @@ Pressjet lane. Dispatch and guided reuse experiments have their own conditions.
 
 | Run | Observed outcomes |
 | --- | --- |
-| Matched replication | Claude Code passed 12/12 by default and 11/12 with Pressjet, with higher median total input in the Pressjet condition. Codex passed 12/12 in each condition with lower total input and wall time in the Pressjet lane. [Matched results](../../bench/agents/results/2026-11-28-matched/README.md) |
-| Short skill plus tables and running headers | Claude Code passed 20/20 in each condition. Codex passed 19/20 by default and 20/20 with Pressjet. Measured median total input and output tokens fell for both agents. Codex median fresh input was higher in the Pressjet lane. [Phase 2 results](../../bench/agents/results/2026-11-29-phase2/README.md) |
+| Matched replication | Claude Code passed 12/12 by default and 11/12 with Pressjet, with higher mean total input in the Pressjet condition. Codex passed 12/12 in each condition with lower total input and wall time in the Pressjet lane. [Matched results](../../bench/agents/results/2026-11-28-matched/README.md) |
+| Short skill plus tables and running headers | Claude Code passed 20/20 in each condition. Codex passed 19/20 by default and 20/20 with Pressjet. Measured mean total input and output tokens fell for both agents. Codex mean fresh input was higher in the Pressjet lane. [Phase 2 results](../../bench/agents/results/2026-11-29-phase2/README.md) |
 | Reusable layouts and data binding | Separate studies compare literal JSON, template authoring, SDK code and template selection, including tasks with original prose. [Template trials](../../bench/agents/template-trials/README.md) · [Scaling and payload counts](../../bench/agents/tokens/README.md) |
 
 The Phase 2 report pins Claude Code 2.1.310 with `claude-sonnet-5-5`, Codex 0.164.0 with
