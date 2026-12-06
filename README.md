@@ -45,19 +45,34 @@
   <a href="https://github.com/sponsors/tonysantana1492"><img src="https://img.shields.io/badge/sponsor-%E2%9D%A4-db61a2?logo=githubsponsors&logoColor=white" alt="Sponsor PressJet"></a>
 </p>
 
-<p align="center">
-  <a href="web/assets/invoice-json.pdf"><img src="web/assets/invoice-json.png" width="250" alt="Invoice rendered by PressJet from native JSON"></a>
-  &nbsp;
-  <a href="web/assets/dispatch.pdf"><img src="web/assets/dispatch.png" width="250" alt="Dispatch slip rendered by PressJet from a template"></a>
-  &nbsp;
-  <a href="web/assets/brief.pdf"><img src="web/assets/brief.png" width="250" alt="Brief rendered by PressJet"></a>
-</p>
+<table align="center">
+  <tr>
+    <td align="center" valign="top" width="25%">
+      <a href="web/assets/showcase/report.pdf"><img src="web/assets/showcase/report-1.png" width="190" alt="Page 1 of a quarterly report with KPI cards, bar, donut and area charts, a raster heat map and an SVG route map"></a><br>
+      <b>Charts, SVG and images</b><br>
+      <sub>Bar, donut and area charts · SVG logo and map · PNG heat map · running header and footer</sub>
+    </td>
+    <td align="center" valign="top" width="25%">
+      <a href="web/assets/showcase/report.pdf"><img src="web/assets/showcase/report-3.png" width="190" alt="Page 3 of the same report: the shipment table continues with its header row repeated"></a><br>
+      <b>Automatic pagination</b><br>
+      <sub>64-row table over 3 pages · repeated header row · Page X of Y · verification QR on every page</sub>
+    </td>
+    <td align="center" valign="top" width="25%">
+      <a href="web/assets/showcase/label.pdf"><img src="web/assets/showcase/label.png" width="179" alt="4×6 inch shipping label with QR, Data Matrix, Code 128 and PDF417 barcodes"></a><br>
+      <b>Barcodes</b><br>
+      <sub>QR · Data Matrix · Code 128 · PDF417, all vector, on a 4×6 in label</sub>
+    </td>
+    <td align="center" valign="top" width="25%">
+      <a href="web/assets/showcase/contract-signed.pdf"><img src="web/assets/showcase/contract-signed.png" width="190" alt="Freight services agreement signed by two parties with visible PAdES signatures"></a><br>
+      <b>Digital signatures</b><br>
+      <sub>Two signature fields · two PAdES signatures with visible stamps · verification QR</sub>
+    </td>
+  </tr>
+</table>
 
 <p align="center">
-  <sub>Real PDFs rendered by PressJet. Click one to open it:
-  <a href="web/assets/invoice-json.pdf">invoice</a> ·
-  <a href="web/assets/dispatch.pdf">dispatch slip</a> ·
-  <a href="web/assets/brief.pdf">brief</a></sub>
+  <sub>Real PDFs rendered by PressJet Beta 9. Click a page to open its PDF; the JSON source of each is in
+  <a href="web/assets/showcase">web/assets/showcase</a>. The contract is signed with a throwaway test certificate.</sub>
 </p>
 
 <br>
