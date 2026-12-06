@@ -61,7 +61,7 @@
           ["text", {"role": "cell", "style": {"width": 50, "paddingLeft": 8, "fontSize": 7.5, "color": "#5c5c5c"}}, ["field", "unit"]],
           ["view", {"role": "cell", "style": {"width": 44, "alignItems": "flex-end"}},
             ["each", "pass", ["text", {"style": {"width": 36, "paddingVertical": 2, "textAlign": "center", "fontSize": 6.5, "fontWeight": "bold", "letterSpacing": 0.6, "color": "#111111", "borderWidth": "0.75 solid #111111", "borderRadius": 2}}, ["field", "label"]]],
-            ["each", "fail", ["text", {"style": {"width": 36, "paddingVertical": 2, "textAlign": "center", "fontSize": 6.5, "fontWeight": "bold", "letterSpacing": 0.6, "color": "#ffffff", "backgroundColor": "#c8102e", "borderWidth": "0.75 solid #c8102e", "borderRadius": 2}}, ["field", "label"]]]
+            ["each", "fail", ["text", {"style": {"width": 36, "paddingVertical": 2, "textAlign": "center", "fontSize": 6.5, "fontWeight": "bold", "letterSpacing": 0.6, "color": "#111111", "backgroundColor": "#dcdcdc", "borderWidth": "0.75 solid #111111", "borderRadius": 2}}, ["field", "label"]]]
           ]
         ]]
       ],
