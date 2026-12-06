@@ -226,12 +226,12 @@ def run_one(binary, workers, kill_one, args, temp):
     cpu_seen = {}
 
     def victim_cpu_busy(name):
-        """True when the container used more than a third of its CPU since the last sample: it is rendering a job."""
+        """True when the container used more than 2 % of a core since the last sample: it is working, not idle."""
         out = subprocess.run(["docker", "exec", name, "cat", "/sys/fs/cgroup/cpu.stat"],
                              capture_output=True, text=True, timeout=30).stdout
         used = next((int(line.split()[1]) for line in out.splitlines() if line.startswith("usage_usec")), None)
         before, cpu_seen[name] = cpu_seen.get(name), (used, monotonic())
-        return bool(before and used is not None and (used - before[0]) / 1e6 / max(0.1, monotonic() - before[1]) > 0.33)
+        return bool(before and used is not None and (used - before[0]) / 1e6 / max(0.1, monotonic() - before[1]) > 0.02)
 
     def cluster_stats():
         out = subprocess.run(["docker", "stats", "--no-stream", "--format", "{{.Name}} {{.CPUPerc}} {{.MemUsage}}"],

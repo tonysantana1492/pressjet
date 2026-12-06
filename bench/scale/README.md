@@ -36,7 +36,7 @@ eight single jobs are waiting. A run ends when the batch and every single job ha
   key, every key has an object, and no object is without a key. `lost` counts jobs and records
   without a PDF, `duplicated` counts a record or job with two, repeated ids and objects no row names.
 * **Worker loss.** In the `4k` run, `docker kill -s KILL` stops one worker once 30 % of
-  the documents are done and the victim is rendering (its CPU use over the last second, from its cgroup, is above a third of a core), so
+  the documents are done and the victim is rendering (its CPU use over the last second, from its cgroup, is above 2 % of a core, as an idle worker is not), so
   the kill lands just after 30 %; the result records the actual percentage. The other three must finish its work once its
   claim runs out (the render timeout plus five seconds), so that run also reports how many jobs were
   run a second time (`jobsRunMoreThanOnce`).
@@ -64,5 +64,5 @@ shows how much of the time is the object store's disk. A full run takes about 15
 MinIO share its CPUs with the workers, and the result file records the host's load average before
 each run. Remove the build volume with `docker volume rm pressjet-scale-target` when done.
 
-The numbers of the last run are in [performance.md](../../docs/performance.md#scaling-across-workers)
+The numbers of the last run (commit `8ab9949`, which settles a batch with one index probe instead of a locked count per record; four workers gave 1.7 to 2.2 times one worker on disk and 2.6 to 2.7 times with `--objects-tmpfs`, run to run spread included) are in [performance.md](../../docs/performance.md#scaling-across-workers)
 and the raw result, with the per-second series, is `bench/results/scale-*.json`.
