@@ -747,6 +747,12 @@ pub(super) fn router(app: Arc<App>) -> Router {
             }),
         )
         .route(
+            "/cloud-workspace-home.js",
+            get(|| async {
+                asset(include_str!("ui/cloud-workspace-home.js"), "text/javascript; charset=utf-8")
+            }),
+        )
+        .route(
             "/cloud-reports.js",
             get(|| async {
                 asset(include_str!("ui/cloud-reports.js"), "text/javascript; charset=utf-8")

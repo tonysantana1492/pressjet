@@ -1311,6 +1311,14 @@ function sender() {
   bind(moreAgreements, "click", () => searchAgreements(true), searchError);
 
   element("template").addEventListener("change", useTemplate);
+  // The workspace home links to /workspace/signing?agreement=<id> to open one agreement.
+  const openRequestedAgreement = async () => {
+    const requested = new URLSearchParams(location.search).get("agreement");
+    if (!requested || !/^[A-Za-z0-9_-]{16,64}$/.test(requested)) return false;
+    history.replaceState(null, "", location.pathname);
+    await track(requested);
+    return true;
+  };
   const enterProject = async () => {
     const profile = await json(panelSession);
     if (destination) {
@@ -1322,6 +1330,7 @@ function sender() {
     if (readOnly) {
       show("browse");
       element("resume-tools").open = true;
+      await openRequestedAgreement();
       return;
     }
     templates = await json("/v1/signing/templates");
@@ -1349,6 +1358,7 @@ function sender() {
     useTemplate();
     show("compose");
     if (!registered && !templates.length) notice("This project has no signing templates yet.");
+    await openRequestedAgreement();
   };
   const signInFeedback = (error) => {
     if (error?.code === "second_factor_required") {
