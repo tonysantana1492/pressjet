@@ -21,6 +21,18 @@ DOCS = ROOT / "docs"
 WEB = ROOT / "web"
 SITE = "https://pressjet.dev"
 SURFACES = ("HTTP", "HTTP SDKs", "CLI", "Rust", "WASM", "MCP", "Web")
+# Pages that tools/docs hooks generate at build time from other sources.
+GENERATED = {
+    "changelog.md", "upgrade.md", "cli.md", "agents/mcp-tools.md", "api/reference.md",
+    "cloud/api-reference.md", "guides/vscode.md", "guides/claude-code-plugin.md",
+    "guides/local-console.md", "guides/helm.md", "sdks/typescript.md", "sdks/python.md",
+    "sdks/go.md", "sdks/php.md", "sdks/wasm.md",
+}
+
+
+def page_exists(path):
+    page = path.partition("#")[0]
+    return page in GENERATED or (DOCS / page).is_file()
 
 
 def require(condition, message):
@@ -81,8 +93,7 @@ def validate(data):
         description = row["description"]
         require(40 <= len(description) <= 420 and description.endswith("."), f"{slug}: write a one- or two-sentence description")
         require("pilot" not in (row["name"] + description).lower(), f"{slug}: shipped features are Beta, not pilot")
-        page = DOCS / row["docs"].partition("#")[0]
-        require(page.is_file(), f"{slug}: missing guide: {row['docs']}")
+        require(page_exists(row["docs"]), f"{slug}: missing guide: {row['docs']}")
         if site := row.get("site"):
             require((WEB / site.strip("/") / "index.html").is_file(), f"{slug}: missing site page: {site}")
         require(set(row["surfaces"]) <= set(SURFACES), f"{slug}: invalid interface")
@@ -335,7 +346,7 @@ def outputs(data):
     text = between(matrix.read_text(), "CAPABILITIES", capability_table(data), matrix)
     text = between(text, "EVIDENCE", evidence_table(data), matrix)
     faq = json.loads((DOCS / "faq.json").read_text())
-    require(all(item["q"].endswith("?") and item["a"] and ((DOCS / item["more"].partition("#")[0]).is_file() or item["more"] == "changelog.md")
+    require(all(item["q"].endswith("?") and item["a"] and page_exists(item["more"])
                 for item in faq["questions"]), "docs/faq.json: each question needs an answer and an existing guide")
     page = WEB / "faq/index.html"
     faq_page = between(page.read_text(), "FAQ", faq_html(faq), page)

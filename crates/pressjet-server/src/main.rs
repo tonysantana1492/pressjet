@@ -124,6 +124,10 @@ Usage:
       --online <host,...>           Also fetch revocation data from these hosts only
   pressjet signatures extend <file.pdf> --level <B-T|B-LT|B-LTA> --tsa <url> -o <out.pdf>
                                     Time-stamp and archive signatures without a key
+  pressjet signatures prepare <file.pdf> --certificate <chain.pem> --algorithm <name> -o <request.json>
+                                    Prepare a signature whose key is held elsewhere (HSM, KMS, remote)
+  pressjet signatures complete <request.json> --signature <raw> -o <out.pdf>
+                                    Embed the signature returned for a prepared request
   pressjet healthcheck              Exit 0 when the local server answers its health check
   pressjet --version                Print the version
 
@@ -136,7 +140,7 @@ Local render, check, template, dev and redact commands read PRESSJET_MAX_PIXELS
 (default 24000000, range 1 to 200000000). Redact commands stop after
 PRESSJET_REDACTION_TIMEOUT_MS (default 30000, range 100 to 600000).
 
-Documentation: https://github.com/tonysantana1492/pressjet";
+Documentation: https://pressjet.dev/docs/ (CLI reference: https://pressjet.dev/docs/cli/)";
 
 fn main() {
     let arguments: Vec<String> = std::env::args().skip(1).collect();

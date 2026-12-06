@@ -543,7 +543,7 @@
       ],
       "group": "PDF operations",
       "description": "Create text fields, checkboxes, radio buttons, dropdowns and signature fields from JSON or HTML; in Rust, fill, export and flatten an existing form's values.",
-      "docs": "document-format.md#fillable-fields"
+      "docs": "guides/forms.md"
     },
     {
       "id": "redaction",
@@ -1394,7 +1394,7 @@
       "name": "Command-line tool",
       "group": "SDKs, browser and agents",
       "description": "Render, check, inspect, merge, redact, flatten forms, validate signatures, issue keys and run the server or MCP from one pressjet binary for Linux and macOS.",
-      "docs": "beta.md",
+      "docs": "cli.md",
       "surfaces": [
         "CLI"
       ],
@@ -1507,7 +1507,7 @@
       "name": "Local console",
       "group": "Tools",
       "description": "Manage keys, organizations, projects, template revisions with a preview, usage, saved documents and batches from a local web console.",
-      "docs": "self-hosting.md#try-the-local-console",
+      "docs": "guides/local-console.md",
       "surfaces": [
         "Web"
       ],
@@ -1529,7 +1529,7 @@
       "name": "VS Code live preview",
       "group": "Tools",
       "description": "Preview a document or template live in VS Code as you save, and jump from a page to the source that produced it.",
-      "docs": "sdks.md",
+      "docs": "guides/vscode.md",
       "surfaces": [
         "CLI"
       ],
