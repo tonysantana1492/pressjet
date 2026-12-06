@@ -22,6 +22,9 @@ services:
       postgres:
         condition: service_healthy
     environment:
+      # `all` serves requests and claims jobs. For separate workers, start with PRESSJET_ROLE=api
+      # and `--profile split` (see `worker` below).
+      PRESSJET_ROLE: ${PRESSJET_ROLE:-all}
       PRESSJET_API_KEYS_FILE: /etc/pressjet/keys.json
       PRESSJET_JOBS_DATABASE_URL: "host=/var/run/postgresql user=pressjet dbname=pressjet_jobs password=${PRESSJET_JOBS_POSTGRES_PASSWORD:?Set PRESSJET_JOBS_POSTGRES_PASSWORD}"
       PRESSJET_TEMPLATE_DIR: /srv/templates
@@ -31,6 +34,25 @@ services:
       - ../docs/agents/examples:/srv/templates:ro
     ports:
       - "127.0.0.1:${PRESSJET_PILOT_PORT:-8092}:8080"
+  # Workers that claim the jobs the API queues; they answer only /health and /metrics. Scale them
+  # with `--scale worker=N` on this host:
+  #   PRESSJET_ROLE=api docker compose -f deploy/jobs.compose.yml --profile split up -d --scale worker=2
+  worker:
+    profiles: ["split"]
+    build:
+      context: ..
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      PRESSJET_ROLE: worker
+      PRESSJET_API_KEYS_FILE: /etc/pressjet/keys.json
+      PRESSJET_JOBS_DATABASE_URL: "host=/var/run/postgresql user=pressjet dbname=pressjet_jobs password=${PRESSJET_JOBS_POSTGRES_PASSWORD:?Set PRESSJET_JOBS_POSTGRES_PASSWORD}"
+      PRESSJET_TEMPLATE_DIR: /srv/templates
+    volumes:
+      - jobs-socket:/var/run/postgresql
+      - ${PRESSJET_PILOT_KEYS_FILE:?Set PRESSJET_PILOT_KEYS_FILE}:/etc/pressjet/keys.json:ro
+      - ../docs/agents/examples:/srv/templates:ro
 volumes:
   jobs-db:
   jobs-socket:

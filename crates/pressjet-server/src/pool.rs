@@ -1424,6 +1424,7 @@ mod frame_tests {
             access_log: false,
             server_timing: false,
             metrics_token: None,
+            role: crate::config::Role::All,
             signer: None,
             signing_keys: None,
             signatures: Default::default(),

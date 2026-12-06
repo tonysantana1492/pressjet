@@ -115,17 +115,24 @@ median of three rounds, from the containers' cgroup counters):
 
 | 1,000 PDFs | Pressjet container | Pressjet, PostgreSQL and MinIO |
 | --- | --- | --- |
-| single renders, `POST /v1/templates/invoice/render` | 2.0 ms per PDF | 2.1 ms per PDF |
-| single renders that keep the PDF (`"store": true`) | 4.4 ms per PDF | 9.1 ms per PDF |
-| one batch of 1,000 records (`"output": "files"`) | 4.5 ms per PDF | 13.8 ms per PDF |
+| single renders, `POST /v1/templates/invoice/render` | 1.9 ms per PDF | 2.1 ms per PDF |
+| single renders that keep the PDF (`"store": true`) | 4.3 ms per PDF | 8.8 ms per PDF |
+| one batch of 1,000 records (`"output": "files"`) | 3.9 ms per PDF | 14.5 ms per PDF |
 
 A batch keeps every PDF as a document, so it is compared with the renders that keep theirs: the
-Pressjet process spends the same, 4.4 and 4.5 ms per PDF (a stored PDF is counted for its pages by
-a worker and uploaded to the store), but PostgreSQL and MinIO together spend about half as much
-again for a batch (the share of each was not measured separately). Next to renders that keep nothing, a batch is not cheaper: it
-spends 2.2 times the CPU of the Pressjet container, and the cost is the persistence a batch gives
+Pressjet process spends about the same, 4.3 and 3.9 ms per PDF (a stored PDF is counted for its pages by
+a worker and uploaded to the store), but counting PostgreSQL and MinIO the whole stack spends about two thirds
+more for a batch (the share of each was not measured separately; the claim query of a worker does not scale with the queue, see [scaling](guides/scaling.md)). Next to renders that keep nothing, a batch is not cheaper: it
+spends 2.1 times the CPU of the Pressjet container, and the cost is the persistence a batch gives
 (its records survive a restart, and its PDFs are kept) rather than rendering. A batch is chosen
 for that, and for its single request, not for a saving of processor time.
+
+## Roles and fairness
+
+A process claims jobs unless `PRESSJET_ROLE=api`; `PRESSJET_ROLE=worker` claims them and serves only
+`/health` and `/metrics`. A claim takes the waiting job of the project that has the fewest jobs
+running, then the one that has waited longest, so a project with a large batch queued does not
+hold back another project's single jobs. See [scaling](guides/scaling.md).
 
 ## Where PDFs are kept
 

@@ -3,7 +3,7 @@
 import argparse
 import base64
 from concurrent.futures import ThreadPoolExecutor
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager
 import hashlib
 import hmac
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -49,6 +49,25 @@ def api(binary, environment):
             process.wait(timeout=15)
 
 
+@contextmanager
+def cluster(binary, environment, workers):
+    """One process doing everything, or with `workers` set one `api` and that many `worker`s."""
+    if workers is None:
+        with api(binary, environment) as host:
+            yield host, []
+        return
+    with ExitStack() as stack:
+        hosts = [stack.enter_context(api(binary, {**environment, "PRESSJET_ROLE": "worker"}))
+                 for _ in range(workers)]
+        yield stack.enter_context(api(binary, {**environment, "PRESSJET_ROLE": "api"})), hosts
+
+
+def metrics(host, token):
+    options = {"Authorization": f"Bearer {token}"}
+    with urlopen(Request(host + "/metrics", headers=options), timeout=5) as response:
+        return response.read().decode()
+
+
 def request(host, path, key, value=None, token=None):
     options = {"Authorization": f"Bearer {key}"} if key else {}
     data = None
@@ -73,7 +92,10 @@ def main():
     parser.add_argument("binary", type=Path)
     parser.add_argument("--store", choices=("postgres", "file"), default="postgres",
                         help="the artifact store the jobs keep their PDFs in (default: postgres)")
+    parser.add_argument("--split", action="store_true",
+                        help="run one api and two worker processes instead of one doing both")
     args = parser.parse_args()
+    metrics_token = secrets.token_urlsafe(32)
     secret = secrets.token_bytes(32)
     calls = []
     invalid_signatures = []
@@ -116,14 +138,15 @@ def main():
                    "PRESSJET_TICKET_KEYS": ticket_key,
                    "PRESSJET_API_KEYS_FILE": str(keys), "PRESSJET_JOBS_WEBHOOKS_FILE": str(webhooks),
                    "PRESSJET_TEMPLATE_DIR": str(templates), "PRESSJET_WORKERS": "1",
-                   "PRESSJET_ACCESS_LOG": "false", "PRESSJET_TIMEOUT_MS": "5000"}
+                   "PRESSJET_ACCESS_LOG": "false", "PRESSJET_TIMEOUT_MS": "5000",
+                   "PRESSJET_METRICS_TOKEN": metrics_token}
             env.pop("PRESSJET_API_KEY", None)
             for name in [name for name in env if name.startswith(("PRESSJET_ARTIFACT_", "PRESSJET_S3_"))]:
                 env.pop(name, None)
             artifacts = temp / "artifacts"
             if args.store == "file":
                 env.update(PRESSJET_ARTIFACT_STORE="file", PRESSJET_ARTIFACT_DIR=str(artifacts))
-            with api(args.binary.resolve(), env) as host:
+            with cluster(args.binary.resolve(), env, 0 if args.split else None) as (host, _):
                 payload = {"version": 1, "html": "<h1>Asynchronous invoice</h1>"}
                 assert request(host, "/v1/jobs", alpha, payload)[0] == 400
                 with ThreadPoolExecutor(max_workers=2) as pool:
@@ -137,8 +160,20 @@ def main():
                 invoice = json.loads((templates / "invoice.data.json").read_text())
                 code, template_job = request(host, "/v1/templates/invoice/jobs", beta, {"version": 1, "data": invoice}, "template")
                 assert code == 202 and template_job["templateDigest"], template_job
+                if args.split:
+                    # An api never claims: with no worker running, the jobs stay queued.
+                    sleep(3)
+                    for queued in (job, template_job):
+                        _, value = request(host, queued["url"], alpha if queued is job else beta)
+                        assert value["status"] == "queued" and value["attempts"] == 0, value
+                    depth = metrics(host, metrics_token)
+                    assert 'pressjet_queue_depth{operation="html"} 1' in depth, depth
 
-            with api(args.binary.resolve(), env) as host:
+            with cluster(args.binary.resolve(), env, 2 if args.split else None) as (host, workers):
+                if args.split:
+                    for worker in workers:
+                        assert request(worker, "/health", None)[0] == 200
+                        assert request(worker, "/v1/info", alpha)[0] == 404
                 def done(path, key, deliver=False):
                     code, value = request(host, path, key)
                     if code == 200 and value["status"] in ("failed", "succeeded"):
@@ -197,6 +232,12 @@ def main():
                 assert not invalid_signatures, invalid_signatures
                 code, usage = request(host, "/v1/jobs/usage", alpha)
                 assert code == 200 and usage["submitted"] == usage["succeeded"] == 1, usage
+                if args.split:
+                    claims = sum(float(line.rsplit(" ", 1)[1])
+                                 for worker in workers for line in metrics(worker, metrics_token).splitlines()
+                                 if line.startswith("pressjet_queue_claims_total{"))
+                    assert claims >= 2, claims
+                    assert 'pressjet_queue_claims_total{project_class="small"} 0' in metrics(host, metrics_token)
 
                 code, invalid = request(host, "/v1/jobs", beta, {"version": 1, "html": 1}, "bad")
                 assert code == 202
@@ -231,7 +272,7 @@ def main():
                     assert request(host, stalled["url"] + "/pdf", alpha)[0] == 200
                 elif args.store == "file":
                     print("Skipped the unwritable store case: permissions do not bind root")
-            print(f"Concurrent idempotency, tenant separation, restart, templates, metering, signed webhook retry and job tickets passed with the {args.store} store")
+            print(f"Role {'api + 2 workers' if args.split else 'all'}: concurrent idempotency, tenant separation, restart, templates, metering, signed webhook retry and job tickets passed with the {args.store} store")
         finally:
             receiver.shutdown()
             webhook.join()

@@ -101,3 +101,17 @@ BEGIN
     END IF;
 END
 $batch_quota_indexes$;
+-- What the claim reads: a project's ready jobs in order, and the jobs it has running. The
+-- projects with jobs waiting are listed from the first of these, so no claim scores every row.
+-- Created only when missing, without a lock.
+DO $claim_indexes$
+BEGIN
+    IF to_regclass('pressjet_jobs_claim') IS NULL THEN
+        CREATE INDEX pressjet_jobs_claim ON pressjet_jobs (project, ready_at, id)
+            WHERE state IN ('queued', 'running');
+    END IF;
+    IF to_regclass('pressjet_jobs_running') IS NULL THEN
+        CREATE INDEX pressjet_jobs_running ON pressjet_jobs (project) WHERE state = 'running';
+    END IF;
+END
+$claim_indexes$;

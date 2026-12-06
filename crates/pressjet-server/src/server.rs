@@ -459,6 +459,9 @@ impl App {
             self.pool.clone(),
             self.config.timeout,
             &self.config.artifacts,
+            self.config.role,
+            self.metrics.queue.clone(),
+            self.config.metrics_token.is_some(),
         )
         .await?;
         self.documents = self.jobs.as_ref().map(jobs::Jobs::documents);
@@ -1192,6 +1195,11 @@ async fn handle(State(app): State<Arc<App>>, request: Request) -> Response {
 
     if reads && path == "/metrics" {
         return app.metrics_response(request.headers());
+    }
+
+    // A worker serves the two probes above and nothing else.
+    if app.config.role == crate::config::Role::Worker {
+        return plain(StatusCode::NOT_FOUND);
     }
 
     let mut exchange = Exchange {

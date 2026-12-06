@@ -71,6 +71,7 @@ reports the variable name.
 | Variable | Default | Meaning |
 | --- | --- | --- |
 | `PRESSJET_JOBS_DATABASE_URL` | | PostgreSQL DSN on a Unix socket or loopback that turns on [durable jobs](../durable-jobs.md). Needs API keys. |
+| `PRESSJET_ROLE` | `all` | What this process does with durable jobs: `all` serves requests and claims jobs; `api` serves requests, queues jobs and never claims one; `worker` claims jobs and answers only `/health` and `/metrics` (it needs `PRESSJET_JOBS_DATABASE_URL`). See [scaling](scaling.md). |
 | `PRESSJET_JOBS_WEBHOOKS_FILE` | | Path of the JSON file that maps projects to their completion webhooks. |
 | `PRESSJET_ARTIFACT_STORE` | `postgres` | Where succeeded jobs keep their PDFs: `postgres` (the table `pressjet_artifacts` in the jobs database), `file` (under `PRESSJET_ARTIFACT_DIR`) or `s3` (an S3-compatible bucket, from the `PRESSJET_S3_` variables). Changing it does not move PDFs already stored; they stay readable only from the store that holds them. |
 | `PRESSJET_ARTIFACT_DIR` | | Directory of the `file` store, created at start when missing. Each PDF is `<project>/<yyyy>/<mm>/<job id>.pdf`, written under a temporary name and renamed, so a reader never sees part of one. Every replica needs the same directory. |

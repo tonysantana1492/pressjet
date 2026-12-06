@@ -5047,6 +5047,11 @@ impl Server {
         self.request("GET", path, None, &[("authorization", &format!("Bearer {key}"))])
     }
 
+    fn metrics(&self) -> Reply {
+        let authorization = format!("Bearer {METRICS_TOKEN}");
+        self.request("GET", "/metrics", None, &[("authorization", &authorization)])
+    }
+
     fn delete_as(&self, key: &str, path: &str) -> Reply {
         self.request("DELETE", path, None, &[("authorization", &format!("Bearer {key}"))])
     }
@@ -5369,4 +5374,55 @@ fn store_without_a_database_is_a_clear_error() {
     let plain = json!({ "version": 1, "layout": layout("Plain"), "store": false });
     let reply = server.post("/v1/generate", &plain);
     assert_eq!((reply.status, reply.header("content-type")), (200, "application/pdf"));
+}
+
+#[test]
+fn a_worker_answers_health_and_metrics_and_nothing_else() {
+    let Some((server, keys)) = documents_server(1, &[("PRESSJET_ROLE", "worker")]) else { return };
+
+    assert_eq!(server.request("GET", "/health", None, &[]).status, 200);
+    assert_eq!(server.get_as(&keys[0], "/v1/info").status, 404);
+    assert_eq!(server.post_as(&keys[0], "/v1/generate", &json!({}), &[]).status, 404);
+
+    let metrics = server.metrics();
+    assert_eq!(metrics.status, 200);
+    let text = String::from_utf8(metrics.body).expect("text");
+    for series in [
+        "pressjet_queue_depth{operation=\"html\"}",
+        "pressjet_queue_oldest_seconds ",
+        "pressjet_queue_claims_total{project_class=\"small\"}",
+        "pressjet_queue_claims_total{project_class=\"large\"}",
+    ] {
+        assert!(text.contains(series), "{series} in {text}");
+    }
+}
+
+#[test]
+fn an_api_serves_requests_and_other_roles_are_refused() {
+    let Some((server, keys)) = documents_server(1, &[("PRESSJET_ROLE", "api")]) else { return };
+    assert_eq!(server.get_as(&keys[0], "/v1/info").status, 200);
+    // It reports the queue's size, so scaling can see the queue with no worker running.
+    let text = String::from_utf8(server.metrics().body).expect("text");
+    assert!(text.contains("pressjet_queue_depth{operation=\"html\"}"), "{text}");
+
+    let refused = refused_start(&[("PRESSJET_ROLE", "rendering")]);
+    assert!(refused.contains("PRESSJET_ROLE"), "{refused}");
+    let refused = refused_start(&[("PRESSJET_ROLE", "worker")]);
+    assert!(refused.contains("PRESSJET_JOBS_DATABASE_URL"), "{refused}");
+}
+
+/// What the binary writes when it exits at start instead of listening.
+fn refused_start(variables: &[(&str, &str)]) -> String {
+    let output = Command::new(BINARY)
+        .env_clear()
+        .env("PRESSJET_HOST", "127.0.0.1")
+        .env("PRESSJET_PORT", "0")
+        .env("PRESSJET_API_KEY", KEY)
+        .envs(variables.iter().copied())
+        .stdin(Stdio::null())
+        .output()
+        .expect("the binary runs");
+
+    assert!(!output.status.success());
+    String::from_utf8_lossy(&output.stderr).into_owned()
 }

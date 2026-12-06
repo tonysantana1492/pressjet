@@ -19,7 +19,7 @@ use tokio::sync::Notify;
 use tokio_postgres::{NoTls, Row};
 
 use crate::artifact::{self, ArtifactStore, StoreError};
-use crate::config::Authentication;
+use crate::config::{Authentication, Role};
 use crate::keys::Kind;
 use crate::pool::{Failure, Format, Payload, Pool};
 
@@ -71,8 +71,18 @@ pub(crate) async fn configure(
     pool: Pool,
     render_timeout: Duration,
     artifacts: &artifact::Settings,
+    role: Role,
+    stats: Arc<crate::metrics::Queue>,
+    watch_queue: bool,
 ) -> std::io::Result<Option<Jobs>> {
-    let Some(dsn) = std::env::var_os("PRESSJET_JOBS_DATABASE_URL") else { return Ok(None) };
+    let Some(dsn) = std::env::var_os("PRESSJET_JOBS_DATABASE_URL") else {
+        if role == Role::Worker {
+            return Err(std::io::Error::other(
+                "PRESSJET_ROLE=worker needs PRESSJET_JOBS_DATABASE_URL: it only claims durable jobs",
+            ));
+        }
+        return Ok(None);
+    };
     if matches!(auth, Authentication::Disabled { .. }) {
         return Err(std::io::Error::other("Durable jobs require API authentication"));
     }
@@ -119,10 +129,20 @@ pub(crate) async fn configure(
         lease: render_timeout + LEASE_MARGIN,
         queue: queue.clone(),
         outbox: outbox.clone(),
+        queue_stats: stats.clone(),
     };
-    tokio::spawn(render_loop(worker, pool, queue.clone(), outbox.clone()));
-    if !webhooks.is_empty() {
-        tokio::spawn(webhook::deliver(database.clone(), webhooks.clone(), outbox));
+    // The queue's size is read by every process that serves `/metrics`, so it stays visible
+    // while no worker runs. An `api` process only queues and reads jobs: claiming, cleanup and
+    // notices are the workers'. Without a role it does all of it.
+    if watch_queue {
+        stats.watch();
+        tokio::spawn(watch_queue_size(database.clone(), stats));
+    }
+    if role.claims() {
+        tokio::spawn(render_loop(worker, pool, queue.clone(), outbox.clone()));
+        if !webhooks.is_empty() {
+            tokio::spawn(webhook::deliver(database.clone(), webhooks.clone(), outbox));
+        }
     }
     Ok(Some(Jobs {
         database,
@@ -597,41 +617,6 @@ async fn read_pdf(
         .ok_or(Failure::new(404, "not_found"))
 }
 
-/// Projects remembered by [`Rotation`]; one forgotten goes back to the front of the order.
-const REMEMBERED_PROJECTS: usize = 4096;
-
-/// The order in which projects take turns at the durable-job loop: a project not yet served goes
-/// first, then the one served longest ago, so a project with many jobs queued alternates with the
-/// others instead of running them all first.
-#[derive(Default)]
-struct Rotation {
-    /// Projects by their last turn, the longest ago first.
-    served: std::collections::VecDeque<String>,
-}
-
-impl Rotation {
-    fn served(&mut self, project: &str) {
-        self.served.retain(|served| served != project);
-        self.served.push_back(project.to_owned());
-
-        if self.served.len() > REMEMBERED_PROJECTS {
-            self.served.pop_front();
-        }
-    }
-
-    /// The claim query's order: a project's position in this list, or none when it has not
-    /// been served, which goes first.
-    fn order(&self) -> Vec<&str> {
-        self.served.iter().map(String::as_str).collect()
-    }
-
-    /// Where `project` stands in the claim order: lower goes first, after those with none.
-    #[cfg(test)]
-    fn rank(&self, project: &str) -> Option<usize> {
-        self.order().iter().position(|served| *served == project)
-    }
-}
-
 /// What the render loop writes to: the jobs database and the artifact store.
 struct Worker {
     database: Database,
@@ -643,6 +628,8 @@ struct Worker {
     /// Woken when a settled batch queues a merge, and when it queues a completion notice.
     queue: Arc<Notify>,
     outbox: Arc<Notify>,
+    /// Where claims and the queue's size are counted for `/metrics`.
+    queue_stats: Arc<crate::metrics::Queue>,
 }
 
 /// Settles a batch after one of its jobs finished, and wakes what that queued.
@@ -660,9 +647,32 @@ fn worker_wake(worker: &Worker, wake: batches::Wake) {
     }
 }
 
+/// Reads how many jobs wait, and for how long the oldest has, every two seconds.
+async fn watch_queue_size(database: Database, stats: Arc<crate::metrics::Queue>) {
+    let mut ticks = tokio::time::interval(Duration::from_secs(2));
+    loop {
+        ticks.tick().await;
+        let Ok(client) = database.get().await else { continue };
+        let Ok(rows) = client
+            .query(
+                "SELECT operation, count(*) AS jobs,
+                     coalesce(extract(epoch FROM clock_timestamp() - min(ready_at)), 0)::float8
+                         AS oldest
+                 FROM pressjet_jobs WHERE state = 'queued' AND ready_at <= clock_timestamp()
+                 GROUP BY operation",
+                &[],
+            )
+            .await
+        else {
+            continue;
+        };
+        let oldest = rows.iter().map(|row| row.get::<_, f64>("oldest")).fold(0.0, f64::max);
+        stats.set(rows.iter().map(|row| (row.get("operation"), row.get("jobs"))).collect(), oldest);
+    }
+}
+
 async fn render_loop(worker: Worker, pool: Pool, queue: Arc<Notify>, outbox: Arc<Notify>) {
     let mut last_cleanup = None;
-    let mut rotation = Rotation::default();
     loop {
         if last_cleanup
             .is_none_or(|last: tokio::time::Instant| last.elapsed() >= Duration::from_secs(60))
@@ -672,7 +682,7 @@ async fn render_loop(worker: Worker, pool: Pool, queue: Arc<Notify>, outbox: Arc
             }
             last_cleanup = Some(tokio::time::Instant::now());
         }
-        match render_one(&worker, &pool, &outbox, &mut rotation).await {
+        match render_one(&worker, &pool, &outbox).await {
             Ok(true) => {}
             Ok(false) => {
                 tokio::select! {
@@ -915,40 +925,65 @@ async fn count_pages(pool: &Pool, project: &str, pdf: &Bytes) -> Result<i32, Fai
         .ok_or(Failure::new(500, "internal_error"))
 }
 
-async fn render_one(
-    worker: &Worker,
-    pool: &Pool,
-    outbox: &Notify,
-    rotation: &mut Rotation,
-) -> Result<bool, Error> {
+/// Waiting jobs in a project beyond which its claims count as `large` in the metrics.
+const LARGE_PROJECT_JOBS: i64 = 100;
+
+/// Claims the job to run next, or none. The projects with jobs waiting are found one after the
+/// other through the index (no row is scored), each offers its few oldest ready jobs, and the
+/// winner is the job of the project with the fewest jobs running, then the one ready longest.
+/// A project with ten thousand records queued so runs beside another's single job, not before it,
+/// and the cost of a claim follows the number of projects, never the number of queued jobs. A job
+/// whose lease ran out is claimable again. `FOR UPDATE SKIP LOCKED` keeps two claimers apart; the
+/// few candidates per project are what lets a claimer skip a job another just took.
+async fn claim_next(
+    client: &deadpool_postgres::Client,
+    lease: Duration,
+) -> Result<Option<Row>, tokio_postgres::Error> {
+    client.query_opt(CLAIM, &[&lease.as_secs_f64(), &LARGE_PROJECT_JOBS]).await
+}
+
+const CLAIM: &str = "WITH RECURSIVE projects(project) AS (
+        (SELECT project FROM pressjet_jobs WHERE state IN ('queued','running')
+         ORDER BY project LIMIT 1)
+        UNION ALL
+        SELECT (SELECT j.project FROM pressjet_jobs j
+                WHERE j.state IN ('queued','running') AND j.project > p.project
+                ORDER BY j.project LIMIT 1)
+        FROM projects p WHERE p.project IS NOT NULL
+     ), candidates AS (
+        SELECT c.id, r.running
+        FROM projects p
+        CROSS JOIN LATERAL (SELECT count(*) AS running FROM pressjet_jobs
+                            WHERE project = p.project AND state = 'running') r
+        CROSS JOIN LATERAL (SELECT id FROM pressjet_jobs
+                            WHERE project = p.project AND state IN ('queued','running')
+                              AND ready_at <= clock_timestamp()
+                            ORDER BY ready_at, id LIMIT 4) c
+        WHERE p.project IS NOT NULL
+     ), next AS (
+        SELECT j.id FROM candidates c JOIN pressjet_jobs j ON j.id = c.id
+        WHERE j.state IN ('queued','running') AND j.ready_at <= clock_timestamp()
+        ORDER BY c.running, j.ready_at, j.id
+        LIMIT 1 FOR UPDATE OF j SKIP LOCKED
+     )
+     UPDATE pressjet_jobs j SET state = 'running', attempts = attempts + 1,
+         ready_at = clock_timestamp() + make_interval(secs => $1)
+     FROM next WHERE j.id = next.id
+     RETURNING j.id, j.project, j.operation, j.request, j.attempts, j.verification_scope,
+         j.batch_id, j.batch_index, j.document_id,
+         (SELECT b.template FROM pressjet_batches b
+          WHERE b.id = j.batch_id AND j.batch_index IS NOT NULL) AS template,
+         to_char(j.created_at AT TIME ZONE 'UTC', 'YYYY/MM') AS month,
+         extract(epoch FROM clock_timestamp() - j.created_at)::float8 AS age,
+         (SELECT count(*) FROM (SELECT 1 FROM pressjet_jobs w
+                                WHERE w.project = j.project AND w.state IN ('queued','running')
+                                ORDER BY w.ready_at LIMIT $2::bigint + 1) w) > $2::bigint AS large";
+
+async fn render_one(worker: &Worker, pool: &Pool, outbox: &Notify) -> Result<bool, Error> {
     let client = worker.database.get().await?;
-    let lease = worker.lease.as_secs_f64();
-    let order = rotation.order();
-    let Some(job) = client
-        .query_opt(
-            "WITH next AS (
-             SELECT id FROM pressjet_jobs WHERE state IN ('queued','running')
-               AND ready_at <= clock_timestamp()
-             ORDER BY array_position($2::text[], project) NULLS FIRST, ready_at, id
-             LIMIT 1 FOR UPDATE SKIP LOCKED
-         )
-         UPDATE pressjet_jobs j SET state = 'running', attempts = attempts + 1,
-             ready_at = clock_timestamp() + make_interval(secs => $1)
-         FROM next WHERE j.id = next.id
-         RETURNING j.id, j.project, j.operation, j.request, j.attempts, j.verification_scope,
-             j.batch_id, j.batch_index, j.document_id,
-             (SELECT b.template FROM pressjet_batches b
-              WHERE b.id = j.batch_id AND j.batch_index IS NOT NULL) AS template,
-             to_char(j.created_at AT TIME ZONE 'UTC', 'YYYY/MM') AS month,
-             extract(epoch FROM clock_timestamp() - j.created_at)::float8 AS age",
-            &[&lease, &order],
-        )
-        .await?
-    else {
-        return Ok(false);
-    };
+    let Some(job) = claim_next(&client, worker.lease).await? else { return Ok(false) };
+    worker.queue_stats.claimed(job.get("large"));
     let mut claimed = Claimed::read(&job).in_batch(&job);
-    rotation.served(&claimed.project);
     let kind: &str = job.get("operation");
     let operation = if kind == "template" { Operation::TemplateRender } else { Operation::Html };
     let mut body: Vec<u8> = job.get::<_, Option<Vec<u8>>>("request").unwrap_or_default();
@@ -1186,34 +1221,6 @@ async fn keep_document(
 mod tests {
     use super::*;
 
-    #[test]
-    fn durable_jobs_alternate_between_projects() {
-        // Ready jobs as (project, ready order, id): one project queued four before another's two.
-        let mut ready: Vec<(&str, u32, &str)> = vec![
-            ("busy", 1, "b1"),
-            ("busy", 2, "b2"),
-            ("busy", 3, "b3"),
-            ("busy", 4, "b4"),
-            ("quiet", 5, "q1"),
-            ("quiet", 6, "q2"),
-        ];
-        let mut rotation = Rotation::default();
-        let mut served = Vec::new();
-
-        // The claim query's order: projects never served first, then the least recently served,
-        // then the job that was ready first.
-        while let Some(next) = ready.iter().copied().min_by_key(|(project, at, id)| {
-            let rank = rotation.rank(project);
-            (rank.is_some(), rank, *at, *id)
-        }) {
-            ready.retain(|job| job != &next);
-            rotation.served(next.0);
-            served.push(next.2);
-        }
-
-        assert_eq!(served, ["b1", "q1", "b2", "q2", "b3", "b4"]);
-    }
-
     /// Job storage against PostgreSQL from `PRESSJET_TEST_DATABASE_URL`; skipped when it is unset.
     mod database {
         use super::*;
@@ -1296,6 +1303,7 @@ mod tests {
                 lease: Duration::from_secs(30) + LEASE_MARGIN,
                 queue: Arc::new(Notify::new()),
                 outbox: Arc::new(Notify::new()),
+                queue_stats: Arc::default(),
             }
         }
 
@@ -2206,6 +2214,165 @@ mod tests {
             assert_eq!(status["errors"].as_array().map(Vec::len), Some(1_000));
             assert_eq!(status["errors"][0]["index"], Value::Null);
             assert_eq!(status["errors"][0]["code"], "limit_exceeded");
+        }
+
+        /// A database of its own, so a claim sees only the jobs a test queued: claims are global.
+        async fn alone() -> Option<Database> {
+            let url = std::env::var("PRESSJET_TEST_DATABASE_URL").ok()?;
+            let config: tokio_postgres::Config = url.parse().expect("PRESSJET_TEST_DATABASE_URL");
+            let schema = format!("claim_{}", random().to_lowercase().replace(['-', '_'], "x"));
+            let (admin, connection) = config.connect(NoTls).await.expect("connect");
+            tokio::spawn(connection);
+            admin.batch_execute(&format!("CREATE SCHEMA {schema}")).await.expect("schema");
+            let mut config = config;
+            config.options(format!("-c search_path={schema}"));
+            let database = Database::builder(Manager::new(config, NoTls))
+                .max_size(4)
+                .runtime(Runtime::Tokio1)
+                .build()
+                .expect("database pool");
+            migrate(&database).await.expect("jobs schema");
+            Some(database)
+        }
+
+        /// `count` queued jobs of `project`, ready in the order of their numbers.
+        async fn queue_plain(database: &Database, project: &str, count: i32, first: i32) {
+            let client = database.get().await.expect("client");
+            client
+                .execute(
+                    "INSERT INTO pressjet_jobs
+                     (id, project, idempotency_key, request_hash, operation, request, created_at,
+                      ready_at)
+                     SELECT $1 || n, $1, $1 || n, '\\x00', 'html', '{}',
+                         clock_timestamp() - make_interval(secs => 100000 - n),
+                         clock_timestamp() - make_interval(secs => 100000 - n)
+                     FROM generate_series($3::int, $3::int + $2::int - 1) AS n",
+                    &[&project, &count, &first],
+                )
+                .await
+                .expect("jobs");
+        }
+
+        #[tokio::test]
+        async fn a_project_with_many_jobs_queued_does_not_run_them_before_another_projects() {
+            let Some(database) = alone().await else { return };
+            queue_plain(&database, "big", 50, 0).await;
+            queue_plain(&database, "small", 2, 50).await;
+            let client = database.get().await.expect("client");
+            let mut order = Vec::new();
+
+            for _ in 0..4 {
+                let job = claim_next(&client, Duration::from_secs(30)).await.expect("claim");
+                order.push(job.expect("a job").get::<_, String>("project"));
+            }
+
+            assert_eq!(order.iter().filter(|project| *project == "small").count(), 2, "{order:?}");
+            // Each claim is for the project with the fewest jobs running, so the two alternate
+            // while both have jobs waiting, and neither runs far ahead.
+            assert_eq!(order[..2], ["big", "small"], "{order:?}");
+        }
+
+        #[tokio::test]
+        async fn a_big_batch_does_not_hold_back_another_projects_single_job() {
+            let Some(database) = alone().await else { return };
+            queue_batch(&database, "big", batches::Output::Files, 200).await;
+            queue_plain(&database, "small", 1, 100_000).await;
+            let client = database.get().await.expect("client");
+            let lease = Duration::from_secs(30);
+
+            let first = claim_next(&client, lease).await.expect("claim").expect("a job");
+            assert_eq!(first.get::<_, &str>("project"), "big");
+            // A batch record joins the template its batch keeps once.
+            assert_eq!(
+                first.get::<_, Option<Vec<u8>>>("template").as_deref(),
+                Some(&br#"{"v":1}"#[..])
+            );
+            assert!(first.get::<_, Option<i32>>("batch_index").is_some());
+
+            let second = claim_next(&client, lease).await.expect("claim").expect("a job");
+            assert_eq!(second.get::<_, &str>("project"), "small");
+            assert!(second.get::<_, Option<String>>("batch_id").is_none());
+        }
+
+        #[tokio::test]
+        async fn a_merge_is_claimed_as_a_merge_and_a_lapsed_lease_is_claimed_again() {
+            let Some(database) = alone().await else { return };
+            let store: Arc<dyn ArtifactStore> = Arc::new(PostgresStore::new(database.clone()));
+            let worker = worker(&database, store, 30);
+            let (_, queued) = queue_batch(&database, "p", batches::Output::Merged, 2).await;
+            let id = queued["id"].as_str().expect("id").to_owned();
+            let client = database.get().await.expect("client");
+
+            for index in 0..2 {
+                let row =
+                    claim_next(&client, worker.lease).await.expect("claim").expect("a record");
+                let job = Claimed::read(&row).in_batch(&row);
+                assert_eq!((job.index, job.merge), (Some(index), false));
+                finish(&worker, &job, Ok(Bytes::from_static(b"%PDF-1.7 part")))
+                    .await
+                    .expect("finish");
+            }
+            let row = claim_next(&client, worker.lease).await.expect("claim").expect("the merge");
+            let merge = Claimed::read(&row).in_batch(&row);
+            assert!(merge.merge && merge.batch.as_deref() == Some(id.as_str()));
+            assert!(claim_next(&client, worker.lease).await.expect("claim").is_none());
+
+            // The claim's lease lapses: the job is claimable again, on its next attempt.
+            client
+                .execute(
+                    "UPDATE pressjet_jobs SET ready_at = clock_timestamp() - interval '1 second'
+                     WHERE id = $1",
+                    &[&merge.id],
+                )
+                .await
+                .expect("lapse");
+            let again = claim_next(&client, worker.lease).await.expect("claim").expect("again");
+            assert_eq!(
+                (again.get::<_, String>("id"), again.get::<_, i32>("attempts")),
+                (merge.id, 2)
+            );
+        }
+
+        #[tokio::test]
+        async fn a_claim_among_a_hundred_thousand_queued_jobs_reads_an_index() {
+            let Some(database) = alone().await else { return };
+            queue_plain(&database, "alpha", 90_000, 0).await;
+            queue_plain(&database, "beta", 9_000, 90_000).await;
+            queue_plain(&database, "gamma", 1_000, 99_000).await;
+            let mut client = database.get().await.expect("client");
+            // Finished jobs are most of a real table; the claim must not read them.
+            client
+                .execute(
+                    "INSERT INTO pressjet_jobs
+                     (id, project, idempotency_key, request_hash, operation, state, finished_at)
+                     SELECT 'done' || n, 'p' || (n % 50), 'done' || n, '\\x00', 'html',
+                         'succeeded', now()
+                     FROM generate_series(1, 300000) AS n",
+                    &[],
+                )
+                .await
+                .expect("finished jobs");
+            client.batch_execute("ANALYZE pressjet_jobs").await.expect("analyze");
+            let transaction = client.transaction().await.expect("transaction");
+            let plan: Vec<String> = transaction
+                .query(
+                    &format!("EXPLAIN (ANALYZE, COSTS OFF) {CLAIM}"),
+                    &[&30.0_f64, &LARGE_PROJECT_JOBS],
+                )
+                .await
+                .expect("plan")
+                .iter()
+                .map(|row| row.get::<_, String>(0))
+                .collect();
+            transaction.rollback().await.expect("rollback");
+            let plan = plan.join("\n");
+            println!("{plan}");
+
+            assert!(plan.contains("pressjet_jobs_claim"), "{plan}");
+            assert!(!plan.contains("Seq Scan") && !plan.contains("Bitmap"), "{plan}");
+            assert!(!plan.contains("pressjet_jobs_project_created"), "{plan}");
+            // The sort sees one candidate per project, never the queue.
+            assert!(!plan.contains("rows=100000") && !plan.contains("rows=90000"), "{plan}");
         }
 
         #[tokio::test]

@@ -26,7 +26,34 @@ pub enum Authentication {
     Disabled { rate_limit: Option<RateLimit> },
 }
 
+/// What this process does: `all` serves requests and claims durable jobs, `api` serves requests
+/// and queues jobs for others to claim, `worker` claims jobs and answers only `/health` and
+/// `/metrics`.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub enum Role {
+    #[default]
+    All,
+    Api,
+    Worker,
+}
+
+impl Role {
+    pub fn claims(self) -> bool {
+        self != Role::Api
+    }
+
+    fn read() -> Result<Self, String> {
+        match env::var("PRESSJET_ROLE").as_deref() {
+            Ok("all") | Ok("") | Err(env::VarError::NotPresent) => Ok(Role::All),
+            Ok("api") => Ok(Role::Api),
+            Ok("worker") => Ok(Role::Worker),
+            _ => Err("PRESSJET_ROLE is \"all\", \"api\" or \"worker\"".to_owned()),
+        }
+    }
+}
+
 pub struct Config {
+    pub role: Role,
     pub host: String,
     pub port: u16,
     pub authentication: Authentication,
@@ -414,6 +441,7 @@ pub fn read_signing(serve: bool, worker: bool) -> Result<Config, String> {
 
 fn read_modes(authenticated: bool, signs: bool) -> Result<Config, String> {
     let processors = std::thread::available_parallelism().map_or(1, usize::from);
+    let role = Role::read()?;
     let metrics_token = env::var("PRESSJET_METRICS_TOKEN").ok().filter(|token| !token.is_empty());
 
     if metrics_token.as_ref().is_some_and(|token| token.len() < MINIMUM_SECRET_LENGTH) {
@@ -519,6 +547,7 @@ fn read_modes(authenticated: bool, signs: bool) -> Result<Config, String> {
         access_log: flag("PRESSJET_ACCESS_LOG", true)?,
         server_timing: flag("PRESSJET_SERVER_TIMING", false)?,
         metrics_token,
+        role,
         signer: if signs { signer()? } else { None },
         signing_keys: None,
         html_socket: env::var_os("PRESSJET_HTML_SOCKET").map(PathBuf::from),
