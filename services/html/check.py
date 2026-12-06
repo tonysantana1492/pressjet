@@ -44,7 +44,7 @@ def pdf(source, engine="reference", **options):
 
 
 def public_templates(engine="reference"):
-    refs = Path(__file__).resolve().parents[2] / "experiments/html-invoices/references"
+    refs = Path(__file__).resolve().parent / "tests/references"
     for family, image_url, image_file, total in [
         (
             "sparksuite",
@@ -133,7 +133,7 @@ def main():
 
     logo = (
         Path(__file__).resolve().parents[2]
-        / "experiments/html-invoices/references/sparksuite/logo.png"
+        / "services/html/tests/references/sparksuite/logo.png"
     )
     encoded = base64.b64encode(logo.read_bytes()).decode()
     for alternative in ["", "Company logo"]:

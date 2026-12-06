@@ -43,7 +43,7 @@
 Corpus content (ids fixed here):
 - `json`: `spec/fixtures/invoice.document.json`, `lease.document.json`, `verified.document.json`, `defects.document.json`; synthetic `invoice-1`, `invoice-100`, `invoice-500`, `invoice-6600`, `report-240` generated with the same shapes as `examples/speed.rs`.
 - `template`: `docs/agents/examples/invoice.template.json` with `invoice.data.json`.
-- `html` existing (`chromium: true`): the five leases from `bench/leases/build.py` (`notice`, `addendum`, `lease10`, `lease20`, `lease50`), the 80-row table from `bench/leases/invoice_check.py`, `tools/site/features/html.html`, `docs/examples/files/statement.html`, `examples/forms/intake.html`, `experiments/html-invoices/simple.html`.
+- `html` existing (`chromium: true`): the five leases from `bench/leases/build.py` (`notice`, `addendum`, `lease10`, `lease20`, `lease50`), the 80-row table from `bench/leases/invoice_check.py`, `tools/site/features/html.html`, `docs/examples/files/statement.html`, `examples/forms/intake.html`, `services/html/tests/simple.html`.
 - `html` new, one feature each, Archivo/Liberation/DejaVu only, A4, `@page` margins set in CSS: `table-auto-widths`, `table-rowspan`, `table-page-break`, `mixed-font-baseline`, `inline-image`, `inline-svg`, `floats`, `margin-boxes`, `lists-nested`, `justify-hyphenate`, `rtl-arabic-hebrew`, `borders-radius-backgrounds`.
 
 - [ ] **Step 1:** Write `test_corpus.py::test_every_fixture_exists_and_ids_are_unique` (asserts each `path` exists after `build_corpus.py`, ids unique, every `html` fixture has `chromium: true`) and `test_generation_is_deterministic` (two builds give identical bytes for generated fixtures).

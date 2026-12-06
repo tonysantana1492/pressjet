@@ -16,6 +16,6 @@ services:
       PYTHONPATH: /service
     volumes:
       - ../../services/html:/service:ro
-      - ../../experiments/html-invoices:/pilot:ro
+      - ../html-reference:/pilot:ro
       - ${PRESSJET_BINARY:-../../target/static/release/pressjet}:/pressjet:ro
     networks: [invoice]

@@ -4,8 +4,8 @@ PressJet uses two licenses.
 
 | Part | License | Why |
 | --- | --- | --- |
-| `crates/` (engine, HTML compiler and server), `services/` (except the four Apache-licensed HTML modules below), the Docker images and release binaries | [FSL-1.1-ALv2](../LICENSE.md) | Lets anyone use and self-host PressJet while keeping others from reselling it as a competing service. |
-| `services/html/{import_invoice,invoice_css,print_input,print_html}.py`, `sdks/`, `spec/`, `docs/`, `skills/`, `bench/`, `experiments/`, `scripts/`, `tools/`, `web/`, examples | [Apache-2.0](../LICENSES/Apache-2.0.txt) | Client code, the specification and the measurements end up in other people's work; they must be free of conditions. |
+| `crates/` (engine, HTML compiler and server), `services/` (except the Apache-licensed HTML modules and tests below), the Docker images and release binaries | [FSL-1.1-ALv2](../LICENSE.md) | Lets anyone use and self-host PressJet while keeping others from reselling it as a competing service. |
+| `services/html/{import_invoice,invoice_css,print_input,print_html}.py`, `services/html/tests/`, `sdks/`, `spec/`, `docs/`, `skills/`, `bench/`, `scripts/`, `tools/`, `web/`, examples | [Apache-2.0](../LICENSES/Apache-2.0.txt) | Client code, the specification and the measurements end up in other people's work; they must be free of conditions. |
 
 This table states which license applies to the folders it lists, and `CONTRIBUTING.md` points
 here.

@@ -1,7 +1,7 @@
 # PressJet and Forme benchmarks
 
 The corpus includes generated invoices, contracts and operations reports, plus two pinned
-[public invoice templates](../../../experiments/html-invoices/references/README.md). The generated
+[public invoice templates](../../../services/html/tests/references/README.md). The generated
 fixtures specify the page breaks and register the same Archivo TrueType font. The public templates
 keep their original print styles and use bundled images.
 It checks ordered text per page and rasterizes the reports to verify the raster swatch and SVG

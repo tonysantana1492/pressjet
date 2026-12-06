@@ -136,7 +136,7 @@
     {
       "id": "simple-invoice",
       "kind": "html",
-      "path": "experiments/html-invoices/simple.html",
+      "path": "services/html/tests/simple.html",
       "data": null,
       "chromium": true
     },

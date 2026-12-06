@@ -28,11 +28,11 @@ The continuation case uses ten uniquely identified line items with longer descri
 
 ## Reproduce
 
-Build the benchmark image and Pressjet binary using the [pilot setup](../README.md). From the repository root with Linux Docker, Python 3, Poppler and GNU timeout:
+Build the benchmark image and Pressjet binary using the [setup](../../README.md). From the repository root with Linux Docker, Python 3, Poppler and GNU timeout:
 
 ```sh
 out=$(mktemp -d)
-experiments/html-invoices/references/verify.sh "$out"
+services/html/tests/references/verify.sh "$out"
 ```
 
 The directory contains the reference PDFs, native PDFs and the multi-page variant. Set `PILOT_IMAGE` or `PRESSJET_BINARY` to use existing builds. The test renders both upstream references offline with WeasyPrint. All native PDFs are written by the Pressjet binary from the migration's JSON. The earlier [paragraph excerpt](anvil/items-pilot.html) is retained as a diagnostic baseline.
