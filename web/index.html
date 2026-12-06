@@ -220,32 +220,28 @@
         <div class="home-wrap agent-setup">
           <div class="agent-setup-top">
             <div class="agent-setup-copy">
-              <span class="pj-kicker">For coding agents · Claude Code · Codex · Cursor</span>
-              <h2 class="pj-h2" id="agent-setup-title">Set up your <em>coding agent</em><span class="pj-dot">.</span></h2>
-              <p class="pj-lede">One command installs the CLI and connects it to Claude Code, Codex and Cursor. Or hand your agent one line and let it do the setup.</p>
-              <div class="agent-prompt">
-                <span class="agent-label" id="agent-install-label">Install · Linux · macOS · Windows with WSL 2</span>
-                <div class="agent-cmd">
-                  <code aria-labelledby="agent-install-label"><span aria-hidden="true">$ </span>curl -fsSL https://pressjet.dev/install.sh | sh</code>
-                  <button type="button" class="agent-copy" data-copy="curl -fsSL https://pressjet.dev/install.sh | sh"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="8" y="8" width="12" height="12" rx="2" /><path d="M16 8V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h3" /></svg><span data-label>Copy</span></button>
-                </div>
-              </div>
-              <div class="agent-prompt">
-                <span class="agent-label" id="agent-prompt-label">Or ask your agent</span>
-                <div class="agent-prompt-box">
-                  <code aria-labelledby="agent-prompt-label">Set up PressJet for me. Fetch <b>https://pressjet.dev/get-started.md</b> and follow it.</code>
-                </div>
-              </div>
+              <h2 class="pj-h2" id="agent-setup-title">Get started with <em>PressJet</em><span class="pj-dot">.</span></h2>
+              <p class="pj-lede">Let Claude Code, Codex, or Cursor set up PressJet for you.</p>
               <div class="agent-go">
-                <button type="button" class="pj-key" data-copy="Set up PressJet for me. Fetch https://pressjet.dev/get-started.md and follow it." data-copied="Copied. Paste it into your agent"><span data-label>Onboard your agent</span> <span class="key-arrow" aria-hidden="true">→</span></button>
-                <span class="agent-note"><svg class="agent-note-side" width="46" height="28" viewBox="0 0 58 36" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M56 30C40 34 18 28 6 10" /><path d="M4 20L6 10l10 3" /></svg><svg class="agent-note-up" width="34" height="44" viewBox="0 0 34 44" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M32 40C16 38 8 26 10 4" /><path d="M4 11L10 3l6 8" /></svg><span class="pj-ink">click... coffee time!</span></span>
+                <button type="button" class="pj-key" data-copy="#agent-onboard-prompt" data-copy-status="agent-onboard-status" data-copied="Prompt copied. Paste it into your agent.">Onboard your agent <span class="key-arrow" aria-hidden="true">→</span></button>
+                <p class="agent-status" id="agent-onboard-status" role="status"></p>
+                <p class="agent-fallback" id="agent-onboard-prompt" hidden>Set up PressJet for me. Fetch https://pressjet.dev/get-started.md and follow it.</p>
               </div>
-              <a class="agent-playbook" href="get-started.md">Read the playbook your agent follows →</a>
+              <details class="agent-install">
+                <summary>Install manually</summary>
+                <div class="agent-prompt">
+                  <span class="agent-label" id="agent-install-label">Linux · macOS · Windows with WSL 2</span>
+                  <div class="agent-cmd">
+                    <code aria-labelledby="agent-install-label"><span aria-hidden="true">$ </span><span id="agent-install-command">curl -fsSL https://pressjet.dev/install.sh | sh</span></code>
+                    <button type="button" class="agent-copy" data-copy="#agent-install-command"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="8" y="8" width="12" height="12" rx="2" /><path d="M16 8V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h3" /></svg><span data-label>Copy</span></button>
+                  </div>
+                  <a class="agent-playbook" href="get-started.md">Read the setup playbook <span aria-hidden="true">→</span></a>
+                </div>
+              </details>
             </div>
-            <div class="agent-term" role="img" aria-label="The installer output: it checks the download, installs pressjet 0.1.0-beta.9, adds the MCP server and the skill to Claude Code and Codex, and reports that PressJet is ready.">
+            <div class="agent-term" role="img" aria-label="Example setup output: it checks the download, installs pressjet 0.1.0-beta.9, adds the MCP server and the skill to Claude Code and Codex, and reports that PressJet is ready.">
               <div class="agent-term-bar" aria-hidden="true"><i></i><i></i><i></i><span>~ · zsh</span></div>
               <div class="agent-term-body" aria-hidden="true">
-                <div><span class="sq">$</span> curl -fsSL https://pressjet.dev/install.sh | sh</div>
                 <div class="dim">Checked SHA-256 8d03a3a5…c8c16f</div>
                 <div>Installed pressjet 0.1.0-beta.9</div>
                 <div>Claude Code</div>

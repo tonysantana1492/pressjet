@@ -26,16 +26,23 @@ if (menuButton && menu) {
 
 // <button class="copy" data-copy="#id"> copies the text of #id, or data-copy-text.
 for (const button of document.querySelectorAll("[data-copy], [data-copy-text]")) {
+  let reset;
   button.addEventListener("click", async () => {
     const source = button.dataset.copy && document.querySelector(button.dataset.copy);
     const text = button.dataset.copyText ?? source?.textContent ?? "";
-    const label = button.dataset.copyLabel ||= button.textContent;
+    const label = button.querySelector("[data-label]") ?? button;
+    const status = document.getElementById(button.dataset.copyStatus);
+    const idle = button.dataset.copyLabel ??= label.textContent;
+    const feedback = status ?? label;
+    clearTimeout(reset);
     try {
       await navigator.clipboard.writeText(text.trim());
-      button.textContent = "Copied";
+      feedback.textContent = button.dataset.copied ?? "Copied";
+      if (status && source) source.hidden = true;
     } catch {
-      button.textContent = "Select and copy";
+      feedback.textContent = "Select and copy";
       if (source) {
+        if (status) source.hidden = false;
         const range = document.createRange();
         range.selectNodeContents(source);
         const selection = window.getSelection();
@@ -43,7 +50,7 @@ for (const button of document.querySelectorAll("[data-copy], [data-copy-text]"))
         selection.addRange(range);
       }
     }
-    setTimeout(() => (button.textContent = label), 1600);
+    if (!status) reset = setTimeout(() => (label.textContent = idle), 1600);
   });
 }
 
