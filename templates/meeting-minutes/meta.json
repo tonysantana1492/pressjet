@@ -1,0 +1,23 @@
+{
+  "title": "Meeting minutes",
+  "category": "Business documents",
+  "description": "Minutes of a formal meeting with a dark title band, date, time and location, present and absent members side by side, numbered agenda items with discussion notes, a decisions panel, an action items table with status tags and the next meeting.",
+  "size": "A4",
+  "features": ["Title band", "Attendance in two columns", "Nested agenda notes", "Decisions panel", "Action items table with status tags", "Page numbers"],
+  "fields": {
+    "organization": "Organization name",
+    "meetingTitle": "Meeting name",
+    "meetingDate": "Date printed in the footer",
+    "meta": "Date, time, location and chair: [{label, value}]",
+    "attendees": "Members present: [{name, role}]",
+    "absentees": "Members absent: [{name, role}]",
+    "agenda": "Agenda items: [{number, title, lead, minutes, notes: [{note}]}]",
+    "decisions": "Decisions taken: [{id, decision}]",
+    "actions": "Action items: [{owner, task, due, status}]",
+    "nextDate": "Date of the next meeting",
+    "nextDetails": "Time, place and focus of the next meeting",
+    "recorder": "Who took the minutes",
+    "approver": "Who approved them",
+    "approvedOn": "Approval date"
+  }
+}

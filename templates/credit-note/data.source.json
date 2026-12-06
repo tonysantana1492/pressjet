@@ -1,0 +1,133 @@
+{
+  "logo": "asset:logo-ring.png",
+  "companyName": "Marlow & Finch",
+  "companyTagline": "Office interiors and furnishing",
+  "companyAddress": [
+    {
+      "line": "17 Mercer Lane"
+    },
+    {
+      "line": "Providence, RI 02903"
+    },
+    {
+      "line": "Tax ID 05-3318726"
+    }
+  ],
+  "companyEmail": "credit@marlowfinch.example",
+  "companyWebsite": "marlowfinch.example",
+  "number": "CN-2026-0214",
+  "stampDate": "DEC 06 2026",
+  "customerName": "Corvid Analytics LLC",
+  "customerAddress": [
+    {
+      "line": "Attn: Finance, Daniel Okafor"
+    },
+    {
+      "line": "300 Westminster Street, Floor 4"
+    },
+    {
+      "line": "Providence, RI 02903"
+    }
+  ],
+  "details": [
+    {
+      "label": "Issued",
+      "value": "Dec 6, 2026"
+    },
+    {
+      "label": "Original invoice",
+      "value": "INV-2026-0937"
+    },
+    {
+      "label": "Invoice date",
+      "value": "Oct 28, 2026"
+    },
+    {
+      "label": "Customer ID",
+      "value": "C-1188"
+    },
+    {
+      "label": "Return authorization",
+      "value": "RMA-55102"
+    },
+    {
+      "label": "Goods received",
+      "value": "Dec 2, 2026"
+    }
+  ],
+  "reasonTitle": "Return of damaged and surplus goods",
+  "reason": "Four task chairs arrived with cracked base castings and were collected by our carrier on December 2. The lamps, mugs and bottles were returned unopened as surplus to the order under the 30-day return policy, less a 15% restocking fee.",
+  "items": [
+    {
+      "image": "asset:product-chair.jpg",
+      "sku": "MF-CH-210",
+      "description": "Aria mesh task chair, graphite",
+      "detail": "Damaged in transit, no fee",
+      "quantity": "4 of 12",
+      "unitPrice": "$389.00",
+      "amount": "$1,556.00"
+    },
+    {
+      "image": "asset:product-lamp.jpg",
+      "sku": "MF-LT-044",
+      "description": "Arc LED desk lamp, matte black",
+      "detail": "Surplus, 15% restocking",
+      "quantity": "6 of 20",
+      "unitPrice": "$84.50",
+      "amount": "$507.00"
+    },
+    {
+      "image": "asset:product-mug.jpg",
+      "sku": "MF-KT-301",
+      "description": "Stoneware mug, set of 6",
+      "detail": "Surplus, 15% restocking",
+      "quantity": "2 of 8",
+      "unitPrice": "$36.00",
+      "amount": "$72.00"
+    },
+    {
+      "image": "asset:product-bottle.jpg",
+      "sku": "MF-KT-318",
+      "description": "Insulated bottle, 750 ml",
+      "detail": "Surplus, 15% restocking",
+      "quantity": "10 of 40",
+      "unitPrice": "$18.40",
+      "amount": "$184.00"
+    }
+  ],
+  "totals": [
+    {
+      "label": "Returned goods",
+      "value": "$2,319.00"
+    },
+    {
+      "label": "Restocking fee (15% of $763.00)",
+      "value": "−$114.45"
+    },
+    {
+      "label": "Net goods credited",
+      "value": "$2,204.55"
+    },
+    {
+      "label": "Sales tax reversed (7.25%)",
+      "value": "$159.83"
+    }
+  ],
+  "totalCredit": "$2,364.38",
+  "application": [
+    {
+      "label": "Invoice INV-2026-0937 total",
+      "value": "$9,842.10"
+    },
+    {
+      "label": "Less this credit",
+      "value": "−$2,364.38"
+    },
+    {
+      "label": "Balance now due",
+      "value": "$7,477.72"
+    }
+  ],
+  "creditUrl": "https://portal.marlowfinch.example/credits/CN-2026-0214",
+  "notes": "Applied in full to invoice INV-2026-0937. A cash refund is issued only on written request within 60 days."
+}

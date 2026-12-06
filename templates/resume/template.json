@@ -1,0 +1,75 @@
+{
+  "v": 1,
+  "root": ["document", {"title": "Resume", "lang": "en"},
+    ["page", {"size": "A4", "style": {"padding": 0, "fontFamily": "Helvetica", "fontSize": 9, "lineHeight": 1.45, "color": "#262626"}},
+
+      ["view", {"fixed": true, "role": "artifact", "style": {"position": "absolute", "left": 0, "top": 0, "bottom": 0, "width": 188, "backgroundColor": "#f5f5f5"}}],
+
+      ["view", {"style": {"flexDirection": "row"}},
+
+        ["view", {"style": {"width": 188, "padding": "44 24 40 28"}},
+          ["image", {"src": ["field", "photo"], "alt": "Portrait photo", "style": {"width": 96, "height": 96, "marginBottom": 26}}],
+
+          ["text", {"role": "heading", "level": 2, "style": {"fontSize": 7, "lineHeight": 1.4, "fontWeight": "bold", "letterSpacing": 0.8, "color": "#111111", "paddingBottom": 5, "borderBottom": "1 solid #111111", "marginBottom": 8}}, "CONTACT"],
+          ["each", "contact", ["view", {"style": {"marginBottom": 6}},
+            ["text", {"style": {"fontSize": 6.5, "lineHeight": 1.4, "letterSpacing": 0.6, "color": "#8c8c8c"}}, ["field", "label"]],
+            ["text", {"style": {"fontSize": 8.5, "color": "#111111"}}, ["field", "value"]]
+          ]],
+
+          ["text", {"role": "heading", "level": 2, "style": {"fontSize": 7, "lineHeight": 1.4, "fontWeight": "bold", "letterSpacing": 0.8, "color": "#111111", "paddingBottom": 5, "borderBottom": "1 solid #111111", "marginTop": 18, "marginBottom": 10}}, "SKILLS"],
+          ["each", "skills", ["view", {"style": {"marginBottom": 8}},
+            ["text", {"style": {"fontSize": 8.5, "color": "#111111", "marginBottom": 3}}, ["field", "name"]],
+            ["view", {"role": "artifact", "style": {"flexDirection": "row", "gap": 2}},
+              ["each", "filled", ["view", {"style": {"flex": 1, "height": 3, "backgroundColor": "#262626"}}]],
+              ["each", "empty", ["view", {"style": {"flex": 1, "height": 3, "backgroundColor": "#cfcfcf"}}]]
+            ]
+          ]],
+
+          ["text", {"role": "heading", "level": 2, "style": {"fontSize": 7, "lineHeight": 1.4, "fontWeight": "bold", "letterSpacing": 0.8, "color": "#111111", "paddingBottom": 5, "borderBottom": "1 solid #111111", "marginTop": 12, "marginBottom": 8}}, "LANGUAGES"],
+          ["each", "languages", ["view", {"style": {"flexDirection": "row", "justifyContent": "space-between", "marginBottom": 3}},
+            ["text", {"style": {"fontSize": 8.5, "color": "#111111"}}, ["field", "name"]],
+            ["text", {"style": {"fontSize": 8, "color": "#5c5c5c"}}, ["field", "level"]]
+          ]],
+
+          ["view", {"style": {"marginTop": 22, "flexDirection": "row", "gap": 10, "alignItems": "flex-end"}},
+            ["barcode", {"format": "qr", "value": ["field", "portfolioUrl"], "alt": "QR code that opens the portfolio", "style": {"width": 58, "height": 58}}],
+            ["view", {"style": {"flex": 1}},
+              ["text", {"style": {"fontSize": 6.5, "lineHeight": 1.4, "letterSpacing": 0.6, "color": "#8c8c8c"}}, "PORTFOLIO"],
+              ["text", {"style": {"fontSize": 8, "color": "#111111", "lineHeight": 1.35}}, ["field", "portfolioLabel"]]
+            ]
+          ]
+        ],
+
+        ["view", {"style": {"flex": 1, "padding": "44 44 40 32"}},
+          ["text", {"role": "heading", "level": 1, "style": {"fontFamily": "Archivo", "fontSize": 30, "fontWeight": "bold", "letterSpacing": -0.4, "lineHeight": 1.05, "color": "#111111"}}, ["field", "name"]],
+          ["text", {"style": {"fontSize": 10.5, "color": "#5c5c5c", "marginTop": 6, "marginBottom": 18, "letterSpacing": 0.2}}, ["field", "headline"]],
+          ["text", {"style": {"fontSize": 9.5, "lineHeight": 1.55, "color": "#262626", "paddingTop": 14, "borderTop": "0.5 solid #cfcfcf", "marginBottom": 24, "textWrap": "pretty"}}, ["field", "summary"]],
+
+          ["text", {"role": "heading", "level": 2, "keepWithNext": true, "style": {"fontSize": 7, "lineHeight": 1.4, "fontWeight": "bold", "letterSpacing": 0.8, "color": "#111111", "paddingBottom": 5, "borderBottom": "1 solid #111111", "marginBottom": 4}}, "EXPERIENCE"],
+          ["each", "experience", ["view", {"wrap": false, "style": {"paddingVertical": 10, "borderBottom": "0.5 solid #e5e5e5"}},
+            ["view", {"style": {"flexDirection": "row", "justifyContent": "space-between", "alignItems": "baseline"}},
+              ["text", {"role": "heading", "level": 3, "style": {"fontSize": 10.5, "fontWeight": "bold", "color": "#111111"}}, ["field", "role"]],
+              ["text", {"style": {"fontSize": 8, "color": "#5c5c5c", "fontVariantNumeric": "tabular-nums"}}, ["field", "period"]]
+            ],
+            ["text", {"style": {"fontSize": 8.5, "color": "#5c5c5c", "marginBottom": 5}}, ["field", "company"], "  ·  ", ["field", "location"]],
+            ["view", {"role": "list"},
+              ["each", "points", ["view", {"role": "listItem", "style": {"flexDirection": "row", "gap": 8, "marginBottom": 2}},
+                ["text", {"role": "label", "style": {"width": 6, "color": "#8c8c8c"}}, "–"],
+                ["text", {"role": "listBody", "style": {"flex": 1}}, ["field", "point"]]
+              ]]
+            ]
+          ]],
+
+          ["text", {"role": "heading", "level": 2, "keepWithNext": true, "style": {"fontSize": 7, "lineHeight": 1.4, "fontWeight": "bold", "letterSpacing": 0.8, "color": "#111111", "paddingBottom": 5, "borderBottom": "1 solid #111111", "marginTop": 22, "marginBottom": 4}}, "EDUCATION"],
+          ["each", "education", ["view", {"wrap": false, "style": {"flexDirection": "row", "justifyContent": "space-between", "paddingVertical": 8, "borderBottom": "0.5 solid #e5e5e5"}},
+            ["view", {"style": {"flex": 1}},
+              ["text", {"style": {"fontSize": 9.5, "fontWeight": "bold", "color": "#111111"}}, ["field", "degree"]],
+              ["text", {"style": {"fontSize": 8.5, "color": "#5c5c5c"}}, ["field", "school"]]
+            ],
+            ["text", {"style": {"fontSize": 8, "color": "#5c5c5c", "fontVariantNumeric": "tabular-nums"}}, ["field", "period"]]
+          ]]
+        ]
+      ]
+    ]
+  ]
+}

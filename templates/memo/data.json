@@ -1,0 +1,91 @@
+{
+  "organization": "Corvel Logistics",
+  "classification": "INTERNAL · NOT FOR DISTRIBUTION",
+  "memoNumber": "MEMO-2026-047",
+  "header": [
+    {
+      "label": "TO",
+      "value": "All staff, Reno distribution center"
+    },
+    {
+      "label": "FROM",
+      "value": "Priya Natarajan, Director of Operations"
+    },
+    {
+      "label": "CC",
+      "value": "Facilities, Human Resources, IT Service Desk"
+    },
+    {
+      "label": "DATE",
+      "value": "December 6, 2026"
+    }
+  ],
+  "subject": "Move to the new Sparks warehouse in January",
+  "body": [
+    {
+      "paragraph": "After eight months of preparation, our Reno distribution center will move to the new Sparks warehouse at 4100 Vista Boulevard. The building doubles our dock capacity, adds a climate-controlled zone for medical freight and puts every team under one roof for the first time."
+    },
+    {
+      "paragraph": "The move happens in three waves so that outbound shipping never stops. Each team will receive a detailed checklist from its manager by December 12. Please read it carefully: badges, parking permits and locker assignments are handled differently in the new building."
+    },
+    {
+      "paragraph": "Inbound receiving continues at Reno until the last wave is complete. Customers have been notified, and no change of address is needed on purchase orders before February 1."
+    }
+  ],
+  "tableTitle": "MOVE SCHEDULE",
+  "keyDates": [
+    {
+      "date": "Jan 4, 2027",
+      "milestone": "Wave 1: office staff, planning and customer service",
+      "people": "38"
+    },
+    {
+      "date": "Jan 11, 2027",
+      "milestone": "Wave 2: outbound shipping and returns",
+      "people": "64"
+    },
+    {
+      "date": "Jan 18, 2027",
+      "milestone": "Wave 3: inbound receiving and inventory control",
+      "people": "52"
+    },
+    {
+      "date": "Jan 25, 2027",
+      "milestone": "Reno building handed back to the landlord",
+      "people": "—"
+    },
+    {
+      "date": "Total",
+      "milestone": "Staff moving to Sparks",
+      "people": "154"
+    }
+  ],
+  "actions": [
+    {
+      "task": "Confirm your wave and parking needs",
+      "owner": "All staff",
+      "due": "Dec 12"
+    },
+    {
+      "task": "Pack personal items in labeled crates",
+      "owner": "All staff",
+      "due": "Dec 30"
+    },
+    {
+      "task": "Issue badges at the orientation desk",
+      "owner": "Facilities",
+      "due": "Jan 2"
+    },
+    {
+      "task": "Move scanners, printers and network",
+      "owner": "IT Service Desk",
+      "due": "Jan 3"
+    },
+    {
+      "task": "Update emergency and evacuation plans",
+      "owner": "Human Resources",
+      "due": "Jan 8"
+    }
+  ],
+  "distribution": "Reno all-staff list, Sparks site leads, Corvel leadership team. Questions: operations@corvel.example"
+}

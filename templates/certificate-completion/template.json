@@ -1,0 +1,68 @@
+{
+  "v": 1,
+  "root": ["document", {"title": "Certificate of completion", "lang": "en"},
+    ["each", "certificates",
+      ["page", {"size": "A4 landscape", "style": {"padding": 24, "fontFamily": "Times-Roman", "fontSize": 10, "lineHeight": 1.4, "color": "#262626"}},
+        ["view", {"wrap": false, "style": {"height": 547, "padding": 5, "borderWidth": "1.25 solid #111111"}},
+          ["view", {"style": {"flex": 1, "borderWidth": "0.5 solid #111111", "padding": "30 60 26", "alignItems": "center", "justifyContent": "space-between"}},
+
+            ["view", {"style": {"alignItems": "center"}},
+              ["image", {"src": ["field", "logo"], "alt": "Issuer logo", "style": {"width": 34, "height": 34, "marginBottom": 8}}],
+              ["text", {"style": {"fontSize": 8, "letterSpacing": 2.4, "color": "#5c5c5c"}}, ["field", "issuerName"]]
+            ],
+
+            ["view", {"style": {"alignItems": "center", "width": "100%"}},
+              ["text", {"role": "heading", "level": 1, "style": {"fontSize": 13, "letterSpacing": 5, "color": "#111111"}}, "CERTIFICATE OF COMPLETION"],
+              ["view", {"style": {"flexDirection": "row", "alignItems": "center", "gap": 8, "height": 8, "marginTop": 8, "marginBottom": 16}},
+                ["view", {"style": {"width": 44, "borderTop": "0.5 solid #8c8c8c"}}],
+                ["view", {"style": {"width": 4, "height": 4, "backgroundColor": "#111111", "transform": "rotate(45deg)"}}],
+                ["view", {"style": {"width": 44, "borderTop": "0.5 solid #8c8c8c"}}]
+              ],
+              ["text", {"style": {"fontSize": 11.5, "fontStyle": "italic", "color": "#5c5c5c"}}, "This is to certify that"],
+              ["text", {"style": {"fontSize": 44, "color": "#111111", "lineHeight": 1.15, "marginTop": 8, "marginBottom": 6, "letterSpacing": -0.4}}, ["field", "recipientName"]],
+              ["view", {"style": {"width": 340, "borderTop": "0.5 solid #cfcfcf", "marginBottom": 12}}],
+              ["text", {"style": {"fontSize": 11.5, "fontStyle": "italic", "color": "#5c5c5c"}}, "has successfully completed the course"],
+              ["text", {"style": {"fontSize": 21, "color": "#111111", "marginTop": 6, "textAlign": "center"}}, ["field", "courseTitle"]],
+              ["text", {"style": {"fontSize": 9.5, "color": "#5c5c5c", "marginTop": 6, "maxWidth": 470, "textAlign": "center", "textWrap": "balance"}}, ["field", "courseSummary"]]
+            ],
+
+            ["view", {"style": {"flexDirection": "row", "gap": 0, "borderTop": "0.5 solid #cfcfcf", "borderBottom": "0.5 solid #cfcfcf", "paddingVertical": 7}},
+              ["view", {"style": {"width": 150, "alignItems": "center"}},
+                ["text", {"style": {"fontSize": 6.5, "letterSpacing": 1.4, "color": "#8c8c8c"}}, "AWARDED"],
+                ["text", {"style": {"fontSize": 10.5, "color": "#111111"}}, ["field", "date"]]
+              ],
+              ["view", {"style": {"width": 150, "alignItems": "center", "borderLeft": "0.5 solid #cfcfcf", "borderRight": "0.5 solid #cfcfcf"}},
+                ["text", {"style": {"fontSize": 6.5, "letterSpacing": 1.4, "color": "#8c8c8c"}}, "INSTRUCTION"],
+                ["text", {"style": {"fontSize": 10.5, "color": "#111111"}}, ["field", "hours"]]
+              ],
+              ["view", {"style": {"width": 150, "alignItems": "center"}},
+                ["text", {"style": {"fontSize": 6.5, "letterSpacing": 1.4, "color": "#8c8c8c"}}, "RESULT"],
+                ["text", {"style": {"fontSize": 10.5, "color": "#111111"}}, ["field", "result"]]
+              ]
+            ],
+
+            ["view", {"style": {"flexDirection": "row", "justifyContent": "space-between", "alignItems": "flex-end", "width": "100%"}},
+              ["view", {"style": {"width": 190, "alignItems": "center"}},
+                ["image", {"src": ["field", "signatureA"], "alt": "Signature", "style": {"width": 150, "height": 40}}],
+                ["view", {"style": {"width": 190, "borderTop": "0.5 solid #111111", "marginBottom": 5}}],
+                ["text", {"style": {"fontSize": 10, "color": "#111111"}}, ["field", "signerAName"]],
+                ["text", {"style": {"fontSize": 8, "fontStyle": "italic", "color": "#5c5c5c"}}, ["field", "signerATitle"]]
+              ],
+              ["view", {"style": {"alignItems": "center"}},
+                ["barcode", {"format": "qr", "value": ["field", "verifyUrl"], "alt": "QR code that opens the certificate verification page", "style": {"width": 54, "height": 54}}],
+                ["text", {"style": {"fontFamily": "Courier", "fontSize": 7.5, "color": "#111111", "marginTop": 5}}, ["field", "certificateId"]],
+                ["text", {"style": {"fontSize": 7, "color": "#8c8c8c"}}, "Verify at ", ["field", "verifyHost"]]
+              ],
+              ["view", {"style": {"width": 190, "alignItems": "center"}},
+                ["image", {"src": ["field", "signatureB"], "alt": "Signature", "style": {"width": 150, "height": 40}}],
+                ["view", {"style": {"width": 190, "borderTop": "0.5 solid #111111", "marginBottom": 5}}],
+                ["text", {"style": {"fontSize": 10, "color": "#111111"}}, ["field", "signerBName"]],
+                ["text", {"style": {"fontSize": 8, "fontStyle": "italic", "color": "#5c5c5c"}}, ["field", "signerBTitle"]]
+              ]
+            ]
+          ]
+        ]
+      ]
+    ]
+  ]
+}

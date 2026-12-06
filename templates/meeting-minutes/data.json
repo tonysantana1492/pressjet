@@ -1,0 +1,193 @@
+{
+  "organization": "BRIGHTWATER PUBLIC LIBRARY",
+  "meetingTitle": "Board of Trustees, regular meeting",
+  "meetingDate": "December 3, 2026",
+  "meta": [
+    {
+      "label": "DATE",
+      "value": "Thu, December 3, 2026"
+    },
+    {
+      "label": "TIME",
+      "value": "6:00 – 7:45 pm"
+    },
+    {
+      "label": "LOCATION",
+      "value": "Main branch, Room 204"
+    },
+    {
+      "label": "CHAIR",
+      "value": "Elena Vasquez"
+    }
+  ],
+  "attendees": [
+    {
+      "name": "Elena Vasquez",
+      "role": "Chair"
+    },
+    {
+      "name": "Marcus Bell",
+      "role": "Vice chair"
+    },
+    {
+      "name": "Grace Liu",
+      "role": "Treasurer"
+    },
+    {
+      "name": "Tom Adeyemi",
+      "role": "Secretary"
+    },
+    {
+      "name": "Hannah Becker",
+      "role": "Trustee"
+    },
+    {
+      "name": "Luis Moreno",
+      "role": "Trustee"
+    },
+    {
+      "name": "Rachel Stein",
+      "role": "Library director"
+    },
+    {
+      "name": "Owen Park",
+      "role": "Facilities manager"
+    }
+  ],
+  "absentees": [
+    {
+      "name": "Samuel Ortiz",
+      "role": "Trustee"
+    },
+    {
+      "name": "Nadia Karim",
+      "role": "Trustee"
+    }
+  ],
+  "agenda": [
+    {
+      "number": "01",
+      "title": "Approval of the November minutes",
+      "lead": "E. Vasquez",
+      "minutes": "5 min",
+      "notes": [
+        {
+          "note": "The minutes of November 5 were reviewed. One correction: the reading program grant was $18,000, not $15,000."
+        },
+        {
+          "note": "Motion to approve as corrected by M. Bell, seconded by G. Liu. Carried unanimously."
+        }
+      ]
+    },
+    {
+      "number": "02",
+      "title": "Director's report",
+      "lead": "R. Stein",
+      "minutes": "20 min",
+      "notes": [
+        {
+          "note": "Circulation rose 6.2% over November last year; e-book loans now make up 31% of all checkouts."
+        },
+        {
+          "note": "The teen makerspace opened on November 14 and logged 412 visits in its first two weeks."
+        },
+        {
+          "note": "Two part-time library assistant positions remain open; interviews are scheduled for mid-December."
+        }
+      ]
+    },
+    {
+      "number": "03",
+      "title": "2027 operating budget",
+      "lead": "G. Liu",
+      "minutes": "35 min",
+      "notes": [
+        {
+          "note": "The proposed budget totals $3.84 million, up 3.1% from 2026, mostly from scheduled salary steps and utilities."
+        },
+        {
+          "note": "Trustees asked for the materials line to be held at $412,000 rather than reduced, offset by a smaller furniture reserve."
+        },
+        {
+          "note": "The revised draft will be circulated by December 10 for a vote at the January meeting."
+        }
+      ]
+    },
+    {
+      "number": "04",
+      "title": "Roof replacement at the Eastside branch",
+      "lead": "O. Park",
+      "minutes": "25 min",
+      "notes": [
+        {
+          "note": "Three bids were received. Northgate Roofing was the lowest qualified bid at $286,500, including a 20-year warranty."
+        },
+        {
+          "note": "Work would take six weeks; the branch would stay open with the community room closed."
+        }
+      ]
+    },
+    {
+      "number": "05",
+      "title": "Public comment",
+      "lead": "E. Vasquez",
+      "minutes": "10 min",
+      "notes": [
+        {
+          "note": "Two residents asked for Sunday hours at the Eastside branch. The director will report on staffing costs in February."
+        }
+      ]
+    }
+  ],
+  "decisions": [
+    {
+      "id": "D1",
+      "decision": "November minutes approved as corrected."
+    },
+    {
+      "id": "D2",
+      "decision": "Northgate Roofing awarded the Eastside roof contract for $286,500, work to start in April 2027."
+    },
+    {
+      "id": "D3",
+      "decision": "Materials budget held at $412,000 in the revised 2027 draft."
+    }
+  ],
+  "actions": [
+    {
+      "owner": "Grace Liu",
+      "task": "Circulate the revised 2027 budget with the materials line restored",
+      "due": "Dec 10",
+      "status": "OPEN"
+    },
+    {
+      "owner": "Owen Park",
+      "task": "Sign the roofing contract and agree the schedule with the branch manager",
+      "due": "Dec 18",
+      "status": "OPEN"
+    },
+    {
+      "owner": "Rachel Stein",
+      "task": "Estimate staffing costs for Sunday hours at Eastside",
+      "due": "Feb 4",
+      "status": "OPEN"
+    },
+    {
+      "owner": "Tom Adeyemi",
+      "task": "Post the approved November minutes on the library website",
+      "due": "Dec 5",
+      "status": "DONE"
+    },
+    {
+      "owner": "Rachel Stein",
+      "task": "Share makerspace usage figures with the city council liaison",
+      "due": "Dec 15",
+      "status": "IN PROGRESS"
+    }
+  ],
+  "nextDate": "Thursday, January 7, 2027",
+  "nextDetails": "6:00 pm, Main branch, Room 204. Budget vote and annual officer elections.",
+  "recorder": "Tom Adeyemi, Secretary",
+  "approver": "Elena Vasquez",
+  "approvedOn": "December 4, 2026"
+}

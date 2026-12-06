@@ -26,7 +26,7 @@ GENERATED = {
     "changelog.md", "upgrade.md", "cli.md", "agents/mcp-tools.md", "api/reference.md",
     "cloud/api-reference.md", "guides/vscode.md", "guides/claude-code-plugin.md",
     "guides/local-console.md", "guides/helm.md", "sdks/typescript.md", "sdks/python.md",
-    "sdks/go.md", "sdks/php.md", "sdks/wasm.md",
+    "sdks/go.md", "sdks/php.md", "sdks/wasm.md", "catalog/index.md",
 }
 
 
@@ -69,6 +69,17 @@ def nav(mkdocs):
         elif (item := re.fullmatch(r"      - (.+): (\S+\.md)", line)) and "://" not in item[2]:
             pages.append((group, item[1].strip('"'), item[2]))
     return pages
+
+
+def catalog():
+    """(slug, meta) for every built template in templates/, sorted by category order then slug."""
+    root = ROOT / "templates"
+    order = ["Billing and finance", "Business documents", "Reports", "Logistics", "Certificates and events"]
+    items = []
+    for folder in sorted(p for p in root.iterdir() if p.is_dir() and not p.name.startswith("_")):
+        if (folder / "meta.json").is_file() and (folder / "sample.pdf").is_file():
+            items.append((folder.name, json.loads((folder / "meta.json").read_text())))
+    return sorted(items, key=lambda item: (order.index(item[1]["category"]), item[0]))
 
 
 # ---------------------------------------------------------------- validation
@@ -247,6 +258,12 @@ def llms_txt(data, mkdocs):
             lines += ["", f"### {group}", ""]
             current = group
         lines.append(f"- [{title}]({docs_url(path)})")
+    templates = catalog()
+    if templates:
+        lines += ["", "## Template catalog", ""]
+        lines.append(f"- [All {len(templates)} templates]({SITE}/docs/catalog/): Previews, downloads, fields and render commands")
+        for slug, meta in templates:
+            lines.append(f"- [{meta['title']}]({SITE}/docs/catalog/{slug}/): {meta['description']}")
     lines += ["", "## Machine-readable contracts", ""]
     lines.append(f"- [Capability catalog]({SITE}/docs/capabilities.json): Every capability with interfaces, guides, source files, checks and OpenAPI paths")
     for name, path, about in CONTRACTS:
@@ -330,6 +347,19 @@ def faq_jsonld(faq):
     return f'    <script type="application/ld+json">\n    {body}\n    </script>'
 
 
+def site_catalog():
+    import html
+    cards = []
+    for slug, meta in catalog():
+        title = html.escape(meta["title"])
+        cards.append(
+            f'          <a class="catalog-card" href="../docs/catalog/{slug}/">'
+            f'<img src="../docs/catalog/{slug}/preview-1.png" alt="{title} template preview" loading="lazy" />'
+            f'<span class="kicker">{html.escape(meta["category"])}</span><b>{title}</b></a>'
+        )
+    return '        <div class="catalog-grid">\n' + "\n".join(cards) + "\n        </div>"
+
+
 # ---------------------------------------------------------------- outputs
 
 
@@ -362,6 +392,7 @@ def outputs(data):
         readme: between(readme.read_text(), "FEATURES", readme_block(data), readme),
         ROOT / "llms.txt": llms_txt(data, mkdocs),
         home: home_page(data, home.read_text()),
+        WEB / "templates/index.html": between((WEB / "templates/index.html").read_text(), "CATALOG", site_catalog(), "web/templates/index.html"),
     }
 
 

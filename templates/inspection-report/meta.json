@@ -1,0 +1,41 @@
+{
+  "title": "Site inspection report",
+  "category": "Reports",
+  "description": "A two-page property inspection report: property header, inspection facts, an overall rating with a score and scale, a 2x2 photo grid with captions, a checklist with PASS, FAIL and N.A. results, findings with priorities and cost estimates, and the inspector's signature.",
+  "size": "A4",
+  "features": [
+    "Logo image",
+    "Overall rating panel",
+    "Photo grid with captions",
+    "Checklist table with status badges",
+    "Findings and recommendations",
+    "Signature image",
+    "Running header and page numbers"
+  ],
+  "fields": {
+    "logo": "Firm logo, base64 PNG or JPEG",
+    "firmName": "Inspection firm",
+    "firmContact": "Firm address and phone",
+    "reportNumber": "Report number",
+    "inspectionType": "Type of inspection, in capitals",
+    "propertyName": "Property or asset name",
+    "propertyAddress": "Address and short description",
+    "inspectionDate": "Inspection date, shown in the footer",
+    "facts": "Inspection facts: [{label, value}]",
+    "score": "Overall score",
+    "rating": "Rating in words",
+    "ratingFilled": "One empty object per filled segment of the rating scale",
+    "ratingEmpty": "One empty object per unfilled segment",
+    "ratingScale": "Note under the scale",
+    "summary": "Summary paragraph",
+    "counts": "Result counts: [{value, label}]",
+    "photos": "Four photos: [{image, figure, caption, location}]",
+    "checklist": "Checklist rows: [{ref, item, area, condition, pass, fail, na, notes}]; exactly one of pass, fail and na holds one object, the others are empty",
+    "findings": "Findings: [{number, title, recommendation, priority, timeframe, estimate}]",
+    "statement": "Limitations statement beside the signature",
+    "signature": "Inspector signature, base64 PNG",
+    "inspectorName": "Inspector name",
+    "inspectorTitle": "Inspector title and license",
+    "signedOn": "Signature date"
+  }
+}

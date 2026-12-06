@@ -1,0 +1,111 @@
+{
+  "logo": "data:image/png;base64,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",
+  "storeName": "Juniper Street Coffee",
+  "storeAddress": [
+    {
+      "line": "214 Juniper Street, Asheville, NC"
+    },
+    {
+      "line": "(828) 555-0193  ·  juniperstreet.example"
+    }
+  ],
+  "details": [
+    {
+      "label": "Receipt",
+      "value": "0412-118-0937"
+    },
+    {
+      "label": "Date",
+      "value": "Dec 6, 2026  8:42 AM"
+    },
+    {
+      "label": "Register",
+      "value": "02"
+    },
+    {
+      "label": "Cashier",
+      "value": "Maya R."
+    }
+  ],
+  "items": [
+    {
+      "name": "Oat milk latte, 16 oz",
+      "detail": "2 x 5.25",
+      "amount": "10.50",
+      "tax": "T"
+    },
+    {
+      "name": "Cold brew, 12 oz",
+      "detail": "",
+      "amount": "4.50",
+      "tax": "T"
+    },
+    {
+      "name": "Almond croissant",
+      "detail": "2 x 3.95",
+      "amount": "7.90",
+      "tax": "T"
+    },
+    {
+      "name": "Sourdough loaf",
+      "detail": "",
+      "amount": "8.00",
+      "tax": "N"
+    },
+    {
+      "name": "Ridge blend, 12 oz",
+      "detail": "",
+      "amount": "16.50",
+      "tax": "N"
+    },
+    {
+      "name": "  Member 10% off",
+      "detail": "",
+      "amount": "-1.65",
+      "tax": ""
+    },
+    {
+      "name": "Stoneware mug",
+      "detail": "",
+      "amount": "14.00",
+      "tax": "T"
+    }
+  ],
+  "itemCount": "8 items",
+  "totals": [
+    {
+      "label": "Subtotal",
+      "value": "59.75"
+    },
+    {
+      "label": "Tax 6.0% on T 36.90",
+      "value": "2.21"
+    }
+  ],
+  "total": "$61.96",
+  "payments": [
+    {
+      "label": "Visa contactless ****4421",
+      "value": "61.96"
+    },
+    {
+      "label": "Auth code",
+      "value": "083117"
+    },
+    {
+      "label": "Change",
+      "value": "0.00"
+    }
+  ],
+  "loyalty": "Juniper Club: 62 points earned, 418 balance",
+  "transactionId": "T0412118093702",
+  "receiptUrl": "https://juniperstreet.example/r/T0412118093702",
+  "footerLines": [
+    {
+      "line": "Returns with receipt within 14 days."
+    },
+    {
+      "line": "Thank you, see you tomorrow."
+    }
+  ]
+}

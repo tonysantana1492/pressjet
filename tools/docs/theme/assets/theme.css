@@ -575,3 +575,5 @@ h1:hover .headerlink, h2:hover .headerlink, h3:hover .headerlink, h4:hover .head
   .pj-main { padding: 0; }
 }
 @media (max-width: 720px) { .pj-website { display: none; } }
+.pj-template-pages { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(260px, 100%), 1fr)); gap: 18px; margin: 12px 0 24px; }
+.pj-template-pages img { width: 100%; border: 1px solid var(--ink); box-shadow: 6px 6px 0 rgba(21,39,34,.14); background: #fff; }

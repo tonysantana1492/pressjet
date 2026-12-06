@@ -1,0 +1,25 @@
+{
+  "title": "Business letter",
+  "category": "Business documents",
+  "description": "A classic letter on a Times-Roman letterhead with a logo and company block, date and reference, recipient address, subject line, body paragraphs, a signature image, enclosure and copy lines and a thin footer with company details.",
+  "size": "LETTER",
+  "features": ["Letterhead with logo", "Recipient address block", "Paragraphs from data", "Signature image", "Enclosure and copy lines", "Footer with page numbers"],
+  "fields": {
+    "logo": "Company logo, base64 PNG or JPEG",
+    "companyName": "Company name in the letterhead",
+    "companyLines": "Address and contact lines: [{line}]",
+    "date": "Date of the letter",
+    "reference": "Reference line under the date",
+    "recipientLines": "Recipient name and address: [{line}]",
+    "subject": "Subject of the letter",
+    "salutation": "Opening salutation",
+    "paragraphs": "Body paragraphs: [{text}]",
+    "closing": "Complimentary close",
+    "signature": "Signature image, transparent PNG",
+    "signerName": "Name of the signer",
+    "signerTitle": "Title of the signer",
+    "enclosure": "Enclosure line",
+    "copies": "Copy line",
+    "footerLine": "Company details in the footer"
+  }
+}

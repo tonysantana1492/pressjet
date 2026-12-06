@@ -1,0 +1,93 @@
+{
+  "v": 1,
+  "root": ["document", {"title": "Invoice", "lang": "en"},
+    ["page", {"size": "A4", "style": {"paddingTop": 48, "paddingBottom": 64, "paddingHorizontal": 48, "fontFamily": "Helvetica", "fontSize": 9.5, "lineHeight": 1.45, "color": "#262626"}},
+
+      ["view", {"style": {"flexDirection": "row", "justifyContent": "space-between", "alignItems": "flex-start", "marginBottom": 36}},
+        ["view", {"style": {"flexDirection": "row", "gap": 12, "alignItems": "center"}},
+          ["image", {"src": ["field", "logo"], "style": {"width": 34, "height": 34}}],
+          ["view", {},
+            ["text", {"style": {"fontSize": 12, "fontWeight": "bold", "color": "#111111"}}, ["field", "companyName"]],
+            ["text", {"style": {"fontSize": 8.5, "color": "#5c5c5c"}}, ["field", "companyTagline"]]
+          ]
+        ],
+        ["view", {"style": {"alignItems": "flex-end"}},
+          ["text", {"role": "heading", "level": 1, "style": {"fontSize": 26, "fontWeight": "bold", "color": "#111111", "letterSpacing": -0.6, "lineHeight": 1}}, "Invoice"],
+          ["text", {"style": {"fontSize": 9, "color": "#5c5c5c", "marginTop": 6, "fontVariantNumeric": "tabular-nums"}}, "No. ", ["field", "number"]]
+        ]
+      ],
+
+      ["view", {"style": {"flexDirection": "row", "gap": 24, "paddingVertical": 16, "borderTop": "1 solid #111111", "borderBottom": "0.5 solid #cfcfcf", "marginBottom": 28}},
+        ["view", {"style": {"flex": 1.2}},
+          ["text", {"style": {"fontSize": 7, "letterSpacing": 0.8, "color": "#8c8c8c", "marginBottom": 5}}, "BILLED TO"],
+          ["text", {"style": {"fontWeight": "bold", "color": "#111111"}}, ["field", "customerName"]],
+          ["each", "customerAddress", ["text", {"style": {"color": "#5c5c5c"}}, ["field", "line"]]]
+        ],
+        ["view", {"style": {"flex": 1.2}},
+          ["text", {"style": {"fontSize": 7, "letterSpacing": 0.8, "color": "#8c8c8c", "marginBottom": 5}}, "FROM"],
+          ["text", {"style": {"fontWeight": "bold", "color": "#111111"}}, ["field", "companyName"]],
+          ["each", "companyAddress", ["text", {"style": {"color": "#5c5c5c"}}, ["field", "line"]]]
+        ],
+        ["view", {"style": {"flex": 1, "gap": 6}},
+          ["each", "details", ["view", {"style": {"flexDirection": "row", "justifyContent": "space-between"}},
+            ["text", {"style": {"fontSize": 8, "color": "#8c8c8c"}}, ["field", "label"]],
+            ["text", {"style": {"fontSize": 8.5, "color": "#111111", "fontVariantNumeric": "tabular-nums"}}, ["field", "value"]]
+          ]]
+        ]
+      ],
+
+      ["view", {"role": "table", "style": {"marginBottom": 18}},
+        ["view", {"role": "row", "fixed": true, "style": {"flexDirection": "row", "paddingBottom": 6, "borderBottom": "1 solid #111111", "fontSize": 7, "letterSpacing": 0.8, "color": "#5c5c5c"}},
+          ["text", {"role": "headerCell", "style": {"flex": 1}}, "DESCRIPTION"],
+          ["text", {"role": "headerCell", "style": {"width": 44, "textAlign": "right"}}, "QTY"],
+          ["text", {"role": "headerCell", "style": {"width": 76, "textAlign": "right"}}, "UNIT PRICE"],
+          ["text", {"role": "headerCell", "style": {"width": 84, "textAlign": "right"}}, "AMOUNT"]
+        ],
+        ["each", "items", ["view", {"role": "row", "wrap": false, "style": {"flexDirection": "row", "paddingVertical": 8, "borderBottom": "0.5 solid #e5e5e5", "alignItems": "flex-start"}},
+          ["view", {"role": "cell", "style": {"flex": 1, "paddingRight": 12}},
+            ["text", {"style": {"color": "#111111"}}, ["field", "description"]],
+            ["text", {"style": {"fontSize": 8, "color": "#8c8c8c"}}, ["field", "detail"]]
+          ],
+          ["text", {"role": "cell", "style": {"width": 44, "textAlign": "right", "fontVariantNumeric": "tabular-nums"}}, ["field", "quantity"]],
+          ["text", {"role": "cell", "style": {"width": 76, "textAlign": "right", "fontVariantNumeric": "tabular-nums"}}, ["field", "unitPrice"]],
+          ["text", {"role": "cell", "style": {"width": 84, "textAlign": "right", "color": "#111111", "fontVariantNumeric": "tabular-nums"}}, ["field", "amount"]]
+        ]]
+      ],
+
+      ["view", {"keepTogether": true, "style": {"flexDirection": "row", "justifyContent": "space-between", "gap": 32}},
+        ["view", {"style": {"flex": 1, "flexDirection": "row", "gap": 14, "alignItems": "flex-start", "paddingTop": 4}},
+          ["barcode", {"format": "qr", "value": ["field", "paymentUrl"], "alt": "QR code that opens the payment page", "style": {"width": 72, "height": 72}}],
+          ["view", {"style": {"flex": 1}},
+            ["text", {"style": {"fontSize": 7, "letterSpacing": 0.8, "color": "#8c8c8c", "marginBottom": 5}}, "HOW TO PAY"],
+            ["text", {"style": {"color": "#111111", "marginBottom": 4}}, "Scan to pay online, or transfer to:"],
+            ["each", "bankDetails", ["view", {"style": {"flexDirection": "row", "gap": 6}},
+              ["text", {"style": {"width": 54, "fontSize": 8, "color": "#8c8c8c"}}, ["field", "label"]],
+              ["text", {"style": {"fontSize": 8.5, "fontVariantNumeric": "tabular-nums"}}, ["field", "value"]]
+            ]]
+          ]
+        ],
+        ["view", {"style": {"width": 220}},
+          ["each", "totals", ["view", {"style": {"flexDirection": "row", "justifyContent": "space-between", "paddingVertical": 4}},
+            ["text", {"style": {"color": "#5c5c5c"}}, ["field", "label"]],
+            ["text", {"style": {"fontVariantNumeric": "tabular-nums"}}, ["field", "value"]]
+          ]],
+          ["view", {"style": {"flexDirection": "row", "justifyContent": "space-between", "alignItems": "baseline", "marginTop": 8, "padding": "12 14", "backgroundColor": "#111111", "color": "#ffffff"}},
+            ["text", {"style": {"fontSize": 8, "letterSpacing": 0.8}}, "AMOUNT DUE"],
+            ["text", {"style": {"fontSize": 15, "fontWeight": "bold", "fontVariantNumeric": "tabular-nums"}}, ["field", "amountDue"]]
+          ],
+          ["text", {"style": {"fontSize": 8, "color": "#8c8c8c", "textAlign": "right", "marginTop": 6}}, "Due ", ["field", "dueDate"]]
+        ]
+      ],
+
+      ["view", {"keepTogether": true, "style": {"marginTop": 28, "paddingTop": 14, "borderTop": "0.5 solid #cfcfcf"}},
+        ["text", {"style": {"fontSize": 7, "letterSpacing": 0.8, "color": "#8c8c8c", "marginBottom": 5}}, "NOTES"],
+        ["text", {"style": {"color": "#5c5c5c", "textWrap": "pretty"}}, ["field", "notes"]]
+      ],
+
+      ["view", {"fixed": true, "style": {"position": "absolute", "left": 48, "right": 48, "bottom": 28, "flexDirection": "row", "justifyContent": "space-between", "paddingTop": 8, "borderTop": "0.5 solid #e5e5e5", "fontSize": 7.5, "color": "#8c8c8c"}},
+        ["text", {}, ["field", "companyName"], "  ·  ", ["field", "companyEmail"], "  ·  ", ["field", "companyWebsite"]],
+        ["text", {"pageNumberText": "Page {pageNumber} of {totalPages}"}]
+      ]
+    ]
+  ]
+}

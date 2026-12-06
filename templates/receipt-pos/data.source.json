@@ -1,0 +1,111 @@
+{
+  "logo": "asset:logo-leaf.png",
+  "storeName": "Juniper Street Coffee",
+  "storeAddress": [
+    {
+      "line": "214 Juniper Street, Asheville, NC"
+    },
+    {
+      "line": "(828) 555-0193  ·  juniperstreet.example"
+    }
+  ],
+  "details": [
+    {
+      "label": "Receipt",
+      "value": "0412-118-0937"
+    },
+    {
+      "label": "Date",
+      "value": "Dec 6, 2026  8:42 AM"
+    },
+    {
+      "label": "Register",
+      "value": "02"
+    },
+    {
+      "label": "Cashier",
+      "value": "Maya R."
+    }
+  ],
+  "items": [
+    {
+      "name": "Oat milk latte, 16 oz",
+      "detail": "2 x 5.25",
+      "amount": "10.50",
+      "tax": "T"
+    },
+    {
+      "name": "Cold brew, 12 oz",
+      "detail": "",
+      "amount": "4.50",
+      "tax": "T"
+    },
+    {
+      "name": "Almond croissant",
+      "detail": "2 x 3.95",
+      "amount": "7.90",
+      "tax": "T"
+    },
+    {
+      "name": "Sourdough loaf",
+      "detail": "",
+      "amount": "8.00",
+      "tax": "N"
+    },
+    {
+      "name": "Ridge blend, 12 oz",
+      "detail": "",
+      "amount": "16.50",
+      "tax": "N"
+    },
+    {
+      "name": "  Member 10% off",
+      "detail": "",
+      "amount": "-1.65",
+      "tax": ""
+    },
+    {
+      "name": "Stoneware mug",
+      "detail": "",
+      "amount": "14.00",
+      "tax": "T"
+    }
+  ],
+  "itemCount": "8 items",
+  "totals": [
+    {
+      "label": "Subtotal",
+      "value": "59.75"
+    },
+    {
+      "label": "Tax 6.0% on T 36.90",
+      "value": "2.21"
+    }
+  ],
+  "total": "$61.96",
+  "payments": [
+    {
+      "label": "Visa contactless ****4421",
+      "value": "61.96"
+    },
+    {
+      "label": "Auth code",
+      "value": "083117"
+    },
+    {
+      "label": "Change",
+      "value": "0.00"
+    }
+  ],
+  "loyalty": "Juniper Club: 62 points earned, 418 balance",
+  "transactionId": "T0412118093702",
+  "receiptUrl": "https://juniperstreet.example/r/T0412118093702",
+  "footerLines": [
+    {
+      "line": "Returns with receipt within 14 days."
+    },
+    {
+      "line": "Thank you, see you tomorrow."
+    }
+  ]
+}

@@ -1,5 +1,8 @@
 # Template gallery
 
+For ready-to-use templates with previews, fields and render commands, see the
+[template catalog](../catalog/index.md). This page keeps the original examples.
+
 Start from a template close to the document you need. Each one comes with its source and sample
 data and renders with the CLI, the SDKs or a server. The previews are the first page, rendered
 by PressJet Beta 9 with its built-in fonts from the synthetic sample data.

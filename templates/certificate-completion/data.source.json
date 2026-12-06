@@ -1,0 +1,61 @@
+{
+  "certificates": [
+    {
+      "logo": "asset:logo-ring.png",
+      "issuerName": "HALDEN SCHOOL OF APPLIED DESIGN",
+      "signatureA": "asset:signature-a.png",
+      "signerAName": "Margaret Ellison",
+      "signerATitle": "Dean of Continuing Studies",
+      "signatureB": "asset:signature-b.png",
+      "signerBName": "Daniel Okafor",
+      "signerBTitle": "Lead Instructor",
+      "verifyHost": "verify.halden.example",
+      "recipientName": "Olivia Bennett",
+      "courseTitle": "Typography for Digital Products",
+      "courseSummary": "Twelve-week studio covering type selection, hierarchy, responsive scales and accessible reading experiences.",
+      "date": "November 21, 2026",
+      "hours": "48 hours",
+      "result": "Distinction",
+      "certificateId": "HSD-2026-04817",
+      "verifyUrl": "https://verify.halden.example/c/HSD-2026-04817"
+    },
+    {
+      "logo": "asset:logo-ring.png",
+      "issuerName": "HALDEN SCHOOL OF APPLIED DESIGN",
+      "signatureA": "asset:signature-a.png",
+      "signerAName": "Margaret Ellison",
+      "signerATitle": "Dean of Continuing Studies",
+      "signatureB": "asset:signature-b.png",
+      "signerBName": "Daniel Okafor",
+      "signerBTitle": "Lead Instructor",
+      "verifyHost": "verify.halden.example",
+      "recipientName": "Marcus Delgado",
+      "courseTitle": "Information Design and Data Visualization",
+      "courseSummary": "Ten-week studio on chart grammar, editorial graphics, dashboards and presenting quantitative evidence.",
+      "date": "November 28, 2026",
+      "hours": "40 hours",
+      "result": "Pass",
+      "certificateId": "HSD-2026-04818",
+      "verifyUrl": "https://verify.halden.example/c/HSD-2026-04818"
+    },
+    {
+      "logo": "asset:logo-ring.png",
+      "issuerName": "HALDEN SCHOOL OF APPLIED DESIGN",
+      "signatureA": "asset:signature-a.png",
+      "signerAName": "Margaret Ellison",
+      "signerATitle": "Dean of Continuing Studies",
+      "signatureB": "asset:signature-b.png",
+      "signerBName": "Daniel Okafor",
+      "signerBTitle": "Lead Instructor",
+      "verifyHost": "verify.halden.example",
+      "recipientName": "Hannah Whitaker",
+      "courseTitle": "Design Systems in Practice",
+      "courseSummary": "Eight-week studio on tokens, component libraries, documentation and governance for product teams.",
+      "date": "December 4, 2026",
+      "hours": "32 hours",
+      "result": "Merit",
+      "certificateId": "HSD-2026-04819",
+      "verifyUrl": "https://verify.halden.example/c/HSD-2026-04819"
+    }
+  ]
+}

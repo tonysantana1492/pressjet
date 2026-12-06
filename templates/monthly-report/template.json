@@ -1,0 +1,1004 @@
+{
+ "v": 1,
+ "root": [
+  "document",
+  {
+   "title": "Monthly business report",
+   "lang": "en"
+  },
+  [
+   "page",
+   {
+    "size": "A4",
+    "style": {
+     "paddingTop": 44,
+     "paddingBottom": 64,
+     "paddingHorizontal": 44,
+     "fontFamily": "Archivo",
+     "fontSize": 9,
+     "lineHeight": 1.5,
+     "color": "#262626"
+    }
+   },
+   [
+    "view",
+    {
+     "fixed": true,
+     "hideOnFirstPage": true,
+     "style": {
+      "position": "absolute",
+      "left": 44,
+      "right": 44,
+      "top": 22,
+      "flexDirection": "row",
+      "justifyContent": "space-between",
+      "fontSize": 7,
+      "lineHeight": 1.4,
+      "letterSpacing": 0.8,
+      "color": "#8c8c8c"
+     }
+    },
+    [
+     "text",
+     {},
+     [
+      "field",
+      "companyUpper"
+     ]
+    ],
+    [
+     "text",
+     {},
+     "MONTHLY REPORT  ·  ",
+     [
+      "field",
+      "periodUpper"
+     ]
+    ]
+   ],
+   [
+    "view",
+    {
+     "style": {
+      "backgroundColor": "#111111",
+      "padding": "24 26 22 26",
+      "flexDirection": "row",
+      "justifyContent": "space-between",
+      "alignItems": "flex-end",
+      "marginBottom": 16
+     }
+    },
+    [
+     "view",
+     {},
+     [
+      "text",
+      {
+       "style": {
+        "fontSize": 7,
+        "lineHeight": 1.4,
+        "letterSpacing": 0.8,
+        "color": "#8c8c8c",
+        "marginBottom": 8
+       }
+      },
+      [
+       "field",
+       "companyUpper"
+      ],
+      "  ·  MONTHLY REPORT"
+     ],
+     [
+      "text",
+      {
+       "role": "heading",
+       "level": 1,
+       "style": {
+        "fontSize": 34,
+        "fontWeight": "bold",
+        "letterSpacing": -1,
+        "lineHeight": 1,
+        "color": "#ffffff"
+       }
+      },
+      [
+       "field",
+       "period"
+      ]
+     ]
+    ],
+    [
+     "view",
+     {
+      "style": {
+       "alignItems": "flex-end"
+      }
+     },
+     [
+      "text",
+      {
+       "style": {
+        "fontSize": 8,
+        "lineHeight": 1.4,
+        "color": "#cfcfcf"
+       }
+      },
+      "Prepared by ",
+      [
+       "field",
+       "preparedBy"
+      ]
+     ],
+     [
+      "text",
+      {
+       "style": {
+        "fontSize": 8,
+        "lineHeight": 1.4,
+        "color": "#8c8c8c"
+       }
+      },
+      "Issued ",
+      [
+       "field",
+       "issued"
+      ]
+     ]
+    ]
+   ],
+   [
+    "view",
+    {
+     "style": {
+      "flexDirection": "row",
+      "gap": 10,
+      "marginBottom": 28
+     }
+    },
+    [
+     "each",
+     "kpis",
+     [
+      "view",
+      {
+       "style": {
+        "flex": 1,
+        "padding": "14 14 12 14",
+        "backgroundColor": "#f5f5f5"
+       }
+      },
+      [
+       "text",
+       {
+        "style": {
+         "fontSize": 6.5,
+         "lineHeight": 1.4,
+         "letterSpacing": 0.8,
+         "color": "#5c5c5c",
+         "marginBottom": 10
+        }
+       },
+       [
+        "field",
+        "label"
+       ]
+      ],
+      [
+       "text",
+       {
+        "style": {
+         "fontSize": 24,
+         "fontWeight": "bold",
+         "letterSpacing": -0.6,
+         "lineHeight": 1,
+         "color": "#111111",
+         "fontVariantNumeric": "tabular-nums"
+        }
+       },
+       [
+        "field",
+        "value"
+       ]
+      ],
+      [
+       "view",
+       {
+        "style": {
+         "flexDirection": "row",
+         "alignItems": "center",
+         "gap": 6,
+         "marginTop": 10,
+         "paddingTop": 8,
+         "borderTop": "0.5 solid #cfcfcf"
+        }
+       },
+       [
+        "text",
+        {
+         "style": {
+          "fontSize": 8,
+          "fontWeight": "bold",
+          "lineHeight": 1.3,
+          "color": "#111111",
+          "fontVariantNumeric": "tabular-nums"
+         }
+        },
+        [
+         "field",
+         "change"
+        ]
+       ],
+       [
+        "text",
+        {
+         "style": {
+          "fontSize": 7.5,
+          "lineHeight": 1.3,
+          "color": "#8c8c8c"
+         }
+        },
+        "vs last month"
+       ]
+      ]
+     ]
+    ]
+   ],
+   [
+    "view",
+    {
+     "style": {
+      "flexDirection": "row",
+      "justifyContent": "space-between",
+      "alignItems": "baseline",
+      "paddingBottom": 6,
+      "borderBottom": "1 solid #111111",
+      "marginBottom": 12
+     }
+    },
+    [
+     "text",
+     {
+      "role": "heading",
+      "level": 2,
+      "style": {
+       "fontSize": 12,
+       "fontWeight": "bold",
+       "color": "#111111",
+       "lineHeight": 1.2
+      }
+     },
+     "Revenue, last 12 months"
+    ],
+    [
+     "text",
+     {
+      "style": {
+       "fontSize": 7.5,
+       "color": "#8c8c8c"
+      }
+     },
+     "USD thousands"
+    ]
+   ],
+   [
+    "chart",
+    {
+     "kind": "line",
+     "alt": "Monthly revenue rose steadily over the year and stayed above the prior year in every month, reaching 2,465 thousand dollars in November.",
+     "categories": [
+      "field",
+      "months"
+     ],
+     "series": [
+      {
+       "name": "This year",
+       "values": [
+        "field",
+        "revenueThisYear"
+       ],
+       "color": "#111111"
+      },
+      {
+       "name": "Prior year",
+       "values": [
+        "field",
+        "revenuePriorYear"
+       ],
+       "color": "#9e9e9e"
+      }
+     ],
+     "legend": "top",
+     "dataTable": true,
+     "axis": {
+      "minimum": 1400
+     },
+     "style": {
+      "width": 507,
+      "height": 260,
+      "fontSize": 7.5,
+      "color": "#5c5c5c"
+     }
+    }
+   ],
+   [
+    "view",
+    {
+     "style": {
+      "flexDirection": "row",
+      "gap": 28,
+      "marginTop": 28,
+      "paddingTop": 14,
+      "borderTop": "0.5 solid #cfcfcf"
+     }
+    },
+    [
+     "view",
+     {
+      "style": {
+       "width": 150
+      }
+     },
+     [
+      "text",
+      {
+       "role": "heading",
+       "level": 2,
+       "style": {
+        "fontSize": 12,
+        "fontWeight": "bold",
+        "color": "#111111",
+        "lineHeight": 1.2,
+        "marginBottom": 6
+       }
+      },
+      "Commentary"
+     ],
+     [
+      "text",
+      {
+       "style": {
+        "fontSize": 8,
+        "color": "#8c8c8c"
+       }
+      },
+      [
+       "field",
+       "author"
+      ]
+     ]
+    ],
+    [
+     "view",
+     {
+      "style": {
+       "flex": 1
+      }
+     },
+     [
+      "each",
+      "commentary",
+      [
+       "text",
+       {
+        "style": {
+         "marginBottom": 8,
+         "textWrap": "pretty"
+        }
+       },
+       [
+        "field",
+        "paragraph"
+       ]
+      ]
+     ]
+    ]
+   ],
+   [
+    "view",
+    {
+     "break": true,
+     "style": {
+      "flexDirection": "row",
+      "gap": 28,
+      "marginBottom": 28
+     }
+    },
+    [
+     "view",
+     {
+      "style": {
+       "width": 300
+      }
+     },
+     [
+      "view",
+      {
+       "style": {
+        "flexDirection": "row",
+        "justifyContent": "space-between",
+        "alignItems": "baseline",
+        "paddingBottom": 6,
+        "borderBottom": "1 solid #111111",
+        "marginBottom": 12
+       }
+      },
+      [
+       "text",
+       {
+        "role": "heading",
+        "level": 2,
+        "style": {
+         "fontSize": 12,
+         "fontWeight": "bold",
+         "color": "#111111",
+         "lineHeight": 1.2
+        }
+       },
+       "Revenue by region"
+      ],
+      [
+       "text",
+       {
+        "style": {
+         "fontSize": 7.5,
+         "color": "#8c8c8c"
+        }
+       },
+       "USD thousands"
+      ]
+     ],
+     [
+      "chart",
+      {
+       "kind": "bar",
+       "alt": "Every region grew over October; the Northeast is the largest region at 642 thousand dollars.",
+       "categories": [
+        "field",
+        "regions"
+       ],
+       "series": [
+        {
+         "name": "October",
+         "values": [
+          "field",
+          "regionPrevious"
+         ],
+         "color": "#cfcfcf"
+        },
+        {
+         "name": "November",
+         "values": [
+          "field",
+          "regionCurrent"
+         ],
+         "color": "#111111"
+        }
+       ],
+       "legend": "top",
+       "dataTable": true,
+       "axis": {
+        "minimum": 0
+       },
+       "style": {
+        "width": 300,
+        "height": 200,
+        "fontSize": 7.5,
+        "color": "#5c5c5c"
+       }
+      }
+     ]
+    ],
+    [
+     "view",
+     {
+      "style": {
+       "flex": 1
+      }
+     },
+     [
+      "view",
+      {
+       "style": {
+        "paddingBottom": 6,
+        "borderBottom": "1 solid #111111",
+        "marginBottom": 4
+       }
+      },
+      [
+       "text",
+       {
+        "role": "heading",
+        "level": 2,
+        "style": {
+         "fontSize": 12,
+         "fontWeight": "bold",
+         "color": "#111111",
+         "lineHeight": 1.2
+        }
+       },
+       "Regions"
+      ]
+     ],
+     [
+      "each",
+      "regionTable",
+      [
+       "view",
+       {
+        "style": {
+         "flexDirection": "row",
+         "justifyContent": "space-between",
+         "paddingVertical": 5,
+         "borderBottom": "0.5 solid #e5e5e5"
+        }
+       },
+       [
+        "text",
+        {
+         "style": {
+          "color": "#111111"
+         }
+        },
+        [
+         "field",
+         "region"
+        ]
+       ],
+       [
+        "view",
+        {
+         "style": {
+          "flexDirection": "row",
+          "gap": 10
+         }
+        },
+        [
+         "text",
+         {
+          "style": {
+           "fontVariantNumeric": "tabular-nums",
+           "color": "#111111"
+          }
+         },
+         [
+          "field",
+          "value"
+         ]
+        ],
+        [
+         "text",
+         {
+          "style": {
+           "width": 40,
+           "textAlign": "right",
+           "fontSize": 8,
+           "color": "#5c5c5c",
+           "fontVariantNumeric": "tabular-nums"
+          }
+         },
+         [
+          "field",
+          "change"
+         ]
+        ]
+       ]
+      ]
+     ],
+     [
+      "view",
+      {
+       "style": {
+        "flexDirection": "row",
+        "justifyContent": "space-between",
+        "paddingTop": 7
+       }
+      },
+      [
+       "text",
+       {
+        "style": {
+         "fontWeight": "bold",
+         "color": "#111111"
+        }
+       },
+       "Total"
+      ],
+      [
+       "view",
+       {
+        "style": {
+         "flexDirection": "row",
+         "gap": 10
+        }
+       },
+       [
+        "text",
+        {
+         "style": {
+          "fontWeight": "bold",
+          "fontVariantNumeric": "tabular-nums",
+          "color": "#111111"
+         }
+        },
+        [
+         "field",
+         "regionTotal"
+        ]
+       ],
+       [
+        "text",
+        {
+         "style": {
+          "width": 40,
+          "textAlign": "right",
+          "fontSize": 8,
+          "color": "#5c5c5c",
+          "fontVariantNumeric": "tabular-nums"
+         }
+        },
+        [
+         "field",
+         "regionTotalChange"
+        ]
+       ]
+      ]
+     ]
+    ]
+   ],
+   [
+    "view",
+    {
+     "style": {
+      "flexDirection": "row",
+      "justifyContent": "space-between",
+      "alignItems": "baseline",
+      "paddingBottom": 6,
+      "marginBottom": 2
+     }
+    },
+    [
+     "text",
+     {
+      "role": "heading",
+      "level": 2,
+      "keepWithNext": true,
+      "style": {
+       "fontSize": 12,
+       "fontWeight": "bold",
+       "color": "#111111",
+       "lineHeight": 1.2
+      }
+     },
+     "Top 10 products"
+    ],
+    [
+     "text",
+     {
+      "style": {
+       "fontSize": 7.5,
+       "color": "#8c8c8c"
+      }
+     },
+     "Ranked by revenue, change in units vs last month"
+    ]
+   ],
+   [
+    "view",
+    {
+     "role": "table",
+     "style": {
+      "marginBottom": 24
+     }
+    },
+    [
+     "view",
+     {
+      "role": "row",
+      "fixed": true,
+      "style": {
+       "flexDirection": "row",
+       "paddingBottom": 6,
+       "borderBottom": "1 solid #111111",
+       "fontSize": 6.5,
+       "lineHeight": 1.4,
+       "letterSpacing": 0.8,
+       "color": "#5c5c5c"
+      }
+     },
+     [
+      "text",
+      {
+       "role": "headerCell",
+       "style": {
+        "width": 26
+       }
+      },
+      "#"
+     ],
+     [
+      "text",
+      {
+       "role": "headerCell",
+       "style": {
+        "flex": 1
+       }
+      },
+      "PRODUCT"
+     ],
+     [
+      "text",
+      {
+       "role": "headerCell",
+       "style": {
+        "width": 84
+       }
+      },
+      "CATEGORY"
+     ],
+     [
+      "text",
+      {
+       "role": "headerCell",
+       "style": {
+        "width": 54,
+        "textAlign": "right"
+       }
+      },
+      "UNITS"
+     ],
+     [
+      "text",
+      {
+       "role": "headerCell",
+       "style": {
+        "width": 78,
+        "textAlign": "right"
+       }
+      },
+      "REVENUE"
+     ],
+     [
+      "text",
+      {
+       "role": "headerCell",
+       "style": {
+        "width": 50,
+        "textAlign": "right"
+       }
+      },
+      "SHARE"
+     ],
+     [
+      "text",
+      {
+       "role": "headerCell",
+       "style": {
+        "width": 54,
+        "textAlign": "right"
+       }
+      },
+      "CHANGE"
+     ]
+    ],
+    [
+     "each",
+     "topProducts",
+     [
+      "view",
+      {
+       "role": "row",
+       "wrap": false,
+       "style": {
+        "flexDirection": "row",
+        "paddingVertical": 6,
+        "borderBottom": "0.5 solid #e5e5e5"
+       }
+      },
+      [
+       "text",
+       {
+        "role": "cell",
+        "style": {
+         "width": 26,
+         "color": "#8c8c8c",
+         "fontVariantNumeric": "tabular-nums"
+        }
+       },
+       [
+        "field",
+        "rank"
+       ]
+      ],
+      [
+       "text",
+       {
+        "role": "cell",
+        "style": {
+         "flex": 1,
+         "color": "#111111"
+        }
+       },
+       [
+        "field",
+        "product"
+       ]
+      ],
+      [
+       "text",
+       {
+        "role": "cell",
+        "style": {
+         "width": 84,
+         "color": "#5c5c5c"
+        }
+       },
+       [
+        "field",
+        "category"
+       ]
+      ],
+      [
+       "text",
+       {
+        "role": "cell",
+        "style": {
+         "width": 54,
+         "textAlign": "right",
+         "fontVariantNumeric": "tabular-nums"
+        }
+       },
+       [
+        "field",
+        "units"
+       ]
+      ],
+      [
+       "text",
+       {
+        "role": "cell",
+        "style": {
+         "width": 78,
+         "textAlign": "right",
+         "color": "#111111",
+         "fontVariantNumeric": "tabular-nums"
+        }
+       },
+       [
+        "field",
+        "revenue"
+       ]
+      ],
+      [
+       "text",
+       {
+        "role": "cell",
+        "style": {
+         "width": 50,
+         "textAlign": "right",
+         "color": "#5c5c5c",
+         "fontVariantNumeric": "tabular-nums"
+        }
+       },
+       [
+        "field",
+        "share"
+       ]
+      ],
+      [
+       "text",
+       {
+        "role": "cell",
+        "style": {
+         "width": 54,
+         "textAlign": "right",
+         "fontVariantNumeric": "tabular-nums"
+        }
+       },
+       [
+        "field",
+        "change"
+       ]
+      ]
+     ]
+    ]
+   ],
+   [
+    "view",
+    {
+     "keepTogether": true,
+     "style": {
+      "flexDirection": "row",
+      "gap": 28,
+      "paddingTop": 14,
+      "borderTop": "0.5 solid #cfcfcf"
+     }
+    },
+    [
+     "view",
+     {
+      "style": {
+       "width": 150
+      }
+     },
+     [
+      "text",
+      {
+       "role": "heading",
+       "level": 2,
+       "style": {
+        "fontSize": 12,
+        "fontWeight": "bold",
+        "color": "#111111",
+        "lineHeight": 1.2
+       }
+      },
+      "Outlook"
+     ]
+    ],
+    [
+     "view",
+     {
+      "style": {
+       "flex": 1
+      }
+     },
+     [
+      "each",
+      "outlook",
+      [
+       "text",
+       {
+        "style": {
+         "marginBottom": 8,
+         "textWrap": "pretty"
+        }
+       },
+       [
+        "field",
+        "paragraph"
+       ]
+      ]
+     ]
+    ]
+   ],
+   [
+    "view",
+    {
+     "fixed": true,
+     "style": {
+      "position": "absolute",
+      "left": 44,
+      "right": 44,
+      "bottom": 28,
+      "flexDirection": "row",
+      "justifyContent": "space-between",
+      "paddingTop": 8,
+      "borderTop": "0.5 solid #e5e5e5",
+      "fontSize": 7.5,
+      "lineHeight": 1.4,
+      "color": "#8c8c8c"
+     }
+    },
+    [
+     "text",
+     {},
+     [
+      "field",
+      "company"
+     ],
+     "  ·  ",
+     [
+      "field",
+      "confidentiality"
+     ]
+    ],
+    [
+     "text",
+     {
+      "pageNumberText": "Page {pageNumber} of {totalPages}"
+     }
+    ]
+   ]
+  ]
+ ]
+}

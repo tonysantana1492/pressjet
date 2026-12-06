@@ -1,0 +1,35 @@
+{
+  "title": "Event ticket",
+  "category": "Certificates and events",
+  "description": "A landscape admission ticket with a venue photo, event name, date and venue, a gate, section, row and seat grid, and a tear-off stub with a QR code, ticket number and Code 128 barcode. One page per ticket.",
+  "size": "8in 3.2in",
+  "features": [
+    "One page per record",
+    "Venue image",
+    "Seat grid",
+    "Tear-off stub with dashed rule",
+    "QR code",
+    "Code 128 barcode"
+  ],
+  "fields": {
+    "tickets": "One record per ticket: [{image, organizer, series, eventName, ticketType, date, time, venueName, venueAddress, attendeeName, price, gate, section, row, seat, ticketNumber, scanCode, qrValue}]",
+    "image": "Event or venue photo, base64 JPEG or PNG (cropped to fit)",
+    "organizer": "Presenter name",
+    "series": "Series or tour line in capitals",
+    "eventName": "Event title",
+    "ticketType": "Ticket class in capitals",
+    "date": "Event date, formatted",
+    "time": "Doors and show times",
+    "venueName": "Venue",
+    "venueAddress": "Venue address",
+    "attendeeName": "Ticket holder",
+    "price": "Price paid, formatted",
+    "gate": "Entry gate",
+    "section": "Seating section",
+    "row": "Row",
+    "seat": "Seat number",
+    "ticketNumber": "Ticket number printed on the stub",
+    "qrValue": "Value encoded in the gate QR code",
+    "scanCode": "Numeric scan code encoded in the Code 128 (digits keep the bars wide enough to scan)"
+  }
+}

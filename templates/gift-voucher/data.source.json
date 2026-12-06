@@ -1,0 +1,49 @@
+{
+  "vouchers": [
+    {
+      "logo": "asset:logo-leaf.png",
+      "companyName": "Linden & Thyme",
+      "companyWebsite": "lindenthyme.example",
+      "terms": "Redeemable for food and drink at any Linden & Thyme location or at lindenthyme.example. Not exchangeable for cash; no change given. Lost vouchers cannot be replaced. Balance remains available until the expiry date.",
+      "amount": "$150",
+      "amountNote": "Dinner for two, any evening",
+      "recipient": "Clara Hughes",
+      "sender": "Your team at Brennan Partners",
+      "message": "Thank you for five wonderful years. Enjoy a long, slow dinner on us, dessert included.",
+      "code": "LT7K-2M9Q-X4R1",
+      "pin": "4821",
+      "expiry": "December 31, 2027",
+      "redeemUrl": "https://lindenthyme.example/redeem/LT7K-2M9Q-X4R1"
+    },
+    {
+      "logo": "asset:logo-leaf.png",
+      "companyName": "Linden & Thyme",
+      "companyWebsite": "lindenthyme.example",
+      "terms": "Redeemable for food and drink at any Linden & Thyme location or at lindenthyme.example. Not exchangeable for cash; no change given. Lost vouchers cannot be replaced. Balance remains available until the expiry date.",
+      "amount": "$75",
+      "amountNote": "Weekend brunch",
+      "recipient": "Sam Whitfield",
+      "sender": "Aunt Rosa",
+      "message": "Happy birthday, Sam! Take someone special for pancakes and the good coffee.",
+      "code": "LT3P-8D2W-N6C5",
+      "pin": "1907",
+      "expiry": "June 30, 2027",
+      "redeemUrl": "https://lindenthyme.example/redeem/LT3P-8D2W-N6C5"
+    },
+    {
+      "logo": "asset:logo-leaf.png",
+      "companyName": "Linden & Thyme",
+      "companyWebsite": "lindenthyme.example",
+      "terms": "Redeemable for food and drink at any Linden & Thyme location or at lindenthyme.example. Not exchangeable for cash; no change given. Lost vouchers cannot be replaced. Balance remains available until the expiry date.",
+      "amount": "$250",
+      "amountNote": "Chef's tasting menu",
+      "recipient": "Jordan & Priya Malik",
+      "sender": "The Okafor family",
+      "message": "Congratulations on the new home. Here is an evening off from unpacking.",
+      "code": "LT9H-4F6B-T2V8",
+      "pin": "5536",
+      "expiry": "December 31, 2027",
+      "redeemUrl": "https://lindenthyme.example/redeem/LT9H-4F6B-T2V8"
+    }
+  ]
+}

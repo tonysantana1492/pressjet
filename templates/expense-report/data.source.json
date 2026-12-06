@@ -1,0 +1,238 @@
+{
+  "logo": "asset:logo-ring.png",
+  "companyName": "Meridian Civil Partners",
+  "companyAddress": "1450 NW Raleigh Street, Portland, OR 97209",
+  "reportNumber": "EXP-2026-1183",
+  "submitted": "Nov 9, 2026",
+  "status": "Approved",
+  "reportTitle": "Denver site assessment, Arden Utilities",
+  "header": [
+    {
+      "label": "EMPLOYEE",
+      "value": "Daniel Reyes",
+      "detail": "Project Engineer, E-2231"
+    },
+    {
+      "label": "DEPARTMENT",
+      "value": "Water infrastructure",
+      "detail": "Cost center 4120"
+    },
+    {
+      "label": "PROJECT",
+      "value": "Arden Reservoir upgrade",
+      "detail": "Code ARU-2026-07"
+    },
+    {
+      "label": "TRIP",
+      "value": "Nov 2 – Nov 5, 2026",
+      "detail": "Portland to Denver"
+    }
+  ],
+  "expenses": [
+    {
+      "date": "Nov 2, 2026",
+      "category": "Airfare",
+      "merchant": "Skyline Air",
+      "description": "PDX to DEN, economy, round trip",
+      "receipt": "R-01",
+      "amount": "$486.20"
+    },
+    {
+      "date": "Nov 2, 2026",
+      "category": "Ground transport",
+      "merchant": "Metro Cab Co.",
+      "description": "Airport to hotel",
+      "receipt": "R-02",
+      "amount": "$42.75"
+    },
+    {
+      "date": "Nov 2, 2026",
+      "category": "Lodging",
+      "merchant": "Larimer House Hotel",
+      "description": "3 nights at $189.00",
+      "receipt": "R-03",
+      "amount": "$567.00"
+    },
+    {
+      "date": "Nov 2, 2026",
+      "category": "Meals",
+      "merchant": "Union Station Grill",
+      "description": "Dinner, solo",
+      "receipt": "R-04",
+      "amount": "$38.40"
+    },
+    {
+      "date": "Nov 3, 2026",
+      "category": "Meals",
+      "merchant": "Blue Mesa Cafe",
+      "description": "Breakfast, solo",
+      "receipt": "R-05",
+      "amount": "$16.85"
+    },
+    {
+      "date": "Nov 3, 2026",
+      "category": "Entertainment",
+      "merchant": "Copper Table",
+      "description": "Client dinner, Arden Utilities, 4 guests",
+      "receipt": "R-06",
+      "amount": "$312.60"
+    },
+    {
+      "date": "Nov 3, 2026",
+      "category": "Supplies",
+      "merchant": "Front Range Print",
+      "description": "Site plans printed, 24 sheets",
+      "receipt": "R-07",
+      "amount": "$58.30"
+    },
+    {
+      "date": "Nov 4, 2026",
+      "category": "Ground transport",
+      "merchant": "Mile High Rentals",
+      "description": "Car rental, 2 days",
+      "receipt": "R-08",
+      "amount": "$134.90"
+    },
+    {
+      "date": "Nov 4, 2026",
+      "category": "Meals",
+      "merchant": "Green Fork",
+      "description": "Lunch with site crew, 3 guests",
+      "receipt": "R-09",
+      "amount": "$74.25"
+    },
+    {
+      "date": "Nov 4, 2026",
+      "category": "Ground transport",
+      "merchant": "Summit Fuel",
+      "description": "Fuel for rental car",
+      "receipt": "R-10",
+      "amount": "$41.18"
+    },
+    {
+      "date": "Nov 5, 2026",
+      "category": "Meals",
+      "merchant": "Terminal Market",
+      "description": "Breakfast, solo",
+      "receipt": "R-11",
+      "amount": "$12.40"
+    },
+    {
+      "date": "Nov 5, 2026",
+      "category": "Lodging",
+      "merchant": "Larimer House Hotel",
+      "description": "Minibar, personal, not reimbursable",
+      "receipt": "R-12",
+      "amount": "$22.00*"
+    }
+  ],
+  "expenseNote": "* Personal expense, paid by the employee and not reimbursed.",
+  "categoryNames": [
+    "Lodging",
+    "Airfare",
+    "Entertainment",
+    "Ground transport",
+    "Meals",
+    "Supplies"
+  ],
+  "categoryValues": [
+    589,
+    486,
+    313,
+    219,
+    142,
+    58
+  ],
+  "categories": [
+    {
+      "label": "Lodging",
+      "value": "$589.00",
+      "share": "32.6%"
+    },
+    {
+      "label": "Airfare",
+      "value": "$486.20",
+      "share": "26.9%"
+    },
+    {
+      "label": "Entertainment",
+      "value": "$312.60",
+      "share": "17.3%"
+    },
+    {
+      "label": "Ground transport",
+      "value": "$218.83",
+      "share": "12.1%"
+    },
+    {
+      "label": "Meals",
+      "value": "$141.90",
+      "share": "7.9%"
+    },
+    {
+      "label": "Supplies",
+      "value": "$58.30",
+      "share": "3.2%"
+    }
+  ],
+  "receipts": [
+    {
+      "image": "asset:photo-hall.jpg",
+      "ref": "R-03",
+      "caption": "Larimer House Hotel",
+      "amount": "$567.00"
+    },
+    {
+      "image": "asset:product-mug.jpg",
+      "ref": "R-06",
+      "caption": "Copper Table",
+      "amount": "$312.60"
+    },
+    {
+      "image": "asset:photo-panel.jpg",
+      "ref": "R-07",
+      "caption": "Front Range Print",
+      "amount": "$58.30"
+    },
+    {
+      "image": "asset:photo-concrete.jpg",
+      "ref": "R-08",
+      "caption": "Mile High Rentals",
+      "amount": "$134.90"
+    }
+  ],
+  "totals": [
+    {
+      "label": "Total expenses",
+      "value": "$1,806.83"
+    },
+    {
+      "label": "Less personal expenses",
+      "value": "−$22.00"
+    },
+    {
+      "label": "Less cash advance",
+      "value": "−$300.00"
+    }
+  ],
+  "totalExpenses": "$1,806.83",
+  "reimbursement": "$1,484.83",
+  "paymentNote": "Paid by direct deposit with the Nov 30, 2026 payroll.",
+  "approvals": [
+    {
+      "role": "SUBMITTED BY",
+      "signature": "asset:signature-a.png",
+      "name": "Daniel Reyes",
+      "title": "Project Engineer",
+      "date": "Nov 9, 2026"
+    },
+    {
+      "role": "APPROVED BY",
+      "signature": "asset:signature-b.png",
+      "name": "Helen Marsh",
+      "title": "Director, Water Infrastructure",
+      "date": "Nov 12, 2026"
+    }
+  ],
+  "policyNote": "I certify that these expenses were incurred on company business, that the receipts are attached, and that no part of this claim has been reimbursed before. Expenses follow the Meridian travel policy TP-04."
+}

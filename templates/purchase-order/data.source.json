@@ -1,0 +1,204 @@
+{
+  "logo": "asset:logo-leaf.png",
+  "companyName": "Tamarack Outdoor Gear",
+  "companyTagline": "Packs and shelters, made in Montana",
+  "companyEmail": "purchasing@tamarack.example",
+  "companyPhone": "(406) 555-0175",
+  "number": "PO-2026-04417",
+  "poUrl": "https://suppliers.tamarack.example/po/PO-2026-04417",
+  "issued": "Dec 6, 2026",
+  "revision": "Rev. 0",
+  "buyer": [
+    {
+      "line": "Tamarack Outdoor Gear"
+    },
+    {
+      "line": "Attn: Priya Natarajan, Buyer"
+    },
+    {
+      "line": "1450 Railroad Street"
+    },
+    {
+      "line": "Missoula, MT 59802"
+    }
+  ],
+  "vendor": [
+    {
+      "line": "Keystone Textile Mills"
+    },
+    {
+      "line": "Vendor no. V-0382"
+    },
+    {
+      "line": "88 Canal Street"
+    },
+    {
+      "line": "Lowell, MA 01852"
+    }
+  ],
+  "shipTo": [
+    {
+      "line": "Tamarack Cut and Sew"
+    },
+    {
+      "line": "Receiving dock B"
+    },
+    {
+      "line": "2200 North Reserve Street"
+    },
+    {
+      "line": "Missoula, MT 59808"
+    }
+  ],
+  "billTo": [
+    {
+      "line": "Tamarack Outdoor Gear"
+    },
+    {
+      "line": "Accounts Payable"
+    },
+    {
+      "line": "PO Box 8841"
+    },
+    {
+      "line": "Missoula, MT 59807"
+    }
+  ],
+  "terms": [
+    {
+      "label": "Required by",
+      "value": "Jan 15, 2027"
+    },
+    {
+      "label": "Ship via",
+      "value": "LTL freight"
+    },
+    {
+      "label": "Freight terms",
+      "value": "FOB origin, prepay"
+    },
+    {
+      "label": "Payment terms",
+      "value": "Net 45"
+    },
+    {
+      "label": "Currency",
+      "value": "USD"
+    }
+  ],
+  "items": [
+    {
+      "line": "1",
+      "sku": "KT-NY420-BLK",
+      "description": "Ripstop nylon 420D, black",
+      "detail": "60 in, PU coated",
+      "quantity": "1,200",
+      "unit": "yd",
+      "unitPrice": "$6.85",
+      "amount": "$8,220.00"
+    },
+    {
+      "line": "2",
+      "sku": "KT-NY420-OLV",
+      "description": "Ripstop nylon 420D, olive",
+      "detail": "60 in, PU coated",
+      "quantity": "800",
+      "unit": "yd",
+      "unitPrice": "$6.85",
+      "amount": "$5,480.00"
+    },
+    {
+      "line": "3",
+      "sku": "KT-PL600-GRY",
+      "description": "Polyester canvas 600D, slate gray",
+      "detail": "60 in wide",
+      "quantity": "650",
+      "unit": "yd",
+      "unitPrice": "$5.40",
+      "amount": "$3,510.00"
+    },
+    {
+      "line": "4",
+      "sku": "KT-MSH-110",
+      "description": "3D spacer air mesh, black",
+      "detail": "Straps and back panels",
+      "quantity": "400",
+      "unit": "yd",
+      "unitPrice": "$4.95",
+      "amount": "$1,980.00"
+    },
+    {
+      "line": "5",
+      "sku": "KT-WEB-25",
+      "description": "Nylon webbing, 25 mm, black",
+      "detail": "Rolls of 100 yd",
+      "quantity": "5,000",
+      "unit": "yd",
+      "unitPrice": "$0.38",
+      "amount": "$1,900.00"
+    },
+    {
+      "line": "6",
+      "sku": "KT-WEB-38",
+      "description": "Nylon webbing, 38 mm, black",
+      "detail": "Rolls of 100 yd",
+      "quantity": "3,000",
+      "unit": "yd",
+      "unitPrice": "$0.52",
+      "amount": "$1,560.00"
+    },
+    {
+      "line": "7",
+      "sku": "KT-THR-T70",
+      "description": "Bonded nylon thread, Tex 70",
+      "detail": "4,000 yd cones",
+      "quantity": "120",
+      "unit": "cone",
+      "unitPrice": "$11.25",
+      "amount": "$1,350.00"
+    },
+    {
+      "line": "8",
+      "sku": "KT-DWR-C0",
+      "description": "C0 DWR finish, applied",
+      "detail": "Lines 1 to 3, PFAS free",
+      "quantity": "2,650",
+      "unit": "yd",
+      "unitPrice": "$0.60",
+      "amount": "$1,590.00"
+    }
+  ],
+  "totals": [
+    {
+      "label": "Subtotal",
+      "value": "$25,590.00"
+    },
+    {
+      "label": "Freight, estimated",
+      "value": "$640.00"
+    },
+    {
+      "label": "Sales tax, resale exempt",
+      "value": "$0.00"
+    }
+  ],
+  "total": "$26,230.00",
+  "conditions": [
+    {
+      "line": "Show the PO number on all packing slips and invoices."
+    },
+    {
+      "line": "Partial shipments need the buyer's written approval."
+    },
+    {
+      "line": "Include mill certificates for coating and DWR finish."
+    },
+    {
+      "line": "Goods may be rejected within 10 days of receipt."
+    }
+  ],
+  "signature": "asset:signature-a.png",
+  "approverName": "Daniel Whitcomb",
+  "approverTitle": "Director of Operations",
+  "approvedOn": "Dec 6, 2026"
+}

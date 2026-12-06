@@ -1,0 +1,33 @@
+{
+  "v": 1,
+  "root": ["document", {"title": "Asset tags", "lang": "en"},
+    ["page", {"size": "A4", "style": {"padding": "28 21.5 20", "fontFamily": "Helvetica", "fontSize": 7, "lineHeight": 1.25, "color": "#262626"}},
+      ["view", {"style": {"flexDirection": "row", "flexWrap": "wrap", "borderTop": "0.25 solid #cfcfcf", "borderLeft": "0.25 solid #cfcfcf"}},
+        ["each", "assets",
+          ["view", {"wrap": false, "style": {"width": 184, "height": 98, "padding": "8 10 7", "borderRight": "0.25 solid #cfcfcf", "borderBottom": "0.25 solid #cfcfcf", "justifyContent": "space-between"}},
+
+            ["view", {"style": {"flexDirection": "row", "alignItems": "center", "justifyContent": "space-between"}},
+              ["view", {"style": {"flexDirection": "row", "alignItems": "center", "gap": 5}},
+                ["image", {"src": ["field", "logo"], "alt": "Company logo", "style": {"width": 10, "height": 10}}],
+                ["text", {"style": {"fontSize": 6.5, "fontWeight": "bold", "letterSpacing": 0.7, "color": "#111111"}}, ["field", "companyName"]]
+              ],
+              ["text", {"style": {"fontSize": 6, "letterSpacing": 0.7, "color": "#8c8c8c"}}, ["field", "category"]]
+            ],
+
+            ["view", {"style": {"flexDirection": "row", "gap": 8, "alignItems": "flex-end"}},
+              ["view", {"style": {"flex": 1}},
+                ["text", {"style": {"fontSize": 8.5, "fontWeight": "bold", "color": "#111111", "maxLines": 1, "textOverflow": "ellipsis"}}, ["field", "assetName"]],
+                ["text", {"style": {"fontSize": 6.5, "color": "#8c8c8c", "maxLines": 1, "textOverflow": "ellipsis"}}, "S/N ", ["field", "serial"]],
+                ["text", {"style": {"fontFamily": "Courier", "fontSize": 10.5, "fontWeight": "bold", "color": "#111111", "letterSpacing": 0.6, "marginTop": 3, "marginBottom": 2}}, ["field", "assetId"]],
+                ["barcode", {"format": "code128", "value": ["field", "assetId"], "alt": "Code 128 barcode of the asset ID", "style": {"width": 106, "height": 15}}]
+              ],
+              ["barcode", {"format": "qr", "value": ["field", "assetUrl"], "alt": "QR code that opens the asset record", "style": {"width": 48, "height": 48}}]
+            ],
+
+            ["text", {"style": {"fontSize": 5.8, "color": "#5c5c5c", "paddingTop": 3, "borderTop": "0.25 solid #e5e5e5", "maxLines": 1}}, "Property of ", ["field", "owner"], " · If found call ", ["field", "phone"]]
+          ]
+        ]
+      ]
+    ]
+  ]
+}

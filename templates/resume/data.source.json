@@ -1,0 +1,50 @@
+{
+  "photo": "asset:portrait.jpg",
+  "name": "Jordan Ellis",
+  "headline": "Senior Data Engineer",
+  "summary": "Data engineer with nine years of experience building reliable pipelines and analytics platforms for logistics and retail. I design systems that teams can trust and maintain, and I enjoy turning messy operational data into clear, well-documented models.",
+  "contact": [
+    {"label": "EMAIL", "value": "jordan.ellis@mail.example"},
+    {"label": "PHONE", "value": "(503) 555-0192"},
+    {"label": "LOCATION", "value": "Portland, Oregon"},
+    {"label": "WEB", "value": "jordanellis.example"}
+  ],
+  "skills": [
+    {"name": "Python and SQL", "filled": [{}, {}, {}, {}, {}], "empty": []},
+    {"name": "Data modeling", "filled": [{}, {}, {}, {}, {}], "empty": []},
+    {"name": "Stream processing", "filled": [{}, {}, {}, {}], "empty": [{}]},
+    {"name": "Cloud infrastructure", "filled": [{}, {}, {}, {}], "empty": [{}]},
+    {"name": "Orchestration", "filled": [{}, {}, {}, {}], "empty": [{}]},
+    {"name": "Team leadership", "filled": [{}, {}, {}], "empty": [{}, {}]}
+  ],
+  "languages": [
+    {"name": "English", "level": "Native"},
+    {"name": "Spanish", "level": "Professional"},
+    {"name": "German", "level": "Basic"}
+  ],
+  "portfolioUrl": "https://jordanellis.example/work",
+  "portfolioLabel": "Scan for case studies and talks",
+  "experience": [
+    {"role": "Senior Data Engineer", "company": "Tidewater Freight", "location": "Portland, OR", "period": "2022 – Present", "points": [
+      {"point": "Led the move from nightly batch jobs to streaming ingestion, cutting shipment status latency from 6 hours to under 2 minutes."},
+      {"point": "Designed the warehouse model used by 140 analysts, with tests and documentation for every table."},
+      {"point": "Mentored four engineers and set up the team's on-call rotation and incident reviews."}
+    ]},
+    {"role": "Data Engineer", "company": "Fernhill Markets", "location": "Seattle, WA", "period": "2019 – 2022", "points": [
+      {"point": "Built the demand forecasting pipeline for 210 stores, reducing fresh produce waste by 11%."},
+      {"point": "Replaced hand-run reports with scheduled models, saving finance about 30 hours a month."}
+    ]},
+    {"role": "Analytics Engineer", "company": "Corbin & Hale Consulting", "location": "Seattle, WA", "period": "2017 – 2019", "points": [
+      {"point": "Delivered reporting platforms for nine clients in retail, healthcare and the public sector."},
+      {"point": "Created a reusable data quality toolkit adopted across the practice."}
+    ]},
+    {"role": "Research Assistant, Data", "company": "Oregon State University", "location": "Corvallis, OR", "period": "2015 – 2017", "points": [
+      {"point": "Maintained the sensor data archive for a statewide watershed study, 2.4 billion readings."},
+      {"point": "Co-authored two papers on anomaly detection in environmental time series."}
+    ]}
+  ],
+  "education": [
+    {"degree": "M.S. Computer Science", "school": "Oregon State University", "period": "2015 – 2017"},
+    {"degree": "B.S. Mathematics", "school": "University of Washington", "period": "2011 – 2015"}
+  ]
+}

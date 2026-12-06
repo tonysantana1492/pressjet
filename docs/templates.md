@@ -12,7 +12,7 @@ each item in a list, across as many pages as the data needs.
 | --- | --- |
 | Write a template | JSON with two directives, `field` and `each`. [Syntax reference](template-syntax.md) |
 | Design one visually | Drag pages and blocks in the [visual template builder](guides/visual-templates.md) at [pressjet.dev/template-builder](https://pressjet.dev/template-builder/). |
-| Start from an example | Invoice, statement, shipping label, report and dispatch starters. [Template gallery](examples/index.md) |
+| Start from a ready-made template | About 30 templates for invoices, receipts, quotes, statements, contracts, letters, reports, dashboards, labels, certificates, tickets and badges. [Template catalog](catalog/index.md) |
 | Check and render locally | `pressjet template check` and `pressjet template render` |
 | Render from your app | Every SDK renders a stored template by ID. The TypeScript SDK and the browser renderer can also expand a template in your process. |
 | Store and version templates on your server | A template directory, or per-project revisions that you activate and roll back. [Template registry](guides/template-registry.md) |

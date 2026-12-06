@@ -35,6 +35,7 @@ nav:
       - Fillable PDF forms: guides/forms.md
   - Templates:
       - Templates overview: templates.md
+      - Template catalog: catalog/index.md
       - Template syntax reference: template-syntax.md
       - Template registry and versions: guides/template-registry.md
       - Visual template builder: guides/visual-templates.md
@@ -142,6 +143,7 @@ exclude_docs: |
 hooks:
   - tools/docs/changelog.py
   - tools/docs/references.py
+  - tools/docs/catalog.py
   - tools/docs/repository_links.py
   - tools/docs/machine_readable.py
   - tools/docs/site_meta.py

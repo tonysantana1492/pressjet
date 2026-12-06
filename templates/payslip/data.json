@@ -1,0 +1,166 @@
+{
+  "logo": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAHgAAAB4CAQAAACTbf5ZAAABmUlEQVR42u3bTW6DMBCG4W8QqGqVLCJO2xO0x+oteotm24iCu+wKEv+Mjcr7LYOU8QPYiTyyRAghhBBCSJFYxtX1hCqj86//35+wjacQfY8tBPu66VZibB71bfXzMJ7nT50txBW1H/V6u75r0JT1IJzq9xsTwXSxl+iJFMzm5xIvn0/9fvNuTQoKkRUnDbYUmm8O9fs7N8ui10pLXlur1O+OtkoDBgwYMGDAgAEDBgwYMGDAgAEDBgx457m3Lz0l7AtL5fali9ff7jyMCVvMg0mnElyf+mvgIF2/L6/LU3TBpev0IWnO03rVN9cJs8P+7vaQhsRvnQvNYof6nk+4dX+5Krh1fzntZyl7lW3aX64Obt9frg5u3V/mryVgwIABAwYMGDBgwIABAwYMGDBgwID3H+996ab95crg1v3luuDW/eX1ty7j6ia3wuiS6vs2xFv3lyPBnB9+qCDnhzNWec4P59fn/DD/pQEDBgwYMGDAgAEDBgwYMGDAgAEDBtw0nB/+C+eHH8vOzw8fLoc7P0wIIYQQQkih/AKy+8r6nQdg6gAAAABJRU5ErkJggg==",
+  "employerName": "Halden & Ward Engineering",
+  "employerAddress": [
+    {
+      "line": "220 Alder Avenue, Floor 4"
+    },
+    {
+      "line": "Portland, OR 97209"
+    },
+    {
+      "line": "EIN 93-4471820"
+    }
+  ],
+  "payDate": "Dec 31, 2026",
+  "periodLabel": "December 2026",
+  "period": "Dec 1 – Dec 31, 2026",
+  "slipNumber": "PS-2026-12-0147",
+  "employeeName": "Marisol Okafor",
+  "employeeRole": "Senior Structural Engineer",
+  "employeeDetails": [
+    {
+      "label": "EMPLOYEE ID",
+      "value": "E-00147"
+    },
+    {
+      "label": "DEPARTMENT",
+      "value": "Structures"
+    },
+    {
+      "label": "PAY FREQUENCY",
+      "value": "Monthly"
+    },
+    {
+      "label": "TAX FILING",
+      "value": "Single, 1 allowance"
+    }
+  ],
+  "earnings": [
+    {
+      "label": "Base salary",
+      "detail": "Monthly, $90,000.00 annual",
+      "current": "$7,500.00",
+      "ytd": "$90,000.00"
+    },
+    {
+      "label": "Overtime",
+      "detail": "12.0 h at $64.90",
+      "current": "$778.80",
+      "ytd": "$4,284.10"
+    },
+    {
+      "label": "Performance bonus",
+      "detail": "Q4 project milestone",
+      "current": "$500.00",
+      "ytd": "$3,500.00"
+    },
+    {
+      "label": "Remote work stipend",
+      "detail": "Flat monthly",
+      "current": "$60.00",
+      "ytd": "$720.00"
+    }
+  ],
+  "grossCurrent": "$8,838.80",
+  "grossYtd": "$98,504.10",
+  "deductions": [
+    {
+      "label": "Federal income tax",
+      "current": "$1,193.94",
+      "ytd": "$13,982.40"
+    },
+    {
+      "label": "State income tax (OR)",
+      "current": "$614.52",
+      "ytd": "$7,196.88"
+    },
+    {
+      "label": "Social Security 6.2%",
+      "current": "$548.01",
+      "ytd": "$6,107.25"
+    },
+    {
+      "label": "Medicare 1.45%",
+      "current": "$128.16",
+      "ytd": "$1,428.31"
+    },
+    {
+      "label": "Medical plan",
+      "current": "$312.00",
+      "ytd": "$3,744.00"
+    },
+    {
+      "label": "Dental plan",
+      "current": "$28.50",
+      "ytd": "$342.00"
+    },
+    {
+      "label": "Vision plan",
+      "current": "$9.80",
+      "ytd": "$117.60"
+    },
+    {
+      "label": "401(k) 6%",
+      "current": "$450.00",
+      "ytd": "$5,400.00"
+    }
+  ],
+  "deductionsCurrent": "$3,284.93",
+  "deductionsYtd": "$38,318.44",
+  "splitCategories": [
+    "Gross pay"
+  ],
+  "splitNet": [
+    62.8
+  ],
+  "splitTaxes": [
+    28.1
+  ],
+  "splitBenefits": [
+    4.0
+  ],
+  "splitRetirement": [
+    5.1
+  ],
+  "netPay": "$5,553.87",
+  "netPayWords": "Five thousand five hundred fifty-three dollars and 87 cents",
+  "netYtd": "$60,185.66",
+  "deposit": [
+    {
+      "label": "Deposited to",
+      "value": "Cascade Federal Credit Union"
+    },
+    {
+      "label": "Account",
+      "value": "Checking ···· 4418"
+    },
+    {
+      "label": "Deposit date",
+      "value": "Dec 31, 2026"
+    }
+  ],
+  "leave": [
+    {
+      "label": "Vacation",
+      "value": "11.5 days"
+    },
+    {
+      "label": "Sick leave",
+      "value": "6.0 days"
+    },
+    {
+      "label": "Floating holiday",
+      "value": "1 day"
+    }
+  ],
+  "payrollContact": "payroll@haldenward.example · (503) 555-0182",
+  "splitNetValue": "$5,553.87",
+  "splitNetShare": "62.8%",
+  "splitTaxesValue": "$2,484.63",
+  "splitTaxesShare": "28.1%",
+  "splitRetirementValue": "$450.00",
+  "splitRetirementShare": "5.1%",
+  "splitBenefitsValue": "$350.30",
+  "splitBenefitsShare": "4.0%"
+}

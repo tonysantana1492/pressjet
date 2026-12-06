@@ -1,0 +1,28 @@
+{
+  "title": "Mutual NDA",
+  "category": "Business documents",
+  "description": "A mutual non-disclosure agreement with a two-column parties header, a definitions list, numbered obligations, term and governing law side by side, signatures for both parties and a QR code that links to the signed copy record.",
+  "size": "LETTER",
+  "features": [
+    "Two-column parties header",
+    "Definitions list",
+    "Numbered obligations",
+    "Signature images for both parties",
+    "QR code to the signed record",
+    "Page numbers"
+  ],
+  "fields": {
+    "logo": "Logo, base64 PNG or JPEG",
+    "documentNumber": "Agreement number",
+    "effectiveDate": "Effective date",
+    "purpose": "What the parties share information for, completing the sentence \"for the purpose of …\"",
+    "parties": "The two parties: [{label, name, entity, addressLines: [{line}], contact}]",
+    "definitions": "Defined terms: [{term, text}]",
+    "obligations": "Numbered obligations: [{number, heading, text}]",
+    "termText": "Term clause",
+    "lawText": "Governing law clause",
+    "generalText": "General terms sentence",
+    "signers": "Signature blocks: [{party, signature, name, title, date}]",
+    "recordUrl": "Link encoded in the QR code"
+  }
+}
