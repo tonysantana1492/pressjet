@@ -27,7 +27,7 @@ bundled database with more than one replica.
 Make a key and a key file, then install with it:
 
 ```sh
-docker run --rm ghcr.io/tonysantana1492/pressjet:0.1.0-beta.7 keys new --id my-backend
+docker run --rm ghcr.io/tonysantana1492/pressjet:0.1.0-beta.9 keys new --id my-backend
 # Keep the printed API key for the client; put the key file entry in keys.json:
 #   {"keys": [{"id": "my-backend", "hash": "sha256:..."}]}
 kubectl create secret generic pressjet-keys --from-file=keys.json
