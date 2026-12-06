@@ -141,7 +141,9 @@ def main():
             environment.pop(name)
         binary = str(args.binary.resolve())
         first = stack.enter_context(replica(binary, environment))
-        second = stack.enter_context(replica(binary, environment))
+        # The second replica is closed before the quota-reservation case below, which counts on one.
+        second_replica = stack.enter_context(ExitStack())
+        second = second_replica.enter_context(replica(binary, environment))
 
         def admin(method, path, value=None, token=admin_token, raw=None, host=first):
             return call(host, method, "/admin/v1" + path, token, value, raw=raw)
@@ -334,7 +336,10 @@ def main():
 
         # Queued work counts before it finishes: a plan of three operations holds three jobs and
         # refuses the fourth whether the first have finished or not, and a batch that does not fit
-        # in what is left is refused whole.
+        # in what is left is refused whole. Exact on one replica; across replicas a job finished
+        # and counted by another one is seen within seconds (docs/guides/tenancy.md), so the
+        # second replica stops first.
+        second_replica.close()
         admin("PUT", "/plans/three", {"monthlyOperations": 3})
         trio = created("/orgs", {"name": "Trio", "plan": "three"})
         trio_project = created("/projects", {"org": trio["id"], "name": "Trio"})
