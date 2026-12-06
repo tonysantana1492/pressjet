@@ -1,5 +1,5 @@
 site_name: PressJet Docs
-site_description: Generate, inspect, process and sign PDFs with PressJet.
+site_description: PressJet documentation. Render PDFs from JSON or HTML, fill templates, edit and sign PDFs, and run e-signature workflows on your own servers.
 site_url: https://pressjet.dev/docs/
 repo_url: https://github.com/tonysantana1492/pressjet
 repo_name: PressJet

@@ -4,7 +4,7 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1" />
     <meta name="theme-color" content="#f7f5ee" />
-    <title>PressJet · Self-hosted PDF generation from JSON and HTML</title>
+    <title>PressJet · Self-hosted PDF generation, templates and e-signatures</title>
     <link rel="icon" href="pressjet-icon.svg" />
     <link rel="preload" href="assets/fonts/Geist-Variable.woff2" as="font" type="font/woff2" crossorigin />
     <link rel="stylesheet" href="assets/site.css" />
@@ -14,11 +14,11 @@
     <link rel="canonical" href="https://pressjet.dev/" />
     <link rel="alternate" type="application/rss+xml" title="PressJet Blog" href="blog/feed.xml" />
     <meta name="robots" content="index, follow, max-image-preview:large" />
-    <meta name="description" content="Generate invoices, contracts, labels and reports from JSON or HTML with PressJet, a self-hosted PDF engine. No headless browser, signing included, reproducible benchmarks." />
+    <meta name="description" content="Self-hosted PDF infrastructure: render invoices, contracts, labels and reports from JSON or HTML without a browser, fill reusable templates, merge, redact and encrypt PDFs, produce PDF/A, PDF/UA and Factur-X, sign with PAdES and send agreements for e-signature. SDKs for TypeScript, Python, Go, PHP and Rust." />
     <meta property="og:type" content="website" />
     <meta property="og:url" content="https://pressjet.dev/" />
-    <meta property="og:title" content="PressJet · Generate PDFs from JSON and HTML, fast" />
-    <meta property="og:description" content="A self-hosted PDF engine for invoices, contracts, labels and reports. Supports accessible PDF profiles and digital signatures." />
+    <meta property="og:title" content="PressJet · Self-hosted PDF generation, templates and e-signatures" />
+    <meta property="og:description" content="Self-hosted PDF infrastructure: render invoices, contracts, labels and reports from JSON or HTML without a browser, fill reusable templates, merge, redact and encrypt PDFs, produce PDF/A, PDF/UA and Factur-X, sign with PAdES and send agreements for e-signature. SDKs for TypeScript, Python, Go, PHP and Rust." />
     <meta property="og:site_name" content="PressJet" />
     <meta property="og:locale" content="en_US" />
     <meta property="og:image" content="https://pressjet.dev/assets/pressjet-social-invoice-batch.jpg" />
@@ -27,8 +27,8 @@
     <meta property="og:image:height" content="630" />
     <meta property="og:image:alt" content="PressJet homepage: the headline Generate PDFs from JSON and HTML, fast, beside a 17-page invoice stamped with a 52.73 ms median HTTP time for 500 items." />
     <meta name="twitter:card" content="summary_large_image" />
-    <meta name="twitter:title" content="PressJet · Generate PDFs from JSON and HTML, fast" />
-    <meta name="twitter:description" content="Generate PDFs from JSON or HTML with a self-hosted engine." />
+    <meta name="twitter:title" content="PressJet · Self-hosted PDF generation, templates and e-signatures" />
+    <meta name="twitter:description" content="Self-hosted PDF infrastructure: render invoices, contracts, labels and reports from JSON or HTML without a browser, fill reusable templates, merge, redact and encrypt PDFs, produce PDF/A, PDF/UA and Factur-X, sign with PAdES and send agreements for e-signature. SDKs for TypeScript, Python, Go, PHP and Rust." />
     <meta name="twitter:image" content="https://pressjet.dev/assets/pressjet-social-invoice-batch.jpg" />
     <meta name="twitter:image:alt" content="PressJet homepage: the headline Generate PDFs from JSON and HTML, fast, beside a 17-page invoice stamped with a 52.73 ms median HTTP time for 500 items." />
     <script type="application/ld+json">
@@ -59,6 +59,12 @@
             "description": "Self-hosted PDF infrastructure in Rust: render JSON or HTML to PDF, fill reusable templates, merge, stamp, redact, encrypt and fill forms, produce PDF/A, PDF/UA and Factur-X, sign with PAdES and run multi-signer e-signature workflows. SDKs for TypeScript, Python, Go, PHP and Rust; WebAssembly; MCP.",
             "applicationCategory": "DeveloperApplication",
             "operatingSystem": "Linux, macOS",
+            "license": "https://pressjet.dev/docs/licensing/",
+            "isAccessibleForFree": true,
+            "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD", "description": "Free to self-host" },
+            "softwareHelp": { "@type": "CreativeWork", "url": "https://pressjet.dev/docs/" },
+            "codeRepository": "https://github.com/tonysantana1492/pressjet",
+            "programmingLanguage": "Rust",
             "downloadUrl": "https://pressjet.dev/beta.html",
             "featureList": [
               "Native JSON documents, Flexbox and pagination",
@@ -157,7 +163,7 @@
             <div class="home-hero-copy">
               <span class="pj-eyebrow">Self-hosted PDF engine · public beta</span>
               <h1 class="pj-h1" id="hero-title">Generate PDFs from <em>JSON and HTML</em>, <span class="pj-underline">fast</span><span class="pj-dot">.</span></h1>
-              <p class="pj-lede">Generate invoices, contracts, labels and reports without running a headless browser. Deploy the API on your infrastructure or try the engine in your browser.</p>
+              <p class="pj-lede">Generate invoices, contracts, labels and reports without running a headless browser. Fill reusable <a href="templates/">templates</a>, edit and sign PDFs, and send agreements for <a href="signing/">e-signature</a>, all on your infrastructure.</p>
               <div class="home-hero-cta">
                 <a class="pj-key" href="get-started/">Get started <span class="key-arrow" aria-hidden="true">→</span></a>
                 <a class="pj-btn" href="#playground">Try your invoice</a>
@@ -1171,9 +1177,9 @@
             <a class="brand" href="./"><img src="pressjet-icon.svg" alt="" width="30" height="30" />PressJet</a>
             <span>Self-hosted PDF infrastructure: render JSON and HTML, fill templates, edit and sign PDFs, and run e-signature workflows.</span>
           </div>
-          <nav aria-label="Product"><b>Product</b><a href="features/">Features</a><a href="templates/">Templates</a><a href="signing/">Signing</a><a href="benchmarks/">Benchmarks</a><a href="playground/">Playground</a><a href="template-builder/">Template builder</a></nav>
+          <nav aria-label="Product"><b>Product</b><a href="features/">Features</a><a href="templates/">Templates</a><a href="signing/">Signing</a><a href="benchmarks/">Benchmarks</a><a href="playground/">Playground</a><a href="template-builder/">Template builder</a><a href="tools/">All tools</a><a href="pricing/">Pricing</a></nav>
           <nav aria-label="Developers"><b>Developers</b><a href="get-started/">Get started</a><a href="beta.html">Install beta</a><a href="docs/">Docs</a><a href="docs/changelog/">Changelog</a><a href="html-to-pdf/">HTML to PDF</a><a href="https://github.com/tonysantana1492/pressjet">GitHub</a></nav>
-          <nav aria-label="Learn"><b>Learn</b><a href="use-cases/">Use cases</a><a href="faq/">FAQ</a><a href="docs/comparison/">Compare alternatives</a><a href="digital-signatures/">Digital signatures</a><a href="blog/">Blog</a><a href="https://github.com/tonysantana1492/pressjet/discussions">Discussions</a><a href="https://github.com/sponsors/tonysantana1492">Sponsor</a></nav>
+          <nav aria-label="Learn"><b>Learn</b><a href="use-cases/">Use cases</a><a href="faq/">FAQ</a><a href="compare/">Compare</a><a href="digital-signatures/">Digital signatures</a><a href="blog/">Blog</a><a href="https://github.com/tonysantana1492/pressjet/discussions">Discussions</a><a href="https://github.com/sponsors/tonysantana1492">Sponsor</a></nav>
         </div>
         <div class="footer-base"><span>© 2026 Tony Santana. PressJet is a project by <a href="https://tonysantana.dev" rel="author">Tony Santana</a>.</span><a href="assets/NOTICES.txt">Logo and font notices</a></div>
       </div>

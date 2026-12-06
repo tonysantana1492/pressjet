@@ -1,3 +1,7 @@
+---
+description: "PressJet documentation: render PDFs from JSON or HTML, templates, PDF operations, PDF/A and PDF/UA, PAdES signatures, e-signature workflows, SDKs, CLI, MCP and self-hosting."
+---
+
 # PressJet documentation
 
 Generate paginated PDFs from native JSON or print HTML, inspect their layout, process existing

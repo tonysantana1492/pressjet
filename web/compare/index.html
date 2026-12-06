@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <meta name="theme-color" content="#f7f5ee" />
+    <title>Compare PressJet · Forme, Gotenberg, Chrome, WeasyPrint, react-pdf, Docusign</title>
+    <link rel="icon" href="../pressjet-icon.svg" />
+    <link rel="preload" href="../assets/fonts/Geist-Variable.woff2" as="font" type="font/woff2" crossorigin />
+    <link rel="stylesheet" href="../assets/site.css" />
+    <link rel="stylesheet" href="../assets/press.css" />
+    <link rel="canonical" href="https://pressjet.dev/compare/" />
+    <meta name="description" content="How PressJet compares with Forme, Gotenberg, Puppeteer, WeasyPrint, react-pdf, DocRaptor, Docusign and SignuDoc, and when each alternative is the better choice." />
+    <meta property="og:type" content="website" />
+    <meta property="og:url" content="https://pressjet.dev/compare/" />
+    <meta property="og:title" content="Compare PressJet · Forme, Gotenberg, Chrome, WeasyPrint, react-pdf, Docusign" />
+    <meta property="og:description" content="How PressJet compares with Forme, Gotenberg, Puppeteer, WeasyPrint, react-pdf, DocRaptor, Docusign and SignuDoc, and when each alternative is the better choice." />
+    <meta property="og:site_name" content="PressJet" />
+    <meta property="og:image" content="https://pressjet.dev/assets/pressjet-social-invoice-batch.jpg" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:image" content="https://pressjet.dev/assets/pressjet-social-invoice-batch.jpg" />
+  </head>
+  <body class="press" data-nav="">
+    <!-- site-header -->
+    <a class="skip" href="#main">Skip to content</a>
+    <header class="site-header">
+      <div class="bar">
+        <a class="brand" href="../"><img src="../pressjet-icon.svg" alt="" width="34" height="34" />PressJet</a>
+        <nav class="site-nav" aria-label="Main"><a href="../benchmarks/">Benchmarks</a><a href="../use-cases/">Use cases</a><a href="../features/">Features</a><a href="../templates/">Templates</a><a href="../signing/">Signing</a><a href="../playground/">Playground</a><a href="../docs/">Docs</a><a href="../blog/">Blog</a></nav>
+        <div class="header-actions">
+          <a class="gh" href="https://github.com/tonysantana1492/pressjet">GitHub<span class="ext" aria-hidden="true"></span></a>
+          <a class="btn ink sm" href="../get-started/">Get started</a>
+          <button class="menu-toggle" type="button" aria-expanded="false" aria-controls="mobile-menu" aria-label="Open menu"><svg class="open" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg><svg class="close" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+        </div>
+      </div>
+      <nav class="mobile-menu" id="mobile-menu" aria-label="Main menu" hidden><a class="item" href="../benchmarks/">Benchmarks</a><a class="item" href="../use-cases/">Use cases</a><a class="item" href="../features/">Features</a><a class="item" href="../templates/">Templates</a><a class="item" href="../signing/">Signing</a><a class="item" href="../playground/">Playground</a><a class="item" href="../docs/">Docs</a><a class="item" href="../blog/">Blog</a><div class="row"><a class="btn sm" href="https://github.com/tonysantana1492/pressjet">GitHub<span class="ext" aria-hidden="true"></span></a><a class="btn sm" href="../beta.html">Install beta</a></div></nav>
+    </header>
+    <!-- /site-header -->
+    <main id="main">
+      <section class="press-head" aria-labelledby="compare-title">
+        <div class="wrap">
+          <nav class="masthead" aria-label="Breadcrumb">
+            <span class="crumbs"><a href="../">PressJet</a><i aria-hidden="true">/</i><b aria-current="page">Compare</b></span>
+            <a class="log" href="../docs/comparison/">Feature matrix →</a>
+          </nav>
+          <div class="press-hero features-hero">
+            <div class="press-hero-copy">
+              <span class="pj-eyebrow">Compare alternatives</span>
+              <h1 class="pj-h1" id="compare-title">PressJet or <em>something else</em><span class="pj-dot">.</span></h1>
+              <p class="pj-lede">An honest comparison with the tools people use to generate and sign PDFs, with measured numbers where we have them.</p>
+            </div>
+          </div>
+        </div>
+      </section>
+      <section class="wrap stack" id="alternatives" style="padding-block: 32px; gap: 18px">
+        <div class="split"><h2 class="h2">Pick the right <em>tool</em>.</h2><p class="muted" style="margin: 0; max-width: 380px">Each comparison also says where the alternative is the better choice.</p></div>
+        <div class="grid-cards feature-grid-pairs">
+          <a class="card feature-card" href="../docs/vs/forme/"><div class="body"><span class="kicker" style="font-size: 12px">PressJet vs Forme</span><b class="title">PressJet or Forme?</b><span class="muted">Choose PressJet when you need e-signature workflows, PAdES B-T to B-LTA, Factur-X, encryption, a versioned template registry or Go and PHP SDKs. Choose Forme when you want a managed API today, in-process Python, or an MIT license.</span><span class="card-action">Read the comparison →</span></div></a>
+          <a class="card feature-card" href="../docs/vs/gotenberg/"><div class="body"><span class="kicker" style="font-size: 12px">PressJet vs Gotenberg</span><b class="title">PressJet or Gotenberg?</b><span class="muted">Choose PressJet when you render your own data: a 500-item invoice took 52.73 ms against 536.87 ms, with 26 MiB of memory against 573 MiB. Choose Gotenberg when you convert Office files, Markdown or live web pages, or repair existing PDFs to PDF/A.</span><span class="card-action">Read the comparison →</span></div></a>
+          <a class="card feature-card" href="../docs/vs/chromium/"><div class="body"><span class="kicker" style="font-size: 12px">PressJet vs Puppeteer, Playwright, Browserless</span><b class="title">PressJet or Puppeteer, Playwright, Browserless?</b><span class="muted">Choose PressJet when you print documents, not web apps, and want PDF/A, PDF/UA, signatures and templates without operating a browser. Choose Puppeteer, Playwright, Browserless when the page needs JavaScript or browser-only CSS.</span><span class="card-action">Read the comparison →</span></div></a>
+          <a class="card feature-card" href="../docs/vs/weasyprint/"><div class="body"><span class="kicker" style="font-size: 12px">PressJet vs WeasyPrint</span><b class="title">PressJet or WeasyPrint?</b><span class="muted">Choose PressJet when you want an HTTP API, SDKs, WebAssembly, templates and signatures; the same invoice took 52.73 ms against 2,419 ms. Choose WeasyPrint when you want an in-process Python library or CSS that only WeasyPrint supports.</span><span class="card-action">Read the comparison →</span></div></a>
+          <a class="card feature-card" href="../docs/vs/react-pdf/"><div class="body"><span class="kicker" style="font-size: 12px">PressJet vs react-pdf</span><b class="title">PressJet or react-pdf?</b><span class="muted">Choose PressJet when you want to keep your components and add standards, signatures and an HTTP server; 52.73 ms against 2,525 ms. Choose react-pdf when your team only writes React and needs its whole component API.</span><span class="card-action">Read the comparison →</span></div></a>
+          <a class="card feature-card" href="../docs/vs/docraptor/"><div class="body"><span class="kicker" style="font-size: 12px">PressJet vs DocRaptor</span><b class="title">PressJet or DocRaptor?</b><span class="muted">Choose PressJet when documents must stay on your servers and you want no per-document fee. Choose DocRaptor when you want a managed service or need PDF/X.</span><span class="card-action">Read the comparison →</span></div></a>
+          <a class="card feature-card" href="../docs/vs/docusign/"><div class="body"><span class="kicker" style="font-size: 12px">PressJet vs Docusign</span><b class="title">PressJet or Docusign?</b><span class="muted">Choose PressJet when agreements must stay on your infrastructure or in your own database, and you also generate the documents. Choose Docusign when you want a managed service, SMS delivery, mobile apps or in-person signing.</span><span class="card-action">Read the comparison →</span></div></a>
+          <a class="card feature-card" href="../docs/vs/signudoc/"><div class="body"><span class="kicker" style="font-size: 12px">PressJet vs SignuDoc</span><b class="title">PressJet or SignuDoc?</b><span class="muted">Choose PressJet when you need several documents per envelope, roles, templates, bulk send, SSO or qualified signatures. Choose SignuDoc when you want a small Vercel-native app under MIT.</span><span class="card-action">Read the comparison →</span></div></a>
+        </div>
+      </section>
+      <section class="wrap" style="padding-top: 24px; padding-bottom: 80px">
+        <div class="cta-box">
+          <h2 class="h3" style="max-width: 620px">Every feature, <em>side by side</em>.</h2>
+          <a class="btn accent lg" href="../docs/comparison/">Open the feature matrix →</a>
+        </div>
+      </section>
+
+    </main>
+    <!-- site-footer -->
+    <footer class="site-footer">
+      <div class="wrap">
+        <div class="footer-cols">
+          <div class="footer-about">
+            <a class="brand" href="../"><img src="../pressjet-icon.svg" alt="" width="30" height="30" />PressJet</a>
+            <span>Self-hosted PDF infrastructure: render JSON and HTML, fill templates, edit and sign PDFs, and run e-signature workflows.</span>
+          </div>
+          <nav aria-label="Product"><b>Product</b><a href="../features/">Features</a><a href="../templates/">Templates</a><a href="../signing/">Signing</a><a href="../benchmarks/">Benchmarks</a><a href="../playground/">Playground</a><a href="../template-builder/">Template builder</a><a href="../tools/">All tools</a><a href="../pricing/">Pricing</a></nav>
+          <nav aria-label="Developers"><b>Developers</b><a href="../get-started/">Get started</a><a href="../beta.html">Install beta</a><a href="../docs/">Docs</a><a href="../docs/changelog/">Changelog</a><a href="../html-to-pdf/">HTML to PDF</a><a href="https://github.com/tonysantana1492/pressjet">GitHub</a></nav>
+          <nav aria-label="Learn"><b>Learn</b><a href="../use-cases/">Use cases</a><a href="../faq/">FAQ</a><a href="../compare/">Compare</a><a href="../digital-signatures/">Digital signatures</a><a href="../blog/">Blog</a><a href="https://github.com/tonysantana1492/pressjet/discussions">Discussions</a><a href="https://github.com/sponsors/tonysantana1492">Sponsor</a></nav>
+        </div>
+        <div class="footer-base"><span>© 2026 Tony Santana. PressJet is a project by <a href="https://tonysantana.dev" rel="author">Tony Santana</a>.</span><a href="../assets/NOTICES.txt">Logo and font notices</a></div>
+      </div>
+    </footer>
+    <!-- /site-footer -->
+    <script type="module" src="../assets/common.js"></script>
+  </body>
+</html>
