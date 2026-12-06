@@ -2,7 +2,7 @@
 
 A `chart` node draws a bar, line, area, pie, donut or scatter chart from numbers in your document. The chart is vectors and selectable text, so it stays sharp at any zoom and its numbers can be searched. It sits in the flow like an image: it never splits across pages, and it moves whole to the next page when it does not fit.
 
-Build the chart from data you already hold. Pressjet does not read files or fetch URLs for it.
+Build the chart from data you already hold. PressJet does not read files or fetch URLs for it.
 
 ## A first chart
 

@@ -1,6 +1,6 @@
 apiVersion: v2
 name: pressjet
-description: Pressjet PDF rendering server, with optional durable jobs, stored templates, signing and the reference HTML service.
+description: PressJet PDF rendering server, with optional durable jobs, stored templates, signing and the reference HTML service.
 type: application
 # The chart's own version; bump it with every change to the chart.
 version: 0.1.1

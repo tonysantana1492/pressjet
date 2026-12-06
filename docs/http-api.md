@@ -14,7 +14,7 @@ Pass `Authorization: Bearer <key>` with requests to protected routes. Use `Conte
 - [Check layout before rendering](api/check.md).
 - [Merge, overlay, rasterize, or sign an existing PDF](api/operations.md).
 - [Validate PDF signatures and encrypt unsigned PDFs](pdf-signatures.md).
-- [Integrate the signing pilot](signing-api.md) or [persist your own signing state](signing-library.md).
+- Integrate [PressJet Sign](signing-api.md), [PressJet Cloud](cloud.md) or the [Signing API](signing-library.md), which keeps agreements in your own database.
 
 ## Choose an endpoint
 
@@ -38,7 +38,7 @@ Pass `Authorization: Bearer <key>` with requests to protected routes. Use `Conte
 | `POST /v1/verify` | Verify a [PressJet page code](verification.md) |
 | `GET /v1/documents`, `GET`/`DELETE /v1/documents/{id}`, `GET /v1/documents/{id}/pdf` | List, read, delete and download [saved documents](#saved-documents) |
 
-The separate PostgreSQL signing pilot has its own [route reference](signing-api.md).
+PressJet Sign has its own [route reference](signing-api.md), and PressJet Cloud has the [Cloud API reference](cloud.md).
 See [stored templates](self-hosting.md#render-a-stored-template) and [durable jobs](durable-jobs.md) for deployment-specific routes.
 
 ## Handle responses

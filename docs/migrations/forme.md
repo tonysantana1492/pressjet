@@ -7,7 +7,7 @@ Start by identifying what your app sends today. Forme HTML, Forme JSX, and Forme
 | HTML and print CSS | [Print the same final HTML](../html.md), then compare CSS and assets |
 | JSX components | Map the layout to [native PressJet JSX](../document-format.md#nodes) or use [framework-rendered HTML](../guides/browser.md#render-framework-components) |
 | Hosted templates | Keep the template source and data contract, then [deploy and render a PressJet template](../self-hosting.md#render-a-stored-template) |
-| Async API and webhooks | Review the [durable render jobs pilot](../durable-jobs.md), including idempotency, retention and webhook signatures |
+| Async API and webhooks | Review [durable render jobs](../durable-jobs.md), including idempotency, retention and webhook signatures |
 
 ## Port one template
 

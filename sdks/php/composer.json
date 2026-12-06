@@ -1,6 +1,6 @@
 {
     "name": "pressjet/pressjet",
-    "description": "Official PHP SDK for Pressjet, the open PDF rendering service: document builders and an HTTP client.",
+    "description": "Official PHP SDK for PressJet, the open PDF rendering service: document builders and an HTTP client.",
     "type": "library",
     "license": "Apache-2.0",
     "keywords": ["pdf", "pressjet", "pdf-generation", "rendering", "sdk"],

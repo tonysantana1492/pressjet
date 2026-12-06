@@ -1,8 +1,7 @@
 # Server configuration
 
-Use this reference to configure the HTTP server from the current source tree. For
-the installed server's operations and limits, check `GET /v1/info` and
-`pressjet serve --help`. A value outside its allowed range stops startup and
+Every environment variable the PressJet HTTP server reads, with its default and allowed range.
+This page tracks `main`; for an installed server's operations and limits, check `GET /v1/info`. A value outside its allowed range stops startup and
 reports the variable name.
 
 [Start a local server](../self-hosting.md#run-it){ .pj-action }

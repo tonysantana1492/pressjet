@@ -1,38 +1,33 @@
----
-badge: Pilot
----
+# PressJet Sign
 
-# Local native signing pilot
+PressJet Sign is the signing server in the `pressjet` binary (`pressjet signing serve`). It keeps
+agreements in its own PostgreSQL database, serves the sender dashboard and the signer pages,
+emails invitations, and collects electronic acceptances from up to 32 signers in sequential or
+parallel stages. After the last acceptance, a worker places each signer's marks, certifies the PDF
+once with your organization's certificate, and publishes it with signed evidence.
 
-This guide describes the pilot. A workflow has up to 32 participants. See the
-[workflow comparison](signing-workflows.md) for the storage-neutral signing API and each
-integration's responsibilities.
+[PressJet Cloud](cloud.md) runs on the same server and adds multi-document envelopes, approvers,
+witnesses, reminders, embedded signing, webhooks, envelope templates and workspaces. To keep
+every signing record in your own database instead, use the [Signing API](signing-library.md).
+[Compare the three modes](signing-workflows.md).
 
-For multiple PDFs, approvers, durable sending, and workspace operation, see the
-[PressJet Cloud development API](cloud.md).
+The HTTP listener binds to loopback; put a TLS reverse proxy in front of it for remote users.
+PostgreSQL connects over loopback or a Unix socket. For local tests, the mail worker can deliver
+to a loopback SMTP inbox. The invitation proves access to the link. The organizational
+certificate seals the resulting PDF and evidence.
 
-!!! note "Two ways to run signing"
-    This pilot, `pressjet signing serve`, keeps agreements in its own PostgreSQL and sends the
-    emails. To keep every signing record in your own database instead, any engine, and call
-    stateless routes from an SDK, read [Signing with your own database](signing-library.md).
+## Start PressJet Sign
 
-PressJet prepares a native contract template and records electronic acceptances
-for up to 32 signers in sequential or parallel stages. The sender can open each invitation from
-the local dashboard or send it to a local test inbox. After the last acceptance, a Rust worker
-places each signer's marks, certifies the PDF once, and publishes it with signed evidence.
-
-Use synthetic contracts and a test certificate. The HTTP listener binds to loopback, the PostgreSQL connection uses loopback or a Unix socket, and the email worker uses a loopback SMTP test server. The invitation proves access to the link. The organizational certificate seals the resulting PDF and evidence.
-
-## Start the pilot
-
-Build the current workspace with `cargo build --locked -p pressjet-server`. Use a local PostgreSQL database dedicated to the pilot. The application initializes its tables on startup. Use one local signing identity and keep it stable while processing the pilot's pending agreements. Each seal runs in its own worker process, which receives the signing key for that job only and is ended afterwards; the next job starts on a fresh one.
+Use the `pressjet` binary from the [install guide](beta.md) or the
+`ghcr.io/tonysantana1492/pressjet:0.1.0-beta.9` image, or build it with
+`cargo build --locked -p pressjet-server`. Use a PostgreSQL database dedicated to PressJet Sign. The application initializes its tables on startup. Use one local signing identity and keep it stable while processing pending agreements. Each seal runs in its own worker process, which receives the signing key for that job only and is ended afterwards; the next job starts on a fresh one.
 
 For a disposable database with Docker, start PostgreSQL on an unused local port.
 
 ```sh
 docker run --rm -d --name pressjet-signing-db \
   -p 127.0.0.1:55432:5432 \
-  -e POSTGRES_USER=pressjet -e POSTGRES_PASSWORD=local-pilot \
+  -e POSTGRES_USER=pressjet -e POSTGRES_PASSWORD=local-sign \
   -e POSTGRES_DB=pressjet_signing postgres:17-alpine
 docker exec pressjet-signing-db pg_isready -U pressjet -d pressjet_signing
 ```
@@ -40,21 +35,21 @@ docker exec pressjet-signing-db pg_isready -U pressjet -d pressjet_signing
 In the terminal for the API, set the database URL and sender configuration. You can use this key once to start a browser session, or issue an access link from your backend.
 
 ```sh
-export PRESSJET_SIGNING_DATABASE_URL='host=127.0.0.1 port=55432 dbname=pressjet_signing user=pressjet password=local-pilot'
+export PRESSJET_SIGNING_DATABASE_URL='host=127.0.0.1 port=55432 dbname=pressjet_signing user=pressjet password=local-sign'
 export PRESSJET_API_KEY="$(openssl rand -hex 32)"
 export PRESSJET_SIGNING_LINK_SECRET="$(python3 -c 'import secrets; print(secrets.token_urlsafe(32))')"
-export PRESSJET_SIGNING_PROJECTS='{"default":{"project":"pilot","templates":["servicio"]}}'
+export PRESSJET_SIGNING_PROJECTS='{"default":{"project":"default","templates":["servicio"]}}'
 export PRESSJET_TEMPLATE_DIR="$PWD/examples/signing"
 export PRESSJET_PORT=8091 PRESSJET_WORKERS=1
 target/debug/pressjet signing serve
 ```
 
-Keep the same link secret when restarting the pilot. For multiple projects, configure secret keys with `PRESSJET_API_KEYS_FILE` and use the configured key IDs as keys in `PRESSJET_SIGNING_PROJECTS`. The project mapping grants signing access and lists the templates available to each key.
+Keep the same link secret when restarting the server. For multiple projects, configure secret keys with `PRESSJET_API_KEYS_FILE` and use the configured key IDs as keys in `PRESSJET_SIGNING_PROJECTS`. The project mapping grants signing access and lists the templates available to each key.
 
 In a separate terminal, set the same database URL and give the worker its test PKCS#12 identity.
 
 ```sh
-export PRESSJET_SIGNING_DATABASE_URL='host=127.0.0.1 port=55432 dbname=pressjet_signing user=pressjet password=local-pilot'
+export PRESSJET_SIGNING_DATABASE_URL='host=127.0.0.1 port=55432 dbname=pressjet_signing user=pressjet password=local-sign'
 export PRESSJET_SIGNING_P12_BASE64="$(base64 -w0 spec/fixtures/test-signer.p12)"
 export PRESSJET_SIGNING_P12_PASSPHRASE='pressjet-test'
 export PRESSJET_WORKERS=1
@@ -133,7 +128,7 @@ A customer can host their own sender dashboard, signer page, or both. The signin
 document preparation, recipient authorization, turn order, consent, receipts, retries and
 publication. Use the same endpoints for the built-in and custom experiences.
 
-The [sender and signer pages](signing-pages.md) guide covers the built-in workspace, opening the panel from your application, and custom pages. The [signing API](signing-api.md) lists the sender, recipient and panel-session endpoints and the evidence each acceptance records. The OIDC sign-in routes are described in [Pressjet Cloud](cloud.md).
+The [sender and signer pages](signing-pages.md) guide covers the built-in workspace, opening the panel from your application, and custom pages. The [signing API](signing-api.md) lists the sender, recipient and panel-session endpoints and the evidence each acceptance records. The OIDC sign-in routes are described in [PressJet Cloud](cloud.md).
 
 ## Verify and test
 

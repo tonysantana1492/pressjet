@@ -1,4 +1,4 @@
-# Install Pressjet Beta 9
+# Install PressJet Beta 9
 
 [Download v0.1.0-beta.9](https://github.com/tonysantana1492/pressjet/releases/tag/v0.1.0-beta.9) · [Benchmarks](https://pressjet.dev/benchmarks/) · [Blog](https://pressjet.dev/blog/)
 

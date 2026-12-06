@@ -8,24 +8,24 @@ their own validation and trust policy. [Digital signatures](pdf-signatures.md)
 
 ## Choose deployment and storage
 
-| Responsibility | PostgreSQL pilot | Storage-neutral signing |
+| Responsibility | PressJet Sign | Signing API (your own database) |
 | --- | --- | --- |
 | Service or library | `pressjet signing serve`, `worker` and optional `mail` processes | Ordinary HTTP server, or in-process Rust with `pressjet::signing` |
 | Documents and signers | Registry template and exact review bytes. Up to 32 signers in sequential or parallel stages. | Templates or supported unsigned PDFs with boxes. 1–32 ordered participants and at most 256 marks. Use `signer-1` for a one-person agreement. |
 | Review UI and marks | Included sender and recipient pages, or build your own over the API. Typed names and initials. | Caller supplies the UI. Typed or drawn PNG signatures and initials. |
 | Persistence and concurrency | PostgreSQL stores revisions, envelopes, receipts and leased jobs. Preparation is idempotent. Transactions guard acceptance and finalization. | Caller stores the sealed envelope verbatim and commits each transition with a version check, event append and delivery work. |
-| Notifications | Manual links or configured SMTP worker for invitations and completion. | Pressjet returns invitation, seal and completion effects. The caller dispatches them idempotently. |
+| Notifications | Manual links or configured SMTP worker for invitations and completion. | PressJet returns invitation, seal and completion effects. The caller dispatches them idempotently. |
 | Stop a workflow | Decline or revoke an open envelope. | Decline, revoke or expire an open agreement. Void a completed agreement and issue a separate VOIDED copy. |
 | Verification | CMS v1 evidence (v3 for staged agreements) and sealed PDF. | Authenticated revisions, envelopes and event chains, plus CMS v2 evidence and a sealed PDF. |
 
-[Stateful pilot](signing.md) · [Pilot API](signing-api.md) · [Storage-neutral how-to and examples](signing-library.md)
+[PressJet Sign](signing.md) · [PressJet Sign API](signing-api.md) · [PressJet Cloud](cloud.md) · [Signing API how-to and examples](signing-library.md)
 
 ## Follow the agreement lifecycle
 
 1. **Prepare the exact document.** Resolve the template data or upload the PDF, validate
    fields and positions, then bind the review to its SHA-256. Keep the original bytes and
    revision available for the signer.
-2. **Invite participants.** A bearer token authorizes the specified invitation. In the local pilot, everyone in a signing stage can act as soon as that stage opens.
+2. **Invite participants.** A bearer token authorizes the specified invitation. In PressJet Sign, everyone in a signing stage can act as soon as that stage opens.
    The default window is seven days. The storage-neutral workflow accepts a configured future
    expiry up to 365 days. Expiration is evaluated against the transition clock.
 3. **Capture the decision.** Return the review ID and PDF hash, consent and consent version,
@@ -39,13 +39,13 @@ their own validation and trust policy. [Digital signatures](pdf-signatures.md)
 [Envelope rules and tests](../crates/pressjet-engine/src/envelope/rules.rs) ·
 [Document preparation](../crates/pressjet-engine/src/envelope/prepare.rs) ·
 [Sealing tests](../crates/pressjet-engine/src/envelope/tests/seal.rs) ·
-[Pilot integration](../scripts/check-native-signing.py)
+[PressJet Sign integration check](../scripts/check-native-signing.py)
 
 ## Own identity, storage and delivery
 
 Invitation access shows possession of the token. Your application determines how to establish
 a signer's identity, tenancy and authority, and what written consent and evidence it requires.
-The pilot can observe request metadata, including IP with a configured trusted proxy. In the
+PressJet Sign can observe request metadata, including IP with a configured trusted proxy. In the
 storage-neutral flow the application supplies signer metadata and controls how artifacts and
 personal data are presented, retained and deleted. A server with both the database and its
 keys can alter state. A valid old envelope can also be replayed by an integrator without

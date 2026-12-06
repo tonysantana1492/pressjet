@@ -455,8 +455,8 @@
       ]
     },
     {
-      "id": "signing-pilot",
-      "name": "Stateful signing pilot and signer UI",
+      "id": "pressjet-sign",
+      "name": "PressJet Sign: signing server with sender and signer pages",
       "surfaces": [
         "HTTP",
         "CLI"
@@ -473,12 +473,37 @@
         "scripts/check-native-signing.py",
         "scripts/check-pilot-scenarios.py"
       ],
-      "notes": "Beta 9 supports up to 32 ordered recipients. The pilot routes are documented in the signing API guide.",
+      "notes": "Up to 32 signers in sequential or parallel stages; PostgreSQL storage; SMTP invitations; sealed PDF and CMS evidence. Routes are documented in the PressJet Sign API guide.",
+      "openapi": []
+    },
+    {
+      "id": "pressjet-cloud",
+      "name": "PressJet Cloud: self-hosted e-signature platform",
+      "surfaces": [
+        "HTTP"
+      ],
+      "published": {
+        "Beta 9": "HTTP"
+      },
+      "source": [
+        "crates/pressjet-server/src/signing/http/cloud.rs",
+        "crates/pressjet-server/src/signing/http/cloud_templates.rs",
+        "crates/pressjet-server/src/signing/http/embed.rs",
+        "spec/cloud.openapi.yaml"
+      ],
+      "checks": [
+        "scripts/check-cloud-product.py",
+        "scripts/check-cloud-signing.py",
+        "scripts/check-cloud-webhooks.py",
+        "scripts/check-cloud-roles.py",
+        "scripts/check-cloud-oidc.py"
+      ],
+      "notes": "Runs on the PressJet Sign server at /cloud/v1: multi-document envelopes, signer/approver/witness/reader/cc roles, visual field placement, reminders, delegation, email and access codes, embedded signing, signed webhooks, envelope templates, bulk send, public forms, workflows, teams, OIDC SSO, MFA, audit chain, CSC and eID Easy signatures, Stripe billing. Contract in spec/cloud.openapi.yaml.",
       "openapi": []
     },
     {
       "id": "signing-stateless",
-      "name": "Storage-neutral electronic agreements",
+      "name": "Signing API: agreements stored in your own database",
       "surfaces": [
         "HTTP",
         "HTTP SDKs",
@@ -497,7 +522,7 @@
         "scripts/check-signing-library.py",
         "scripts/check-signing-recipes.py"
       ],
-      "notes": "Integrator supplies persistence, identity, UI, and notification delivery. Use signer-1 for one participant; the legacy cliente role needs empresa.",
+      "notes": "PressJet returns sealed state and effects; the application stores them in any database with a version check (tested with PostgreSQL, MySQL, MongoDB and SQLite) and supplies identity, UI and notification delivery. Use signer-1 for one participant; the legacy cliente role needs empresa.",
       "openapi": [
         "/v1/signing/prepare",
         "/v1/signing/open",

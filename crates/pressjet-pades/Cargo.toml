@@ -1,6 +1,6 @@
 [package]
 name = "pressjet-pades"
-description = "Pressjet's PDF signature engine: PAdES B-B to B-LTA, CMS, RFC 3161, OCSP/CRL, validation and pluggable signing providers."
+description = "PressJet's PDF signature engine: PAdES B-B to B-LTA, CMS, RFC 3161, OCSP/CRL, validation and pluggable signing providers."
 readme = "README.md"
 version.workspace = true
 edition.workspace = true

@@ -1,6 +1,6 @@
-# Signing API
+# PressJet Sign API reference
 
-The signing server exposes sender, recipient and browser session routes under `/v1/signing`. Start the [local signing pilot](signing.md#start-the-pilot) to call them on `http://127.0.0.1:8091`.
+The signing server exposes sender, recipient and browser session routes under `/v1/signing`. Start [PressJet Sign](signing.md#start-pressjet-sign) to call them on `http://127.0.0.1:8091`.
 
 ## Sender and recipient routes
 
@@ -19,7 +19,7 @@ Sender routes accept a configured project key or a browser panel session. Recipi
 | `POST /v1/signing/invitation` | Send the review ID and hash, action, consent, name, prior acceptance ID and initials when the signer has initials boxes. Follow the exact request shape in the browser client. |
 | `GET /v1/signing/invitation/{original,pdf,evidence}` | Download the original review, final PDF or CMS evidence as the recipient. |
 
-The pilot stores PDFs and evidence in PostgreSQL. The final acceptance and closing job are committed together. Workers may retry the seal after a failed attempt. Only the worker with the current lease can publish, and publication commits the PDF, evidence and status together.
+PressJet Sign stores PDFs and evidence in PostgreSQL. The final acceptance and closing job are committed together. Workers may retry the seal after a failed attempt. Only the worker with the current lease can publish, and publication commits the PDF, evidence and status together.
 
 ## Signing stages
 
@@ -27,7 +27,7 @@ The optional `signingStages` array has one integer per recipient, in the same or
 
 Everyone in a stage must accept before the next stage opens. Any active signer can decline and close the request. For a route that differs from the sequential default, each participant in the sender response has `signingStage` and `active`. Manual delivery returns all active links in `invitations`, with the first also available in `invitation`. Automatic delivery queues the whole stage and returns no links to the sender.
 
-For a decision, echo the invitation view's `priorAcceptance.receiptId` as `priorAcceptanceId`, or send null in the first stage. Every signer in a later stage receives the same reference, taken from the last role of the preceding stage in document order. The signed `pressjet-signing-evidence-v3` records all receipts in document order and their `signingStages`. The offline verifier also accepts the sequential pilot's v1 evidence and the integrator's v2 evidence.
+For a decision, echo the invitation view's `priorAcceptance.receiptId` as `priorAcceptanceId`, or send null in the first stage. Every signer in a later stage receives the same reference, taken from the last role of the preceding stage in document order. The signed `pressjet-signing-evidence-v3` records all receipts in document order and their `signingStages`. The offline verifier also accepts PressJet Sign's sequential v1 evidence and the integrator's v2 evidence.
 
 ## Browser panel sessions
 

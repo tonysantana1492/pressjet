@@ -5,7 +5,7 @@ build-backend = "hatchling.build"
 [project]
 name = "pressjet"
 dynamic = ["version"]
-description = "Official Python SDK for Pressjet, an open PDF rendering service."
+description = "Official Python SDK for PressJet, an open PDF rendering service."
 readme = "README.md"
 license = "Apache-2.0"
 license-files = ["LICENSE"]

@@ -1,6 +1,6 @@
 [package]
 name = "pressjet-engine"
-description = "Pressjet's PDF engine: flexbox layout, pagination, flow drawing, rasterization, merging and PAdES signing."
+description = "PressJet's PDF engine: flexbox layout, pagination, flow drawing, rasterization, merging and PAdES signing."
 readme = "README.md"
 version.workspace = true
 edition.workspace = true

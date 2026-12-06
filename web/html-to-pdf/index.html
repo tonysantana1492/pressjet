@@ -4,8 +4,8 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="theme-color" content="#f7f5ee" />
-    <title>HTML to PDF Generator and API · Pressjet</title>
-    <meta name="description" content="Convert HTML and print CSS to PDF with the Pressjet CLI or self-hosted API. Set page sizes, repeat table headers and download a sample invoice." />
+    <title>HTML to PDF Generator and API · PressJet</title>
+    <meta name="description" content="Convert HTML and print CSS to PDF with the PressJet CLI or self-hosted API. Set page sizes, repeat table headers and download a sample invoice." />
     <meta name="robots" content="index, follow, max-image-preview:large" />
     <link rel="canonical" href="https://pressjet.dev/html-to-pdf/" />
     <link rel="icon" href="../pressjet-icon.svg" />
@@ -15,23 +15,23 @@
     <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Caveat:wght@500;600;700&amp;family=Permanent+Marker&amp;display=swap" />
     <link rel="stylesheet" href="../assets/code.css" />
     <meta property="og:type" content="website" />
-    <meta property="og:site_name" content="Pressjet" />
+    <meta property="og:site_name" content="PressJet" />
     <meta property="og:url" content="https://pressjet.dev/html-to-pdf/" />
-    <meta property="og:title" content="HTML to PDF Generator and API · Pressjet" />
-    <meta property="og:description" content="Convert HTML and print CSS to PDF with the Pressjet CLI or self-hosted API." />
+    <meta property="og:title" content="HTML to PDF Generator and API · PressJet" />
+    <meta property="og:description" content="Convert HTML and print CSS to PDF with the PressJet CLI or self-hosted API." />
     <meta property="og:image" content="https://pressjet.dev/assets/invoice-html.png" />
-    <meta property="og:image:alt" content="An itemized invoice that Pressjet rendered from HTML." />
+    <meta property="og:image:alt" content="An itemized invoice that PressJet rendered from HTML." />
     <meta name="twitter:card" content="summary" />
-    <meta name="twitter:title" content="HTML to PDF Generator and API · Pressjet" />
-    <meta name="twitter:description" content="Convert HTML and print CSS to PDF with the Pressjet CLI or self-hosted API." />
+    <meta name="twitter:title" content="HTML to PDF Generator and API · PressJet" />
+    <meta name="twitter:description" content="Convert HTML and print CSS to PDF with the PressJet CLI or self-hosted API." />
     <meta name="twitter:image" content="https://pressjet.dev/assets/invoice-html.png" />
-    <meta name="twitter:image:alt" content="An itemized invoice that Pressjet rendered from HTML." />
+    <meta name="twitter:image:alt" content="An itemized invoice that PressJet rendered from HTML." />
     <script type="application/ld+json">
       {
         "@context": "https://schema.org",
         "@type": "BreadcrumbList",
         "itemListElement": [
-          {"@type": "ListItem", "position": 1, "name": "Pressjet", "item": "https://pressjet.dev/"},
+          {"@type": "ListItem", "position": 1, "name": "PressJet", "item": "https://pressjet.dev/"},
           {"@type": "ListItem", "position": 2, "name": "HTML to PDF", "item": "https://pressjet.dev/html-to-pdf/"}
         ]
       }
@@ -64,7 +64,7 @@
       <section class="hero guide-hero">
         <div>
           <h1 class="pj-h1">Convert HTML to <em>PDF<span class="pj-dot">.</span></em></h1>
-          <p class="pj-lede">Generate invoices, contracts and reports from HTML and print CSS. Run the Pressjet CLI on Linux or send HTML to your self-hosted API.</p>
+          <p class="pj-lede">Generate invoices, contracts and reports from HTML and print CSS. Run the PressJet CLI on Linux or send HTML to your self-hosted API.</p>
           <div class="cta">
             <a class="pj-key" href="#api">See the API example <span class="key-arrow" aria-hidden="true">↓</span></a>
             <a class="pj-btn" href="../assets/invoice-html.pdf" download>Download sample PDF ↓</a>
@@ -82,7 +82,7 @@
         <div class="benchgrid">
           <article class="panel">
             <h3>POST /v1/html</h3>
-            <p>Send populated HTML to your service. Pressjet returns the PDF in the response.</p>
+            <p>Send populated HTML to your service. PressJet returns the PDF in the response.</p>
             <pre><code>curl --fail-with-body http://localhost:8080/v1/html \
   -H "Authorization: Bearer $PRESSJET_API_KEY" \
   -H 'Content-Type: application/json' \

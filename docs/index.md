@@ -1,7 +1,7 @@
-# Pressjet documentation
+# PressJet documentation
 
 Generate paginated PDFs from native JSON or print HTML, inspect their layout, process existing
-files and integrate signatures. Choose between a Linux CLI or HTTP server, the native Rust
+files and integrate signatures. Choose between a CLI for Linux and macOS, an HTTP server, the native Rust
 library and the WebAssembly renderer. [Release availability](release-notes.md) ·
 [Capability matrix](capabilities.md)
 
@@ -9,7 +9,7 @@ library and the WebAssembly renderer. [Release availability](release-notes.md) �
 <a class="pj-card pj-card--dark" href="quickstart/"><small>CLI · HTTP</small><b>Generate your first PDF</b><span>Render an HTML invoice or native JSON.</span></a>
 <a class="pj-card" href="sdks/"><small>Rust · SDKs</small><b>Integrate with your app</b><span>Choose a language and runtime.</span></a>
 <a class="pj-card" href="agents/"><small>CLI · MCP</small><b>Build an agent workflow</b><span>Render, inspect and repair a layout.</span></a>
-<a class="pj-card" href="signing-workflows/"><small>Signing</small><b>Collect signatures</b><span>Choose the PostgreSQL pilot or your own storage.</span></a>
+<a class="pj-card" href="signing-workflows/"><small>Signing</small><b>Collect signatures</b><span>PressJet Sign, PressJet Cloud or the Signing API.</span></a>
 </div>
 
 ## Find a guide
@@ -25,4 +25,4 @@ library and the WebAssembly renderer. [Release availability](release-notes.md) �
 | Deploy the service or run at the edge | [Self-hosting](self-hosting.md) · [Browser and edge](guides/browser.md) · [Security](security.md) |
 | Compare compatibility and measured performance | [Compatibility](compatibility.md) · [Performance](performance.md) · [Alternatives](comparison.md) |
 | Find an exact field, route or error | [HTTP API](http-api.md) · [Document format](document-format.md) · [Layout diagnostics](layout-report.md) |
-| Review licensing or contribute | [Licensing](licensing.md) · [Contribution guide](../CONTRIBUTING.md) · [Documentation audit](documentation-audit.md) |
+| Review licensing or contribute | [Licensing](licensing.md) · [Contribution guide](../CONTRIBUTING.md) · [Changelog](changelog.md) |

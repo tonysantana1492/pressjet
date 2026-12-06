@@ -1,6 +1,6 @@
 # pressjet-pades
 
-The PDF signature core of [Pressjet](https://github.com/tonysantana1492/pressjet): PAdES B-B,
+The PDF signature core of [PressJet](https://github.com/tonysantana1492/pressjet): PAdES B-B,
 B-T, B-LT and B-LTA signing (ETSI EN 319 142-1), validation shaped after ETSI EN 319 102-1, and
 pluggable signing providers. Pure computation by default: no network, no threads, no files.
 

@@ -1,6 +1,6 @@
 [package]
 name = "pressjet-server"
-description = "The Pressjet server: PDF rendering over HTTP with API keys, rate limits and isolated worker processes."
+description = "The PressJet server: PDF rendering over HTTP with API keys, rate limits and isolated worker processes."
 readme = "../../README.md"
 version.workspace = true
 edition.workspace = true

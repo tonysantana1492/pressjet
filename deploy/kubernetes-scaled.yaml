@@ -1,4 +1,4 @@
-# Pressjet on Kubernetes with the API and the workers scaled apart: an API Deployment that serves
+# PressJet on Kubernetes with the API and the workers scaled apart: an API Deployment that serves
 # requests and queues durable jobs, a worker Deployment that claims and renders them, KEDA scaling
 # the workers on the size of the queue, and a PodDisruptionBudget for each.
 #

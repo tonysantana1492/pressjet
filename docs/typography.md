@@ -1,8 +1,8 @@
 # Advanced typography
 
-Pressjet composes a paragraph from shaped glyphs, inline objects and Unicode break opportunities.
-The engine uses **HarfRust 0.16**. Beta 7 used Rustybuzz and already supported
-OpenType shaping, bidirectional text, First Fit and discretionary soft hyphens. The properties that
+PressJet shapes text with OpenType (HarfRust 0.16), lays out right-to-left and mixed-direction
+paragraphs with the Unicode bidi algorithm, hyphenates automatically by language, and offers
+greedy, balanced and total-fit (`pretty`) line breaking. The properties that
 tune composition, `textWrap`, `hyphens`, `fontFeatureSettings`, `fontVariantNumeric`, `maxLines`
 and `textOverflow`, are described in the [document format](document-format.md#styles).
 [Engine dependencies](../crates/pressjet-engine/Cargo.toml) ·
@@ -16,7 +16,7 @@ handles substitutions such as contextual forms and ligatures. **GPOS** handles p
 such as mark placement and kerning. **GDEF** supplies glyph classes and related lookups.
 The shaper follows the face's tables and default features. `fontVariantNumeric` and
 `fontFeatureSettings` switch named OpenType features on or off for a text and its descendants
-(`tnum`, `onum`, `zero`, `liga` and so on; the face must have them). Pressjet does not expose
+(`tnum`, `onum`, `zero`, `liga` and so on; the face must have them). PressJet does not expose
 variable-font axes. Skrifa reads character maps and metrics,
 and Krilla embeds font subsets when writing the PDF. Source cluster mappings let the painter
 associate glyphs with original text.
@@ -26,7 +26,7 @@ associate glyphs with original text.
 
 The layout layer keeps source UTF-8 and cluster ranges. It does not rewrite whole paragraphs to a
 chosen Unicode normalization form. The shaper can normalize internally as part of shaping.
-Pressjet resolves embedding levels with `unicode-bidi`, reorders per physical line, and reshapes
+PressJet resolves embedding levels with `unicode-bidi`, reorders per physical line, and reshapes
 Arabic fragments where a line break changes joining. The regression suite covers Arabic and
 Hebrew with embedded Latin or numbers. Coverage for a script depends on the actual font. The
 cache equivalence tests include additional scripts and combining sequences, with broader
@@ -78,7 +78,7 @@ DejaVu Sans. Test representative text with the real fonts for each language and 
 - HTML can register fonts with `@font-face` using inline or supplied bytes. The rendering engines
   do not fetch font URLs. Use `Renderer::add_font` to register fonts in a Rust renderer instance.
   Browser and edge callers supply the supported resource fields with the render request.
-- Pressjet checks embedding permissions in the OpenType OS/2 table and refuses restricted faces.
+- PressJet checks embedding permissions in the OpenType OS/2 table and refuses restricted faces.
   Its admission check does not enforce every high-bit restriction. Confirm that the font license
   allows your use, redistribution, embedding and subsetting before you deploy it.
 

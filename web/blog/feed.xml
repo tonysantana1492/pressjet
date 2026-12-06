@@ -1,9 +1,9 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <rss xmlns:atom="http://www.w3.org/2005/Atom" version="2.0">
   <channel>
-    <title>Pressjet Blog</title>
+    <title>PressJet Blog</title>
     <link>https://pressjet.dev/blog/</link>
-    <description>Guides to generating, printing, and signing PDFs with Pressjet.</description>
+    <description>Guides to generating, printing, and signing PDFs with PressJet.</description>
     <language>en</language>
     <atom:link href="https://pressjet.dev/blog/feed.xml" rel="self" type="application/rss+xml" />
     <item>

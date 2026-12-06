@@ -6,9 +6,34 @@ All notable changes are listed here. The format follows
 
 ## Unreleased
 
+### Changed
+
+- The documentation site publishes this changelog at `/docs/changelog/`, and the site's
+  Changelog links open it instead of GitHub.
+- The signing modes have one name each: **PressJet Sign** (the signing server with sender and
+  signer pages), the **Signing API** (agreements stored in your own database) and **PressJet
+  Cloud** (the self-hosted e-signature platform). Shipped features are no longer labelled "pilot".
+- The product name is written PressJet everywhere.
+
 ## 0.1.0-beta.9
 
 ### Added
+
+- PressJet Cloud, a self-hosted e-signature platform served by the signing server at
+  `/cloud/v1` and described by `spec/cloud.openapi.yaml`: envelopes of up to 16 PDFs and 128
+  recipients; signer, approver, witness, reader and copy roles; eleven field types placed on
+  the page in the sender panel; reminders, deadlines, reassignment and delegation; email codes,
+  private access codes and eID Easy identity checks; embedded signing with `postMessage` events;
+  signed webhooks with a delivery log and an event stream; versioned envelope templates, CSV bulk
+  send, public forms, conditional workflows and scheduled sending; teams with roles, OIDC single
+  sign-on, Google and Microsoft sign-in and MFA; scoped integration keys; a tamper-evident audit
+  chain with SIEM export, a completion certificate and a public verification page; individual
+  certificates, CSC remote signing and eID Easy advanced and qualified signatures; branding,
+  retention, legal hold and data export and erasure; plans and Stripe billing; and encrypted
+  backups. [PressJet Cloud](docs/cloud.md)
+- PressJet Sign runs signers in sequential or parallel stages (`signingStages`).
+- Browser tools on pressjet.dev: the visual template builder, the packet builder (reorder,
+  rotate, duplicate, extract and split pages) and the redaction tool.
 
 - A horizontal scaling benchmark, `bench/scale/run.py`, with a Compose stack of PostgreSQL, MinIO,
   two `api` and N one-CPU `worker` processes. Run on 1, 2 and 4 workers with a 10,000-record batch
@@ -46,7 +71,7 @@ All notable changes are listed here. The format follows
   `PRESSJET_S3_PATH_STYLE`. Requests are signed with AWS Signature Version 4 and the secret key is
   only read from a file. `PRESSJET_ARTIFACT_REDIRECT=true` answers an API-key download of a job's
   PDF with a `302` to a presigned URL valid for one hour. `deploy/storage.compose.yml` runs
-  Pressjet with PostgreSQL and MinIO.
+  PressJet with PostgreSQL and MinIO.
 - Saved documents. `"store": true` on `/v1/generate`, `/v1/html` and
   `/v1/templates/{id}/render` keeps the PDF in the artifact store and answers `201` with a
   document (`id`, `bytes`, `sha256`, `pages`, `url`, `createdAt`, `expiresAt` and the caller's
@@ -269,7 +294,7 @@ All notable changes are listed here. The format follows
   bytes; a damaged unsigned input is rewritten once before signing.
 - `Identity::from_pkcs12` accepts EC keys and refuses keys the default algorithm policy rejects,
   such as RSA below 2048 bits (previously any RSA size was accepted).
-- Every CMS Pressjet writes (signatures, envelope certification, agreement evidence) now carries
+- Every CMS PressJet writes (signatures, envelope certification, agreement evidence) now carries
   CMSAlgorithmProtection and names the digest in its signature algorithm, and is verified against
   the certificate before it is embedded. The hand-written DER module is gone.
 - **Breaking:** HTML that nests elements more than 512 levels deep (`<html>` counts as the first
@@ -494,6 +519,12 @@ All notable changes are listed here. The format follows
 - A page break before a page's first content (`break: true`, or `break-before: page` and `page-break-before: always` in HTML) no longer leaves that page blank, as in Chromium. Repeated and absolute nodes do not count as content before the break.
 - A layout report with more than 50 findings no longer leaves out an error to list a warning: an
   error takes the place of the last warning listed, and `dropped` still counts what is left out.
+
+## 0.1.0-beta.8
+
+Published only to crates.io (`pressjet`, `pressjet-engine`, `pressjet-html` and
+`pressjet-pades`), with no GitHub release or server image. Its changes are listed under
+0.1.0-beta.9.
 
 ## 0.1.0-beta.7
 

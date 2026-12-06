@@ -1,4 +1,4 @@
-# Pressjet
+# PressJet
 
 > Native Rust infrastructure for rendering JSON and print HTML, inspecting layout, processing
 > PDFs, and integrating electronic agreements and certificate-based digital signatures.
@@ -9,6 +9,7 @@ Current prerelease: Beta 9 (0.1.0-beta.9), published as a GitHub release, server
 
 - [Documentation overview](https://pressjet.dev/docs/): Guides by workflow and runtime
 - [Release notes and availability](https://pressjet.dev/docs/release-notes/): Packages, versions and deployment boundaries
+- [Changelog](https://pressjet.dev/docs/changelog/): Every change, newest first
 - [Capability matrix](https://pressjet.dev/docs/capabilities/): Interfaces, release availability, source and check links
 - [Capability catalog JSON](https://pressjet.dev/docs/capabilities.json): Structured capability IDs, availability, OpenAPI paths and repository evidence
 
@@ -37,6 +38,10 @@ Current prerelease: Beta 9 (0.1.0-beta.9), published as a GitHub release, server
 - [PDF operations](https://pressjet.dev/docs/pdf-operations/): PDF creation, manipulation and provenance
 - [PDF standards](https://pressjet.dev/docs/standards/): Profiles, fixture validation and limitations
 - [Digital signatures](https://pressjet.dev/docs/pdf-signatures/): PAdES, trust and encryption
-- [Electronic signing](https://pressjet.dev/docs/signing-workflows/): Consent, envelope state, storage and sealed evidence
+- [Electronic signing overview](https://pressjet.dev/docs/signing-workflows/): The three signing modes compared
+- [PressJet Sign](https://pressjet.dev/docs/signing/): Signing server with sender and signer pages, sequential or parallel signers
+- [PressJet Cloud](https://pressjet.dev/docs/cloud/): Self-hosted e-signature platform: multi-document envelopes, roles, reminders, embedded signing, webhooks, envelope templates, bulk send, SSO
+- [Signing API](https://pressjet.dev/docs/signing-library/): Keep agreements in your own database; tested with PostgreSQL, MySQL, MongoDB and SQLite
+- [Templates](https://pressjet.dev/docs/templates/): Render a saved layout with JSON data from the CLI, SDKs or `POST /v1/templates/{id}/render`
 - [Architecture](https://pressjet.dev/docs/architecture/): Renderer, workers and isolation
 - [Performance](https://pressjet.dev/docs/performance/): Pinned methods, results and raw data

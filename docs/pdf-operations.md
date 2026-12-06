@@ -18,6 +18,6 @@ The [capability matrix](capabilities.md) identifies interfaces and release versi
 A visible signature, stamp or barcode can be copied as artwork. Treat the signed PDF bytes or
 the separately verified evidence as authoritative for their respective claims.
 
-The [local document processing pilots](../tools/document-workspace/processing.md) cover
+The [local document workspace](../tools/document-workspace/processing.md) cover
 reviewing scanned text before adding a search layer and comparing a lossless optimization
 candidate against the source's text, links, structure and rendered pages.

@@ -11,11 +11,11 @@ Choose a client for the language you already use. HTTP clients call a [PressJet 
 | PHP | HTTP client | [PHP SDK](../sdks/php/README.md) |
 | Other languages | HTTP and JSON | [HTTP API](http-api.md) |
 
-Find versioned packages and copyable commands in [Install Pressjet](beta.md#choose-an-sdk).
+Find versioned packages and copyable commands in [Install PressJet](beta.md#choose-an-sdk).
 See the [feature matrix](capabilities.md) for operation coverage by runtime and the
 [release notes](release-notes.md) for independently published package versions.
 
-On main, the Rust, TypeScript, Python, Go and PHP SDKs can also run multi-signer agreements that you keep in your
+The Rust, TypeScript, Python, Go and PHP SDKs can also run multi-signer agreements that you keep in your
 own database. See [Signing with your own database](signing-library.md).
 
 ## Browser and edge

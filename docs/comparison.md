@@ -18,7 +18,7 @@ the separately pinned versions that the repository measured.
 | jsPDF | JavaScript library for browser or Node. The benchmark uses coordinate-based drawing plus the separate AutoTable plugin for table pagination. [Upstream](https://github.com/parallax/jsPDF) · [AutoTable](https://github.com/simonbengtsson/jsPDF-AutoTable) | jsPDF also documents an optional HTML method with additional dependencies; the benchmark does not use that route. Upstream advises sanitizing input. [Optional dependencies and security](https://github.com/parallax/jsPDF) |
 | DocRaptor | Managed HTTP HTML-to-PDF API using Prince, with documented pagination options and PDF/A, PDF/UA and PDF/X profile selections. [API options](https://docraptor.com/documentation/api/parameters) | JavaScript is opt-in, with vendor and Prince execution paths and different compatibility. The workload runs through a hosted HTTP service. [JavaScript behavior](https://docraptor.com/documentation/article/1067832-enabling-javascript) |
 
-Pressjet combines a directly authored, validated JSON tree with a native print HTML compiler,
+PressJet combines a directly authored, validated JSON tree with a native print HTML compiler,
 portable rendering targets and structured layout and inspection reports. This combination fits
 document pipelines that own their source data and want to validate it before writing PDFs.
 Forme overlaps substantially across the native and WASM, template, framework and self-hosted
@@ -26,7 +26,7 @@ surfaces and documents its own layout trade-offs. Chromium-based paths handle li
 JavaScript and browser-specific CSS behavior. Gotenberg also converts Office files. WeasyPrint
 offers a direct Python print API, and react-pdf offers component authoring and custom hyphenation.
 Compare your actual templates and required PDF output before changing renderers.
-[Pressjet rendering](rendering.md) · [Migration guides](migrate-to-pressjet.md)
+[PressJet rendering](rendering.md) · [Migration guides](migrate-to-pressjet.md)
 
 ## Electronic agreements
 
@@ -35,18 +35,18 @@ Compare your actual templates and required PDF output before changing renderers.
 | SignuDoc (NYLLON SOFTWARE) | Official GitHub upstream documents an MIT-licensed app deployed under the organization's Vercel account, with an upload/field authoring UI, sender and signer pages, Postgres/Neon, Vercel Blob and Resend in its Vercel setup. Its upstream API supports bearer keys, an OpenAPI description, one PDF per envelope, order or parallel groups, signed webhooks, embedded signing, idempotency and optional access/email code checks. [Upstream](https://github.com/NYLLON-SOFTWARE/SignuDoc) · [Current API guide](https://github.com/NYLLON-SOFTWARE/SignuDoc/blob/main/docs/api.md) | Upstream documents a hash-chained audit log, organization PAdES sealing, a verification page, an optional TSA and best-effort long-term validation, conditional external-provider signatures and that operators validate their deployment. B-LTA depends on configured services and evidence availability. [Self-hosting and PAdES](https://github.com/NYLLON-SOFTWARE/SignuDoc/blob/main/docs/self-hosting.md#signed-pdfs-and-the-seal) |
 | Docusign eSignature | Managed agreement service with envelope REST API, SDK examples, multiple documents per envelope, embedded and remote signing and Connect status webhooks. [eSignature API](https://developers.docusign.com/docs/esign-rest-api/esign101/) · [Embedded signing](https://developers.docusign.com/docs/esign-rest-api/esign101/concepts/embedding/embedded-signing) · [Connect](https://developers.docusign.com/platform/webhooks) | Docusign documents signer authentication options, with responsibilities on the integrating app for embedded signing. The service publishes a Trust Center with security/compliance claims under its own scopes; product, configuration and plan matter. [Embedded authentication](https://developers.docusign.com/docs/esign-rest-api/esign101/concepts/embedding/embedded-signing) · [Trust Center](https://www.docusign.com/trust/compliance) |
 
-Pressjet's PostgreSQL signing pilot includes sender and recipient screens. The separate
+PressJet Sign and PressJet Cloud include sender and signer pages, multi-document envelopes, roles, embedded signing, webhooks and sealed evidence. The separate
 storage-neutral interface returns authenticated state and effects so an existing application
 can own its database, identity, UI, delivery and retention. A managed platform or packaged
 signing application handles more of that workflow. The SignuDoc row refers to the named
-open-source repository. [Pressjet signing workflows](signing-workflows.md)
+open-source repository. [PressJet signing workflows](signing-workflows.md)
 
 ## Compare the measurements by workload
 
 The [warm HTTP invoice run](performance.md#warm-http-renders) includes Gotenberg, Browserless,
 Dompdf, jsPDF, react-pdf and WeasyPrint. It checks equivalent invoice content and measures
 different authoring paths and adapters. The [paired Forme trials](../bench/results/forme-2026-11-30/README.md)
-test different fixtures across CLI, WASM and Chrome. Pressjet Beta 6 had the lower observed
+test different fixtures across CLI, WASM and Chrome. PressJet Beta 6 had the lower observed
 Node/WASM median for the 500-line invoice. Forme had the lower median for the one-line
 CLI invoice and for the Anvil and Sparksuite Node/WASM templates (the Sparksuite paired
 median was near parity). The Chrome PDF/UA-2 comparison's interval covered

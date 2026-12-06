@@ -1,6 +1,6 @@
 # Self-hosting
 
-Pressjet is one binary, `pressjet`, shipped as the image `ghcr.io/tonysantana1492/pressjet`
+PressJet is one binary, `pressjet`, shipped as the image `ghcr.io/tonysantana1492/pressjet`
 (`linux/amd64` and `linux/arm64`) and as release binaries. The image has no shell and runs as a
 non-root user.
 
@@ -33,7 +33,7 @@ readiness and liveness probes, and CPU and memory settings. The [Helm chart](../
 deploys the same server and, from its values, durable jobs, stored templates, fonts, signing, the
 reference HTML service, an ingress, autoscaling, metrics and a network policy. Use separate Compose configurations
 for [durable jobs](durable-jobs.md), the [reference HTML worker](#the-optional-reference-service)
-or the [signing pilot](signing.md). Match the configuration to the
+or [PressJet Sign](signing.md). Match the configuration to the
 [artifact version](release-notes.md) that you deploy.
 
 ## Deploy to Vercel
@@ -58,7 +58,7 @@ personal Git account.
 3. Set `PRESSJET_MAX_CONNECTIONS_PER_ADDRESS` to `0`. Every request reaches the container through
    Vercel's proxy, whose addresses are not published, so the per-address cap would count all your
    clients as one.
-4. Deploy and use the HTTPS deployment URL as the base URL in your backend or Pressjet SDK.
+4. Deploy and use the HTTPS deployment URL as the base URL in your backend or PressJet SDK.
 
 After deployment, check the API and render a PDF. Set `PRESSJET_API_KEY` in your terminal to the
 same secret you saved in Vercel before running these commands.
@@ -71,13 +71,13 @@ curl -fsS "$PRESSJET_URL/v1/html" \
   -d '{"version":1,"html":"<p>Hello from Pressjet</p>"}' -o pressjet.pdf
 ```
 
-Vercel Functions apply request size, response size, and duration limits in addition to Pressjet's
+Vercel Functions apply request size, response size, and duration limits in addition to PressJet's
 own settings. Plan for a 4.5 MB request limit and a 4.5 MB limit for non-streamed responses. Cache
 entries and rate limits are local to each autoscaled instance. [Vercel Functions limits](https://vercel.com/docs/functions/limitations)
 
 ## Deploy the signing demo to Vercel
 
-This demo deploys the PDF API and the two-recipient signing workflow in one Vercel project. Both use the same base URL and API key. The image uses Pressjet Beta 9 and starts the
+This demo deploys the PDF API and the two-recipient signing workflow in one Vercel project. Both use the same base URL and API key. The image uses PressJet Beta 9 and starts the
 sender dashboard, signing worker and a private, temporary PostgreSQL database. It creates a
 test certificate at startup for both the signing workflow and direct PDF signing through
 `POST /v1/sign`. [Deploy the PDF API and signing demo to Vercel](https://vercel.com/new/clone?repository-url=https%3A%2F%2Fgithub.com%2Ftonysantana1492%2Fpressjet&root-directory=deploy%2Fvercel-signing-demo&project-name=pressjet-signing-demo&env=PRESSJET_API_KEY%2CPORT&envDefaults=%7B%22PORT%22%3A%228080%22%7D&envDescription=Generate%20a%20demo%20key%20with%20openssl%20rand%20-hex%2032%20and%20leave%20PORT%20set%20to%208080.%20This%20demo%20clears%20all%20documents%20on%20restart.&envLink=https%3A%2F%2Fpressjet.dev%2Fdocs%2Fself-hosting%2F%23deploy-the-signing-demo-to-vercel)
@@ -125,15 +125,15 @@ For persistent signing, point `pressjet signing serve` and `pressjet signing wor
 same PostgreSQL database you manage using `PRESSJET_SIGNING_DATABASE_URL`. Use a dedicated
 database on persistent storage for envelopes, invitations, consent records, PDFs and evidence.
 Keep `PRESSJET_SIGNING_LINK_SECRET` and the worker’s signing identity stable across restarts.
-The current self-hosted pilot connects to PostgreSQL over loopback or a Unix socket.
-[Start the self-hosted pilot](signing.md#start-the-pilot)
+PressJet Sign connects to PostgreSQL over loopback or a Unix socket.
+[Start PressJet Sign](signing.md#start-pressjet-sign)
 
 ## API keys
 
 A server needs keys; it refuses to start without them.
 
 **One key.** `PRESSJET_API_KEY` accepts a single secret, allowed every operation, `sign`
-included. Good for one backend talking to its own Pressjet.
+included. Good for one backend talking to its own PressJet.
 
 **A key file.** `PRESSJET_API_KEYS_FILE` points to a JSON file that lists many keys, each with its
 own name, permissions and rate limit. The server stores only the SHA-256 of each key, so the file
@@ -208,7 +208,7 @@ HTTP upload, authorization, job hashing and response transfer fall outside these
 
 ## TLS and reverse proxy
 
-Pressjet speaks plain HTTP and does not terminate TLS. The compose file publishes the port on
+PressJet speaks plain HTTP and does not terminate TLS. The compose file publishes the port on
 `127.0.0.1` only. To serve the internet, put a TLS-terminating reverse proxy or load balancer in
 front of it, and give that proxy its own connection limits, request-size limits and slow-client
 timeouts: the server's limits protect one process, not a public edge.
@@ -284,7 +284,7 @@ When a mixed workload needs a latency target, `PRESSJET_SHORT_JOB_WAIT_MS` lets 
   are compiled in.
 - Each job runs in a separate worker process started without the server's environment, with a
   memory cap (`RLIMIT_DATA`) and a deadline after which it is killed and replaced. Only the jobs
-  that certify a PDF (`/v1/sign`, the signing pilot's seal and the envelope's `seal` and
+  that certify a PDF (`/v1/sign`, the PressJet Sign seal and the envelope's `seal` and
   `void-copy`) receive the signing key, in a buffer wiped once it is sent; the worker that
   received it is ended after that one job and a fresh one takes its place. Envelope calls receive
   the key ring the same way, and a worker that holds it serves only envelope calls.
@@ -562,7 +562,7 @@ no-edits certification policy.
 
 ## Durable rendering jobs
 
-Enable the [durable jobs pilot](durable-jobs.md) for HTML and stored templates with PostgreSQL.
+Enable [durable jobs](durable-jobs.md) for HTML and stored templates with PostgreSQL.
 
 ### Keep job PDFs in an S3-compatible bucket
 
@@ -573,8 +573,8 @@ by `PRESSJET_S3_SECRET_ACCESS_KEY_FILE`, never from the environment, and never a
 error answers. The [server configuration](guides/server-configuration.md#durable-jobs) lists every
 variable.
 
-`deploy/storage.compose.yml` runs Pressjet, PostgreSQL and MinIO together. The secret file holds
-the MinIO root password, which is also Pressjet's secret key. Both containers read it as
+`deploy/storage.compose.yml` runs PressJet, PostgreSQL and MinIO together. The secret file holds
+the MinIO root password, which is also PressJet's secret key. Both containers read it as
 unprivileged users, so give the file mode `0644` inside a directory only you can open:
 
 ```sh
@@ -594,9 +594,9 @@ missing key, and the server treats that as an error rather than as a PDF that is
 that receives no security updates. In production, use a maintained object store.
 
 `PRESSJET_ARTIFACT_REDIRECT=true` answers an API-key download with a `302` to a presigned URL
-that works for an hour, so the PDF does not pass through Pressjet. The URL is signed for
+that works for an hour, so the PDF does not pass through PressJet. The URL is signed for
 `PRESSJET_S3_ENDPOINT`, so turn it on only when clients reach that address too. In the compose
-file Pressjet reaches MinIO as `http://minio:9000`, which clients cannot, so it stays off there.
+file PressJet reaches MinIO as `http://minio:9000`, which clients cannot, so it stays off there.
 
 ## Local API and website
 

@@ -4,8 +4,8 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="theme-color" content="#f7f5ee" />
-    <title>PDF Digital Signature API for PAdES · Pressjet</title>
-    <meta name="description" content="Digitally sign finished PDFs with PAdES B-B using the self-hosted Pressjet API and your PKCS#12 certificate. See an API example and learn how to verify the signed PDF." />
+    <title>PDF Digital Signature API for PAdES · PressJet</title>
+    <meta name="description" content="Sign PDFs with PAdES B-B, B-T, B-LT or B-LTA using the self-hosted PressJet API, validate signatures and encrypt with AES-256. Keys from PKCS#12, an HSM or a cloud KMS." />
     <meta name="robots" content="index, follow, max-image-preview:large" />
     <link rel="canonical" href="https://pressjet.dev/digital-signatures/" />
     <link rel="icon" href="../pressjet-icon.svg" />
@@ -15,15 +15,15 @@
     <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Caveat:wght@500;600;700&amp;family=Permanent+Marker&amp;display=swap" />
     <link rel="stylesheet" href="../assets/code.css" />
     <meta property="og:type" content="website" />
-    <meta property="og:site_name" content="Pressjet" />
+    <meta property="og:site_name" content="PressJet" />
     <meta property="og:url" content="https://pressjet.dev/digital-signatures/" />
-    <meta property="og:title" content="PDF Digital Signature API for PAdES · Pressjet" />
-    <meta property="og:description" content="Apply a PAdES B-B signature to a finished PDF with your PKCS#12 certificate and the self-hosted Pressjet API." />
+    <meta property="og:title" content="PDF Digital Signature API for PAdES · PressJet" />
+    <meta property="og:description" content="Sign PDFs with PAdES B-B, B-T, B-LT or B-LTA using the self-hosted PressJet API, validate signatures and encrypt with AES-256. Keys from PKCS#12, an HSM or a cloud KMS." />
     <meta property="og:image" content="https://pressjet.dev/assets/features/signature.png" />
     <meta property="og:image:alt" content="A sample lease approval PDF with a signature line." />
     <meta name="twitter:card" content="summary" />
-    <meta name="twitter:title" content="PDF Digital Signature API for PAdES · Pressjet" />
-    <meta name="twitter:description" content="Apply a PAdES B-B signature to a finished PDF with your PKCS#12 certificate and the self-hosted Pressjet API." />
+    <meta name="twitter:title" content="PDF Digital Signature API for PAdES · PressJet" />
+    <meta name="twitter:description" content="Sign PDFs with PAdES B-B, B-T, B-LT or B-LTA using the self-hosted PressJet API, validate signatures and encrypt with AES-256. Keys from PKCS#12, an HSM or a cloud KMS." />
     <meta name="twitter:image" content="https://pressjet.dev/assets/features/signature.png" />
     <meta name="twitter:image:alt" content="A sample lease approval PDF with a signature line." />
     <script type="application/ld+json">
@@ -31,7 +31,7 @@
         "@context": "https://schema.org",
         "@type": "BreadcrumbList",
         "itemListElement": [
-          {"@type": "ListItem", "position": 1, "name": "Pressjet", "item": "https://pressjet.dev/"},
+          {"@type": "ListItem", "position": 1, "name": "PressJet", "item": "https://pressjet.dev/"},
           {"@type": "ListItem", "position": 2, "name": "Digital signatures", "item": "https://pressjet.dev/digital-signatures/"}
         ]
       }
@@ -64,7 +64,7 @@
       <section class="hero guide-hero">
         <div>
           <h1 class="pj-h1">Digitally sign PDFs with <em>PAdES<span class="pj-dot">.</span></em></h1>
-          <p class="pj-lede">Apply a PAdES signature to a finished PDF with the self-hosted Pressjet API and your organization’s PKCS#12 certificate. B-B is the default level; B-T, B-LT and B-LTA are also available. The API also validates signatures and applies AES-256 encryption. <a href="../docs/pdf-signatures/">See the signature and release guide</a>.</p>
+          <p class="pj-lede">Apply a PAdES signature to a finished PDF with the self-hosted PressJet API and your organization’s PKCS#12 certificate. B-B is the default level; B-T, B-LT and B-LTA are also available. The API also validates signatures and applies AES-256 encryption. <a href="../docs/pdf-signatures/">See the signature and release guide</a>.</p>
           <div class="cta">
             <a class="pj-key" href="#api">See the API example <span class="key-arrow" aria-hidden="true">↓</span></a>
             <a class="pj-btn" href="../blog/samples/signed-invoice.pdf" download>Download signed test PDF ↓</a>
@@ -121,12 +121,12 @@ await writeFile("signed-agreement.pdf", Buffer.from(await response.arrayBuffer()
           </article>
         </div>
       </section>
-      <section class="section guide-section" aria-labelledby="pilot-title">
-        <div class="sectionhead"><h2 class="pj-h2" id="pilot-title">Collect ordered acceptances</h2></div>
-        <p class="intro">The local signing pilot sends an agreement to up to 32 signers in order, then publishes the certified PDF and signed evidence. Build it from source with PostgreSQL and a signing worker.</p>
+      <section class="section guide-section" aria-labelledby="sign-title">
+        <div class="sectionhead"><h2 class="pj-h2" id="sign-title">Collect ordered acceptances</h2></div>
+        <p class="intro">PressJet Sign sends an agreement to up to 32 signers in sequential or parallel stages, then publishes the certified PDF and signed evidence. It runs from the same image with PostgreSQL and a signing worker.</p>
         <div class="cta">
           <a class="btn" href="../signing/">See the signing workflow</a>
-          <a class="btn alt" href="../docs/signing/">Read the pilot setup<span class="ext" aria-hidden="true"></span></a>
+          <a class="btn alt" href="../docs/signing/">Set up PressJet Sign<span class="ext" aria-hidden="true"></span></a>
         </div>
       </section>
     </main>

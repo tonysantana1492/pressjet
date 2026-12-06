@@ -2,9 +2,9 @@
 
 **Beta 9** · [Install this SDK from the versioned GitHub release](https://github.com/tonysantana1492/pressjet/blob/main/docs/beta.md#choose-an-sdk).
 
-The official TypeScript and JavaScript SDK for [Pressjet](https://github.com/tonysantana1492/pressjet),
+The official TypeScript and JavaScript SDK for [PressJet](https://github.com/tonysantana1492/pressjet),
 the open PDF rendering service. Build documents with plain functions or JSX, and render, preview,
-merge, rasterize and sign PDFs on a Pressjet server.
+merge, rasterize and sign PDFs on a PressJet server.
 
 - The HTTP client uses the runtime’s built-in fetch.
 - Runs on Node 22+, Deno, Bun, browsers and edge runtimes: it only needs `fetch`.
@@ -19,7 +19,7 @@ npm install pressjet@0.1.0-beta.9
 ## Export a PDF locally in Node.js
 
 Use `pressjet/local` in the Node.js process of your application. Pass a document from the builders or
-a Pressjet JSX element. Each call runs the native renderer once and returns the PDF bytes in memory.
+a PressJet JSX element. Each call runs the native renderer once and returns the PDF bytes in memory.
 
 ```ts
 import { writeFile } from "node:fs/promises";
@@ -95,7 +95,7 @@ still run when the document reaches the renderer.
 
 ## Quick start with the HTTP client
 
-Run a Pressjet server and configure the client with its URL and API key.
+Run a PressJet server and configure the client with its URL and API key.
 
 ```ts
 import { writeFile } from "node:fs/promises";
@@ -220,7 +220,7 @@ or `oblique`) say which face the file is.
 | `merge(pdfs)`                                   | One PDF with the pages of every input, in order                                                                                           |
 | `overlay(pdf, marks, { fonts }?)`               | The PDF with each mark painted over its pages, upright as a reader shows them                                                             |
 | `rasterize(bytes, rasterOptions?)`              | `{ totalPages, pages }` as in `preview`                                                                                                   |
-| `sign(pdf, { name, reason, signingTime? })`     | The signed PDF (PAdES B-B). `signingTime` is an optional `Date` or RFC 3339 string                                                        |
+| `sign(pdf, { name, reason, signingTime? })`     | The signed PDF (PAdES B-B by default; B-T, B-LT and B-LTA with `level`). `signingTime` is an optional `Date` or RFC 3339 string           |
 | `info()`                                        | The server's operations, fonts, page sizes, limits and `verificationKey`                                                                  |
 | `health()`                                      | `{ status, version }`                                                                                                                     |
 
@@ -232,7 +232,7 @@ for `generate`, `preview` and `check` it also takes `fonts`, and for `verify`, `
 
 ## JSX
 
-JSX works without React. Point TypeScript (or your bundler) at the Pressjet runtime:
+JSX works without React. Point TypeScript (or your bundler) at the PressJet runtime:
 
 ```jsonc
 // tsconfig.json
@@ -384,7 +384,7 @@ if (result.valid && result.signature === "valid" && result.documentMatches) {
 }
 ```
 
-`valid` is false when the text is not a Pressjet code (`reason` says why), names an impossible page,
+`valid` is false when the text is not a PressJet code (`reason` says why), names an impossible page,
 or the signature or the document contradicts it. A `signature` of `absent` or `unchecked` (signed,
 but no key to check it with) proves only what `documentMatches` says.
 
@@ -517,7 +517,7 @@ The environment variables are read only where `process.env` exists, so never in 
 ## Documentation
 
 - [SDK design](https://github.com/tonysantana1492/pressjet/blob/main/docs/sdk-design.md): the
-  contract every Pressjet SDK follows.
+  contract every PressJet SDK follows.
 - [HTTP API](https://github.com/tonysantana1492/pressjet/blob/main/spec/openapi.yaml),
   [document format](https://github.com/tonysantana1492/pressjet/blob/main/spec/document.schema.json)
   and [flow format](https://github.com/tonysantana1492/pressjet/blob/main/spec/flow.schema.json).

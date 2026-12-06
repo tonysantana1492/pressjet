@@ -51,7 +51,7 @@ repository, build the SDK and use `node sdks/typescript/bin/pressjet-template.mj
 Return only {"v":1,"root":["document",…]}. Nodes: [kind, optional native properties,
 ...children]. A document contains pages; a page or view contains view, text or image.
 Text can contain strings, spans and ["field","key"]. ["each","arrayKey",child]
-repeats that child for records in order. Use literal Pressjet style properties.
+repeats that child for records in order. Use literal PressJet style properties.
 Data: {rows:[{name:string,amount:string}]}. Create an A4 list with each name and
 amount on the same line, in source order. The app supplies the formatted amounts.
 ```

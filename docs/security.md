@@ -1,6 +1,6 @@
 # Security and deployment boundaries
 
-Pressjet's native HTTP server authenticates requests, applies per-key operation, origin and
+PressJet's native HTTP server authenticates requests, applies per-key operation, origin and
 rate limits, and bounds input, output, concurrent work and time. The Linux service uses worker
 processes with limited allocation and deadlines. Request-scoped caches are isolated per API
 key, and workers that receive signing material are retired after use. TLS termination,

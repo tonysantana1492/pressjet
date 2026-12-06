@@ -1,4 +1,4 @@
-# Pressjet on Kubernetes: a Deployment, a Service and the key file as a Secret.
+# PressJet on Kubernetes: a Deployment, a Service and the key file as a Secret.
 # Create the secret from your key file first:
 #   kubectl create secret generic pressjet-keys --from-file=keys.json=deploy/keys.json
 # The server re-reads the key file when Kubernetes updates the mounted secret.

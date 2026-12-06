@@ -1,8 +1,7 @@
 # Roadmap
 
-The [release notes](release-notes.md) and [capability matrix](capabilities.md) track implemented
-work and availability. The [documentation audit](documentation-audit.md#remaining-gaps)
-records coverage gaps observed at the audited revision.
+The [release notes](release-notes.md) and [capability matrix](capabilities.md) and the [changelog](changelog.md)
+track implemented work and availability.
 
 ## Areas for further work
 

@@ -1,6 +1,6 @@
 [package]
 name = "pressjet-html"
-description = "Compiles print HTML and CSS into Pressjet's native document tree, so HTML renders with the same engine as JSON."
+description = "Compiles print HTML and CSS into PressJet's native document tree, so HTML renders with the same engine as JSON."
 readme = "../../README.md"
 version.workspace = true
 edition.workspace = true

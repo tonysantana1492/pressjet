@@ -23,7 +23,7 @@ Use [the verification checklist](migrations/verify.md) to compare output and dec
 Capture the print-ready HTML your application passes to Chrome. Preserve `@page`, print CSS,
 page breaks and running headers. Supply images and fonts as inline data or attachments to keep
 rendering reproducible. If JavaScript fills the page, run that data preparation in the application
-and pass the resulting HTML to Pressjet.
+and pass the resulting HTML to PressJet.
 
 ```sh
 pressjet check invoice.html
@@ -66,4 +66,4 @@ node render.mjs react-pdf react-pdf
 ```
 
 Each comparison checks the ordered text on both pages, writes the two PDFs and reports the
-Pressjet diagnostics. Review the finished PDFs before migrating customer templates.
+PressJet diagnostics. Review the finished PDFs before migrating customer templates.

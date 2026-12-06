@@ -58,4 +58,4 @@ jq '. + {options: {scale: 1, maximumPages: 1}}' render.json |
     --data-binary @- -o preview.json
 ```
 
-For [saved templates](../self-hosting.md#render-a-stored-template), send data to the template's render endpoint. Use the [durable jobs pilot](../durable-jobs.md) for a separate job submission and retrieval workflow.
+For [saved templates](../self-hosting.md#render-a-stored-template), send data to the template's render endpoint. Use [durable jobs](../durable-jobs.md) for a separate job submission and retrieval workflow.

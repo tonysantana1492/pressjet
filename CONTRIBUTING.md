@@ -1,6 +1,6 @@
 # Contributing
 
-Thank you for helping. Pressjet is a small codebase with a strict contract; these notes keep it that
+Thank you for helping. PressJet is a small codebase with a strict contract; these notes keep it that
 way.
 
 ## Ground rules

@@ -1,4 +1,4 @@
-# Pressjet behind Docker Compose. Start with:
+# PressJet behind Docker Compose. Start with:
 #   docker compose -f deploy/docker-compose.yml up -d
 # The port is published on loopback only: put a TLS reverse proxy in front for other hosts
 # (docs/self-hosting.md, "TLS and reverse proxy"). To publish on all interfaces, change the

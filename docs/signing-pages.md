@@ -1,10 +1,10 @@
 # Sender and signer pages
 
-The signing server includes a sender dashboard, a workspace and a signer page. You can open them from your own application, or replace either side with your own interface. Start the [local signing pilot](signing.md#start-the-pilot) first.
+The signing server includes a sender dashboard, a workspace and a signer page. You can open them from your own application, or replace either side with your own interface. Start [PressJet Sign](signing.md#start-pressjet-sign) first.
 
 ## Open signing from the PressJet workspace
 
-Visit `http://127.0.0.1:8091/workspace` in the pilot. After signing in to the project, select
+Visit `http://127.0.0.1:8091/workspace` on PressJet Sign. After signing in to the project, select
 **Send for signature**. The workspace and signing panel share the project's browser session.
 A signed-in user can move between them without entering a key or opening a separate link.
 
@@ -29,7 +29,7 @@ curl -sS -X POST http://127.0.0.1:8091/v1/signing/panel-links \
 
 The session lasts eight hours and the browser keeps it across reloads. The panel uses an
 HttpOnly, SameSite cookie. Set `PRESSJET_SIGNING_PANEL_ORIGIN` to the exact HTTPS origin
-when running behind a reverse proxy. The local pilot uses its bound loopback origin and supports HTTPS preview proxies that forward browser metadata or the panel's same-origin request header.
+when running behind a reverse proxy. A local server uses its bound loopback origin and supports HTTPS preview proxies that forward browser metadata or the panel's same-origin request header.
 If you open the panel directly, entering a project key starts the same browser session.
 
 ## Bring your own interface
@@ -63,7 +63,7 @@ for local loopback testing. Set the URL to the signer page and omit the query st
 ```sh
 export PRESSJET_SIGNING_PROJECTS='{
   "default": {
-    "project": "pilot",
+    "project": "default",
     "templates": ["servicio"],
     "signerUi": "http://127.0.0.1:8092/"
   }
@@ -109,7 +109,7 @@ envelope. Use the same bearer for `/original`, `/pdf` and `/evidence`. Poll the 
 status or offer refresh until it is `available`. Keep the token out of application logs and
 third-party scripts. Sender endpoints are intended for server calls.
 
-The sample signer UI runs on a separate origin and points to the pilot API on port 8091.
+The sample signer UI runs on a separate origin and points to the PressJet Sign API on port 8091.
 From the repository root, start it and create a new envelope using the config above. For a
 different API origin, set the API URL in the example script and its `connect-src` in the HTML.
 The sample's layout and browser logic belong to the client. All authority comes from the API.

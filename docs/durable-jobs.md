@@ -1,8 +1,9 @@
----
-badge: Pilot
----
+# Durable render jobs
 
-# Durable render API pilot
+Durable jobs render documents asynchronously: single jobs or batches of up to 10,000 records,
+merged or one file each, stored in PostgreSQL, the filesystem or S3-compatible storage, with
+idempotency keys and signed completion webhooks. Jobs survive restarts, and separate API and
+worker processes scale horizontally.
 
 Enable jobs alongside the regular PressJet API by setting `PRESSJET_JOBS_DATABASE_URL` to a
 PostgreSQL DSN on a Unix socket or loopback. The API applies the existing renderer and worker
@@ -10,7 +11,7 @@ limits. Each secret key ID is a project. Use a stable ID for key rotation so the
 read that project's jobs. Provision keys with `pressjet keys new --id my-project` and put the
 printed key record in the existing keys file. Keep the bearer key in the calling service.
 
-The [Compose pilot](../deploy/jobs.compose.yml) uses a PostgreSQL socket shared by the API
+The [Compose example](../deploy/jobs.compose.yml) uses a PostgreSQL socket shared by the API
 and the database. Set `PRESSJET_JOBS_POSTGRES_PASSWORD` to a random hexadecimal string and
 `PRESSJET_PILOT_KEYS_FILE` to the absolute path of a JSON key file. Start with
 `docker compose -f deploy/jobs.compose.yml up --build`. The host port is 8092 by default.
@@ -33,7 +34,7 @@ body returns `409`. For a stored template, POST the usual `{"version":1,"data":{
 `/v1/templates/{id}/jobs`. Each job captures the template bytes and digest when it is enqueued,
 so the next deployment can activate a new revision while those jobs finish.
 
-`GET /v1/jobs/usage` returns UTC daily submission, success and failure counts. The pilot accepts
+`GET /v1/jobs/usage` returns UTC daily submission, success and failure counts. The server accepts
 up to 32 active and 1,000 daily jobs per project. Outputs up to 8 MiB are kept for
 `PRESSJET_ARTIFACT_RETENTION_DAYS` (seven days by default). Job metadata and idempotency records
 expire 30 days after completion, or when the PDF does if it is kept longer, so `0` keeps both the
@@ -175,7 +176,7 @@ needs no data migration.
 An operator can mount a JSON file at `PRESSJET_JOBS_WEBHOOKS_FILE`. Map each project ID to
 `{"url":"https://example.org/pressjet","secret":"..."}`, using 32 random bytes encoded as unpadded
 base64url for the secret. Use the receiver's own endpoint. Each completion sends only job metadata.
-The HTTP pilot permits loopback receivers for local tests.
+The server permits loopback receivers for local tests.
 
 Verify `PressJet-Webhook-Signature` against the base64url HMAC-SHA256 of
 `<PressJet-Webhook-Timestamp>.<raw body>`. Compare in constant time, apply a short timestamp

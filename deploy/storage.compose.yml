@@ -1,4 +1,4 @@
-# Durable jobs with their PDFs in an S3-compatible bucket: Pressjet, PostgreSQL and MinIO.
+# Durable jobs with their PDFs in an S3-compatible bucket: PressJet, PostgreSQL and MinIO.
 #
 # For evaluation and CI only. The MinIO image is a frozen archive that receives no security
 # updates; in production, use a maintained object store.
@@ -6,7 +6,7 @@
 #   PRESSJET_JOBS_POSTGRES_PASSWORD=... PRESSJET_PILOT_KEYS_FILE=./keys.json \
 #   PRESSJET_S3_SECRET_FILE=./s3-secret docker compose -f deploy/storage.compose.yml up -d
 #
-# PRESSJET_S3_SECRET_FILE holds the MinIO root password, which is also Pressjet's secret access
+# PRESSJET_S3_SECRET_FILE holds the MinIO root password, which is also PressJet's secret access
 # key, on one line. Both containers run as unprivileged users, so the file must be readable by
 # them (mode 0644 in a directory only you can open). See docs/self-hosting.md.
 services:
@@ -63,7 +63,7 @@ services:
       PRESSJET_S3_ACCESS_KEY_ID: ${PRESSJET_S3_ACCESS_KEY_ID:-pressjet}
       PRESSJET_S3_SECRET_ACCESS_KEY_FILE: /run/secrets/s3_secret
       # A redirect sends clients to PRESSJET_S3_ENDPOINT, which they cannot reach as
-      # http://minio:9000; turn it on with an endpoint address clients and Pressjet share.
+      # http://minio:9000; turn it on with an endpoint address clients and PressJet share.
       PRESSJET_ARTIFACT_REDIRECT: "false"
     secrets:
       - s3_secret
