@@ -1,6 +1,8 @@
 //! Document generation from a layout tree: validate, lay out, paginate, paint.
 
 mod attachments;
+#[cfg(feature = "charts")]
+mod chart;
 mod check;
 mod engine;
 mod factur_x;
@@ -2188,5 +2190,340 @@ mod tests {
             ),
             "{refusal}"
         );
+    }
+
+    /// The text page 1 shows outside artifacts, one string per text operator, joined by spaces:
+    /// what assistive technology reads from the tagged content.
+    #[cfg(feature = "charts")]
+    fn tagged_text(pdf: &[u8]) -> String {
+        tagged_runs(pdf).join(" ")
+    }
+
+    /// The strings page 1 shows outside artifacts, one per text operator, in content order.
+    #[cfg(feature = "charts")]
+    fn tagged_runs(pdf: &[u8]) -> Vec<String> {
+        use std::collections::BTreeMap;
+
+        use lopdf::{Document, Object};
+
+        fn collect(text: &mut String, encoding: &lopdf::Encoding, operands: &[Object]) {
+            for operand in operands {
+                match operand {
+                    Object::String(bytes, _) => {
+                        text.push_str(&Document::decode_text(encoding, bytes).expect("text"));
+                    }
+                    Object::Array(items) => collect(text, encoding, items),
+                    _ => {}
+                }
+            }
+        }
+
+        let document = Document::load_mem(pdf).expect("a readable PDF");
+        let page = document.get_pages()[&1];
+        let encodings: BTreeMap<Vec<u8>, lopdf::Encoding> = document
+            .get_page_fonts(page)
+            .expect("the page's fonts")
+            .into_iter()
+            .map(|(name, font)| (name, font.get_font_encoding(&document).expect("an encoding")))
+            .collect();
+        let content = document.get_page_content(page);
+        let content = lopdf::content::Content::decode(&content).expect("a content stream");
+        let mut artifacts: Vec<bool> = Vec::new();
+        let mut font: Option<Vec<u8>> = None;
+        let mut runs = Vec::new();
+
+        for operation in &content.operations {
+            match operation.operator.as_str() {
+                "BDC" | "BMC" => artifacts.push(
+                    operation.operands.first().and_then(|tag| tag.as_name().ok())
+                        == Some(b"Artifact".as_slice()),
+                ),
+                "EMC" => {
+                    artifacts.pop();
+                }
+                "Tf" => {
+                    font = operation
+                        .operands
+                        .first()
+                        .and_then(|name| name.as_name().ok())
+                        .map(<[u8]>::to_vec);
+                }
+                "Tj" | "TJ" if !artifacts.contains(&true) => {
+                    let encoding = &encodings[font.as_ref().expect("a font")];
+                    let mut text = String::new();
+
+                    collect(&mut text, encoding, &operation.operands);
+                    runs.push(text);
+                }
+                _ => {}
+            }
+        }
+
+        runs
+    }
+
+    #[cfg(feature = "charts")]
+    #[test]
+    fn a_chart_reads_as_one_figure_with_its_numbers_in_a_table() {
+        let chart = |alt: Option<&str>| {
+            let mut properties = json!({ "kind": "bar", "categories": ["Jan", "Feb"],
+                "series": [{ "name": "Revenue", "values": [120, 87] }], "dataTable": true });
+
+            if let Some(alt) = alt {
+                properties["alt"] = json!(alt);
+            }
+
+            node("chart", properties, vec![])
+        };
+        let layout = |alt: Option<&str>, profile: &str| {
+            let heading =
+                node("text", json!({ "role": "heading", "level": 1 }), vec![json!("Sales")]);
+            let mut layout = document(vec![heading, chart(alt)]);
+
+            layout["properties"] =
+                json!({ "title": "Fixture", "lang": "en", "conformance": profile });
+            layout
+        };
+
+        for profile in ["pdf-ua-1", "pdf-ua-2"] {
+            // The engine's own PDF/UA checks pass, and the labels are artifacts: only the table's
+            // cells are read, row by row.
+            let pdf = generate(Some(&layout(Some("Revenue by month"), profile)), None, &LIMITS)
+                .unwrap_or_else(|error| panic!("{profile}: {error}"));
+            let tagged = tagged_text(&pdf);
+
+            assert_eq!(tagged, "Sales Jan Feb Revenue 120 87", "{profile}");
+
+            // One figure, described once, and the table beside it rather than under it.
+            let elements = structure(&pdf);
+            let figures: Vec<_> = elements.iter().filter(|element| element.0 == "Figure").collect();
+            let tables: Vec<_> = elements.iter().filter(|element| element.0 == "Table").collect();
+
+            assert_eq!(figures.len(), 1, "{profile}: {elements:?}");
+            assert_eq!(figures[0].2.as_deref(), Some("Revenue by month"), "{profile}");
+            assert_eq!(tables.len(), 1, "{profile}: {elements:?}");
+            assert_eq!(tables[0].1, figures[0].1, "{profile}: siblings, {elements:?}");
+            assert!(elements.iter().all(|element| element.0 == "Figure" || element.2.is_none()));
+
+            // Without alt, the chart is refused as any figure without alternative text.
+            let refusal = generate(Some(&layout(None, profile)), None, &LIMITS)
+                .expect_err("a chart without alt");
+
+            assert!(refusal.contains("alternative text"), "{profile}: {refusal}");
+        }
+    }
+
+    /// Every structure element of a tagged PDF: its type, the object number of its parent
+    /// element (0 for the structure root) and its alternative text.
+    #[cfg(feature = "charts")]
+    fn structure(pdf: &[u8]) -> Vec<(String, u32, Option<String>)> {
+        use lopdf::{Dictionary, Document, Object};
+
+        fn visit(
+            document: &Document,
+            kids: &Object,
+            parent: u32,
+            found: &mut Vec<(String, u32, Option<String>)>,
+        ) {
+            let (id, object) = match kids {
+                Object::Reference(id) => (id.0, document.get_object(*id).expect("an element")),
+                other => (0, other),
+            };
+
+            match object {
+                Object::Array(items) => {
+                    for item in items {
+                        visit(document, item, parent, found);
+                    }
+                }
+                Object::Dictionary(element) => element_of(document, element, id, parent, found),
+                _ => {}
+            }
+        }
+
+        fn element_of(
+            document: &Document,
+            element: &Dictionary,
+            id: u32,
+            parent: u32,
+            found: &mut Vec<(String, u32, Option<String>)>,
+        ) {
+            let Ok(kind) = element.get(b"S").and_then(Object::as_name) else { return };
+            let alt =
+                element.get(b"Alt").ok().and_then(|alt| alt.as_str().ok()).map(|bytes| match bytes
+                    .strip_prefix(&[0xfe, 0xff])
+                {
+                    Some(utf16) => String::from_utf16_lossy(
+                        &utf16
+                            .as_chunks::<2>()
+                            .0
+                            .iter()
+                            .map(|pair| u16::from_be_bytes(*pair))
+                            .collect::<Vec<_>>(),
+                    ),
+                    None => bytes.iter().map(|byte| char::from(*byte)).collect(),
+                });
+
+            found.push((String::from_utf8_lossy(kind).into_owned(), parent, alt));
+
+            if let Ok(kids) = element.get(b"K") {
+                visit(document, kids, id, found);
+            }
+        }
+
+        let document = Document::load_mem(pdf).expect("a readable PDF");
+        let root = document
+            .catalog()
+            .and_then(|catalog| catalog.get(b"StructTreeRoot"))
+            .and_then(|root| document.dereference(root))
+            .and_then(|(_, root)| root.as_dict())
+            .expect("a structure tree")
+            .clone();
+        let mut found = Vec::new();
+
+        if let Ok(kids) = root.get(b"K") {
+            visit(&document, kids, 0, &mut found);
+        }
+
+        found
+    }
+
+    #[cfg(feature = "charts")]
+    #[test]
+    fn a_data_table_stays_in_its_chart_at_the_bottom_of_a_page() {
+        use crate::layout::tree::{Node, Role};
+
+        /// The bottom of every text in node's data tables, and of the charts' boxes (plain views
+        /// without a role holding the svg plot), from the page's top.
+        fn reach(node: &Node, y: f32, inside: bool, tables: &mut f32, boxes: &mut f32) {
+            let top = y + node.frame.top;
+            let inside = inside || node.role == Some(Role::Table);
+
+            if inside && node.text.is_some() {
+                *tables = tables.max(top + node.frame.height);
+            }
+            if node.children.iter().any(|child| child.vector.is_some()) {
+                *boxes = boxes.max(top + node.frame.height);
+            }
+            for child in &node.children {
+                reach(child, top, inside, tables, boxes);
+            }
+        }
+
+        let values: Vec<f64> = (0..2_000).map(|index| 955.25 + f64::from(index) * 1.5).collect();
+        let filler = node("view", json!({ "style": { "height": 640 } }), vec![]);
+        let chart = node(
+            "chart",
+            json!({ "kind": "line", "alt": "Load", "dataTable": true,
+            "series": [{ "name": "Load", "values": values }], "style": { "width": 360, "height": 60 } }),
+            vec![],
+        );
+        let layout = document(vec![filler, chart]);
+        let limits = Limits { maximum_nodes: 5_000, ..LIMITS };
+        let built = super::tree::build(Some(&layout), &limits, None).expect("a valid layout");
+        let pages = super::lay_out(built.pages, &limits).expect("pages").pages;
+        let (mut tables, mut boxes) = (0.0_f32, 0.0_f32);
+
+        assert_eq!(pages.len(), 1);
+        reach(&pages[0].node, 0.0, false, &mut tables, &mut boxes);
+        // The table's text ends inside the chart's box, so the page's crop keeps every value.
+        assert!(tables > 0.0 && tables <= boxes + 0.01, "table to {tables}, chart box to {boxes}");
+
+        let report: Value =
+            serde_json::from_slice(&super::check::check(Some(&layout), None, &limits))
+                .expect("a report");
+
+        assert_eq!(report["diagnostics"], json!([]), "{report}");
+
+        let pdf = generate(Some(&layout), None, &limits).expect("a PDF");
+        let text =
+            lopdf::Document::load_mem(&pdf).expect("a PDF").extract_text(&[1]).expect("text");
+
+        for value in &values {
+            assert!(text.contains(&super::chart::value_text(*value)), "{value} missing");
+        }
+    }
+
+    #[cfg(feature = "charts")]
+    #[test]
+    fn a_data_table_holds_every_value_of_the_largest_chart() {
+        let values: Vec<f64> = (0..2_000).map(|index| f64::from((index % 61) - 30) * 1.5).collect();
+        let chart = node(
+            "chart",
+            json!({ "kind": "line", "alt": "A long series", "dataTable": true,
+            "series": [{ "name": "Load", "values": values }] }),
+            vec![],
+        );
+        let heading = node("text", json!({ "role": "heading", "level": 1 }), vec![json!("Load")]);
+        let mut layout = document(vec![heading, chart]);
+
+        layout["properties"] =
+            json!({ "title": "Fixture", "lang": "en", "conformance": "pdf-ua-1" });
+
+        let limits = Limits { maximum_nodes: 5_000, ..LIMITS };
+        let pdf = generate(Some(&layout), None, &limits).unwrap_or_else(|error| panic!("{error}"));
+        let runs = tagged_runs(&pdf);
+        let expected: Vec<String> =
+            values.iter().map(|value| super::chart::value_text(*value)).collect();
+        let cells = &runs[runs.iter().position(|run| run == "Load").expect("the heading") + 2..];
+
+        // The heading, the series' name heading its row, then every value whole, in order.
+        assert_eq!(runs[1], "Load");
+        assert_eq!(cells, expected.as_slice());
+    }
+
+    #[cfg(feature = "charts")]
+    #[test]
+    fn charts_of_each_kind_render_on_one_page_in_the_palette() {
+        let size = json!({ "width": 360, "height": 150 });
+        let bar = json!({ "kind": "bar", "alt": "Revenue", "categories": ["Jan", "Feb", "Mar"],
+            "series": [{ "name": "Revenue", "values": [120, 87, 140] }], "style": size });
+        let charts = vec![
+            node("chart", bar.clone(), vec![]),
+            node(
+                "chart",
+                json!({ "kind": "area", "stacked": true, "alt": "Visits",
+                "categories": ["Mon", "Tue", "Wed", "Thu"], "style": size,
+                "series": [{ "name": "Web", "values": [3, 5, 4, 6] }, { "name": "App", "values": [2, 2, 3, 4] }] }),
+                vec![],
+            ),
+            node(
+                "chart",
+                json!({ "kind": "donut", "alt": "Share", "categories": ["A", "B", "C"],
+                "series": [{ "name": "Share", "values": [5, 3, 2] }], "style": size }),
+                vec![],
+            ),
+            node(
+                "chart",
+                json!({ "kind": "scatter", "alt": "Spread", "style": size,
+                "points": [{ "name": "North", "values": [[1.5, 20], [2, 31], [3.25, 12]] }] }),
+                vec![],
+            ),
+        ];
+        let pdf = generate(Some(&document(charts)), None, &LIMITS).expect("a PDF");
+
+        assert_eq!(page_count(&pdf), 1);
+
+        // The first bar, from the chart's own lowering; the page's padding puts the chart at
+        // (32, 32), and at 72 pixels per inch a pixel is a point.
+        let lowered =
+            super::chart::lower(bar.as_object().expect("properties"), "").expect("a chart");
+        let source =
+            lowered["children"][0]["children"][0]["properties"]["src"].as_str().expect("the plot");
+        let rect = &source[source.find("<rect").expect("a bar")..];
+        let attribute = |name: &str| {
+            let start = rect.find(&format!(" {name}=\"")).expect(name) + name.len() + 3;
+
+            rect[start..start + rect[start..].find('"').expect("a quote")]
+                .parse::<f64>()
+                .expect("units")
+                / 100.0
+        };
+        let x = 32.0 + attribute("x") + attribute("width") / 2.0;
+        let y = 32.0 + attribute("y") + attribute("height") / 2.0;
+        let preview = crate::preview_pdf_pages(&pdf, 1, 1, 1.0, &LIMITS).expect("a preview");
+        let image = image::load_from_memory(&preview.pages[0].png).expect("a PNG").to_rgb8();
+
+        assert_eq!(image.get_pixel(x as u32, y as u32).0, [0x25, 0x63, 0xeb]);
     }
 }

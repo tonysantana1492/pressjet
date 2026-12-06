@@ -47,8 +47,19 @@ const MAXIMUM_LINT_DEPTH: usize = 40;
 const SIDES: [(usize, &str); 4] =
     [(TOP, "top"), (RIGHT, "right"), (BOTTOM, "bottom"), (LEFT, "left")];
 const NODE_KEYS: [&str; 3] = ["type", "properties", "children"];
-const NODE_KINDS: [&str; 9] =
-    ["document", "page", "view", "text", "image", "svg", "barcode", "table", "field"];
+const NODE_KINDS: &[&str] = &[
+    "document",
+    "page",
+    "view",
+    "text",
+    "image",
+    "svg",
+    "barcode",
+    "table",
+    "field",
+    #[cfg(feature = "charts")]
+    "chart",
+];
 const MAXIMUM_SOURCE_FRAGMENTS: usize = 4_096;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -280,8 +291,14 @@ fn kind_advice(kind: &str) -> String {
         }
         "img" | "picture" | "logo" => "Use \"image\" with a base64 \"src\".",
         "link" | "a" => "Set href in the properties of a text, image, or svg node.",
-        "canvas" | "line" | "rect" | "path" | "hr" | "divider" | "chart" => {
+        "canvas" | "line" | "rect" | "path" | "hr" | "divider" => {
             "Use an svg node with outlined vector artwork in src."
+        }
+        "graph" | "plot" | "diagram" if cfg!(feature = "charts") => {
+            "Use a \"chart\" node: properties kind (bar, line, area, pie, donut or scatter), categories and series."
+        }
+        "chart" | "graph" | "plot" | "diagram" => {
+            "This build has no charts. Draw the chart as an svg node with outlined vector artwork in src."
         }
         "br" | "spacer" => "Use \"\\n\" inside a string, or a view with a height.",
         "pagenumber" => "Use a text node with the pageNumberText property.",
@@ -292,7 +309,7 @@ fn kind_advice(kind: &str) -> String {
         return known.to_owned();
     }
 
-    match nearest(kind, &NODE_KINDS) {
+    match nearest(kind, NODE_KINDS) {
         Some(candidate) => format!("Did you mean \"{candidate}\"?"),
         None => "Use one of document, page, view, text, image.".to_owned(),
     }
@@ -489,6 +506,45 @@ impl Lint<'_> {
         }
     }
 
+    /// Checks a chart node: its data and properties, its style, and its alternative text.
+    #[cfg(feature = "charts")]
+    fn chart(&mut self, value: &Value) {
+        if let Err(refusal) = super::chart::node(value) {
+            let fix = if refusal.suffix == "/properties/alt" {
+                "Shorten the alt to at most 2,000 characters: say what the chart shows, such as its trend and its extremes, and leave the numbers to dataTable."
+            } else {
+                "A chart has a kind, categories and series (points for scatter), within 12 series, 2,000 values and 366 categories."
+            };
+
+            self.report.refuse(&self.at(&refusal.suffix), refusal.reason, fix);
+
+            return;
+        }
+
+        let properties = value.get("properties").and_then(Value::as_object);
+
+        if let Some(style) =
+            properties.and_then(|properties| properties.get("style")).and_then(Value::as_object)
+        {
+            self.style(style);
+        }
+
+        let described = properties
+            .and_then(|properties| properties.get("alt"))
+            .and_then(Value::as_str)
+            .is_some_and(|alt| !alt.trim().is_empty());
+
+        if let Some(profile) = self.accessible
+            && !described
+        {
+            self.report.refuse(
+                &self.at("/properties/alt"),
+                format!("{profile} needs alternative text for every chart"),
+                CHART_ALT_FIX,
+            );
+        }
+    }
+
     fn node(&mut self, value: &Value, parent: Option<&str>, depth: usize) {
         let Some(node) = value.as_object() else {
             self.report.refuse(
@@ -514,6 +570,15 @@ impl Lint<'_> {
                     );
                 }
             }
+
+            return;
+        }
+
+        // A chart is checked as a whole: a mistake in its data is one finding, at the chart. The
+        // nodes it is lowered to are the engine's, not the request's, and are not read here.
+        #[cfg(feature = "charts")]
+        if node.get("type").and_then(Value::as_str) == Some("chart") {
+            self.chart(value);
 
             return;
         }
@@ -607,6 +672,9 @@ const SVG_GRADIENT_FIX: &str =
 const SVG_TEXT_FIX: &str = "In an svg node, place text with one x and y per text or tspan, and style it with font-size, font-family, font-weight, font-style, fill and text-anchor. Draw text on a path, outlined or letter by letter as paths. An svg sets at most 4 KB of text.";
 const BUDGET_FIX: &str = "Split the document, or raise the limit on your server.";
 const GUIDE_FIX: &str = "See the format guide: `pressjet guide`.";
+const CHART_FIX: &str = "The engine draws a chart's plot as SVG and its labels as nodes, which count toward the document's SVG and node budgets: draw fewer bars or points, use fewer charts per document, or split the document.";
+const CHART_ALT_FIX: &str =
+    "Describe what the chart shows in its alt, such as its trend and its extremes.";
 
 /// The fix for a refusal the validator or the layout made. The refusals of gradients, shadows
 /// and the svg node's profile are known by how their reason opens, so a reason that only
@@ -628,7 +696,8 @@ fn refusal_fix(reason: &str) -> &'static str {
         ("Use SVG shapes and text without raster images", SVG_ELEMENT_FIX),
         ("Use solid colors and gradients for native SVG", SVG_ELEMENT_FIX),
     ];
-    const FIXES: [(&str, &str); 19] = [
+    const FIXES: [(&str, &str); 20] = [
+        ("alternative text for every chart", CHART_ALT_FIX),
         (
             "unknown font family",
             "Use Helvetica, Times-Roman, Courier or Archivo, a family installed on the server, or one sent in the request's fonts. A list such as \"Brand, Archivo, sans-serif\" takes the first it has.",
@@ -664,6 +733,11 @@ fn refusal_fix(reason: &str) -> &'static str {
         ("budget exceeded", BUDGET_FIX),
         ("needs at least one page", "Add a page node to the document's children."),
     ];
+
+    // A node a chart was lowered to is the engine's: the fix is about the chart's data.
+    if reason.ends_with(tree::IN_CHART) {
+        return CHART_FIX;
+    }
 
     let opening = OPENINGS.iter().find(|(opening, _)| reason.starts_with(opening));
 
@@ -1161,8 +1235,14 @@ impl Inspector<'_> {
         }
         let mut outside = inherited;
         let whole = whole || (node.kind != Kind::Page && !node.wrap);
+        // A label, plot or data table a chart was lowered to: the engine placed it inside the
+        // chart's box, so only the box passing the page is the request's to fix, at the chart.
+        // The invisible data table, and everything in it, is never reported.
+        let generated = self.pointers.generated(node.id);
+        let chart = self.pointers.chart(node.id).is_some();
+        let hidden = self.pointers.hidden(node.id);
 
-        if node.kind != Kind::Page {
+        if node.kind != Kind::Page && !hidden {
             let over = rect.beyond(&self.sheet);
             let passes = over.map(|amount| amount > TOLERANCE);
             let reported: [bool; 4] = std::array::from_fn(|side| passes[side] && !inherited[side]);
@@ -1171,7 +1251,9 @@ impl Inspector<'_> {
 
             if reported.contains(&true) {
                 let (phrase, details) = describe(over, reported);
-                let fix = if whole && (reported[TOP] || reported[BOTTOM]) {
+                let fix = if chart {
+                    "A chart is drawn at its style width and height and never splits: make it no larger than the page's content area."
+                } else if whole && (reported[TOP] || reported[BOTTOM]) {
                     "It is part of a block taller than the page that cannot be split (wrap: false, or an image). Remove wrap: false, or make the block shorter."
                 } else if reported[LEFT] || reported[RIGHT] {
                     "Make it fit the width: remove the fixed width, or give the part that should shrink flex: 1 so its text can wrap."
@@ -1187,25 +1269,39 @@ impl Inspector<'_> {
                     fix,
                     vec![("overflow", details)],
                 );
-            } else if let Some((holder, holder_rect)) =
-                parent.filter(|(holder, _)| holder.kind == Kind::View && !node.style.absolute)
-            {
+            } else if let Some((holder, holder_rect)) = parent.filter(|(holder, _)| {
+                // Of the nodes a chart was lowered to, only its box is checked against the
+                // chart's own view, which takes the width of the view that holds the chart.
+                let chart_box = generated && self.pointers.chart(holder.id) == Some(holder.id);
+
+                holder.kind == Kind::View && !node.style.absolute && (!generated || chart_box)
+            }) {
                 let over = rect.beyond(&holder_rect);
                 let passes = over.map(|amount| amount > TOLERANCE);
 
                 if passes.contains(&true) {
                     let (phrase, details) = describe(over, passes);
+                    let (what, fix) = if chart {
+                        (
+                            "chart",
+                            "A chart is drawn at its style width and height: set its width and height to fit the view that holds it.",
+                        )
+                    } else {
+                        (
+                            kind_name(node),
+                            "A fixed size on a view neither clips nor shrinks its content. Remove the fixed size on the parent, or make this node smaller.",
+                        )
+                    };
 
                     self.find(
                         "overflows_parent",
                         Severity::Warning,
                         node,
                         format!(
-                            "the {} reaches {phrase} of the {} that holds it and may cover what follows",
-                            kind_name(node),
+                            "the {what} reaches {phrase} of the {} that holds it and may cover what follows",
                             kind_name(holder)
                         ),
-                        "A fixed size on a view neither clips nor shrinks its content. Remove the fixed size on the parent, or make this node smaller.",
+                        fix,
                         vec![("overflow", details)],
                     );
                 }
@@ -1213,6 +1309,7 @@ impl Inspector<'_> {
         }
 
         match node.kind {
+            Kind::Text if generated => self.glyphs(node),
             Kind::Text => {
                 self.glyphs(node);
                 self.broken_words(node);
@@ -1785,6 +1882,158 @@ mod tests {
         );
     }
 
+    #[test]
+    fn a_chart_is_checked_as_the_figure_it_becomes() {
+        let chart = |properties: Value| document(vec![node("chart", properties, vec![])]);
+        let sound = chart(json!({ "kind": "bar", "alt": "Revenue", "categories": ["Jan", "Feb"],
+            "series": [{ "name": "Revenue", "values": [120, 87] }], "dataTable": true }));
+
+        assert!(codes(&report(&sound)).is_empty(), "{}", report(&sound));
+
+        let wrong = chart(json!({ "kind": "bar", "series": [{ "values": [1, "2"] }] }));
+
+        assert_eq!(
+            findings(&report(&wrong)),
+            [(
+                "invalid_document".to_owned(),
+                "/children/0/children/0/properties/series/0/values/1".to_owned()
+            )]
+        );
+
+        // Under PDF/UA, a chart without alt is the missing alternative text, at its alt.
+        let mut unnamed = chart(json!({ "kind": "pie", "categories": ["A", "B"],
+            "series": [{ "values": [1, 2] }] }));
+
+        unnamed["properties"] =
+            json!({ "title": "Charts", "lang": "en", "conformance": "pdf-ua-1" });
+        assert!(
+            findings(&report(&unnamed)).contains(&(
+                "invalid_document".to_owned(),
+                "/children/0/children/0/properties/alt".to_owned()
+            )),
+            "{}",
+            report(&unnamed)
+        );
+    }
+
+    #[test]
+    fn findings_in_a_chart_name_the_chart_and_skip_the_engines_own_labels() {
+        let chart = |properties: Value| node("chart", properties, vec![]);
+        let months: Vec<String> = [
+            "January",
+            "February",
+            "March",
+            "April",
+            "May",
+            "June",
+            "July",
+            "August",
+            "September",
+            "October",
+            "November",
+            "December",
+        ]
+        .map(str::to_owned)
+        .to_vec();
+        let values: Vec<f64> = (0..12).map(|month| f64::from(month * 7 + 40)).collect();
+        let mut accessible = document(vec![
+            node("text", json!({ "role": "heading", "level": 1 }), vec![json!("Revenue")]),
+            chart(json!({ "kind": "bar", "alt": "Revenue by month", "categories": months,
+                "series": [{ "name": "Revenue", "values": values }], "dataTable": true })),
+        ]);
+
+        accessible["properties"] =
+            json!({ "title": "Charts", "lang": "en", "conformance": "pdf-ua-1" });
+        assert!(codes(&report(&accessible)).is_empty(), "{}", report(&accessible));
+
+        // A year of days in five series: the generated labels raise nothing.
+        let days: Vec<String> = (1..=366).map(|day| format!("Day {day}")).collect();
+        let series: Vec<Value> = (0..5)
+            .map(|index| json!({ "name": format!("Series {index}"),
+                "values": (0..366).map(|day| f64::from((day * (index + 3)) % 41)).collect::<Vec<f64>>() }))
+            .collect();
+        let crowded =
+            document(vec![chart(json!({ "kind": "bar", "alt": "Days", "categories": days,
+            "series": series, "valueLabels": true }))]);
+
+        assert!(codes(&report(&crowded)).is_empty(), "{}", report(&crowded));
+
+        // Plots share the document's SVG budget; the chart that passes it is named, with advice
+        // about charts.
+        // Each chart its own data, so no plot is shared.
+        let scatters: Vec<Value> = (0..6)
+            .map(|chart_index| {
+                let points: Vec<Value> = (0..2_000)
+                    .map(|index| json!([f64::from(index), f64::from((index + chart_index) % 97)]))
+                    .collect();
+
+                chart(json!({ "kind": "scatter", "alt": "Spread", "style": { "height": 100 },
+                    "points": [{ "name": "p", "values": points }] }))
+            })
+            .collect();
+        let budget = report(&document(scatters));
+        let diagnostics = budget["diagnostics"].as_array().expect("diagnostics");
+
+        assert_eq!(diagnostics.len(), 1, "{budget}");
+        assert_eq!(diagnostics[0]["code"], "limit_exceeded");
+        assert_eq!(diagnostics[0]["pointer"], "/children/0/children/4");
+        assert!(
+            diagnostics[0]["fix"].as_str().is_some_and(|fix| fix.contains("chart")),
+            "{budget}"
+        );
+
+        // A chart larger than the page is named, with advice about its size.
+        let huge = report(&document(vec![chart(json!({ "kind": "line", "alt": "Big",
+            "series": [{ "values": [1, 2, 3] }], "style": { "width": 1440, "height": 1440 } }))]));
+        let outside: Vec<&Value> = huge["diagnostics"]
+            .as_array()
+            .expect("diagnostics")
+            .iter()
+            .filter(|finding| finding["code"] == "outside_page")
+            .collect();
+
+        assert_eq!(outside.len(), 1, "{huge}");
+        assert_eq!(outside[0]["pointer"], "/children/0/children/0");
+        assert!(outside[0]["fix"].as_str().is_some_and(|fix| fix.starts_with("A chart")), "{huge}");
+    }
+
+    #[test]
+    fn a_chart_wider_than_its_view_is_reported_at_the_chart() {
+        let chart = node(
+            "chart",
+            json!({ "kind": "bar", "alt": "Revenue", "categories": ["A", "B"],
+            "series": [{ "values": [3, 5] }], "style": { "width": 360, "height": 150 } }),
+            vec![],
+        );
+        let narrow =
+            document(vec![node("view", json!({ "style": { "width": 200 } }), vec![chart.clone()])]);
+        let narrowed = report(&narrow);
+        let overflow: Vec<&Value> = narrowed["diagnostics"]
+            .as_array()
+            .expect("diagnostics")
+            .iter()
+            .filter(|finding| finding["code"] == "overflows_parent")
+            .collect();
+
+        assert_eq!(overflow.len(), 1, "{narrowed}");
+        assert_eq!(overflow[0]["pointer"], "/children/0/children/0/children/0");
+        assert!(
+            overflow[0]["message"]
+                .as_str()
+                .is_some_and(|message| message.starts_with("the chart reaches"))
+        );
+        assert!(
+            overflow[0]["fix"].as_str().is_some_and(|fix| fix.starts_with("A chart is drawn")),
+            "{narrowed}"
+        );
+        assert_eq!(overflow[0]["overflow"], json!({ "right": 160.0 }), "{narrowed}");
+
+        // In a view wide enough, nothing is reported.
+        let wide = document(vec![node("view", json!({ "style": { "width": 400 } }), vec![chart])]);
+
+        assert!(codes(&report(&wide)).is_empty(), "{}", report(&wide));
+    }
+
     /// The `(code, pointer)` of every diagnostic, in order.
     fn findings(report: &Value) -> Vec<(String, String)> {
         report["diagnostics"]
@@ -2280,6 +2529,23 @@ mod tests {
         for reason in svg.others {
             assert_eq!(refusal_fix(reason), GUIDE_FIX, "{reason}");
         }
+
+        // Any refusal of a node a chart was lowered to is about the chart's data, whatever it
+        // opens with; a chart without alt has its own fix.
+        let inside: Vec<&str> = [svg.elements, svg.gradients, svg.text, svg.budgets, svg.others]
+            .into_iter()
+            .flatten()
+            .copied()
+            .chain(["node budget exceeded", "nesting is too deep"])
+            .collect();
+
+        for reason in inside {
+            let reason = format!("{reason} {}", tree::IN_CHART);
+
+            assert_eq!(refusal_fix(&reason), super::CHART_FIX, "{reason}");
+        }
+        #[cfg(feature = "charts")]
+        assert_eq!(refusal_fix(tree::CHART_ALT), super::CHART_ALT_FIX);
 
         // The svg node's refusal for an element outside its profile, end to end.
         let image = r#"<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"><image href="x.png" width="10" height="10"/></svg>"#;

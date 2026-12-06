@@ -523,6 +523,9 @@ pub(crate) fn properties_of(kind: &str) -> Option<&'static [&'static str]> {
             "inlineBaseline",
             "href",
         ],
+        // Built as the nodes it is lowered to (see `Builder::chart`).
+        #[cfg(feature = "charts")]
+        "chart" => &super::chart::PROPERTIES,
         "barcode" => &[
             "fixed",
             "hideOnFirstPage",
@@ -1096,9 +1099,17 @@ struct Builder<'a> {
     exceptions: Rc<Exceptions>,
     /// Whether a node read so far has a blurred shadow.
     blurred_shadows: bool,
+    /// While the nodes a chart is lowered to are built: the length of the chart's path. They
+    /// are named by the chart's pointer, since the request does not have them.
+    chart: Option<usize>,
 }
 
 const INVALID: &str = "Invalid visual layout";
+/// What ends a refusal of a node a chart was lowered to, which the request does not have.
+pub(crate) const IN_CHART: &str = "(in the chart drawn here)";
+/// The refusal of a chart without alternative text under PDF/UA-2.
+#[cfg(feature = "charts")]
+pub(crate) const CHART_ALT: &str = "pdf-ua-2 needs alternative text for every chart";
 
 impl<'a> Builder<'a> {
     fn new(limits: &'a Limits, assets: Option<&'a ImageAssets>, with_pointers: bool) -> Self {
@@ -1121,6 +1132,7 @@ impl<'a> Builder<'a> {
             language: None,
             exceptions: Rc::default(),
             blurred_shadows: false,
+            chart: None,
             signed: crate::verification::current_identity(),
         }
     }
@@ -1185,13 +1197,25 @@ impl<'a> Builder<'a> {
         Ok(picture)
     }
 
+    /// The JSON Pointer of the node being read; within a chart, the chart's.
     fn pointer(&self) -> String {
-        self.path.iter().map(|index| format!("/children/{index}")).collect()
+        let path = match self.chart {
+            Some(length) => &self.path[..length.min(self.path.len())],
+            None => &self.path,
+        };
+
+        path.iter().map(|index| format!("/children/{index}")).collect()
     }
 
-    /// A refusal that names where in the layout it happened, as a JSON Pointer.
+    /// A refusal that names where in the layout it happened, as a JSON Pointer. A node a chart
+    /// was lowered to is named by the chart, and the refusal says it came from the chart.
     fn at(&self, reason: impl AsRef<str>, suffix: &str) -> String {
-        format!("{INVALID}: {} at {}{suffix}", reason.as_ref(), self.pointer())
+        match self.chart {
+            Some(length) if self.path.len() > length => {
+                format!("{INVALID}: {} {IN_CHART} at {}", reason.as_ref(), self.pointer())
+            }
+            _ => format!("{INVALID}: {} at {}{suffix}", reason.as_ref(), self.pointer()),
+        }
     }
 
     /// Runs `read` with the path pointing at child `index` of the current node.
@@ -1441,6 +1465,11 @@ impl<'a> Builder<'a> {
         container: Container,
         depth: usize,
     ) -> Result<Node, String> {
+        #[cfg(feature = "charts")]
+        if value.get("type").and_then(Value::as_str) == Some("chart") {
+            return self.chart(value, parent, parent_style, container, depth);
+        }
+
         let (kind, properties, children) = self.inspect(value, Some(parent), depth)?;
         let id = (self.nodes - 1) as u32;
         let outer_language = properties
@@ -1770,6 +1799,65 @@ impl<'a> Builder<'a> {
         }
         if let Some(outer) = outer_language {
             self.language = outer;
+        }
+
+        Ok(node)
+    }
+
+    /// A chart node: lowered to a view of an svg plot and text labels, measured in the face its
+    /// labels are set in, then built as those nodes. Refusals and pointers inside it name the
+    /// chart.
+    #[cfg(feature = "charts")]
+    fn chart(
+        &mut self,
+        value: &Value,
+        parent: &str,
+        parent_style: &Style,
+        container: Container,
+        depth: usize,
+    ) -> Result<Node, String> {
+        let refused = |builder: &Self, refusal: super::chart::Refusal| {
+            builder.at(refusal.reason, &refusal.suffix)
+        };
+        let properties =
+            super::chart::properties(value).map_err(|refusal| refused(self, refusal))?;
+        let mut style =
+            Style::resolve(properties.get("style").and_then(Value::as_object), container)
+                .map_err(|reason| self.at(reason, "/properties/style"))?;
+
+        style.inherit(parent_style);
+
+        let (face, _) = fonts().resolve(
+            style.font_family.unwrap_or(Family::HELVETICA),
+            style.font_weight.unwrap_or(400.0),
+            style.italic.unwrap_or(false),
+        );
+
+        if self.ua2
+            && properties.get("alt").and_then(Value::as_str).is_none_or(|alt| alt.trim().is_empty())
+        {
+            return Err(self.at(CHART_ALT, "/properties/alt"));
+        }
+
+        let figure =
+            super::chart::lower_in(properties, face).map_err(|refusal| refused(self, refusal))?;
+        let first = self.nodes as u32;
+        let outer = self.chart.replace(self.path.len());
+        let node = self.node(&figure, parent, parent_style, container, depth);
+
+        self.chart = outer;
+
+        let node = node?;
+        let last = (self.nodes as u32).saturating_sub(1);
+        // The data table is built last, so its nodes end the chart's range.
+        let table = node
+            .children
+            .iter()
+            .find(|child| child.role == Some(Role::Table))
+            .map_or(last + 1, |table| table.id);
+
+        if let Some(paths) = &mut self.paths {
+            paths.charts.push((first, last, table));
         }
 
         Ok(node)
@@ -2168,6 +2256,10 @@ pub struct NodePaths {
     open: Vec<u32>,
     /// The pointers of nodes whose parent is not a node, which the links cannot spell.
     detached: Vec<(u32, String)>,
+    /// The nodes each chart was lowered to, by id: the first (the chart's own place), the last,
+    /// and the first of its invisible data table (past the last when it has none). The request
+    /// does not have them, so they are named by the chart.
+    charts: Vec<(u32, u32, u32)>,
 }
 
 impl NodePaths {
@@ -2223,10 +2315,30 @@ impl NodePaths {
         self.detached.iter().find(|(seen, _)| *seen == id).map(|(_, pointer)| pointer.as_str())
     }
 
-    /// The JSON Pointer of node `id`: `""` for the document and for an id never read.
+    /// The first node of the chart node `id` was lowered to, if it was.
+    pub fn chart(&self, id: u32) -> Option<u32> {
+        self.charts
+            .iter()
+            .find(|(first, last, _)| (*first..=*last).contains(&id))
+            .map(|range| range.0)
+    }
+
+    /// Whether node `id` belongs to a chart's invisible data table, the table or anything in it.
+    pub fn hidden(&self, id: u32) -> bool {
+        self.charts.iter().any(|(_, last, table)| (*table..=*last).contains(&id))
+    }
+
+    /// Whether node `id` is one a chart was lowered to, other than the chart's own view: a
+    /// label, the plot or the data table the engine made.
+    pub fn generated(&self, id: u32) -> bool {
+        self.chart(id).is_some_and(|first| first != id)
+    }
+
+    /// The JSON Pointer of node `id`: `""` for the document and for an id never read. A node a
+    /// chart was lowered to has the chart's pointer.
     pub fn pointer(&self, id: u32) -> String {
         let mut indices = Vec::new();
-        let mut at = id;
+        let mut at = self.chart(id).unwrap_or(id);
 
         while let Some((parent, index)) = self.parent(at) {
             indices.push(index);
