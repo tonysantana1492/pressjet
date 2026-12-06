@@ -43,14 +43,16 @@ async function act(button, fn) {
 function button(text, callback) {
   const element = document.createElement("button");
   element.type = "button";
+  element.className = "secondary";
   element.textContent = text;
   element.addEventListener("click", () => act(element, callback));
   return element;
 }
 function card(text) {
   const element = document.createElement("div");
-  element.className = "card";
+  element.className = "row";
   const description = document.createElement("p");
+  description.className = "grow";
   description.textContent = text;
   element.append(description);
   return element;
@@ -110,3 +112,16 @@ download.addEventListener("click", () => {
   setTimeout(() => URL.revokeObjectURL(url), 60000);
 });
 showRequests().catch(error => { status.textContent = error.message; });
+
+// The sidebar's sign-out key ends the panel session for this browser.
+document.getElementById("cloud-sign-out").addEventListener("click", async event => {
+  const button = event.currentTarget;
+  button.disabled = true;
+  const response = await fetch("/v1/signing/panel-session", {method: "DELETE", headers: {"X-PressJet-Panel": "1"}}).catch(() => null);
+  if (response?.ok) {
+    location.replace("/?next=workspace");
+    return;
+  }
+  button.disabled = false;
+  button.textContent = "Sign-out failed. Try again";
+});

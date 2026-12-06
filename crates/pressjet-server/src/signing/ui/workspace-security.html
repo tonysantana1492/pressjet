@@ -2,50 +2,92 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#f7f5ee">
 <title>Account security · PressJet Cloud</title>
+<link rel="icon" href="/pressjet-icon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="/signing.css">
 <script src="/cloud-workspace-security.js" defer></script>
 </head>
 <body>
-<main class="app-main panel">
-<h1>Account security</h1>
+<div class="cloud">
+<aside class="side" aria-label="PressJet Cloud">
+<a class="brand" href="/workspace"><img src="/pressjet-icon.svg" alt="" width="36" height="36"><span>PressJet</span><span class="kick">Cloud</span></a>
+<div class="workspace-chip"><span class="mark" aria-hidden="true">WS</span><span><b>Workspace</b><span>PressJet Cloud</span></span></div>
+<nav aria-label="Workspace">
+<ol>
+<li><a href="/workspace"><span>01</span>Home</a></li>
+<li><a href="/workspace/signing"><span>02</span>Agreements</a></li>
+<li><a href="/workspace/templates"><span>03</span>Templates and forms</a></li>
+<li><a href="/workspace/workflows"><span>04</span>Workflows</a></li>
+<li><a href="/workspace/reports"><span>05</span>Reports</a></li>
+</ol>
+<p class="side-label">Workspace</p>
+<ol>
+<li><a href="/workspace/team"><span>06</span>Team</a></li>
+<li><a href="/workspace/settings"><span>07</span>Settings</a></li>
+<li><a href="/workspace/security" aria-current="page"><span>08</span>Account security</a></li>
+<li><a href="/workspace/privacy"><span>09</span>Recipient privacy</a></li>
+<li><a href="/workspace/administration"><span>10</span>Administration</a></li>
+</ol>
+<p class="side-label">Organization</p>
+<ol>
+<li><a href="/workspace/organization"><span>11</span>Organization and billing</a></li>
+</ol>
+</nav>
+<div class="side-foot"><button type="button" class="secondary" id="security-sign-out">Sign out</button></div>
+</aside>
+<main class="cloud-main">
+<p class="masthead"><b>PressJet Cloud</b><i aria-hidden="true">✦</i><span>Account security</span><a class="push" href="/workspace/signing">Agreements →</a></p>
+<header class="page-head">
+<div class="page-title"><span class="crumb">Workspace</span><h1>Account <em>security</em><span class="dot"></span></h1><p>Protect your sign-in with an authenticator app. Administrators set the rules for everyone.</p></div>
+</header>
 <p id="security-status" class="notice-bar" role="status"></p>
-<p><a id="continue-workspace" href="/workspace" hidden>Open workspace</a></p>
+<div class="card-grid security">
+<section class="card form-fields" aria-labelledby="authenticator-title">
+<span class="numbered">01</span>
+<h2 id="authenticator-title">Authenticator</h2>
+<p class="card-lede">Use a time-based code from an authenticator app when you sign in.</p>
 <button id="add-authenticator" type="button" hidden>Add an authenticator</button>
-<div id="authenticator-setup" class="card" hidden>
-<p>In your authenticator app, add a time-based account and enter this setup key.</p>
-<p><code id="authenticator-key"></code></p>
-<a id="authenticator-link">Open the authenticator app</a>
+<div id="authenticator-setup" class="form-fields" hidden>
+<p class="fine">In your authenticator app, add a time-based account and enter this setup key.</p>
+<code id="authenticator-key" class="secret"></code>
+<div class="actions"><a id="authenticator-link" class="button secondary">Open the authenticator app</a></div>
 </div>
-<form id="authenticator-verify" class="card form-fields" hidden>
+<form id="authenticator-verify" class="form-fields" hidden>
 <label id="factor-label" for="authenticator-code">Authenticator or recovery code</label>
-<input id="authenticator-code" name="code" maxlength="32" autocomplete="one-time-code" required>
-<button type="submit" class="primary">Verify</button>
+<input id="authenticator-code" class="code-input" name="code" maxlength="32" autocomplete="one-time-code" required>
+<button type="submit" class="primary wide">Verify</button>
 </form>
-<section id="recovery-codes" class="card" hidden>
+<div class="actions"><a id="continue-workspace" class="button secondary" href="/workspace" hidden>Open workspace</a></div>
+</section>
+<section id="recovery-codes" class="card form-fields" hidden>
+<span class="numbered">02</span>
 <h2>Recovery codes</h2>
-<p>Save these codes in a secure place before opening your workspace. Each code can be used once if you lose access to your authenticator.</p>
+<p class="card-lede">Save these codes in a secure place before opening your workspace. Each code can be used once if you lose access to your authenticator.</p>
 <pre id="codes"></pre>
 </section>
 <form id="workspace-security-policy" class="card form-fields" hidden>
+<span class="numbered">03</span>
 <h2>Workspace policy</h2>
-<label class="check"><input type="checkbox" name="requireMfa"> Require an authenticator for all members</label>
-<label class="check"><input type="checkbox" name="requireVerifiedDecisions"> Verify recipients again before recording a decision on new agreements</label>
-<button type="submit">Save policy</button>
-<p><a href="/workspace/privacy">Recipient privacy and retention holds</a></p>
+<label class="check switch"><input type="checkbox" name="requireMfa"> <span><b>Require an authenticator for all members</b></span></label>
+<label class="check switch"><input type="checkbox" name="requireVerifiedDecisions"> <span><b>Verify recipients again before recording a decision</b><small>Applies to new agreements.</small></span></label>
+<div class="actions"><button type="submit">Save policy</button></div>
+<p class="fine"><a href="/workspace/privacy">Recipient privacy and retention holds</a></p>
 </form>
-<section id="regulated-admin" class="card" hidden>
+<section id="regulated-admin" class="card form-fields" hidden>
+<span class="numbered">04</span>
 <h2>Confirmed signing identities</h2>
+<ul id="regulated-accounts" class="row-list"></ul>
 <form id="regulated-confirm" class="form-fields">
 <label>Workspace member <select name="member" required></select></label>
 <label>Confirmed email <input type="email" name="email" required maxlength="254"></label>
-<label class="check"><input type="checkbox" required> I confirmed this member’s identity through our organization’s procedure.</label>
+<label class="check switch"><input type="checkbox" required> <span><b>I confirmed this member’s identity through our organization’s procedure.</b></span></label>
 <button type="submit">Confirm identity</button>
 </form>
-<ul id="regulated-accounts"></ul>
 </section>
-<button id="security-sign-out" type="button">Sign out</button>
+</div>
 </main>
+</div>
 </body>
 </html>

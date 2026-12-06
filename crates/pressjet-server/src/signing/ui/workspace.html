@@ -3,43 +3,76 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#f6f3ec">
+<meta name="theme-color" content="#f7f5ee">
 <title>Workspace · PressJet</title>
 <link rel="icon" href="/pressjet-icon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="/signing.css">
 <script src="/signing.js" defer></script>
 </head>
 <body>
-<main id="workspace">
-<header class="app-top">
-<div class="brand"><img src="/pressjet-icon.svg" alt="" width="36" height="36"><span class="brand-sub"><b>PressJet</b><span>Workspace</span></span></div>
-<span class="spacer"></span>
-<button type="button" class="secondary" id="workspace-sign-out">Sign out</button>
+<div class="cloud">
+<aside class="side" aria-label="PressJet Cloud">
+<a class="brand" href="/workspace"><img src="/pressjet-icon.svg" alt="" width="36" height="36"><span>PressJet</span><span class="kick">Cloud</span></a>
+<div class="workspace-chip"><span class="mark" aria-hidden="true">WS</span><span><b>Workspace</b><span>PressJet Cloud</span></span></div>
+<nav aria-label="Workspace">
+<ol>
+<li><a href="/workspace" aria-current="page"><span>01</span>Home</a></li>
+<li><a href="/workspace/signing"><span>02</span>Agreements</a></li>
+<li><a href="/workspace/templates"><span>03</span>Templates and forms</a></li>
+<li><a href="/workspace/workflows"><span>04</span>Workflows</a></li>
+<li><a href="/workspace/reports"><span>05</span>Reports</a></li>
+</ol>
+<p class="side-label">Workspace</p>
+<ol>
+<li><a href="/workspace/team"><span>06</span>Team</a></li>
+<li><a href="/workspace/settings"><span>07</span>Settings</a></li>
+<li><a href="/workspace/security"><span>08</span>Account security</a></li>
+<li><a href="/workspace/privacy"><span>09</span>Recipient privacy</a></li>
+<li><a href="/workspace/administration"><span>10</span>Administration</a></li>
+</ol>
+<p class="side-label">Organization</p>
+<ol>
+<li><a href="/workspace/organization"><span>11</span>Organization and billing</a></li>
+</ol>
+</nav>
+<div class="side-foot"><button type="button" class="secondary" id="workspace-sign-out">Sign out</button></div>
+</aside>
+<main id="workspace" class="cloud-main">
+<p class="masthead"><b>PressJet Cloud</b><i aria-hidden="true">✦</i><span>Workspace home</span><a class="push" href="/workspace/signing">Agreements →</a></p>
+<header class="page-head">
+<div class="page-title"><span class="crumb">Workspace home</span><h1><strong>{{project}}</strong> <em>at a glance</em><span class="dot"></span></h1><p>Send agreements, follow them to the sealed PDF and decide who can do what.</p></div>
+<div class="actions"><a class="button primary" href="/workspace/signing">{{signing_label}}</a></div>
 </header>
-<div class="app-main">
-<div class="page-title">
-<h1>Workspace</h1>
-<p class="workspace-project">Project <strong>{{project}}</strong></p>
-</div>
 <p id="notice" class="notice-bar" role="status"></p>
-<form id="workspace-picker" class="actions" data-email-workspaces="{{email_workspaces}}" hidden>
+<form id="workspace-picker" class="card flat picker" data-email-workspaces="{{email_workspaces}}" hidden>
 <label>Switch workspace <select id="workspace-picker-id"></select></label>
 <button type="submit" class="secondary">Open workspace</button>
 </form>
-<section class="workspace-card" aria-labelledby="workspace-signing-title">
-<svg class="pj-icon ember" width="56" height="56" viewBox="0 0 48 48" aria-hidden="true"><rect class="b" x="3" y="28" width="42" height="16" rx="8"/><path class="fs" d="M8 37c3-7 7-8 8-3s4 6 8-1 5-4 7 1" fill="none" stroke="#ff5a30" stroke-width="3.5" stroke-linecap="round"/><path class="f" d="M32 4.5a3 3 0 0 1 4.2 0l3.3 3.3a3 3 0 0 1 0 4.2L24 27.5l-8 2 2-8z"/></svg>
-<div>
+<div class="home-grid">
+<section class="card" aria-labelledby="workspace-signing-title">
+<span class="numbered">01</span>
 <h2 id="workspace-signing-title">Electronic signatures</h2>
-<p>Find agreements and follow their signing progress.</p>
-<a class="button primary" href="/workspace/signing">{{signing_label}}</a>
+<p class="card-lede">Find agreements and follow their signing progress.</p>
+<ol class="list">
+<li class="row"><span class="tile">PDF</span><span class="grow"><b>Upload a PDF</b><span>Place signature and initials fields on its pages.</span></span></li>
+<li class="row"><span class="tile accent">SIG</span><span class="grow"><b>Send for signature</b><span>Recipients receive their own signing link.</span></span></li>
+<li class="row"><span class="tile good">LOG</span><span class="grow"><b>Follow the progress</b><span>See who opened, signed or declined.</span></span></li>
+</ol>
+<div class="actions"><a class="button secondary" href="/workspace/signing">Open agreements</a></div>
+</section>
+<section class="card" aria-labelledby="start-title">
+<span class="numbered">02</span>
+<h2 id="start-title">Start something</h2>
+<nav class="start-list" aria-labelledby="start-title">
 {{workflows_link}}
 {{team_link}}
 {{account_security}}
 {{organization_link}}
 <a class="button secondary" href="/workspace/reports">Reports</a>
-</div>
+</nav>
 </section>
 </div>
 </main>
+</div>
 </body>
 </html>

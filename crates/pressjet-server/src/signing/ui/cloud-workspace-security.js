@@ -28,6 +28,7 @@ async function refreshIdentities() {
     row.textContent = signer.name + " · " + signer.email + " ";
     const revoke = document.createElement("button");
     revoke.type = "button";
+    revoke.className = "secondary";
     revoke.textContent = "Withdraw confirmation";
     revoke.addEventListener("click", () => action(revoke, async () => {
       await api(identities + "/" + encodeURIComponent(signer.id), "DELETE");

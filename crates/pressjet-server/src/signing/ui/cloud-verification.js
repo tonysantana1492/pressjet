@@ -2,10 +2,20 @@
 
 const form = document.getElementById("verify-document");
 const status = document.getElementById("verify-status");
+const picked = document.getElementById("verify-file");
+form.elements.pdf.addEventListener("change", () => {
+  const file = form.elements.pdf.files[0];
+  picked.hidden = !file;
+  if (!file) return;
+  picked.querySelector(".name").textContent = file.name;
+  picked.querySelector(".size").textContent = `${Math.max(1, Math.round(file.size / 1024))} KB`;
+});
 form.addEventListener("submit", async event => {
   event.preventDefault();
   const button = event.submitter;
   const file = form.elements.pdf.files[0];
+  status.dataset.result = "";
+  delete status.dataset.sha;
   if (!file || file.size > 32 * 1024 * 1024) {
     status.textContent = "Choose a PDF up to 32 MB.";
     return;
@@ -20,6 +30,8 @@ form.addEventListener("submit", async event => {
       body: JSON.stringify({sha256})});
     if (!response.ok) throw new Error("Verification is temporarily unavailable.");
     const result = await response.json();
+    status.dataset.result = result.verified ? "match" : "nomatch";
+    status.dataset.sha = `${sha256.slice(0, 4)}…${sha256.slice(-4)}`;
     status.textContent = result.verified
       ? "This file matches a signed PDF registered with PressJet."
       : "No public match. The owner may have disabled public verification, or the file may differ from the signed copy.";

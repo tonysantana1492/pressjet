@@ -6,23 +6,109 @@
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self'; frame-src blob:; img-src 'self'; base-uri 'none'">
 <title>PressJet preview</title>
 <style>
-:root { color-scheme: light dark; font: 1rem system-ui; }
-body { margin: 0; display: grid; grid-template-rows: auto 1fr; height: 100dvh; }
-header { display: flex; gap: 1rem; flex-wrap: wrap; padding: .75rem 1rem; align-items: baseline; }
-pre { margin: 0 1rem; max-height: 30vh; overflow: auto; white-space: pre-wrap; }
-main { display: grid; grid-template-rows: auto 1fr; min-height: 0; }
-section { overflow: auto; padding: 1rem; }
-figure { position: relative; margin: 1rem 0; width: min(100%, var(--page-width)); }
+/* Press-room look of pressjet.dev: paper and ink, black keys with an orange edge, flat mono tags. */
+:root {
+  color-scheme: light;
+  --paper: #f7f5ee; --paper-deep: #efece3; --surface: #fffefa;
+  --ink: #152722; --black: #0b0b0b; --muted: #4a5a54; --faint: #8a948f;
+  --accent: #ff6038; --accent-ink: #a83214; --blue: #1f4fc9;
+  --good-wash: #e3f3e9; --good-ink: #17603c; --warn-wash: #fbf0d4; --warn-ink: #7a4f00;
+  --bad-wash: #fde8e6; --bad: #b42318; --wash: rgba(21, 39, 34, .07);
+  --head: Arial, Helvetica, sans-serif;
+  --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, "DejaVu Sans Mono", monospace;
+  font: 15px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  color: var(--ink); background: var(--paper);
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body { margin: 0; display: grid; grid-template-rows: auto 1fr; height: 100dvh; background: var(--paper); }
+
+header { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; min-height: 64px; padding: 10px 24px; border-bottom: 1.5px solid var(--ink); }
+.tile { display: inline-grid; place-items: center; flex: none; width: 30px; height: 30px; border: 1.5px solid var(--ink); border-radius: 7px; background: var(--surface); box-shadow: 2px 2px 0 var(--ink); font: 700 10.5px/1 var(--mono); }
+header strong { font: 700 19px/1 var(--head); letter-spacing: -.05em; white-space: nowrap; }
+.pill { display: inline-flex; align-items: center; gap: 7px; padding: 5px 8px; border-radius: 4px; background: var(--wash); color: var(--muted); font: 600 11px/1.2 var(--mono); letter-spacing: .05em; text-transform: uppercase; white-space: nowrap; }
+header [role=status]::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: currentColor; flex: none; }
+header [role=status][data-tone=good] { background: var(--good-wash); color: var(--good-ink); }
+header [role=status][data-tone=bad] { background: var(--bad-wash); color: var(--bad); }
+.pill.warn { background: var(--warn-wash); color: var(--warn-ink); }
+.pill.bad { background: var(--bad-wash); color: var(--bad); }
+.pill.ink { background: var(--ink); color: #fff; }
+.grow { flex: 1; }
+.keys { display: flex; gap: 10px; margin-left: auto; }
+.keys button, .keys a {
+  display: inline-flex; align-items: center; justify-content: center; min-height: 40px; padding: 0 16px;
+  border: 1.5px solid var(--black); border-radius: 10px; background: var(--black); color: #fff;
+  box-shadow: 0 3px 0 var(--accent); font: 700 14px/1 system-ui, sans-serif; text-decoration: none; white-space: nowrap; cursor: pointer;
+}
+.keys button { background: var(--surface); color: var(--black); box-shadow: 0 3px 0 var(--black); }
+.keys button:active, .keys a:active { transform: translateY(2px); box-shadow: 0 1px 0 var(--black); }
+.keys a:active { box-shadow: 0 1px 0 var(--accent); }
+.keys button:disabled { opacity: .5; cursor: wait; transform: none; }
+:focus-visible { outline: 3px solid var(--blue); outline-offset: 3px; }
+
+main { display: grid; grid-template-columns: minmax(0, 1fr) minmax(320px, 400px); min-height: 0; }
+.stage {
+  display: flex; flex-direction: column; min-height: 0; padding: 24px; overflow: auto;
+  background-color: var(--paper-deep);
+  background-image: linear-gradient(rgba(31, 79, 201, .07) 1px, transparent 1px), linear-gradient(90deg, rgba(31, 79, 201, .07) 1px, transparent 1px);
+  background-size: 22px 22px;
+}
+iframe { flex: 1; width: 100%; min-height: 0; border: 1.5px solid var(--ink); border-radius: 10px; background: #fff; box-shadow: 5px 5px 0 var(--ink); }
+section { display: flex; flex-direction: column; align-items: center; gap: 16px; }
+.tools { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 10px; min-height: 34px; }
+.tools label { display: inline-flex; align-items: center; gap: 8px; font: 600 11px var(--mono); letter-spacing: .05em; text-transform: uppercase; color: var(--muted); }
+select { min-height: 34px; padding: 0 10px; border: 1.5px solid var(--ink); border-radius: 8px; background: var(--surface); color: var(--ink); font: 600 13px var(--mono); }
+#selection { margin: 0; padding: 5px 8px; border-radius: 4px; background: #eef3fc; color: var(--blue); font: 600 11px var(--mono); }
+#selection:empty { display: none; }
+figure { position: relative; margin: 0 0 16px; width: min(100%, var(--page-width)); border: 1.5px solid var(--ink); background: #fff; box-shadow: 10px 12px 0 rgba(21, 39, 34, .14); }
 figure img { width: 100%; display: block; background: white; }
-figure button { position: absolute; border: 1px solid #0041c2; background: #e5efff55; color: #00266b; font: 0.75rem system-ui; padding: 0; overflow: hidden; }
-figure button:focus-visible { outline: 3px solid #c63e00; }
-[hidden] { display: none; }
-iframe { border: 0; width: 100%; height: 100%; }
+figure button {
+  position: absolute; display: flex; align-items: flex-start; padding: 0 3px; overflow: hidden; text-align: left;
+  border: 1.5px dashed var(--blue); border-radius: 2px; background: rgba(31, 79, 201, .07);
+  color: var(--blue); font: 600 10px/1.4 var(--mono); white-space: nowrap; text-overflow: ellipsis; cursor: pointer;
+}
+figure button:hover { border-style: solid; border-color: var(--accent); background: rgba(255, 96, 56, .12); color: var(--accent-ink); }
+figure button:focus-visible { outline: 3px solid var(--accent); outline-offset: 1px; }
+
+aside { display: flex; flex-direction: column; gap: 14px; min-height: 0; padding: 20px; overflow: auto; border-left: 1.5px solid var(--ink); }
+.report-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
+aside h2 { margin: 0; font: 700 22px/1.1 var(--head); letter-spacing: -.045em; }
+.counts { display: flex; gap: 6px; }
+ol { display: flex; flex-direction: column; gap: 14px; margin: 0; padding: 0 5px 5px 0; list-style: none; }
+.finding { display: flex; flex-direction: column; gap: 6px; padding: 14px 16px; border: 1.5px solid var(--ink); border-radius: 12px; background: var(--surface); box-shadow: 5px 5px 0 var(--ink); }
+.finding.error { box-shadow: 5px 5px 0 var(--accent); }
+.finding .top { display: flex; justify-content: space-between; gap: 10px; font: 500 11.5px var(--mono); letter-spacing: .04em; text-transform: uppercase; }
+.finding .code { color: #8a5a00; overflow-wrap: anywhere; }
+.finding.error .code { color: var(--bad); }
+.finding .page { flex: none; color: var(--muted); }
+.finding b { font-size: 14.5px; line-height: 1.35; overflow-wrap: anywhere; }
+.finding .where { font: 11.5px/1.4 var(--mono); color: var(--muted); overflow-wrap: anywhere; }
+.finding .fix { margin: 0; font-size: 13px; color: var(--muted); }
+.empty { padding: 14px 16px; border: 1.5px dashed var(--faint); border-radius: 10px; background: var(--paper-deep); color: var(--muted); font-size: 13.5px; }
+pre {
+  flex: none; margin: auto 0 0; max-height: 30vh; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere;
+  padding: 14px 16px; border-radius: 10px; background: var(--black); color: #e8e6df; font: 11.5px/1.7 var(--mono);
+}
+pre::before { content: "pressjet dev · log"; display: block; color: #7d7d7d; }
+
+@media (max-width: 900px) {
+  body { height: auto; min-height: 100dvh; }
+  header { padding: 10px 16px; }
+  main { display: block; }
+  .stage { height: 74vh; padding: 16px; }
+  aside { border-left: 0; border-top: 1.5px solid var(--ink); padding: 20px 16px 28px; overflow: visible; }
+  pre { margin-top: 4px; }
+}
+@media (max-width: 560px) {
+  .grow { display: none; }
+  .keys { width: 100%; }
+  .keys button, .keys a { flex: 1; }
+}
 </style>
 </head>
 <body>
-<header><strong>PressJet preview</strong><span role="status">Rendering</span><button id="toggle" disabled>Inspect layout</button><a hidden download="preview.pdf">Download PDF</a></header>
-<main><pre hidden></pre><iframe title="Document preview"></iframe><section hidden aria-label="Page layout"><label>Page <select></select></label><p id="selection" role="status"></p><figure></figure></section></main>
+<header><span class="tile" aria-hidden="true">PJ</span><strong>PressJet preview</strong><span role="status" class="pill">Rendering</span><span class="pill" id="revision" hidden></span><span class="grow"></span><span class="keys"><button id="toggle" disabled>Inspect layout</button><a hidden download="preview.pdf">Download PDF</a></span></header>
+<main><div class="stage"><iframe title="Document preview"></iframe><section hidden aria-label="Page layout"><div class="tools"><label>Page <select></select></label><p id="selection" role="status"></p></div><figure></figure></section></div><aside aria-label="Layout report"><div class="report-head"><h2>Layout report</h2><span class="counts"></span></div><ol id="findings"><li class="empty">Waiting for the first render.</li></ol><pre hidden></pre></aside></main>
 <script>
 const status = document.querySelector('[role=status]');
 const diagnostics = document.querySelector('pre');
@@ -32,9 +118,51 @@ const inspect = document.querySelector('#toggle');
 const overlay = document.querySelector('section');
 const select = document.querySelector('select');
 const sheet = document.querySelector('figure');
+const revisionTag = document.querySelector('#revision');
+const findings = document.querySelector('#findings');
+const counts = document.querySelector('.counts');
 let revision;
 let layout;
 let inspectedRevision;
+let shownFindings;
+function element(tag, className, text) {
+  const node = document.createElement(tag);
+  if (className) node.className = className;
+  if (text !== undefined) node.textContent = text;
+  return node;
+}
+function drawFindings(next) {
+  const items = next.report?.diagnostics ?? [];
+  const key = JSON.stringify([Boolean(next.report), next.error ?? null, items]);
+  if (key === shownFindings) return;
+  shownFindings = key;
+  const errors = items.filter((item) => item.severity === 'error').length;
+  const warnings = items.filter((item) => item.severity === 'warning').length;
+  const others = items.length - errors - warnings;
+  counts.replaceChildren(
+    element('span', errors ? 'pill bad' : 'pill', errors + (errors === 1 ? ' error' : ' errors')),
+    element('span', warnings ? 'pill warn' : 'pill', warnings + (warnings === 1 ? ' warning' : ' warnings')),
+    ...(others ? [element('span', 'pill', others + ' other')] : []),
+  );
+  counts.hidden = !next.report;
+  if (!items.length) {
+    findings.replaceChildren(element('li', 'empty', next.error
+      ? 'This revision did not render. The log below has the reason.'
+      : next.report ? 'No findings for this revision.' : 'Waiting for the first render.'));
+    return;
+  }
+  findings.replaceChildren(...items.map((item) => {
+    const card = element('li', 'finding' + (item.severity === 'error' ? ' error' : ''));
+    const top = element('span', 'top');
+    top.append(element('span', 'code', item.code ?? item.severity ?? 'finding'));
+    if (item.page !== undefined && item.page !== null) top.append(element('span', 'page', 'Page ' + item.page));
+    card.append(top);
+    if (item.message) card.append(element('b', '', item.message));
+    if (item.pointer) card.append(element('span', 'where', item.pointer));
+    if (item.fix) card.append(element('p', 'fix', item.fix));
+    return card;
+  }));
+}
 function drawPage() {
   if (overlay.hidden || !layout) return;
   const page = layout.pages[select.selectedIndex];
@@ -94,12 +222,17 @@ async function refresh() {
     }
     status.textContent = next.error ? (objectUrl ? 'Showing last good revision' : 'Render failed')
       : next.report ? next.report.pageCount + ' pages' : 'Rendering';
+    status.dataset.tone = next.error ? 'bad' : next.report ? 'good' : '';
+    revisionTag.textContent = 'Rev ' + next.revision;
+    revisionTag.hidden = next.revision === undefined || next.revision === null;
     diagnostics.textContent = [next.error, ...(next.report?.diagnostics ?? []).map(
       (item) => [item.code, item.pointer, item.message].filter(Boolean).join(' ')
     )].filter(Boolean).join('\n');
     diagnostics.hidden = !diagnostics.textContent;
+    drawFindings(next);
   } catch (error) {
     status.textContent = error.message;
+    status.dataset.tone = 'bad';
   } finally {
     setTimeout(refresh, 500);
   }

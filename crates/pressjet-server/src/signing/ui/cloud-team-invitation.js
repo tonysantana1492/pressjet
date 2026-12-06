@@ -26,6 +26,10 @@ button.addEventListener("click", async () => {
     if (response.status === 202) {
       status.textContent = "Check your work email and open the verification link in this browser.";
       status.hidden = false;
+      const em = document.createElement("em");
+      em.textContent = "your inbox.";
+      document.getElementById("invitation-title").replaceChildren("Check ", em);
+      button.textContent = "Resend link";
       return;
     }
     const payload = await response.json();

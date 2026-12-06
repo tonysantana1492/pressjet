@@ -23,7 +23,8 @@
       toggle.setAttribute("aria-expanded", String(open));
       items.hidden = !open;
     };
-    const init = () => setOpen(toggle.hasAttribute("data-active") || (preferences()[name] ?? !narrow.matches));
+    // The current group opens; the others stay folded under their numbers unless the reader opened them.
+    const init = () => setOpen(toggle.hasAttribute("data-active") || (preferences()[name] ?? false));
     init();
     narrow.addEventListener("change", init);
     toggle.addEventListener("click", () => {
@@ -70,6 +71,27 @@
       }
     }
   });
+
+  /* Page title in the pressjet.dev voice: its last word in Georgia italic, then an orange period. */
+  const title = document.querySelector(".pj-content h1");
+  if (title) {
+    const link = title.querySelector(":scope > .headerlink");
+    const last = [...title.childNodes].filter((node) => node !== link).pop();
+    const words = last?.nodeType === Node.TEXT_NODE ? /^([\s\S]*\s)(\S+)\s*$/.exec(last.textContent) : null;
+    if (words) {
+      const em = document.createElement("em");
+      em.textContent = words[2];
+      last.textContent = words[1];
+      last.after(em);
+    }
+    if (!/[.?!:…]\s*$/.test(title.textContent.replace(link?.textContent ?? "", ""))) {
+      const dot = document.createElement("span");
+      dot.className = "pj-dot";
+      dot.setAttribute("aria-hidden", "true");
+      dot.textContent = ".";
+      link ? link.before(dot) : title.append(dot);
+    }
+  }
 
   /* Tables scroll inside their own rounded container. */
   for (const table of document.querySelectorAll(".pj-content table")) {

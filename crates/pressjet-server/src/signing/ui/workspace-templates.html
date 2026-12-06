@@ -2,37 +2,69 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#f7f5ee">
 <title>Templates and forms · PressJet Cloud</title>
 <link rel="icon" href="/pressjet-icon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="/signing.css">
 <script src="/cloud-workspace-templates.js" defer></script>
 </head>
 <body>
-<header class="app-top"><a class="brand" href="/workspace"><img src="/pressjet-icon.svg" width="36" height="36" alt=""><span>Workspace</span></a></header>
-<main class="app-main panel">
-<div class="page-title"><h1>Templates and forms</h1></div>
-<details class="card" open>
-<summary>Create an agreement template</summary>
+<div class="cloud">
+<aside class="side" aria-label="PressJet Cloud">
+<a class="brand" href="/workspace"><img src="/pressjet-icon.svg" alt="" width="36" height="36"><span>PressJet</span><span class="kick">Cloud</span></a>
+<div class="workspace-chip"><span class="mark" aria-hidden="true">WS</span><span><b>Workspace</b><span>PressJet Cloud</span></span></div>
+<nav aria-label="Workspace">
+<ol>
+<li><a href="/workspace"><span>01</span>Home</a></li>
+<li><a href="/workspace/signing"><span>02</span>Agreements</a></li>
+<li><a href="/workspace/templates" aria-current="page"><span>03</span>Templates and forms</a></li>
+<li><a href="/workspace/workflows"><span>04</span>Workflows</a></li>
+<li><a href="/workspace/reports"><span>05</span>Reports</a></li>
+</ol>
+<p class="side-label">Workspace</p>
+<ol>
+<li><a href="/workspace/team"><span>06</span>Team</a></li>
+<li><a href="/workspace/settings"><span>07</span>Settings</a></li>
+<li><a href="/workspace/security"><span>08</span>Account security</a></li>
+<li><a href="/workspace/privacy"><span>09</span>Recipient privacy</a></li>
+<li><a href="/workspace/administration"><span>10</span>Administration</a></li>
+</ol>
+<p class="side-label">Organization</p>
+<ol>
+<li><a href="/workspace/organization"><span>11</span>Organization and billing</a></li>
+</ol>
+</nav>
+<div class="side-foot"><button type="button" class="secondary" id="cloud-sign-out">Sign out</button></div>
+</aside>
+<main class="cloud-main">
+<p class="masthead"><b>PressJet Cloud</b><i aria-hidden="true">✦</i><span>Templates and forms</span><a class="push" href="/workspace/signing">Agreements →</a></p>
+<header class="page-head">
+<div class="page-title"><span class="crumb">Workspace</span><h1>Templates <em>and forms</em><span class="dot"></span></h1><p>Publish a template once, then send it, open it as a public form, or send it to a whole CSV.</p></div>
+</header>
+<div class="templates-grid">
+<details class="card fold" open>
+<summary><span class="numbered">01</span><span class="fold-title">Create an agreement template</span></summary>
 <form id="template-form" class="form-fields">
-<div class="split">
+<div class="pair">
 <label>Template identifier <input name="key" maxlength="64" pattern="[A-Za-z0-9_:\-]+" required></label>
 <label>Document title <input name="title" maxlength="120" required></label>
 </div>
 <label>Agreement text <textarea name="body" rows="7" maxlength="12000" required placeholder="This agreement is between {{customer}} and Example Co."></textarea></label>
-<p>Use <code>{{customer}}</code> to insert a value for each agreement. Publish another version with the same identifier to update the template.</p>
-<div id="template-roles" class="panel"></div>
+<p class="fine">Use <code>{{customer}}</code> to insert a value for each agreement. Publish another version with the same identifier to update the template.</p>
+<div id="template-roles" class="field-rows"></div>
 <div class="actions"><button id="add-role" class="secondary" type="button">Add recipient role</button><button class="primary" type="submit">Publish version</button></div>
 <p class="notice-bar" id="template-status" role="status"></p>
 </form>
 </details>
-<section class="card panel" aria-labelledby="published-title">
+<section class="card form-fields published" aria-labelledby="published-title">
+<span class="numbered">02</span>
 <h2 id="published-title">Published templates</h2>
 <label>Template and version <select id="published-template"><option value="">Select a template</option></select></label>
 <p class="notice-bar" id="published-status" role="status"></p>
-<div id="template-actions" hidden>
-<details>
-<summary>Generate one agreement</summary>
+<div id="template-actions" class="tools" hidden>
+<details name="template-tool">
+<summary><span class="tile accent">SIG</span><span class="grow"><b>Generate one agreement</b><span>Fill in the values, preview the PDF and send it.</span></span></summary>
 <form id="send-from-template" class="form-fields">
 <div id="send-values" class="form-fields"></div>
 <div id="send-recipients" class="form-fields"></div>
@@ -41,40 +73,43 @@
 <p class="notice-bar" id="send-status" role="status"></p>
 </form>
 </details>
-<details>
-<summary>Publish a public form</summary>
+<details name="template-tool">
+<summary><span class="tile">FORM</span><span class="grow"><b>Publish a public form</b><span>Anyone with the link fills it in and signs as the visitor role.</span></span></summary>
 <form id="publish-form" class="form-fields">
 <label>Form title <input name="title" maxlength="120" required></label>
 <label>Role assigned to the visitor <select name="visitorRole" required></select></label>
-<div class="actions">
+<div class="pair">
 <label>Hours until the form closes <input name="hours" type="number" min="1" max="720" value="168" required></label>
 <label>Submission limit <input name="limit" type="number" min="1" max="1000" value="100" required></label>
 </div>
 <div id="form-recipients" class="form-fields"></div>
-<div id="visitor-fields" class="panel"></div>
-<button id="add-visitor-field" class="secondary" type="button">Add form field</button>
-<div class="actions"><button class="primary" type="submit">Publish form</button></div>
+<div id="visitor-fields" class="field-rows"></div>
+<div class="actions"><button id="add-visitor-field" class="secondary" type="button">Add form field</button><button class="primary" type="submit">Publish form</button></div>
 <p class="notice-bar" id="public-form-status" role="status"></p>
 </form>
 </details>
-<details>
-<summary>Send in bulk</summary>
+<details name="template-tool">
+<summary><span class="tile good">CSV</span><span class="grow"><b>Send in bulk</b><span>One agreement per CSV row.</span></span></summary>
 <form id="batch-form" class="form-fields">
-<p id="batch-columns"></p>
+<p id="batch-columns" class="fine mono"></p>
 <label>CSV file <input name="file" type="file" accept=".csv,text/csv"></label>
-<label>Or paste CSV <textarea name="csv" rows="6" maxlength="524288"></textarea></label>
+<label>Or paste CSV <textarea name="csv" class="code" rows="6" maxlength="524288"></textarea></label>
 <div class="actions"><button class="secondary" type="submit">Preview rows</button><button id="send-batch" class="primary" type="button" disabled>Queue valid rows</button></div>
 <p class="notice-bar" id="batch-status" role="status"></p>
-<ol id="batch-rows"></ol>
+<ol id="batch-rows" class="batch-rows"></ol>
 </form>
 </details>
 </div>
 </section>
-<section class="card panel" aria-labelledby="forms-title">
+<section class="card links" aria-labelledby="forms-title">
+<span class="numbered">03</span>
 <h2 id="forms-title">Public links</h2>
 <p class="notice-bar" id="form-list-status" role="status"></p>
-<ul id="form-list"></ul>
+<ul id="form-list" class="row-list"></ul>
+<p class="empty-hint">Published public forms appear here.</p>
 </section>
+</div>
 </main>
+</div>
 </body>
 </html>
