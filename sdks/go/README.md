@@ -1,10 +1,12 @@
 # PressJet Go SDK
 
-**Beta 9** · [Install this SDK from the versioned GitHub release](https://github.com/tonysantana1492/pressjet/blob/main/docs/beta.md#choose-an-sdk).
+**Beta 9** · [Documentation](https://pressjet.dev/docs/sdks/go/) · [What PressJet does](https://pressjet.dev/docs/features/)
 
-The official Go client for [PressJet](https://github.com/tonysantana1492/pressjet), an open PDF
-rendering service. Build a document tree with typed builders, send it to a PressJet server, and get
-PDF bytes back. Standard library only; Go 1.26 or newer.
+The official Go client for [PressJet](https://pressjet.dev/), self-hosted PDF infrastructure. Render
+PDFs from HTML or a document tree built with typed builders, render stored templates one at a time
+or in batches, merge, overlay, rasterize, encrypt and sign PDFs (PAdES), and run e-signature
+agreements stored in your own database, all through a PressJet server. Standard library only;
+Go 1.26 or newer.
 
 ## Install
 

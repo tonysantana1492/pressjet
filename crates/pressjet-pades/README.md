@@ -25,9 +25,9 @@ assert!(report.valid);
 
 Levels above B-B take a `TimestampAuthority` and a `RevocationSource` in `Services`; `extend`
 adds them to an existing signature without its key. See the
-[user guide](../../docs/pdf-signatures.md), the
-[architecture](../../plans/digital-signatures/architecture.md) and the
-[threat model](../../plans/digital-signatures/threat-model.md).
+[user guide](https://pressjet.dev/docs/pdf-signatures/), the
+[architecture](https://github.com/tonysantana1492/pressjet/blob/main/plans/digital-signatures/architecture.md) and the
+[threat model](https://github.com/tonysantana1492/pressjet/blob/main/plans/digital-signatures/threat-model.md).
 
 Benchmarks: `cargo run --release -p pressjet-pades --features testkit --example bench`.
 Fuzzing (nightly and a C++ compiler): `cd crates/pressjet-pades/fuzz && cargo +nightly fuzz run signatures`.
