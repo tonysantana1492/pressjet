@@ -1,3 +1,7 @@
+---
+description: "PDF/A-2b, 3b, 4 and 4f, PDF/UA-1 and UA-2, Factur-X and PAdES in PressJet: what is generated and how each profile is validated."
+---
+
 # PDF standards and accessibility
 
 The table distinguishes generation or validation support in PressJet, its automated checks, and

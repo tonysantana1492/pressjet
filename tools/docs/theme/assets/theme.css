@@ -574,3 +574,4 @@ h1:hover .headerlink, h2:hover .headerlink, h3:hover .headerlink, h4:hover .head
   .pj-header, .pj-sidebar, .pj-toc, .pj-pager, .pj-meta, .pj-copy, .pj-toc-inline, .pj-release { display: none !important; }
   .pj-main { padding: 0; }
 }
+@media (max-width: 720px) { .pj-website { display: none; } }

@@ -4,18 +4,18 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1" />
     <meta name="theme-color" content="#f7f5ee" />
-    <title>PressJet features · Layout, barcodes, signatures and PDF standards</title>
+    <title>PressJet features · Templates, PDF editing, signatures, e-signing and standards</title>
     <link rel="icon" href="../pressjet-icon.svg" />
     <link rel="preload" href="../assets/fonts/Geist-Variable.woff2" as="font" type="font/woff2" crossorigin />
     <link rel="stylesheet" href="../assets/site.css" />
     <link rel="stylesheet" href="../assets/press.css" />
     <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Caveat:wght@500;600;700&amp;family=Permanent+Marker&amp;display=swap" />
     <link rel="canonical" href="https://pressjet.dev/features/" />
-    <meta name="description" content="Flexbox layout, print HTML, pagination, vector barcodes, page verification, PAdES signatures, PDF/A and PDF/UA, layout checks and an MCP server, in one engine." />
+    <meta name="description" content="Everything PressJet does: Flexbox and print HTML layout, templates with a versioned registry, charts and barcodes, forms, merge, redaction and encryption, PDF/A, PDF/UA and Factur-X, PAdES signatures, e-signature workflows, SDKs, MCP and integrations." />
     <meta property="og:type" content="website" />
     <meta property="og:url" content="https://pressjet.dev/features/" />
-    <meta property="og:title" content="PressJet features · Layout, barcodes, signatures and PDF standards" />
-    <meta property="og:description" content="Flexbox layout, print HTML, pagination, vector barcodes, page verification, PAdES signatures, PDF/A and PDF/UA, layout checks and an MCP server, in one engine." />
+    <meta property="og:title" content="PressJet features · Templates, PDF editing, signatures, e-signing and standards" />
+    <meta property="og:description" content="Everything PressJet does: Flexbox and print HTML layout, templates with a versioned registry, charts and barcodes, forms, merge, redaction and encryption, PDF/A, PDF/UA and Factur-X, PAdES signatures, e-signature workflows, SDKs, MCP and integrations." />
     <meta property="og:site_name" content="PressJet" />
     <meta property="og:image" content="https://pressjet.dev/assets/pressjet-social-invoice-batch.jpg" />
     <meta name="twitter:card" content="summary_large_image" />
@@ -55,7 +55,11 @@
           <a href="#codes"><svg class="icon s26 tone-plum" aria-hidden="true"><use href="../assets/icons.svg#barcode" /></svg>Marks and codes</a>
           <a href="#trust"><svg class="icon s26 tone-green" aria-hidden="true"><use href="../assets/icons.svg#seal" /></svg>Trust and standards</a>
           <a href="#quality"><svg class="icon s26 tone-sun" aria-hidden="true"><use href="../assets/icons.svg#verify" /></svg>Quality checks</a>
+          <a href="#templates"><svg class="icon s26 tone-sky" aria-hidden="true"><use href="../assets/icons.svg#template" /></svg>Templates</a>
+          <a href="#pdf-operations"><svg class="icon s26 tone-sun" aria-hidden="true"><use href="../assets/icons.svg#merge" /></svg>Edit PDFs</a>
+          <a href="#esign"><svg class="icon s26 tone-green" aria-hidden="true"><use href="../assets/icons.svg#signers" /></svg>E-signing</a>
           <a href="#agents"><svg class="icon s26 tone-ember" aria-hidden="true"><use href="../assets/icons.svg#ai" /></svg>Agents and editors</a>
+          <a href="#integrations"><svg class="icon s26 tone-ember" aria-hidden="true"><use href="../assets/icons.svg#plugin" /></svg>Integrations</a>
         </nav>
             </div>
           </div>
@@ -106,6 +110,50 @@
         </div>
       </section>
 
+      <section class="wrap stack" id="templates" style="padding-block: 32px; gap: 18px">
+        <div class="group-head"><svg class="icon s34 tone-sky" aria-hidden="true"><use href="../assets/icons.svg#template" /></svg><h2>Templates and data</h2><p>Design once, render with data</p></div>
+        <div class="grid-cards feature-grid-pairs">
+          <a class="card feature-card" id="templates-card" href="../templates/"><div class="art"><img src="../assets/templates/invoice.png" alt="Invoice rendered by PressJet from a template and JSON data" loading="lazy" /></div><div class="body"><span class="kicker" style="font-size: 12px">Templates · field · each</span><b class="title">Design it once, fill it with data</b><span class="muted">Text, images, barcodes and charts bind to fields and lists repeat across pages. Render from the CLI, every SDK, MCP or by ID over HTTP.</span><code>pressjet.renderTemplate("invoice", data)</code><span class="card-action">See templates →</span></div></a>
+          <a class="card feature-card" id="charts" href="../docs/guides/charts/"><div class="art"><img src="../assets/features/chart.png" alt="Bar chart of quarterly revenue and costs, rendered by PressJet" loading="lazy" /></div><div class="body"><span class="kicker" style="font-size: 12px">Bar · Line · Area · Pie · Donut · Scatter</span><b class="title">Charts from your numbers</b><span class="muted">Vector charts with selectable text, a legend and an optional data table, filled from the document or template data.</span><code>{"type": "chart", "kind": "bar"}</code><span class="card-action">Draw a chart →</span></div></a>
+          <a class="card feature-card" id="registry" href="../docs/guides/template-registry/"><div class="art" aria-hidden="true"><div class="art-tiles"><span class="on">r3 · active</span><span class="">r2</span><span class="">r1</span><span class="ghost">preview</span><span class="ghost">rollback</span></div></div><div class="body"><span class="kicker" style="font-size: 12px">Template registry</span><b class="title">Version, activate, roll back</b><span class="muted">Store templates on your server as revisions, preview them with sample data, activate one for every replica and go back in one call.</span><code>PUT /admin/v1/projects/{id}/templates/invoice</code><span class="card-action">Set up the registry →</span></div></a>
+          <a class="card feature-card" id="batches" href="../docs/durable-jobs/#batches"><div class="art" aria-hidden="true"><div class="art-tiles"><span class="on">10,000 records</span><span class="ghost">→</span><span class="">1 merged PDF</span><span class="ghost">or 10,000 files</span><span class="">signed webhook</span></div></div><div class="body"><span class="kicker" style="font-size: 12px">Batches · Durable jobs</span><b class="title">Render thousands at once</b><span class="muted">A batch renders one template for up to 10,000 records in the background, merged into one PDF or one file each, and calls your webhook when it ends.</span><code>POST /v1/templates/invoice/batch</code><span class="card-action">Run a batch →</span></div></a>
+        </div>
+      </section>
+
+      <section class="wrap stack" id="pdf-operations" style="padding-block: 32px; gap: 18px">
+        <div class="group-head"><svg class="icon s34 tone-sun" aria-hidden="true"><use href="../assets/icons.svg#merge" /></svg><h2>Edit existing PDFs</h2><p>Forms, merge, redact, encrypt</p></div>
+        <div class="grid-cards feature-grid-pairs">
+          <a class="card feature-card" id="forms" href="../docs/guides/forms/"><div class="art"><img src="../assets/features/form.png" alt="Fillable form with a text field, dropdown, checkbox and signature field, rendered by PressJet" loading="lazy" /></div><div class="body"><span class="kicker" style="font-size: 12px">AcroForm · PDF/UA</span><b class="title">Fillable forms</b><span class="muted">Text fields, dropdowns, checkboxes, radio buttons and signature fields from JSON or HTML. Fill and flatten existing forms in Rust or the CLI.</span><code>{"type": "field", "kind": "text"}</code><span class="card-action">Build a form →</span></div></a>
+          <a class="card feature-card" id="merge" href="../docs/pdf-operations/"><div class="art" aria-hidden="true"><div class="art-tiles"><span class="">p.1</span><span class="">p.2</span><span class="on">p.3</span><span class="ghost">rotate</span><span class="ghost">split</span><span class="">stamp</span></div></div><div class="body"><span class="kicker" style="font-size: 12px">Merge · Pages · Overlay</span><b class="title">Merge, reorder and stamp</b><span class="muted">Merge PDFs keeping their tags, reorder, rotate, split and extract pages, and paint stamps, signature images and watermarks over existing pages.</span><code>POST /v1/merge</code><span class="card-action">Work with pages →</span></div></a>
+          <a class="card feature-card" id="redaction" href="../docs/guides/redaction/"><div class="art" aria-hidden="true"><div class="art-redact"><i></i><i class="bar"></i><i></i><i class="bar short"></i><i></i></div></div><div class="body"><span class="kicker" style="font-size: 12px">Plan · Preview · Apply</span><b class="title">Redaction that removes the text</b><span class="muted">Find names, numbers or regions, review a preview, then write a new PDF where the redacted content is gone, not hidden under a box.</span><code>pressjet redact apply in.pdf plan.json out.pdf</code><span class="card-action">Redact a PDF →</span></div></a>
+          <a class="card feature-card" id="encryption" href="../docs/pdf-signatures/#encrypt"><div class="art" aria-hidden="true"><div class="art-tiles"><span class="on">AES-256</span><span class="">owner password</span><span class="ghost">print</span><span class="ghost">copy</span><span class="ghost">edit</span></div></div><div class="body"><span class="kicker" style="font-size: 12px">AES-256 · Permissions</span><b class="title">Lock it before it leaves</b><span class="muted">Protect a finished PDF with user and owner passwords and choose whether readers may print, copy or edit it.</span><code>POST /v1/encrypt</code><span class="card-action">Encrypt a PDF →</span></div></a>
+        </div>
+      </section>
+
+      <section class="wrap stack" id="esign" style="padding-block: 32px; gap: 18px">
+        <div class="group-head"><svg class="icon s34 tone-green" aria-hidden="true"><use href="../assets/icons.svg#signers" /></svg><h2>Electronic signing</h2><p>Send agreements for signature</p></div>
+        <div class="grid-cards feature-grid-pairs">
+          <a class="card feature-card" id="sign-mode" href="../docs/signing/"><div class="art" aria-hidden="true"><div class="art-tiles"><span class="on">sender page</span><span class="">signer page</span><span class="">32 signers</span><span class="ghost">stages</span></div></div><div class="body"><span class="kicker" style="font-size: 12px">PressJet Sign</span><b class="title">Signing with pages included</b><span class="muted">Send an agreement to signers in sequence or in parallel stages, record their consent and seal the final PDF with signed evidence.</span><code>pressjet signing serve</code><span class="card-action">Set up PressJet Sign →</span></div></a>
+          <a class="card feature-card" id="cloud-mode" href="../docs/cloud/"><div class="art" aria-hidden="true"><div class="art-tiles"><span class="on">16 PDFs</span><span class="">128 recipients</span><span class="">embedded</span><span class="">webhooks</span><span class="ghost">bulk send</span><span class="ghost">SSO</span></div></div><div class="body"><span class="kicker" style="font-size: 12px">PressJet Cloud</span><b class="title">A full e-signature platform you host</b><span class="muted">Envelopes with roles, reminders, embedded signing, webhooks, templates, bulk send, teams with SSO, and qualified signatures through eID Easy and CSC.</span><code>/cloud/v1/envelopes</code><span class="card-action">Explore PressJet Cloud →</span></div></a>
+          <a class="card feature-card" id="signing-api-mode" href="../docs/integrations/databases/"><div class="art" aria-hidden="true"><div class="art-tiles"><span class="on">PostgreSQL</span><span class="">MySQL</span><span class="">MongoDB</span><span class="">SQLite</span><span class="ghost">your DB</span></div></div><div class="body"><span class="kicker" style="font-size: 12px">Signing API</span><b class="title">Agreements in your own database</b><span class="muted">PressJet processes each step and returns the state; your application stores it next to its own data. Tested with PostgreSQL, MySQL, MongoDB and SQLite.</span><code>POST /v1/signing/decide</code><span class="card-action">Use your own database →</span></div></a>
+          <a class="card feature-card" id="compare-esign" href="../docs/vs/docusign/"><div class="art" aria-hidden="true"><div class="art-tiles"><span class="on">self-hosted</span><span class="">PAdES B-LTA</span><span class="">audit chain</span><span class="ghost">free</span></div></div><div class="body"><span class="kicker" style="font-size: 12px">Compare</span><b class="title">PressJet or Docusign?</b><span class="muted">Where a self-hosted platform fits, and where a managed service is the better choice.</span><code>docs/vs/docusign</code><span class="card-action">Read the comparison →</span></div></a>
+        </div>
+      </section>
+
+      <section class="wrap stack" id="integrations" style="padding-block: 32px; gap: 18px">
+        <div class="group-head"><svg class="icon s34 tone-ember" aria-hidden="true"><use href="../assets/icons.svg#plugin" /></svg><h2>Works with your stack</h2><p>Languages, runtimes, services and deployment</p></div>
+        <div class="stack-rows">
+          <a class="stack-row" href="../docs/sdks/"><b>SDKs</b><span class="stack-tiles"><span>TypeScript</span><span>Python</span><span>Go</span><span>PHP</span><span>Rust</span></span></a>
+          <a class="stack-row" href="../docs/run-modes/"><b>Runtimes</b><span class="stack-tiles"><span>Linux</span><span>macOS</span><span>Docker</span><span>Node.js</span><span>Browsers</span><span>Edge workers</span><span>WebAssembly</span></span></a>
+          <a class="stack-row" href="../docs/guides/browser/"><b>Frameworks</b><span class="stack-tiles"><span>React</span><span>Preact</span><span>Vue</span><span>Svelte</span><span>react-pdf</span></span></a>
+          <a class="stack-row" href="../docs/integrations/"><b>Storage</b><span class="stack-tiles"><span>PostgreSQL</span><span>MySQL</span><span>MongoDB</span><span>SQLite</span><span>S3</span><span>MinIO</span></span></a>
+          <a class="stack-row" href="../docs/integrations/"><b>Identity and keys</b><span class="stack-tiles"><span>OIDC</span><span>Google</span><span>Microsoft</span><span>eID Easy</span><span>CSC</span><span>PKCS#11 HSM</span><span>AWS KMS</span><span>Azure Key Vault</span><span>Google Cloud KMS</span></span></a>
+          <a class="stack-row" href="../docs/integrations/"><b>Services</b><span class="stack-tiles"><span>SMTP</span><span>Stripe</span><span>Webhooks</span><span>Prometheus</span><span>SIEM</span></span></a>
+          <a class="stack-row" href="../docs/self-hosting/"><b>Deploy</b><span class="stack-tiles"><span>Docker Compose</span><span>Kubernetes</span><span>Helm</span><span>KEDA</span><span>Vercel</span></span></a>
+          <a class="stack-row" href="../docs/agents/"><b>Agents</b><span class="stack-tiles"><span>MCP</span><span>Claude Code</span><span>Codex</span><span>Cursor</span><span>VS Code</span></span></a>
+        </div>
+      </section>
+
       <section class="wrap" style="padding-top: 48px; padding-bottom: 80px">
         <div class="cta-box">
           <h2 class="h3" style="max-width: 620px">Try rendering <em>HTML or JSON</em>.</h2>
@@ -121,9 +169,9 @@
             <a class="brand" href="../"><img src="../pressjet-icon.svg" alt="" width="30" height="30" />PressJet</a>
             <span>Self-hosted PDF infrastructure: render JSON and HTML, fill templates, edit and sign PDFs, and run e-signature workflows.</span>
           </div>
-          <nav aria-label="Product"><b>Product</b><a href="../features/">Features</a><a href="../templates/">Templates</a><a href="../signing/">Signing</a><a href="../benchmarks/">Benchmarks</a><a href="../playground/">Playground</a><a href="../template-builder/">Template builder</a></nav>
+          <nav aria-label="Product"><b>Product</b><a href="../features/">Features</a><a href="../templates/">Templates</a><a href="../signing/">Signing</a><a href="../benchmarks/">Benchmarks</a><a href="../playground/">Playground</a><a href="../template-builder/">Template builder</a><a href="../tools/">All tools</a><a href="../pricing/">Pricing</a></nav>
           <nav aria-label="Developers"><b>Developers</b><a href="../get-started/">Get started</a><a href="../beta.html">Install beta</a><a href="../docs/">Docs</a><a href="../docs/changelog/">Changelog</a><a href="../html-to-pdf/">HTML to PDF</a><a href="https://github.com/tonysantana1492/pressjet">GitHub</a></nav>
-          <nav aria-label="Learn"><b>Learn</b><a href="../use-cases/">Use cases</a><a href="../faq/">FAQ</a><a href="../docs/comparison/">Compare alternatives</a><a href="../digital-signatures/">Digital signatures</a><a href="../blog/">Blog</a><a href="https://github.com/tonysantana1492/pressjet/discussions">Discussions</a><a href="https://github.com/sponsors/tonysantana1492">Sponsor</a></nav>
+          <nav aria-label="Learn"><b>Learn</b><a href="../use-cases/">Use cases</a><a href="../faq/">FAQ</a><a href="../compare/">Compare</a><a href="../digital-signatures/">Digital signatures</a><a href="../blog/">Blog</a><a href="https://github.com/tonysantana1492/pressjet/discussions">Discussions</a><a href="https://github.com/sponsors/tonysantana1492">Sponsor</a></nav>
         </div>
         <div class="footer-base"><span>© 2026 Tony Santana. PressJet is a project by <a href="https://tonysantana.dev" rel="author">Tony Santana</a>.</span><a href="../assets/NOTICES.txt">Logo and font notices</a></div>
       </div>
