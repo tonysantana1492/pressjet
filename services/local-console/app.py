@@ -1,8 +1,8 @@
 """Run the PressJet console locally with the standard Python library."""
 from contextlib import contextmanager
-import base64
 import hashlib
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import ipaddress
 import json
 import os
 from pathlib import Path
@@ -43,10 +43,14 @@ ADMIN_ROUTES = [
     ("GET", f"projects/({SEGMENT})/templates/({SEGMENT})", "projects/{}/templates/{}", ("revision",)),
     ("PUT", f"projects/({SEGMENT})/templates/({SEGMENT})", "projects/{}/templates/{}", ("activate",)),
     ("POST", f"projects/({SEGMENT})/templates/({SEGMENT})/activate", "projects/{}/templates/{}/activate", ()),
+    ("POST", f"projects/({SEGMENT})/templates/preview", "projects/{}/templates/preview", ()),
     ("GET", f"projects/({SEGMENT})/usage", "projects/{}/usage", ("from", "to")),
 ]
 QUERY_VALUE = re.compile(r"[A-Za-z0-9_.:-]{1,200}")
-SCRATCH = "preview-draft"
+# Seconds a connected client may stay silent before the console drops it.
+CLIENT_TIMEOUT = float(os.getenv("PRESSJET_CONSOLE_CLIENT_TIMEOUT", "30"))
+# Hosts a plain http admin URL may name: the admin token never leaves this machine on the way there.
+LOCAL_HOSTS = {"localhost", "host.docker.internal"}
 
 
 class NoRedirect(urllib.request.HTTPRedirectHandler):
@@ -127,7 +131,10 @@ def upstream(method, path, *, token, body=None):
     except (urllib.error.URLError, OSError) as error:
         raise Problem(502, "The Pressjet server could not be reached") from error
     with response:
-        content = response.read(UPSTREAM_LIMIT + 1)
+        try:
+            content = response.read(UPSTREAM_LIMIT + 1)
+        except OSError as error:
+            raise Problem(502, "The Pressjet server stopped answering") from error
         if len(content) > UPSTREAM_LIMIT:
             raise Problem(502, "The Pressjet server answered with too much data")
         return response.status, content, response.headers.get_content_type()
@@ -145,7 +152,31 @@ def usage_per_day(report):
     return days
 
 
+def admin_url_problem(url):
+    """Why an admin URL is refused, or None. The admin token travels in every request to it."""
+    try:
+        parts = urllib.parse.urlsplit(url)
+        host = parts.hostname
+        parts.port
+    except ValueError:
+        return "PRESSJET_ADMIN_URL is not a valid URL"
+    if parts.scheme not in ("http", "https") or not parts.netloc or not host:
+        return "PRESSJET_ADMIN_URL must be an http or https URL with a host, such as https://pressjet.example.com"
+    if parts.username or parts.password or parts.query or parts.fragment:
+        return "PRESSJET_ADMIN_URL must not hold credentials, a query or a fragment"
+    if parts.scheme == "http":
+        try:
+            local = ipaddress.ip_address(host).is_loopback
+        except ValueError:
+            local = host.lower() in LOCAL_HOSTS
+        if not local:
+            return "PRESSJET_ADMIN_URL must be https unless it names this machine: the admin token would travel in clear"
+    return None
+
+
 class Console(BaseHTTPRequestHandler):
+    timeout = CLIENT_TIMEOUT
+
     def log_message(self, *_args):
         pass
 
@@ -208,6 +239,9 @@ class Console(BaseHTTPRequestHandler):
             self.send(error.status, {"error": str(error)})
         except (ValueError, RecursionError):
             self.send(400, {"error": "Invalid request"})
+        except TimeoutError:
+            # A client that stalled: nothing more is read from it or written to it.
+            self.close_connection = True
         except sqlite3.Error:
             self.send(500, {"error": "Local database could not complete the request"})
         except OSError:
@@ -245,13 +279,18 @@ class Console(BaseHTTPRequestHandler):
         raise Problem(405 if known else 404, "Unknown route")
 
     def pass_through(self, status, content, kind, path=""):
+        if 200 <= status < 300 and not content.strip():
+            # 204 and other empty successes (a revoked key) have no JSON to relay.
+            return self.send(200, {})
         if kind not in ("application/json", "application/problem+json"):
             return self.send(502 if status < 400 else status, {"error": "The Pressjet server did not answer with JSON"})
-        if status == 200 and path.endswith("/usage"):
-            report = json.loads(content)
-            report["perDay"] = usage_per_day(report)
-            return self.send(200, report)
-        self.send(status, json.loads(content) if content else {})
+        try:
+            answer = json.loads(content) if content else {}
+            if status == 200 and path.endswith("/usage"):
+                answer["perDay"] = usage_per_day(answer)
+        except (ValueError, TypeError, AttributeError, RecursionError) as error:
+            raise Problem(502, "The Pressjet server answered with an unexpected shape") from error
+        self.send(status, answer)
 
     def project_key(self):
         key = self.headers.get("X-Project-Key", "")
@@ -262,34 +301,18 @@ class Console(BaseHTTPRequestHandler):
     def project_key_route(self, path, query):
         key = self.project_key()
         if self.command == "GET" and path == "documents":
-            pairs = [(n, query[n][0]) for n in ("limit", "after") if n in query and QUERY_VALUE.fullmatch(query[n][0])]
+            pairs = []
+            for name in ("limit", "after"):
+                for value in query.get(name, [])[:1]:
+                    if not QUERY_VALUE.fullmatch(value):
+                        raise Problem(400, f"Invalid {name}")
+                    pairs.append((name, value))
             status, content, kind = upstream("GET", "/v1/documents" + ("?" + urllib.parse.urlencode(pairs) if pairs else ""), token=key)
             return self.pass_through(status, content, kind)
         if self.command == "GET" and re.fullmatch(r"batches/bat_[0-9a-f]{32}", path):
             status, content, kind = upstream("GET", "/v1/" + path, token=key)
             return self.pass_through(status, content, kind)
-        if self.command == "POST" and path == "preview":
-            return self.preview(key)
         raise Problem(404, "Unknown route")
-
-    def preview(self, key):
-        """Preview a draft: store it as a scratch template, render it with the project's key and rasterize it."""
-        body = self.body()
-        project = body.get("project")
-        template, sample = body.get("template"), body.get("sample")
-        if not (isinstance(project, str) and re.fullmatch(SEGMENT, project) and isinstance(template, dict) and isinstance(sample, dict)):
-            raise Problem(400, "Send project, template and sample")
-        status, content, kind = upstream(
-            "PUT", f"/admin/v1/projects/{project}/templates/{SCRATCH}?activate=true", token=ADMIN_TOKEN, body=template)
-        if status >= 300:
-            return self.pass_through(status, content, kind)
-        status, pdf, kind = upstream("POST", f"/v1/templates/{SCRATCH}/render", token=key, body={"version": 1, "data": sample})
-        if status != 200 or kind != "application/pdf":
-            return self.pass_through(status, pdf, kind)
-        encoded = base64.b64encode(pdf).decode()
-        status, content, kind = upstream("POST", "/v1/rasterize", token=key,
-                                         body={"version": 1, "bytes": encoded, "options": {"scale": 1, "maximumPages": 4}})
-        self.pass_through(status, content, kind)
 
     def projects(self):
         with database() as db:
@@ -393,8 +416,8 @@ def main():
     if bool(ADMIN_URL) != bool(ADMIN_TOKEN_FILE):
         raise SystemExit("Set both PRESSJET_ADMIN_URL and PRESSJET_ADMIN_TOKEN_FILE, or neither")
     if ADMIN_URL:
-        if urllib.parse.urlsplit(ADMIN_URL).scheme not in ("http", "https"):
-            raise SystemExit("PRESSJET_ADMIN_URL must be an http or https URL")
+        if problem := admin_url_problem(ADMIN_URL):
+            raise SystemExit(problem)
         with open(ADMIN_TOKEN_FILE, "rb") as handle:
             ADMIN_TOKEN = handle.read(1025).decode().strip()
         if not 32 <= len(ADMIN_TOKEN) <= 1024:

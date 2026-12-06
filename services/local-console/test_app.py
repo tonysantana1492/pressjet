@@ -1,6 +1,7 @@
 """Console in admin mode against a stub admin API: python3 -m unittest services/local-console/test_app.py"""
 import json
 import os
+import socket
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 import subprocess
@@ -30,6 +31,11 @@ class Stub(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(data)
 
+    def empty(self, status):
+        self.send_response(status)
+        self.send_header("Content-Length", "0")
+        self.end_headers()
+
     def handle_any(self):
         length = int(self.headers.get("Content-Length") or 0)
         body = json.loads(self.rfile.read(length)) if length else None
@@ -43,6 +49,18 @@ class Stub(BaseHTTPRequestHandler):
             return self.reply(201, {"id": "key_1", "project": body["project"], "name": "ci", "kind": "secret", "secret": SECRET})
         if path == "/admin/v1/keys" and self.command == "GET":
             return self.reply(200, {"keys": [{"id": "key_1", "name": "ci", "kind": "secret", "revokedAt": None}], "next": None})
+        if path == "/admin/v1/keys/key_1" and self.command == "DELETE":
+            return self.empty(204)
+        if path == "/admin/v1/keys/key_odd" and self.command == "DELETE":
+            return self.empty(200)
+        if path == "/admin/v1/projects/prj_1/templates/preview" and self.command == "POST":
+            if body.get("template", {}).get("broken"):
+                return self.reply(422, {"code": "invalid_template", "status": 422, "detail": "/root/1: unknown node \"bogus\""})
+            return self.reply(200, {"totalPages": 1, "pages": [{"pageNumber": 1, "width": 1, "height": 1, "dataUrl": "data:image/png;base64,AAAA"}], "pdfBase64": "JVBERg=="})
+        if path == "/admin/v1/projects/prj_odd/usage":
+            return self.reply(200, {"days": [{"day": "2026-12-01", "byOperation": 5}]})
+        if path == "/admin/v1/projects/prj_list/usage":
+            return self.reply(200, ["not", "an", "object"])
         if path.startswith("/admin/v1/projects/prj_1/templates/invoice") and self.command == "PUT":
             if body.get("broken"):
                 return self.reply(422, {"code": "invalid_template", "status": 422, "detail": "/root/1: unknown node \"bogus\""})
@@ -69,7 +87,7 @@ class ConsoleTest(unittest.TestCase):
         token = Path(cls.folder.name, "admin-token")
         token.write_text(ADMIN_TOKEN + "\n")
         env = {**os.environ, "PRESSJET_CONSOLE_KEY": CONSOLE_KEY, "PRESSJET_CONSOLE_PORT": "0",
-               "PRESSJET_ADMIN_URL": f"http://127.0.0.1:{cls.stub.server_port}", "PRESSJET_ADMIN_TOKEN_FILE": str(token),
+               "PRESSJET_ADMIN_URL": f"http://127.0.0.1:{cls.stub.server_port}", "PRESSJET_ADMIN_TOKEN_FILE": str(token), "PRESSJET_CONSOLE_CLIENT_TIMEOUT": "1",
                "PRESSJET_CONSOLE_DB": str(Path(cls.folder.name, "unused.sqlite3"))}
         cls.process = subprocess.Popen([sys.executable, str(APP)], env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
         cls.origin = cls.process.stdout.readline().strip()
@@ -144,12 +162,82 @@ class ConsoleTest(unittest.TestCase):
         self.assertEqual(json.loads(body)["seenKey"], f"Bearer {SECRET}")
         self.assertEqual(self.call("GET", "/key/documents")[0], 400)
 
+    def test_revoking_a_key_answers_although_the_server_sends_no_body(self):
+        status, body = self.call("DELETE", "/admin/keys/key_1")
+        self.assertEqual((status, json.loads(body)), (200, {}))
+        status, body = self.call("DELETE", "/admin/keys/key_odd")
+        self.assertEqual((status, json.loads(body)), (200, {}))
+        self.assertIn(("DELETE", "/admin/v1/keys/key_1", f"Bearer {ADMIN_TOKEN}", None), SEEN)
+
+    def test_a_draft_previews_through_the_admin_route_and_stores_nothing(self):
+        draft = {"template": {"root": []}, "data": {"n": 1}, "options": {"scale": 1, "maximumPages": 4}}
+        status, body = self.call("POST", "/admin/projects/prj_1/templates/preview", draft)
+        self.assertEqual(status, 200)
+        self.assertEqual(json.loads(body)["pages"][0]["dataUrl"][:22], "data:image/png;base64,")
+        self.assertEqual(SEEN[-1], ("POST", "/admin/v1/projects/prj_1/templates/preview", f"Bearer {ADMIN_TOKEN}", draft))
+        self.assertFalse([entry for entry in SEEN if entry[0] == "PUT" and "preview" in entry[1]])
+        status, body = self.call("POST", "/admin/projects/prj_1/templates/preview", {**draft, "template": {"broken": True}})
+        problem = json.loads(body)
+        self.assertEqual((status, problem["code"]), (422, "invalid_template"))
+        self.assertIn("unknown node", problem["detail"])
+
+    def test_the_old_scratch_preview_is_gone(self):
+        status, _ = self.call("POST", "/key/preview", {"project": "prj_1", "template": {}, "sample": {}}, headers={"X-Project-Key": SECRET})
+        self.assertEqual(status, 404)
+        self.assertFalse([entry for entry in SEEN if "preview-draft" in entry[1]])
+
+    def test_an_unexpected_server_shape_is_a_502_with_json(self):
+        for project in ("prj_odd", "prj_list"):
+            status, body = self.call("GET", f"/admin/projects/{project}/usage")
+            self.assertEqual(status, 502, project)
+            self.assertIn("error", json.loads(body))
+
+    def test_document_listing_refuses_a_bad_limit_or_cursor(self):
+        for query in ("limit=1;2", "after=" + "x" * 300, "after=a%20b"):
+            status, body = self.call("GET", "/key/documents?" + query, headers={"X-Project-Key": SECRET})
+            self.assertEqual(status, 400, query)
+            self.assertIn("error", json.loads(body))
+        status, _ = self.call("GET", "/key/documents?limit=5&after=doc_1", headers={"X-Project-Key": SECRET})
+        self.assertEqual(status, 200)
+        self.assertEqual(SEEN[-1][1], "/v1/documents?limit=5&after=doc_1")
+
+    def test_a_client_that_stalls_is_dropped(self):
+        host, port = self.origin[len("http://"):].split(":")
+        with socket.create_connection((host, int(port)), timeout=10) as client:
+            client.sendall((f"POST /admin/keys HTTP/1.1\r\nHost: {host}:{port}\r\nContent-Type: application/json\r\n"
+                            f"Authorization: Bearer {CONSOLE_KEY}\r\nContent-Length: 100\r\n\r\n{{\"pro").encode())
+            self.assertEqual(client.recv(1024), b"", "the console closes the connection when the body never arrives")
+
     def test_oversized_bodies_are_refused(self):
         request = Request(self.origin + "/admin/keys", b"{}", method="POST", headers={
             "Content-Type": "application/json", "Authorization": f"Bearer {CONSOLE_KEY}", "Content-Length": str(2 << 20)})
         with self.assertRaises(HTTPError) as caught:
             urlopen(request, timeout=20)
         self.assertEqual(caught.exception.code, 413)
+
+
+class AdminUrlTest(unittest.TestCase):
+    def refused(self, url):
+        token = tempfile.NamedTemporaryFile("w", suffix=".token")
+        token.write(ADMIN_TOKEN)
+        token.flush()
+        env = {**os.environ, "PRESSJET_CONSOLE_KEY": CONSOLE_KEY, "PRESSJET_CONSOLE_PORT": "0",
+               "PRESSJET_ADMIN_URL": url, "PRESSJET_ADMIN_TOKEN_FILE": token.name}
+        try:
+            process = subprocess.run([sys.executable, str(APP)], env=env, capture_output=True, text=True, timeout=2)
+        except subprocess.TimeoutExpired:
+            return None
+        finally:
+            token.close()
+        return process.stderr if process.returncode else None
+
+    def test_the_admin_url_needs_a_host_and_clear_http_stays_on_this_machine(self):
+        for url in ("pressjet.example.com", "http://", "https:///x", "ftp://localhost", "http://pressjet.example.com",
+                    "http://10.0.0.5:8080", "http://user:pw@127.0.0.1:1", "http://127.0.0.1:99999"):
+            self.assertIsNotNone(self.refused(url), url)
+        self.assertIn("clear", self.refused("http://pressjet.example.com"))
+        for url in ("http://127.0.0.1:1", "http://localhost:1", "http://[::1]:1", "http://host.docker.internal:8080", "https://pressjet.example.com"):
+            self.assertIsNone(self.refused(url), url)
 
 
 if __name__ == "__main__":

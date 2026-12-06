@@ -69,7 +69,7 @@ pre.notice { white-space: pre-wrap; font: .85rem ui-monospace, monospace; }
   <div class="bar">
     <label>Console key <input id="console-key" type="password" autocomplete="off"></label>
     <label>Project <select id="project"><option value="">No project</option></select></label>
-    <label>Project key, for preview and documents <input id="project-key" type="password" autocomplete="off" placeholder="pj_sk_..."></label>
+    <label>Project key, for documents <input id="project-key" type="password" autocomplete="off" placeholder="pj_sk_..."></label>
   </div>
 </header>
 <nav id="tabs"></nav>
@@ -181,7 +181,7 @@ const views = {
         h('div', {class: 'secret'}, key.secret),
         h('div', {class: 'actions'},
           h('button', {onclick: () => navigator.clipboard && navigator.clipboard.writeText(key.secret)}, 'Copy'),
-          key.kind === 'secret' && h('button', {class: 'quiet', onclick: () => { $('project-key').value = key.secret; clear(); }}, 'Use for preview and documents'),
+          key.kind === 'secret' && h('button', {class: 'quiet', onclick: () => { $('project-key').value = key.secret; clear(); }}, 'Use for documents'),
           h('button', {class: 'quiet', onclick: clear}, 'I have saved it'))));
       await reload();
     })}, 'Issue key');
@@ -215,11 +215,20 @@ const views = {
       await loadRevisions();
       return h('div', {class: 'notice'}, 'Stored revision ' + saved.revision + (saved.active ? ' and activated it.' : '. It is not active yet.'));
     }); };
-    const preview = () => { diagnostics.replaceChildren(); return guarded(pages, async () => {
-      const done = await api('POST', '/key/preview', {project, template: parse(source.value, 'The template'), sample: parse(sample.value, 'The sample data')}, true);
-      const images = done.pages.filter((p) => /^data:image\/png;base64,[A-Za-z0-9+\/=]+$/.test(p.dataUrl));
-      return images.map((p) => h('img', {src: p.dataUrl, alt: 'Page ' + p.pageNumber + ' of ' + done.totalPages}));
-    }); };
+    const previewButton = h('button', {onclick: () => preview()}, 'Preview');
+    let previewing = false;
+    const preview = async () => {
+      if (previewing) return;
+      previewing = true; previewButton.disabled = true; diagnostics.replaceChildren();
+      try {
+        await guarded(pages, async () => {
+          const done = await api('POST', '/admin/projects/' + encodeURIComponent(project) + '/templates/preview',
+            {template: parse(source.value, 'The template'), data: parse(sample.value, 'The sample data'), options: {scale: 1, maximumPages: 4}});
+          const images = done.pages.filter((p) => /^data:image\/png;base64,[A-Za-z0-9+\/=]+$/.test(p.dataUrl));
+          return images.map((p) => h('img', {src: p.dataUrl, alt: 'Page ' + p.pageNumber + ' of ' + done.totalPages}));
+        });
+      } finally { previewing = false; previewButton.disabled = false; }
+    };
     const open = (row) => h('div', {class: 'row'}, h('strong', {}, row.id),
       h('span', {}, h('span', {class: 'tag'}, 'latest ' + row.latestRevision), row.activeRevision == null ? h('span', {class: 'tag'}, 'inactive') : h('span', {class: 'tag ok'}, 'active ' + row.activeRevision)),
       h('span'), h('button', {class: 'quiet', onclick: () => { id.value = row.id; guarded(diagnostics, async () => {
@@ -228,12 +237,12 @@ const views = {
         if (rev) source.value = JSON.stringify((await api('GET', base() + '?revision=' + rev.revision)).template, null, 2);
         await loadRevisions();
       }); }}, 'Edit'));
-    return [h('section', {}, h('h2', {}, 'Templates'), rowsOf(data.templates.filter((t) => t.id !== 'preview-draft'), open),
-      h('p', {class: 'muted'}, 'Preview stores the draft as the scratch template "preview-draft", renders it with the project key and shows the pages. It never changes the template you are editing.')),
+    return [h('section', {}, h('h2', {}, 'Templates'), rowsOf(data.templates, open),
+      h('p', {class: 'muted'}, 'Preview renders the draft with the sample data and shows its pages. It stores nothing, changes no template and is not counted in the project\'s usage.')),
       h('section', {}, h('h2', {}, 'Editor'),
         h('div', {class: 'form'}, field('Template ID', id)),
         h('div', {class: 'editor'}, field('Template', source), field('Sample data', sample)),
-        h('div', {class: 'actions'}, h('button', {onclick: preview}, 'Preview'), h('button', {class: 'quiet', onclick: () => store(false)}, 'Store revision'),
+        h('div', {class: 'actions'}, previewButton, h('button', {class: 'quiet', onclick: () => store(false)}, 'Store revision'),
           h('button', {onclick: () => store(true)}, 'Store and activate'), h('button', {class: 'quiet', onclick: loadRevisions}, 'Show revisions')),
         diagnostics, pages, revisions)];
   },

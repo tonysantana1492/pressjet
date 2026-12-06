@@ -58,11 +58,16 @@ Open `http://127.0.0.1:8789`, enter the console key, and use the tabs:
 - **Usage**: operations, pages and bytes per day for a date range.
 - **Documents**: the project's saved documents and the status of a batch by its ID.
 
-Preview, documents and batches belong to a project's API key, not to the admin token, so paste a
-secret key of the project into the header field. The browser sends it with each of those requests; the
-console forwards it as the bearer and keeps nothing. Preview stores the draft as the scratch template
-`preview-draft` (activating it), renders it through `/v1/templates/preview-draft/render` and rasterizes
-the PDF; the template you edit is never touched, but one operation of the plan is used per preview.
+Documents and batches belong to a project's API key, not to the admin token, so paste a secret key
+of the project into the header field. The browser sends it with each of those requests; the console
+forwards it as the bearer and keeps nothing. The key decides which project's documents are listed,
+whatever project is chosen above. Preview needs no key: it goes through the admin token to
+`POST /admin/v1/projects/{project}/templates/preview`, which checks the draft, renders it and stores
+nothing, so it changes no template, takes no template slot and is not counted in the project's usage.
+
+`PRESSJET_ADMIN_URL` must be an `https` URL with a host. Plain `http` is accepted only for this
+machine (`localhost`, a loopback address or `host.docker.internal`), because the admin token travels
+in every request and would cross the network in clear to any other host.
 
 The console is a proxy. The admin token stays in the console process; the browser holds only the
 console key. The console forwards a fixed list of admin routes with a fixed list of query names,
