@@ -14,6 +14,8 @@ import type {
   BinaryInput,
   BlockNode,
   BoxProperties,
+  ChartNode,
+  ChartProperties,
   DocumentNode,
   DocumentProperties,
   FieldNode,
@@ -23,6 +25,8 @@ import type {
   PageNode,
   PageProperties,
   Style,
+  SvgNode,
+  SvgProperties,
   TableNode,
   TableProperties,
   TextNode,
@@ -83,8 +87,19 @@ export interface BarcodeOptions extends BoxOptions {
   columns?: number | undefined;
 }
 
+/** Options of {@link svg}. */
+export interface SvgOptions extends BoxOptions {
+  /** HTTP(S) URL or a named destination starting with `#`. */
+  href?: string | undefined;
+  /** SVG markup, up to 128 KB, in the SVG namespace with a viewBox or dimensions. */
+  src: string;
+}
+
 /** Options of {@link table}. */
 export type TableOptions = Options<TableProperties> & Pick<TableProperties, "columns">;
+
+/** Options of {@link chart}. */
+export type ChartOptions = Options<ChartProperties> & Pick<ChartProperties, "kind">;
 
 /** Options of {@link pageNumber}. */
 export interface PageNumberOptions {
@@ -232,6 +247,16 @@ export function barcode(options: BarcodeOptions): BarcodeNode {
 }
 
 /**
+ * Builds inline SVG artwork, kept as vectors in the PDF. The engine draws the profile
+ * {@link SvgNode} describes and refuses what lies outside it.
+ */
+export function svg(options: SvgOptions): SvgNode {
+  const properties: SvgProperties = { src: options.src, ...boxProperties(options) };
+  if (options.href !== undefined) properties.href = options.href;
+  return { type: "svg", properties, children: [] };
+}
+
+/**
  * Builds a table from columns and rows. Each column is a header string or an object with a header,
  * width, align and style; each row lists one cell per column: a string, a number, `null` or a node.
  * The engine lays it out with a header row that repeats on every page and rows that never split.
@@ -247,6 +272,30 @@ export function table(options: TableOptions): TableNode {
   if (options.break !== undefined) properties.break = options.break;
   if (options.id !== undefined) properties.id = options.id;
   return { type: "table", properties, children: [] };
+}
+
+/**
+ * Builds a bar, line, area, pie, donut or scatter chart from its kind and data: `series` for all but
+ * scatter, `points` for scatter. Add `alt` (and `dataTable`) so the chart is accessible.
+ */
+export function chart(options: ChartOptions): ChartNode {
+  const properties: ChartProperties = { kind: options.kind };
+  if (options.alt !== undefined) properties.alt = options.alt;
+  if (options.categories !== undefined) properties.categories = options.categories;
+  if (options.series !== undefined) properties.series = options.series;
+  if (options.points !== undefined) properties.points = options.points;
+  if (options.stacked !== undefined) properties.stacked = options.stacked;
+  if (options.horizontal !== undefined) properties.horizontal = options.horizontal;
+  if (options.legend !== undefined) properties.legend = options.legend;
+  if (options.valueLabels !== undefined) properties.valueLabels = options.valueLabels;
+  if (options.grid !== undefined) properties.grid = options.grid;
+  if (options.dataTable !== undefined) properties.dataTable = options.dataTable;
+  if (options.axis !== undefined) properties.axis = options.axis;
+  if (options.style !== undefined) properties.style = options.style;
+  if (options.keepWithNext !== undefined) properties.keepWithNext = options.keepWithNext;
+  if (options.break !== undefined) properties.break = options.break;
+  if (options.id !== undefined) properties.id = options.id;
+  return { type: "chart", properties, children: [] };
 }
 
 /**

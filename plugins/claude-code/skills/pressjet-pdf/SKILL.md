@@ -61,6 +61,8 @@ Every node is `{"type", "properties", "children"}`; strings go only inside `text
 repeats its header row on every page and never splits a row. A column is a header string or
 `{"header", "width", "align", "style"}`; a cell is a string, a number, `None` or a node.
 `headerStyle` and `rowStyle` restyle the rows.
+A `chart` node (`kind`, `categories`, `series`, `alt`; `pressjet guide` lists the rest) draws a
+bar, line, area, pie, donut or scatter chart and never splits across pages.
 
 ## Rules
 
@@ -78,6 +80,8 @@ repeats its header row on every page and never splits a row. A column is a heade
 - Justified text: `textWrap: "pretty"`, and `hyphens: "auto"` with a `lang` for long words.
   Amount columns: `fontVariantNumeric: "tabular-nums"`. Equal-height cards: `maxLines` with
   `textOverflow: "ellipsis"`.
+- Cards: `boxShadow: "0 4pt 12pt rgba(0, 0, 0, 0.2)"` with a `borderRadius`; a header band:
+  `backgroundImage: "linear-gradient(90deg, #0ea5e9, #6366f1)"`.
 - Numbers are points; strings may use `mm`, `cm`, `in`, `%`. Colors are CSS colors.
 - Fonts: Helvetica (default), Times-Roman, Courier, Archivo, with bold and italic. Latin, Greek,
   Cyrillic, arrows, math and technical symbols are covered; emoji, CJK, Arabic and Hebrew are not.

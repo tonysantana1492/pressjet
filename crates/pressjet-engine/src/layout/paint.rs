@@ -15,7 +15,8 @@ use krilla::color::rgb;
 use krilla::configure::{Accessibility, Configuration, ConfigurationBuilder};
 use krilla::destination::{NamedDestination, XyzDestination};
 use krilla::error::KrillaError;
-use krilla::geom::{Path, PathBuilder, Point, Rect, Transform};
+use krilla::geom::{Path, PathBuilder, Point, Rect, Size, Transform};
+use krilla::mask::{Mask, MaskType};
 use krilla::metadata::Metadata;
 use krilla::num::NormalizedF32;
 use krilla::outline::{Outline, OutlineNode};
@@ -31,6 +32,7 @@ use krilla::text::{GlyphId, KrillaGlyph};
 use crate::fonts::fonts;
 use crate::layout::anchors;
 use crate::layout::paginate::LaidPage;
+use crate::layout::shadow::{BUDGET, BoxShadow, Shadow, ShadowBudget, ShadowCache};
 use crate::layout::style::{
     BOTTOM, BOTTOM_LEFT, BOTTOM_RIGHT, BorderStyle, Color, LEFT, Length, ObjectFit, RIGHT, Style,
     TOP, TOP_LEFT, TOP_RIGHT,
@@ -39,7 +41,7 @@ use crate::layout::tree::{Conformance, Kind, Node, Role, Structure};
 
 /// The control point distance that makes a cubic curve a quarter circle.
 /// The slant of synthesized italics: tan(14°), the oblique angle CSS uses by default.
-const SYNTHETIC_SLANT: f32 = 0.25;
+pub(super) const SYNTHETIC_SLANT: f32 = 0.25;
 const KAPPA: f32 = 4.0 * ((std::f32::consts::SQRT_2 - 1.0) / 3.0);
 
 #[derive(Clone, Copy)]
@@ -125,13 +127,209 @@ fn polygon(points: &[(f32, f32)]) -> Option<Path> {
     builder.finish()
 }
 
+/// Paints the background color, then the gradient over it, both filling the rounded box.
 fn paint_background(surface: &mut Surface, node: &Node, bounds: Bounds) {
-    let Some(color) = node.style.background else { return };
+    let gradient = node.style.extras.as_deref().and_then(|extras| extras.background_image.as_ref());
+    let color = node.style.background;
+
+    if color.is_none() && gradient.is_none() {
+        return;
+    }
+
     let Some(path) = rounded_path(bounds, corner_radii(node, bounds)) else { return };
 
     surface.set_stroke(None);
-    surface.set_fill(Some(fill(color, paint_opacity(color, node))));
-    surface.draw_path(&path);
+
+    if let Some(color) = color {
+        surface.set_fill(Some(fill(color, paint_opacity(color, node))));
+        surface.draw_path(&path);
+    }
+
+    if let Some(gradient) = gradient {
+        // Each stop carries its color's alpha; the node's opacity applies to the whole paint.
+        let opacity = node.style.opacity.unwrap_or(1.0).clamp(0.0, 1.0);
+
+        surface.set_fill(Some(Fill {
+            paint: gradient.paint(bounds.x, bounds.y, bounds.width, bounds.height),
+            opacity: NormalizedF32::new(opacity).unwrap_or(NormalizedF32::ONE),
+            rule: FillRule::NonZero,
+        }));
+        surface.draw_path(&path);
+    }
+}
+
+/// A node's shadows in the order they are painted, the last first, each with the rounded box it
+/// fills or blurs (the node's box moved and grown by the spread), that box's corner radii and the
+/// shadow's opacity. Shadows that paint nothing are left out.
+fn shadow_shapes<'a>(
+    node: &'a Node,
+    bounds: Bounds,
+    box_shadow: &'a BoxShadow,
+) -> impl Iterator<Item = (&'a Shadow, Bounds, [f32; 4], f32)> + 'a {
+    let radii = corner_radii(node, bounds);
+    let opacity = node.style.opacity.unwrap_or(1.0).clamp(0.0, 1.0);
+
+    box_shadow.shadows.iter().rev().filter_map(move |shadow| {
+        let spread = shadow.spread;
+        let shape = Bounds {
+            x: bounds.x + shadow.x - spread,
+            y: bounds.y + shadow.y - spread,
+            width: bounds.width + 2.0 * spread,
+            height: bounds.height + 2.0 * spread,
+        };
+        let alpha = shadow.color.alpha * opacity;
+
+        if shape.width <= 0.0 || shape.height <= 0.0 || alpha <= 0.0 {
+            return None;
+        }
+
+        // A rounded corner grows and shrinks with the spread; a square one stays square.
+        let limit = 0.5 * shape.width.min(shape.height);
+        let shape_radii = radii
+            .map(|radius| if radius > 0.0 { (radius + spread).clamp(0.0, limit) } else { 0.0 });
+
+        Some((shadow, shape, shape_radii, alpha))
+    })
+}
+
+/// The nodes of a page some of whose blurred shadows the painter leaves out, because their new
+/// masks would pass the document's mask budget even at their lowest resolution, in the order
+/// [`paint_node`] paints them, each with how many of its shadows are left out.
+/// `budget` holds the masks of the pages before, as the painter's cache does.
+pub(super) fn shadows_left_out<'a>(
+    node: &'a Node,
+    parent: (f32, f32),
+    budget: &mut ShadowBudget,
+    left_out: &mut Vec<(&'a Node, usize)>,
+) {
+    let bounds = Bounds {
+        x: parent.0 + node.frame.left,
+        y: parent.1 + node.frame.top,
+        width: node.frame.width,
+        height: node.frame.height,
+    };
+
+    if bounds.width > 0.0
+        && bounds.height > 0.0
+        && let Some(box_shadow) =
+            node.style.extras.as_deref().and_then(|extras| extras.box_shadow.as_ref())
+    {
+        let mut missing = 0;
+
+        for (shadow, shape, radii, _) in shadow_shapes(node, bounds, box_shadow) {
+            missing += usize::from(
+                !shadow.is_sharp() && !budget.admits(shape.width, shape.height, radii, shadow.blur),
+            );
+        }
+        if missing > 0 {
+            left_out.push((node, missing));
+        }
+    }
+
+    if matches!(node.kind, Kind::Page | Kind::View) {
+        // Children are painted in the order they were written; most are already in it.
+        if node.children.iter().is_sorted_by_key(|child| child.paint_index) {
+            for child in &node.children {
+                shadows_left_out(child, (bounds.x, bounds.y), budget, left_out);
+            }
+        } else {
+            let mut children: Vec<&Node> = node.children.iter().collect();
+
+            children.sort_by_key(|child| child.paint_index);
+            for child in children {
+                shadows_left_out(child, (bounds.x, bounds.y), budget, left_out);
+            }
+        }
+    }
+}
+
+/// Paints the node's shadows outside its box, the first on top, as CSS outer shadows: each is the
+/// rounded box moved, grown by its spread and blurred, and none is painted under the box itself.
+/// A blurred shadow is its color drawn through a mask image the document shares with every
+/// shadow of the same size; a new mask that would pass the document's budget is made coarser,
+/// and a shadow whose mask passes it even then is left out.
+/// Kept out of line: few nodes have shadows.
+#[cold]
+#[inline(never)]
+fn paint_shadows(
+    surface: &mut Surface,
+    node: &Node,
+    bounds: Bounds,
+    box_shadow: &BoxShadow,
+    tags: &mut Tags,
+) {
+    let radii = corner_radii(node, bounds);
+
+    for (shadow, shape, shape_radii, alpha) in shadow_shapes(node, bounds, box_shadow) {
+        let painted = if shadow.is_sharp() {
+            None
+        } else {
+            match tags.shadows.image(shape.width, shape.height, shape_radii, shadow.blur) {
+                Ok(painted) => Some(painted),
+                // Past the document's mask budget the shadow is left out; `check` reports it.
+                Err(BUDGET) => continue,
+                Err(reason) => {
+                    tags.refusal.get_or_insert_with(|| format!("{reason} at {}", box_shadow.place));
+                    return;
+                }
+            }
+        };
+        let (center_x, center_y) = (shape.x + shape.width / 2.0, shape.y + shape.height / 2.0);
+        let area = match &painted {
+            Some(painted) => Rect::from_xywh(
+                center_x - painted.center.0,
+                center_y - painted.center.1,
+                painted.size.0,
+                painted.size.1,
+            ),
+            None => Rect::from_xywh(shape.x, shape.y, shape.width, shape.height),
+        };
+        let Some(area) = area else { continue };
+        // The area the shadow covers, less the box: the two shapes filled even-odd.
+        let mut builder = PathBuilder::new();
+
+        builder.push_rect(area);
+        add_rounded(&mut builder, bounds, radii.map(|radius| (radius, radius)));
+
+        let Some(clip) = builder.finish() else { continue };
+
+        surface.push_clip_path(&clip, &FillRule::EvenOdd);
+
+        surface.set_stroke(None);
+        surface.set_fill(Some(fill(shadow.color, alpha)));
+
+        if let Some(painted) = painted {
+            // The color fills the image's area through the mask. Both are drawn at the area's
+            // origin, so every use of one mask writes the same mask group.
+            let size = Size::from_wh(painted.size.0, painted.size.1);
+            let local = Rect::from_xywh(0.0, 0.0, painted.size.0, painted.size.1);
+
+            if let Some((size, local)) = size.zip(local) {
+                let mask = {
+                    let mut builder = surface.stream_builder();
+                    let mut inner = builder.surface();
+
+                    inner.draw_image(painted.image, size);
+                    inner.finish();
+                    builder.finish()
+                };
+
+                surface.push_transform(&Transform::from_translate(area.left(), area.top()));
+                surface.push_mask(Mask::new(mask, MaskType::Alpha));
+                let mut builder = PathBuilder::new();
+                builder.push_rect(local);
+                if let Some(path) = builder.finish() {
+                    surface.draw_path(&path);
+                }
+                surface.pop();
+                surface.pop();
+            }
+        } else if let Some(path) = rounded_path(shape, shape_radii) {
+            surface.draw_path(&path);
+        }
+
+        surface.pop();
+    }
 }
 
 /// The band between the outer edge of the box and the inner edge of its borders.
@@ -918,6 +1116,10 @@ pub struct Tags {
     links: Vec<Link>,
     /// The glyphs of the text run being painted, kept to reuse its allocation.
     glyphs: Vec<KrillaGlyph>,
+    /// The shadow masks drawn so far, shared by every page.
+    shadows: ShadowCache,
+    /// Why painting cannot finish: the first shadow whose mask the image library refused.
+    refusal: Option<String>,
 }
 
 struct Link {
@@ -1015,14 +1217,20 @@ fn paint_node(
         surface.push_transform(transform);
     }
 
-    let decorated =
-        node.style.background.is_some() || node.frame.border.iter().any(|width| *width > 0.0);
+    let decorated = node.style.background.is_some()
+        || node.style.extras.is_some()
+        || node.frame.border.iter().any(|width| *width > 0.0);
 
     if bounds.width > 0.0 && bounds.height > 0.0 && decorated {
         if marking {
             surface.start_tagged(ContentTag::Artifact(Artifact::with_kind(ArtifactType::Layout)));
         }
 
+        if let Some(box_shadow) =
+            node.style.extras.as_deref().and_then(|extras| extras.box_shadow.as_ref())
+        {
+            paint_shadows(surface, node, bounds, box_shadow, tags);
+        }
         paint_background(surface, node, bounds);
         paint_borders(surface, node, bounds);
 
@@ -1364,6 +1572,8 @@ pub fn write(
         ua2: info.conformance.ua2,
         links: Vec::new(),
         glyphs: Vec::new(),
+        shadows: ShadowCache::default(),
+        refusal: None,
     };
     let destinations = anchors(pages);
     let by_name: HashMap<_, _> =
@@ -1379,6 +1589,9 @@ pub fn write(
         tags.page_height = page.height;
         paint_node(&mut surface, &page.node, 0.0, 0.0, &mut tags, tagged);
         surface.finish();
+        if let Some(refusal) = tags.refusal.take() {
+            return Err(refusal);
+        }
         for (annotation, link) in tags.links.drain(..).enumerate() {
             let mut heading = None;
             let target = if let Some(name) = link.href.strip_prefix('#') {

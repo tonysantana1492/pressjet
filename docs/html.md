@@ -53,6 +53,26 @@ The server admits up to one in-flight binary upload or render per worker.
   `grid-template-columns` (`fr`, lengths, percentages, `repeat()`) and `gap`, `position`
   (`absolute`; `fixed` repeats on every page), widths, heights, `box-sizing`, margins, padding,
   borders on each side, radius, background colour, opacity, `visibility`, `transform`.
+- **Gradients and shadows.** `background-image` (and the image of the `background` shorthand,
+  whose colour is read as before) takes one `linear-gradient()` or `radial-gradient()`, written as
+  the native `backgroundImage`: angles in `deg`, `grad`, `rad` or `turn` become degrees, `to` a
+  side or a corner, `circle`, `ellipse`, `farthest-corner` and a position in percentages or
+  keywords pass through, and 2 to 16 stops each take a colour (`currentcolor` is the element's
+  colour) and an optional offset from `0%` to `100%` (a bare `0` is `0%`). `box-shadow` takes up
+  to 4 outer shadows, written as the native `boxShadow` with their lengths in points
+  (`0 4px 12px rgba(0,0,0,.25)` is `0 3pt 9pt rgba(0,0,0,.25)`); a shadow without a colour takes
+  the element's colour, as browsers draw it. The blur is at most 64 pt and offsets and spread
+  within 1000 pt. A gradient fills the element's border box: with a `background-size` other than
+  `auto`, `100%`, `cover` or `contain` (one or two values), or a `background-position` that moves
+  it by a length other than 0 (keywords and percentages leave a filling gradient in place), from
+  the shorthand or the longhands, the gradient is left out and the declarations that place it are
+  named. `background-repeat` changes nothing once the gradient fills the box. In the shorthand,
+  one gradient layer followed by a final layer with a colour (`linear-gradient(…), #eee`) is the
+  gradient over that colour. Anything else (`url()` images, `conic-gradient()`,
+  `repeating-*-gradient()`, several images, offsets in lengths, colour hints, `inset` shadows,
+  values past those bounds) is reported as `ignored_css`, naming the declaration, and left out.
+  Both paint the element's box, so on an inline element (a `span` in a line of text, or an
+  `inline-block` element, which is set as one) they are reported as `ignored_css` too.
 - **Text.** Font family lists, sizes (keywords, `em`, `rem`, `%`), weights, `italic`,
   `text-decoration`, `text-transform`, `letter-spacing`, `line-height`, `text-align: justify`,
   `orphans`, `widows`, `white-space: pre`.
@@ -81,13 +101,18 @@ The server admits up to one in-flight binary upload or render per worker.
   `break-after` and `break-inside` (and the `page-break-*` names); `@media print`.
 - **Fonts and images.** `@font-face` with an embedded `data:` URL or an attached file; images
   as attachments or `data:` URLs, in blocks or in a line of text. Inline SVG shapes and paths
-  render as raster images in the PDF. Use `aria-label` or an SVG `title` for an informative
-  graphic, or `aria-hidden="true"` for decoration. Convert SVG text to paths before rendering.
+  render as raster images in the PDF. An inline SVG with `text` becomes a native `svg` node
+  instead, so its text is set with the document's fonts and stays selectable: it may then hold
+  only what that node draws (shapes, paths, groups, `use`, `symbol`, clip paths, gradients,
+  `style` sheets, `text` and `tspan`; see the `svg` node in the
+  [document format](document-format.md)), and an SVG with text and anything else is refused
+  (`unsupported_svg`) as before. Use `aria-label` or an SVG `title` for an informative graphic, or
+  `aria-hidden="true"` for decoration.
 - **Structure.** Headings, paragraphs, lists, tables, header cells, sections, captions and image
   alternatives carry their roles, so `profile: "pdf-ua-1"` writes a tagged PDF from ordinary
   semantic HTML.
 
-What it cannot honour (`box-shadow`, unsupported selectors such as `:not(.a,.b)`, scripts) is
+What it cannot honour (`filter`, unsupported selectors such as `:not(.a,.b)`, scripts) is
 reported as `ignored_css` or `ignored_html` and left out, as a browser ignores what it does not
 know. Two things stop a document: an image that is not attached (`missing_resource`) and a font
 family that is not available with no generic family after it (`font_substituted`). A family that
@@ -182,6 +207,48 @@ const pdf = await client.html(await readFile("invoice.html", "utf8"), {
   facturX: await readFile("invoice.xml", "utf8"),
 });
 ```
+
+## Charts
+
+`<pressjet-chart>` draws a native [`chart`](document-format.md) node: a bar, line, area, pie,
+donut or scatter chart set as vector shapes with real text labels.
+
+```html
+<pressjet-chart kind="bar" alt="Revenue rose each quarter, from 3 to 5 million"
+  data='{"categories":["Q1","Q2"],"series":[{"name":"Revenue","values":[3,5]}]}'
+  style="width:360px;height:200px"></pressjet-chart>
+```
+
+The `data` attribute holds a JSON object with the chart's data members only: `categories`,
+`series` and `points`, as the chart node takes them, in at most 256 KiB. The other properties are
+attributes:
+
+| Attribute | Chart property |
+| --- | --- |
+| `kind` (required) | `kind`: `bar`, `line`, `area`, `pie`, `donut` or `scatter` |
+| `alt` | `alt` |
+| `stacked`, `horizontal`, `value-labels`, `grid`, `data-table` | `stacked`, `horizontal`, `valueLabels`, `grid`, `dataTable`: empty or `true` is on, `false` is off |
+| `legend` | `legend`: `none`, `top`, `bottom` or `right` |
+| `axis-min`, `axis-max`, `axis-title` | `axis.minimum`, `axis.maximum`, `axis.title` |
+
+The CSS `width` and `height` are the chart's size, a length from 48px to 1920px (36 pt to
+1440 pt); without them the chart is 360 by 200 points. Its other box properties (margins, padding,
+borders, background, `break-*`, `position`) apply to a block around the chart, as they would to a
+`div` holding it, and the labels take the inherited font family. The element is always a block.
+Its content is not read, so it can hold a fallback for browsers.
+
+A chart the native node would refuse never stops the document: malformed JSON, an unknown
+attribute or `data` member, a value outside the chart's rules (a negative slice of a pie, an axis
+whose minimum is not below its maximum, more than 2,000 values) or a size out of range is reported
+as `ignored_html`, naming the reason, and the chart is not drawn. A chart too small for its
+labels is left out the same way: the finding says "make it at least W × H pt", the size at which
+its plot, ticks, categories, legend and axis title fit. The size is a generous estimate, not a
+measurement, so a chart a little above it may still have room to spare. A chart with
+`visibility: hidden` is not drawn and not reported, as a form control is not.
+
+Under `pdf-ua-1` and `pdf-ua-2` a chart without `alt` is refused and fails the document, exactly
+as an image without `alt` does. This is the one deliberate exception to "a chart never stops the
+document": the profile requires alternative text, and a chart cannot supply it for the author.
 
 ## Fillable controls
 

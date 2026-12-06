@@ -5,6 +5,8 @@ use std::rc::Rc;
 use serde_json::{Map, Value};
 
 use crate::fonts::{Family, Feature};
+use crate::layout::gradient::Gradient;
+use crate::layout::shadow::{BoxShadow, Shadow};
 use crate::layout::text::Decoration;
 
 /// Default font size in points.
@@ -260,6 +262,15 @@ impl LineHeight {
     }
 }
 
+/// Paints few styles have, kept apart from [`Style`] so the many that lack them stay small.
+#[derive(Clone, Debug, Default)]
+pub struct PaintExtras {
+    /// A gradient painted over `background`, inside the same rounded box.
+    pub background_image: Option<Gradient>,
+    /// Outer shadows painted under the box.
+    pub box_shadow: Option<BoxShadow>,
+}
+
 #[derive(Clone, Debug)]
 pub struct Style {
     pub display: Display,
@@ -291,9 +302,13 @@ pub struct Style {
     pub border_style: [BorderStyle; 4],
     pub radius: [Length; 4],
     pub background: Option<Color>,
+    /// The rarer paints, read only when painting: a gradient and shadows. Behind one pointer so a
+    /// style without them stays small. Not inherited.
+    pub extras: Option<Rc<PaintExtras>>,
     pub object_fit: ObjectFit,
-    /// Applied when painting, about `transform_origin`; layout ignores it, as CSS does.
-    pub transform: Vec<TransformStep>,
+    /// Applied when painting, about `transform_origin`; layout ignores it, as CSS does. A boxed
+    /// slice, not a `Vec`: it is never grown, and the word saved keeps every node smaller.
+    pub transform: Box<[TransformStep]>,
     pub transform_origin: [Length; 2],
     pub object_position: [Option<Length>; 2],
     // Inherited by descendants when they do not set their own.
@@ -359,8 +374,9 @@ impl Default for Style {
             border_style: [BorderStyle::Solid; 4],
             radius: [Length::ZERO; 4],
             background: None,
+            extras: None,
             object_fit: ObjectFit::Fill,
-            transform: Vec::new(),
+            transform: Box::default(),
             transform_origin: [Length::Fraction(0.5); 2],
             object_position: [None; 2],
             color: None,
@@ -731,6 +747,18 @@ impl Style {
             }
             "color" => self.color = text.and_then(Color::parse),
             "backgroundColor" => self.background = text.and_then(Color::parse),
+            "backgroundImage" => {
+                let gradient = Gradient::parse(text.unwrap_or_default())?;
+
+                self.set_extras(|extras| extras.background_image = Some(gradient));
+            }
+            "boxShadow" => {
+                let shadows = Shadow::parse_list(text.unwrap_or_default())?;
+                let shadow =
+                    (!shadows.is_empty()).then(|| BoxShadow { shadows, place: String::new() });
+
+                self.set_extras(|extras| extras.box_shadow = shadow);
+            }
             "position" => self.absolute = text == Some("absolute"),
             "top" | "right" | "bottom" | "left" => {
                 self.inset[side_of(key)] = length(value, container)
@@ -793,6 +821,7 @@ impl Style {
             "transform" => {
                 self.transform = transform(text.unwrap_or_default(), container)
                     .ok_or("transform is a list of rotate, scale, translate and skew functions")?
+                    .into_boxed_slice()
             }
             "transformOrigin" => {
                 let parts = parts(value);
@@ -894,6 +923,17 @@ impl Style {
         let resolve = |part: &str| position_keyword(part).or_else(|| length_text(part, container));
 
         self.object_position = [resolve(horizontal), resolve(vertical)];
+    }
+
+    /// Changes the style's rarer paints, and drops them when none is left.
+    fn set_extras(&mut self, change: impl FnOnce(&mut PaintExtras)) {
+        let mut extras = self.extras.take().map(Rc::unwrap_or_clone).unwrap_or_default();
+
+        change(&mut extras);
+
+        if extras.background_image.is_some() || extras.box_shadow.is_some() {
+            self.extras = Some(Rc::new(extras));
+        }
     }
 
     /// Fills the inheritable properties this style left unset from its parent.

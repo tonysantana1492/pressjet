@@ -229,6 +229,10 @@ const (
 	DiagnosticStrandedHeading = "stranded_heading"
 	// DiagnosticLowResolutionImage is an image drawn larger than its pixels allow.
 	DiagnosticLowResolutionImage = "low_resolution_image"
+	// DiagnosticShadowBudget is blurred shadows left out because their masks would pass the
+	// document's shadow mask budget even at a lower resolution: one finding per document, at
+	// the first, with their Count.
+	DiagnosticShadowBudget = "shadow_budget"
 	// DiagnosticBarcodeTooSmall is a barcode whose modules are drawn too narrow to scan reliably.
 	DiagnosticBarcodeTooSmall = "barcode_too_small"
 	// DiagnosticBarcodeCovered is a barcode that other content paints over.
@@ -267,7 +271,8 @@ type Diagnostic struct {
 	Fix     string `json:"fix"`
 	// Characters are, for missing_glyph, the first distinct code points without a glyph (U+XXXX).
 	Characters []string `json:"characters,omitempty"`
-	// Count is, for missing_glyph and unsupported_script, how many characters.
+	// Count is, for missing_glyph and unsupported_script, how many characters; for
+	// shadow_budget, how many shadows are left out.
 	Count int `json:"count,omitempty"`
 	// Overflow is, for outside_page and overflows_parent, the points past each edge by side.
 	Overflow map[string]float64 `json:"overflow,omitempty"`

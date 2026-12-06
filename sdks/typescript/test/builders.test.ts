@@ -1,4 +1,4 @@
-import { barcode, document, image, page, pageNumber, table, text, view } from "pressjet";
+import { barcode, chart, document, image, page, pageNumber, table, text, view } from "pressjet";
 import { describe, expect, it } from "vitest";
 
 describe("builders", () => {
@@ -169,6 +169,29 @@ describe("builders", () => {
         '"break":true,"id":"items"},"children":[]}',
     );
     expect(page({}, node).children[0]?.type).toBe("table");
+  });
+
+  it("builds charts from a kind and data, leaving unset options out", () => {
+    expect(chart({ kind: "pie" })).toEqual({ type: "chart", properties: { kind: "pie" }, children: [] });
+    const node = chart({
+      kind: "bar",
+      alt: "Sales",
+      categories: ["A", "B"],
+      series: [{ name: "Units", values: [1, 2], color: "#2563eb" }],
+      points: undefined,
+      stacked: true,
+      legend: "top",
+      axis: { minimum: 0 },
+      style: { width: 300 },
+      id: "sales",
+    });
+    expect(JSON.stringify(node)).toBe(
+      '{"type":"chart","properties":{"kind":"bar","alt":"Sales","categories":["A","B"],' +
+        '"series":[{"name":"Units","values":[1,2],"color":"#2563eb"}],"stacked":true,"legend":"top",' +
+        '"axis":{"minimum":0},"style":{"width":300},"id":"sales"},"children":[]}',
+    );
+    expect(page({}, node).children[0]?.type).toBe("chart");
+    expect(view({}, node).children[0]?.type).toBe("chart");
   });
 
   it("sets hideOnFirstPage on fixed nodes and page numbers", () => {

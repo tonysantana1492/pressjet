@@ -12,6 +12,8 @@ figures, lists, tables, quotations and links. It uses a pinned veraPDF image and
 rejection of a missing alternative description, a destination on a non-heading node and
 incompatible profile combinations. The reader checks use the MuPDF and PDFium Python
 packages to verify bookmarks, links and the bounds of tagged images. Machine validation is complemented by human reading-order and assistive-technology review.
+A page of gradient backgrounds, a page of box shadows and a page of native SVG (gradients, clip
+paths, a used symbol and text) are validated against PDF/A-2b and PDF/UA-1.
 [veraPDF validation](https://docs.verapdf.org/validation/)
 
 ## Original writer experiment

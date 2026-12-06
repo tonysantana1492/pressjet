@@ -572,6 +572,42 @@
       "word_mean_pages": [
         293.6876
       ]
+    },
+    "gradient-card": {
+      "reference": "da7a77de22b95ee4b80ce21c888bbe420b19f212d8edd28e33d55640d995491d",
+      "pages": [
+        1,
+        1
+      ],
+      "text": true,
+      "strict": 0.06744766,
+      "tolerant": 0.0041827,
+      "tolerant_pages": [
+        0.0041827
+      ],
+      "word_delta_pt": 0.9913,
+      "words_close": 14,
+      "word_mean_pages": [
+        0.4614
+      ]
+    },
+    "shadow-card": {
+      "reference": "7f98cac34faf355c491d887e4097386070f4df6fec1d1b23be4689bb70497535",
+      "pages": [
+        1,
+        1
+      ],
+      "text": true,
+      "strict": 0.11919563,
+      "tolerant": 0.02719176,
+      "tolerant_pages": [
+        0.02719176
+      ],
+      "word_delta_pt": 5.9735,
+      "words_close": 0,
+      "word_mean_pages": [
+        5.5303
+      ]
     }
   }
 }

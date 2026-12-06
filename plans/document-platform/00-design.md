@@ -109,18 +109,31 @@ Text highlight (`Span.background`) already exists and is not a gap.
 
 ## 7. Pull requests, order and gates
 
-Each part lands as its own pull request so it can be reviewed, tested against users' corpora and
-reverted on its own. Pull requests are stacked: each one targets the previous until it merges.
+Each plan lands as its own pull request so it can be reviewed, tested against users' corpora and
+reverted on its own. Each pull request starts from `main` once the one before it has merged, except
+the platform pull request, which starts from `main` and runs in parallel.
 
-| Pull request | Scope | Branch |
-|---|---|---|
-| 1 | Typography (plan 01) | `feat/typography` |
-| 2 | Gradients, shadows, SVG (plan 02) and charts (plan 03) | `feat/document-platform` |
-| 3 | Templates and gallery (plan 04) | next |
-| 4 | Engine features and Tailwind (plan 05, Tasks 1 and 6) | next |
-| 5 | Platform: storage, batches, tenancy (plan 06) | next |
-| 6 | Short documents, capability matrix, conformance page (plan 07) | next |
-| Phase 2 | `core` WASM module, Workers, in-process Python and Go, cross-runtime byte identity (plan 05, Tasks 2–5 and 7) | later |
+| Pull request | Scope | Branch | Base |
+|---|---|---|---|
+| 1 | Typography (plan 01), merged | `feat/typography` | `main` |
+| 2 | Gradients, shadows, SVG (plan 02) | `feat/document-platform` | `main` |
+| 3a | Chart node with scales (plan 03, Tasks 1–2) | `feat/charts` | PR 2 |
+| 3b | `<pressjet-chart>` in HTML (plan 03, Task 3) | `feat/charts-html` | PR 3a |
+| 3c | Chart builders in the SDKs, template binding, docs (plan 03, Task 4) | `feat/charts-sdks` | PR 3a |
+| 4 | Templates and gallery (plan 04) | `feat/templates` | `main` |
+| 5 | Engine features (plan 05, Task 1) | `feat/engine-features` | `main` |
+| 6 | Platform: storage, batches, tenancy (plan 06) | `feat/platform` | `main`, in parallel |
+| 7 | Short documents, capability matrix, conformance page (plan 07) | `feat/proof` | `main` |
+| Last | Tailwind `tw()` (plan 05, Task 6) | `feat/tailwind` | after PR 7 |
+| Phase 2 | `core` WASM module, Workers, in-process Python and Go, cross-runtime byte identity (plan 05, Tasks 2–5 and 7) | later | |
+
+Pull requests merge with merge commits, never squashed or rebased: the fidelity goldens
+(`bench/fidelity/golden.json`) name the commits they were recorded at, and those commits must stay
+reachable from `main`.
+
+Performance is measured once per pull request against its base: every `bench/perf` case stays
+within +1.0 % retired instructions of the base, and the pull request description also reports the
+cumulative delta against `bdad1e4`, the reference before plan 01.
 
 Phase 2 waits until the engine has settled: promising byte-identical output across five runtimes
 multiplies the test matrix of every engine change, and the HTTP server, the container and the

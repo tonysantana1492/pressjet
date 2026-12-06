@@ -29,13 +29,14 @@ names it and its place (`invalid_document`, see [errors](errors.md)). Nothing is
 | Node | Properties | Children |
 | --- | --- | --- |
 | `document` | `title`, `author`, `lang`, `hyphenationExceptions`, `created`, `conformance`, `verification` | one or more `page` |
-| `page` | `size`, `style` | `view`, `text`, `image`, `svg`, `barcode`, `table` |
-| `view` | `style`, `fixed`, `hideOnFirstPage`, `wrap`, `break`, `keepTogether`, `keepWithNext`, `role`, `level`, `alt`, `id` | `view`, `text`, `image`, `svg`, `barcode`, `table` |
+| `page` | `size`, `style` | `view`, `text`, `image`, `svg`, `barcode`, `table`, `chart` |
+| `view` | `style`, `fixed`, `hideOnFirstPage`, `wrap`, `break`, `keepTogether`, `keepWithNext`, `role`, `level`, `alt`, `id` | `view`, `text`, `image`, `svg`, `barcode`, `table`, `chart` |
 | `text` | `style`, `fixed`, `hideOnFirstPage`, `wrap`, `break`, `keepTogether`, `keepWithNext`, `pageNumberText`, `role`, `level`, `alt`, `id` | strings, `text`, `image` |
 | `image` | `src` (required), `style`, `fixed`, `hideOnFirstPage`, `wrap`, `break`, `keepWithNext`, `role`, `alt`, `id`, `href` | none |
 | `svg` | `src` (required), `style`, `fixed`, `hideOnFirstPage`, `break`, `keepWithNext`, `role`, `alt`, `id`, `href` | none |
 | `barcode` | `format` and `value` (required), `errorCorrection`, `columns`, `style`, `fixed`, `hideOnFirstPage`, `wrap`, `break`, `keepWithNext`, `role`, `alt`, `id` | none |
 | `table` | `columns` (required), `rows`, `style`, `headerStyle`, `rowStyle`, `repeatHeader`, `keepWithNext`, `break`, `id` | none |
+| `chart` | `kind` (required), `alt`, `categories`, `series`, `points`, `stacked`, `horizontal`, `legend`, `valueLabels`, `grid`, `dataTable`, `axis`, `style`, `keepWithNext`, `break`, `id` | none |
 
 - **`page`** is a template, not a single sheet: its content flows onto as many pages of the same size
   and style as it needs. `size` is `LETTER` (default, 612 × 792 pt), `A4`, `LEGAL` or `A5`,
@@ -51,9 +52,84 @@ names it and its place (`invalid_document`, see [errors](errors.md)). Nothing is
   the network. JPEG camera orientation is honored.
   Use `href` to link the visible image to an HTTP(S) URL or a named destination. Linked
   images in PDF/UA use their alternative text to label the annotation.
-- **`svg`** takes SVG markup in `src`. Basic shapes and outlined paths with solid fills and strokes
-  remain vector graphics in the PDF. Use the SVG namespace and supply a viewBox or dimensions.
-  Text, raster images, gradients, masks and filters are outside this native SVG profile.
+- **`svg`** takes SVG markup in `src`, up to 128 KB, and keeps it vector in the PDF. Use the SVG
+  namespace and supply a viewBox or dimensions. Nothing outside the SVG is ever read: a
+  reference to anything but an element of the same SVG (`href="#id"`, `url(#id)`) is ignored and
+  paints nothing, so a fill that names an outside file falls back as an unknown paint does. The
+  native profile:
+  - Shapes, paths and groups (`g`, `defs`, `title`, `desc`), with solid or gradient fills and
+    strokes.
+  - `use` and `symbol`. A `use` that would contain itself is refused. Copies count: an svg holds
+    at most 2,000 elements and 32 levels once every `use` is expanded, and its path segments,
+    copies included, count against the document's 20,000. Each copy is also charged for what is
+    read again for it: 1 for every 16 bytes of the attributes it copies (names and values, of
+    every element in it), and ⌈n² / 4,096⌉ for each `style` attribute of `n` bytes among them,
+    whose parser takes time that grows with the square of its length. This work shares the
+    250,000 of one svg and the document's 1,000,000 with style work (below).
+  - `clipPath`, in user space or object bounding box units. A clip path is built again for each
+    element it clips, so the elements times one more than the elements of the largest clip path
+    must stay within 32,000. Nothing in a clip path may have a `clip-path` of its own, from any
+    source and with any value (`none` and `inherit` included), and neither may the clip path or
+    what a `use` inside it copies: `Nothing in an SVG clip path may have a clip-path of its own`.
+  - `linearGradient` and `radialGradient` with `stop`s (at most 64 each), gradient transforms and
+    `spreadMethod="pad"`. `reflect` and `repeat` are refused: a PDF draws them with PostScript
+    functions, which PDF/A forbids.
+  - `style` sheets with plain rules whose selectors are each one type (`rect`), class (`.label`)
+    or id (`#logo`) selector, or `*`, alone or in a comma list (`.a, .b`). Combinators
+    (descendant, `>`, `+`, `~`), compound selectors (`rect.label`), attribute selectors,
+    pseudo-classes and pseudo-elements, and the `a` type selector are refused with
+    `Unsupported SVG style selector`. A `style` element holds text (CDATA included) only: an XML
+    comment or an element inside it is refused. An `@` anywhere in a sheet is refused, so
+    `@import` and other at-rules are too. The sheets are read once, and the rules read are the
+    rules the artwork is drawn with: a selector the CSS parser cannot read is ignored, and so is
+    a declaration of a property that is not an SVG presentation attribute (nor `font` or
+    `marker`), whatever its value. A declaration that is kept and whose value holds `{`, `}`,
+    `;`, `!`, `\` or a comment is refused with `Unsupported SVG style value`. An svg's style
+    sheets hold at most 16 KB, and so do they once written as one rule per selector of each
+    comma list. Style work is counted as follows; an svg without a style element does none.
+    - Reading: each sheet of `n` bytes costs ⌈n² / 4,096⌉, since the style sheet parser takes
+      time that grows with the square of a sheet's length, and the sheet written in one rule per
+      selector costs twice that, as it is read twice more.
+    - Setting: for each element, copies included, the declarations of the rules that match it
+      (a `*`, its type, its id or one of its classes), with a `font` counted as 18 declarations
+      and a `marker` as 3 (the properties they set), and each declaration counted once more for
+      every 16 bytes of its value. A rule that matches nothing costs nothing here.
+    - Trying: every rule is tried on every element, copies included, for 1 each; a class or id
+      rule costs 1 more for every 16 attributes and bytes of class list the element has.
+
+    Reading, setting and the copies of `use` share 250,000 for one svg, and trying stays within
+    1,000,000 for one svg. The svg nodes of a document share 1,000,000 for all of it, tries
+    included. The refusal names the charge that crosses a bound first: style work (reading,
+    setting or trying) is refused with `SVG style budget exceeded`, or `SVG style budget
+    exceeded for the document`, and the copies of `use` with `SVG element budget exceeded`, or
+    `SVG element budget exceeded for the document`. Since tries count in the document's budget
+    too, a single svg whose rules are tried close to 1,000,000 times meets the document's budget
+    before its own.
+  - An svg that uses any element beyond shapes, paths, `g`, `defs`, `title` and `desc` (that is,
+    `use`, `symbol`, `clipPath`, gradients, `stop`, `style`, `text` or `tspan`) may carry
+    attributes in the SVG, XLink and XML namespaces only as `xlink:href`, `xml:space` and
+    `xml:lang`; any other one (`xml:id`, `xlink:title`, a prefixed presentation attribute) is
+    refused. An svg of shapes and groups alone keeps any attributes and renders as before.
+    Attributes in other namespaces, such as an editor's, are ignored.
+  - `text` and `tspan`, set as real text: it can be selected and searched, and its faces are
+    embedded with the document's other text. One `x` and `y` per element, `font-size`,
+    `font-family`, `font-weight`, `font-style` (and the `font` shorthand), `fill`,
+    `fill-opacity`, `opacity`, `text-anchor`, `visibility` and `display`, from attributes, style
+    sheets or `style`. `font-family` resolves like a text node's `fontFamily`, against the
+    built-in, installed and request fonts, and falls back to Helvetica. Text without a size is 16
+    units, CSS `medium`, as browsers draw it. An svg sets at most 4 KB of text.
+  - Refused with `Unsupported SVG text feature`, because the text would have to be placed or
+    painted in ways the engine does not set: text on a path (`textPath`); stroked text; a
+    gradient fill on text; per-character positions (`x="1 2 3"`, `dx`, `dy`, `rotate`) and
+    `textLength`; letter and word spacing; baseline shifts and alignment; decorations; vertical
+    writing; a filter, mask, blend mode or transform origin on text; text inside a `clipPath`; and
+    text inside an element a `use` copies. A text's `transform`, `clip-path` and `opacity` apply
+    from attributes, style sheets or `style` alike.
+  - A clip path in object bounding box units around text, on the text or on a group that holds
+    it, is refused with `SVG text cannot be clipped by a clip path in object bounding box units`:
+    the box would be measured without the text.
+  - Raster images, masks, patterns, filters, markers, scripts and foreign content are outside the
+    profile.
 - **`barcode`** draws a QR, PDF417, Data Matrix or Code 128 symbol as vectors; `value` may hold
   `{pageNumber}` and `{totalPages}`. The document property **`verification`** stamps every page
   with a code that names the document, its source and the page. See
@@ -65,6 +141,16 @@ names it and its place (`invalid_document`, see [errors](errors.md)). Nothing is
   reaches (`repeatHeader: false` prints it once), and a row view with `wrap: false` per row, so
   no row is split. `headerStyle` and `rowStyle` are written over the defaults (bold header with a
   1 pt rule; rows with 2 pt vertical padding and a 0.5 pt `#dddddd` rule).
+- **`chart`** draws a bar, line, area, pie, donut or scatter chart from `categories` and `series`
+  (`points` for scatter). It becomes a view holding one `svg` node with role `figure` and the
+  chart's `alt`, which draws the plot (shapes only), and `text` nodes with role `artifact` for its
+  labels, so the chart reads as one figure and never splits across pages. It takes at most 12
+  series, 2,000 values across them and 366 categories, and every value is a finite number. Tick
+  and value labels use a fixed number of decimals and grouped thousands, the same on every
+  platform. `alt` is required under `pdf-ua-1` and `pdf-ua-2`, and `dataTable` adds an invisible
+  table so tagged output carries every number. Findings about the nodes it becomes name the
+  chart. In a template, `categories` and each series' `values` may be a `["field", name]`. See
+  [Charts](guides/charts.md).
 - **`hideOnFirstPage`** on a node with `fixed: true` leaves it off the first page it would repeat
   on: a running header that starts on page 2.
 
@@ -134,6 +220,28 @@ is a draft watermark on every page.
 `Color` and `Style` longhands; `borderRadius` and the four corner properties such as
 `borderTopLeftRadius`; `backgroundColor`; `opacity` (0–1). A side
 without a border paints nothing.
+
+**Gradients and shadows.** `backgroundImage` paints one CSS gradient over `backgroundColor`,
+inside the same rounded box: `linear-gradient()` with an angle in `deg`, `to` a side or a corner
+(`"linear-gradient(90deg, #0ea5e9, #6366f1)"`), or `radial-gradient()` with `circle` or `ellipse`
+`at` a position in percentages or keywords (`"radial-gradient(circle at 25% 75%, #ffffff,
+#e2e8f0)"`). It holds 2 to 16 stops, each a CSS color with an optional offset from `0%` to `100%`;
+a color's alpha fades its stop. The gradient covers the border box, and a view split across pages
+starts it again on each part. `boxShadow` takes up to 4 outer shadows written as CSS `box-shadow`,
+the first on top: an x and a y offset, an optional blur from 0 to 64 and an optional spread, in
+points, and a color before or after them (black when omitted), as in
+`"0 4pt 12pt rgba(0, 0, 0, 0.25), 0 1pt 2pt #0000001a"`. A shadow follows the box's corner radii,
+grown by its spread, is never painted under the box, and is painted whole around each part of a
+box split across pages. Blurred shadows are mask images shared by every shadow of the same size,
+with fewer pixels per point the wider the blur (2 at most, a quarter at least). A document's masks
+share 4,000,000 pixels: a new mask that would pass them is made at half or a quarter of its
+resolution, and a blurred shadow whose mask passes them even then is left out, the document still
+rendering, and reported by `check` as `shadow_budget`. Use fewer distinct shadow sizes to stay
+within it. `none` is no shadow; `inset`, other units and other
+images (`url()`, `conic-gradient()`, `repeating-*`) are refused. Neither is inherited, and a
+document that sets neither renders as before.
+[`spec/fixtures/paint.document.json`](../spec/fixtures/paint.document.json) shows a card with a
+gradient header, a blurred shadow and an SVG logo with a gradient fill.
 
 **Text.** `fontFamily`, `fontSize`, `fontWeight` (100–900 or `normal`, `bold`, `semibold` …),
 `fontStyle` (`normal`, `italic`), `textDecoration` (`underline`, `line-through`), `color`,

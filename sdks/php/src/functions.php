@@ -6,7 +6,7 @@ declare(strict_types=1);
  * Builders for Pressjet document trees.
  *
  * ```php
- * use function Pressjet\{document, page, view, text, image, barcode, table, pageNumber};
+ * use function Pressjet\{document, page, view, text, image, barcode, table, chart, pageNumber};
  * ```
  *
  * Children may be strings, numbers (inside text), nodes, or arrays of them, which are flattened;
@@ -118,6 +118,8 @@ function document(array $properties, mixed ...$pages): Document
  *         widows?: int,
  *         color?: string,
  *         backgroundColor?: string,
+ *         backgroundImage?: string,
+ *         boxShadow?: string,
  *         position?: 'relative'|'absolute',
  *         borderRadius?: int|float|string,
  *         borderBottomLeftRadius?: int|float|string,
@@ -152,7 +154,7 @@ function document(array $properties, mixed ...$pages): Document
  * } $properties `size` is LETTER (the default), A4, LEGAL or A5, optionally followed by
  *              `landscape` or `portrait` (`'A4 landscape'`), or a width and a height with
  *              units (`'210mm 297mm'`).
- * @param View|Text|Image|Barcode|Table|Field|iterable<mixed>|null|false ...$children
+ * @param View|Text|Image|Barcode|Svg|Table|Chart|Field|iterable<mixed>|null|false ...$children
  */
 function page(array $properties, mixed ...$children): Page
 {
@@ -247,6 +249,8 @@ function field(array $properties): Field
  *         widows?: int,
  *         color?: string,
  *         backgroundColor?: string,
+ *         backgroundImage?: string,
+ *         boxShadow?: string,
  *         position?: 'relative'|'absolute',
  *         borderRadius?: int|float|string,
  *         borderBottomLeftRadius?: int|float|string,
@@ -301,7 +305,7 @@ function field(array $properties): Field
  *              tagged (PDF/UA) document (`artifact` leaves decoration out), with `level` (1 to
  *              6) for a heading and `alt` for a figure. `id` (`^[A-Za-z0-9_.:-]{1,64}$`) is a
  *              unique name the layout report lists in its anchors.
- * @param View|Text|Image|Barcode|Table|iterable<mixed>|null|false ...$children
+ * @param View|Text|Image|Barcode|Svg|Table|Chart|iterable<mixed>|null|false ...$children
  */
 function view(array $properties, mixed ...$children): View
 {
@@ -365,6 +369,8 @@ function view(array $properties, mixed ...$children): View
  *         widows?: int,
  *         color?: string,
  *         backgroundColor?: string,
+ *         backgroundImage?: string,
+ *         boxShadow?: string,
  *         position?: 'relative'|'absolute',
  *         borderRadius?: int|float|string,
  *         borderBottomLeftRadius?: int|float|string,
@@ -481,6 +487,8 @@ function text(array $properties, mixed ...$children): Text
  *     widows?: int,
  *     color?: string,
  *     backgroundColor?: string,
+ *     backgroundImage?: string,
+ *     boxShadow?: string,
  *     position?: 'relative'|'absolute',
  *     borderRadius?: int|float|string,
  *     borderBottomLeftRadius?: int|float|string,
@@ -616,6 +624,8 @@ function image(
  *     widows?: int,
  *     color?: string,
  *     backgroundColor?: string,
+ *     backgroundImage?: string,
+ *     boxShadow?: string,
  *     position?: 'relative'|'absolute',
  *     borderRadius?: int|float|string,
  *     borderBottomLeftRadius?: int|float|string,
@@ -689,6 +699,138 @@ function barcode(
 }
 
 /**
+ * Inline SVG artwork, kept as vectors in the PDF and never split across pages. The engine draws a
+ * closed profile: shapes, paths and groups, `use` and `symbol`, clip paths, linear and radial
+ * gradients with `spreadMethod="pad"`, style sheets of simple selectors, and `text` and `tspan`
+ * set as selectable text. What lies outside it (raster images, masks, patterns, filters, markers,
+ * scripts, reflected or repeated gradients, text on a path) is refused; the document format lists
+ * the profile and its budgets. Nothing outside the SVG is read.
+ *
+ * @param string $src SVG markup, up to 128 KB, in the SVG namespace with a viewBox or dimensions.
+ * @param array{
+ *     display?: 'flex'|'block',
+ *     boxSizing?: 'border-box'|'content-box',
+ *     flex?: int|float|string,
+ *     flexDirection?: 'column'|'row'|'column-reverse'|'row-reverse',
+ *     flexWrap?: 'nowrap'|'wrap'|'wrap-reverse',
+ *     alignSelf?: 'auto'|'flex-start'|'flex-end'|'center'|'stretch'|'baseline',
+ *     alignItems?: 'flex-start'|'flex-end'|'center'|'stretch'|'baseline',
+ *     justifyContent?: 'flex-start'|'flex-end'|'center'|'space-between'|'space-around'|'space-evenly',
+ *     gap?: int|float|string,
+ *     width?: int|float|string,
+ *     height?: int|float|string,
+ *     maxWidth?: int|float|string,
+ *     maxHeight?: int|float|string,
+ *     minWidth?: int|float|string,
+ *     minHeight?: int|float|string,
+ *     top?: int|float|string,
+ *     bottom?: int|float|string,
+ *     left?: int|float|string,
+ *     right?: int|float|string,
+ *     padding?: int|float|string,
+ *     paddingVertical?: int|float|string,
+ *     paddingHorizontal?: int|float|string,
+ *     paddingTop?: int|float|string,
+ *     paddingBottom?: int|float|string,
+ *     paddingLeft?: int|float|string,
+ *     paddingRight?: int|float|string,
+ *     margin?: int|float|string,
+ *     marginTop?: int|float|string,
+ *     marginBottom?: int|float|string,
+ *     marginLeft?: int|float|string,
+ *     marginRight?: int|float|string,
+ *     marginVertical?: int|float|string,
+ *     marginHorizontal?: int|float|string,
+ *     fontFamily?: 'Helvetica'|'Times-Roman'|'Courier'|'Archivo'|string,
+ *     fontSize?: int|float|string,
+ *     fontWeight?: int|float|'thin'|'hairline'|'ultralight'|'extralight'|'light'|'normal'|'medium'|'semibold'|'demibold'|'bold'|'ultrabold'|'extrabold'|'heavy'|'black',
+ *     fontStyle?: 'normal'|'italic'|'oblique',
+ *     letterSpacing?: int|float|string,
+ *     lineHeight?: int|float|string,
+ *     textAlign?: 'left'|'right'|'center'|'justify',
+ *     textWrap?: 'wrap'|'pretty'|'balance',
+ *     hyphens?: 'manual'|'auto',
+ *     fontFeatureSettings?: array<string, int>,
+ *     fontVariantNumeric?: 'normal'|'tabular-nums'|'oldstyle-nums'|'slashed-zero',
+ *     maxLines?: int,
+ *     textOverflow?: 'clip'|'ellipsis',
+ *     textDecoration?: string,
+ *     orphans?: int,
+ *     widows?: int,
+ *     color?: string,
+ *     backgroundColor?: string,
+ *     backgroundImage?: string,
+ *     boxShadow?: string,
+ *     position?: 'relative'|'absolute',
+ *     borderRadius?: int|float|string,
+ *     borderBottomLeftRadius?: int|float|string,
+ *     borderBottomRightRadius?: int|float|string,
+ *     borderTopRightRadius?: int|float|string,
+ *     borderTopLeftRadius?: int|float|string,
+ *     borderWidth?: int|float|string,
+ *     borderColor?: string,
+ *     borderStyle?: 'solid'|'dashed'|'dotted'|'none'|'hidden',
+ *     borderTop?: int|float|string,
+ *     borderRight?: int|float|string,
+ *     borderBottom?: int|float|string,
+ *     borderLeft?: int|float|string,
+ *     borderTopWidth?: int|float|string,
+ *     borderBottomWidth?: int|float|string,
+ *     borderTopColor?: string,
+ *     borderBottomColor?: string,
+ *     objectFit?: 'fill'|'contain'|'cover'|'none'|'scale-down',
+ *     objectPosition?: string,
+ *     opacity?: int|float,
+ *     transform?: string,
+ *     transformOrigin?: string,
+ *     borderTopStyle?: 'solid'|'dashed'|'dotted'|'none'|'hidden',
+ *     borderRightWidth?: int|float|string,
+ *     borderRightColor?: string,
+ *     borderRightStyle?: 'solid'|'dashed'|'dotted'|'none'|'hidden',
+ *     borderBottomStyle?: 'solid'|'dashed'|'dotted'|'none'|'hidden',
+ *     borderLeftWidth?: int|float|string,
+ *     borderLeftColor?: string,
+ *     borderLeftStyle?: 'solid'|'dashed'|'dotted'|'none'|'hidden',
+ * }|null $style
+ * @param bool|null $keepWithNext No page break between this artwork and the next node.
+ * @param 'heading'|'paragraph'|'list'|'listItem'|'label'|'listBody'|'table'|'tableHead'|'tableBody'|'row'|'headerCell'|'cell'|'figure'|'caption'|'section'|'quote'|'artifact'|null $role Its place in a tagged (PDF/UA) document; `artifact` leaves
+ *                          decoration out.
+ * @param string|null $alt Alternative text.
+ * @param string|null $id A unique name (`^[A-Za-z0-9_.:-]{1,64}$`) the layout report lists in
+ *                        its anchors.
+ * @param bool|null $hideOnFirstPage With `fixed`, leave it off the first page it would repeat
+ *                                     on.
+ * @param string|null $href An HTTP(S) URL or a named destination starting with `#`.
+ */
+function svg(
+    string $src,
+    ?array $style = null,
+    ?bool $fixed = null,
+    ?bool $wrap = null,
+    ?bool $break = null,
+    ?bool $keepWithNext = null,
+    ?string $role = null,
+    ?string $alt = null,
+    ?string $id = null,
+    ?bool $hideOnFirstPage = null,
+    ?string $href = null,
+): Svg {
+    return new Svg(
+        src: $src,
+        style: $style,
+        fixed: $fixed,
+        wrap: $wrap,
+        break: $break,
+        keepWithNext: $keepWithNext,
+        role: $role,
+        alt: $alt,
+        id: $id,
+        hideOnFirstPage: $hideOnFirstPage,
+        href: $href,
+    );
+}
+
+/**
  * A table: a header row that repeats on every page the table reaches, and one row per entry of
  * `$rows` that is never split. The engine lays it out as views; a column without a width takes an
  * equal share of what is left.
@@ -701,7 +843,7 @@ function barcode(
  * }> $columns 1 to 50 columns, left to right: a header string, or an array whose `width` is in
  *             points or a length such as `'25mm'` or `'20%'` and whose `style` applies to every
  *             cell of the column, header included.
- * @param iterable<iterable<string|int|float|View|Text|Image|Barcode|Table|null>>|null $rows
+ * @param iterable<iterable<string|int|float|View|Text|Image|Barcode|Svg|Table|Chart|null>>|null $rows
  *        One cell per column: a string, a number, null for an empty cell, or a node.
  * @param array{
  *     display?: 'flex'|'block',
@@ -755,6 +897,8 @@ function barcode(
  *     widows?: int,
  *     color?: string,
  *     backgroundColor?: string,
+ *     backgroundImage?: string,
+ *     boxShadow?: string,
  *     position?: 'relative'|'absolute',
  *     borderRadius?: int|float|string,
  *     borderWidth?: int|float|string,
@@ -834,6 +978,8 @@ function barcode(
  *     widows?: int,
  *     color?: string,
  *     backgroundColor?: string,
+ *     backgroundImage?: string,
+ *     boxShadow?: string,
  *     position?: 'relative'|'absolute',
  *     borderRadius?: int|float|string,
  *     borderBottomLeftRadius?: int|float|string,
@@ -917,6 +1063,8 @@ function barcode(
  *     widows?: int,
  *     color?: string,
  *     backgroundColor?: string,
+ *     backgroundImage?: string,
+ *     boxShadow?: string,
  *     position?: 'relative'|'absolute',
  *     borderRadius?: int|float|string,
  *     borderBottomLeftRadius?: int|float|string,
@@ -972,6 +1120,73 @@ function table(
         headerStyle: $headerStyle,
         rowStyle: $rowStyle,
         repeatHeader: $repeatHeader,
+        keepWithNext: $keepWithNext,
+        break: $break,
+        id: $id,
+    );
+}
+
+/**
+ * A bar, line, area, pie, donut or scatter chart, drawn as one figure that never splits across
+ * pages. Give `series` for every kind but scatter, and `points` for scatter; add `alt` (and
+ * `dataTable`) so the chart is accessible.
+ *
+ * @param string $kind `bar`, `line`, `area`, `pie`, `donut` or `scatter`.
+ * @param string|null $alt What the chart shows, for assistive technology. PDF/UA needs it.
+ * @param list<string>|null $categories The category of each value, or each slice's name for a pie
+ *                                      or donut (up to 366).
+ * @param list<array{name?: string, values: list<int|float>, color?: string}>|null $series
+ *        For bar, line, area, pie and donut charts: 1 to 12 series, each with its `values`, one
+ *        per category. A pie or donut takes exactly one.
+ * @param list<array{name?: string, values: list<array{int|float, int|float}>, color?: string}>|null $points
+ *        For scatter charts: 1 to 12 series of `[x, y]` points.
+ * @param bool|null $stacked Each series sits on the ones before it.
+ * @param bool|null $horizontal Bars grow from the left, categories run down the side.
+ * @param 'none'|'top'|'bottom'|'right'|null $legend Where the legend goes.
+ * @param bool|null $valueLabels Write each value at its bar, point or slice.
+ * @param bool|null $grid Grid lines at the axis ticks; `true` when absent.
+ * @param bool|null $dataTable Add an invisible table so tagged output carries every number.
+ * @param array{minimum?: int|float, maximum?: int|float, title?: string}|null $axis The value
+ *        axis.
+ * @param array<mixed>|null $style `width` and `height` are the chart's size in points (by default
+ *                                 360 by 200), `fontSize` the size of its labels.
+ * @param bool|null $keepWithNext No page break between the chart and the next node.
+ * @param bool|null $break Start the chart on a new page.
+ * @param string|null $id A unique name (`^[A-Za-z0-9_.:-]{1,64}$`) the layout report lists in
+ *                        its anchors.
+ */
+function chart(
+    string $kind,
+    ?string $alt = null,
+    ?array $categories = null,
+    ?array $series = null,
+    ?array $points = null,
+    ?bool $stacked = null,
+    ?bool $horizontal = null,
+    ?string $legend = null,
+    ?bool $valueLabels = null,
+    ?bool $grid = null,
+    ?bool $dataTable = null,
+    ?array $axis = null,
+    ?array $style = null,
+    ?bool $keepWithNext = null,
+    ?bool $break = null,
+    ?string $id = null,
+): Chart {
+    return new Chart(
+        kind: $kind,
+        alt: $alt,
+        categories: $categories,
+        series: $series,
+        points: $points,
+        stacked: $stacked,
+        horizontal: $horizontal,
+        legend: $legend,
+        valueLabels: $valueLabels,
+        grid: $grid,
+        dataTable: $dataTable,
+        axis: $axis,
+        style: $style,
         keepWithNext: $keepWithNext,
         break: $break,
         id: $id,
@@ -1035,6 +1250,8 @@ function table(
  *     widows?: int,
  *     color?: string,
  *     backgroundColor?: string,
+ *     backgroundImage?: string,
+ *     boxShadow?: string,
  *     position?: 'relative'|'absolute',
  *     borderRadius?: int|float|string,
  *     borderBottomLeftRadius?: int|float|string,

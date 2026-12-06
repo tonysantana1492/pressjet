@@ -1,8 +1,9 @@
 /** Deterministic expansion of a compact JSON template into the native Pressjet document. */
 import type { DocumentNode, PressjetNode, Style } from "./types.js";
 
-// Tables are not part of the template grammar: write them as views, or build the native node.
-type Kind = Exclude<PressjetNode["type"], "table" | "field">;
+// Tables and SVG artwork are not part of the template grammar: write tables as views, or build
+// the native node. A chart is, and its categories and each series' values can be bound to fields.
+type Kind = Exclude<PressjetNode["type"], "table" | "svg" | "field">;
 type RecordValue = Record<string, unknown>;
 type ExpandedNode = { type: Kind; properties: RecordValue; children: Child[] };
 type Child = string | ExpandedNode;
@@ -13,7 +14,7 @@ const MAX_STEPS = 500_000;
 const MAX_UNITS = 16 * 1024 * 1024;
 const MAX_TEXT = 100_000;
 const MAX_BARCODE_VALUE = 4000;
-const BLOCKS: Kind[] = ["view", "text", "image", "barcode"];
+const BLOCKS: Kind[] = ["view", "text", "image", "barcode", "chart"];
 const CHILDREN: Record<Kind, readonly Kind[]> = {
   document: ["page"],
   page: BLOCKS,
@@ -21,6 +22,7 @@ const CHILDREN: Record<Kind, readonly Kind[]> = {
   text: ["text", "image"],
   image: [],
   barcode: [],
+  chart: [],
 };
 const BOX_KEYS = ["style", "wrap", "break", "fixed", "hideOnFirstPage", "keepWithNext", "role", "alt", "id"];
 const TAGGED_BLOCK_KEYS = [
@@ -50,7 +52,26 @@ const PROPERTIES: Record<Kind, readonly string[]> = {
   text: [...BOX_KEYS, ...TAGGED_BLOCK_KEYS, "pageNumberText", "href", "floatExclusion"],
   image: [...BOX_KEYS, "src", "inlineBaseline", "href"],
   barcode: [...BOX_KEYS, "format", "value", "errorCorrection", "columns"],
+  chart: [
+    "kind",
+    "alt",
+    "categories",
+    "series",
+    "points",
+    "stacked",
+    "horizontal",
+    "legend",
+    "valueLabels",
+    "grid",
+    "dataTable",
+    "axis",
+    "style",
+    "keepWithNext",
+    "break",
+    "id",
+  ],
 };
+const MAX_LABEL = 200;
 // The keys of the document's `verification` object and the JSON type of each.
 const VERIFICATION_KEYS: Readonly<Record<string, "string" | "number" | "boolean">> = {
   id: "string",
@@ -69,6 +90,11 @@ const BOOLEAN_KEYS: ReadonlySet<string> = new Set([
   "keepTogether",
   "keepWithNext",
   "inlineBaseline",
+  "stacked",
+  "horizontal",
+  "valueLabels",
+  "grid",
+  "dataTable",
 ]);
 // The page size pattern of `spec/document.schema.json`.
 const PAGE_SIZE =
@@ -121,6 +147,8 @@ const STYLE_KEYS: ReadonlySet<string> = new Set<keyof Style>([
   "widows",
   "color",
   "backgroundColor",
+  "backgroundImage",
+  "boxShadow",
   "position",
   "top",
   "bottom",
@@ -215,6 +243,150 @@ function embeddedImage(value: string): boolean {
   );
 }
 
+// A chart's categories or one series' values, taken from a field of the record when expanding.
+type ChartBinding = {
+  path: string;
+  field: string;
+  // "categories", or the list ("series" or "points") and the index of the series whose values it fills.
+  slot: "categories" | { list: "series" | "points"; index: number };
+};
+
+function fieldTuple(value: unknown, path: string): string | undefined {
+  if (!Array.isArray(value) || value.length !== 2 || own(value, 0, path) !== "field") return undefined;
+  return fieldName(own(value, 1, path), path);
+}
+
+function label(value: unknown): value is string {
+  return typeof value === "string" && value.length <= MAX_LABEL;
+}
+
+function chartNumber(value: unknown): value is number {
+  return typeof value === "number" && Number.isFinite(value);
+}
+
+// Validate the literal parts of a chart's categories, series, points or axis, and find its field
+// bindings. Returns the property to keep and its size in units.
+function readChartProperty(
+  key: "categories" | "series" | "points" | "axis",
+  value: unknown,
+  path: string,
+  source: Budget,
+  bindings: ChartBinding[],
+): { kept: unknown; units: number } {
+  const bad = (reason: string): never => fail(path, `invalid ${key} property: ${reason}`);
+  const bind = (field: string, slot: ChartBinding["slot"], place: string): void => {
+    const at = `${path}/1/${place}`;
+    source.take(at, field.length);
+    bindings.push({ path: at, field, slot });
+  };
+  let units = 0;
+  if (key === "categories") {
+    const field = fieldTuple(value, `${path}/1/categories`);
+    if (field !== undefined) {
+      bind(field, "categories", "categories");
+      return { kept: [], units };
+    }
+    if (!Array.isArray(value)) return bad("expected an array");
+    const names: string[] = [];
+    for (let index = 0; index < value.length; index++) {
+      const name = own(value, index, path);
+      if (!label(name)) return bad("categories are short strings");
+      units += name.length;
+      names.push(name);
+    }
+    return { kept: names, units };
+  }
+  if (key === "axis") {
+    if (!record(value)) return bad("expected an object");
+    const axis: RecordValue = {};
+    for (const name of Object.keys(value)) {
+      const entry = own(value, name, path);
+      if (name === "minimum" || name === "maximum") {
+        if (!chartNumber(entry)) return bad("a limit is a number");
+        units += String(entry).length;
+      } else if (name === "title") {
+        if (!label(entry)) return bad("a title is a short string");
+        units += entry.length;
+      } else {
+        return bad("unknown axis property");
+      }
+      units += name.length;
+      axis[name] = entry;
+    }
+    return { kept: axis, units };
+  }
+  if (!Array.isArray(value)) return bad("expected an array");
+  const list: RecordValue[] = [];
+  for (let index = 0; index < value.length; index++) {
+    const item = own(value, index, path);
+    if (!record(item)) return bad("expected objects");
+    const kept: RecordValue = {};
+    for (const name of Object.keys(item)) {
+      const entry = own(item, name, path);
+      if (name === "name") {
+        if (!label(entry)) return bad("a name is a short string");
+        units += entry.length;
+      } else if (name === "color") {
+        if (typeof entry !== "string" || entry.length > 160) return bad("a color is a string");
+        units += entry.length;
+      } else if (name === "values") {
+        const field = fieldTuple(entry, `${path}/1/${key}/${index}/values`);
+        if (field !== undefined) {
+          bind(field, { list: key, index }, `${key}/${index}/values`);
+          kept[name] = [];
+          units += name.length;
+          continue;
+        }
+        if (!Array.isArray(entry)) return bad("values are an array");
+        const values: unknown[] = [];
+        for (let at = 0; at < entry.length; at++) {
+          const number = own(entry, at, path);
+          if (key === "series") {
+            if (!chartNumber(number)) return bad("values are numbers");
+            units += String(number).length;
+            values.push(number);
+          } else {
+            const pair = Array.isArray(number) && number.length === 2 ? number : undefined;
+            const x = pair && own(pair, 0, path);
+            const y = pair && own(pair, 1, path);
+            if (!chartNumber(x) || !chartNumber(y)) return bad("points are [x, y] numbers");
+            units += String(x).length + String(y).length;
+            values.push([x, y]);
+          }
+        }
+        kept[name] = values;
+        units += name.length;
+        continue;
+      } else {
+        return bad("unknown series property");
+      }
+      units += name.length;
+      kept[name] = entry;
+    }
+    list.push(kept);
+  }
+  return { kept: list, units };
+}
+
+function boundNumbers(value: unknown, list: "series" | "points", field: string, path: string): unknown[] {
+  const shown = JSON.stringify(field);
+  if (!Array.isArray(value)) fail(path, `field ${shown} must be an array of numbers`);
+  const values: unknown[] = [];
+  for (let index = 0; index < value.length; index++) {
+    const entry = own(value, index, path);
+    if (list === "series") {
+      if (!chartNumber(entry)) fail(path, `field ${shown} item ${index} must be a number`);
+      values.push(entry);
+    } else {
+      const x = Array.isArray(entry) && entry.length === 2 ? own(entry, 0, path) : undefined;
+      const y = Array.isArray(entry) && entry.length === 2 ? own(entry, 1, path) : undefined;
+      if (!chartNumber(x) || !chartNumber(y)) fail(path, `field ${shown} item ${index} must be [x, y]`);
+      values.push([x, y]);
+    }
+  }
+  return values;
+}
+
 // Validate native property names and scalar shapes once. The renderer checks CSS values,
 // actual image bytes and layout with its usual native validation.
 function readProperties(
@@ -227,8 +399,10 @@ function readProperties(
   units: number;
   imageField: string | undefined;
   valueField: string | undefined;
+  bindings: ChartBinding[];
 } {
   const props: RecordValue = {};
+  const bindings: ChartBinding[] = [];
   let units = 0;
   let imageField: string | undefined;
   let valueField: string | undefined;
@@ -251,6 +425,13 @@ function readProperties(
         units += name.length + String(scalar).length;
       }
       props.style = style;
+    } else if (
+      kind === "chart" &&
+      (key === "categories" || key === "series" || key === "points" || key === "axis")
+    ) {
+      const chart = readChartProperty(key, value, path, source, bindings);
+      props[key] = chart.kept;
+      units += chart.units;
     } else if (BOOLEAN_KEYS.has(key)) {
       if (typeof value !== "boolean") fail(path, `${key} must be a boolean`);
       props[key] = value;
@@ -386,7 +567,8 @@ function readProperties(
   if (kind === "barcode" && !(Object.hasOwn(props, "format") && Object.hasOwn(props, "value"))) {
     fail(path, "barcode needs a format and a value");
   }
-  return { props, units, imageField, valueField };
+  if (kind === "chart" && !Object.hasOwn(props, "kind")) fail(path, "chart needs a kind");
+  return { props, units, imageField, valueField, bindings };
 }
 
 function barcodeValue(value: string, path: string): void {
@@ -430,7 +612,7 @@ function compile(
         textValue(String(scalar), output, budget, path);
       };
     }
-    if (!parent || parent === "image" || parent === "barcode") {
+    if (!parent || parent === "image" || parent === "barcode" || parent === "chart") {
       fail(path, "each belongs inside a container or text");
     }
     const item = compile(own(value, 2, path), parent, `${path}/2`, depth + 1, source);
@@ -451,7 +633,12 @@ function compile(
   if (parent ? !CHILDREN[parent].includes(kind) : kind !== "document") fail(path, `unexpected ${kind} node`);
   const first = value.length > 1 ? own(value, 1, path) : undefined;
   const hasProps = record(first);
-  const { props, units, imageField, valueField } = readProperties(kind, hasProps ? first : {}, path, source);
+  const { props, units, imageField, valueField, bindings } = readProperties(
+    kind,
+    hasProps ? first : {},
+    path,
+    source,
+  );
   source.charge(units, path);
   const children: Emit[] = [];
   for (let i = hasProps ? 2 : 1; i < value.length; i++) {
@@ -478,6 +665,32 @@ function compile(
       budget.take(at, value.length);
       barcodeValue(value, at);
       properties.value = value;
+    }
+    for (const { path: at, field, slot } of bindings) {
+      budget.take(at);
+      const value = own(row, field, at);
+      if (slot === "categories") {
+        if (!Array.isArray(value)) fail(at, `field ${JSON.stringify(field)} must be an array of strings`);
+        const names: string[] = [];
+        for (let index = 0; index < value.length; index++) {
+          const name = own(value, index, at);
+          // The same bound as a literal category.
+          if (typeof name !== "string" || name.length > MAX_LABEL) {
+            fail(at, `field ${JSON.stringify(field)} item ${index} must be a short string`);
+          }
+          budget.charge(name.length, at);
+          names.push(name);
+        }
+        properties.categories = names;
+      } else {
+        const values = boundNumbers(value, slot.list, field, at);
+        for (const entry of values) {
+          budget.charge(String(entry instanceof Array ? entry.join() : entry).length, at);
+        }
+        const series = (properties[slot.list] as RecordValue[]).map((item) => ({ ...item }));
+        series[slot.index]!.values = values;
+        properties[slot.list] = series;
+      }
     }
     if (record(props.style)) properties.style = { ...props.style };
     const node: ExpandedNode = { type: kind, properties, children: [] };

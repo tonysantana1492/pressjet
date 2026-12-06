@@ -1,15 +1,19 @@
 //! Document generation from a layout tree: validate, lay out, paginate, paint.
 
 mod attachments;
+#[cfg(feature = "charts")]
+mod chart;
 mod check;
 mod engine;
 mod factur_x;
 mod fields;
 pub(crate) mod form_appearance;
+mod gradient;
 mod hyphenate;
 mod linebreak;
 mod paginate;
 mod paint;
+mod shadow;
 pub mod style;
 mod table;
 mod table_grid;
@@ -384,8 +388,9 @@ pub(crate) fn generate_inspected(
         let (mut document, paths) =
             crate::inspect::span(Phase::Build, || tree::build_with_pointers(layout, limits))?;
         let laid = lay_out(std::mem::take(&mut document.pages), limits)?;
-        let (diagnostics, omitted_diagnostics) =
-            crate::inspect::span(Phase::Check, || check::diagnostics(layout, &laid, &paths));
+        let (diagnostics, omitted_diagnostics) = crate::inspect::span(Phase::Check, || {
+            check::diagnostics(layout, &laid, &paths, document.blurred_shadows)
+        });
         let pdf = paint_document(document, &laid, limits)?;
 
         Ok(Rendered {
@@ -1200,6 +1205,101 @@ mod tests {
     }
 
     #[test]
+    fn many_translucent_svg_shapes_render_the_bytes_they_did_before() {
+        use sha2::{Digest, Sha256};
+
+        let circles: String = (0..1_100)
+            .map(|i| {
+                format!(
+                    "<circle cx='{}' cy='{}' r='4' opacity='0.7' fill='#2563eb'/>",
+                    i * 37 % 400,
+                    i * 53 % 300
+                )
+            })
+            .collect();
+        let svg = format!(
+            "<svg xmlns='http://www.w3.org/2000/svg' width='400' height='300'>{circles}</svg>"
+        );
+        let graphic = node("svg", json!({ "src": svg }), vec![]);
+        let pdf = generate(Some(&document(vec![graphic])), None, &LIMITS).expect("a PDF");
+        let digest: String =
+            Sha256::digest(&pdf).iter().map(|byte| format!("{byte:02x}")).collect();
+
+        // The PDF main renders for this document.
+        assert_eq!(digest, "5d8742617c5f73ca981f1e661075cd2129cef78c7de68f6afff38f83045acb6b");
+    }
+
+    #[test]
+    fn namespaced_attributes_in_a_first_profile_svg_render_as_before() {
+        use sha2::{Digest, Sha256};
+
+        let svg = "<svg xmlns='http://www.w3.org/2000/svg' xmlns:xlink='http://www.w3.org/1999/xlink' xml:base='https://example.org/' width='40' height='40'><g xml:id='mark' xlink:title='Logo'><rect width='30' height='20' fill='#0ea5e9'/><circle cx='30' cy='30' r='8' fill='#be123c' xlink:title='Dot'/></g></svg>";
+        let graphic = node("svg", json!({ "src": svg }), vec![]);
+        let pdf = generate(Some(&document(vec![graphic])), None, &LIMITS).expect("a PDF");
+        let digest: String =
+            Sha256::digest(&pdf).iter().map(|byte| format!("{byte:02x}")).collect();
+
+        // The PDF main renders for this document.
+        assert_eq!(digest, "f684385b9ccc8cce3ecebcfaccf32cc123f08215ca36fa2503ed3892f03e0e69");
+    }
+
+    #[test]
+    fn svg_references_outside_the_svg_draw_as_before() {
+        // Accepted before the wider profile: usvg reads nothing outside the SVG, and the rectangle
+        // falls back to black. The expected content is the page main renders for this document.
+        let svg = "<svg xmlns='http://www.w3.org/2000/svg' width='40' height='40'><rect width='40' height='40' fill='url(https://example.org/p.svg#g)'/><path href='https://example.org/' d='M0 0 L9 9' stroke='red'/></svg>";
+        let graphic = node("svg", json!({ "src": svg }), vec![]);
+        let pdf = generate(Some(&document(vec![graphic])), None, &LIMITS).expect("a PDF");
+        let pdf = lopdf::Document::load_mem(&pdf).unwrap();
+        let content = pdf.get_page_content(pdf.get_pages()[&1]);
+
+        assert_eq!(
+            String::from_utf8(content).unwrap(),
+            "q 32 760 m 580 760 l 580 760 580 760 580 760 c 580 212 l 580 212 580 212 580 212 c 32 212 l 32 212 32 212 32 212 c 32 760 l 32 760 32 760 32 760 c\nh\nW\nn\nq 32 760 m 580 760 l 580 212 l 32 212 l\nh\nW\nn\nq 13.7 0 0 -13.7 32 760 cm 0 0 0 rg 0 0 m 40 0 l 40 40 l 0 40 l\nh\nf\nQ\nq 13.7 0 0 -13.7 32 760 cm 1 0 0 RG 4 M 0 0 m 9 9 l\nS\nQ\nQ\nQ\n"
+        );
+    }
+
+    #[test]
+    fn an_editor_style_sheet_over_many_paths_renders() {
+        use std::collections::HashSet;
+
+        // What drawing editors write: a class per color with a fill, a stroke and its width, and
+        // 1,400 paths that each name one of the 60 classes.
+        let classes: String = (0..60)
+            .map(|class| {
+                format!(
+                    ".cls-{class}{{fill:#{:06x};stroke:#1f2937;stroke-width:0.5}}",
+                    class * 0x040404
+                )
+            })
+            .collect();
+        let paths: String = (0..1_400)
+            .map(|path| {
+                let (left, top) = (path % 40 * 8, path / 40 * 8);
+                format!("<path class='cls-{}' d='M{left} {top}h6v6h-6z'/>", path % 60)
+            })
+            .collect();
+        let svg = format!(
+            "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 320 280'><style>{classes}</style>{paths}</svg>"
+        );
+        let graphic = node("svg", json!({ "src": svg }), vec![]);
+        let pdf = generate(Some(&document(vec![graphic])), None, &LIMITS).expect("a PDF");
+        let pdf = lopdf::Document::load_mem(&pdf).unwrap();
+        let content = pdf.get_page_content(pdf.get_pages()[&1]);
+        let operations = lopdf::content::Content::decode(&content).unwrap().operations;
+
+        // Each path is filled and stroked with the colors of its class.
+        let painted = operations.iter().filter(|op| op.operator == "B").count();
+        assert_eq!(painted, 1_400);
+        let fills: HashSet<String> = operations
+            .iter()
+            .filter(|op| op.operator == "rg")
+            .map(|op| format!("{:?}", op.operands))
+            .collect();
+        assert_eq!(fills.len(), 60);
+    }
+
+    #[test]
     fn svg_nodes_paint_vectors_and_refuse_embedded_images() {
         let graphic = |source: &str| node("svg", json!({ "src": source }), vec![]);
         let svg = "<svg xmlns='http://www.w3.org/2000/svg' width='96' height='40'>
@@ -1220,6 +1320,221 @@ mod tests {
 
         let external = "<svg xmlns='http://www.w3.org/2000/svg'><image href='https://example.org/img.png'/></svg>";
         assert!(generate(Some(&document(vec![graphic(external)])), None, &LIMITS).is_err());
+    }
+
+    /// Page 1 of a document whose only child is an svg node with `src`, `width` by `height` points
+    /// at (32, 32), at 72 pixels per inch.
+    fn painted_svg(source: &str, width: f32, height: f32) -> image::RgbImage {
+        let svg = node(
+            "svg",
+            json!({ "src": source, "style": { "width": width, "height": height } }),
+            vec![],
+        );
+        let pdf = generate(Some(&document(vec![svg])), None, &LIMITS).expect("a PDF");
+        let preview = crate::preview_pdf_pages(&pdf, 1, 1, 1.0, &LIMITS).expect("a preview");
+
+        image::load_from_memory(&preview.pages[0].png).expect("a PNG").to_rgb8()
+    }
+
+    #[test]
+    fn svg_gradients_fill_through_clip_paths_and_styles() {
+        let svg = r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 40">
+      <defs><linearGradient id="g"><stop offset="0" stop-color="#f00"/><stop offset="1" stop-color="#00f"/></linearGradient>
+      <clipPath id="c"><circle cx="20" cy="20" r="18"/></clipPath><rect id="r" width="40" height="40"/></defs>
+      <style>.a{fill:url(#g)}</style><use href="#r" class="a" clip-path="url(#c)"/></svg>"##;
+        // Three points to the unit: the circle is centered at (92, 92) with a radius of 54.
+        let image = painted_svg(svg, 120.0, 120.0);
+        let pixel = |x: u32, y: u32| image.get_pixel(x, y).0;
+
+        // Outside the circle, in the square's corners, the page stays white.
+        assert_eq!(pixel(36, 36), [255, 255, 255]);
+        assert_eq!(pixel(148, 148), [255, 255, 255]);
+        let [red, green, blue] = pixel(52, 92);
+        assert!(red > 190 && green < 40 && blue < 80, "{:?}", pixel(52, 92));
+        let [red, green, blue] = pixel(132, 92);
+        assert!(blue > 190 && green < 40 && red < 80, "{:?}", pixel(132, 92));
+        let [red, green, blue] = pixel(92, 92);
+        assert!((100..=160).contains(&red) && green < 40 && (100..=160).contains(&blue));
+
+        // A radial gradient in user space, under a group transform.
+        let radial = r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 40">
+      <radialGradient id="r" gradientUnits="userSpaceOnUse" cx="10" cy="10" r="10">
+      <stop offset="0.5" stop-color="#0f0"/><stop offset="0.5" stop-color="#000" stop-opacity="0"/></radialGradient>
+      <g transform="translate(10 10)"><rect width="20" height="20" fill="url(#r)"/></g></svg>"##;
+        let image = painted_svg(radial, 120.0, 120.0);
+        assert_eq!(image.get_pixel(92, 92).0, [0, 255, 0]);
+        assert_eq!(image.get_pixel(92 + 24, 92).0, [255, 255, 255]);
+    }
+
+    /// The text lopdf extracts from page 1.
+    fn page_text(pdf: &[u8]) -> String {
+        lopdf::Document::load_mem(pdf).expect("a readable PDF").extract_text(&[1]).expect("text")
+    }
+
+    #[test]
+    fn svg_text_is_set_by_the_engine_and_stays_text() {
+        let svg = r#"<svg xmlns="http://www.w3.org/2000/svg" width="100" height="40"><text x="10" y="20">Total 42</text></svg>"#;
+        let graphic = node("svg", json!({ "src": svg, "alt": "Total 42" }), vec![]);
+        let pdf = generate(Some(&document(vec![graphic.clone()])), None, &LIMITS).unwrap();
+
+        assert!(page_text(&pdf).contains("Total 42"), "{}", page_text(&pdf));
+        let parsed = lopdf::Document::load_mem(&pdf).unwrap();
+        let content = parsed.get_page_content(parsed.get_pages()[&1]);
+        let content = lopdf::content::Content::decode(&content).unwrap();
+        assert!(content.operations.iter().any(|op| op.operator == "TJ" || op.operator == "Tj"));
+
+        let heading = node("text", json!({ "role": "heading", "level": 1 }), vec![json!("Totals")]);
+        let mut layout = document(vec![heading, graphic]);
+        layout["properties"] =
+            json!({ "title": "Fixture", "lang": "en", "conformance": "pdf-ua-1" });
+        let pdf = generate(Some(&layout), None, &LIMITS).expect("an accessible PDF");
+        assert!(page_text(&pdf).contains("Total 42"));
+    }
+
+    #[test]
+    fn html_gradients_shadows_and_inline_svg_text_render_through_the_engine() {
+        let chart = "<svg width='120' height='40'><style>.v { font-weight: bold }</style>\
+            <rect width='120' height='40' fill='#eef'/>\
+            <text x='4' y='24' font-size='12' class='v'>Total 42</text></svg>";
+        let html = format!(
+            "<div style='background: linear-gradient(to right, #0ea5e9 0, #6366f1 100%) #fff;\
+             box-shadow: 0 4px 12px rgba(0,0,0,.25), 0 1px 2px; padding: 8px'>{chart}</div>\
+             <p style='background-image: radial-gradient(circle at 25% 75%, #fff, currentcolor)'>\
+             Sales {chart} this year</p>"
+        );
+        let request = json!({ "version": 1, "html": html });
+        let compiled =
+            pressjet_html::compile(request.as_object().unwrap(), &crate::font_families())
+                .expect("compiled HTML");
+        let body = compiled.body.to_string();
+
+        assert!(compiled.diagnostics.list.is_empty(), "{:?}", compiled.diagnostics.list);
+        assert_eq!(body.matches("\"type\":\"svg\"").count(), 2, "{body}");
+        let pdf = generate(Some(&compiled.body["layout"]), None, &LIMITS).expect("a PDF");
+
+        assert_eq!(page_text(&pdf).matches("Total 42").count(), 2, "{}", page_text(&pdf));
+    }
+
+    /// Whatever paint values the HTML compiler writes, the native style takes: a value it cannot
+    /// write is reported as ignored, and the document still renders.
+    #[test]
+    fn html_paint_values_at_the_edges_never_stop_a_document() {
+        let declarations = [
+            "background-image: linear-gradient(-90deg, red, blue)",
+            "background-image: linear-gradient(1e3deg, red, blue)",
+            "background-image: linear-gradient(1e39deg, red, blue)",
+            "background-image: linear-gradient(-0.75turn, red, blue)",
+            "background-image: linear-gradient(TO LEFT TOP, red, blue)",
+            "background-image: linear-gradient(to left left, red, blue)",
+            "background-image: radial-gradient(ellipse farthest-corner at right 30%, red, blue)",
+            "background-image: radial-gradient(at center top, red 0, blue)",
+            "background-image: radial-gradient(at 30% left, red, blue)",
+            "background-image: linear-gradient(rgb(0 0 0 / 50%), hsl(120 50% 50%) 100%)",
+            "background-image: linear-gradient(red +50%, blue 1e1%)",
+            "background-image: linear-gradient(red 0%, blue 100.5%)",
+            "background-image: linear-gradient(red , , blue)",
+            "background-image: linear-gradient(red, blue",
+            "background-image: linear-gradient(red, blue))",
+            "color: notacolor; background-image: linear-gradient(currentcolor, blue)",
+            "box-shadow: 0 0 64pt red",
+            "box-shadow: 1000pt -1000pt",
+            "box-shadow: 0 0 0 0 transparent",
+            "box-shadow: currentcolor 1px 1px",
+            "box-shadow: 1px 1px 1em",
+            "box-shadow: -.5px +.5px 0.5rem 1px rgb(0 0 0 / 50%)",
+            "box-shadow: 1px 1px 1px 1px 1px",
+            "box-shadow: 1px red 1px",
+            "box-shadow: 1px 1px auto",
+            "color: notacolor; box-shadow: 1px 1px",
+        ];
+
+        for declaration in declarations {
+            let html = format!("<div style='height: 20pt; {declaration}'>x</div>");
+            let request = json!({ "version": 1, "html": html });
+            let compiled =
+                pressjet_html::compile(request.as_object().unwrap(), &crate::font_families())
+                    .expect("compiled HTML");
+
+            generate(Some(&compiled.body["layout"]), None, &LIMITS)
+                .unwrap_or_else(|error| panic!("{declaration}: {error:?}"));
+        }
+    }
+
+    #[test]
+    fn svg_text_follows_anchors_transforms_and_spans() {
+        // Red text centered on x = 50 inside a 100-unit-wide svg drawn 200 points wide.
+        let svg = r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 50">
+          <g transform="translate(0 10)"><text x="50" y="20" font-size="16" text-anchor="middle" fill="#f00">MMM<tspan fill="#00f">MMM</tspan></text></g></svg>"##;
+        let image = painted_svg(svg, 200.0, 100.0);
+        let columns = |wanted: fn([u8; 3]) -> bool| {
+            let mut columns = (u32::MAX, 0);
+            for (x, y, pixel) in image.enumerate_pixels() {
+                if (32..132).contains(&y) && wanted(pixel.0) {
+                    columns = (columns.0.min(x), columns.1.max(x));
+                    assert!((32 + 20..32 + 62).contains(&y), "ink at ({x}, {y})");
+                }
+            }
+            columns
+        };
+        let red = columns(|[red, green, blue]| red > 200 && green < 80 && blue < 80);
+        let blue = columns(|[red, green, blue]| blue > 200 && green < 80 && red < 80);
+        assert!(red.1 < blue.0, "{red:?} {blue:?}");
+        // The two spans together are centered on the anchor, at 32 + 100 points.
+        let middle = (red.0 + blue.1) / 2;
+        assert!((128..=136).contains(&middle), "{red:?} {blue:?}");
+    }
+
+    #[test]
+    fn svg_text_fonts_resolve_like_text_node_fonts() {
+        use base64::Engine;
+
+        let svg = |family: &str, weight: &str| {
+            let source = format!(
+                r#"<svg xmlns="http://www.w3.org/2000/svg" width="200" height="40"><text x="1" y="20" font-family="{family}" font-weight="{weight}">Mark</text></svg>"#
+            );
+            node("svg", json!({ "src": source }), vec![])
+        };
+        let fonts_of = |layout: &Value, fonts: Option<&Value>| {
+            let pdf = generate(Some(layout), fonts, &LIMITS).expect("a PDF");
+            let document = lopdf::Document::load_mem(&pdf).unwrap();
+            let mut names: Vec<String> = document
+                .objects
+                .values()
+                .filter_map(|object| {
+                    let dictionary = object.as_dict().ok()?;
+                    (dictionary.get(b"Type").ok()?.as_name().ok()? == b"FontDescriptor").then(
+                        || {
+                            let name = dictionary.get(b"FontName").unwrap().as_name().unwrap();
+                            let name = String::from_utf8_lossy(name);
+                            // Drop the subset tag.
+                            name.split_once('+').map_or(&*name, |(_, name)| name).to_owned()
+                        },
+                    )
+                })
+                .collect();
+            names.sort();
+            names
+        };
+
+        let layout = document(vec![
+            svg("'Courier New', monospace", "normal"),
+            svg("Georgia, serif", "bold"),
+            svg("Nowhere", "400"),
+        ]);
+        assert_eq!(
+            fonts_of(&layout, None),
+            ["LiberationMono", "LiberationSans", "LiberationSerif-Bold"]
+        );
+
+        // A request font is found by its family, and a face a text node also uses is embedded once.
+        let bold = base64::engine::general_purpose::STANDARD
+            .encode(include_bytes!("../../fonts/Archivo_700Bold.ttf"));
+        let fonts = json!([{ "family": "Brand", "src": bold }]);
+        let text =
+            node("text", json!({ "style": { "fontFamily": "Helvetica" } }), vec![json!("Mark")]);
+        let layout = document(vec![svg("Brand", "bold"), svg("Arial, sans-serif", "400"), text]);
+        let names = fonts_of(&layout, Some(&fonts));
+        assert_eq!(names, ["Archivo-Bold", "LiberationSans"]);
     }
 
     #[test]
@@ -1543,5 +1858,672 @@ mod tests {
         ]);
 
         assert_eq!(page_count(&generate(Some(&layout), None, &LIMITS).expect("a PDF")), 1);
+    }
+
+    /// Page 1 of a document whose only child is a 200 by 100 view at (32, 32) with `style`, at
+    /// 72 pixels per inch.
+    fn painted_view(style: Value) -> image::RgbImage {
+        let mut style = style;
+        style["width"] = json!(200);
+        style["height"] = json!(100);
+        let pdf = generate(
+            Some(&document(vec![node("view", json!({ "style": style }), vec![])])),
+            None,
+            &LIMITS,
+        )
+        .expect("a PDF");
+        let preview = crate::preview_pdf_pages(&pdf, 1, 1, 1.0, &LIMITS).expect("a preview");
+
+        image::load_from_memory(&preview.pages[0].png).expect("a PNG").to_rgb8()
+    }
+
+    #[test]
+    fn a_linear_gradient_paints_the_background_from_its_first_color_to_its_last() {
+        let image =
+            painted_view(json!({ "backgroundImage": "linear-gradient(90deg, #ff0000, #0000ff)" }));
+        let pixel = |x: u32| image.get_pixel(32 + x, 32 + 50).0;
+        let [red, _, blue] = pixel(10);
+        assert!(red > 200 && blue < 60, "{:?}", pixel(10));
+        let [red, _, blue] = pixel(190);
+        assert!(blue > 200 && red < 60, "{:?}", pixel(190));
+        let [red, _, blue] = pixel(100);
+        assert!((100..=160).contains(&red) && (100..=160).contains(&blue), "{:?}", pixel(100));
+    }
+
+    #[test]
+    fn a_gradient_keeps_hard_edges_and_the_rounded_box_and_paints_over_the_background_color() {
+        let image = painted_view(json!({
+            "backgroundColor": "#00ff00",
+            "backgroundImage": "linear-gradient(to right, #ff0000 50%, rgba(0, 0, 255, 0) 50%)",
+            "borderRadius": 30,
+        }));
+        let pixel = |x: u32, y: u32| image.get_pixel(32 + x, 32 + y).0;
+
+        assert_eq!(pixel(96, 50), [255, 0, 0]);
+        // Past the edge the gradient is transparent, so the background color shows.
+        assert_eq!(pixel(104, 50), [0, 255, 0]);
+        // Outside the rounded corner the page stays white.
+        assert_eq!(pixel(2, 2), [255, 255, 255]);
+
+        let image = painted_view(
+            json!({ "backgroundImage": "radial-gradient(circle at 25% 50%, #0000ff 20%, #ffffff 20%)" }),
+        );
+        assert_eq!(image.get_pixel(32 + 50, 32 + 50).0, [0, 0, 255]);
+        assert_eq!(image.get_pixel(32 + 150, 32 + 50).0, [255, 255, 255]);
+    }
+
+    #[test]
+    fn an_invalid_gradient_is_refused_with_its_reason_and_place() {
+        let view = node(
+            "view",
+            json!({ "style": { "backgroundImage": "conic-gradient(red, blue)" } }),
+            vec![],
+        );
+        let refusal = generate(Some(&document(vec![view])), None, &LIMITS).unwrap_err();
+
+        assert!(
+            refusal.contains("Use linear-gradient or radial-gradient at /children/0/children/0/properties/style/backgroundImage"),
+            "{refusal}"
+        );
+    }
+
+    #[test]
+    fn a_fade_to_transparent_keeps_its_color_as_browsers_do() {
+        let image = painted_view(
+            json!({ "backgroundImage": "linear-gradient(90deg, #ff0000, transparent)" }),
+        );
+        let [red, green, blue] = image.get_pixel(32 + 100, 32 + 50).0;
+
+        // Half of red over the white page, not half of a red that darkens towards black.
+        assert!(
+            red > 240 && (115..=140).contains(&green) && (115..=140).contains(&blue),
+            "{red} {green} {blue}"
+        );
+    }
+
+    #[test]
+    fn a_blurred_shadow_darkens_the_page_around_the_box_and_not_under_it() {
+        let image =
+            painted_view(json!({ "backgroundColor": "#ffffff", "boxShadow": "0 0 8pt #000000" }));
+        // 4 points below the bottom edge, half a blur out: darker than the page, lighter than black.
+        let [red, green, blue] = image.get_pixel(32 + 100, 32 + 100 + 4).0;
+
+        assert!((100..250).contains(&red) && red == green && green == blue, "{red} {green} {blue}");
+        assert_eq!(image.get_pixel(32 + 100, 32 + 100 + 12).0, [255, 255, 255]);
+
+        // Without a background the box shows the page: the shadow is not painted under it.
+        let image = painted_view(json!({ "boxShadow": "0 0 8pt #000000, 10pt 10pt #ff0000" }));
+        assert_eq!(image.get_pixel(32 + 100, 32 + 50).0, [255, 255, 255]);
+        // The sharp shadow is the box moved by its offsets, under the blurred one written first.
+        assert_eq!(image.get_pixel(32 + 209, 32 + 50).0, [255, 0, 0]);
+        assert_eq!(image.get_pixel(32 + 100, 32 + 109).0, [255, 0, 0]);
+        let [red, green, blue] = image.get_pixel(32 + 204, 32 + 50).0;
+        assert!(red < 255 && red > 150 && green == 0 && blue == 0, "{red} {green} {blue}");
+    }
+
+    /// The image XObjects of `pdf` that have a soft mask.
+    fn masked_images(pdf: &[u8]) -> usize {
+        let pdf = lopdf::Document::load_mem(pdf).expect("a readable PDF");
+
+        pdf.objects
+            .values()
+            .filter_map(|object| object.as_stream().ok())
+            .filter(|stream| {
+                stream.dict.get(b"Subtype").and_then(|subtype| subtype.as_name()).ok()
+                    == Some(b"Image".as_slice())
+                    && stream.dict.has(b"SMask")
+            })
+            .count()
+    }
+
+    #[test]
+    fn the_same_shadow_on_500_rows_is_one_mask_image() {
+        let row = node(
+            "view",
+            json!({ "style": { "height": 6, "backgroundColor": "#ffffff", "borderRadius": 2,
+                               "boxShadow": "0 1pt 3pt rgba(15, 23, 42, 0.25)" } }),
+            vec![],
+        );
+        let page = node(
+            "page",
+            json!({ "size": "LETTER", "style": { "padding": 32, "gap": 6 } }),
+            vec![row; 500],
+        );
+        let layout = node("document", json!({ "title": "Rows" }), vec![page]);
+        let limits = Limits { maximum_pages: 40, ..LIMITS };
+        let pdf = generate(Some(&layout), None, &limits).unwrap_or_else(|error| panic!("{error}"));
+
+        assert!(page_count(&pdf) > 1);
+        assert_eq!(masked_images(&pdf), 1);
+    }
+
+    #[test]
+    fn shadows_of_one_size_in_any_color_or_opacity_share_one_mask() {
+        let card = |shadow: &str, opacity: f64| {
+            node(
+                "view",
+                json!({ "style": { "height": 40, "backgroundColor": "#ffffff", "opacity": opacity,
+                                   "boxShadow": shadow } }),
+                vec![],
+            )
+        };
+        let cards = vec![
+            card("0 0 8pt #ff0000", 1.0),
+            card("0 0 8pt rgba(0, 0, 255, 0.5)", 1.0),
+            card("0 0 8pt #00ff00", 0.5),
+        ];
+        let pdf = generate(Some(&document(cards)), None, &LIMITS)
+            .unwrap_or_else(|error| panic!("{error}"));
+
+        assert_eq!(masked_images(&pdf), 1);
+
+        // Each shadow keeps its own color through the shared mask.
+        let image =
+            painted_view(json!({ "backgroundColor": "#ffffff", "boxShadow": "0 0 8pt #ff0000" }));
+        let [red, green, blue] = image.get_pixel(32 + 100, 32 + 100 + 4).0;
+        assert!(red == 255 && green < 250 && green == blue, "{red} {green} {blue}");
+        let image = painted_view(json!({ "backgroundColor": "#ffffff", "opacity": 0.5,
+                                         "boxShadow": "0 0 8pt #0000ff" }));
+        let [red, green, blue] = image.get_pixel(32 + 100, 32 + 100 + 4).0;
+        assert!(blue == 255 && red < 250 && red == green, "{red} {green} {blue}");
+    }
+
+    #[test]
+    fn each_part_of_a_shadowed_box_split_over_two_pages_paints_its_own_shadow() {
+        let block = node("view", json!({ "style": { "height": 500 } }), vec![]);
+        let card = node(
+            "view",
+            json!({ "style": { "backgroundColor": "#ffffff", "borderRadius": 8,
+                               "boxShadow": "0 2pt 6pt rgba(0, 0, 0, 0.3)" } }),
+            vec![block.clone(), block],
+        );
+        let pdf = generate(Some(&document(vec![card])), None, &LIMITS)
+            .unwrap_or_else(|error| panic!("{error}"));
+        let parsed = lopdf::Document::load_mem(&pdf).expect("a readable PDF");
+
+        assert_eq!(page_count(&pdf), 2);
+        for (number, page) in parsed.get_pages() {
+            let content = parsed.get_page_content(page);
+
+            assert!(content.windows(3).any(|operator| operator == b" Do"), "page {number}");
+        }
+    }
+
+    /// The pointer, severity and count of each `shadow_budget` finding `check` reports for
+    /// `layout`.
+    fn shadows_left_out(layout: &Value) -> Vec<(String, String, u64)> {
+        let limits = Limits { maximum_pages: 40, ..LIMITS };
+        let report = super::check::check_layout(Some(layout), None, &limits);
+
+        assert_eq!(report["ok"], json!(true), "{report}");
+        report["diagnostics"]
+            .as_array()
+            .expect("diagnostics")
+            .iter()
+            .filter(|finding| finding["code"] == "shadow_budget")
+            .map(|finding| {
+                (
+                    finding["pointer"].as_str().unwrap().to_owned(),
+                    finding["severity"].as_str().unwrap().to_owned(),
+                    finding["count"].as_u64().unwrap(),
+                )
+            })
+            .collect()
+    }
+
+    /// The pixels of the PDF's masked images: the shadow masks it holds.
+    fn mask_pixels(pdf: &[u8]) -> i64 {
+        let pdf = lopdf::Document::load_mem(pdf).expect("a readable PDF");
+
+        pdf.objects
+            .values()
+            .filter_map(|object| object.as_stream().ok())
+            .filter(|stream| stream.dict.has(b"SMask"))
+            .map(|stream| {
+                let side = |name: &[u8]| stream.dict.get(name).and_then(|side| side.as_i64());
+
+                side(b"Width").unwrap() * side(b"Height").unwrap()
+            })
+            .sum()
+    }
+
+    #[test]
+    fn shadows_past_the_documents_pixel_budget_are_left_out_and_reported() {
+        // 1pt blurs on boxes of 40 sizes: masks of up to 504 by 504 pixels, made coarser once the
+        // budget is tight and left out once even the coarsest passes it.
+        let views: Vec<Value> = (0..40)
+            .map(|index| {
+                node(
+                    "view",
+                    json!({ "style": { "position": "absolute", "width": 250 + index, "height": 250,
+                                       "boxShadow": "0 0 1pt #000000" } }),
+                    vec![],
+                )
+            })
+            .collect();
+        let layout = document(views);
+        let pdf = generate(Some(&layout), None, &LIMITS).expect("a PDF past the shadow budget");
+        let kept = masked_images(&pdf);
+        let left_out = shadows_left_out(&layout);
+
+        // The first shadows keep their masks; those left out are one warning, at the first.
+        assert!(kept > 15 && kept < 40, "{kept}");
+        assert!(mask_pixels(&pdf) <= super::shadow::MAXIMUM_SHADOW_PIXELS as i64);
+        assert_eq!(
+            left_out,
+            [(
+                format!("/children/0/children/{kept}/properties/style/boxShadow"),
+                "warning".to_owned(),
+                40 - kept as u64
+            )]
+        );
+
+        // Within the budget nothing is reported.
+        assert_eq!(shadows_left_out(&document(Vec::new())), Vec::new());
+    }
+
+    #[test]
+    fn only_a_document_with_a_blurred_shadow_is_searched_for_shadows_left_out() {
+        let blurred = |style: Value| {
+            let card = node("view", json!({ "style": style }), vec![]);
+            let nested = node("view", json!({}), vec![card]);
+
+            super::tree::build(Some(&document(vec![nested])), &LIMITS, None)
+                .expect("a valid layout")
+                .blurred_shadows
+        };
+
+        assert!(!blurred(json!({ "height": 20 })));
+        assert!(!blurred(json!({ "height": 20, "boxShadow": "none" })));
+        assert!(!blurred(json!({ "height": 20, "boxShadow": "2pt 2pt #000, 0 1pt 0 1pt red" })));
+        assert!(blurred(json!({ "height": 20, "boxShadow": "2pt 2pt #000, 0 1pt 3pt red" })));
+    }
+
+    #[test]
+    fn every_card_of_an_80_card_grid_keeps_its_two_layer_shadow() {
+        // Two columns of cards whose text, and so whose height, varies, with a common two-layer
+        // shadow: masks scaled to their blurs fit them all.
+        let cards: String = (0..80)
+            .map(|index| {
+                let text = "lorem ipsum dolor ".repeat(1 + index * 7 % 25);
+
+                format!("<div class=\"card\"><h3>Item {index}</h3><p>{text}</p></div>")
+            })
+            .collect();
+        let style = ".grid{display:grid;grid-template-columns:1fr 1fr;gap:16px}\
+            .card{background:#fff;border-radius:12px;padding:16px;\
+            box-shadow:0 10px 15px -3px rgba(0,0,0,.1), 0 4px 6px -4px rgba(0,0,0,.1)}";
+        let html = format!(
+            "<!doctype html><html lang=en><head><title>Cards</title><style>{style}</style></head>\
+             <body><div class=\"grid\">{cards}</div></body></html>"
+        );
+        let request = json!({ "version": 1, "html": html });
+        let compiled =
+            pressjet_html::compile(request.as_object().unwrap(), &crate::font_families())
+                .expect("compiled HTML");
+        let layout = &compiled.body["layout"];
+        let limits = Limits { maximum_pages: 40, ..LIMITS };
+        let pdf = generate(Some(layout), None, &limits).expect("a PDF");
+        let parsed = lopdf::Document::load_mem(&pdf).expect("a readable PDF");
+
+        assert_eq!(shadows_left_out(layout), Vec::new());
+        assert!(masked_images(&pdf) > 20, "{}", masked_images(&pdf));
+        assert!(page_count(&pdf) > 4);
+        for (number, page) in parsed.get_pages() {
+            let content = parsed.get_page_content(page);
+            let draws = content.windows(3).filter(|operator| *operator == b" Do").count();
+
+            // Every card on the page draws both of its shadows through a mask.
+            assert!(draws >= 2, "page {number}: {draws}");
+        }
+        assert!(page_text(&pdf).contains("Item 0"));
+    }
+
+    #[test]
+    fn an_invalid_shadow_is_refused_with_its_reason_and_place() {
+        let view = node("view", json!({ "style": { "boxShadow": "inset 0 0 4pt #000" } }), vec![]);
+        let refusal = generate(Some(&document(vec![view])), None, &LIMITS).unwrap_err();
+
+        assert!(
+            refusal.contains(
+                "Inset shadows are not available at /children/0/children/0/properties/style/boxShadow"
+            ),
+            "{refusal}"
+        );
+    }
+
+    /// The text page 1 shows outside artifacts, one string per text operator, joined by spaces:
+    /// what assistive technology reads from the tagged content.
+    #[cfg(feature = "charts")]
+    fn tagged_text(pdf: &[u8]) -> String {
+        tagged_runs(pdf).join(" ")
+    }
+
+    /// The strings page 1 shows outside artifacts, one per text operator, in content order.
+    #[cfg(feature = "charts")]
+    fn tagged_runs(pdf: &[u8]) -> Vec<String> {
+        use std::collections::BTreeMap;
+
+        use lopdf::{Document, Object};
+
+        fn collect(text: &mut String, encoding: &lopdf::Encoding, operands: &[Object]) {
+            for operand in operands {
+                match operand {
+                    Object::String(bytes, _) => {
+                        text.push_str(&Document::decode_text(encoding, bytes).expect("text"));
+                    }
+                    Object::Array(items) => collect(text, encoding, items),
+                    _ => {}
+                }
+            }
+        }
+
+        let document = Document::load_mem(pdf).expect("a readable PDF");
+        let page = document.get_pages()[&1];
+        let encodings: BTreeMap<Vec<u8>, lopdf::Encoding> = document
+            .get_page_fonts(page)
+            .expect("the page's fonts")
+            .into_iter()
+            .map(|(name, font)| (name, font.get_font_encoding(&document).expect("an encoding")))
+            .collect();
+        let content = document.get_page_content(page);
+        let content = lopdf::content::Content::decode(&content).expect("a content stream");
+        let mut artifacts: Vec<bool> = Vec::new();
+        let mut font: Option<Vec<u8>> = None;
+        let mut runs = Vec::new();
+
+        for operation in &content.operations {
+            match operation.operator.as_str() {
+                "BDC" | "BMC" => artifacts.push(
+                    operation.operands.first().and_then(|tag| tag.as_name().ok())
+                        == Some(b"Artifact".as_slice()),
+                ),
+                "EMC" => {
+                    artifacts.pop();
+                }
+                "Tf" => {
+                    font = operation
+                        .operands
+                        .first()
+                        .and_then(|name| name.as_name().ok())
+                        .map(<[u8]>::to_vec);
+                }
+                "Tj" | "TJ" if !artifacts.contains(&true) => {
+                    let encoding = &encodings[font.as_ref().expect("a font")];
+                    let mut text = String::new();
+
+                    collect(&mut text, encoding, &operation.operands);
+                    runs.push(text);
+                }
+                _ => {}
+            }
+        }
+
+        runs
+    }
+
+    #[cfg(feature = "charts")]
+    #[test]
+    fn a_chart_reads_as_one_figure_with_its_numbers_in_a_table() {
+        let chart = |alt: Option<&str>| {
+            let mut properties = json!({ "kind": "bar", "categories": ["Jan", "Feb"],
+                "series": [{ "name": "Revenue", "values": [120, 87] }], "dataTable": true });
+
+            if let Some(alt) = alt {
+                properties["alt"] = json!(alt);
+            }
+
+            node("chart", properties, vec![])
+        };
+        let layout = |alt: Option<&str>, profile: &str| {
+            let heading =
+                node("text", json!({ "role": "heading", "level": 1 }), vec![json!("Sales")]);
+            let mut layout = document(vec![heading, chart(alt)]);
+
+            layout["properties"] =
+                json!({ "title": "Fixture", "lang": "en", "conformance": profile });
+            layout
+        };
+
+        for profile in ["pdf-ua-1", "pdf-ua-2"] {
+            // The engine's own PDF/UA checks pass, and the labels are artifacts: only the table's
+            // cells are read, row by row.
+            let pdf = generate(Some(&layout(Some("Revenue by month"), profile)), None, &LIMITS)
+                .unwrap_or_else(|error| panic!("{profile}: {error}"));
+            let tagged = tagged_text(&pdf);
+
+            assert_eq!(tagged, "Sales Jan Feb Revenue 120 87", "{profile}");
+
+            // One figure, described once, and the table beside it rather than under it.
+            let elements = structure(&pdf);
+            let figures: Vec<_> = elements.iter().filter(|element| element.0 == "Figure").collect();
+            let tables: Vec<_> = elements.iter().filter(|element| element.0 == "Table").collect();
+
+            assert_eq!(figures.len(), 1, "{profile}: {elements:?}");
+            assert_eq!(figures[0].2.as_deref(), Some("Revenue by month"), "{profile}");
+            assert_eq!(tables.len(), 1, "{profile}: {elements:?}");
+            assert_eq!(tables[0].1, figures[0].1, "{profile}: siblings, {elements:?}");
+            assert!(elements.iter().all(|element| element.0 == "Figure" || element.2.is_none()));
+
+            // Without alt, the chart is refused as any figure without alternative text.
+            let refusal = generate(Some(&layout(None, profile)), None, &LIMITS)
+                .expect_err("a chart without alt");
+
+            assert!(refusal.contains("alternative text"), "{profile}: {refusal}");
+        }
+    }
+
+    /// Every structure element of a tagged PDF: its type, the object number of its parent
+    /// element (0 for the structure root) and its alternative text.
+    #[cfg(feature = "charts")]
+    fn structure(pdf: &[u8]) -> Vec<(String, u32, Option<String>)> {
+        use lopdf::{Dictionary, Document, Object};
+
+        fn visit(
+            document: &Document,
+            kids: &Object,
+            parent: u32,
+            found: &mut Vec<(String, u32, Option<String>)>,
+        ) {
+            let (id, object) = match kids {
+                Object::Reference(id) => (id.0, document.get_object(*id).expect("an element")),
+                other => (0, other),
+            };
+
+            match object {
+                Object::Array(items) => {
+                    for item in items {
+                        visit(document, item, parent, found);
+                    }
+                }
+                Object::Dictionary(element) => element_of(document, element, id, parent, found),
+                _ => {}
+            }
+        }
+
+        fn element_of(
+            document: &Document,
+            element: &Dictionary,
+            id: u32,
+            parent: u32,
+            found: &mut Vec<(String, u32, Option<String>)>,
+        ) {
+            let Ok(kind) = element.get(b"S").and_then(Object::as_name) else { return };
+            let alt =
+                element.get(b"Alt").ok().and_then(|alt| alt.as_str().ok()).map(|bytes| match bytes
+                    .strip_prefix(&[0xfe, 0xff])
+                {
+                    Some(utf16) => String::from_utf16_lossy(
+                        &utf16
+                            .as_chunks::<2>()
+                            .0
+                            .iter()
+                            .map(|pair| u16::from_be_bytes(*pair))
+                            .collect::<Vec<_>>(),
+                    ),
+                    None => bytes.iter().map(|byte| char::from(*byte)).collect(),
+                });
+
+            found.push((String::from_utf8_lossy(kind).into_owned(), parent, alt));
+
+            if let Ok(kids) = element.get(b"K") {
+                visit(document, kids, id, found);
+            }
+        }
+
+        let document = Document::load_mem(pdf).expect("a readable PDF");
+        let root = document
+            .catalog()
+            .and_then(|catalog| catalog.get(b"StructTreeRoot"))
+            .and_then(|root| document.dereference(root))
+            .and_then(|(_, root)| root.as_dict())
+            .expect("a structure tree")
+            .clone();
+        let mut found = Vec::new();
+
+        if let Ok(kids) = root.get(b"K") {
+            visit(&document, kids, 0, &mut found);
+        }
+
+        found
+    }
+
+    #[cfg(feature = "charts")]
+    #[test]
+    fn a_data_table_stays_in_its_chart_at_the_bottom_of_a_page() {
+        use crate::layout::tree::{Node, Role};
+
+        /// The bottom of every text in node's data tables, and of the charts' boxes (plain views
+        /// without a role holding the svg plot), from the page's top.
+        fn reach(node: &Node, y: f32, inside: bool, tables: &mut f32, boxes: &mut f32) {
+            let top = y + node.frame.top;
+            let inside = inside || node.role == Some(Role::Table);
+
+            if inside && node.text.is_some() {
+                *tables = tables.max(top + node.frame.height);
+            }
+            if node.children.iter().any(|child| child.vector.is_some()) {
+                *boxes = boxes.max(top + node.frame.height);
+            }
+            for child in &node.children {
+                reach(child, top, inside, tables, boxes);
+            }
+        }
+
+        let values: Vec<f64> = (0..2_000).map(|index| 955.25 + f64::from(index) * 1.5).collect();
+        let filler = node("view", json!({ "style": { "height": 640 } }), vec![]);
+        let chart = node(
+            "chart",
+            json!({ "kind": "line", "alt": "Load", "dataTable": true,
+            "series": [{ "name": "Load", "values": values }], "style": { "width": 360, "height": 60 } }),
+            vec![],
+        );
+        let layout = document(vec![filler, chart]);
+        let limits = Limits { maximum_nodes: 5_000, ..LIMITS };
+        let built = super::tree::build(Some(&layout), &limits, None).expect("a valid layout");
+        let pages = super::lay_out(built.pages, &limits).expect("pages").pages;
+        let (mut tables, mut boxes) = (0.0_f32, 0.0_f32);
+
+        assert_eq!(pages.len(), 1);
+        reach(&pages[0].node, 0.0, false, &mut tables, &mut boxes);
+        // The table's text ends inside the chart's box, so the page's crop keeps every value.
+        assert!(tables > 0.0 && tables <= boxes + 0.01, "table to {tables}, chart box to {boxes}");
+
+        let report: Value =
+            serde_json::from_slice(&super::check::check(Some(&layout), None, &limits))
+                .expect("a report");
+
+        assert_eq!(report["diagnostics"], json!([]), "{report}");
+
+        let pdf = generate(Some(&layout), None, &limits).expect("a PDF");
+        let text =
+            lopdf::Document::load_mem(&pdf).expect("a PDF").extract_text(&[1]).expect("text");
+
+        for value in &values {
+            assert!(text.contains(&super::chart::value_text(*value)), "{value} missing");
+        }
+    }
+
+    #[cfg(feature = "charts")]
+    #[test]
+    fn a_data_table_holds_every_value_of_the_largest_chart() {
+        let values: Vec<f64> = (0..2_000).map(|index| f64::from((index % 61) - 30) * 1.5).collect();
+        let chart = node(
+            "chart",
+            json!({ "kind": "line", "alt": "A long series", "dataTable": true,
+            "series": [{ "name": "Load", "values": values }] }),
+            vec![],
+        );
+        let heading = node("text", json!({ "role": "heading", "level": 1 }), vec![json!("Load")]);
+        let mut layout = document(vec![heading, chart]);
+
+        layout["properties"] =
+            json!({ "title": "Fixture", "lang": "en", "conformance": "pdf-ua-1" });
+
+        let limits = Limits { maximum_nodes: 5_000, ..LIMITS };
+        let pdf = generate(Some(&layout), None, &limits).unwrap_or_else(|error| panic!("{error}"));
+        let runs = tagged_runs(&pdf);
+        let expected: Vec<String> =
+            values.iter().map(|value| super::chart::value_text(*value)).collect();
+        let cells = &runs[runs.iter().position(|run| run == "Load").expect("the heading") + 2..];
+
+        // The heading, the series' name heading its row, then every value whole, in order.
+        assert_eq!(runs[1], "Load");
+        assert_eq!(cells, expected.as_slice());
+    }
+
+    #[cfg(feature = "charts")]
+    #[test]
+    fn charts_of_each_kind_render_on_one_page_in_the_palette() {
+        let size = json!({ "width": 360, "height": 150 });
+        let bar = json!({ "kind": "bar", "alt": "Revenue", "categories": ["Jan", "Feb", "Mar"],
+            "series": [{ "name": "Revenue", "values": [120, 87, 140] }], "style": size });
+        let charts = vec![
+            node("chart", bar.clone(), vec![]),
+            node(
+                "chart",
+                json!({ "kind": "area", "stacked": true, "alt": "Visits",
+                "categories": ["Mon", "Tue", "Wed", "Thu"], "style": size,
+                "series": [{ "name": "Web", "values": [3, 5, 4, 6] }, { "name": "App", "values": [2, 2, 3, 4] }] }),
+                vec![],
+            ),
+            node(
+                "chart",
+                json!({ "kind": "donut", "alt": "Share", "categories": ["A", "B", "C"],
+                "series": [{ "name": "Share", "values": [5, 3, 2] }], "style": size }),
+                vec![],
+            ),
+            node(
+                "chart",
+                json!({ "kind": "scatter", "alt": "Spread", "style": size,
+                "points": [{ "name": "North", "values": [[1.5, 20], [2, 31], [3.25, 12]] }] }),
+                vec![],
+            ),
+        ];
+        let pdf = generate(Some(&document(charts)), None, &LIMITS).expect("a PDF");
+
+        assert_eq!(page_count(&pdf), 1);
+
+        // The first bar, from the chart's own lowering; the page's padding puts the chart at
+        // (32, 32), and at 72 pixels per inch a pixel is a point.
+        let lowered =
+            super::chart::lower(bar.as_object().expect("properties"), "").expect("a chart");
+        let source =
+            lowered["children"][0]["children"][0]["properties"]["src"].as_str().expect("the plot");
+        let rect = &source[source.find("<rect").expect("a bar")..];
+        let attribute = |name: &str| {
+            let start = rect.find(&format!(" {name}=\"")).expect(name) + name.len() + 3;
+
+            rect[start..start + rect[start..].find('"').expect("a quote")]
+                .parse::<f64>()
+                .expect("units")
+                / 100.0
+        };
+        let x = 32.0 + attribute("x") + attribute("width") / 2.0;
+        let y = 32.0 + attribute("y") + attribute("height") / 2.0;
+        let preview = crate::preview_pdf_pages(&pdf, 1, 1, 1.0, &LIMITS).expect("a preview");
+        let image = image::load_from_memory(&preview.pages[0].png).expect("a PNG").to_rgb8();
+
+        assert_eq!(image.get_pixel(x as u32, y as u32).0, [0x25, 0x63, 0xeb]);
     }
 }

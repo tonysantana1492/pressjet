@@ -1,4 +1,15 @@
-import { Barcode, Document, Image, Page, Text, View, type JsxChildren, type PressjetElement } from "pressjet";
+import {
+  Barcode,
+  Chart,
+  Document,
+  Image,
+  Page,
+  Text,
+  View,
+  type JsxChildren,
+  type PageNode,
+  type PressjetElement,
+} from "pressjet";
 import { describe, expect, it } from "vitest";
 import { readFixtureJson } from "./fixtures.js";
 import { InvoiceJsx } from "./invoice-jsx.js";
@@ -142,5 +153,27 @@ describe("jsx", () => {
         <Barcode format="qr" value="x" />
       </Text>
     )).toThrow(/<Text> children must be text, <Text> or <Image>, found <barcode>/);
+  });
+
+  it("places a chart wherever a view may go, and nowhere inside text", () => {
+    const node = (
+      <Page>
+        <View>
+          <Chart kind="bar" categories={["A"]} series={[{ values: [1] }]} />
+        </View>
+        <Chart kind="pie" series={[{ values: [1, 2] }]} />
+      </Page>
+    ) as PageNode;
+    expect(node.children.map((child) => child.type)).toEqual(["view", "chart"]);
+    expect(node.children[1]).toEqual({
+      type: "chart",
+      properties: { kind: "pie", series: [{ values: [1, 2] }] },
+      children: [],
+    });
+    expect(() => (
+      <Text>
+        <Chart kind="pie" />
+      </Text>
+    )).toThrow(/<Text> children must be text, <Text> or <Image>, found <chart>/);
   });
 });

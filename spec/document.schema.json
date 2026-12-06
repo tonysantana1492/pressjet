@@ -404,6 +404,16 @@
         "backgroundColor": {
           "$ref": "#/$defs/color"
         },
+        "backgroundImage": {
+          "type": "string",
+          "maxLength": 1024,
+          "description": "A CSS gradient painted over backgroundColor, inside the same rounded box: linear-gradient with an angle in deg, to a side or to a corner (\"linear-gradient(90deg, #0ea5e9, #6366f1)\"), or radial-gradient with circle or ellipse at a position in percentages or keywords (\"radial-gradient(circle at 25% 75%, #ffffff, #e2e8f0)\"). 2 to 16 stops, each a CSS color with an optional offset from 0% to 100%; a color's alpha fades its stop, and a transparent stop fades to the colors beside it. The gradient covers the border box; a view split across pages starts it again on each page's part. Any other value is refused. Not inherited."
+        },
+        "boxShadow": {
+          "type": "string",
+          "maxLength": 512,
+          "description": "Up to 4 outer shadows, as CSS box-shadow, the first on top: \"0 4pt 12pt rgba(0, 0, 0, 0.25), 0 1pt 2pt #0000001a\". Each is an x and a y offset, an optional blur from 0 to 64 and an optional spread, in points (a number or a number with pt), and a CSS color before or after them (black when omitted). The shadow follows the box's corner radii, grown by the spread, and is never painted under the box itself. A box split across pages paints a whole shadow around each part. Blurred shadows are mask images shared by every shadow of the same size, with fewer pixels per point the wider the blur; a document's masks share 4,000,000 pixels: a new mask that would pass them is made at a lower resolution, and a blurred shadow whose mask passes them even then is left out and reported by check as shadow_budget (the document still renders). none is no shadow; inset and other units are refused. Not inherited."
+        },
         "position": {
           "type": "string",
           "enum": [
@@ -1153,6 +1163,9 @@
           "$ref": "#/$defs/table"
         },
         {
+          "$ref": "#/$defs/chart"
+        },
+        {
           "$ref": "#/$defs/field"
         }
       ]
@@ -1495,7 +1508,7 @@
             "src": {
               "type": "string",
               "maxLength": 131072,
-              "description": "Inline SVG markup with basic vector shapes and solid paints."
+              "description": "Inline SVG markup: shapes and paths, groups, use and symbol, clip paths, linear and radial gradients (pad), style sheets without at-rules, and text and tspan set as selectable text. Nothing outside the SVG is read; references to anything but #id are ignored. At most 2,000 elements and 32 levels once use is expanded, and 4 KB of text."
             },
             "href": {
               "type": "string",
@@ -1907,6 +1920,359 @@
           "type": "array",
           "maxItems": 0,
           "description": "Always empty: the content is in rows."
+        }
+      }
+    },
+    "chart": {
+      "type": "object",
+      "description": "A bar, line, area, pie, donut or scatter chart. It becomes, as the document is read, a view holding one svg node with role figure and the chart's alt that draws the plot (shapes only), and text nodes with role artifact for its labels, so the chart reads as one figure; it never splits across pages. Findings about the nodes it becomes name the chart. At most 12 series, 2,000 values across them and 366 categories; every value is a finite number. Tick labels and value labels are written with a fixed number of decimals and grouped thousands, the same on every platform.",
+      "additionalProperties": false,
+      "required": [
+        "type",
+        "properties",
+        "children"
+      ],
+      "properties": {
+        "type": {
+          "const": "chart"
+        },
+        "properties": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "kind"
+          ],
+          "properties": {
+            "kind": {
+              "enum": [
+                "bar",
+                "line",
+                "area",
+                "pie",
+                "donut",
+                "scatter"
+              ]
+            },
+            "alt": {
+              "type": "string",
+              "maxLength": 2000,
+              "description": "What the chart shows, for assistive technology. Required under pdf-ua-1 and pdf-ua-2."
+            },
+            "categories": {
+              "type": "array",
+              "maxItems": 366,
+              "items": {
+                "type": "string",
+                "maxLength": 200
+              },
+              "description": "The category of each value, along the axis or, for a pie or donut, each slice's name. Labels are kept to two lines with an ellipsis and never break inside a word, and crowded bands label one category in two, three..., starting with the first."
+            },
+            "series": {
+              "type": "array",
+              "minItems": 1,
+              "maxItems": 12,
+              "description": "For bar, line, area, pie and donut charts: the values of each series, one per category (as many as the first series without categories). A pie or donut takes exactly one series, of values that are not negative and add up to more than zero, and colors its slices from the palette.",
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "values"
+                ],
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "maxLength": 200,
+                    "description": "The series' name, shown in the legend and heading its row of the data table."
+                  },
+                  "values": {
+                    "type": "array",
+                    "maxItems": 2000,
+                    "items": {
+                      "type": "number"
+                    }
+                  },
+                  "color": {
+                    "type": "string",
+                    "pattern": "^#([0-9a-fA-F]{3}|[0-9a-fA-F]{6})$",
+                    "description": "The series' color, #rgb or #rrggbb. Without one, series take #2563eb, #f59e0b, #10b981, #ef4444, #8b5cf6, #06b6d4, #f97316, #84cc16, #ec4899, #64748b, #14b8a6 and #a855f7 in order."
+                  }
+                }
+              }
+            },
+            "points": {
+              "type": "array",
+              "minItems": 1,
+              "maxItems": 12,
+              "description": "For scatter charts: the [x, y] points of each series.",
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "values"
+                ],
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "maxLength": 200,
+                    "description": "The series' name, shown in the legend and heading its row of the data table."
+                  },
+                  "values": {
+                    "type": "array",
+                    "maxItems": 2000,
+                    "items": {
+                      "type": "array",
+                      "prefixItems": [
+                        {
+                          "type": "number"
+                        },
+                        {
+                          "type": "number"
+                        }
+                      ],
+                      "minItems": 2,
+                      "maxItems": 2
+                    }
+                  },
+                  "color": {
+                    "type": "string",
+                    "pattern": "^#([0-9a-fA-F]{3}|[0-9a-fA-F]{6})$",
+                    "description": "The series' color, #rgb or #rrggbb. Without one, series take #2563eb, #f59e0b, #10b981, #ef4444, #8b5cf6, #06b6d4, #f97316, #84cc16, #ec4899, #64748b, #14b8a6 and #a855f7 in order."
+                  }
+                }
+              }
+            },
+            "stacked": {
+              "type": "boolean",
+              "default": false,
+              "description": "For bar, line and area charts: each series sits on the ones before it."
+            },
+            "horizontal": {
+              "type": "boolean",
+              "default": false,
+              "description": "For bar charts: bars grow from the left, categories run down the side."
+            },
+            "legend": {
+              "enum": [
+                "none",
+                "top",
+                "bottom",
+                "right"
+              ],
+              "description": "Where the legend goes. By default on the right of a pie or donut, at the bottom of a chart with several series, and none otherwise."
+            },
+            "valueLabels": {
+              "type": "boolean",
+              "default": false,
+              "description": "Write each value at its bar, point or slice, where the room allows. Line and area charts show them only with a single series. Not for scatter charts."
+            },
+            "grid": {
+              "type": "boolean",
+              "default": true,
+              "description": "Grid lines at the axis ticks. Not for pie and donut charts."
+            },
+            "dataTable": {
+              "type": "boolean",
+              "default": false,
+              "description": "Add an invisible table beside the plot, categories as header cells and one row per series, so tagged output carries every number. The table is set across the chart's box in the largest font size up to 2 pt (down to 0.1 pt) at which it fits there, so text extraction and search inside the chart's box find every number as well."
+            },
+            "axis": {
+              "type": "object",
+              "additionalProperties": false,
+              "description": "The value axis (the vertical one of a scatter chart). Not for pie and donut charts.",
+              "properties": {
+                "minimum": {
+                  "type": "number",
+                  "description": "The value at the axis' start; values below it are drawn at the start. Bars and areas grow from zero, or from the axis' start when it is above zero."
+                },
+                "maximum": {
+                  "type": "number",
+                  "description": "The value at the axis' end; values above it are drawn at the end."
+                },
+                "title": {
+                  "type": "string",
+                  "maxLength": 200,
+                  "description": "The axis title, such as a unit."
+                }
+              }
+            },
+            "style": {
+              "$ref": "#/$defs/style",
+              "description": "Styles of the figure. width and height are the chart's size in points (by default 360 by 200), and fontSize the size of its labels (by default 8).",
+              "properties": {
+                "width": {
+                  "type": "number",
+                  "minimum": 36,
+                  "maximum": 1440
+                },
+                "height": {
+                  "type": "number",
+                  "minimum": 36,
+                  "maximum": 1440
+                },
+                "fontSize": {
+                  "type": "number",
+                  "minimum": 4,
+                  "maximum": 72
+                }
+              }
+            },
+            "keepWithNext": {
+              "type": "boolean",
+              "default": false,
+              "description": "No page break between the chart and the start of the next node."
+            },
+            "break": {
+              "type": "boolean",
+              "description": "Start the chart on a new page."
+            },
+            "id": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9_.:-]{1,64}$",
+              "description": "A unique name: the layout report lists where the node was placed, and the PDF carries it as a named destination."
+            }
+          },
+          "allOf": [
+            {
+              "if": {
+                "properties": {
+                  "kind": {
+                    "const": "scatter"
+                  }
+                }
+              },
+              "then": {
+                "required": [
+                  "points"
+                ],
+                "not": {
+                  "anyOf": [
+                    {
+                      "required": [
+                        "series"
+                      ]
+                    },
+                    {
+                      "required": [
+                        "categories"
+                      ]
+                    },
+                    {
+                      "required": [
+                        "valueLabels"
+                      ],
+                      "properties": {
+                        "valueLabels": {
+                          "const": true
+                        }
+                      }
+                    }
+                  ]
+                }
+              },
+              "else": {
+                "required": [
+                  "series"
+                ],
+                "not": {
+                  "required": [
+                    "points"
+                  ]
+                }
+              }
+            },
+            {
+              "if": {
+                "properties": {
+                  "kind": {
+                    "enum": [
+                      "pie",
+                      "donut"
+                    ]
+                  }
+                }
+              },
+              "then": {
+                "required": [
+                  "categories"
+                ],
+                "properties": {
+                  "series": {
+                    "maxItems": 1,
+                    "items": {
+                      "not": {
+                        "required": [
+                          "color"
+                        ]
+                      }
+                    }
+                  }
+                },
+                "not": {
+                  "anyOf": [
+                    {
+                      "required": [
+                        "axis"
+                      ]
+                    },
+                    {
+                      "required": [
+                        "grid"
+                      ],
+                      "properties": {
+                        "grid": {
+                          "const": true
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            },
+            {
+              "if": {
+                "not": {
+                  "properties": {
+                    "kind": {
+                      "enum": [
+                        "bar",
+                        "line",
+                        "area"
+                      ]
+                    }
+                  }
+                }
+              },
+              "then": {
+                "properties": {
+                  "stacked": {
+                    "const": false
+                  }
+                }
+              }
+            },
+            {
+              "if": {
+                "not": {
+                  "properties": {
+                    "kind": {
+                      "const": "bar"
+                    }
+                  }
+                }
+              },
+              "then": {
+                "properties": {
+                  "horizontal": {
+                    "const": false
+                  }
+                }
+              }
+            }
+          ]
+        },
+        "children": {
+          "type": "array",
+          "maxItems": 0
         }
       }
     },

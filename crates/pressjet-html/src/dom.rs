@@ -18,13 +18,22 @@ pub enum Child {
     Text(String),
 }
 
+/// The markup of an inline SVG, and how it is drawn.
+#[derive(Clone, Debug)]
+pub enum Svg {
+    /// Shapes and paths, rasterised as they always were.
+    Raster(String),
+    /// Text, which the rasteriser has no fonts to draw: a native `svg` node sets it as real text.
+    Native(String),
+}
+
 #[derive(Clone, Debug, Default)]
 pub struct Element {
     /// The tag name in lower case; empty for the document itself.
     pub name: String,
     pub attributes: Vec<(String, String)>,
     pub parent: Option<usize>,
-    pub svg: Option<Result<String, &'static str>>,
+    pub svg: Option<Result<Svg, &'static str>>,
     /// The previous sibling that is an element.
     pub previous: Option<usize>,
     pub children: Vec<Child>,
@@ -33,9 +42,17 @@ pub struct Element {
     pub line: u32,
 }
 
+/// The element a native `chart` node is written as. Its content is fallback for browsers, which do
+/// not know it, and is not read.
+pub const CHART: &str = "pressjet-chart";
+
 impl Element {
     pub(crate) fn is_image(&self) -> bool {
         self.name == "img" || self.svg.is_some()
+    }
+
+    pub(crate) fn is_chart(&self) -> bool {
+        self.name == CHART
     }
 
     pub fn attribute(&self, name: &str) -> Option<&str> {
@@ -492,8 +509,8 @@ fn visit_all(
 
                 let svg = (&*name.local == "svg" && &*name.ns == "http://www.w3.org/2000/svg")
                     .then(|| inline_svg(&handle, &attributes));
-                let skip_children = svg.is_some();
-                if skip_children
+                let skip_children = svg.is_some() || &*name.local == CHART;
+                if svg.is_some()
                     && !attributes.iter().any(|(name, _)| name == "title")
                     && let Some(title) = svg_title(&handle)
                 {
@@ -534,18 +551,47 @@ fn visit_all(
     Ok(())
 }
 
-fn inline_svg(handle: &Handle, attributes: &[(String, String)]) -> Result<String, &'static str> {
+/// The elements of the native `svg` node's profile, which an inline SVG with text is drawn with.
+const NATIVE_SVG: [&str; 21] = [
+    "svg",
+    "g",
+    "defs",
+    "path",
+    "rect",
+    "circle",
+    "ellipse",
+    "line",
+    "polyline",
+    "polygon",
+    "title",
+    "desc",
+    "use",
+    "symbol",
+    "clipPath",
+    "linearGradient",
+    "radialGradient",
+    "stop",
+    "style",
+    "text",
+    "tspan",
+];
+
+fn inline_svg(handle: &Handle, attributes: &[(String, String)]) -> Result<Svg, &'static str> {
     let mut pending = vec![(handle.clone(), 0)];
     let mut visited = 0;
+    let mut text = false;
+    let mut beyond_native = false;
     while let Some((node, depth)) = pending.pop() {
         visited += 1;
         if visited > 512 || depth > 24 {
             return Err("Inline SVG is too complex");
         }
         if let NodeData::Element { name, attrs, .. } = &node.data {
-            if matches!(name.local.as_ref(), "image" | "text" | "foreignObject" | "script") {
+            if matches!(name.local.as_ref(), "image" | "foreignObject" | "script") {
                 return Err("Inline SVG supports self-contained shapes and paths");
             }
+            text |= &*name.local == "text";
+            beyond_native |= !NATIVE_SVG.contains(&name.local.as_ref());
             if attrs
                 .borrow()
                 .iter()
@@ -556,6 +602,12 @@ fn inline_svg(handle: &Handle, attributes: &[(String, String)]) -> Result<String
         }
         pending.extend(node.children.borrow().iter().cloned().map(|child| (child, depth + 1)));
     }
+    // Text is set by the native node, which draws a narrower profile than the rasteriser.
+    if text && beyond_native {
+        return Err(
+            "Inline SVG text is drawn with shapes, paths, groups, use, clip paths, gradients and styles only",
+        );
+    }
     let mut bytes = Vec::new();
     serialize(
         &mut bytes,
@@ -563,14 +615,19 @@ fn inline_svg(handle: &Handle, attributes: &[(String, String)]) -> Result<String
         SerializeOpts { traversal_scope: TraversalScope::IncludeNode, ..Default::default() },
     )
     .map_err(|_| "Could not read the inline SVG")?;
-    if bytes.len() > 128 * 1024 {
+    let mut markup = String::from_utf8(bytes).map_err(|_| "Could not read the inline SVG")?;
+    // The HTML serializer writes a no-break space as `&nbsp;`, which XML does not define; the
+    // other references it writes (`&amp;`, `&lt;`, `&gt;`, `&quot;`) are XML's own.
+    if markup.contains("&nbsp;") {
+        markup = markup.replace("&nbsp;", "&#160;");
+    }
+    if markup.len() > 128 * 1024 {
         return Err("Inline SVG exceeds 128 KiB");
     }
-    let mut markup = String::from_utf8(bytes).map_err(|_| "Could not read the inline SVG")?;
     if !attributes.iter().any(|(name, _)| name == "xmlns") {
         markup.insert_str(4, r#" xmlns="http://www.w3.org/2000/svg""#);
     }
-    Ok(markup)
+    Ok(if text { Svg::Native(markup) } else { Svg::Raster(markup) })
 }
 
 fn svg_title(handle: &Handle) -> Option<String> {

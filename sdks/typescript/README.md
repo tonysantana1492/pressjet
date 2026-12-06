@@ -171,6 +171,12 @@ style }`, and each row holds one cell per column (a string, a number, `null` or 
 row repeats on every page and rows never split; `headerStyle`, `rowStyle`, `repeatHeader`,
 `keepWithNext`, `break` and `id` are optional. Tables are not part of the JSON template grammar.
 
+`chart({ kind, ... })` (or `<Chart kind="bar" ... />`) draws a bar, line, area, pie, donut or
+scatter chart: `categories` and `series` (`{ name, values, color }`, or `points` for scatter),
+`stacked`, `horizontal`, `legend`, `valueLabels`, `grid`, `dataTable`, `axis` and `alt`, sized by
+`style.width` and `style.height`. In a JSON template, `chart` is a node whose `categories` and
+each series' `values` may be `["field", name]`. See `docs/guides/charts.md`.
+
 `document()` also takes `lang` (such as `"en"`, needed for PDF/UA-1), `created` (a `Date`, sent as
 RFC 3339 in UTC, or an ISO 8601 string; needed for PDF/A-2b), `conformance` (`"pdf-a-2b"`,
 `"pdf-ua-1"` or both in an array) and `verification`, a code on every page that
@@ -266,10 +272,21 @@ const pdf = await new Pressjet().generate(
 );
 ```
 
-The components are `Document`, `Page`, `View`, `Text`, `Image`, `Barcode` and `PageNumber`. Your own function
+The components are `Document`, `Page`, `View`, `Text`, `Image`, `Barcode`, `Svg` and `PageNumber`. Your own function
 components, fragments (`<>…</>`), arrays and conditional children work as in React. Props are
 type-checked; a JSX element is the same plain node the builders make. A component throws a
 `TypeError` when a child cannot sit where it is placed, such as text directly inside a `<Page>`.
+
+`<Svg src={markup} />` (or `svg({ src })`) keeps inline SVG artwork as vectors. The engine draws a
+closed profile: shapes, paths and groups, `use` and `symbol`, clip paths, linear and radial
+gradients with `spreadMethod="pad"`, style sheets of simple selectors, and `text` and `tspan` set
+as selectable text. It refuses what lies outside it (raster images, masks, patterns, filters,
+markers, scripts, reflected or repeated gradients, text on a path, a `use` that contains itself)
+and SVGs past its element, style and text budgets; nothing outside the SVG is read. The
+[document format](https://github.com/tonysantana1492/pressjet/blob/main/docs/document-format.md) lists the profile. Styles take
+`backgroundImage` (a CSS linear or radial gradient) and `boxShadow` (up to 4 outer shadows in
+points); a blurred shadow past the document's mask budget is left out and reported as
+`shadow_budget`.
 
 ## In the browser
 

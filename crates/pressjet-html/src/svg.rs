@@ -1,19 +1,20 @@
-//! Turn a self-contained inline SVG into an image for the native layout.
+//! Turn a self-contained inline SVG into an image for the native layout, or, when it has text,
+//! into the markup of a native `svg` node.
 use std::collections::HashMap;
 
 use base64::{Engine, engine::general_purpose::STANDARD};
 use resvg::{tiny_skia, usvg};
 
-use crate::dom::Element;
+use crate::dom::{Element, Svg};
 
 /// The pixels a document's inline SVGs may be drawn with, all distinct images together.
 pub(crate) const PIXELS: u32 = 8_000_000;
 
-/// The bytes of PNG text a document's inline SVG placements may copy into the tree, all
-/// placements together. A raster's base64 PNG is at most 4/3 of 4 bytes per pixel, one per row
-/// and a fixed header: about 5.3 bytes per pixel, so charging every placement its pixels against
-/// [`PIXELS`] let a document place about 43 MB of PNG text. 8 bytes per pixel is about 1.5 times
-/// that, so any document that placed its SVGs within that pixel charge still places them.
+/// The bytes of PNG text and SVG markup a document's inline SVG placements may copy into the
+/// tree, all placements together. A raster's base64 PNG is at most 4/3 of 4 bytes per pixel, one
+/// per row and a fixed header: about 5.3 bytes per pixel, so charging every placement its pixels
+/// against [`PIXELS`] let a document place about 43 MB of PNG text. 8 bytes per pixel is about 1.5
+/// times that, so any document that placed its SVGs within that pixel charge still places them.
 pub(crate) const PLACED_BYTES: usize = 8 * PIXELS as usize;
 
 /// A rasterised SVG: its PNG in base64, and its width and height in points.
@@ -41,7 +42,7 @@ impl<'a> Rasters<'a> {
         let mut repeated: HashMap<&'a str, (usize, Option<Raster>)> = HashMap::new();
 
         for element in elements {
-            if let Some(Ok(markup)) = &element.svg {
+            if let Some(Ok(Svg::Raster(markup))) = &element.svg {
                 repeated.entry(markup.as_str()).or_default().0 += 1;
             }
         }
@@ -73,6 +74,27 @@ impl<'a> Rasters<'a> {
         *cached = Some(raster);
         placed
     }
+
+    /// The markup and size for one placement of an SVG drawn by a native `svg` node. Every
+    /// placement copies the markup into the tree and is charged for it.
+    pub fn native(&mut self, markup: &str) -> Result<(String, f32, f32), &'static str> {
+        let tree = usvg::Tree::from_str(markup, &options()).map_err(|_| "Invalid inline SVG")?;
+        let placed = (markup.to_owned(), tree.size().width() * 0.75, tree.size().height() * 0.75);
+
+        charge(&mut self.placed_bytes_remaining, &placed)?;
+        Ok(placed)
+    }
+}
+
+/// The options both drawings read the markup with: nothing outside it is ever loaded.
+fn options() -> usvg::Options<'static> {
+    usvg::Options {
+        image_href_resolver: usvg::ImageHrefResolver {
+            resolve_data: Box::new(|_, _, _| None),
+            resolve_string: Box::new(|_, _| None),
+        },
+        ..Default::default()
+    }
 }
 
 fn charge(remaining: &mut usize, (png, _, _): &Raster) -> Result<(), &'static str> {
@@ -96,14 +118,7 @@ pub(crate) fn take_rasterised() -> usize {
 fn rasterize(markup: &str, remaining: &mut u32) -> Result<(String, f32, f32), &'static str> {
     #[cfg(test)]
     RASTERISED.with(|counted| counted.set(counted.get() + 1));
-    let options = usvg::Options {
-        image_href_resolver: usvg::ImageHrefResolver {
-            resolve_data: Box::new(|_, _, _| None),
-            resolve_string: Box::new(|_, _| None),
-        },
-        ..Default::default()
-    };
-    let tree = usvg::Tree::from_str(markup, &options).map_err(|_| "Invalid inline SVG")?;
+    let tree = usvg::Tree::from_str(markup, &options()).map_err(|_| "Invalid inline SVG")?;
     let (width, height) = (tree.size().width(), tree.size().height());
     // The PDF scales this image to its layout box. Use at most 2× its original resolution.
     let scale = (2048.0 / width.max(height)).min(2.0);
@@ -117,4 +132,22 @@ fn rasterize(markup: &str, remaining: &mut u32) -> Result<(String, f32, f32), &'
     resvg::render(&tree, tiny_skia::Transform::from_scale(scale, scale), &mut pixmap.as_mut());
     let png = pixmap.encode_png().map_err(|_| "Could not encode the inline SVG")?;
     Ok((STANDARD.encode(png), width * 0.75, height * 0.75))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Rasters;
+
+    #[test]
+    fn native_placements_are_sized_and_charged_for_the_markup_they_copy() {
+        let markup =
+            r#"<svg xmlns="http://www.w3.org/2000/svg" width="8" height="4"><text>A</text></svg>"#;
+        let mut rasters = Rasters::new(&[]);
+
+        rasters.placed_bytes_remaining = 2 * markup.len();
+        assert_eq!(rasters.native(markup), Ok((markup.to_owned(), 6.0, 3.0)));
+        assert!(rasters.native(markup).is_ok());
+        assert_eq!(rasters.native(markup), Err("Inline SVGs exceed the document image size limit"));
+        assert_eq!(rasters.native("<svg"), Err("Invalid inline SVG"));
+    }
 }

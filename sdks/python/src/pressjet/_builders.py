@@ -21,6 +21,13 @@ from ._types import (
     BarcodeProperties,
     BlockNode,
     BlockProperties,
+    ChartAxis,
+    ChartKind,
+    ChartLegend,
+    ChartNode,
+    ChartPoints,
+    ChartProperties,
+    ChartSeries,
     Conformance,
     DocumentNode,
     DocumentProperties,
@@ -34,6 +41,8 @@ from ._types import (
     QrErrorCorrection,
     Role,
     Style,
+    SvgNode,
+    SvgProperties,
     TableCell,
     TableColumn,
     TableNode,
@@ -53,8 +62,8 @@ PageChild: TypeAlias = PageNode | bool | Sequence["PageChild"] | None
 """A page, a skipped value (``None``/``False``), or a nested sequence of them."""
 
 BlockChild: TypeAlias = BlockNode | bool | Sequence["BlockChild"] | None
-"""A view, text, image, barcode or table, a skipped value (``None``/``False``), or a nested
-sequence of them."""
+"""A view, text, image, barcode, svg, table or chart, a skipped value (``None``/``False``), or a
+nested sequence of them."""
 
 PageContent: TypeAlias = BlockNode | FieldNode | bool | Sequence["PageContent"] | None
 
@@ -66,7 +75,7 @@ nested sequence of them."""
 
 DEFAULT_PAGE_NUMBER_TEMPLATE = "{pageNumber} / {totalPages}"
 
-_BLOCK_TYPES = frozenset({"view", "text", "image", "barcode", "table"})
+_BLOCK_TYPES = frozenset({"view", "text", "image", "barcode", "svg", "table", "chart"})
 _TEXT_NODE_TYPES = frozenset({"text", "image"})
 
 
@@ -299,6 +308,38 @@ def barcode(
     return {"type": "barcode", "properties": properties, "children": []}
 
 
+def svg(
+    src: str,
+    *,
+    style: Style | None = None,
+    fixed: bool | None = None,
+    hide_on_first_page: bool | None = None,
+    wrap: bool | None = None,
+    break_: bool | None = None,
+    keep_with_next: bool | None = None,
+    role: Role | None = None,
+    alt: str | None = None,
+    id: str | None = None,
+    href: str | None = None,
+) -> SvgNode:
+    """Inline SVG markup, kept as vectors in the PDF.
+
+    The engine draws a closed profile: shapes, paths and groups, ``use`` and ``symbol``, clip
+    paths, linear and radial gradients with ``spreadMethod="pad"``, style sheets of simple
+    selectors, and ``text`` and ``tspan`` set as selectable text. What lies outside it (raster
+    images, masks, patterns, filters, markers, scripts, reflected or repeated gradients, text on a
+    path) is refused; the document format lists the profile and its budgets. Nothing outside the
+    SVG is read. ``alt`` is its alternative text; the other properties are as for ``view``.
+    """
+    properties: SvgProperties = {"src": src}
+    if href is not None:
+        properties["href"] = href
+    _set_block_properties(
+        properties, style, fixed, hide_on_first_page, wrap, break_, keep_with_next, role, alt, id
+    )
+    return {"type": "svg", "properties": properties, "children": []}
+
+
 def table(
     columns: Sequence[str | TableColumn],
     rows: Sequence[Sequence[TableCell]] | None = None,
@@ -337,6 +378,68 @@ def table(
     if id is not None:
         properties["id"] = id
     return {"type": "table", "properties": properties, "children": []}
+
+
+def chart(
+    kind: ChartKind,
+    *,
+    alt: str | None = None,
+    categories: Sequence[str] | None = None,
+    series: Sequence[ChartSeries] | None = None,
+    points: Sequence[ChartPoints] | None = None,
+    stacked: bool | None = None,
+    horizontal: bool | None = None,
+    legend: ChartLegend | None = None,
+    value_labels: bool | None = None,
+    grid: bool | None = None,
+    data_table: bool | None = None,
+    axis: ChartAxis | None = None,
+    style: Style | None = None,
+    keep_with_next: bool | None = None,
+    break_: bool | None = None,
+    id: str | None = None,
+) -> ChartNode:
+    """A bar, line, area, pie, donut or scatter chart, drawn as one figure that never splits.
+
+    Give ``series`` (dicts with ``values``, and optionally ``name`` and ``color``) for every kind
+    but ``scatter``, and ``points`` (series of ``[x, y]`` pairs) for scatter. ``categories`` name
+    each value, or each slice of a pie or donut. Add ``alt`` (and ``data_table=True``) so the chart
+    is accessible; ``style`` sets its ``width`` and ``height`` in points.
+    """
+    properties: ChartProperties = {"kind": kind}
+    if alt is not None:
+        properties["alt"] = alt
+    if categories is not None:
+        properties["categories"] = list(categories)
+    if series is not None:
+        properties["series"] = [{**item, "values": list(item["values"])} for item in series]
+    if points is not None:
+        properties["points"] = [
+            {**item, "values": [list(point) for point in item["values"]]} for item in points
+        ]
+    if stacked is not None:
+        properties["stacked"] = stacked
+    if horizontal is not None:
+        properties["horizontal"] = horizontal
+    if legend is not None:
+        properties["legend"] = legend
+    if value_labels is not None:
+        properties["valueLabels"] = value_labels
+    if grid is not None:
+        properties["grid"] = grid
+    if data_table is not None:
+        properties["dataTable"] = data_table
+    if axis is not None:
+        properties["axis"] = axis
+    if style is not None:
+        properties["style"] = style
+    if keep_with_next is not None:
+        properties["keepWithNext"] = keep_with_next
+    if break_ is not None:
+        properties["break"] = break_
+    if id is not None:
+        properties["id"] = id
+    return {"type": "chart", "properties": properties, "children": []}
 
 
 def page_number(

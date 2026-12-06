@@ -45,6 +45,80 @@ def native():
                      node("text", {"href": "#inventory"}, "Return to the inventory.")))
 
 
+def gradients():
+    """A PDF/A-2b and PDF/UA-1 page of gradient backgrounds: opaque, fading and radial stops in
+    rounded and bordered boxes, one through a transparent stop."""
+    def card(image, **style):
+        return node("view", {"style": {"height": 72, "borderRadius": 12, "backgroundImage": image, **style}})
+
+    return node("document", {"conformance": ["pdf-a-2b", "pdf-ua-1"], "title": "Gradient fixture",
+                             "lang": "en", "created": "2026-01-01T00:00:00Z"},
+                node("page", {"style": {"padding": 32, "gap": 12}},
+                     node("text", {"role": "heading", "level": 1}, "Gradients"),
+                     card("linear-gradient(90deg, #0ea5e9 0%, #6366f1 100%)"),
+                     card("linear-gradient(to bottom right, rgba(14, 165, 233, 0.2), #6366f1 60%, red 60%)",
+                          backgroundColor="#fef3c7", borderWidth="2 solid #1e293b"),
+                     card("radial-gradient(circle at 25% 75%, #ffffff, transparent 50%, rgba(0, 0, 0, 0.5))",
+                          opacity=0.8),
+                     node("text", {}, "Each band above is decoration.")))
+
+
+def shadows():
+    """A PDF/A-2b and PDF/UA-1 page of box shadows: blurred, sharp, spread and layered shadows on
+    rounded boxes, a translucent box, and twenty rows that share one mask."""
+    def card(shadow, **style):
+        return node("view", {"style": {"height": 56, "borderRadius": 12, "backgroundColor": "#ffffff",
+                                       "boxShadow": shadow, **style}})
+
+    rows = [node("view", {"style": {"height": 10, "backgroundColor": "#f8fafc", "borderRadius": 3,
+                                    "boxShadow": "0 1pt 3pt rgba(15, 23, 42, 0.2)"}}) for _ in range(20)]
+    return node("document", {"conformance": ["pdf-a-2b", "pdf-ua-1"], "title": "Shadow fixture",
+                             "lang": "en", "created": "2026-01-01T00:00:00Z"},
+                node("page", {"style": {"padding": 32, "gap": 16}},
+                     node("text", {"role": "heading", "level": 1}, "Shadows"),
+                     card("0 4pt 12pt rgba(0, 0, 0, 0.25)"),
+                     card("0 1pt 2pt 1pt #0000004d, 0 12pt 24pt -4pt rgba(99, 102, 241, 0.4)"),
+                     card("6pt 6pt #1e293b", borderWidth="2 solid #1e293b", borderRadius=0),
+                     card("0 0 16pt 4pt rgba(14, 165, 233, 0.6)", backgroundColor="rgba(255, 255, 255, 0.5)",
+                          opacity=0.8),
+                     node("view", {"style": {"gap": 6}}, *rows),
+                     node("text", {}, "Each shadow above is decoration.")))
+
+
+def vectors():
+    """A PDF/A-2b and PDF/UA-1 page of native SVG: gradients through clip paths, a clip path of
+    several shapes, a symbol used twice, a style sheet, and text set by the engine."""
+    chart = """<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 120">
+  <defs>
+    <linearGradient id="sky" x2="0" y2="1"><stop offset="0" stop-color="#0ea5e9"/>
+      <stop offset="1" stop-color="#6366f1" stop-opacity="0.2"/></linearGradient>
+    <radialGradient id="sun" cx="0.3" cy="0.3" r="0.7" fx="0.25" fy="0.25">
+      <stop offset="0" stop-color="#fde68a"/><stop offset="1" stop-color="#f97316"/></radialGradient>
+    <clipPath id="card"><rect width="240" height="120" rx="14"/></clipPath>
+    <clipPath id="dots"><circle cx="170" cy="40" r="14"/><circle cx="196" cy="40" r="14"/></clipPath>
+    <symbol id="bar" viewBox="0 0 10 40"><rect width="10" height="40" rx="2"/></symbol>
+  </defs>
+  <style>.bar { fill: url(#sun) } .label { font: bold 14px Archivo, sans-serif; fill: #0f172a }</style>
+  <g clip-path="url(#card)">
+    <rect width="240" height="120" fill="url(#sky)"/>
+    <rect x="150" y="20" width="70" height="40" fill="#ffffff" clip-path="url(#dots)"/>
+    <use href="#bar" class="bar" x="24" y="50" width="16" height="50"/>
+    <use href="#bar" class="bar" x="48" y="70" width="16" height="30"/>
+  </g>
+  <g transform="translate(80 0)">
+    <text class="label" x="0" y="80">Revenue <tspan fill="#be123c" font-weight="400">+12%</tspan></text>
+    <text x="150" y="108" font-size="11" text-anchor="end" font-family="Courier">Q4 2026</text>
+  </g>
+</svg>"""
+    return node("document", {"conformance": ["pdf-a-2b", "pdf-ua-1"], "title": "Vector fixture",
+                             "lang": "en", "created": "2026-01-01T00:00:00Z"},
+                node("page", {"style": {"padding": 32, "gap": 12}},
+                     node("text", {"role": "heading", "level": 1}, "Vectors"),
+                     node("svg", {"src": chart, "alt": "Revenue up 12% in Q4 2026",
+                                  "style": {"width": 360, "height": 180}}),
+                     node("text", {}, "The chart above has its own text.")))
+
+
 def html():
     return {"version": 1, "profile": "pdf-ua-2", "created": "2026-01-01T00:00:00Z", "html": f"""<!doctype html>
 <html lang=en><head><title>Accessible inventory</title></head><body>
@@ -380,6 +454,11 @@ def main():
         check_profile("ua2", [*outputs, *combined, with_file])
         check_profile("4", combined)
         check_profile("4f", [with_file])
+        painted = render(binary, directory, "gradients", gradients())
+        shadowed = render(binary, directory, "shadows", shadows())
+        drawn = render(binary, directory, "vectors", vectors())
+        check_profile("2b", [painted, shadowed, drawn])
+        check_profile("ua1", [painted, shadowed, drawn])
         unresolved = widget_fixture("pdf-ua-2")
         unresolved["html"] = unresolved["html"].replace('headers="medical status"', 'headers="missing"')
         refused(binary, directory, "unresolved-table", unresolved, "header reference must resolve")

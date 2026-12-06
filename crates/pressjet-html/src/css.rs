@@ -9,6 +9,7 @@ use std::rc::Rc;
 use simplecss::{Declaration, Element, Rule, Selector, StyleSheet};
 
 use crate::diagnostics::Diagnostics;
+use crate::paint;
 
 /// What a browser applies before any author rule, as far as print templates rely on it.
 pub const USER_AGENT: &str = "
@@ -702,11 +703,64 @@ pub fn expand(name: &str, value: &str) -> Vec<(String, String)> {
             ]
         }
         "background" => {
-            let color = parts.iter().rev().find(|part| !part.contains("url(") && !is_length(part));
+            let images: Vec<&str> =
+                parts.iter().filter(|part| paint::is_image(part)).map(String::as_str).collect();
+            let gradient = images.iter().any(|image| paint::is_gradient(image));
+            // The color is found as it always was; beside a gradient, the shorthand's repeat,
+            // position and size keywords are not taken for it.
+            let color = parts.iter().rev().find(|part| {
+                !part.contains("url(")
+                    && !is_length(part)
+                    && !paint::is_image(part)
+                    && !(gradient && (paint::is_layer_keyword(part) || part.contains('/')))
+            });
+            let mut longhands: Vec<(String, String)> = color
+                .map(|color| ("background-color".to_owned(), color.clone()))
+                .into_iter()
+                .collect();
 
-            color
-                .map(|color| vec![("background-color".to_owned(), color.clone())])
-                .unwrap_or_default()
+            // The shorthand sets the image too, to `none` when it names none. A layer's comma
+            // after its image is not part of it, so `linear-gradient(…), #eee` is one gradient
+            // over the color.
+            let image = images.join(" ");
+            let image = image.trim_end_matches(',').trim_end();
+
+            longhands.push((
+                "background-image".to_owned(),
+                if image.is_empty() { "none" } else { image }.to_owned(),
+            ));
+            // A gradient's position and size, `<position> / <size>`, so a tile is not taken for
+            // the whole box; repeat, attachment and box keywords do not change a gradient that
+            // fills its box. Without a gradient the shorthand resets both, as CSS does, so a
+            // later `background-image` is not placed by an earlier shorthand's tile.
+            let rest: Vec<&str> = if gradient {
+                parts
+                    .iter()
+                    .filter(|part| {
+                        !paint::is_image(part)
+                            && !color.is_some_and(|color| std::ptr::eq(color, *part))
+                            && !paint::is_repeat_keyword(part)
+                    })
+                    .map(String::as_str)
+                    .collect()
+            } else {
+                Vec::new()
+            };
+            let rest = rest.join(" ");
+            let rest = rest.trim_end_matches(',').trim();
+            let (position, size) = rest.split_once('/').unwrap_or((rest, ""));
+            let (position, size) = (position.trim(), size.trim());
+
+            longhands.push((
+                "background-position".to_owned(),
+                if position.is_empty() { "0% 0%" } else { position }.to_owned(),
+            ));
+            longhands.push((
+                "background-size".to_owned(),
+                if size.is_empty() { "auto" } else { size }.to_owned(),
+            ));
+
+            longhands
         }
         "font" => font_shorthand(value),
         "flex" => {

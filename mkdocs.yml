@@ -29,6 +29,7 @@ nav:
       - PDF standards and accessibility: standards.md
       - Accessible and archival PDFs: guides/pdf-profiles.md
       - Barcodes and verification: verification.md
+      - Charts: guides/charts.md
   - Templates:
       - Template gallery: examples/index.md
       - Invoice with JSON data: templates.md

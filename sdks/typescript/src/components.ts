@@ -19,6 +19,10 @@ import {
   type PageOptions,
   page,
   pageNumber,
+  type SvgOptions,
+  svg,
+  type ChartOptions,
+  chart,
   type TableOptions,
   table,
   text,
@@ -30,9 +34,11 @@ import type {
   DocumentNode,
   ImageNode,
   InlineNode,
+  ChartNode,
   PageNode,
   PressjetNode,
   Style,
+  SvgNode,
   TableNode,
   TextNode,
   ViewNode,
@@ -74,6 +80,12 @@ export interface ImageProps extends ImageOptions {}
 /** Props of {@link Barcode}. */
 export interface BarcodeProps extends BarcodeOptions {}
 
+/** Props of {@link Svg}. */
+export interface SvgProps extends SvgOptions {}
+
+/** Props of {@link Chart}. */
+export interface ChartProps extends ChartOptions {}
+
 /** Props of {@link Table}. */
 export interface TableProps extends TableOptions {}
 
@@ -107,7 +119,9 @@ function isBlock(child: PressjetNode | string): child is BlockNode {
       child.type === "text" ||
       child.type === "image" ||
       child.type === "barcode" ||
-      child.type === "table")
+      child.type === "svg" ||
+      child.type === "table" ||
+      child.type === "chart")
   );
 }
 
@@ -130,7 +144,7 @@ function blocksOf(parent: string, children: JsxChildren): BlockNode[] {
       return child;
     }
     throw new TypeError(
-      `<${parent}> children must be <View>, <Text>, <Image>, <Barcode> or <Table>, found ${describe(child)}`,
+      `<${parent}> children must be <View>, <Text>, <Image>, <Barcode>, <Svg>, <Table> or <Chart>, found ${describe(child)}`,
     );
   });
 }
@@ -149,12 +163,12 @@ export function Document({ children, ...options }: DocumentProps): DocumentNode 
   return document(options, pagesOf(children));
 }
 
-/** A page template; its children are views, text, images and barcodes. */
+/** A page template; its children are views, text, images, barcodes, SVG artwork, tables and charts. */
 export function Page({ children, ...options }: PageProps): PageNode {
   return page(options, blocksOf("Page", children));
 }
 
-/** A flexbox container; its children are views, text, images and barcodes. */
+/** A flexbox container; its children are views, text, images, barcodes, SVG artwork, tables and charts. */
 export function View({ children, ...options }: ViewProps): ViewNode {
   return view(options, blocksOf("View", children));
 }
@@ -174,9 +188,19 @@ export function Barcode(props: BarcodeProps): BarcodeNode {
   return barcode(props);
 }
 
+/** Inline SVG artwork, kept as vectors. */
+export function Svg(props: SvgProps): SvgNode {
+  return svg(props);
+}
+
 /** A table from columns and rows; the header row repeats on every page. */
 export function Table(props: TableProps): TableNode {
   return table(props);
+}
+
+/** A bar, line, area, pie, donut or scatter chart, drawn as one figure. */
+export function Chart(props: ChartProps): ChartNode {
+  return chart(props);
 }
 
 /** The page number, as text that repeats on every page. */

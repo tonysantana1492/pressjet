@@ -10,9 +10,11 @@
 //! font without a fallback stops it.
 
 mod build;
+mod chart;
 mod css;
 mod diagnostics;
 mod dom;
+mod paint;
 mod selectors;
 mod svg;
 
@@ -1335,7 +1337,7 @@ mod tests {
             "<html lang='en'><head><title>Lease</title><style>
                @page { size: A4; margin: 20mm; @bottom-right { content: 'Page ' counter(page) ' of ' counter(pages) } }
                h2 { break-after: avoid } .att { break-before: page } p { orphans: 3; text-align: justify }
-               .box { box-shadow: 0 0 1px red }
+               .box { mix-blend-mode: multiply }
              </style></head><body>
              <h1>Lease</h1><h2>1. Parties</h2><p>The <b>Tenant</b> pays.</p>
              <ul><li>Rent</li><li>Fee</li></ul>
@@ -1367,7 +1369,9 @@ mod tests {
             1
         );
         assert!(all(&body, &|node| node["properties"]["style"]["orphans"] == 3).len() == 1);
-        assert!(codes.iter().any(|code| code.starts_with("ignored_css: the property box-shadow")));
+        assert!(
+            codes.iter().any(|code| code.starts_with("ignored_css: the property mix-blend-mode"))
+        );
     }
 
     #[test]
@@ -2937,5 +2941,538 @@ mod tests {
         // The box that holds the paragraphs takes no clamp of its own.
         assert_eq!(ignored(&codes).len(), 1, "{codes:?}");
         assert!(ignored(&codes)[0].contains("line-clamp: 2 has no effect here"), "{codes:?}");
+    }
+
+    /// The native style value `key` of the one node of a styled `div` that has it, if any, and
+    /// the compiler's `ignored_css` warnings.
+    fn painted(css: &str, key: &str) -> (Option<Value>, Vec<String>) {
+        let (body, codes) = compiled(&format!("<div style=\"height:20pt;{css}\">x</div>"));
+        let found = all(&body, &|node| node["properties"]["style"].get(key).is_some());
+
+        assert!(found.len() <= 1, "{body}");
+        (
+            found.first().map(|node| node["properties"]["style"][key].clone()),
+            ignored(&codes).into_iter().cloned().collect(),
+        )
+    }
+
+    #[test]
+    fn gradients_and_box_shadows_reach_the_native_style() {
+        let (body, codes) = compiled(
+            "<div style=\"background:linear-gradient(90deg,#f00,#00f);\
+             box-shadow:0 4px 12px rgba(0,0,0,.25)\">x</div>",
+        );
+        let painted =
+            all(&body, &|node| node["properties"]["style"].get("backgroundImage").is_some());
+
+        assert_eq!(painted.len(), 1, "{body}");
+        let style = &painted[0]["properties"]["style"];
+        assert_eq!(style["backgroundImage"], json!("linear-gradient(90deg,#f00,#00f)"));
+        assert_eq!(style["boxShadow"], json!("0 3pt 9pt rgba(0,0,0,.25)"));
+        // The gradient is the shorthand's image, not its color.
+        assert_eq!(style.get("backgroundColor"), None, "{body}");
+        assert!(ignored(&codes).is_empty(), "{codes:?}");
+    }
+
+    #[test]
+    fn gradients_map_angles_to_degrees_and_pass_keywords_and_percentages_through() {
+        for (css, expected) in [
+            (
+                "background-image: linear-gradient(45deg, red, blue)",
+                "linear-gradient(45deg,red,blue)",
+            ),
+            (
+                "background-image: linear-gradient(0.25turn, red, blue)",
+                "linear-gradient(90deg,red,blue)",
+            ),
+            (
+                "background-image: linear-gradient(100grad, red, blue)",
+                "linear-gradient(90deg,red,blue)",
+            ),
+            (
+                "background-image: linear-gradient(3.14159265rad, red, blue)",
+                "linear-gradient(180deg,red,blue)",
+            ),
+            (
+                "background-image: linear-gradient(to bottom right, #fff 10%, #36c 90%)",
+                "linear-gradient(to bottom right,#fff 10%,#36c 90%)",
+            ),
+            (
+                "background-image: radial-gradient(circle at 25% 75%, #fff, rgba(0, 0, 255, 0.5))",
+                "radial-gradient(circle at 25% 75%,#fff,rgba(0, 0, 255, 0.5))",
+            ),
+            ("background-image: radial-gradient(#fff, #000)", "radial-gradient(#fff,#000)"),
+            // A stop at a bare 0 is at 0%.
+            (
+                "background-image: linear-gradient(#fff 0, #fff 50%, #ccc 50%)",
+                "linear-gradient(#fff 0%,#fff 50%,#ccc 50%)",
+            ),
+            // currentcolor is the element's color, as browsers compute it.
+            (
+                "color: #123456; background-image: linear-gradient(currentcolor, transparent)",
+                "linear-gradient(#123456,transparent)",
+            ),
+            ("background: linear-gradient(red, blue) #eee", "linear-gradient(red,blue)"),
+            // One gradient layer over the final layer's color.
+            ("background: linear-gradient(red, blue), #eee", "linear-gradient(red,blue)"),
+            // A size, position or repeat that leaves the gradient filling its box.
+            (
+                "background: linear-gradient(red, blue) center / cover no-repeat",
+                "linear-gradient(red,blue)",
+            ),
+            (
+                "background: linear-gradient(red, blue) 0 0 / 100% 100% repeat",
+                "linear-gradient(red,blue)",
+            ),
+            (
+                "background-image: linear-gradient(red, blue); background-size: auto 100%; \
+                 background-position: right 0% top 0px; background-repeat: no-repeat",
+                "linear-gradient(red,blue)",
+            ),
+        ] {
+            let (image, ignored) = painted(css, "backgroundImage");
+
+            assert_eq!(image, Some(json!(expected)), "{css}");
+            assert!(ignored.is_empty(), "{css}: {ignored:?}");
+        }
+
+        // The shorthand keeps its color as before.
+        for css in [
+            "background: linear-gradient(red, blue) #eee",
+            "background: linear-gradient(red, blue), #eee",
+            "background: linear-gradient(red, blue) center / cover no-repeat #eee",
+        ] {
+            let (color, _) = painted(css, "backgroundColor");
+            assert_eq!(color, Some(json!("#eee")), "{css}");
+        }
+    }
+
+    #[test]
+    fn box_shadows_take_their_lengths_in_points_and_the_current_color_by_default() {
+        for (css, expected) in [
+            ("box-shadow: 0 4px 12px rgba(0,0,0,.25)", "0 3pt 9pt rgba(0,0,0,.25)"),
+            ("box-shadow: 1pt 2pt #000, 0 0 2px 1px red", "1pt 2pt #000, 0 0 1.5pt 0.75pt red"),
+            ("box-shadow: #333 0.5em 0 0", "6pt 0 0 #333"),
+            ("box-shadow: -3px -3px 0 -1px blue", "-2.25pt -2.25pt 0 -0.75pt blue"),
+            ("color: #123456; box-shadow: 0 0 4pt", "0 0 4pt #123456"),
+        ] {
+            let (shadow, ignored) = painted(css, "boxShadow");
+
+            assert_eq!(shadow, Some(json!(expected)), "{css}");
+            assert!(ignored.is_empty(), "{css}: {ignored:?}");
+        }
+
+        assert_eq!(painted("box-shadow: none", "boxShadow"), (None, Vec::new()));
+    }
+
+    #[test]
+    fn paint_values_the_native_style_refuses_are_ignored_by_declaration() {
+        let stops = format!("linear-gradient({}blue)", "red, ".repeat(16));
+        let refused = [
+            ("background-image", "conic-gradient(red, blue)".to_owned()),
+            ("background-image", "repeating-linear-gradient(red, blue 10%)".to_owned()),
+            ("background-image", "url(photo.png)".to_owned()),
+            (
+                "background-image",
+                "linear-gradient(red, blue), linear-gradient(green, white)".to_owned(),
+            ),
+            ("background-image", "linear-gradient(red 10px, blue)".to_owned()),
+            ("background-image", "linear-gradient(red, 50%, blue)".to_owned()),
+            ("background-image", "linear-gradient(red 120%, blue)".to_owned()),
+            ("background-image", "linear-gradient(red, notacolor)".to_owned()),
+            ("background-image", "radial-gradient(closest-side, red, blue)".to_owned()),
+            ("background-image", "radial-gradient(circle at 10px 20px, red, blue)".to_owned()),
+            ("background-image", stops),
+            ("box-shadow", "inset 0 0 4px #000".to_owned()),
+            ("box-shadow", "0 0 100px #000".to_owned()),
+            ("box-shadow", "0 0 -2px #000".to_owned()),
+            ("box-shadow", "2000px 0 #000".to_owned()),
+            ("box-shadow", ["0 0 1px red"; 5].join(", ")),
+            ("box-shadow", "10% 0 #000".to_owned()),
+            ("box-shadow", "0 0 1px red blue".to_owned()),
+            ("box-shadow", "0 #000".to_owned()),
+        ];
+
+        for (name, value) in refused {
+            let key = if name == "box-shadow" { "boxShadow" } else { "backgroundImage" };
+            let (found, ignored) = painted(&format!("{name}: {value}"), key);
+
+            assert_eq!(found, None, "{name}: {value}");
+            assert_eq!(ignored.len(), 1, "{name}: {value}: {ignored:?}");
+            assert!(
+                ignored[0].contains(&format!("the declaration {name}: {value} ")),
+                "{ignored:?}"
+            );
+        }
+
+        // A gradient placed as a tile or moved by a length is left out with what places it.
+        for (css, named) in [
+            (
+                "background: linear-gradient(45deg,#000 25%,transparent 25%) 0 0 / 10px 10px repeat",
+                "the declarations background-image: linear-gradient(45deg,#000 25%,transparent 25%); \
+                 background-size: 10px 10px are not supported",
+            ),
+            (
+                "background-image: linear-gradient(red, blue); background-size: 50% auto",
+                "background-image: linear-gradient(red, blue); background-size: 50% auto",
+            ),
+            (
+                "background-image: linear-gradient(red, blue); background-position: 10px 0",
+                "background-image: linear-gradient(red, blue); background-position: 10px 0",
+            ),
+        ] {
+            let (body, codes) = compiled(&format!("<div style=\"height:20pt;{css}\">x</div>"));
+            let ignored = ignored(&codes);
+
+            assert!(
+                all(&body, &|node| node["properties"]["style"].get("backgroundImage").is_some())
+                    .is_empty(),
+                "{css}"
+            );
+            // The tile's repeat keyword is not taken for a color.
+            assert!(
+                all(&body, &|node| node["properties"]["style"].get("backgroundColor").is_some())
+                    .is_empty(),
+                "{css}"
+            );
+            assert_eq!(ignored.len(), 1, "{css}: {ignored:?}");
+            assert!(ignored[0].contains(named), "{ignored:?}");
+        }
+
+        // A layer's comma is not part of the image a message names.
+        let (_, ignored) = painted("background: url(photo.png), #fff", "backgroundImage");
+        assert_eq!(ignored.len(), 1, "{ignored:?}");
+        assert!(ignored[0].contains("background-image: url(photo.png) is"), "{ignored:?}");
+
+        // A shorthand's url() image is reported; its color is kept.
+        let (color, ignored) = painted("background: url(photo.png) #fff", "backgroundColor");
+        assert_eq!(color, Some(json!("#fff")));
+        assert_eq!(ignored.len(), 1, "{ignored:?}");
+        assert!(ignored[0].contains("background-image: url(photo.png)"), "{ignored:?}");
+    }
+
+    #[test]
+    fn a_background_shorthand_without_an_image_clears_an_earlier_gradient() {
+        let (body, codes) = compiled(
+            "<style>.a { background: linear-gradient(red, blue) } .a.b { background: #eee }</style>\
+             <div class='a b' style='height:20pt'>x</div><div class='a' style='height:20pt'>y</div>",
+        );
+        let gradients =
+            all(&body, &|node| node["properties"]["style"].get("backgroundImage").is_some());
+
+        assert_eq!(gradients.len(), 1, "{body}");
+        assert!(ignored(&codes).is_empty(), "{codes:?}");
+    }
+
+    #[test]
+    fn a_background_shorthand_without_a_gradient_resets_its_position_and_size() {
+        let (body, codes) = compiled(
+            "<style>.t { background: linear-gradient(red, blue) 0 0 / 10px 10px }\
+             .t.p { background: #eee; background-image: linear-gradient(green, yellow) }</style>\
+             <div class='t p' style='height:20pt'>x</div>",
+        );
+        let gradients =
+            all(&body, &|node| node["properties"]["style"].get("backgroundImage").is_some());
+
+        assert_eq!(gradients.len(), 1, "{body}");
+        let style = &gradients[0]["properties"]["style"];
+        assert_eq!(style["backgroundImage"], json!("linear-gradient(green,yellow)"));
+        assert_eq!(style["backgroundColor"], json!("#eee"));
+        assert!(ignored(&codes).is_empty(), "{codes:?}");
+
+        let longhands = expand("background", "#eee");
+        assert!(longhands.contains(&("background-position".to_owned(), "0% 0%".to_owned())));
+        assert!(longhands.contains(&("background-size".to_owned(), "auto".to_owned())));
+    }
+
+    #[test]
+    fn paint_on_an_inline_block_element_names_it() {
+        let (_, codes) = compiled(
+            "<p>a <span style='display: inline-block; box-shadow: 0 0 2px red'>b</span> c</p>",
+        );
+
+        assert_eq!(ignored(&codes).len(), 1, "{codes:?}");
+        assert!(
+            ignored(&codes)[0].contains("box-shadow has no effect on an inline-block"),
+            "{codes:?}"
+        );
+    }
+
+    #[test]
+    fn paint_on_an_inline_element_is_ignored() {
+        let (body, codes) =
+            compiled("<p>a <span style='box-shadow: 0 0 2px red'>shadowed</span> word</p>");
+
+        assert!(
+            all(&body, &|node| node["properties"]["style"].get("boxShadow").is_some()).is_empty()
+        );
+        assert_eq!(ignored(&codes).len(), 1, "{codes:?}");
+        assert!(ignored(&codes)[0].contains("box-shadow"), "{codes:?}");
+    }
+
+    const TEXT_SVG: &str = "<svg width='80' height='40' viewBox='0 0 80 40'><title>Total</title>\
+        <rect width='80' height='40' fill='#eef'/><text x='4' y='24' font-size='12'>Total 42</text></svg>";
+
+    #[test]
+    fn inline_svg_with_text_becomes_a_native_svg_node() {
+        for html in [format!("<div>{TEXT_SVG}</div>"), format!("<p>Sales {TEXT_SVG} this year</p>")]
+        {
+            let body = compiled_or_errors(&html).expect("compiles");
+            let vectors = all(&body, &|node| node["type"] == "svg");
+
+            assert_eq!(vectors.len(), 1, "{body}");
+            assert!(image_sources(&body).is_empty(), "{body}");
+            let properties = &vectors[0]["properties"];
+            let source = properties["src"].as_str().expect("markup");
+            assert!(source.starts_with("<svg xmlns=\"http://www.w3.org/2000/svg\""), "{source}");
+            assert!(source.contains(">Total 42</text>"), "{source}");
+            assert_eq!(properties["style"]["width"], json!(60.0));
+            assert_eq!(properties["style"]["height"], json!(30.0));
+            assert_eq!(properties["alt"], json!("Total"));
+            // The native svg node has no inline baseline.
+            assert_eq!(properties.get("inlineBaseline"), None);
+        }
+
+        // An SVG without text is still drawn as before.
+        let shapes =
+            "<svg width='24' height='24'><circle cx='12' cy='12' r='9' fill='#c33'/></svg>";
+        let body = compiled_or_errors(&format!("<div>{shapes}</div>")).expect("compiles");
+        assert_eq!(image_sources(&body).len(), 1);
+        assert!(all(&body, &|node| node["type"] == "svg").is_empty());
+    }
+
+    #[test]
+    fn a_no_break_space_in_inline_svg_text_is_written_as_xml_reads_it() {
+        let body = compiled_or_errors(
+            "<div><svg width='80' height='20'><text x='0' y='15'>Total&nbsp;42</text></svg></div>",
+        )
+        .expect("compiles");
+        let vectors = all(&body, &|node| node["type"] == "svg");
+
+        assert_eq!(vectors.len(), 1, "{body}");
+        let source = vectors[0]["properties"]["src"].as_str().expect("markup");
+        assert!(source.contains(">Total&#160;42</text>"), "{source}");
+    }
+
+    #[test]
+    fn inline_svg_text_beside_elements_the_native_profile_lacks_is_refused_as_before() {
+        for markup in [
+            "<svg width='10' height='10'><filter id='f'/><text x='1' y='5' filter='url(#f)'>A</text></svg>",
+            "<svg width='10' height='10'><path id='p' d='M0 5H10'/><text><textPath href='#p'>A</textPath></text></svg>",
+            "<svg width='10' height='10'><image href='x.png'/><text x='1' y='5'>A</text></svg>",
+            "<svg width='10' height='10'><text x='1' y='5'>A</text><foreignObject/></svg>",
+        ] {
+            let errors = compiled_or_errors(&format!("<div>{markup}</div>")).expect_err(markup);
+
+            assert_eq!(errors.len(), 1, "{errors:?}");
+            assert!(errors[0].starts_with("unsupported_svg: "), "{errors:?}");
+        }
+    }
+
+    /// The chart nodes of a compiled body.
+    fn charts(body: &Value) -> Vec<&Value> {
+        all(body, &|node| node["type"] == "chart")
+    }
+
+    /// The `ignored_html` entries of a compile.
+    fn ignored_html(codes: &[String]) -> Vec<&String> {
+        codes.iter().filter(|code| code.starts_with("ignored_html")).collect()
+    }
+
+    #[test]
+    fn a_pressjet_chart_element_becomes_a_native_chart() {
+        let (body, codes) = compiled(
+            "<pressjet-chart kind=\"bar\" alt=\"Revenue by quarter\" \
+             data='{\"categories\":[\"Q1\",\"Q2\"],\"series\":[{\"name\":\"Revenue\",\"values\":[3,5]}]}' \
+             style=\"width:360px;height:200px\"></pressjet-chart>",
+        );
+        let charts = charts(&body);
+
+        assert_eq!(charts.len(), 1, "{body}");
+        let properties = &charts[0]["properties"];
+
+        assert_eq!(properties["kind"], "bar");
+        assert_eq!(properties["alt"], "Revenue by quarter");
+        assert_eq!(properties["categories"], json!(["Q1", "Q2"]));
+        assert_eq!(properties["series"], json!([{ "name": "Revenue", "values": [3, 5] }]));
+        assert_eq!(properties["style"]["width"], json!(270.0));
+        assert_eq!(properties["style"]["height"], json!(150.0));
+        assert_eq!(charts[0]["children"], json!([]));
+        assert!(ignored_html(&codes).is_empty(), "{codes:?}");
+    }
+
+    #[test]
+    fn every_chart_attribute_maps_to_its_chart_property() {
+        let (body, codes) = compiled(
+            "<div><pressjet-chart kind=\"bar\" alt=\"Sales\" stacked horizontal=\"true\" \
+             legend=\"top\" value-labels grid=\"false\" data-table=\"\" axis-min=\"-5\" \
+             axis-max=\"1e2\" axis-title=\"EUR\" \
+             data='{\"series\":[{\"values\":[1,2]},{\"values\":[3,4],\"color\":\"#0af\"}]}'>\
+             <p>Fallback text for browsers</p></pressjet-chart></div>",
+        );
+        let charts = charts(&body);
+
+        assert_eq!(charts.len(), 1, "{body}");
+        assert_eq!(
+            charts[0]["properties"],
+            json!({
+                "kind": "bar", "alt": "Sales",
+                "series": [{ "values": [1, 2] }, { "values": [3, 4], "color": "#0af" }],
+                "stacked": true, "horizontal": true, "legend": "top", "valueLabels": true,
+                "grid": false, "dataTable": true,
+                "axis": { "minimum": -5.0, "maximum": 100.0, "title": "EUR" },
+            })
+        );
+        assert!(!body.to_string().contains("Fallback"), "{body}");
+        assert!(ignored_html(&codes).is_empty(), "{codes:?}");
+    }
+
+    #[test]
+    fn a_chart_with_malformed_data_is_left_out_and_named() {
+        let (body, codes) = compiled(
+            "<p>Before</p><pressjet-chart kind=\"bar\" data='{\"series\":[{\"values\":[1,'>\
+             </pressjet-chart><p>After</p>",
+        );
+
+        assert!(charts(&body).is_empty(), "{body}");
+        assert_eq!(ignored_html(&codes).len(), 1, "{codes:?}");
+        assert!(ignored_html(&codes)[0].contains("pressjet-chart"), "{codes:?}");
+        assert!(ignored_html(&codes)[0].contains("data"), "{codes:?}");
+        assert_eq!(all(&body, &|node| node["type"] == "text").len(), 2, "{body}");
+    }
+
+    #[test]
+    fn a_chart_the_native_node_would_refuse_is_left_out_and_named() {
+        for (element, reason) in [
+            // A pie cannot show a negative value.
+            (
+                "kind=\"pie\" data='{\"categories\":[\"A\",\"B\"],\"series\":[{\"values\":[3,-1]}]}'",
+                "negative",
+            ),
+            ("kind=\"radar\" data='{\"series\":[{\"values\":[1]}]}'", "kind"),
+            ("data='{\"series\":[{\"values\":[1]}]}'", "kind"),
+            ("kind=\"bar\" stacked=\"yes\" data='{\"series\":[{\"values\":[1]}]}'", "stacked"),
+            ("kind=\"bar\" colour=\"red\" data='{\"series\":[{\"values\":[1]}]}'", "colour"),
+            ("kind=\"bar\" data='{\"kind\":\"bar\",\"series\":[{\"values\":[1]}]}'", "kind"),
+            ("kind=\"bar\" axis-min=\"ten\" data='{\"series\":[{\"values\":[1]}]}'", "axis-min"),
+            ("kind=\"bar\" style=\"width:20px\" data='{\"series\":[{\"values\":[1]}]}'", "width"),
+            ("kind=\"bar\" style=\"width:50%\" data='{\"series\":[{\"values\":[1]}]}'", "width"),
+        ] {
+            let (body, codes) = compiled(&format!("<pressjet-chart {element}></pressjet-chart>"));
+
+            assert!(charts(&body).is_empty(), "{element}: {body}");
+            assert_eq!(ignored_html(&codes).len(), 1, "{element}: {codes:?}");
+            assert!(ignored_html(&codes)[0].contains("pressjet-chart"), "{element}: {codes:?}");
+            assert!(ignored_html(&codes)[0].contains(reason), "{element}: {codes:?}");
+        }
+    }
+
+    /// The size an `ignored_html` finding asks for: "make it at least W × H pt".
+    fn asked_for(finding: &str) -> (u32, u32) {
+        let (_, size) = finding.split_once("make it at least ").expect(finding);
+        let size = size.strip_suffix(" pt").expect(finding);
+        let (width, height) = size.split_once(" \u{d7} ").expect(finding);
+
+        (width.parse().expect(finding), height.parse().expect(finding))
+    }
+
+    #[test]
+    fn a_chart_too_small_for_its_labels_is_left_out_and_asked_to_grow() {
+        let series = "{\"categories\":[\"Q1\",\"Q2\"],\"series\":[{\"name\":\"A\",\"values\":[3,5]},\
+                      {\"name\":\"B\",\"values\":[2,4]}]}";
+        let slices = "{\"categories\":[\"A\",\"B\"],\"series\":[{\"values\":[3,5]}]}";
+        let huge = "{\"points\":[{\"values\":[[0,1],[1e300,2]]}]}";
+
+        for (attributes, data, size) in [
+            (
+                "kind=\"bar\" legend=\"top\" axis-title=\"EUR\" value-labels",
+                series,
+                "80pt;height:50pt",
+            ),
+            ("kind=\"line\"", series, "200pt;height:40pt"),
+            ("kind=\"bar\" horizontal value-labels", series, "60pt;height:120pt"),
+            ("kind=\"pie\"", slices, "70pt;height:70pt"),
+            ("kind=\"donut\" legend=\"bottom\"", slices, "100pt;height:36pt"),
+            ("kind=\"scatter\"", huge, "300pt;height:200pt"),
+        ] {
+            let html = |size: &str| {
+                format!(
+                    "<p>Before</p><pressjet-chart {attributes} data='{data}' \
+                     style=\"width:{size}\"></pressjet-chart>"
+                )
+            };
+            let (body, codes) = compiled(&html(size));
+            let findings = ignored_html(&codes);
+
+            assert!(charts(&body).is_empty(), "{attributes}: {body}");
+            assert_eq!(findings.len(), 1, "{attributes}: {codes:?}");
+            assert!(findings[0].contains("too small for its labels"), "{findings:?}");
+
+            // The size the finding asks for draws the chart.
+            let (width, height) = asked_for(findings[0]);
+            let (body, codes) = compiled(&html(&format!("{width}pt;height:{height}pt")));
+
+            if width <= 1440 && height <= 1440 {
+                assert_eq!(charts(&body).len(), 1, "{attributes}: {codes:?}");
+                assert!(ignored_html(&codes).is_empty(), "{attributes}: {codes:?}");
+            } else {
+                // No size a chart may have is enough for its labels.
+                assert!(charts(&body).is_empty(), "{attributes}: {codes:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_chart_with_visibility_hidden_is_not_drawn_and_not_reported() {
+        let (body, codes) = compiled(
+            "<p>Before</p><pressjet-chart kind=\"bar\" alt=\"Hidden\" \
+             data='{\"series\":[{\"values\":[1,2]}]}' style=\"visibility:hidden\">\
+             </pressjet-chart><p>After</p>",
+        );
+
+        assert!(charts(&body).is_empty(), "{body}");
+        assert!(ignored_html(&codes).is_empty(), "{codes:?}");
+        assert_eq!(all(&body, &|node| node["type"] == "text").len(), 2, "{body}");
+    }
+
+    #[test]
+    fn chart_data_past_its_size_bound_is_not_parsed() {
+        // Valid JSON, but longer than the bound: refused before it is read.
+        let padding = " ".repeat(super::chart::MAXIMUM_DATA_BYTES);
+        let (body, codes) = compiled(&format!(
+            "<pressjet-chart kind=\"bar\" data='{{\"series\":[{{\"values\":[1]}}]}}{padding}'>\
+             </pressjet-chart>"
+        ));
+
+        assert!(charts(&body).is_empty(), "{body}");
+        assert_eq!(ignored_html(&codes).len(), 1, "{codes:?}");
+        assert!(ignored_html(&codes)[0].contains("KiB"), "{codes:?}");
+    }
+
+    #[test]
+    fn charts_keep_their_place_in_flow_inline_content_and_grids() {
+        let chart = "<pressjet-chart kind=\"line\" data='{\"series\":[{\"values\":[1,3,2]}]}' \
+                     style=\"margin-top:12px;break-before:page\"></pressjet-chart>";
+        let (body, codes) = compiled(&format!(
+            "<p>Text <span>{chart}</span> more</p>\
+             <div style=\"display:grid;grid-template-columns:1fr 1fr\">{chart}{chart}</div>"
+        ));
+        let charts = charts(&body);
+
+        assert_eq!(charts.len(), 3, "{body}");
+        for chart in &charts {
+            // The box properties sit on a view around the chart, whose own style is its size.
+            assert!(chart["properties"].get("style").is_none(), "{chart}");
+        }
+        let around = all(&body, &|node| {
+            node["children"]
+                .as_array()
+                .is_some_and(|children| children.len() == 1 && children[0]["type"] == "chart")
+        });
+
+        assert_eq!(around.len(), 3, "{body}");
+        assert_eq!(around[0]["properties"]["style"]["marginTop"], json!(9.0));
+        assert_eq!(around[0]["properties"]["break"], json!(true));
+        assert!(ignored_html(&codes).is_empty(), "{codes:?}");
     }
 }
