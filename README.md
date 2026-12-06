@@ -24,6 +24,24 @@ in a Rust process, or in a browser or edge worker through WebAssembly.
   envelope templates, bulk send, SSO). The **Signing API** keeps agreements in your own database.
   PAdES B-B to B-LTA signing, timestamping and validation are built in. [Electronic signing](docs/signing-workflows.md) · [Digital signatures](docs/pdf-signatures.md)
 
+## Everything it does
+
+<!-- BEGIN GENERATED FEATURES -->
+
+PressJet has 50 capabilities in 9 areas. [Everything PressJet does](docs/features.md) describes each one.
+
+- **Generate documents:** [Native JSON documents, Flexbox and pagination](docs/document-format.md), [HTML and print CSS to PDF](docs/html.md), [Typography: OpenType shaping, bidi text and hyphenation](docs/typography.md), [Layout inspection and live preview](docs/layout-report.md#inspection-report), [SVG and vector graphics](docs/document-format.md#nodes), [Fixed-page drawing and append](docs/document-format.md), [Custom fonts and fallback](docs/guides/resources.md#choose-a-font-and-fallback), [Tables with repeated headers](docs/document-format.md#nodes), [Barcodes and QR codes](docs/verification.md#barcodes), [Charts](docs/guides/charts.md), [Bookmarks, links and metadata](docs/document-format.md#structure-standards-and-anchors), [Layout check with fix locations](docs/layout-report.md)
+- **Templates:** [Reusable templates with data binding](docs/templates.md), [Versioned template registry](docs/guides/tenancy.md#stored-templates), [Starter templates](docs/examples/index.md), [Visual template builder](docs/guides/visual-templates.md)
+- **PDF operations:** [Merge PDFs](docs/api/operations.md#merge-pdfs), [Stamps, watermarks and overlays on existing PDFs](docs/api/operations.md#paint-marks-over-pdf-pages), [Rasterize PDFs and preview pages](docs/api/operations.md#rasterize-an-existing-pdf), [Fillable PDF forms (AcroForm)](docs/document-format.md#fillable-fields), [Permanent redaction](docs/guides/redaction.md), [PDF encryption and permissions](docs/pdf-signatures.md#encrypt), [Reorder, rotate, split and extract pages](docs/pdf-operations.md)
+- **Standards and e-invoicing:** [PDF/A and PDF/UA (accessible and archival PDFs)](docs/standards.md), [Factur-X and ZUGFeRD e-invoices](docs/guides/pdf-profiles.md#electronic-invoices), [Signed page verification codes](docs/verification.md#verification-codes)
+- **Digital signatures:** [Sign PDFs over HTTP, SDKs and MCP](docs/pdf-signatures.md#sign-over-http), [PAdES B-T, B-LT, B-LTA, certification and validation](docs/pdf-signatures.md), [Sequential certificate approvals](docs/guides/rust.md#collect-sequential-approvals), [Keys in an HSM or cloud KMS](docs/pdf-signatures.md#algorithms-and-trust)
+- **Electronic signing:** [PressJet Sign: signing server with sender and signer pages](docs/signing.md), [PressJet Cloud: self-hosted e-signature platform](docs/cloud.md), [Signing API: agreements in your own database](docs/signing-library.md), [Signed evidence and audit trail](docs/signing-workflows.md)
+- **Deploy and scale:** [Durable jobs, batches and webhooks](docs/durable-jobs.md), [Saved documents](docs/http-api.md#saved-documents), [Multi-tenancy, quotas and usage](docs/guides/tenancy.md), [Render tickets for browsers](docs/guides/render-tickets.md), [PDF storage on S3, disk or PostgreSQL](docs/durable-jobs.md#where-pdfs-are-kept), [Docker, Kubernetes, Helm and Vercel](docs/self-hosting.md), [Metrics, health checks and limits](docs/self-hosting.md#observability)
+- **SDKs, browser and agents:** [react-pdf compatibility](docs/migrations/react-pdf.md), [MCP server, Agent Skill and Claude Code plugin](docs/agents/README.md), [WebAssembly renderer with React, Preact, Vue and Svelte](docs/guides/browser.md), [Command-line tool](docs/beta.md), [SDKs for TypeScript, Python, Go and PHP](docs/sdks.md), [Rust SDK in your process](docs/guides/rust.md)
+- **Tools:** [Browser playground](docs/quickstart.md), [Local console](docs/self-hosting.md#try-the-local-console), [VS Code live preview](docs/sdks.md)
+
+<!-- END GENERATED FEATURES -->
+
 ## Generate a PDF
 
 Start the Beta 9 server with Docker:

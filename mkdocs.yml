@@ -16,6 +16,7 @@ theme:
 nav:
   - Get started:
       - Overview: index.md
+      - Everything PressJet does: features.md
       - Generate your first PDF: quickstart.md
       - Choose where to run: run-modes.md
       - Install PressJet: beta.md
@@ -102,6 +103,7 @@ exclude_docs: |
 hooks:
   - tools/docs/changelog.py
   - tools/docs/repository_links.py
+  - tools/docs/machine_readable.py
   - tools/docs/site_meta.py
 plugins:
   - search
