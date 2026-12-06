@@ -174,14 +174,14 @@ describe.skipIf(!url || !apiKey)("integration", () => {
     const pdf = await pressjet.generate(buildInvoice());
     const { revision } = await pressjet.signing.preparePdf({
       pdf,
-      fields: [{ role: "cliente", mark: "signature", page: 1, x: 72, y: 600, width: 180, height: 48 }],
+      fields: [{ role: "signer-1", mark: "signature", page: 1, x: 72, y: 600, width: 180, height: 48 }],
     });
     const opened = await pressjet.signing.open({ revision, recipients: ["ana@example.test"] });
     const invite = opened.effects.find((effect) => effect.kind === "invite");
     expect(invite?.token).toBeTruthy();
     const view = await pressjet.signing.view({ envelope: opened.envelope, token: invite?.token ?? "" });
     expect(view.status).toBe("open");
-    expect(view.role).toBe("cliente");
+    expect(view.role).toBe("signer-1");
   });
 
   it("stores a render, reads it back by id and deletes it", async (context) => {

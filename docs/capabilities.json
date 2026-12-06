@@ -6,7 +6,7 @@
   "githubTag": "v0.1.0-beta.9",
   "checkedOn": "2026-12-06",
   "channels": {
-    "Beta 9": "GitHub v0.1.0-beta.9 and matching server or client artifacts; npm, PyPI and crates.io at 0.1.0-beta.9"
+    "Beta 9": "GitHub v0.1.0-beta.9 and matching server or client artifacts, PyPI 0.1.0b9 and the Go module; npm and crates.io Beta 9 packages are on the GitHub release"
   },
   "features": [
     {

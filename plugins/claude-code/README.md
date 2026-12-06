@@ -1,7 +1,7 @@
 # Pressjet for Claude Code
 
 Generate and check PDFs from native document JSON or reusable templates.
-Use Claude Code on Linux or macOS (x86-64 or ARM64) with Node.js 22 or newer.
+Use Claude Code on Linux x86-64 or ARM64 with Node.js 22 or newer.
 
 ```text
 /plugin install pressjet --marketplace tonysantana1492/pressjet

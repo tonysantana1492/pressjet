@@ -104,8 +104,9 @@ does not allow them. This DPA lasts as long as Pressjet processes personal data 
 
 1. **Memory-only processing.** The stateless render API does not write documents or output to disk, a database or
    object storage. Containers run with a read-only root filesystem.
-2. **Isolation.** Each document is rendered in a separate worker process with an empty environment
-   and no network access. The renderer fetches nothing and reads nothing from disk while rendering.
+2. **Isolation.** Each document is rendered in a separate worker process with an empty environment.
+   The renderer opens no network connections, fetches nothing and reads nothing from disk while
+   rendering; blocking the worker's network at the operating-system level is part of the deployment.
    HTML rendering runs in a separate container with no network, reached only through a private
    socket.
 3. **Bounded input.** Every document property is validated against a closed schema with limits on
