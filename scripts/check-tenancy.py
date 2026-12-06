@@ -19,7 +19,10 @@ Starts two Pressjet replicas on the one database and checks that:
 * an invalid template revision is refused (422) while the active one still renders; a revision is
   inactive until it is activated;
 * the plan's request size and template count are enforced;
-* a durable job that succeeds counts as one operation of its project.
+* a durable job that succeeds counts as one operation of its project;
+* queued work is held against the month: with 3 operations left, a fourth job (or a batch of 4
+  records) is refused with `429 quota_exceeded`, and once the jobs settle exactly 3 are counted;
+* bearer strings of the wrong shape are refused with `401` and never reach the database.
 """
 import argparse
 import base64
@@ -308,6 +311,38 @@ def main():
                  "The second replica still accepts a ticket of the revoked key", 5.5)
         print(f"revoked key refused by the second replica after {monotonic() - revoked:.1f} s")
         assert admin("DELETE", "/keys/key_missing")[0] == 404
+
+        # Queued work counts before it finishes: a plan of three operations holds three jobs and
+        # refuses the fourth whether the first have finished or not, and a batch that does not fit
+        # in what is left is refused whole.
+        admin("PUT", "/plans/three", {"monthlyOperations": 3})
+        trio = created("/orgs", {"name": "Trio", "plan": "three"})
+        trio_project = created("/projects", {"org": trio["id"], "name": "Trio"})
+        trio_secret = created("/keys", {"project": trio_project["id"]})["secret"]
+        admin("PUT", f"/projects/{trio_project['id']}/templates/invoice?activate=true", raw=template.encode())
+        statuses = []
+        for _ in range(4):
+            status, body, _ = call(first, "POST", "/v1/templates/invoice/jobs", trio_secret, invoice(next(counter)),
+                                   headers={"Idempotency-Key": secrets.token_hex(8)})
+            statuses.append((status, body.get("code")))
+        assert [status for status, _ in statuses] == [202, 202, 202, 429], statuses
+        assert statuses[3][1] == "quota_exceeded", statuses
+        records = [invoice(next(counter))["data"] for _ in range(4)]
+        status, body, _ = call(first, "POST", "/v1/templates/invoice/batch", trio_secret,
+                               {"records": records}, headers={"Idempotency-Key": secrets.token_hex(8)})
+        assert status == 429 and body["code"] == "quota_exceeded", ("a batch larger than the room", status, body)
+        wait_for(lambda: usage(trio_project["id"])["totals"]["operations"] == 3,
+                 "The three jobs were not counted once each")
+        sleep(2.5)
+        assert usage(trio_project["id"])["totals"]["operations"] == 3, "settled jobs are not counted twice"
+        status, body, _ = call(first, "POST", "/v1/templates/invoice/jobs", trio_secret, invoice(next(counter)),
+                               headers={"Idempotency-Key": secrets.token_hex(8)})
+        assert status == 429 and body["code"] == "quota_exceeded", (status, body)
+
+        # A bearer string that cannot be a key is refused without asking the database.
+        for bearer in ("pj_sk_short", "pj_sk_" + "!" * 43, "x" * 300, "pj_sk_" + secrets.token_urlsafe(32)):
+            status, body, _ = call(first, "POST", "/v1/templates/invoice/render", bearer, invoice(1))
+            assert status == 401, (bearer[:12], status, body)
 
         # The usage of the first replica is written when it stops: nothing counted is lost.
     print("tenancy checks passed")

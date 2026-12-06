@@ -249,8 +249,11 @@ impl App {
                 }
                 // Each record counts when it succeeds; a batch that cannot fit in what is left
                 // of the month is refused before it is queued.
-                if let Some(tenancy) = &self.tenancy {
-                    tenancy.check_room(&key, submission.records.0.len() as u64)?;
+                if let (Some(tenancy), Some(tenant)) = (&self.tenancy, &key.tenant) {
+                    let projects = tenancy.projects_with(&tenant.org, &key.id).await?;
+                    let waiting = batches.outstanding(&projects).await?;
+
+                    tenancy.check_room(&key, submission.records.0.len() as u64, waiting)?;
                 }
                 // Each record makes at least a page, and the merge may not make more than a
                 // document may have: a batch that cannot be merged is refused before it renders.
@@ -335,7 +338,29 @@ pub(super) struct Saved {
     pub(super) json: Value,
 }
 
+/// The jobs of these projects still to render, plain jobs and batch records alike: what will
+/// count against the month's quota if it succeeds. The merge of a batch's PDFs is not one.
+pub(super) async fn outstanding(database: &Database, projects: &[String]) -> Result<u64, Failure> {
+    let client = database.get().await.map_err(unavailable)?;
+    let count: i64 = client
+        .query_one(
+            "SELECT count(*) FROM pressjet_jobs
+             WHERE project = ANY($1) AND state IN ('queued', 'running') AND operation <> 'merge'",
+            &[&projects],
+        )
+        .await
+        .map_err(unavailable)?
+        .get(0);
+
+    Ok(count.max(0) as u64)
+}
+
 impl Batches {
+    /// See [`outstanding`].
+    pub(super) async fn outstanding(&self, projects: &[String]) -> Result<u64, Failure> {
+        outstanding(&self.database, projects).await
+    }
+
     pub(super) fn new(
         database: Database,
         queue: Arc<Notify>,

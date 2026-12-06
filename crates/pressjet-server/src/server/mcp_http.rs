@@ -267,13 +267,11 @@ impl App {
             ));
         }
         let admission = self.admit(&key)?;
-        let bytes = tokio::time::timeout(
-            self.config.body_timeout,
-            to_bytes(body, self.config.maximum_request_bytes),
-        )
-        .await
-        .map_err(|_| Failure::new(408, "request_timeout"))?
-        .map_err(|_| Failure::new(413, "payload_too_large"))?;
+        let limit = self.plan_request_bytes(&key, self.config.maximum_request_bytes);
+        let bytes = tokio::time::timeout(self.config.body_timeout, to_bytes(body, limit))
+            .await
+            .map_err(|_| Failure::new(408, "request_timeout"))?
+            .map_err(|_| Failure::new(413, "payload_too_large"))?;
         exchange.bytes_in = bytes.len();
         let (parsed, admission) = tokio::task::spawn_blocking(move || (decode(bytes), admission))
             .await

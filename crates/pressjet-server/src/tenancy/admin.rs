@@ -24,6 +24,7 @@ use crate::keys::{
 use crate::pool::Failure;
 use crate::template_registry::{Entry, MAX_FILE_BYTES, valid_id};
 use pressjet_engine::Operation;
+use tokio_postgres::error::SqlState;
 
 const MAXIMUM_BODY_BYTES: usize = 64 * 1024;
 const MAXIMUM_NAME_CHARACTERS: usize = 120;
@@ -31,6 +32,8 @@ const MAXIMUM_PAGE: i64 = 200;
 const DEFAULT_PAGE: i64 = 50;
 const MAXIMUM_KEYS_PER_PROJECT: i64 = 1_000;
 const KEPT_REVISIONS: i32 = 20;
+/// Requests a minute of a publishable key created without `ratePerMinute`.
+const DEFAULT_PUBLISHABLE_RATE: i32 = 120;
 const MAXIMUM_USAGE_DAYS: i64 = 366;
 const MAXIMUM_DETAIL_CHARACTERS: usize = 500;
 const CREATED: &str = "to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"')";
@@ -44,6 +47,26 @@ type Answer = (StatusCode, Option<Value>, usize);
 
 fn invalid(detail: impl Into<String>) -> Failure {
     Failure { detail: Some(detail.into().into()), ..Failure::new(400, "invalid_request") }
+}
+
+/// A database error as an answer: a row that breaks a constraint (a duplicate, a reference, a
+/// check) is the caller's conflict, not an outage.
+pub(super) fn mapped<E: std::error::Error + 'static>(error: E) -> Failure {
+    let code = (&error as &(dyn std::error::Error + 'static))
+        .downcast_ref::<tokio_postgres::Error>()
+        .and_then(tokio_postgres::Error::code);
+
+    match code {
+        Some(code)
+            if *code == SqlState::UNIQUE_VIOLATION || *code == SqlState::FOREIGN_KEY_VIOLATION =>
+        {
+            refusal(409, "invalid_request", "The change conflicts with something that exists")
+        }
+        Some(code) if *code == SqlState::CHECK_VIOLATION => {
+            refusal(422, "invalid_request", "A value is outside what is allowed")
+        }
+        _ => unavailable(error),
+    }
 }
 
 fn missing() -> Failure {
@@ -388,7 +411,7 @@ impl Tenancy {
         let org_name = name(&body.name)?;
         let plan = plan_id(body.plan.as_deref().unwrap_or("default"))?;
         let id = new_id("org")?;
-        let client = self.database.get().await.map_err(unavailable)?;
+        let client = self.database.get().await.map_err(mapped)?;
         let row = client
             .query_opt(
                 &format!(
@@ -399,14 +422,14 @@ impl Tenancy {
                 &[&id, &org_name, &plan],
             )
             .await
-            .map_err(unavailable)?
+            .map_err(mapped)?
             .ok_or_else(|| refusal(404, "not_found", "No such plan"))?;
 
         Ok(org_json(&row))
     }
 
     async fn list_orgs(&self, limit: i64, after: &str) -> Result<Value, Failure> {
-        let client = self.database.get().await.map_err(unavailable)?;
+        let client = self.database.get().await.map_err(mapped)?;
         let rows = client
             .query(
                 &format!(
@@ -416,14 +439,14 @@ impl Tenancy {
                 &[&after, &(limit + 1)],
             )
             .await
-            .map_err(unavailable)?;
+            .map_err(mapped)?;
 
         Ok(listed("orgs", rows.iter().map(org_json).collect(), limit))
     }
 
     async fn assign_plan(&self, org: &str, plan: &str) -> Result<Value, Failure> {
         let plan = plan_id(plan)?;
-        let client = self.database.get().await.map_err(unavailable)?;
+        let client = self.database.get().await.map_err(mapped)?;
         let row = client
             .query_opt(
                 &format!(
@@ -434,7 +457,7 @@ impl Tenancy {
                 &[&org, &plan],
             )
             .await
-            .map_err(unavailable)?
+            .map_err(mapped)?
             .ok_or_else(missing)?;
 
         self.forget();
@@ -443,7 +466,7 @@ impl Tenancy {
     }
 
     async fn list_plans(&self, limit: i64, after: &str) -> Result<Value, Failure> {
-        let client = self.database.get().await.map_err(unavailable)?;
+        let client = self.database.get().await.map_err(mapped)?;
         let rows = client
             .query(
                 "SELECT id, monthly_operations, retention_days, max_templates, max_request_bytes
@@ -451,7 +474,7 @@ impl Tenancy {
                 &[&after, &(limit + 1)],
             )
             .await
-            .map_err(unavailable)?;
+            .map_err(mapped)?;
 
         Ok(listed("plans", rows.iter().map(plan_json).collect(), limit))
     }
@@ -474,7 +497,7 @@ impl Tenancy {
             1 << 30,
             "maxRequestBytes",
         )?;
-        let client = self.database.get().await.map_err(unavailable)?;
+        let client = self.database.get().await.map_err(mapped)?;
         let row = client
             .query_one(
                 "INSERT INTO pressjet_plans
@@ -489,7 +512,7 @@ impl Tenancy {
                 &[&id, &monthly, &retention, &templates, &request],
             )
             .await
-            .map_err(unavailable)?;
+            .map_err(mapped)?;
 
         self.forget();
 
@@ -500,7 +523,7 @@ impl Tenancy {
         let org = identifier(&body.org, "org")?;
         let project_name = name(&body.name)?;
         let id = new_id("prj")?;
-        let client = self.database.get().await.map_err(unavailable)?;
+        let client = self.database.get().await.map_err(mapped)?;
         let row = client
             .query_opt(
                 &format!(
@@ -511,7 +534,7 @@ impl Tenancy {
                 &[&id, &org, &project_name],
             )
             .await
-            .map_err(unavailable)?
+            .map_err(mapped)?
             .ok_or_else(|| refusal(404, "not_found", "No such organization"))?;
 
         Ok(project_json(&row))
@@ -523,7 +546,7 @@ impl Tenancy {
         limit: i64,
         after: &str,
     ) -> Result<Value, Failure> {
-        let client = self.database.get().await.map_err(unavailable)?;
+        let client = self.database.get().await.map_err(mapped)?;
         let rows = client
             .query(
                 &format!(
@@ -533,7 +556,7 @@ impl Tenancy {
                 &[&after, &(limit + 1), &org],
             )
             .await
-            .map_err(unavailable)?;
+            .map_err(mapped)?;
 
         Ok(listed("projects", rows.iter().map(project_json).collect(), limit))
     }
@@ -600,7 +623,10 @@ impl Tenancy {
                     .filter(|rate| (1..=1_000_000).contains(rate))
                     .ok_or_else(|| invalid("ratePerMinute must be 1 to 1000000"))
             })
-            .transpose()?;
+            .transpose()?
+            // A key that runs in a browser is public: without a limit of its own it would have
+            // none.
+            .or((kind == Kind::Publishable).then_some(DEFAULT_PUBLISHABLE_RATE));
         let secret = new_secret(kind).map_err(|_| Failure::new(500, "internal_error"))?;
         let hash = digest(&secret);
         let id = new_id("key")?;
@@ -608,13 +634,13 @@ impl Tenancy {
             .as_ref()
             .map(|list| list.iter().map(|operation| operation_name(*operation)).collect());
         let kind_text = if kind == Kind::Secret { "secret" } else { "publishable" };
-        let mut client = self.database.get().await.map_err(unavailable)?;
-        let tx = client.transaction().await.map_err(unavailable)?;
+        let mut client = self.database.get().await.map_err(mapped)?;
+        let tx = client.transaction().await.map_err(mapped)?;
         // The project's row serializes the count of its keys.
         let exists = tx
             .query_opt("SELECT id FROM pressjet_projects WHERE id = $1 FOR UPDATE", &[&project])
             .await
-            .map_err(unavailable)?;
+            .map_err(mapped)?;
 
         if exists.is_none() {
             return Err(refusal(404, "not_found", "No such project"));
@@ -626,7 +652,7 @@ impl Tenancy {
                 &[&project],
             )
             .await
-            .map_err(unavailable)?
+            .map_err(mapped)?
             .get(0);
 
         if count >= MAXIMUM_KEYS_PER_PROJECT {
@@ -648,9 +674,9 @@ impl Tenancy {
                 &[&id, &project, &key_name, &hash.as_slice(), &kind_text, &names, &origins, &rate],
             )
             .await
-            .map_err(unavailable)?;
+            .map_err(mapped)?;
 
-        tx.commit().await.map_err(unavailable)?;
+        tx.commit().await.map_err(mapped)?;
         self.forget();
 
         let mut created = key_json(&row, &operations, &origins, None);
@@ -662,7 +688,7 @@ impl Tenancy {
     }
 
     async fn list_keys(&self, project: &str, limit: i64, after: &str) -> Result<Value, Failure> {
-        let client = self.database.get().await.map_err(unavailable)?;
+        let client = self.database.get().await.map_err(mapped)?;
         let rows = client
             .query(
                 &format!(
@@ -675,7 +701,7 @@ impl Tenancy {
                 &[&project, &after, &(limit + 1)],
             )
             .await
-            .map_err(unavailable)?;
+            .map_err(mapped)?;
         let items = rows
             .iter()
             .map(|row| {
@@ -704,7 +730,7 @@ impl Tenancy {
     }
 
     async fn revoke_key(&self, id: &str) -> Result<(), Failure> {
-        let client = self.database.get().await.map_err(unavailable)?;
+        let client = self.database.get().await.map_err(mapped)?;
         let row = client
             .query_opt(
                 "UPDATE pressjet_api_keys SET revoked_at = COALESCE(revoked_at, clock_timestamp())
@@ -712,7 +738,7 @@ impl Tenancy {
                 &[&id],
             )
             .await
-            .map_err(unavailable)?;
+            .map_err(mapped)?;
 
         if row.is_none() {
             return Err(missing());
@@ -731,7 +757,7 @@ impl Tenancy {
         limit: i64,
         after: &str,
     ) -> Result<Value, Failure> {
-        let client = self.database.get().await.map_err(unavailable)?;
+        let client = self.database.get().await.map_err(mapped)?;
         let rows = client
             .query(
                 "SELECT t.id, max(t.revision) AS latest,
@@ -741,7 +767,7 @@ impl Tenancy {
                 &[&project, &after, &(limit + 1)],
             )
             .await
-            .map_err(unavailable)?;
+            .map_err(mapped)?;
         let items = rows
             .iter()
             .map(|row| {
@@ -762,7 +788,7 @@ impl Tenancy {
         id: &str,
         revision: Option<i32>,
     ) -> Result<Value, Failure> {
-        let client = self.database.get().await.map_err(unavailable)?;
+        let client = self.database.get().await.map_err(mapped)?;
         let rows = client
             .query(
                 &format!(
@@ -774,7 +800,7 @@ impl Tenancy {
                 &[&project, &id, &revision.unwrap_or(0)],
             )
             .await
-            .map_err(unavailable)?;
+            .map_err(mapped)?;
 
         if rows.is_empty() {
             return Err(missing());
@@ -811,8 +837,8 @@ impl Tenancy {
         let entry = checked(source)?;
         let digest = entry.digest.to_str().unwrap_or_default().to_owned();
         let source = entry.text().to_owned();
-        let mut client = self.database.get().await.map_err(unavailable)?;
-        let tx = client.transaction().await.map_err(unavailable)?;
+        let mut client = self.database.get().await.map_err(mapped)?;
+        let tx = client.transaction().await.map_err(mapped)?;
         // The project's row serializes its templates' revisions and their count.
         let limit = tx
             .query_opt(
@@ -822,7 +848,7 @@ impl Tenancy {
                 &[&project],
             )
             .await
-            .map_err(unavailable)?
+            .map_err(mapped)?
             .ok_or_else(|| refusal(404, "not_found", "No such project"))?
             .get::<_, i32>(0);
         let latest: Option<i32> = tx
@@ -831,7 +857,7 @@ impl Tenancy {
                 &[&project, &id],
             )
             .await
-            .map_err(unavailable)?
+            .map_err(mapped)?
             .get(0);
 
         if latest.is_none() {
@@ -841,7 +867,7 @@ impl Tenancy {
                     &[&project],
                 )
                 .await
-                .map_err(unavailable)?
+                .map_err(mapped)?
                 .get(0);
 
             if count >= i64::from(limit) {
@@ -862,7 +888,7 @@ impl Tenancy {
                 &[&project, &id],
             )
             .await
-            .map_err(unavailable)?;
+            .map_err(mapped)?;
         }
 
         let row = tx
@@ -875,7 +901,7 @@ impl Tenancy {
                 &[&project, &id, &revision, &source, &digest, &activate],
             )
             .await
-            .map_err(unavailable)?;
+            .map_err(mapped)?;
 
         tx.execute(
             "DELETE FROM pressjet_templates
@@ -883,8 +909,8 @@ impl Tenancy {
             &[&project, &id, &(revision - KEPT_REVISIONS)],
         )
         .await
-        .map_err(unavailable)?;
-        tx.commit().await.map_err(unavailable)?;
+        .map_err(mapped)?;
+        tx.commit().await.map_err(mapped)?;
         self.forget();
 
         let mut answer = revision_json(&row);
@@ -901,8 +927,13 @@ impl Tenancy {
         id: &str,
         revision: Option<i32>,
     ) -> Result<Value, Failure> {
-        let mut client = self.database.get().await.map_err(unavailable)?;
-        let tx = client.transaction().await.map_err(unavailable)?;
+        let mut client = self.database.get().await.map_err(mapped)?;
+        let tx = client.transaction().await.map_err(mapped)?;
+        // The project's row serializes its templates' changes, as for a new revision.
+        tx.query_opt("SELECT id FROM pressjet_projects WHERE id = $1 FOR UPDATE", &[&project])
+            .await
+            .map_err(mapped)?
+            .ok_or_else(|| refusal(404, "not_found", "No such project"))?;
         let row = tx
             .query_opt(
                 "SELECT revision, source FROM pressjet_templates
@@ -912,7 +943,7 @@ impl Tenancy {
                 &[&project, &id, &revision],
             )
             .await
-            .map_err(unavailable)?
+            .map_err(mapped)?
             .ok_or_else(missing)?;
         let revision: i32 = row.get("revision");
 
@@ -923,15 +954,15 @@ impl Tenancy {
             &[&project, &id],
         )
         .await
-        .map_err(unavailable)?;
+        .map_err(mapped)?;
         tx.execute(
             "UPDATE pressjet_templates SET active = true
              WHERE project = $1 AND id = $2 AND revision = $3",
             &[&project, &id, &revision],
         )
         .await
-        .map_err(unavailable)?;
-        tx.commit().await.map_err(unavailable)?;
+        .map_err(mapped)?;
+        tx.commit().await.map_err(mapped)?;
         self.forget();
 
         Ok(json!({ "project": project, "id": id, "revision": revision, "active": true }))
@@ -964,12 +995,12 @@ impl Tenancy {
             eprintln!("PressJet tenancy database: usage not written yet ({error})");
         }
 
-        let client = self.database.get().await.map_err(unavailable)?;
+        let client = self.database.get().await.map_err(mapped)?;
 
         if client
             .query_opt("SELECT 1 FROM pressjet_projects WHERE id = $1", &[&project])
             .await
-            .map_err(unavailable)?
+            .map_err(mapped)?
             .is_none()
         {
             return Err(missing());
@@ -983,7 +1014,7 @@ impl Tenancy {
                 &[&project, &quota::show(from), &quota::show(to)],
             )
             .await
-            .map_err(unavailable)?;
+            .map_err(mapped)?;
         let mut days: BTreeMap<String, (i64, i64, i64, BTreeMap<String, Value>)> = BTreeMap::new();
         let mut totals = (0i64, 0i64, 0i64);
 

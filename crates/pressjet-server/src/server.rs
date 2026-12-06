@@ -942,7 +942,7 @@ impl App {
         }
 
         if let Some(name) = signing {
-            payload.body = self.signing_job(name, &payload.body)?;
+            payload.body = self.signing_job(&key, name, &payload.body).await?;
         }
 
         // Levels above B-B are finished here, after the worker signed: the worker never reaches
@@ -993,6 +993,10 @@ impl App {
         }
         let (bytes, served) = submitted?;
 
+        // The render is done and paid for: it counts now, before anything that waits, so a client
+        // that goes away from here on has still used the operation.
+        let counted = quota.map(|quota| quota.commit(operation, 0, bytes.len() as u64));
+
         let bytes = if level > pressjet_pades::Level::BB {
             finish_signature(bytes, level, config.signatures.clone()).await?
         } else {
@@ -1001,14 +1005,12 @@ impl App {
 
         exchange.bytes_out = Some(bytes.len());
 
-        if let Some(quota) = quota {
-            let pages = if signing.is_none() && operation.content_type() == "application/pdf" {
-                self.pages_of(&key, &bytes).await.map_or(0, |pages| pages.max(0) as u64)
-            } else {
-                0
-            };
-
-            quota.commit(operation, pages, bytes.len() as u64);
+        if let Some(counted) = counted
+            && signing.is_none()
+            && operation.content_type() == "application/pdf"
+            && let Ok(pages) = self.pages_of(&key, &bytes).await
+        {
+            counted.pages(pages.max(0) as u64);
         }
 
         // A signing answer is the worker's JSON unwrapped, or a problem document; either way it
@@ -1087,7 +1089,12 @@ impl App {
 
     /// Wraps a client's signing request as a worker job: the operation, the server's clock and,
     /// for `prepare`, a fresh revision id and the registry template the input names.
-    fn signing_job(&self, operation: &str, body: &[u8]) -> Result<axum::body::Bytes, Failure> {
+    async fn signing_job(
+        &self,
+        key: &Key,
+        operation: &str,
+        body: &[u8],
+    ) -> Result<axum::body::Bytes, Failure> {
         let internal = || Failure::new(500, "internal_error");
         let input: &RawValue = serde_json::from_slice(body).map_err(|error| Failure {
             detail: Some(format!("The request body is not JSON: {error}").into()),
@@ -1102,7 +1109,7 @@ impl App {
             .and_then(pressjet_engine::envelope::Instant::from_unix_millis)
             .ok_or_else(internal)?;
 
-        let (revision_id, template) = if operation == "prepare" {
+        let (revision_id, named) = if operation == "prepare" {
             let mut random = [0u8; 24];
             getrandom::fill(&mut random).map_err(|_| internal())?;
 
@@ -1115,12 +1122,9 @@ impl App {
                     .and_then(|members| members.get("templateId")?.as_str().map(str::to_owned));
             let template = match named {
                 Some(id) => {
-                    let (id, entry) = self
-                        .templates
-                        .as_ref()
-                        .and_then(|registry| registry.get_key_value(id.as_str()))
-                        .ok_or(Failure::new(404, "not_found"))?;
-                    Some(SigningTemplate { id, bytes: entry.text() })
+                    let entry =
+                        self.template_for(key, &id).await?.ok_or(Failure::new(404, "not_found"))?;
+                    Some((id, entry))
                 }
                 None => None,
             };
@@ -1130,6 +1134,9 @@ impl App {
             (None, None)
         };
 
+        let template = named
+            .as_ref()
+            .map(|(id, entry)| SigningTemplate { id: id.as_str(), bytes: entry.text() });
         let job = SigningJob { operation, now: now.to_string(), revision_id, template, input };
 
         serde_json::to_vec(&job).map(Into::into).map_err(|_| internal())

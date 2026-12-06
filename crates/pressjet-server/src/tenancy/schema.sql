@@ -56,6 +56,9 @@ CREATE TABLE IF NOT EXISTS pressjet_usage (
     PRIMARY KEY (project, day, operation)
 );
 
+-- Lets the hourly removal of old rows find them without reading the table.
+CREATE INDEX IF NOT EXISTS pressjet_usage_day ON pressjet_usage (day);
+
 CREATE TABLE IF NOT EXISTS pressjet_templates (
     project text NOT NULL REFERENCES pressjet_projects (id),
     id text NOT NULL,

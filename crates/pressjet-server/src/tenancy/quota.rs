@@ -123,14 +123,25 @@ struct Inner {
     orgs: HashMap<String, Counter>,
     /// The organization of each project seen, so a finished job is counted against it.
     org_of: HashMap<String, String>,
+    /// Operations that could not be kept for the usage report because too many were waiting to
+    /// be written (they still counted against the quota).
+    unrecorded: u64,
 }
 
+/// The most (project, day, operation) counters waiting to be written.
+const MAXIMUM_PENDING: usize = 1_000_000;
 /// The most projects whose organization is remembered.
 const MAXIMUM_PROJECTS: usize = 100_000;
 
-#[derive(Default)]
 pub struct Ledger {
     inner: Mutex<Inner>,
+    maximum_pending: usize,
+}
+
+impl Default for Ledger {
+    fn default() -> Ledger {
+        Ledger { inner: Mutex::default(), maximum_pending: MAXIMUM_PENDING }
+    }
 }
 
 impl Ledger {
@@ -234,17 +245,41 @@ impl Ledger {
             state.unwritten += 1;
         }
 
-        if inner.pending.len() < 1_000_000
-            || inner.pending.contains_key(&Slot { project: project.to_owned(), day, operation })
-        {
-            let counts = inner
-                .pending
-                .entry(Slot { project: project.to_owned(), day, operation })
-                .or_default();
+        let slot = Slot { project: project.to_owned(), day, operation };
+
+        if inner.pending.len() < self.maximum_pending || inner.pending.contains_key(&slot) {
+            let counts = inner.pending.entry(slot).or_default();
 
             counts.operations += 1;
             counts.pages += pages;
             counts.bytes += bytes;
+        } else {
+            inner.unrecorded += 1;
+
+            if inner.unrecorded.is_power_of_two() {
+                eprintln!(
+                    "PressJet usage: {} operations not recorded in the usage report, too much \
+                     is waiting to be written",
+                    inner.unrecorded
+                );
+            }
+        }
+    }
+
+    /// Operations counted against a quota but left out of the usage report since the start.
+    #[cfg(test)]
+    pub fn unrecorded(&self) -> u64 {
+        self.inner.lock().expect("usage ledger").unrecorded
+    }
+
+    /// Adds pages to an operation already counted, when they were counted afterwards.
+    pub fn add_pages(&self, project: &str, operation: &'static str, pages: u64) {
+        let slot = Slot { project: project.to_owned(), day: today(), operation };
+        let mut inner = self.inner.lock().expect("usage ledger");
+
+        // A slot already written and removed is made again with no operation: the report adds.
+        if inner.pending.len() < self.maximum_pending || inner.pending.contains_key(&slot) {
+            inner.pending.entry(slot).or_default().pages += pages;
         }
     }
 
@@ -361,6 +396,38 @@ mod tests {
         ledger.commit("project", Some("org"), None, "generate", 1, 10);
         assert!(ledger.has_room("org", today, 4).is_ok());
         assert!(ledger.has_room("org", today, 5).is_err());
+    }
+
+    #[test]
+    fn usage_beyond_what_can_wait_is_counted_for_the_quota_and_in_a_tally() {
+        let ledger = Ledger { maximum_pending: 2, ..Ledger::default() };
+        let today = today();
+        let month = month_of(today);
+
+        ledger.load("org", "project", Some(10), month, 0);
+
+        for operation in ["generate", "html", "check", "preview"] {
+            ledger.commit("project", Some("org"), None, operation, 1, 10);
+        }
+
+        // Two operations have no row waiting, but all four count against the month.
+        assert_eq!((ledger.waiting(), ledger.unrecorded()), (2, 2));
+        assert!(ledger.has_room("org", today, 6).is_ok());
+        assert!(ledger.has_room("org", today, 7).is_err());
+    }
+
+    #[test]
+    fn pages_counted_afterwards_join_the_operation() {
+        let ledger = Ledger::default();
+
+        ledger.load("org", "project", Some(10), month_of(today()), 0);
+        ledger.commit("project", Some("org"), None, "generate", 0, 10);
+        ledger.add_pages("project", "generate", 3);
+
+        let batch = ledger.snapshot();
+
+        assert_eq!(batch.len(), 1);
+        assert_eq!(batch[0].1, Counts { operations: 1, pages: 3, bytes: 10 });
     }
 
     #[test]

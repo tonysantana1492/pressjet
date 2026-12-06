@@ -41,6 +41,8 @@ mod signing;
 mod template;
 mod template_registry;
 mod tenancy;
+#[cfg(test)]
+mod test_schema;
 mod tickets;
 mod webhook_transport;
 mod worker;

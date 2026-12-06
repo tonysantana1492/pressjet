@@ -467,6 +467,10 @@ impl KeySource {
         match self {
             KeySource::File(ring) => Ok(ring.read().expect("key ring").find(secret)),
             KeySource::Database(tenancy) => {
+                if !well_formed_secret(secret) {
+                    return Ok(None);
+                }
+
                 let Some(key) = tenancy.key(&digest(secret)).await? else { return Ok(None) };
                 let expected = match key.kind {
                     Kind::Secret => SECRET_PREFIX,
@@ -508,6 +512,19 @@ impl KeySource {
     }
 }
 
+/// Whether `secret` has the shape of one `new_secret` makes: a known prefix and 32 random bytes in
+/// unpadded URL-safe base64. A bearer string of any other shape cannot be a key of the database,
+/// so it is refused before anything is looked up.
+pub fn well_formed_secret(secret: &str) -> bool {
+    secret
+        .strip_prefix(SECRET_PREFIX)
+        .or_else(|| secret.strip_prefix(PUBLISHABLE_PREFIX))
+        .is_some_and(|random| {
+            random.len() == 43
+                && random.bytes().all(|byte| byte.is_ascii_alphanumeric() || b"-_".contains(&byte))
+        })
+}
+
 /// A new random secret of the given kind.
 pub fn new_secret(kind: Kind) -> Result<String, String> {
     let mut random = [0u8; 32];
@@ -539,6 +556,30 @@ pub fn generate(kind: Kind, id: &str) -> Result<(String, String), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_the_shape_of_a_generated_secret_is_well_formed() {
+        for kind in [Kind::Secret, Kind::Publishable] {
+            assert!(well_formed_secret(&new_secret(kind).expect("a secret")));
+        }
+
+        let good = new_secret(Kind::Secret).expect("a secret");
+
+        for bad in [
+            String::new(),
+            "pj_sk_".into(),
+            "Bearer".into(),
+            good[..good.len() - 1].to_owned(),
+            format!("{good}x"),
+            good.replace("pj_sk_", "pj_xx_"),
+            format!("{}=", &good[..good.len() - 1]),
+            format!("{}+", &good[..good.len() - 1]),
+            format!("{}é", &good[..good.len() - 2]),
+            "x".repeat(10_000),
+        ] {
+            assert!(!well_formed_secret(&bad), "{bad:?}");
+        }
+    }
 
     fn file(entries: &str) -> Result<KeyRing, String> {
         KeyRing::parse(&format!("{{\"keys\":[{entries}]}}"))

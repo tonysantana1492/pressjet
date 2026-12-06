@@ -290,8 +290,11 @@ impl App {
                 };
                 exchange.operation = Some(operation);
                 // A job counts when it succeeds; one is refused while the month is used up.
-                if let Some(tenancy) = &self.tenancy {
-                    tenancy.check_room(&key, 1)?;
+                if let (Some(tenancy), Some(tenant)) = (&self.tenancy, &key.tenant) {
+                    let projects = tenancy.projects_with(&tenant.org, &key.id).await?;
+                    let waiting = jobs.outstanding(&projects).await?;
+
+                    tenancy.check_room(&key, 1, waiting)?;
                 }
                 let admission = self.admit(&key)?;
                 let limit = self.plan_request_bytes(
@@ -423,6 +426,11 @@ impl Jobs {
         Batches::new(self.database.clone(), self.queue.clone(), move |project| {
             webhooks.contains(project)
         })
+    }
+
+    /// Jobs and batch records of these projects queued or running.
+    async fn outstanding(&self, projects: &[String]) -> Result<u64, Failure> {
+        batches::outstanding(&self.database, projects).await
     }
 
     async fn enqueue(&self, job: Submission<'_>) -> Result<(Row, bool), Failure> {
