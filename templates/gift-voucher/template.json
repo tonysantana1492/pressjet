@@ -1,0 +1,101 @@
+{
+  "v": 1,
+  "root": ["document", {"title": "Gift voucher", "lang": "en"},
+    ["each", "vouchers",
+      ["page", {"size": "210mm 99mm", "style": {"fontFamily": "Helvetica", "fontSize": 8.5, "lineHeight": 1.4, "color": "#262626"}},
+        ["view", {"wrap": false, "style": {"height": 280, "flexDirection": "row"}},
+
+          ["view", {"style": {"width": 196, "padding": "22 22 20", "backgroundColor": "#111111", "color": "#ffffff", "justifyContent": "space-between"}},
+            ["view", {},
+              ["text", {"style": {"fontSize": 7, "letterSpacing": 2, "color": "#cfcfcf"}}, "GIFT VOUCHER"],
+              ["view", {"style": {"width": 18, "borderTop": "1 solid #ffffff", "marginTop": 8}}]
+            ],
+            ["view", {},
+              ["text", {"style": {"fontFamily": "Archivo", "fontSize": 58, "fontWeight": "bold", "lineHeight": 1, "letterSpacing": -2, "fontVariantNumeric": "tabular-nums"}}, ["field", "amount"]],
+              ["text", {"style": {"fontSize": 8, "color": "#cfcfcf", "marginTop": 6}}, ["field", "amountNote"]]
+            ],
+            ["view", {"style": {"flexDirection": "row", "alignItems": "flex-end", "justifyContent": "space-between", "height": 30}},
+                ["view", {"style": {"width": 0.75, "height": 30.0, "backgroundColor": "#8c8c8c"}}],
+                ["view", {"style": {"width": 0.75, "height": 29.4, "backgroundColor": "#5c5c5c"}}],
+                ["view", {"style": {"width": 0.75, "height": 27.7, "backgroundColor": "#5c5c5c"}}],
+                ["view", {"style": {"width": 0.75, "height": 25.1, "backgroundColor": "#8c8c8c"}}],
+                ["view", {"style": {"width": 0.75, "height": 21.7, "backgroundColor": "#5c5c5c"}}],
+                ["view", {"style": {"width": 0.75, "height": 18.0, "backgroundColor": "#5c5c5c"}}],
+                ["view", {"style": {"width": 0.75, "height": 14.3, "backgroundColor": "#8c8c8c"}}],
+                ["view", {"style": {"width": 0.75, "height": 10.9, "backgroundColor": "#5c5c5c"}}],
+                ["view", {"style": {"width": 0.75, "height": 8.3, "backgroundColor": "#5c5c5c"}}],
+                ["view", {"style": {"width": 0.75, "height": 6.6, "backgroundColor": "#8c8c8c"}}],
+                ["view", {"style": {"width": 0.75, "height": 6.0, "backgroundColor": "#5c5c5c"}}],
+                ["view", {"style": {"width": 0.75, "height": 6.6, "backgroundColor": "#5c5c5c"}}],
+                ["view", {"style": {"width": 0.75, "height": 8.3, "backgroundColor": "#8c8c8c"}}],
+                ["view", {"style": {"width": 0.75, "height": 10.9, "backgroundColor": "#5c5c5c"}}],
+                ["view", {"style": {"width": 0.75, "height": 14.3, "backgroundColor": "#5c5c5c"}}],
+                ["view", {"style": {"width": 0.75, "height": 18.0, "backgroundColor": "#8c8c8c"}}],
+                ["view", {"style": {"width": 0.75, "height": 21.7, "backgroundColor": "#5c5c5c"}}],
+                ["view", {"style": {"width": 0.75, "height": 25.1, "backgroundColor": "#5c5c5c"}}],
+                ["view", {"style": {"width": 0.75, "height": 27.7, "backgroundColor": "#8c8c8c"}}],
+                ["view", {"style": {"width": 0.75, "height": 29.4, "backgroundColor": "#5c5c5c"}}],
+                ["view", {"style": {"width": 0.75, "height": 30.0, "backgroundColor": "#5c5c5c"}}],
+                ["view", {"style": {"width": 0.75, "height": 29.4, "backgroundColor": "#8c8c8c"}}],
+                ["view", {"style": {"width": 0.75, "height": 27.7, "backgroundColor": "#5c5c5c"}}],
+                ["view", {"style": {"width": 0.75, "height": 25.1, "backgroundColor": "#5c5c5c"}}],
+                ["view", {"style": {"width": 0.75, "height": 21.7, "backgroundColor": "#8c8c8c"}}],
+                ["view", {"style": {"width": 0.75, "height": 18.0, "backgroundColor": "#5c5c5c"}}],
+                ["view", {"style": {"width": 0.75, "height": 14.3, "backgroundColor": "#5c5c5c"}}],
+                ["view", {"style": {"width": 0.75, "height": 10.9, "backgroundColor": "#8c8c8c"}}],
+                ["view", {"style": {"width": 0.75, "height": 8.3, "backgroundColor": "#5c5c5c"}}],
+                ["view", {"style": {"width": 0.75, "height": 6.6, "backgroundColor": "#5c5c5c"}}],
+                ["view", {"style": {"width": 0.75, "height": 6.0, "backgroundColor": "#8c8c8c"}}]
+            ]
+          ],
+
+          ["view", {"style": {"flex": 1, "padding": "20 26 16", "justifyContent": "space-between"}},
+            ["view", {"style": {"flexDirection": "row", "justifyContent": "space-between", "alignItems": "center", "paddingBottom": 10, "borderBottom": "1 solid #111111"}},
+              ["view", {"style": {"flexDirection": "row", "alignItems": "center", "gap": 8}},
+                ["image", {"src": ["field", "logo"], "alt": "Company logo", "style": {"width": 22, "height": 22}}],
+                ["view", {},
+                  ["text", {"style": {"fontSize": 10, "fontWeight": "bold", "color": "#111111", "lineHeight": 1.15}}, ["field", "companyName"]],
+                  ["text", {"style": {"fontSize": 7, "color": "#8c8c8c"}}, ["field", "companyWebsite"]]
+                ]
+              ],
+              ["view", {"style": {"alignItems": "flex-end"}},
+                ["text", {"style": {"fontSize": 6.5, "letterSpacing": 0.8, "color": "#8c8c8c"}}, "VALID UNTIL"],
+                ["text", {"style": {"fontSize": 9, "fontWeight": "bold", "color": "#111111"}}, ["field", "expiry"]]
+              ]
+            ],
+
+            ["view", {"style": {"flexDirection": "row", "gap": 20}},
+              ["view", {"style": {"flex": 1, "paddingBottom": 4, "borderBottom": "0.5 solid #cfcfcf"}},
+                ["text", {"style": {"fontSize": 6.5, "letterSpacing": 0.8, "color": "#8c8c8c"}}, "TO"],
+                ["text", {"style": {"fontSize": 11, "color": "#111111"}}, ["field", "recipient"]]
+              ],
+              ["view", {"style": {"flex": 1, "paddingBottom": 4, "borderBottom": "0.5 solid #cfcfcf"}},
+                ["text", {"style": {"fontSize": 6.5, "letterSpacing": 0.8, "color": "#8c8c8c"}}, "FROM"],
+                ["text", {"style": {"fontSize": 11, "color": "#111111"}}, ["field", "sender"]]
+              ]
+            ],
+
+            ["text", {"style": {"fontFamily": "Times-Roman", "fontStyle": "italic", "fontSize": 11, "lineHeight": 1.35, "color": "#262626", "textWrap": "pretty", "maxLines": 2, "textOverflow": "ellipsis"}}, "\u201c", ["field", "message"], "\u201d"],
+
+            ["view", {"style": {"flexDirection": "row", "alignItems": "flex-end", "gap": 16}},
+              ["view", {"style": {"flex": 1}},
+                ["text", {"style": {"fontSize": 6.5, "letterSpacing": 0.8, "color": "#8c8c8c", "marginBottom": 3}}, "VOUCHER CODE"],
+                ["view", {"style": {"flexDirection": "row", "alignItems": "center", "justifyContent": "space-between", "padding": "6 10", "borderWidth": "0.75 dashed #111111", "marginBottom": 6}},
+                  ["text", {"style": {"fontFamily": "Courier", "fontSize": 13, "fontWeight": "bold", "letterSpacing": 1.5, "color": "#111111"}}, ["field", "code"]],
+                  ["text", {"style": {"fontSize": 7, "color": "#5c5c5c"}}, "PIN ", ["field", "pin"]]
+                ],
+                ["barcode", {"format": "code128", "value": ["field", "code"], "alt": "Code 128 barcode of the voucher code for scanning at the till", "style": {"width": 150, "height": 22}}]
+              ],
+              ["view", {"style": {"alignItems": "center"}},
+                ["barcode", {"format": "qr", "value": ["field", "redeemUrl"], "alt": "QR code that opens the online redemption page", "style": {"width": 64, "height": 64}}],
+                ["text", {"style": {"fontSize": 6.5, "color": "#8c8c8c", "marginTop": 3}}, "Scan to redeem"]
+              ]
+            ],
+
+            ["text", {"style": {"fontSize": 6, "lineHeight": 1.35, "color": "#8c8c8c", "paddingTop": 6, "borderTop": "0.5 solid #e5e5e5"}}, ["field", "terms"]]
+          ]
+        ]
+      ]
+    ]
+  ]
+}

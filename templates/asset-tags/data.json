@@ -1,0 +1,268 @@
+{
+  "assets": [
+    {
+      "logo": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAHgAAAB4CAQAAACTbf5ZAAABz0lEQVR42u2aQU7DMBBF/1SNEKgsqp6WE8CxuAW3oFuqkJo9IlbrYeoxvLfNonm17HqeKgEAAAAAAADIGp6MQWFxq+toh10Zdo2tFHs/6XSpsKkcHpc3PVoZU9o+tdXz8UWT5u/PtisbwLS3h2E3cjFb7n9+tF39lmYVlUGNZ012vlK4mNmwZ7Wtv/fmv53SCCOMMMIIZ6Z28ZgHvnhI1108iukw8Hw4mbS7XLhIx4/90/luWOHzZqNXSQvjcGWPToObLWu7GAD+5qGV+2eYCOtd4cSZthZh24STZ9pahG0eHlJn2kqE9U1LWTNtJcI6hBNnWvO8FcUDYYQRRhjhRIyYaSsR1nO1zJtpKxG2TTh7piXC/sY8nD3TEmEBOLQufhIPETZ+hbtlWl+EbRPumml9EdZzl+6VaV0R1jct9cm0rgjrEO6WaS32MykeCCOMMMIIJyJfpnVFWM/VslemdUXYNuG+mZYIe5t5uG+mJcICwNWHVtzPMBE2wwoHZdroCNsmHJhpoyOs5y4dk2mDI6xvWorItMER1iEclGmt9/+CKB4II4wwwggn4taZNjjCeq6WMZk2OMK2CUdmWiJslnk4MtMSYQEAAAAAAAAgli/4EqJdMvlW0gAAAABJRU5ErkJggg==",
+      "companyName": "NORTHWIND LABS",
+      "category": "LAPTOP",
+      "assetName": "Laptop 14in, 32 GB",
+      "serial": "C02XK4R1MD6T",
+      "assetId": "20270401",
+      "assetUrl": "https://assets.northwind.example/a/20270401",
+      "owner": "Northwind Labs Inc.",
+      "phone": "(503) 555-0148"
+    },
+    {
+      "logo": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAHgAAAB4CAQAAACTbf5ZAAABz0lEQVR42u2aQU7DMBBF/1SNEKgsqp6WE8CxuAW3oFuqkJo9IlbrYeoxvLfNonm17HqeKgEAAAAAAADIGp6MQWFxq+toh10Zdo2tFHs/6XSpsKkcHpc3PVoZU9o+tdXz8UWT5u/PtisbwLS3h2E3cjFb7n9+tF39lmYVlUGNZ012vlK4mNmwZ7Wtv/fmv53SCCOMMMIIZ6Z28ZgHvnhI1108iukw8Hw4mbS7XLhIx4/90/luWOHzZqNXSQvjcGWPToObLWu7GAD+5qGV+2eYCOtd4cSZthZh24STZ9pahG0eHlJn2kqE9U1LWTNtJcI6hBNnWvO8FcUDYYQRRhjhRIyYaSsR1nO1zJtpKxG2TTh7piXC/sY8nD3TEmEBOLQufhIPETZ+hbtlWl+EbRPumml9EdZzl+6VaV0R1jct9cm0rgjrEO6WaS32MykeCCOMMMIIJyJfpnVFWM/VslemdUXYNuG+mZYIe5t5uG+mJcICwNWHVtzPMBE2wwoHZdroCNsmHJhpoyOs5y4dk2mDI6xvWorItMER1iEclGmt9/+CKB4II4wwwggn4taZNjjCeq6WMZk2OMK2CUdmWiJslnk4MtMSYQEAAAAAAAAgli/4EqJdMvlW0gAAAABJRU5ErkJggg==",
+      "companyName": "NORTHWIND LABS",
+      "category": "LAPTOP",
+      "assetName": "Workstation laptop 16in",
+      "serial": "5CG3021K7Q",
+      "assetId": "20270408",
+      "assetUrl": "https://assets.northwind.example/a/20270408",
+      "owner": "Northwind Labs Inc.",
+      "phone": "(503) 555-0148"
+    },
+    {
+      "logo": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAHgAAAB4CAQAAACTbf5ZAAABz0lEQVR42u2aQU7DMBBF/1SNEKgsqp6WE8CxuAW3oFuqkJo9IlbrYeoxvLfNonm17HqeKgEAAAAAAADIGp6MQWFxq+toh10Zdo2tFHs/6XSpsKkcHpc3PVoZU9o+tdXz8UWT5u/PtisbwLS3h2E3cjFb7n9+tF39lmYVlUGNZ012vlK4mNmwZ7Wtv/fmv53SCCOMMMIIZ6Z28ZgHvnhI1108iukw8Hw4mbS7XLhIx4/90/luWOHzZqNXSQvjcGWPToObLWu7GAD+5qGV+2eYCOtd4cSZthZh24STZ9pahG0eHlJn2kqE9U1LWTNtJcI6hBNnWvO8FcUDYYQRRhjhRIyYaSsR1nO1zJtpKxG2TTh7piXC/sY8nD3TEmEBOLQufhIPETZ+hbtlWl+EbRPumml9EdZzl+6VaV0R1jct9cm0rgjrEO6WaS32MykeCCOMMMIIJyJfpnVFWM/VslemdUXYNuG+mZYIe5t5uG+mJcICwNWHVtzPMBE2wwoHZdroCNsmHJhpoyOs5y4dk2mDI6xvWorItMER1iEclGmt9/+CKB4II4wwwggn4taZNjjCeq6WMZk2OMK2CUdmWiJslnk4MtMSYQEAAAAAAAAgli/4EqJdMvlW0gAAAABJRU5ErkJggg==",
+      "companyName": "NORTHWIND LABS",
+      "category": "MONITOR",
+      "assetName": "27in 4K display",
+      "serial": "CN-0V8H2P-7442",
+      "assetId": "20270415",
+      "assetUrl": "https://assets.northwind.example/a/20270415",
+      "owner": "Northwind Labs Inc.",
+      "phone": "(503) 555-0148"
+    },
+    {
+      "logo": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAHgAAAB4CAQAAACTbf5ZAAABz0lEQVR42u2aQU7DMBBF/1SNEKgsqp6WE8CxuAW3oFuqkJo9IlbrYeoxvLfNonm17HqeKgEAAAAAAADIGp6MQWFxq+toh10Zdo2tFHs/6XSpsKkcHpc3PVoZU9o+tdXz8UWT5u/PtisbwLS3h2E3cjFb7n9+tF39lmYVlUGNZ012vlK4mNmwZ7Wtv/fmv53SCCOMMMIIZ6Z28ZgHvnhI1108iukw8Hw4mbS7XLhIx4/90/luWOHzZqNXSQvjcGWPToObLWu7GAD+5qGV+2eYCOtd4cSZthZh24STZ9pahG0eHlJn2kqE9U1LWTNtJcI6hBNnWvO8FcUDYYQRRhjhRIyYaSsR1nO1zJtpKxG2TTh7piXC/sY8nD3TEmEBOLQufhIPETZ+hbtlWl+EbRPumml9EdZzl+6VaV0R1jct9cm0rgjrEO6WaS32MykeCCOMMMIIJyJfpnVFWM/VslemdUXYNuG+mZYIe5t5uG+mJcICwNWHVtzPMBE2wwoHZdroCNsmHJhpoyOs5y4dk2mDI6xvWorItMER1iEclGmt9/+CKB4II4wwwggn4taZNjjCeq6WMZk2OMK2CUdmWiJslnk4MtMSYQEAAAAAAAAgli/4EqJdMvlW0gAAAABJRU5ErkJggg==",
+      "companyName": "NORTHWIND LABS",
+      "category": "MONITOR",
+      "assetName": "34in ultrawide display",
+      "serial": "3CQ1427L9B",
+      "assetId": "20270422",
+      "assetUrl": "https://assets.northwind.example/a/20270422",
+      "owner": "Northwind Labs Inc.",
+      "phone": "(503) 555-0148"
+    },
+    {
+      "logo": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAHgAAAB4CAQAAACTbf5ZAAABz0lEQVR42u2aQU7DMBBF/1SNEKgsqp6WE8CxuAW3oFuqkJo9IlbrYeoxvLfNonm17HqeKgEAAAAAAADIGp6MQWFxq+toh10Zdo2tFHs/6XSpsKkcHpc3PVoZU9o+tdXz8UWT5u/PtisbwLS3h2E3cjFb7n9+tF39lmYVlUGNZ012vlK4mNmwZ7Wtv/fmv53SCCOMMMIIZ6Z28ZgHvnhI1108iukw8Hw4mbS7XLhIx4/90/luWOHzZqNXSQvjcGWPToObLWu7GAD+5qGV+2eYCOtd4cSZthZh24STZ9pahG0eHlJn2kqE9U1LWTNtJcI6hBNnWvO8FcUDYYQRRhjhRIyYaSsR1nO1zJtpKxG2TTh7piXC/sY8nD3TEmEBOLQufhIPETZ+hbtlWl+EbRPumml9EdZzl+6VaV0R1jct9cm0rgjrEO6WaS32MykeCCOMMMIIJyJfpnVFWM/VslemdUXYNuG+mZYIe5t5uG+mJcICwNWHVtzPMBE2wwoHZdroCNsmHJhpoyOs5y4dk2mDI6xvWorItMER1iEclGmt9/+CKB4II4wwwggn4taZNjjCeq6WMZk2OMK2CUdmWiJslnk4MtMSYQEAAAAAAAAgli/4EqJdMvlW0gAAAABJRU5ErkJggg==",
+      "companyName": "NORTHWIND LABS",
+      "category": "DOCK",
+      "assetName": "USB-C docking station",
+      "serial": "DK90-118274",
+      "assetId": "20270429",
+      "assetUrl": "https://assets.northwind.example/a/20270429",
+      "owner": "Northwind Labs Inc.",
+      "phone": "(503) 555-0148"
+    },
+    {
+      "logo": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAHgAAAB4CAQAAACTbf5ZAAABz0lEQVR42u2aQU7DMBBF/1SNEKgsqp6WE8CxuAW3oFuqkJo9IlbrYeoxvLfNonm17HqeKgEAAAAAAADIGp6MQWFxq+toh10Zdo2tFHs/6XSpsKkcHpc3PVoZU9o+tdXz8UWT5u/PtisbwLS3h2E3cjFb7n9+tF39lmYVlUGNZ012vlK4mNmwZ7Wtv/fmv53SCCOMMMIIZ6Z28ZgHvnhI1108iukw8Hw4mbS7XLhIx4/90/luWOHzZqNXSQvjcGWPToObLWu7GAD+5qGV+2eYCOtd4cSZthZh24STZ9pahG0eHlJn2kqE9U1LWTNtJcI6hBNnWvO8FcUDYYQRRhjhRIyYaSsR1nO1zJtpKxG2TTh7piXC/sY8nD3TEmEBOLQufhIPETZ+hbtlWl+EbRPumml9EdZzl+6VaV0R1jct9cm0rgjrEO6WaS32MykeCCOMMMIIJyJfpnVFWM/VslemdUXYNuG+mZYIe5t5uG+mJcICwNWHVtzPMBE2wwoHZdroCNsmHJhpoyOs5y4dk2mDI6xvWorItMER1iEclGmt9/+CKB4II4wwwggn4taZNjjCeq6WMZk2OMK2CUdmWiJslnk4MtMSYQEAAAAAAAAgli/4EqJdMvlW0gAAAABJRU5ErkJggg==",
+      "companyName": "NORTHWIND LABS",
+      "category": "PHONE",
+      "assetName": "Desk IP phone",
+      "serial": "PH7-002831",
+      "assetId": "20270436",
+      "assetUrl": "https://assets.northwind.example/a/20270436",
+      "owner": "Northwind Labs Inc.",
+      "phone": "(503) 555-0148"
+    },
+    {
+      "logo": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAHgAAAB4CAQAAACTbf5ZAAABz0lEQVR42u2aQU7DMBBF/1SNEKgsqp6WE8CxuAW3oFuqkJo9IlbrYeoxvLfNonm17HqeKgEAAAAAAADIGp6MQWFxq+toh10Zdo2tFHs/6XSpsKkcHpc3PVoZU9o+tdXz8UWT5u/PtisbwLS3h2E3cjFb7n9+tF39lmYVlUGNZ012vlK4mNmwZ7Wtv/fmv53SCCOMMMIIZ6Z28ZgHvnhI1108iukw8Hw4mbS7XLhIx4/90/luWOHzZqNXSQvjcGWPToObLWu7GAD+5qGV+2eYCOtd4cSZthZh24STZ9pahG0eHlJn2kqE9U1LWTNtJcI6hBNnWvO8FcUDYYQRRhjhRIyYaSsR1nO1zJtpKxG2TTh7piXC/sY8nD3TEmEBOLQufhIPETZ+hbtlWl+EbRPumml9EdZzl+6VaV0R1jct9cm0rgjrEO6WaS32MykeCCOMMMIIJyJfpnVFWM/VslemdUXYNuG+mZYIe5t5uG+mJcICwNWHVtzPMBE2wwoHZdroCNsmHJhpoyOs5y4dk2mDI6xvWorItMER1iEclGmt9/+CKB4II4wwwggn4taZNjjCeq6WMZk2OMK2CUdmWiJslnk4MtMSYQEAAAAAAAAgli/4EqJdMvlW0gAAAABJRU5ErkJggg==",
+      "companyName": "NORTHWIND LABS",
+      "category": "TABLET",
+      "assetName": "10.9in tablet, 256 GB",
+      "serial": "DMPXR4FQ1K",
+      "assetId": "20270443",
+      "assetUrl": "https://assets.northwind.example/a/20270443",
+      "owner": "Northwind Labs Inc.",
+      "phone": "(503) 555-0148"
+    },
+    {
+      "logo": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAHgAAAB4CAQAAACTbf5ZAAABz0lEQVR42u2aQU7DMBBF/1SNEKgsqp6WE8CxuAW3oFuqkJo9IlbrYeoxvLfNonm17HqeKgEAAAAAAADIGp6MQWFxq+toh10Zdo2tFHs/6XSpsKkcHpc3PVoZU9o+tdXz8UWT5u/PtisbwLS3h2E3cjFb7n9+tF39lmYVlUGNZ012vlK4mNmwZ7Wtv/fmv53SCCOMMMIIZ6Z28ZgHvnhI1108iukw8Hw4mbS7XLhIx4/90/luWOHzZqNXSQvjcGWPToObLWu7GAD+5qGV+2eYCOtd4cSZthZh24STZ9pahG0eHlJn2kqE9U1LWTNtJcI6hBNnWvO8FcUDYYQRRhjhRIyYaSsR1nO1zJtpKxG2TTh7piXC/sY8nD3TEmEBOLQufhIPETZ+hbtlWl+EbRPumml9EdZzl+6VaV0R1jct9cm0rgjrEO6WaS32MykeCCOMMMIIJyJfpnVFWM/VslemdUXYNuG+mZYIe5t5uG+mJcICwNWHVtzPMBE2wwoHZdroCNsmHJhpoyOs5y4dk2mDI6xvWorItMER1iEclGmt9/+CKB4II4wwwggn4taZNjjCeq6WMZk2OMK2CUdmWiJslnk4MtMSYQEAAAAAAAAgli/4EqJdMvlW0gAAAABJRU5ErkJggg==",
+      "companyName": "NORTHWIND LABS",
+      "category": "PROJECTOR",
+      "assetName": "Laser projector 5,000 lm",
+      "serial": "LP5-55K0193",
+      "assetId": "20270450",
+      "assetUrl": "https://assets.northwind.example/a/20270450",
+      "owner": "Northwind Labs Inc.",
+      "phone": "(503) 555-0148"
+    },
+    {
+      "logo": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAHgAAAB4CAQAAACTbf5ZAAABz0lEQVR42u2aQU7DMBBF/1SNEKgsqp6WE8CxuAW3oFuqkJo9IlbrYeoxvLfNonm17HqeKgEAAAAAAADIGp6MQWFxq+toh10Zdo2tFHs/6XSpsKkcHpc3PVoZU9o+tdXz8UWT5u/PtisbwLS3h2E3cjFb7n9+tF39lmYVlUGNZ012vlK4mNmwZ7Wtv/fmv53SCCOMMMIIZ6Z28ZgHvnhI1108iukw8Hw4mbS7XLhIx4/90/luWOHzZqNXSQvjcGWPToObLWu7GAD+5qGV+2eYCOtd4cSZthZh24STZ9pahG0eHlJn2kqE9U1LWTNtJcI6hBNnWvO8FcUDYYQRRhjhRIyYaSsR1nO1zJtpKxG2TTh7piXC/sY8nD3TEmEBOLQufhIPETZ+hbtlWl+EbRPumml9EdZzl+6VaV0R1jct9cm0rgjrEO6WaS32MykeCCOMMMIIJyJfpnVFWM/VslemdUXYNuG+mZYIe5t5uG+mJcICwNWHVtzPMBE2wwoHZdroCNsmHJhpoyOs5y4dk2mDI6xvWorItMER1iEclGmt9/+CKB4II4wwwggn4taZNjjCeq6WMZk2OMK2CUdmWiJslnk4MtMSYQEAAAAAAAAgli/4EqJdMvlW0gAAAABJRU5ErkJggg==",
+      "companyName": "NORTHWIND LABS",
+      "category": "CAMERA",
+      "assetName": "Conference camera 4K",
+      "serial": "CC4-77120B",
+      "assetId": "20270457",
+      "assetUrl": "https://assets.northwind.example/a/20270457",
+      "owner": "Northwind Labs Inc.",
+      "phone": "(503) 555-0148"
+    },
+    {
+      "logo": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAHgAAAB4CAQAAACTbf5ZAAABz0lEQVR42u2aQU7DMBBF/1SNEKgsqp6WE8CxuAW3oFuqkJo9IlbrYeoxvLfNonm17HqeKgEAAAAAAADIGp6MQWFxq+toh10Zdo2tFHs/6XSpsKkcHpc3PVoZU9o+tdXz8UWT5u/PtisbwLS3h2E3cjFb7n9+tF39lmYVlUGNZ012vlK4mNmwZ7Wtv/fmv53SCCOMMMIIZ6Z28ZgHvnhI1108iukw8Hw4mbS7XLhIx4/90/luWOHzZqNXSQvjcGWPToObLWu7GAD+5qGV+2eYCOtd4cSZthZh24STZ9pahG0eHlJn2kqE9U1LWTNtJcI6hBNnWvO8FcUDYYQRRhjhRIyYaSsR1nO1zJtpKxG2TTh7piXC/sY8nD3TEmEBOLQufhIPETZ+hbtlWl+EbRPumml9EdZzl+6VaV0R1jct9cm0rgjrEO6WaS32MykeCCOMMMIIJyJfpnVFWM/VslemdUXYNuG+mZYIe5t5uG+mJcICwNWHVtzPMBE2wwoHZdroCNsmHJhpoyOs5y4dk2mDI6xvWorItMER1iEclGmt9/+CKB4II4wwwggn4taZNjjCeq6WMZk2OMK2CUdmWiJslnk4MtMSYQEAAAAAAAAgli/4EqJdMvlW0gAAAABJRU5ErkJggg==",
+      "companyName": "NORTHWIND LABS",
+      "category": "SERVER",
+      "assetName": "1U rack server",
+      "serial": "SRV-8F21A0",
+      "assetId": "20270464",
+      "assetUrl": "https://assets.northwind.example/a/20270464",
+      "owner": "Northwind Labs Inc.",
+      "phone": "(503) 555-0148"
+    },
+    {
+      "logo": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAHgAAAB4CAQAAACTbf5ZAAABz0lEQVR42u2aQU7DMBBF/1SNEKgsqp6WE8CxuAW3oFuqkJo9IlbrYeoxvLfNonm17HqeKgEAAAAAAADIGp6MQWFxq+toh10Zdo2tFHs/6XSpsKkcHpc3PVoZU9o+tdXz8UWT5u/PtisbwLS3h2E3cjFb7n9+tF39lmYVlUGNZ012vlK4mNmwZ7Wtv/fmv53SCCOMMMIIZ6Z28ZgHvnhI1108iukw8Hw4mbS7XLhIx4/90/luWOHzZqNXSQvjcGWPToObLWu7GAD+5qGV+2eYCOtd4cSZthZh24STZ9pahG0eHlJn2kqE9U1LWTNtJcI6hBNnWvO8FcUDYYQRRhjhRIyYaSsR1nO1zJtpKxG2TTh7piXC/sY8nD3TEmEBOLQufhIPETZ+hbtlWl+EbRPumml9EdZzl+6VaV0R1jct9cm0rgjrEO6WaS32MykeCCOMMMIIJyJfpnVFWM/VslemdUXYNuG+mZYIe5t5uG+mJcICwNWHVtzPMBE2wwoHZdroCNsmHJhpoyOs5y4dk2mDI6xvWorItMER1iEclGmt9/+CKB4II4wwwggn4taZNjjCeq6WMZk2OMK2CUdmWiJslnk4MtMSYQEAAAAAAAAgli/4EqJdMvlW0gAAAABJRU5ErkJggg==",
+      "companyName": "NORTHWIND LABS",
+      "category": "NETWORK",
+      "assetName": "48-port PoE switch",
+      "serial": "SW48-1B73D9",
+      "assetId": "20270471",
+      "assetUrl": "https://assets.northwind.example/a/20270471",
+      "owner": "Northwind Labs Inc.",
+      "phone": "(503) 555-0148"
+    },
+    {
+      "logo": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAHgAAAB4CAQAAACTbf5ZAAABz0lEQVR42u2aQU7DMBBF/1SNEKgsqp6WE8CxuAW3oFuqkJo9IlbrYeoxvLfNonm17HqeKgEAAAAAAADIGp6MQWFxq+toh10Zdo2tFHs/6XSpsKkcHpc3PVoZU9o+tdXz8UWT5u/PtisbwLS3h2E3cjFb7n9+tF39lmYVlUGNZ012vlK4mNmwZ7Wtv/fmv53SCCOMMMIIZ6Z28ZgHvnhI1108iukw8Hw4mbS7XLhIx4/90/luWOHzZqNXSQvjcGWPToObLWu7GAD+5qGV+2eYCOtd4cSZthZh24STZ9pahG0eHlJn2kqE9U1LWTNtJcI6hBNnWvO8FcUDYYQRRhjhRIyYaSsR1nO1zJtpKxG2TTh7piXC/sY8nD3TEmEBOLQufhIPETZ+hbtlWl+EbRPumml9EdZzl+6VaV0R1jct9cm0rgjrEO6WaS32MykeCCOMMMIIJyJfpnVFWM/VslemdUXYNuG+mZYIe5t5uG+mJcICwNWHVtzPMBE2wwoHZdroCNsmHJhpoyOs5y4dk2mDI6xvWorItMER1iEclGmt9/+CKB4II4wwwggn4taZNjjCeq6WMZk2OMK2CUdmWiJslnk4MtMSYQEAAAAAAAAgli/4EqJdMvlW0gAAAABJRU5ErkJggg==",
+      "companyName": "NORTHWIND LABS",
+      "category": "NETWORK",
+      "assetName": "Wi-Fi 6E access point",
+      "serial": "AP6-03381F",
+      "assetId": "20270478",
+      "assetUrl": "https://assets.northwind.example/a/20270478",
+      "owner": "Northwind Labs Inc.",
+      "phone": "(503) 555-0148"
+    },
+    {
+      "logo": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAHgAAAB4CAQAAACTbf5ZAAABz0lEQVR42u2aQU7DMBBF/1SNEKgsqp6WE8CxuAW3oFuqkJo9IlbrYeoxvLfNonm17HqeKgEAAAAAAADIGp6MQWFxq+toh10Zdo2tFHs/6XSpsKkcHpc3PVoZU9o+tdXz8UWT5u/PtisbwLS3h2E3cjFb7n9+tF39lmYVlUGNZ012vlK4mNmwZ7Wtv/fmv53SCCOMMMIIZ6Z28ZgHvnhI1108iukw8Hw4mbS7XLhIx4/90/luWOHzZqNXSQvjcGWPToObLWu7GAD+5qGV+2eYCOtd4cSZthZh24STZ9pahG0eHlJn2kqE9U1LWTNtJcI6hBNnWvO8FcUDYYQRRhjhRIyYaSsR1nO1zJtpKxG2TTh7piXC/sY8nD3TEmEBOLQufhIPETZ+hbtlWl+EbRPumml9EdZzl+6VaV0R1jct9cm0rgjrEO6WaS32MykeCCOMMMIIJyJfpnVFWM/VslemdUXYNuG+mZYIe5t5uG+mJcICwNWHVtzPMBE2wwoHZdroCNsmHJhpoyOs5y4dk2mDI6xvWorItMER1iEclGmt9/+CKB4II4wwwggn4taZNjjCeq6WMZk2OMK2CUdmWiJslnk4MtMSYQEAAAAAAAAgli/4EqJdMvlW0gAAAABJRU5ErkJggg==",
+      "companyName": "NORTHWIND LABS",
+      "category": "PRINTER",
+      "assetName": "Color laser printer",
+      "serial": "PRN-L77193",
+      "assetId": "20270485",
+      "assetUrl": "https://assets.northwind.example/a/20270485",
+      "owner": "Northwind Labs Inc.",
+      "phone": "(503) 555-0148"
+    },
+    {
+      "logo": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAHgAAAB4CAQAAACTbf5ZAAABz0lEQVR42u2aQU7DMBBF/1SNEKgsqp6WE8CxuAW3oFuqkJo9IlbrYeoxvLfNonm17HqeKgEAAAAAAADIGp6MQWFxq+toh10Zdo2tFHs/6XSpsKkcHpc3PVoZU9o+tdXz8UWT5u/PtisbwLS3h2E3cjFb7n9+tF39lmYVlUGNZ012vlK4mNmwZ7Wtv/fmv53SCCOMMMIIZ6Z28ZgHvnhI1108iukw8Hw4mbS7XLhIx4/90/luWOHzZqNXSQvjcGWPToObLWu7GAD+5qGV+2eYCOtd4cSZthZh24STZ9pahG0eHlJn2kqE9U1LWTNtJcI6hBNnWvO8FcUDYYQRRhjhRIyYaSsR1nO1zJtpKxG2TTh7piXC/sY8nD3TEmEBOLQufhIPETZ+hbtlWl+EbRPumml9EdZzl+6VaV0R1jct9cm0rgjrEO6WaS32MykeCCOMMMIIJyJfpnVFWM/VslemdUXYNuG+mZYIe5t5uG+mJcICwNWHVtzPMBE2wwoHZdroCNsmHJhpoyOs5y4dk2mDI6xvWorItMER1iEclGmt9/+CKB4II4wwwggn4taZNjjCeq6WMZk2OMK2CUdmWiJslnk4MtMSYQEAAAAAAAAgli/4EqJdMvlW0gAAAABJRU5ErkJggg==",
+      "companyName": "NORTHWIND LABS",
+      "category": "FURNITURE",
+      "assetName": "Height-adjustable desk",
+      "serial": "DSK-HA-20931",
+      "assetId": "20270492",
+      "assetUrl": "https://assets.northwind.example/a/20270492",
+      "owner": "Northwind Labs Inc.",
+      "phone": "(503) 555-0148"
+    },
+    {
+      "logo": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAHgAAAB4CAQAAACTbf5ZAAABz0lEQVR42u2aQU7DMBBF/1SNEKgsqp6WE8CxuAW3oFuqkJo9IlbrYeoxvLfNonm17HqeKgEAAAAAAADIGp6MQWFxq+toh10Zdo2tFHs/6XSpsKkcHpc3PVoZU9o+tdXz8UWT5u/PtisbwLS3h2E3cjFb7n9+tF39lmYVlUGNZ012vlK4mNmwZ7Wtv/fmv53SCCOMMMIIZ6Z28ZgHvnhI1108iukw8Hw4mbS7XLhIx4/90/luWOHzZqNXSQvjcGWPToObLWu7GAD+5qGV+2eYCOtd4cSZthZh24STZ9pahG0eHlJn2kqE9U1LWTNtJcI6hBNnWvO8FcUDYYQRRhjhRIyYaSsR1nO1zJtpKxG2TTh7piXC/sY8nD3TEmEBOLQufhIPETZ+hbtlWl+EbRPumml9EdZzl+6VaV0R1jct9cm0rgjrEO6WaS32MykeCCOMMMIIJyJfpnVFWM/VslemdUXYNuG+mZYIe5t5uG+mJcICwNWHVtzPMBE2wwoHZdroCNsmHJhpoyOs5y4dk2mDI6xvWorItMER1iEclGmt9/+CKB4II4wwwggn4taZNjjCeq6WMZk2OMK2CUdmWiJslnk4MtMSYQEAAAAAAAAgli/4EqJdMvlW0gAAAABJRU5ErkJggg==",
+      "companyName": "NORTHWIND LABS",
+      "category": "FURNITURE",
+      "assetName": "Ergonomic task chair",
+      "serial": "CHR-ET-44018",
+      "assetId": "20270499",
+      "assetUrl": "https://assets.northwind.example/a/20270499",
+      "owner": "Northwind Labs Inc.",
+      "phone": "(503) 555-0148"
+    },
+    {
+      "logo": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAHgAAAB4CAQAAACTbf5ZAAABz0lEQVR42u2aQU7DMBBF/1SNEKgsqp6WE8CxuAW3oFuqkJo9IlbrYeoxvLfNonm17HqeKgEAAAAAAADIGp6MQWFxq+toh10Zdo2tFHs/6XSpsKkcHpc3PVoZU9o+tdXz8UWT5u/PtisbwLS3h2E3cjFb7n9+tF39lmYVlUGNZ012vlK4mNmwZ7Wtv/fmv53SCCOMMMIIZ6Z28ZgHvnhI1108iukw8Hw4mbS7XLhIx4/90/luWOHzZqNXSQvjcGWPToObLWu7GAD+5qGV+2eYCOtd4cSZthZh24STZ9pahG0eHlJn2kqE9U1LWTNtJcI6hBNnWvO8FcUDYYQRRhjhRIyYaSsR1nO1zJtpKxG2TTh7piXC/sY8nD3TEmEBOLQufhIPETZ+hbtlWl+EbRPumml9EdZzl+6VaV0R1jct9cm0rgjrEO6WaS32MykeCCOMMMIIJyJfpnVFWM/VslemdUXYNuG+mZYIe5t5uG+mJcICwNWHVtzPMBE2wwoHZdroCNsmHJhpoyOs5y4dk2mDI6xvWorItMER1iEclGmt9/+CKB4II4wwwggn4taZNjjCeq6WMZk2OMK2CUdmWiJslnk4MtMSYQEAAAAAAAAgli/4EqJdMvlW0gAAAABJRU5ErkJggg==",
+      "companyName": "NORTHWIND LABS",
+      "category": "TOOLS",
+      "assetName": "Thermal label printer",
+      "serial": "TLP-30112",
+      "assetId": "20270506",
+      "assetUrl": "https://assets.northwind.example/a/20270506",
+      "owner": "Northwind Labs Inc.",
+      "phone": "(503) 555-0148"
+    },
+    {
+      "logo": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAHgAAAB4CAQAAACTbf5ZAAABz0lEQVR42u2aQU7DMBBF/1SNEKgsqp6WE8CxuAW3oFuqkJo9IlbrYeoxvLfNonm17HqeKgEAAAAAAADIGp6MQWFxq+toh10Zdo2tFHs/6XSpsKkcHpc3PVoZU9o+tdXz8UWT5u/PtisbwLS3h2E3cjFb7n9+tF39lmYVlUGNZ012vlK4mNmwZ7Wtv/fmv53SCCOMMMIIZ6Z28ZgHvnhI1108iukw8Hw4mbS7XLhIx4/90/luWOHzZqNXSQvjcGWPToObLWu7GAD+5qGV+2eYCOtd4cSZthZh24STZ9pahG0eHlJn2kqE9U1LWTNtJcI6hBNnWvO8FcUDYYQRRhjhRIyYaSsR1nO1zJtpKxG2TTh7piXC/sY8nD3TEmEBOLQufhIPETZ+hbtlWl+EbRPumml9EdZzl+6VaV0R1jct9cm0rgjrEO6WaS32MykeCCOMMMIIJyJfpnVFWM/VslemdUXYNuG+mZYIe5t5uG+mJcICwNWHVtzPMBE2wwoHZdroCNsmHJhpoyOs5y4dk2mDI6xvWorItMER1iEclGmt9/+CKB4II4wwwggn4taZNjjCeq6WMZk2OMK2CUdmWiJslnk4MtMSYQEAAAAAAAAgli/4EqJdMvlW0gAAAABJRU5ErkJggg==",
+      "companyName": "NORTHWIND LABS",
+      "category": "AUDIO",
+      "assetName": "Wireless headset",
+      "serial": "HS-W2-90812",
+      "assetId": "20270513",
+      "assetUrl": "https://assets.northwind.example/a/20270513",
+      "owner": "Northwind Labs Inc.",
+      "phone": "(503) 555-0148"
+    },
+    {
+      "logo": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAHgAAAB4CAQAAACTbf5ZAAABz0lEQVR42u2aQU7DMBBF/1SNEKgsqp6WE8CxuAW3oFuqkJo9IlbrYeoxvLfNonm17HqeKgEAAAAAAADIGp6MQWFxq+toh10Zdo2tFHs/6XSpsKkcHpc3PVoZU9o+tdXz8UWT5u/PtisbwLS3h2E3cjFb7n9+tF39lmYVlUGNZ012vlK4mNmwZ7Wtv/fmv53SCCOMMMIIZ6Z28ZgHvnhI1108iukw8Hw4mbS7XLhIx4/90/luWOHzZqNXSQvjcGWPToObLWu7GAD+5qGV+2eYCOtd4cSZthZh24STZ9pahG0eHlJn2kqE9U1LWTNtJcI6hBNnWvO8FcUDYYQRRhjhRIyYaSsR1nO1zJtpKxG2TTh7piXC/sY8nD3TEmEBOLQufhIPETZ+hbtlWl+EbRPumml9EdZzl+6VaV0R1jct9cm0rgjrEO6WaS32MykeCCOMMMIIJyJfpnVFWM/VslemdUXYNuG+mZYIe5t5uG+mJcICwNWHVtzPMBE2wwoHZdroCNsmHJhpoyOs5y4dk2mDI6xvWorItMER1iEclGmt9/+CKB4II4wwwggn4taZNjjCeq6WMZk2OMK2CUdmWiJslnk4MtMSYQEAAAAAAAAgli/4EqJdMvlW0gAAAABJRU5ErkJggg==",
+      "companyName": "NORTHWIND LABS",
+      "category": "AUDIO",
+      "assetName": "Conference speakerphone",
+      "serial": "SP-C8-11742",
+      "assetId": "20270520",
+      "assetUrl": "https://assets.northwind.example/a/20270520",
+      "owner": "Northwind Labs Inc.",
+      "phone": "(503) 555-0148"
+    },
+    {
+      "logo": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAHgAAAB4CAQAAACTbf5ZAAABz0lEQVR42u2aQU7DMBBF/1SNEKgsqp6WE8CxuAW3oFuqkJo9IlbrYeoxvLfNonm17HqeKgEAAAAAAADIGp6MQWFxq+toh10Zdo2tFHs/6XSpsKkcHpc3PVoZU9o+tdXz8UWT5u/PtisbwLS3h2E3cjFb7n9+tF39lmYVlUGNZ012vlK4mNmwZ7Wtv/fmv53SCCOMMMIIZ6Z28ZgHvnhI1108iukw8Hw4mbS7XLhIx4/90/luWOHzZqNXSQvjcGWPToObLWu7GAD+5qGV+2eYCOtd4cSZthZh24STZ9pahG0eHlJn2kqE9U1LWTNtJcI6hBNnWvO8FcUDYYQRRhjhRIyYaSsR1nO1zJtpKxG2TTh7piXC/sY8nD3TEmEBOLQufhIPETZ+hbtlWl+EbRPumml9EdZzl+6VaV0R1jct9cm0rgjrEO6WaS32MykeCCOMMMIIJyJfpnVFWM/VslemdUXYNuG+mZYIe5t5uG+mJcICwNWHVtzPMBE2wwoHZdroCNsmHJhpoyOs5y4dk2mDI6xvWorItMER1iEclGmt9/+CKB4II4wwwggn4taZNjjCeq6WMZk2OMK2CUdmWiJslnk4MtMSYQEAAAAAAAAgli/4EqJdMvlW0gAAAABJRU5ErkJggg==",
+      "companyName": "NORTHWIND LABS",
+      "category": "STORAGE",
+      "assetName": "8-bay NAS, 96 TB",
+      "serial": "NAS-8B-20018",
+      "assetId": "20270527",
+      "assetUrl": "https://assets.northwind.example/a/20270527",
+      "owner": "Northwind Labs Inc.",
+      "phone": "(503) 555-0148"
+    },
+    {
+      "logo": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAHgAAAB4CAQAAACTbf5ZAAABz0lEQVR42u2aQU7DMBBF/1SNEKgsqp6WE8CxuAW3oFuqkJo9IlbrYeoxvLfNonm17HqeKgEAAAAAAADIGp6MQWFxq+toh10Zdo2tFHs/6XSpsKkcHpc3PVoZU9o+tdXz8UWT5u/PtisbwLS3h2E3cjFb7n9+tF39lmYVlUGNZ012vlK4mNmwZ7Wtv/fmv53SCCOMMMIIZ6Z28ZgHvnhI1108iukw8Hw4mbS7XLhIx4/90/luWOHzZqNXSQvjcGWPToObLWu7GAD+5qGV+2eYCOtd4cSZthZh24STZ9pahG0eHlJn2kqE9U1LWTNtJcI6hBNnWvO8FcUDYYQRRhjhRIyYaSsR1nO1zJtpKxG2TTh7piXC/sY8nD3TEmEBOLQufhIPETZ+hbtlWl+EbRPumml9EdZzl+6VaV0R1jct9cm0rgjrEO6WaS32MykeCCOMMMIIJyJfpnVFWM/VslemdUXYNuG+mZYIe5t5uG+mJcICwNWHVtzPMBE2wwoHZdroCNsmHJhpoyOs5y4dk2mDI6xvWorItMER1iEclGmt9/+CKB4II4wwwggn4taZNjjCeq6WMZk2OMK2CUdmWiJslnk4MtMSYQEAAAAAAAAgli/4EqJdMvlW0gAAAABJRU5ErkJggg==",
+      "companyName": "NORTHWIND LABS",
+      "category": "POWER",
+      "assetName": "1500 VA UPS",
+      "serial": "UPS-15-70321",
+      "assetId": "20270534",
+      "assetUrl": "https://assets.northwind.example/a/20270534",
+      "owner": "Northwind Labs Inc.",
+      "phone": "(503) 555-0148"
+    },
+    {
+      "logo": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAHgAAAB4CAQAAACTbf5ZAAABz0lEQVR42u2aQU7DMBBF/1SNEKgsqp6WE8CxuAW3oFuqkJo9IlbrYeoxvLfNonm17HqeKgEAAAAAAADIGp6MQWFxq+toh10Zdo2tFHs/6XSpsKkcHpc3PVoZU9o+tdXz8UWT5u/PtisbwLS3h2E3cjFb7n9+tF39lmYVlUGNZ012vlK4mNmwZ7Wtv/fmv53SCCOMMMIIZ6Z28ZgHvnhI1108iukw8Hw4mbS7XLhIx4/90/luWOHzZqNXSQvjcGWPToObLWu7GAD+5qGV+2eYCOtd4cSZthZh24STZ9pahG0eHlJn2kqE9U1LWTNtJcI6hBNnWvO8FcUDYYQRRhjhRIyYaSsR1nO1zJtpKxG2TTh7piXC/sY8nD3TEmEBOLQufhIPETZ+hbtlWl+EbRPumml9EdZzl+6VaV0R1jct9cm0rgjrEO6WaS32MykeCCOMMMIIJyJfpnVFWM/VslemdUXYNuG+mZYIe5t5uG+mJcICwNWHVtzPMBE2wwoHZdroCNsmHJhpoyOs5y4dk2mDI6xvWorItMER1iEclGmt9/+CKB4II4wwwggn4taZNjjCeq6WMZk2OMK2CUdmWiJslnk4MtMSYQEAAAAAAAAgli/4EqJdMvlW0gAAAABJRU5ErkJggg==",
+      "companyName": "NORTHWIND LABS",
+      "category": "LAB",
+      "assetName": "Bench power supply",
+      "serial": "PSU-30V-2281",
+      "assetId": "20270541",
+      "assetUrl": "https://assets.northwind.example/a/20270541",
+      "owner": "Northwind Labs Inc.",
+      "phone": "(503) 555-0148"
+    },
+    {
+      "logo": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAHgAAAB4CAQAAACTbf5ZAAABz0lEQVR42u2aQU7DMBBF/1SNEKgsqp6WE8CxuAW3oFuqkJo9IlbrYeoxvLfNonm17HqeKgEAAAAAAADIGp6MQWFxq+toh10Zdo2tFHs/6XSpsKkcHpc3PVoZU9o+tdXz8UWT5u/PtisbwLS3h2E3cjFb7n9+tF39lmYVlUGNZ012vlK4mNmwZ7Wtv/fmv53SCCOMMMIIZ6Z28ZgHvnhI1108iukw8Hw4mbS7XLhIx4/90/luWOHzZqNXSQvjcGWPToObLWu7GAD+5qGV+2eYCOtd4cSZthZh24STZ9pahG0eHlJn2kqE9U1LWTNtJcI6hBNnWvO8FcUDYYQRRhjhRIyYaSsR1nO1zJtpKxG2TTh7piXC/sY8nD3TEmEBOLQufhIPETZ+hbtlWl+EbRPumml9EdZzl+6VaV0R1jct9cm0rgjrEO6WaS32MykeCCOMMMIIJyJfpnVFWM/VslemdUXYNuG+mZYIe5t5uG+mJcICwNWHVtzPMBE2wwoHZdroCNsmHJhpoyOs5y4dk2mDI6xvWorItMER1iEclGmt9/+CKB4II4wwwggn4taZNjjCeq6WMZk2OMK2CUdmWiJslnk4MtMSYQEAAAAAAAAgli/4EqJdMvlW0gAAAABJRU5ErkJggg==",
+      "companyName": "NORTHWIND LABS",
+      "category": "LAB",
+      "assetName": "Digital oscilloscope",
+      "serial": "OSC-4CH-1190",
+      "assetId": "20270548",
+      "assetUrl": "https://assets.northwind.example/a/20270548",
+      "owner": "Northwind Labs Inc.",
+      "phone": "(503) 555-0148"
+    },
+    {
+      "logo": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAHgAAAB4CAQAAACTbf5ZAAABz0lEQVR42u2aQU7DMBBF/1SNEKgsqp6WE8CxuAW3oFuqkJo9IlbrYeoxvLfNonm17HqeKgEAAAAAAADIGp6MQWFxq+toh10Zdo2tFHs/6XSpsKkcHpc3PVoZU9o+tdXz8UWT5u/PtisbwLS3h2E3cjFb7n9+tF39lmYVlUGNZ012vlK4mNmwZ7Wtv/fmv53SCCOMMMIIZ6Z28ZgHvnhI1108iukw8Hw4mbS7XLhIx4/90/luWOHzZqNXSQvjcGWPToObLWu7GAD+5qGV+2eYCOtd4cSZthZh24STZ9pahG0eHlJn2kqE9U1LWTNtJcI6hBNnWvO8FcUDYYQRRhjhRIyYaSsR1nO1zJtpKxG2TTh7piXC/sY8nD3TEmEBOLQufhIPETZ+hbtlWl+EbRPumml9EdZzl+6VaV0R1jct9cm0rgjrEO6WaS32MykeCCOMMMIIJyJfpnVFWM/VslemdUXYNuG+mZYIe5t5uG+mJcICwNWHVtzPMBE2wwoHZdroCNsmHJhpoyOs5y4dk2mDI6xvWorItMER1iEclGmt9/+CKB4II4wwwggn4taZNjjCeq6WMZk2OMK2CUdmWiJslnk4MtMSYQEAAAAAAAAgli/4EqJdMvlW0gAAAABJRU5ErkJggg==",
+      "companyName": "NORTHWIND LABS",
+      "category": "VEHICLE",
+      "assetName": "Electric cargo bike",
+      "serial": "ECB-24-0007",
+      "assetId": "20270555",
+      "assetUrl": "https://assets.northwind.example/a/20270555",
+      "owner": "Northwind Labs Inc.",
+      "phone": "(503) 555-0148"
+    },
+    {
+      "logo": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAHgAAAB4CAQAAACTbf5ZAAABz0lEQVR42u2aQU7DMBBF/1SNEKgsqp6WE8CxuAW3oFuqkJo9IlbrYeoxvLfNonm17HqeKgEAAAAAAADIGp6MQWFxq+toh10Zdo2tFHs/6XSpsKkcHpc3PVoZU9o+tdXz8UWT5u/PtisbwLS3h2E3cjFb7n9+tF39lmYVlUGNZ012vlK4mNmwZ7Wtv/fmv53SCCOMMMIIZ6Z28ZgHvnhI1108iukw8Hw4mbS7XLhIx4/90/luWOHzZqNXSQvjcGWPToObLWu7GAD+5qGV+2eYCOtd4cSZthZh24STZ9pahG0eHlJn2kqE9U1LWTNtJcI6hBNnWvO8FcUDYYQRRhjhRIyYaSsR1nO1zJtpKxG2TTh7piXC/sY8nD3TEmEBOLQufhIPETZ+hbtlWl+EbRPumml9EdZzl+6VaV0R1jct9cm0rgjrEO6WaS32MykeCCOMMMIIJyJfpnVFWM/VslemdUXYNuG+mZYIe5t5uG+mJcICwNWHVtzPMBE2wwoHZdroCNsmHJhpoyOs5y4dk2mDI6xvWorItMER1iEclGmt9/+CKB4II4wwwggn4taZNjjCeq6WMZk2OMK2CUdmWiJslnk4MtMSYQEAAAAAAAAgli/4EqJdMvlW0gAAAABJRU5ErkJggg==",
+      "companyName": "NORTHWIND LABS",
+      "category": "AV",
+      "assetName": "75in display panel",
+      "serial": "DP75-22019",
+      "assetId": "20270562",
+      "assetUrl": "https://assets.northwind.example/a/20270562",
+      "owner": "Northwind Labs Inc.",
+      "phone": "(503) 555-0148"
+    }
+  ]
+}

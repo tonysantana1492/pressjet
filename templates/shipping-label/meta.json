@@ -1,0 +1,40 @@
+{
+  "title": "Shipping label",
+  "category": "Logistics",
+  "description": "A 4 x 6 in carrier-style thermal label, one page per package: sender and a large destination, a Data Matrix routing code, the service band, weight and dimensions, and a large Code 128 tracking barcode with its number.",
+  "size": "4in 6in",
+  "features": [
+    "One page per label",
+    "Large destination block",
+    "Service band",
+    "Data Matrix routing code",
+    "Code 128 tracking barcode",
+    "Package count"
+  ],
+  "fields": {
+    "labels": "One record per package: [{...the fields below}]",
+    "logo": "Carrier logo, base64 PNG",
+    "carrier": "Carrier name",
+    "serviceCode": "One-letter service code in the black square",
+    "shipDate": "Ship date",
+    "account": "Shipper account number",
+    "fromName": "Sender",
+    "fromAddress": "Sender address lines: [{line}]",
+    "fromPhone": "Sender phone",
+    "toName": "Recipient",
+    "toAddress": "Street lines: [{line}]",
+    "toCity": "City, state and ZIP, printed large",
+    "toPhone": "Recipient phone",
+    "routingData": "Value encoded in the Data Matrix routing code",
+    "route": "Sort route, printed large",
+    "routeDetail": "Hub, station and zone",
+    "package": "Package count, such as 1 of 2",
+    "service": "Service level in the black band",
+    "deliverBy": "Delivery commitment",
+    "metrics": "Weight, dimensions and other facts: [{label, value}]",
+    "trackingNumber": "Tracking number as printed",
+    "trackingValue": "Tracking number encoded in the Code 128 barcode",
+    "reference": "Customer reference",
+    "footer": "Shipment ID or other footer text"
+  }
+}

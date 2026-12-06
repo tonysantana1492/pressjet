@@ -1,0 +1,96 @@
+{
+  "v": 1,
+  "root": ["document", {"title": "Packing slip", "lang": "en"},
+    ["page", {"size": "LETTER", "style": {"paddingTop": 38, "paddingBottom": 60, "paddingHorizontal": 48, "fontFamily": "Helvetica", "fontSize": 9, "lineHeight": 1.45, "color": "#262626"}},
+
+      ["view", {"style": {"flexDirection": "row", "justifyContent": "space-between", "alignItems": "flex-end", "marginBottom": 18}},
+        ["view", {"style": {"flexDirection": "row", "gap": 12, "alignItems": "center"}},
+          ["image", {"src": ["field", "logo"], "style": {"width": 32, "height": 32}}],
+          ["view", {},
+            ["text", {"style": {"fontSize": 11, "fontWeight": "bold", "color": "#111111"}}, ["field", "companyName"]],
+            ["each", "companyAddress", ["text", {"style": {"fontSize": 8, "color": "#5c5c5c"}}, ["field", "line"]]]
+          ]
+        ],
+        ["view", {"style": {"alignItems": "flex-end"}},
+          ["text", {"style": {"fontSize": 7, "letterSpacing": 0.8, "color": "#8c8c8c"}}, "PACKING SLIP"],
+          ["text", {"role": "heading", "level": 1, "style": {"fontSize": 30, "fontWeight": "bold", "color": "#111111", "letterSpacing": -0.8, "lineHeight": 1.1, "fontVariantNumeric": "tabular-nums"}}, ["field", "orderNumber"]],
+          ["text", {"style": {"fontSize": 8.5, "color": "#5c5c5c", "marginTop": 2}}, "Ordered ", ["field", "orderDate"], "  ·  Shipped ", ["field", "shipDate"]]
+        ]
+      ],
+
+      ["view", {"style": {"flexDirection": "row", "marginBottom": 18, "borderTop": "1 solid #111111"}},
+        ["view", {"style": {"flex": 1, "paddingTop": 12, "paddingRight": 16}},
+          ["text", {"style": {"fontSize": 7, "letterSpacing": 0.8, "color": "#8c8c8c", "marginBottom": 4}}, "SHIP TO"],
+          ["text", {"style": {"fontWeight": "bold", "color": "#111111"}}, ["field", "shipToName"]],
+          ["each", "shipToAddress", ["text", {"style": {"color": "#5c5c5c"}}, ["field", "line"]]]
+        ],
+        ["view", {"style": {"flex": 1, "paddingTop": 12, "paddingRight": 16}},
+          ["text", {"style": {"fontSize": 7, "letterSpacing": 0.8, "color": "#8c8c8c", "marginBottom": 4}}, "BILL TO"],
+          ["text", {"style": {"fontWeight": "bold", "color": "#111111"}}, ["field", "billToName"]],
+          ["each", "billToAddress", ["text", {"style": {"color": "#5c5c5c"}}, ["field", "line"]]]
+        ],
+        ["view", {"style": {"width": 196, "padding": "12 14", "backgroundColor": "#f5f5f5", "gap": 3}},
+          ["each", "shipment", ["view", {"style": {"flexDirection": "row", "justifyContent": "space-between", "gap": 8}},
+            ["text", {"style": {"fontSize": 8, "color": "#8c8c8c"}}, ["field", "label"]],
+            ["text", {"style": {"fontSize": 8.5, "color": "#111111", "textAlign": "right", "fontVariantNumeric": "tabular-nums"}}, ["field", "value"]]
+          ]]
+        ]
+      ],
+
+      ["view", {"role": "table", "style": {"marginBottom": 10}},
+        ["view", {"role": "row", "fixed": true, "style": {"flexDirection": "row", "alignItems": "flex-end", "paddingBottom": 6, "borderBottom": "1 solid #111111", "fontSize": 7, "letterSpacing": 0.8, "color": "#5c5c5c"}},
+          ["text", {"role": "headerCell", "style": {"width": 122, "paddingLeft": 7}}, "SKU"],
+          ["text", {"role": "headerCell", "style": {"flex": 1}}, "ITEM"],
+          ["text", {"role": "headerCell", "style": {"width": 54, "textAlign": "right"}}, "ORDERED"],
+          ["text", {"role": "headerCell", "style": {"width": 54, "textAlign": "right"}}, "SHIPPED"],
+          ["text", {"role": "headerCell", "style": {"width": 72, "textAlign": "right"}}, "BACKORDER"]
+        ],
+        ["each", "items", ["view", {"role": "row", "wrap": false, "style": {"flexDirection": "row", "paddingVertical": 4, "borderBottom": "0.5 solid #e5e5e5", "alignItems": "center"}},
+          ["view", {"role": "cell", "style": {"width": 122}},
+            ["barcode", {"format": "code128", "value": ["field", "sku"], "alt": "Code 128 barcode of the item SKU", "style": {"width": 104, "height": 17}}],
+            ["text", {"style": {"fontFamily": "Courier", "fontSize": 7.5, "color": "#111111", "marginTop": 1, "paddingLeft": 7, "letterSpacing": 0.4}}, ["field", "sku"]]
+          ],
+          ["view", {"role": "cell", "style": {"flex": 1, "paddingRight": 12}},
+            ["text", {"style": {"color": "#111111"}}, ["field", "name"]],
+            ["text", {"style": {"fontSize": 8, "color": "#8c8c8c"}}, ["field", "variant"]]
+          ],
+          ["text", {"role": "cell", "style": {"width": 54, "textAlign": "right", "fontVariantNumeric": "tabular-nums"}}, ["field", "ordered"]],
+          ["text", {"role": "cell", "style": {"width": 54, "textAlign": "right", "fontWeight": "bold", "color": "#111111", "fontVariantNumeric": "tabular-nums"}}, ["field", "shipped"]],
+          ["text", {"role": "cell", "style": {"width": 72, "textAlign": "right", "color": "#5c5c5c", "fontVariantNumeric": "tabular-nums"}}, ["field", "backordered"]]
+        ]],
+        ["view", {"role": "row", "wrap": false, "style": {"flexDirection": "row", "paddingVertical": 8, "fontWeight": "bold", "color": "#111111"}},
+          ["text", {"role": "cell", "style": {"width": 122, "paddingLeft": 7}}, "Total units"],
+          ["text", {"role": "cell", "style": {"flex": 1, "fontWeight": "normal", "color": "#8c8c8c", "fontSize": 8}}, ["field", "totalsNote"]],
+          ["text", {"role": "cell", "style": {"width": 54, "textAlign": "right", "fontVariantNumeric": "tabular-nums"}}, ["field", "totalOrdered"]],
+          ["text", {"role": "cell", "style": {"width": 54, "textAlign": "right", "fontVariantNumeric": "tabular-nums"}}, ["field", "totalShipped"]],
+          ["text", {"role": "cell", "style": {"width": 72, "textAlign": "right", "fontVariantNumeric": "tabular-nums"}}, ["field", "totalBackordered"]]
+        ]
+      ],
+
+      ["view", {"keepTogether": true, "style": {"flexDirection": "row", "gap": 24, "marginTop": 8}},
+        ["view", {"style": {"flex": 1.35, "flexDirection": "row", "gap": 14, "padding": 14, "borderWidth": "1 solid #111111"}},
+          ["barcode", {"format": "qr", "value": ["field", "returnUrl"], "alt": "QR code that starts a return for this order", "style": {"width": 68, "height": 68}}],
+          ["view", {"style": {"flex": 1}},
+            ["text", {"style": {"fontSize": 7, "letterSpacing": 0.8, "color": "#8c8c8c", "marginBottom": 3}}, "RETURNS"],
+            ["text", {"style": {"fontSize": 11, "fontWeight": "bold", "color": "#111111", "marginBottom": 5}}, ["field", "returnHeadline"]],
+            ["each", "returnSteps", ["view", {"style": {"flexDirection": "row", "gap": 6}},
+              ["text", {"style": {"width": 10, "fontSize": 8, "fontWeight": "bold", "color": "#111111"}}, ["field", "step"]],
+              ["text", {"style": {"flex": 1, "fontSize": 8, "color": "#5c5c5c"}}, ["field", "text"]]
+            ]]
+          ]
+        ],
+        ["view", {"style": {"flex": 1}},
+          ["text", {"style": {"fontSize": 7, "letterSpacing": 0.8, "color": "#8c8c8c", "marginBottom": 4}}, "NOTES"],
+          ["text", {"style": {"fontSize": 8.5, "color": "#262626", "textWrap": "pretty", "marginBottom": 10}}, ["field", "notes"]],
+          ["text", {"style": {"fontSize": 7, "letterSpacing": 0.8, "color": "#8c8c8c", "marginBottom": 4}}, "PACKED BY"],
+          ["text", {"style": {"fontSize": 8.5, "color": "#111111"}}, ["field", "packedBy"]]
+        ]
+      ],
+
+      ["view", {"fixed": true, "style": {"position": "absolute", "left": 48, "right": 48, "bottom": 26, "flexDirection": "row", "justifyContent": "space-between", "paddingTop": 8, "borderTop": "0.5 solid #e5e5e5", "fontSize": 7.5, "color": "#8c8c8c"}},
+        ["text", {}, ["field", "companyName"], "  ·  ", ["field", "supportEmail"], "  ·  ", ["field", "supportPhone"]],
+        ["text", {"pageNumberText": "Page {pageNumber} of {totalPages}"}]
+      ]
+    ]
+  ]
+}

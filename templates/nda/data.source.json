@@ -1,0 +1,102 @@
+{
+  "logo": "asset:logo-grid.png",
+  "documentNumber": "NDA-2026-0872",
+  "effectiveDate": "December 8, 2026",
+  "purpose": "evaluating a joint development program for lightweight composite arms used in warehouse robots (the \"Purpose\")",
+  "parties": [
+    {
+      "label": "PARTY A",
+      "name": "Kestrel Robotics, Inc.",
+      "entity": "A Delaware corporation",
+      "addressLines": [
+        {
+          "line": "2201 Bayshore Parkway"
+        },
+        {
+          "line": "Mountain View, CA 94043"
+        }
+      ],
+      "contact": "legal@kestrel.example"
+    },
+    {
+      "label": "PARTY B",
+      "name": "Larkspur Materials Corp.",
+      "entity": "An Ohio corporation",
+      "addressLines": [
+        {
+          "line": "940 Riverside Drive, Building C"
+        },
+        {
+          "line": "Dayton, OH 45405"
+        }
+      ],
+      "contact": "contracts@larkspur.example"
+    }
+  ],
+  "definitions": [
+    {
+      "term": "Confidential Information",
+      "text": "All non-public information disclosed by one party (the \"Discloser\") to the other (the \"Recipient\") in connection with the Purpose, in any form, including designs, formulas, test data, source code, prices, customer lists and business plans, whether or not marked as confidential."
+    },
+    {
+      "term": "Representatives",
+      "text": "A party's employees, officers, directors, professional advisers and contractors who need to know the Confidential Information for the Purpose and are bound by duties of confidentiality at least as protective as this Agreement."
+    },
+    {
+      "term": "Exclusions",
+      "text": "Information that is or becomes public through no fault of the Recipient; that the Recipient already knew without restriction; that a third party lawfully gives the Recipient without restriction; or that the Recipient develops independently without using the Confidential Information."
+    }
+  ],
+  "obligations": [
+    {
+      "number": "01",
+      "heading": "Use only for the Purpose",
+      "text": "The Recipient will use the Confidential Information only for the Purpose and for no other reason, and will not reverse engineer, decompile or analyze the composition of any sample or prototype it receives."
+    },
+    {
+      "number": "02",
+      "heading": "Keep it confidential",
+      "text": "The Recipient will protect the Confidential Information with at least the care it uses for its own information of a similar kind, and never less than reasonable care, and will disclose it only to its Representatives."
+    },
+    {
+      "number": "03",
+      "heading": "Responsibility for Representatives",
+      "text": "Each party is responsible for any breach of this Agreement by its Representatives as if the breach were its own."
+    },
+    {
+      "number": "04",
+      "heading": "Disclosure required by law",
+      "text": "If a law, regulation or court order requires the Recipient to disclose Confidential Information, it will give the Discloser prompt notice, where lawful, and disclose only what is required."
+    },
+    {
+      "number": "05",
+      "heading": "Return or destruction",
+      "text": "On written request, and in any case when the Purpose ends, the Recipient will return or destroy the Confidential Information and confirm this in writing, except copies kept in routine backups or required by law, which remain subject to this Agreement."
+    },
+    {
+      "number": "06",
+      "heading": "No license, no obligation",
+      "text": "All Confidential Information remains the property of the Discloser. Nothing in this Agreement grants a license under any patent, copyright or trade secret, or obliges either party to enter into any further agreement."
+    }
+  ],
+  "termText": "This Agreement takes effect on the Effective Date and covers disclosures made in the following two years. The duties of confidentiality last for five years from each disclosure, and for trade secrets for as long as they remain trade secrets.",
+  "lawText": "This Agreement is governed by the laws of the State of California. The state and federal courts in Santa Clara County have exclusive jurisdiction, and either party may seek an injunction to prevent a breach, in addition to any other remedy.",
+  "generalText": "This Agreement is the entire agreement between the parties on its subject and may be amended only in writing signed by both. It may be signed in counterparts and by electronic signature, each of which is an original.",
+  "signers": [
+    {
+      "party": "Kestrel Robotics, Inc.",
+      "signature": "asset:signature-a.png",
+      "name": "Alana Brooks",
+      "title": "General Counsel",
+      "date": "December 8, 2026"
+    },
+    {
+      "party": "Larkspur Materials Corp.",
+      "signature": "asset:signature-b.png",
+      "name": "Thomas Okonkwo",
+      "title": "Vice President, Business Development",
+      "date": "December 9, 2026"
+    }
+  ],
+  "recordUrl": "https://sign.kestrel.example/records/NDA-2026-0872"
+}

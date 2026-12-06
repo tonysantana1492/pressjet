@@ -1,0 +1,96 @@
+{
+  "v": 1,
+  "root": ["document", {"title": "Mutual non-disclosure agreement", "lang": "en"},
+    ["page", {"size": "LETTER", "style": {"paddingTop": 54, "paddingBottom": 70, "paddingHorizontal": 54, "fontFamily": "Times-Roman", "fontSize": 10, "lineHeight": 1.45, "color": "#262626"}},
+
+      ["view", {"style": {"flexDirection": "row", "justifyContent": "space-between", "alignItems": "flex-start", "marginBottom": 20}},
+        ["image", {"src": ["field", "logo"], "style": {"width": 28, "height": 28}}],
+        ["view", {"style": {"alignItems": "flex-end", "fontFamily": "Helvetica"}},
+          ["text", {"style": {"fontSize": 7, "letterSpacing": 0.8, "color": "#8c8c8c"}}, "DOCUMENT"],
+          ["text", {"style": {"fontSize": 9, "color": "#111111", "fontVariantNumeric": "tabular-nums"}}, ["field", "documentNumber"]]
+        ]
+      ],
+
+      ["text", {"style": {"fontFamily": "Helvetica", "fontSize": 7.5, "letterSpacing": 1.6, "color": "#5c5c5c", "marginBottom": 6}}, "MUTUAL"],
+      ["text", {"role": "heading", "level": 1, "style": {"fontSize": 30, "color": "#111111", "lineHeight": 1.1, "letterSpacing": -0.3, "marginBottom": 10}}, "Non-Disclosure Agreement"],
+      ["text", {"style": {"fontSize": 10.5, "color": "#5c5c5c", "marginBottom": 22, "textWrap": "pretty"}}, "Effective ", ["field", "effectiveDate"], ", between the two parties below, for the purpose of ", ["field", "purpose"], "."],
+
+      ["view", {"style": {"flexDirection": "row", "gap": 1, "marginBottom": 26, "backgroundColor": "#cfcfcf", "borderTop": "2 solid #111111"}},
+        ["each", "parties", ["view", {"style": {"flex": 1, "backgroundColor": "#f5f5f5", "padding": "14 16"}},
+          ["text", {"style": {"fontFamily": "Helvetica", "fontSize": 7, "letterSpacing": 0.8, "color": "#8c8c8c", "marginBottom": 4}}, ["field", "label"]],
+          ["text", {"style": {"fontSize": 13, "fontWeight": "bold", "color": "#111111", "lineHeight": 1.25}}, ["field", "name"]],
+          ["text", {"style": {"fontStyle": "italic", "color": "#5c5c5c", "marginBottom": 6}}, ["field", "entity"]],
+          ["each", "addressLines", ["text", {"style": {"fontSize": 9.5}}, ["field", "line"]]],
+          ["text", {"style": {"fontSize": 9.5, "color": "#5c5c5c"}}, ["field", "contact"]]
+        ]]
+      ],
+
+      ["view", {"keepWithNext": true, "style": {"flexDirection": "row", "alignItems": "baseline", "gap": 10, "paddingBottom": 6, "borderBottom": "1 solid #111111", "marginBottom": 4}},
+        ["text", {"style": {"fontFamily": "Helvetica", "fontSize": 7.5, "letterSpacing": 0.8, "color": "#8c8c8c"}}, "SECTION 1"],
+        ["text", {"style": {"fontSize": 13, "color": "#111111"}}, "Definitions"]
+      ],
+      ["each", "definitions", ["view", {"wrap": false, "style": {"flexDirection": "row", "gap": 18, "paddingVertical": 8, "borderBottom": "0.5 solid #e5e5e5"}},
+        ["text", {"style": {"width": 130, "fontWeight": "bold", "color": "#111111"}}, ["field", "term"]],
+        ["text", {"style": {"flex": 1, "textAlign": "justify", "hyphens": "auto"}}, ["field", "text"]]
+      ]],
+
+      ["view", {"keepWithNext": true, "style": {"flexDirection": "row", "alignItems": "baseline", "gap": 10, "paddingBottom": 6, "borderBottom": "1 solid #111111", "marginTop": 26, "marginBottom": 4}},
+        ["text", {"style": {"fontFamily": "Helvetica", "fontSize": 7.5, "letterSpacing": 0.8, "color": "#8c8c8c"}}, "SECTION 2"],
+        ["text", {"style": {"fontSize": 13, "color": "#111111"}}, "Obligations of each Recipient"]
+      ],
+      ["each", "obligations", ["view", {"wrap": false, "style": {"flexDirection": "row", "gap": 10, "paddingVertical": 7, "borderBottom": "0.5 solid #e5e5e5"}},
+        ["text", {"style": {"width": 44, "fontFamily": "Helvetica", "fontSize": 20, "fontWeight": "bold", "color": "#cfcfcf", "lineHeight": 1, "fontVariantNumeric": "tabular-nums"}}, ["field", "number"]],
+        ["view", {"style": {"flex": 1}},
+          ["text", {"style": {"fontWeight": "bold", "color": "#111111", "marginBottom": 2}}, ["field", "heading"]],
+          ["text", {"style": {"textAlign": "justify", "hyphens": "auto"}}, ["field", "text"]]
+        ]
+      ]],
+
+      ["view", {"keepTogether": true, "style": {"marginTop": 20}},
+      ["view", {"style": {"flexDirection": "row", "gap": 24}},
+        ["view", {"style": {"flex": 1, "borderTop": "1 solid #111111", "paddingTop": 8}},
+          ["text", {"style": {"fontFamily": "Helvetica", "fontSize": 7.5, "letterSpacing": 0.8, "color": "#8c8c8c"}}, "SECTION 3"],
+          ["text", {"style": {"fontSize": 13, "color": "#111111", "marginBottom": 6}}, "Term"],
+          ["text", {"style": {"textWrap": "pretty"}}, ["field", "termText"]]
+        ],
+        ["view", {"style": {"flex": 1, "borderTop": "1 solid #111111", "paddingTop": 8}},
+          ["text", {"style": {"fontFamily": "Helvetica", "fontSize": 7.5, "letterSpacing": 0.8, "color": "#8c8c8c"}}, "SECTION 4"],
+          ["text", {"style": {"fontSize": 13, "color": "#111111", "marginBottom": 6}}, "Governing law"],
+          ["text", {"style": {"textWrap": "pretty"}}, ["field", "lawText"]]
+        ]
+      ],
+      ["text", {"style": {"marginTop": 14, "fontStyle": "italic", "color": "#5c5c5c", "textWrap": "pretty"}}, ["field", "generalText"]]
+      ],
+
+      ["view", {"keepTogether": true, "style": {"marginTop": 22}},
+        ["view", {"style": {"flexDirection": "row", "alignItems": "baseline", "gap": 10, "paddingBottom": 6, "borderBottom": "1 solid #111111", "marginBottom": 12}},
+          ["text", {"style": {"fontFamily": "Helvetica", "fontSize": 7.5, "letterSpacing": 0.8, "color": "#8c8c8c"}}, "SECTION 5"],
+          ["text", {"style": {"fontSize": 13, "color": "#111111"}}, "Signatures"]
+        ],
+        ["view", {"style": {"flexDirection": "row", "gap": 24}},
+          ["each", "signers", ["view", {"wrap": false, "style": {"flex": 1}},
+            ["text", {"style": {"fontFamily": "Helvetica", "fontSize": 7, "letterSpacing": 0.8, "color": "#8c8c8c"}}, "SIGNED FOR"],
+            ["text", {"style": {"fontWeight": "bold", "color": "#111111"}}, ["field", "party"]],
+            ["image", {"src": ["field", "signature"], "alt": "Signature", "style": {"width": 120, "height": 32, "marginTop": 6}}],
+            ["view", {"style": {"borderTop": "0.75 solid #111111", "paddingTop": 5}},
+              ["text", {"style": {"color": "#111111"}}, ["field", "name"]],
+              ["text", {"style": {"fontSize": 9, "color": "#5c5c5c"}}, ["field", "title"]],
+              ["text", {"style": {"fontSize": 9, "color": "#8c8c8c"}}, ["field", "date"]]
+            ]
+          ]],
+          ["view", {"wrap": false, "style": {"width": 104, "paddingLeft": 16, "borderLeft": "0.5 solid #cfcfcf", "fontFamily": "Helvetica"}},
+            ["text", {"style": {"fontSize": 7, "letterSpacing": 0.8, "color": "#8c8c8c", "marginBottom": 8}}, "SIGNED COPY"],
+            ["barcode", {"format": "qr", "value": ["field", "recordUrl"], "alt": "QR code that opens the signed copy record", "style": {"width": 64, "height": 64}}],
+            ["text", {"style": {"fontSize": 7, "color": "#5c5c5c", "marginTop": 6, "lineHeight": 1.35}}, "Scan for the executed copy and audit trail."],
+            ["text", {"style": {"fontFamily": "Courier", "fontSize": 6.5, "color": "#8c8c8c", "marginTop": 3, "lineHeight": 1.3}}, ["field", "documentNumber"]]
+          ]
+        ]
+      ],
+
+      ["view", {"fixed": true, "style": {"position": "absolute", "left": 54, "right": 54, "bottom": 30, "flexDirection": "row", "justifyContent": "space-between", "paddingTop": 8, "borderTop": "0.5 solid #e5e5e5", "fontFamily": "Helvetica", "fontSize": 7.5, "color": "#8c8c8c"}},
+        ["text", {}, "Mutual Non-Disclosure Agreement  ·  ", ["field", "documentNumber"]],
+        ["text", {"pageNumberText": "Page {pageNumber} of {totalPages}"}]
+      ]
+    ]
+  ]
+}

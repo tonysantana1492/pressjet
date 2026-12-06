@@ -1,0 +1,103 @@
+{
+  "v": 1,
+  "root": ["document", {"title": "Certificate of analysis", "lang": "en"},
+    ["page", {"size": "A4", "style": {"paddingTop": 36, "paddingBottom": 56, "paddingHorizontal": 44, "fontFamily": "Archivo", "fontSize": 8.5, "lineHeight": 1.4, "color": "#262626"}},
+
+      ["view", {"style": {"flexDirection": "row", "justifyContent": "space-between", "alignItems": "center", "marginBottom": 14}},
+        ["view", {"style": {"flexDirection": "row", "gap": 12, "alignItems": "center"}},
+          ["image", {"src": ["field", "logo"], "style": {"width": 36, "height": 36}}],
+          ["view", {},
+            ["text", {"style": {"fontSize": 12.5, "fontWeight": "bold", "color": "#111111"}}, ["field", "labName"]],
+            ["each", "labAddress", ["text", {"style": {"fontSize": 7.5, "color": "#5c5c5c"}}, ["field", "line"]]]
+          ]
+        ],
+        ["view", {"style": {"alignItems": "flex-end", "width": 210}},
+          ["text", {"style": {"fontSize": 7, "letterSpacing": 0.8, "color": "#8c8c8c"}}, "ACCREDITATION"],
+          ["text", {"style": {"fontSize": 8, "color": "#111111", "textAlign": "right"}}, ["field", "accreditation"]],
+          ["text", {"style": {"fontSize": 7.5, "color": "#5c5c5c", "textAlign": "right"}}, ["field", "labContact"]]
+        ]
+      ],
+
+      ["view", {"style": {"flexDirection": "row", "justifyContent": "space-between", "alignItems": "flex-end", "padding": "12 16", "backgroundColor": "#111111", "color": "#ffffff", "marginBottom": 16}},
+        ["view", {},
+          ["text", {"style": {"fontSize": 7, "letterSpacing": 0.8, "color": "#cfcfcf"}}, "LABORATORY REPORT"],
+          ["text", {"role": "heading", "level": 1, "style": {"fontSize": 21, "fontWeight": "bold", "letterSpacing": -0.5, "lineHeight": 1.15}}, "Certificate of Analysis"]
+        ],
+        ["view", {"style": {"flexDirection": "row", "gap": 22}},
+          ["view", {"style": {"alignItems": "flex-end"}},
+            ["text", {"style": {"fontSize": 7, "letterSpacing": 0.8, "color": "#cfcfcf"}}, "CERTIFICATE NO."],
+            ["text", {"style": {"fontSize": 10.5, "fontWeight": "bold", "fontVariantNumeric": "tabular-nums"}}, ["field", "certificateNumber"]]
+          ],
+          ["view", {"style": {"alignItems": "flex-end"}},
+            ["text", {"style": {"fontSize": 7, "letterSpacing": 0.8, "color": "#cfcfcf"}}, "ISSUED"],
+            ["text", {"style": {"fontSize": 10.5, "fontWeight": "bold"}}, ["field", "issued"]]
+          ]
+        ]
+      ],
+
+      ["text", {"role": "heading", "level": 2, "keepWithNext": true, "style": {"fontSize": 7, "letterSpacing": 0.8, "color": "#5c5c5c", "marginBottom": 6}}, "SAMPLE INFORMATION"],
+      ["view", {"style": {"flexDirection": "row", "flexWrap": "wrap", "borderTop": "1 solid #111111", "marginBottom": 16}},
+        ["each", "sampleInfo", ["view", {"style": {"width": "25%", "paddingVertical": 5, "paddingRight": 8, "borderBottom": "0.5 solid #e5e5e5"}},
+          ["text", {"style": {"fontSize": 6.5, "letterSpacing": 0.6, "color": "#8c8c8c"}}, ["field", "label"]],
+          ["text", {"style": {"fontSize": 8.5, "color": "#111111", "fontVariantNumeric": "tabular-nums"}}, ["field", "value"]]
+        ]]
+      ],
+
+      ["text", {"role": "heading", "level": 2, "keepWithNext": true, "style": {"fontSize": 7, "letterSpacing": 0.8, "color": "#5c5c5c", "marginBottom": 6}}, "TEST RESULTS"],
+      ["view", {"role": "table", "style": {"marginBottom": 16}},
+        ["view", {"role": "row", "fixed": true, "style": {"flexDirection": "row", "paddingBottom": 5, "borderBottom": "1 solid #111111", "fontSize": 6.5, "letterSpacing": 0.6, "color": "#5c5c5c"}},
+          ["text", {"role": "headerCell", "style": {"flex": 1}}, "TEST"],
+          ["text", {"role": "headerCell", "style": {"width": 92}}, "METHOD"],
+          ["text", {"role": "headerCell", "style": {"width": 78, "textAlign": "right"}}, "SPECIFICATION"],
+          ["text", {"role": "headerCell", "style": {"width": 64, "textAlign": "right"}}, "RESULT"],
+          ["text", {"role": "headerCell", "style": {"width": 50, "paddingLeft": 8}}, "UNIT"],
+          ["text", {"role": "headerCell", "style": {"width": 44, "textAlign": "right"}}, "STATUS"]
+        ],
+        ["each", "results", ["view", {"role": "row", "wrap": false, "style": {"flexDirection": "row", "paddingVertical": 4, "borderBottom": "0.5 solid #e5e5e5", "alignItems": "center"}},
+          ["text", {"role": "cell", "style": {"flex": 1, "paddingRight": 8, "color": "#111111"}}, ["field", "test"], ["text", {"style": {"fontSize": 7, "color": "#8c8c8c"}}, "   ", ["field", "group"]]],
+          ["text", {"role": "cell", "style": {"width": 92, "fontSize": 7.5, "color": "#5c5c5c"}}, ["field", "method"]],
+          ["text", {"role": "cell", "style": {"width": 78, "textAlign": "right", "fontVariantNumeric": "tabular-nums"}}, ["field", "specification"]],
+          ["text", {"role": "cell", "style": {"width": 64, "textAlign": "right", "fontWeight": "bold", "color": "#111111", "fontVariantNumeric": "tabular-nums"}}, ["field", "result"]],
+          ["text", {"role": "cell", "style": {"width": 50, "paddingLeft": 8, "fontSize": 7.5, "color": "#5c5c5c"}}, ["field", "unit"]],
+          ["view", {"role": "cell", "style": {"width": 44, "alignItems": "flex-end"}},
+            ["each", "pass", ["text", {"style": {"width": 36, "paddingVertical": 2, "textAlign": "center", "fontSize": 6.5, "fontWeight": "bold", "letterSpacing": 0.6, "color": "#111111", "borderWidth": "0.75 solid #111111", "borderRadius": 2}}, ["field", "label"]]],
+            ["each", "fail", ["text", {"style": {"width": 36, "paddingVertical": 2, "textAlign": "center", "fontSize": 6.5, "fontWeight": "bold", "letterSpacing": 0.6, "color": "#ffffff", "backgroundColor": "#111111", "borderWidth": "0.75 solid #111111", "borderRadius": 2}}, ["field", "label"]]]
+          ]
+        ]]
+      ],
+
+      ["view", {"keepTogether": true, "style": {"flexDirection": "row", "gap": 18, "alignItems": "center", "padding": "10 14", "backgroundColor": "#f5f5f5", "borderLeft": "2 solid #111111", "marginBottom": 16}},
+        ["view", {"style": {"width": 150}},
+          ["text", {"style": {"fontSize": 7, "letterSpacing": 0.8, "color": "#8c8c8c", "marginBottom": 2}}, "CONCLUSION"],
+          ["text", {"style": {"fontSize": 10, "fontWeight": "bold", "color": "#111111", "lineHeight": 1.25}}, ["field", "verdict"]]
+        ],
+        ["text", {"style": {"flex": 1, "color": "#262626", "textWrap": "pretty"}}, ["field", "conclusion"]]
+      ],
+
+      ["view", {"keepTogether": true, "style": {"flexDirection": "row", "gap": 24, "alignItems": "flex-end"}},
+        ["each", "signatures", ["view", {"wrap": false, "style": {"flex": 1}},
+          ["text", {"style": {"fontSize": 7, "letterSpacing": 0.8, "color": "#8c8c8c"}}, ["field", "role"]],
+          ["image", {"src": ["field", "signature"], "style": {"width": 112, "height": 30, "marginTop": 2}}],
+          ["view", {"style": {"borderTop": "0.75 solid #111111", "paddingTop": 4}},
+            ["text", {"style": {"fontWeight": "bold", "color": "#111111"}}, ["field", "name"]],
+            ["text", {"style": {"fontSize": 7.5, "color": "#5c5c5c"}}, ["field", "title"], "  ·  ", ["field", "date"]]
+          ]
+        ]],
+        ["view", {"wrap": false, "style": {"flexDirection": "row", "gap": 8, "alignItems": "flex-end"}},
+          ["view", {"style": {"width": 100, "alignItems": "flex-end"}},
+            ["text", {"style": {"fontSize": 6.5, "letterSpacing": 0.6, "color": "#8c8c8c", "textAlign": "right"}}, "SCAN TO VERIFY"],
+            ["text", {"style": {"fontSize": 7, "color": "#5c5c5c", "textAlign": "right", "marginBottom": 6}}, ["field", "verifyHost"]],
+            ["barcode", {"format": "datamatrix", "value": ["field", "sampleId"], "alt": "Data Matrix code holding the sample ID", "style": {"width": 30, "height": 30}}],
+            ["text", {"style": {"fontSize": 7, "fontWeight": "bold", "color": "#111111", "fontVariantNumeric": "tabular-nums", "marginTop": 2}}, ["field", "sampleId"]]
+          ],
+          ["barcode", {"format": "qr", "value": ["field", "verifyUrl"], "alt": "QR code that opens the online verification page for this certificate", "style": {"width": 70, "height": 70}}]
+        ]
+      ],
+
+      ["view", {"fixed": true, "style": {"position": "absolute", "left": 44, "right": 44, "bottom": 24, "flexDirection": "row", "justifyContent": "space-between", "gap": 24, "paddingTop": 8, "borderTop": "0.5 solid #e5e5e5", "fontSize": 6.5, "color": "#8c8c8c"}},
+        ["text", {"style": {"flex": 1}}, ["field", "disclaimer"]],
+        ["text", {"pageNumberText": "Page {pageNumber} of {totalPages}"}]
+      ]
+    ]
+  ]
+}

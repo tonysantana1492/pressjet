@@ -1,0 +1,64 @@
+{
+  "v": 1,
+  "root": ["document", {"title": "Memo", "lang": "en"},
+    ["page", {"size": "A4", "style": {"paddingTop": 44, "paddingBottom": 64, "paddingHorizontal": 56, "fontFamily": "Helvetica", "fontSize": 9.5, "lineHeight": 1.5, "color": "#262626"}},
+
+      ["view", {"style": {"flexDirection": "row", "justifyContent": "space-between", "alignItems": "flex-end", "paddingBottom": 10, "borderBottom": "4 solid #111111"}},
+        ["text", {"role": "heading", "level": 1, "style": {"fontFamily": "Archivo", "fontSize": 56, "fontWeight": "bold", "letterSpacing": -2.2, "lineHeight": 0.9, "color": "#111111"}}, "Memo"],
+        ["view", {"style": {"alignItems": "flex-end", "paddingBottom": 4}},
+          ["text", {"style": {"fontSize": 7, "letterSpacing": 0.8, "lineHeight": 1.4, "color": "#8c8c8c"}}, ["field", "classification"]],
+          ["text", {"style": {"fontSize": 9, "fontWeight": "bold", "color": "#111111", "lineHeight": 1.4}}, ["field", "organization"]],
+          ["text", {"style": {"fontSize": 8, "color": "#5c5c5c", "lineHeight": 1.4, "fontVariantNumeric": "tabular-nums"}}, ["field", "memoNumber"]]
+        ]
+      ],
+
+      ["view", {"style": {"marginBottom": 24}},
+        ["each", "header", ["view", {"style": {"flexDirection": "row", "paddingVertical": 5, "borderBottom": "0.5 solid #cfcfcf"}},
+          ["text", {"style": {"width": 96, "fontSize": 7, "letterSpacing": 0.8, "lineHeight": 1.4, "color": "#8c8c8c", "paddingTop": 2}}, ["field", "label"]],
+          ["text", {"style": {"flex": 1, "color": "#111111"}}, ["field", "value"]]
+        ]],
+        ["view", {"style": {"flexDirection": "row", "paddingVertical": 9, "borderBottom": "1 solid #111111"}},
+          ["text", {"style": {"width": 96, "fontSize": 7, "letterSpacing": 0.8, "lineHeight": 1.4, "color": "#8c8c8c", "paddingTop": 4}}, "SUBJECT"],
+          ["text", {"style": {"flex": 1, "fontSize": 13, "fontWeight": "bold", "lineHeight": 1.3, "color": "#111111"}}, ["field", "subject"]]
+        ]
+      ],
+
+      ["view", {"style": {"marginLeft": 96}},
+        ["each", "body", ["text", {"style": {"marginBottom": 10, "textWrap": "pretty"}}, ["field", "paragraph"]]],
+
+        ["view", {"wrap": false, "style": {"marginTop": 8, "marginBottom": 22}},
+          ["text", {"keepWithNext": true, "style": {"fontSize": 7, "letterSpacing": 0.8, "lineHeight": 1.4, "fontWeight": "bold", "color": "#111111", "marginBottom": 6}}, ["field", "tableTitle"]],
+          ["view", {"role": "table"},
+            ["view", {"role": "row", "fixed": true, "style": {"flexDirection": "row", "paddingBottom": 6, "borderBottom": "1 solid #111111", "fontSize": 7, "letterSpacing": 0.8, "lineHeight": 1.4, "color": "#5c5c5c"}},
+              ["text", {"role": "headerCell", "style": {"width": 84}}, "DATE"],
+              ["text", {"role": "headerCell", "style": {"flex": 1}}, "MILESTONE"],
+              ["text", {"role": "headerCell", "style": {"width": 84, "textAlign": "right"}}, "HEADCOUNT"]
+            ],
+            ["each", "keyDates", ["view", {"role": "row", "wrap": false, "style": {"flexDirection": "row", "paddingVertical": 5, "borderBottom": "0.5 solid #e5e5e5"}},
+              ["text", {"role": "cell", "style": {"width": 84, "color": "#111111", "fontVariantNumeric": "tabular-nums"}}, ["field", "date"]],
+              ["text", {"role": "cell", "style": {"flex": 1}}, ["field", "milestone"]],
+              ["text", {"role": "cell", "style": {"width": 84, "textAlign": "right", "color": "#111111", "fontVariantNumeric": "tabular-nums"}}, ["field", "people"]]
+            ]]
+          ]
+        ],
+
+        ["view", {"keepTogether": true},
+          ["text", {"style": {"fontSize": 7, "letterSpacing": 0.8, "lineHeight": 1.4, "fontWeight": "bold", "color": "#111111", "marginBottom": 8}}, "ACTION ITEMS"],
+          ["view", {"role": "list"},
+            ["each", "actions", ["view", {"role": "listItem", "wrap": false, "style": {"flexDirection": "row", "gap": 10, "paddingVertical": 5, "borderTop": "0.5 solid #e5e5e5"}},
+              ["view", {"role": "label", "style": {"width": 9, "height": 9, "marginTop": 3, "borderWidth": 0.75, "borderColor": "#111111"}}],
+              ["text", {"role": "listBody", "style": {"flex": 1, "color": "#111111"}}, ["field", "task"]],
+              ["text", {"style": {"width": 92, "fontSize": 8.5, "paddingTop": 1, "color": "#5c5c5c"}}, ["field", "owner"]],
+              ["text", {"style": {"width": 50, "fontSize": 8.5, "paddingTop": 1, "textAlign": "right", "color": "#5c5c5c", "fontVariantNumeric": "tabular-nums"}}, ["field", "due"]]
+            ]]
+          ]
+        ]
+      ],
+
+      ["view", {"fixed": true, "style": {"position": "absolute", "left": 56, "right": 56, "bottom": 26, "paddingTop": 8, "borderTop": "0.5 solid #cfcfcf", "flexDirection": "row", "justifyContent": "space-between", "gap": 24, "fontSize": 7.5, "lineHeight": 1.4, "color": "#8c8c8c"}},
+        ["text", {"style": {"flex": 1}}, ["text", {"style": {"letterSpacing": 0.6, "color": "#5c5c5c"}}, "DISTRIBUTION  "], ["field", "distribution"]],
+        ["text", {"pageNumberText": "{pageNumber} / {totalPages}", "style": {"fontVariantNumeric": "tabular-nums"}}]
+      ]
+    ]
+  ]
+}

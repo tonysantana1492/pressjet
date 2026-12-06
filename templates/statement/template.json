@@ -1,0 +1,1148 @@
+{
+ "v": 1,
+ "root": [
+  "document",
+  {
+   "title": "Account statement",
+   "lang": "en"
+  },
+  [
+   "page",
+   {
+    "size": "A4",
+    "style": {
+     "paddingTop": 44,
+     "paddingBottom": 60,
+     "paddingHorizontal": 44,
+     "fontFamily": "Helvetica",
+     "fontSize": 9,
+     "lineHeight": 1.4,
+     "color": "#262626"
+    }
+   },
+   [
+    "view",
+    {
+     "style": {
+      "flexDirection": "row",
+      "justifyContent": "space-between",
+      "alignItems": "flex-start",
+      "marginBottom": 26
+     }
+    },
+    [
+     "view",
+     {
+      "style": {
+       "flexDirection": "row",
+       "gap": 12,
+       "alignItems": "flex-start"
+      }
+     },
+     [
+      "image",
+      {
+       "src": [
+        "field",
+        "logo"
+       ],
+       "style": {
+        "width": 30,
+        "height": 30
+       }
+      }
+     ],
+     [
+      "view",
+      {},
+      [
+       "text",
+       {
+        "style": {
+         "fontSize": 11.5,
+         "fontWeight": "bold",
+         "color": "#111111"
+        }
+       },
+       [
+        "field",
+        "companyName"
+       ]
+      ],
+      [
+       "each",
+       "companyAddress",
+       [
+        "text",
+        {
+         "style": {
+          "fontSize": 8,
+          "color": "#5c5c5c"
+         }
+        },
+        [
+         "field",
+         "line"
+        ]
+       ]
+      ],
+      [
+       "text",
+       {
+        "style": {
+         "fontSize": 8,
+         "color": "#5c5c5c"
+        }
+       },
+       [
+        "field",
+        "companyPhone"
+       ],
+       "  ·  ",
+       [
+        "field",
+        "companyEmail"
+       ]
+      ]
+     ]
+    ],
+    [
+     "view",
+     {
+      "style": {
+       "alignItems": "flex-end"
+      }
+     },
+     [
+      "text",
+      {
+       "role": "heading",
+       "level": 1,
+       "style": {
+        "fontSize": 26,
+        "fontWeight": "bold",
+        "color": "#111111",
+        "letterSpacing": -0.6,
+        "lineHeight": 1
+       }
+      },
+      "Statement"
+     ],
+     [
+      "text",
+      {
+       "style": {
+        "fontSize": 9,
+        "color": "#5c5c5c",
+        "marginTop": 6
+       }
+      },
+      [
+       "field",
+       "period"
+      ]
+     ]
+    ]
+   ],
+   [
+    "view",
+    {
+     "style": {
+      "flexDirection": "row",
+      "gap": 24,
+      "paddingVertical": 14,
+      "borderTop": "1 solid #111111",
+      "marginBottom": 6
+     }
+    },
+    [
+     "view",
+     {
+      "style": {
+       "flex": 1
+      }
+     },
+     [
+      "text",
+      {
+       "style": {
+        "fontSize": 7,
+        "letterSpacing": 0.8,
+        "color": "#8c8c8c",
+        "marginBottom": 5
+       }
+      },
+      "STATEMENT FOR"
+     ],
+     [
+      "text",
+      {
+       "style": {
+        "fontWeight": "bold",
+        "color": "#111111"
+       }
+      },
+      [
+       "field",
+       "customerName"
+      ]
+     ],
+     [
+      "each",
+      "customerAddress",
+      [
+       "text",
+       {
+        "style": {
+         "color": "#5c5c5c"
+        }
+       },
+       [
+        "field",
+        "line"
+       ]
+      ]
+     ]
+    ],
+    [
+     "view",
+     {
+      "style": {
+       "width": 200,
+       "gap": 3
+      }
+     },
+     [
+      "each",
+      "account",
+      [
+       "view",
+       {
+        "style": {
+         "flexDirection": "row",
+         "justifyContent": "space-between"
+        }
+       },
+       [
+        "text",
+        {
+         "style": {
+          "fontSize": 8,
+          "color": "#8c8c8c"
+         }
+        },
+        [
+         "field",
+         "label"
+        ]
+       ],
+       [
+        "text",
+        {
+         "style": {
+          "color": "#111111",
+          "fontVariantNumeric": "tabular-nums"
+         }
+        },
+        [
+         "field",
+         "value"
+        ]
+       ]
+      ]
+     ]
+    ]
+   ],
+   [
+    "view",
+    {
+     "style": {
+      "flexDirection": "row",
+      "gap": 8,
+      "marginBottom": 24
+     }
+    },
+    [
+     "each",
+     "tiles",
+     [
+      "view",
+      {
+       "style": {
+        "flex": 1,
+        "padding": "12 12 11",
+        "backgroundColor": "#f5f5f5"
+       }
+      },
+      [
+       "text",
+       {
+        "style": {
+         "fontSize": 7,
+         "letterSpacing": 0.6,
+         "color": "#5c5c5c",
+         "marginBottom": 8
+        }
+       },
+       [
+        "field",
+        "label"
+       ]
+      ],
+      [
+       "text",
+       {
+        "style": {
+         "fontSize": 15,
+         "fontWeight": "bold",
+         "color": "#111111",
+         "letterSpacing": -0.3,
+         "fontVariantNumeric": "tabular-nums"
+        }
+       },
+       [
+        "field",
+        "value"
+       ]
+      ],
+      [
+       "text",
+       {
+        "style": {
+         "fontSize": 7.5,
+         "color": "#8c8c8c",
+         "marginTop": 2
+        }
+       },
+       [
+        "field",
+        "note"
+       ]
+      ]
+     ]
+    ],
+    [
+     "view",
+     {
+      "style": {
+       "flex": 1.15,
+       "padding": "12 12 11",
+       "backgroundColor": "#111111",
+       "color": "#ffffff"
+      }
+     },
+     [
+      "text",
+      {
+       "style": {
+        "fontSize": 7,
+        "letterSpacing": 0.6,
+        "color": "#cfcfcf",
+        "marginBottom": 8
+       }
+      },
+      "Closing balance"
+     ],
+     [
+      "text",
+      {
+       "style": {
+        "fontSize": 15,
+        "fontWeight": "bold",
+        "letterSpacing": -0.3,
+        "fontVariantNumeric": "tabular-nums"
+       }
+      },
+      [
+       "field",
+       "closingBalance"
+      ]
+     ],
+     [
+      "text",
+      {
+       "style": {
+        "fontSize": 7.5,
+        "color": "#cfcfcf",
+        "marginTop": 2
+       }
+      },
+      "Due ",
+      [
+       "field",
+       "dueDate"
+      ]
+     ]
+    ]
+   ],
+   [
+    "view",
+    {
+     "keepTogether": true,
+     "style": {
+      "flexDirection": "row",
+      "gap": 24,
+      "marginBottom": 22,
+      "alignItems": "flex-start"
+     }
+    },
+    [
+     "view",
+     {
+      "style": {
+       "width": 150,
+       "paddingTop": 4
+      }
+     },
+     [
+      "text",
+      {
+       "role": "heading",
+       "level": 2,
+       "style": {
+        "fontSize": 11,
+        "fontWeight": "bold",
+        "color": "#111111",
+        "marginBottom": 5
+       }
+      },
+      "Six months of activity"
+     ],
+     [
+      "text",
+      {
+       "style": {
+        "color": "#5c5c5c",
+        "textWrap": "pretty"
+       }
+      },
+      [
+       "field",
+       "chartNote"
+      ]
+     ]
+    ],
+    [
+     "chart",
+     {
+      "kind": "bar",
+      "alt": "Monthly charges and payments, June to November 2026. November charges are the highest of the period and payments fell from October.",
+      "categories": [
+       "field",
+       "months"
+      ],
+      "series": [
+       {
+        "name": "Charges",
+        "values": [
+         "field",
+         "monthlyCharges"
+        ],
+        "color": "#111111"
+       },
+       {
+        "name": "Payments and credits",
+        "values": [
+         "field",
+         "monthlyPayments"
+        ],
+        "color": "#9e9e9e"
+       }
+      ],
+      "legend": "top",
+      "dataTable": true,
+      "axis": {
+       "minimum": 0
+      },
+      "style": {
+       "width": 331,
+       "height": 150,
+       "fontSize": 7,
+       "color": "#5c5c5c"
+      }
+     }
+    ]
+   ],
+   [
+    "view",
+    {
+     "keepWithNext": true,
+     "style": {
+      "flexDirection": "row",
+      "justifyContent": "space-between",
+      "alignItems": "flex-end",
+      "marginBottom": 8
+     }
+    },
+    [
+     "text",
+     {
+      "role": "heading",
+      "level": 2,
+      "style": {
+       "fontSize": 11,
+       "fontWeight": "bold",
+       "color": "#111111"
+      }
+     },
+     "Transactions"
+    ],
+    [
+     "text",
+     {
+      "style": {
+       "fontSize": 8,
+       "color": "#8c8c8c"
+      }
+     },
+     [
+      "field",
+      "period"
+     ]
+    ]
+   ],
+   [
+    "view",
+    {
+     "role": "table",
+     "style": {
+      "marginBottom": 22
+     }
+    },
+    [
+     "view",
+     {
+      "role": "row",
+      "fixed": true,
+      "style": {
+       "flexDirection": "row",
+       "paddingBottom": 6,
+       "borderBottom": "1 solid #111111",
+       "fontSize": 7,
+       "letterSpacing": 0.7,
+       "color": "#5c5c5c"
+      }
+     },
+     [
+      "text",
+      {
+       "role": "headerCell",
+       "style": {
+        "width": 42
+       }
+      },
+      "DATE"
+     ],
+     [
+      "text",
+      {
+       "role": "headerCell",
+       "style": {
+        "width": 44
+       }
+      },
+      "TYPE"
+     ],
+     [
+      "text",
+      {
+       "role": "headerCell",
+       "style": {
+        "width": 64
+       }
+      },
+      "REFERENCE"
+     ],
+     [
+      "text",
+      {
+       "role": "headerCell",
+       "style": {
+        "flex": 1
+       }
+      },
+      "DESCRIPTION"
+     ],
+     [
+      "text",
+      {
+       "role": "headerCell",
+       "style": {
+        "width": 62,
+        "textAlign": "right"
+       }
+      },
+      "CHARGES"
+     ],
+     [
+      "text",
+      {
+       "role": "headerCell",
+       "style": {
+        "width": 62,
+        "textAlign": "right"
+       }
+      },
+      "PAYMENTS"
+     ],
+     [
+      "text",
+      {
+       "role": "headerCell",
+       "style": {
+        "width": 70,
+        "textAlign": "right"
+       }
+      },
+      "BALANCE"
+     ]
+    ],
+    [
+     "each",
+     "transactions",
+     [
+      "view",
+      {
+       "role": "row",
+       "wrap": false,
+       "style": {
+        "flexDirection": "row",
+        "paddingVertical": 5.5,
+        "borderBottom": "0.5 solid #e5e5e5",
+        "fontSize": 8.5,
+        "fontVariantNumeric": "tabular-nums"
+       }
+      },
+      [
+       "text",
+       {
+        "role": "cell",
+        "style": {
+         "width": 42,
+         "color": "#5c5c5c"
+        }
+       },
+       [
+        "field",
+        "date"
+       ]
+      ],
+      [
+       "text",
+       {
+        "role": "cell",
+        "style": {
+         "width": 44,
+         "color": "#8c8c8c"
+        }
+       },
+       [
+        "field",
+        "type"
+       ]
+      ],
+      [
+       "text",
+       {
+        "role": "cell",
+        "style": {
+         "width": 64,
+         "color": "#5c5c5c"
+        }
+       },
+       [
+        "field",
+        "reference"
+       ]
+      ],
+      [
+       "text",
+       {
+        "role": "cell",
+        "style": {
+         "flex": 1,
+         "paddingRight": 8,
+         "color": "#111111"
+        }
+       },
+       [
+        "field",
+        "description"
+       ]
+      ],
+      [
+       "text",
+       {
+        "role": "cell",
+        "style": {
+         "width": 62,
+         "textAlign": "right"
+        }
+       },
+       [
+        "field",
+        "charge"
+       ]
+      ],
+      [
+       "text",
+       {
+        "role": "cell",
+        "style": {
+         "width": 62,
+         "textAlign": "right"
+        }
+       },
+       [
+        "field",
+        "payment"
+       ]
+      ],
+      [
+       "text",
+       {
+        "role": "cell",
+        "style": {
+         "width": 70,
+         "textAlign": "right",
+         "color": "#111111",
+         "fontWeight": "bold"
+        }
+       },
+       [
+        "field",
+        "balance"
+       ]
+      ]
+     ]
+    ]
+   ],
+   [
+    "view",
+    {
+     "keepTogether": true,
+     "style": {
+      "marginBottom": 14
+     }
+    },
+    [
+     "text",
+     {
+      "role": "heading",
+      "level": 2,
+      "style": {
+       "fontSize": 7,
+       "letterSpacing": 0.8,
+       "color": "#8c8c8c",
+       "marginBottom": 6
+      }
+     },
+     "AGING SUMMARY"
+    ],
+    [
+     "view",
+     {
+      "role": "table",
+      "style": {
+       "flexDirection": "row",
+       "borderTop": "1 solid #111111",
+       "borderBottom": "0.5 solid #cfcfcf"
+      }
+     },
+     [
+      "each",
+      "aging",
+      [
+       "view",
+       {
+        "style": {
+         "flex": 1,
+         "paddingVertical": 8,
+         "paddingHorizontal": 8,
+         "borderRight": "0.5 solid #e5e5e5"
+        }
+       },
+       [
+        "text",
+        {
+         "style": {
+          "fontSize": 7,
+          "letterSpacing": 0.4,
+          "color": "#8c8c8c",
+          "marginBottom": 2
+         }
+        },
+        [
+         "field",
+         "label"
+        ]
+       ],
+       [
+        "text",
+        {
+         "style": {
+          "fontSize": 10,
+          "color": "#111111",
+          "fontVariantNumeric": "tabular-nums"
+         }
+        },
+        [
+         "field",
+         "value"
+        ]
+       ]
+      ]
+     ],
+     [
+      "view",
+      {
+       "style": {
+        "flex": 1.1,
+        "paddingVertical": 8,
+        "paddingHorizontal": 10,
+        "backgroundColor": "#ebebeb"
+       }
+      },
+      [
+       "text",
+       {
+        "style": {
+         "fontSize": 7,
+         "letterSpacing": 0.4,
+         "color": "#5c5c5c",
+         "marginBottom": 2
+        }
+       },
+       "Total due"
+      ],
+      [
+       "text",
+       {
+        "style": {
+         "fontSize": 10,
+         "fontWeight": "bold",
+         "color": "#111111",
+         "fontVariantNumeric": "tabular-nums"
+        }
+       },
+       [
+        "field",
+        "agingTotal"
+       ]
+      ]
+     ]
+    ],
+    [
+     "text",
+     {
+      "style": {
+       "fontSize": 8,
+       "color": "#8c8c8c",
+       "marginTop": 8,
+       "textWrap": "pretty"
+      }
+     },
+     [
+      "field",
+      "notes"
+     ]
+    ]
+   ],
+   [
+    "view",
+    {
+     "keepTogether": true,
+     "style": {
+      "marginTop": 18,
+      "paddingTop": 6,
+      "borderTop": "1 dashed #8c8c8c"
+     }
+    },
+    [
+     "text",
+     {
+      "style": {
+       "fontSize": 6.5,
+       "letterSpacing": 1,
+       "color": "#8c8c8c",
+       "textAlign": "center",
+       "marginBottom": 14
+      }
+     },
+     "DETACH AND RETURN THIS PART WITH YOUR PAYMENT"
+    ],
+    [
+     "view",
+     {
+      "style": {
+       "flexDirection": "row",
+       "gap": 20,
+       "alignItems": "flex-start"
+      }
+     },
+     [
+      "view",
+      {
+       "style": {
+        "width": 120
+       }
+      },
+      [
+       "text",
+       {
+        "style": {
+         "fontSize": 7,
+         "letterSpacing": 0.8,
+         "color": "#8c8c8c",
+         "marginBottom": 5
+        }
+       },
+       "REMIT TO"
+      ],
+      [
+       "each",
+       "remitTo",
+       [
+        "text",
+        {
+         "style": {
+          "color": "#111111"
+         }
+        },
+        [
+         "field",
+         "line"
+        ]
+       ]
+      ]
+     ],
+     [
+      "view",
+      {
+       "style": {
+        "flex": 1,
+        "gap": 4
+       }
+      },
+      [
+       "view",
+       {
+        "style": {
+         "flexDirection": "row",
+         "justifyContent": "space-between"
+        }
+       },
+       [
+        "text",
+        {
+         "style": {
+          "flex": "none",
+          "fontSize": 8,
+          "color": "#8c8c8c"
+         }
+        },
+        "Account"
+       ],
+       [
+        "text",
+        {
+         "style": {
+          "color": "#111111"
+         }
+        },
+        [
+         "field",
+         "accountNumber"
+        ]
+       ]
+      ],
+      [
+       "view",
+       {
+        "style": {
+         "flexDirection": "row",
+         "justifyContent": "space-between"
+        }
+       },
+       [
+        "text",
+        {
+         "style": {
+          "flex": "none",
+          "fontSize": 8,
+          "color": "#8c8c8c"
+         }
+        },
+        "Customer"
+       ],
+       [
+        "text",
+        {
+         "style": {
+          "color": "#111111"
+         }
+        },
+        [
+         "field",
+         "customerName"
+        ]
+       ]
+      ],
+      [
+       "view",
+       {
+        "style": {
+         "flexDirection": "row",
+         "justifyContent": "space-between"
+        }
+       },
+       [
+        "text",
+        {
+         "style": {
+          "flex": "none",
+          "fontSize": 8,
+          "color": "#8c8c8c"
+         }
+        },
+        "Amount due by ",
+        [
+         "field",
+         "dueDate"
+        ]
+       ],
+       [
+        "text",
+        {
+         "style": {
+          "fontWeight": "bold",
+          "color": "#111111",
+          "fontVariantNumeric": "tabular-nums"
+         }
+        },
+        [
+         "field",
+         "closingBalance"
+        ]
+       ]
+      ],
+      [
+       "view",
+       {
+        "style": {
+         "flexDirection": "row",
+         "justifyContent": "space-between",
+         "alignItems": "flex-end",
+         "marginTop": 6
+        }
+       },
+       [
+        "text",
+        {
+         "style": {
+          "flex": "none",
+          "fontSize": 8,
+          "color": "#8c8c8c"
+         }
+        },
+        "Amount enclosed"
+       ],
+       [
+        "view",
+        {
+         "style": {
+          "width": 110,
+          "height": 20,
+          "borderWidth": "0.75 solid #111111"
+         }
+        }
+       ]
+      ]
+     ],
+     [
+      "view",
+      {
+       "style": {
+        "width": 150,
+        "alignItems": "flex-end"
+       }
+      },
+      [
+       "barcode",
+       {
+        "format": "code128",
+        "value": [
+         "field",
+         "accountNumber"
+        ],
+        "alt": "Code 128 barcode of the account number for payment processing",
+        "style": {
+         "width": 150,
+         "height": 38
+        }
+       }
+      ],
+      [
+       "text",
+       {
+        "style": {
+         "fontFamily": "Courier",
+         "fontSize": 8.5,
+         "color": "#111111",
+         "marginTop": 4,
+         "letterSpacing": 1
+        }
+       },
+       [
+        "field",
+        "accountNumber"
+       ]
+      ]
+     ]
+    ]
+   ],
+   [
+    "view",
+    {
+     "fixed": true,
+     "style": {
+      "position": "absolute",
+      "left": 44,
+      "right": 44,
+      "bottom": 26,
+      "flexDirection": "row",
+      "justifyContent": "space-between",
+      "paddingTop": 8,
+      "borderTop": "0.5 solid #e5e5e5",
+      "fontSize": 7.5,
+      "color": "#8c8c8c"
+     }
+    },
+    [
+     "text",
+     {},
+     [
+      "field",
+      "companyName"
+     ],
+     "  ·  Statement for ",
+     [
+      "field",
+      "accountNumber"
+     ],
+     "  ·  ",
+     [
+      "field",
+      "statementDate"
+     ]
+    ],
+    [
+     "text",
+     {
+      "pageNumberText": "Page {pageNumber} of {totalPages}"
+     }
+    ]
+   ]
+  ]
+ ]
+}

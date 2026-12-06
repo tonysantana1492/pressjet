@@ -403,25 +403,26 @@
     },
     {
       "id": "template-starters",
-      "name": "Starter templates",
+      "name": "Template catalog",
       "group": "Templates",
-      "description": "Start from bundled dispatch-slip, dispatch-list and section-report templates in the npm package, and from the invoice, statement and shipping-label examples in the template gallery.",
-      "docs": "examples/index.md",
+      "description": "Start from about 30 ready-to-use templates in a neutral design (invoices, receipts, quotes, statements, payslips, contracts, letters, reports, dashboards, shipping labels, certificates, tickets and badges), each with a preview, sample data, field descriptions and render commands.",
+      "docs": "catalog/index.md",
       "surfaces": [
         "CLI",
+        "HTTP",
         "HTTP SDKs"
       ],
       "published": {
-        "Beta 9": "CLI, HTTP SDKs"
+        "Beta 9": "CLI, HTTP, HTTP SDKs"
       },
       "source": [
-        "sdks/typescript/templates/dispatch-slips.json",
-        "sdks/typescript/templates/section-report.json"
+        "templates/README.md",
+        "templates/invoice-standard/template.json"
       ],
       "checks": [
-        "sdks/typescript/test/native-template.test.ts"
+        "templates/_tools/build.py"
       ],
-      "notes": "The bundled starters ship with the TypeScript package; gallery examples are files in the docs.",
+      "notes": "Templates and sample data are Apache 2.0 in templates/. CI checks every template with pressjet template check.",
       "openapi": []
     },
     {

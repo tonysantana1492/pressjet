@@ -1,0 +1,38 @@
+{
+  "title": "Delivery note",
+  "category": "Logistics",
+  "description": "A delivery note and proof of delivery: supplier and customer blocks, a sidebar with the delivery reference as Code 128, order, vehicle and driver details, an items table with OK, damaged and short checkboxes, remarks, the receiver's signature with name and time, and a tracking QR code.",
+  "size": "A4",
+  "features": [
+    "Logo image",
+    "Code 128 delivery reference",
+    "Sidebar with vehicle and driver details",
+    "Items table with condition checkboxes",
+    "Signature image",
+    "Tracking QR code",
+    "Page numbers"
+  ],
+  "fields": {
+    "logo": "Supplier logo, base64 PNG or JPEG",
+    "supplierName": "Supplier",
+    "supplierTagline": "Line under the supplier name",
+    "supplierAddress": "Supplier address lines: [{line}]",
+    "customerName": "Customer",
+    "customerAddress": "Delivery address lines: [{line}]",
+    "reference": "Delivery reference, also encoded in the Code 128 barcode",
+    "sidebar": "Sidebar groups: [{heading, rows: [{label, value}]}]",
+    "items": "Items: [{code, description, detail, ordered, delivered, ok, damaged, short}]; ok, damaged and short each hold one object to tick the box, or nothing",
+    "totalOrdered": "Units ordered",
+    "totalDelivered": "Units delivered",
+    "totalsNote": "Note beside the totals",
+    "remarks": "Remarks on delivery",
+    "receivedSignature": "Receiver signature, base64 PNG",
+    "receivedName": "Receiver name",
+    "receivedRole": "Receiver role",
+    "receivedTime": "Time of receipt",
+    "receivedDate": "Date of receipt",
+    "receivedPlace": "Place of receipt",
+    "trackingUrl": "Link encoded in the tracking QR code",
+    "footerNote": "Footer terms"
+  }
+}

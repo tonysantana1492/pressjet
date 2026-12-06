@@ -1,0 +1,287 @@
+{
+  "logo": "asset:logo-leaf.png",
+  "companyName": "Kestrel Audio",
+  "revision": "REV C · DEC 2026",
+  "productImage": "asset:product-headphones.jpg",
+  "modelNumber": "KA-H40",
+  "productName": "Arc 40 Wireless Headphones",
+  "tagline": "Closed-back, over-ear headphones with adaptive noise cancelling and a 40-hour battery.",
+  "highlights": [
+    {
+      "value": "40 h",
+      "label": "Battery, ANC off"
+    },
+    {
+      "value": "−32 dB",
+      "label": "Peak attenuation"
+    },
+    {
+      "value": "268 g",
+      "label": "Weight"
+    }
+  ],
+  "features": [
+    {
+      "title": "Adaptive noise cancelling",
+      "text": "Eight microphones tune cancellation to the fit and the room."
+    },
+    {
+      "title": "Studio tuning",
+      "text": "Beryllium-coated 40 mm drivers with a flat reference curve."
+    },
+    {
+      "title": "All-day comfort",
+      "text": "Memory-foam cushions in replaceable sleeves, 268 g frame."
+    },
+    {
+      "title": "Fast charging",
+      "text": "Ten minutes over USB-C gives five hours of playback."
+    },
+    {
+      "title": "Multipoint",
+      "text": "Connected to two devices at once, switching on the next call."
+    }
+  ],
+  "frequencies": [
+    "63 Hz",
+    "125 Hz",
+    "250 Hz",
+    "500 Hz",
+    "1 kHz",
+    "2 kHz",
+    "4 kHz",
+    "8 kHz"
+  ],
+  "attenuationAnc": [
+    28,
+    32,
+    31,
+    27,
+    22,
+    24,
+    30,
+    33
+  ],
+  "attenuationPassive": [
+    3,
+    5,
+    8,
+    13,
+    18,
+    23,
+    29,
+    33
+  ],
+  "batteryModes": [
+    "ANC off",
+    "ANC on",
+    "Transparency"
+  ],
+  "batteryHours": [
+    40,
+    32,
+    28
+  ],
+  "certifications": [
+    {
+      "mark": "FCC",
+      "scope": "Part 15 Class B"
+    },
+    {
+      "mark": "CE",
+      "scope": "RED 2014/53/EU"
+    },
+    {
+      "mark": "UKCA",
+      "scope": "UK radio rules"
+    },
+    {
+      "mark": "RoHS",
+      "scope": "2011/65/EU"
+    },
+    {
+      "mark": "IPX4",
+      "scope": "Splash resistant"
+    },
+    {
+      "mark": "BT 5.4",
+      "scope": "Bluetooth qualified"
+    }
+  ],
+  "ordering": [
+    {
+      "sku": "KA-H40-BLK",
+      "description": "Arc 40 Wireless Headphones",
+      "finish": "Graphite",
+      "casePack": "6",
+      "msrp": "$349.00"
+    },
+    {
+      "sku": "KA-H40-SLV",
+      "description": "Arc 40 Wireless Headphones",
+      "finish": "Silver",
+      "casePack": "6",
+      "msrp": "$349.00"
+    },
+    {
+      "sku": "KA-H40-SND",
+      "description": "Arc 40 Wireless Headphones",
+      "finish": "Sand",
+      "casePack": "6",
+      "msrp": "$349.00"
+    },
+    {
+      "sku": "KA-EP40-BLK",
+      "description": "Replacement ear cushions, pair",
+      "finish": "Graphite",
+      "casePack": "12",
+      "msrp": "$39.00"
+    },
+    {
+      "sku": "KA-CS40",
+      "description": "Hard-shell travel case",
+      "finish": "Graphite",
+      "casePack": "12",
+      "msrp": "$45.00"
+    }
+  ],
+  "productUrl": "https://kestrel.example/arc-40",
+  "productUrlLabel": "kestrel.example/arc-40",
+  "salesContact": "Dealer and volume orders: sales@kestrel.example  ·  +1 (206) 555-0193  ·  Prices in USD, excluding tax.",
+  "specColumns": [
+    {
+      "groups": [
+        {
+          "group": "ACOUSTICS",
+          "rows": [
+            {
+              "label": "Driver",
+              "value": "40 mm dynamic, beryllium-coated"
+            },
+            {
+              "label": "Frequency response",
+              "value": "5 Hz – 40 kHz"
+            },
+            {
+              "label": "Impedance",
+              "value": "32 Ω"
+            },
+            {
+              "label": "Sensitivity",
+              "value": "102 dB SPL/mW at 1 kHz"
+            },
+            {
+              "label": "Distortion (THD)",
+              "value": "< 0.1% at 1 kHz, 94 dB SPL"
+            }
+          ]
+        },
+        {
+          "group": "NOISE CONTROL",
+          "rows": [
+            {
+              "label": "Noise cancelling",
+              "value": "Hybrid adaptive ANC"
+            },
+            {
+              "label": "Microphones",
+              "value": "8 (6 for ANC, 2 for voice)"
+            },
+            {
+              "label": "Modes",
+              "value": "ANC, Transparency, Off"
+            }
+          ]
+        },
+        {
+          "group": "POWER",
+          "rows": [
+            {
+              "label": "Battery",
+              "value": "Li-ion, 1,100 mAh"
+            },
+            {
+              "label": "Playback",
+              "value": "40 h (ANC off), 32 h (ANC on)"
+            },
+            {
+              "label": "Charging",
+              "value": "USB-C, full in 1 h 50 min"
+            },
+            {
+              "label": "Quick charge",
+              "value": "10 min for 5 h playback"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "groups": [
+        {
+          "group": "CONNECTIVITY",
+          "rows": [
+            {
+              "label": "Bluetooth",
+              "value": "5.4, Class 1, range up to 15 m"
+            },
+            {
+              "label": "Codecs",
+              "value": "LC3, AAC, SBC, aptX Adaptive"
+            },
+            {
+              "label": "Multipoint",
+              "value": "Two simultaneous devices"
+            },
+            {
+              "label": "Wired",
+              "value": "USB-C audio, 3.5 mm analog"
+            }
+          ]
+        },
+        {
+          "group": "PHYSICAL",
+          "rows": [
+            {
+              "label": "Weight",
+              "value": "268 g (9.5 oz)"
+            },
+            {
+              "label": "Folded dimensions",
+              "value": "178 × 152 × 64 mm"
+            },
+            {
+              "label": "Materials",
+              "value": "Aluminum yoke, nylon housing"
+            },
+            {
+              "label": "Water resistance",
+              "value": "IPX4"
+            },
+            {
+              "label": "Operating temperature",
+              "value": "0 – 40 °C"
+            }
+          ]
+        },
+        {
+          "group": "IN THE BOX",
+          "rows": [
+            {
+              "label": "Contents",
+              "value": "Headphones, hard-shell case"
+            },
+            {
+              "label": "Cables",
+              "value": "USB-C (1.2 m), 3.5 mm (1.2 m)"
+            },
+            {
+              "label": "Adapters",
+              "value": "Two-prong flight adapter"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

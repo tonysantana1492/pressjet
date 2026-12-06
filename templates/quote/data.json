@@ -1,0 +1,208 @@
+{
+  "logo": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAHgAAAB4CAQAAACTbf5ZAAABz0lEQVR42u2aQU7DMBBF/1SNEKgsqp6WE8CxuAW3oFuqkJo9IlbrYeoxvLfNonm17HqeKgEAAAAAAADIGp6MQWFxq+toh10Zdo2tFHs/6XSpsKkcHpc3PVoZU9o+tdXz8UWT5u/PtisbwLS3h2E3cjFb7n9+tF39lmYVlUGNZ012vlK4mNmwZ7Wtv/fmv53SCCOMMMIIZ6Z28ZgHvnhI1108iukw8Hw4mbS7XLhIx4/90/luWOHzZqNXSQvjcGWPToObLWu7GAD+5qGV+2eYCOtd4cSZthZh24STZ9pahG0eHlJn2kqE9U1LWTNtJcI6hBNnWvO8FcUDYYQRRhjhRIyYaSsR1nO1zJtpKxG2TTh7piXC/sY8nD3TEmEBOLQufhIPETZ+hbtlWl+EbRPumml9EdZzl+6VaV0R1jct9cm0rgjrEO6WaS32MykeCCOMMMIIJyJfpnVFWM/VslemdUXYNuG+mZYIe5t5uG+mJcICwNWHVtzPMBE2wwoHZdroCNsmHJhpoyOs5y4dk2mDI6xvWorItMER1iEclGmt9/+CKB4II4wwwggn4taZNjjCeq6WMZk2OMK2CUdmWiJslnk4MtMSYQEAAAAAAAAgli/4EqJdMvlW0gAAAABJRU5ErkJggg==",
+  "companyName": "Fieldnote Digital",
+  "companyTagline": "Websites for studios and practices",
+  "companyEmail": "hello@fieldnote.example",
+  "companyWebsite": "fieldnote.example",
+  "number": "Q-2026-0318",
+  "projectTitle": "Website rebuild and content migration",
+  "preparedFor": "Alder & Rowe Architects",
+  "issued": "Dec 6, 2026",
+  "validUntil": "Jan 5, 2027",
+  "clientName": "Alder & Rowe Architects",
+  "clientAddress": [
+    {
+      "line": "Attn: Helena Rowe, Principal"
+    },
+    {
+      "line": "77 SE Taylor Street, Studio 2"
+    },
+    {
+      "line": "Portland, OR 97214"
+    }
+  ],
+  "contactName": "Marcus Lindqvist",
+  "contactRole": "Project lead",
+  "contactLines": [
+    {
+      "line": "marcus@fieldnote.example"
+    },
+    {
+      "line": "(503) 555-0117"
+    }
+  ],
+  "summary": [
+    {
+      "label": "Quote",
+      "value": "Q-2026-0318"
+    },
+    {
+      "label": "Issued",
+      "value": "Dec 6, 2026"
+    },
+    {
+      "label": "Valid until",
+      "value": "Jan 5, 2027"
+    },
+    {
+      "label": "Timeline",
+      "value": "14 weeks"
+    }
+  ],
+  "scope": "Alder & Rowe's current site no longer reflects the practice's portfolio or how clients find it. We will rebuild it on a maintainable CMS, carry over the content that still works, and give the project gallery the room it deserves. The work runs in three phases, each closing with a review and your sign-off.",
+  "scopePoints": [
+    {
+      "line": "A content audit and new structure for about 140 pages"
+    },
+    {
+      "line": "A design system of 12 templates, including a project gallery"
+    },
+    {
+      "line": "A CMS your team can update without a developer"
+    },
+    {
+      "line": "Migration, redirects and an accessibility check before launch"
+    }
+  ],
+  "phases": [
+    {
+      "phase": "Phase 1",
+      "name": "Discovery and strategy",
+      "duration": "Weeks 1 to 3",
+      "subtotal": "$6,300.00",
+      "items": [
+        {
+          "description": "Stakeholder interviews",
+          "detail": "Partners, project leads and two clients",
+          "quantity": "6 sessions",
+          "rate": "$350.00",
+          "amount": "$2,100.00"
+        },
+        {
+          "description": "Content audit",
+          "detail": "Inventory, quality rating and keep, merge or retire for each page",
+          "quantity": "1",
+          "rate": "$2,400.00",
+          "amount": "$2,400.00"
+        },
+        {
+          "description": "Sitemap and information architecture",
+          "detail": "Navigation, URL scheme and page types",
+          "quantity": "1",
+          "rate": "$1,800.00",
+          "amount": "$1,800.00"
+        }
+      ]
+    },
+    {
+      "phase": "Phase 2",
+      "name": "Design",
+      "duration": "Weeks 4 to 8",
+      "subtotal": "$12,040.00",
+      "items": [
+        {
+          "description": "Design system and page templates",
+          "detail": "Type, grid, components and 12 templates for desktop and mobile",
+          "quantity": "1",
+          "rate": "$7,200.00",
+          "amount": "$7,200.00"
+        },
+        {
+          "description": "Project gallery",
+          "detail": "Filtering by sector and year, full-screen image viewer",
+          "quantity": "1",
+          "rate": "$2,600.00",
+          "amount": "$2,600.00"
+        },
+        {
+          "description": "Design revisions",
+          "detail": "Two rounds across all templates",
+          "quantity": "16 hrs",
+          "rate": "$140.00",
+          "amount": "$2,240.00"
+        }
+      ]
+    },
+    {
+      "phase": "Phase 3",
+      "name": "Build and migration",
+      "duration": "Weeks 9 to 14",
+      "subtotal": "$16,670.00",
+      "items": [
+        {
+          "description": "CMS build",
+          "detail": "12 templates, editor roles and media library",
+          "quantity": "1",
+          "rate": "$9,600.00",
+          "amount": "$9,600.00"
+        },
+        {
+          "description": "Content migration",
+          "detail": "Copy, images and metadata, per page",
+          "quantity": "140 pages",
+          "rate": "$28.00",
+          "amount": "$3,920.00"
+        },
+        {
+          "description": "Accessibility and performance QA",
+          "detail": "WCAG 2.2 AA review, fixes and load-time budget",
+          "quantity": "1",
+          "rate": "$1,950.00",
+          "amount": "$1,950.00"
+        },
+        {
+          "description": "Launch and redirect mapping",
+          "detail": "DNS cutover, 301 map and two weeks of support",
+          "quantity": "1",
+          "rate": "$1,200.00",
+          "amount": "$1,200.00"
+        }
+      ]
+    }
+  ],
+  "extras": [
+    {
+      "description": "Project photography",
+      "detail": "Eight completed buildings, one day each, edited set of 20",
+      "price": "$4,800.00"
+    },
+    {
+      "description": "Spanish translation",
+      "detail": "Home, practice and contact pages, about 4,000 words",
+      "price": "$2,900.00"
+    },
+    {
+      "description": "Care plan",
+      "detail": "Updates, backups, uptime monitoring and 3 hours of edits",
+      "price": "$450.00 / mo"
+    }
+  ],
+  "totals": [
+    {
+      "label": "Subtotal, three phases",
+      "value": "$35,010.00"
+    },
+    {
+      "label": "Multi-phase discount (5%)",
+      "value": "−$1,750.50"
+    },
+    {
+      "label": "Sales tax",
+      "value": "Not applicable"
+    }
+  ],
+  "total": "$33,259.50",
+  "deposit": "40% deposit of $13,303.80 on acceptance; the rest at the end of phases 2 and 3.",
+  "terms": [
+    {
+      "line": "Prices are fixed for the scope above and valid until January 5, 2027."
+    },
+    {
+      "line": "Work beyond the scope is quoted separately or billed at $140 per hour."
+    },
+    {
+      "line": "Invoices are due within 14 days. You own the design and code on final payment."
+    }
+  ],
+  "acceptUrl": "https://fieldnote.example/accept/Q-2026-0318"
+}

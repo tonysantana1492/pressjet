@@ -1,0 +1,23 @@
+{
+  "title": "Service agreement",
+  "category": "Business documents",
+  "description": "A multi-page master services agreement in Times-Roman with a title block, parties, recitals, numbered clauses with sub-clauses, signature blocks for both parties, a fee schedule on its own page, a running header from page 2 and an initials line on every page.",
+  "size": "A4",
+  "features": ["Numbered clauses with nested sub-clauses", "Fee schedule table", "Two signature blocks with signature images", "Running header from page 2", "Initials line and page numbers on every page"],
+  "fields": {
+    "logo": "Logo shown above the title, base64 PNG or JPEG",
+    "title": "Agreement title",
+    "agreementNumber": "Agreement number, repeated in the running header",
+    "effectiveDate": "Effective date",
+    "parties": "The two parties: [{role, name, description, shortName, address, representative}]",
+    "recitals": "Recitals: [{letter, text}]",
+    "operativeIntro": "Sentence that introduces the clauses",
+    "clauses": "Clauses: [{number, heading, body, subclauses: [{number, text}]}]",
+    "feeIntro": "Note above the fee schedule",
+    "fees": "Fee schedule rows: [{item, detail, basis, amount}]",
+    "feeTotalLabel": "Label of the fee total",
+    "feeTotal": "Fee total, formatted",
+    "signatureIntro": "Execution sentence above the signatures",
+    "signers": "Signature blocks: [{party, signature, name, title, date}]"
+  }
+}

@@ -11,7 +11,7 @@ PressJet is self-hosted PDF infrastructure written in Rust. It renders PDFs from
 
 ## Does PressJet have templates?
 
-Yes. A template is a JSON layout whose text, images, barcodes and charts bind to data fields and whose lists repeat across pages. Render templates with the CLI, every SDK, MCP or POST /v1/templates/{id}/render; store them on the server in a directory or a versioned registry with preview, activation and rollback; render up to 10,000 records in one batch; and design them in the visual template builder in the browser.
+Yes. A template is a JSON layout whose text, images, barcodes and charts bind to data fields and whose lists repeat across pages. Render templates with the CLI, every SDK, MCP or POST /v1/templates/{id}/render; store them on the server in a directory or a versioned registry with preview, activation and rollback; render up to 10,000 records in one batch; design them in the visual template builder in the browser, or start from the template catalog of about 30 ready-made templates with previews, sample data and render commands.
 
 [Read more](templates.md)
 

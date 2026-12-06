@@ -1,0 +1,1369 @@
+{
+ "v": 1,
+ "root": [
+  "document",
+  {
+   "title": "Payslip",
+   "lang": "en"
+  },
+  [
+   "page",
+   {
+    "size": "A4",
+    "style": {
+     "paddingTop": 44,
+     "paddingBottom": 64,
+     "paddingHorizontal": 44,
+     "fontFamily": "Helvetica",
+     "fontSize": 9,
+     "lineHeight": 1.45,
+     "color": "#262626"
+    }
+   },
+   [
+    "view",
+    {
+     "style": {
+      "flexDirection": "row",
+      "justifyContent": "space-between",
+      "alignItems": "flex-start",
+      "marginBottom": 20
+     }
+    },
+    [
+     "view",
+     {
+      "style": {
+       "flexDirection": "row",
+       "gap": 12,
+       "alignItems": "flex-start"
+      }
+     },
+     [
+      "image",
+      {
+       "src": [
+        "field",
+        "logo"
+       ],
+       "style": {
+        "width": 32,
+        "height": 32
+       }
+      }
+     ],
+     [
+      "view",
+      {},
+      [
+       "text",
+       {
+        "style": {
+         "fontSize": 11.5,
+         "fontWeight": "bold",
+         "color": "#111111"
+        }
+       },
+       [
+        "field",
+        "employerName"
+       ]
+      ],
+      [
+       "each",
+       "employerAddress",
+       [
+        "text",
+        {
+         "style": {
+          "fontSize": 8,
+          "color": "#5c5c5c"
+         }
+        },
+        [
+         "field",
+         "line"
+        ]
+       ]
+      ]
+     ]
+    ],
+    [
+     "view",
+     {
+      "style": {
+       "alignItems": "flex-end"
+      }
+     },
+     [
+      "text",
+      {
+       "style": {
+        "fontSize": 7,
+        "letterSpacing": 0.8,
+        "color": "#8c8c8c",
+        "marginBottom": 4
+       }
+      },
+      "EARNINGS STATEMENT"
+     ],
+     [
+      "text",
+      {
+       "role": "heading",
+       "level": 1,
+       "style": {
+        "fontSize": 24,
+        "fontWeight": "bold",
+        "color": "#111111",
+        "letterSpacing": -0.5,
+        "lineHeight": 1
+       }
+      },
+      [
+       "field",
+       "periodLabel"
+      ]
+     ],
+     [
+      "text",
+      {
+       "style": {
+        "fontSize": 8.5,
+        "color": "#5c5c5c",
+        "marginTop": 6,
+        "fontVariantNumeric": "tabular-nums"
+       }
+      },
+      "No. ",
+      [
+       "field",
+       "slipNumber"
+      ]
+     ]
+    ]
+   ],
+   [
+    "view",
+    {
+     "style": {
+      "flexDirection": "row",
+      "backgroundColor": "#111111",
+      "color": "#ffffff",
+      "padding": "14 20",
+      "gap": 24
+     }
+    },
+    [
+     "view",
+     {
+      "style": {
+       "flex": 1.1,
+       "justifyContent": "center"
+      }
+     },
+     [
+      "text",
+      {
+       "style": {
+        "fontSize": 7,
+        "letterSpacing": 0.8,
+        "color": "#8c8c8c",
+        "marginBottom": 4
+       }
+      },
+      "EMPLOYEE"
+     ],
+     [
+      "text",
+      {
+       "style": {
+        "fontSize": 16,
+        "fontWeight": "bold",
+        "lineHeight": 1.2
+       }
+      },
+      [
+       "field",
+       "employeeName"
+      ]
+     ],
+     [
+      "text",
+      {
+       "style": {
+        "fontSize": 8.5,
+        "color": "#cfcfcf"
+       }
+      },
+      [
+       "field",
+       "employeeRole"
+      ]
+     ]
+    ],
+    [
+     "view",
+     {
+      "style": {
+       "flex": 1,
+       "flexDirection": "row",
+       "flexWrap": "wrap",
+       "gap": "8 0"
+      }
+     },
+     [
+      "each",
+      "employeeDetails",
+      [
+       "view",
+       {
+        "style": {
+         "width": "50%"
+        }
+       },
+       [
+        "text",
+        {
+         "style": {
+          "fontSize": 6.5,
+          "letterSpacing": 0.7,
+          "color": "#8c8c8c"
+         }
+        },
+        [
+         "field",
+         "label"
+        ]
+       ],
+       [
+        "text",
+        {
+         "style": {
+          "fontSize": 8.5,
+          "fontVariantNumeric": "tabular-nums"
+         }
+        },
+        [
+         "field",
+         "value"
+        ]
+       ]
+      ]
+     ]
+    ]
+   ],
+   [
+    "view",
+    {
+     "style": {
+      "flexDirection": "row",
+      "backgroundColor": "#f5f5f5",
+      "padding": "8 20",
+      "gap": 24,
+      "marginBottom": 22
+     }
+    },
+    [
+     "view",
+     {
+      "style": {
+       "flex": 1,
+       "flexDirection": "row",
+       "gap": 8,
+       "alignItems": "baseline"
+      }
+     },
+     [
+      "text",
+      {
+       "style": {
+        "fontSize": 6.5,
+        "letterSpacing": 0.7,
+        "color": "#8c8c8c"
+       }
+      },
+      "PAY PERIOD"
+     ],
+     [
+      "text",
+      {
+       "style": {
+        "fontSize": 8.5,
+        "color": "#111111",
+        "fontVariantNumeric": "tabular-nums"
+       }
+      },
+      [
+       "field",
+       "period"
+      ]
+     ]
+    ],
+    [
+     "view",
+     {
+      "style": {
+       "flex": 1,
+       "flexDirection": "row",
+       "gap": 8,
+       "alignItems": "baseline",
+       "justifyContent": "flex-end"
+      }
+     },
+     [
+      "text",
+      {
+       "style": {
+        "fontSize": 6.5,
+        "letterSpacing": 0.7,
+        "color": "#8c8c8c"
+       }
+      },
+      "PAY DATE"
+     ],
+     [
+      "text",
+      {
+       "style": {
+        "fontSize": 8.5,
+        "color": "#111111",
+        "fontVariantNumeric": "tabular-nums"
+       }
+      },
+      [
+       "field",
+       "payDate"
+      ]
+     ]
+    ]
+   ],
+   [
+    "view",
+    {
+     "style": {
+      "flexDirection": "row",
+      "gap": 24,
+      "alignItems": "flex-start",
+      "marginBottom": 22
+     }
+    },
+    [
+     "view",
+     {
+      "role": "table",
+      "style": {
+       "flex": 1
+      }
+     },
+     [
+      "view",
+      {
+       "role": "row",
+       "fixed": true,
+       "style": {
+        "flexDirection": "row",
+        "paddingBottom": 6,
+        "borderBottom": "1 solid #111111",
+        "fontSize": 7,
+        "letterSpacing": 0.7,
+        "color": "#5c5c5c"
+       }
+      },
+      [
+       "text",
+       {
+        "role": "headerCell",
+        "style": {
+         "flex": 1,
+         "color": "#111111",
+         "fontWeight": "bold"
+        }
+       },
+       "EARNINGS"
+      ],
+      [
+       "text",
+       {
+        "role": "headerCell",
+        "style": {
+         "width": 58,
+         "textAlign": "right"
+        }
+       },
+       "CURRENT"
+      ],
+      [
+       "text",
+       {
+        "role": "headerCell",
+        "style": {
+         "width": 64,
+         "textAlign": "right"
+        }
+       },
+       "YEAR TO DATE"
+      ]
+     ],
+     [
+      "each",
+      "earnings",
+      [
+       "view",
+       {
+        "role": "row",
+        "wrap": false,
+        "style": {
+         "flexDirection": "row",
+         "paddingVertical": 5,
+         "borderBottom": "0.5 solid #e5e5e5",
+         "alignItems": "flex-start"
+        }
+       },
+       [
+        "view",
+        {
+         "role": "cell",
+         "style": {
+          "flex": 1,
+          "paddingRight": 8
+         }
+        },
+        [
+         "text",
+         {
+          "style": {
+           "color": "#111111"
+          }
+         },
+         [
+          "field",
+          "label"
+         ]
+        ],
+        [
+         "text",
+         {
+          "style": {
+           "fontSize": 7.5,
+           "color": "#8c8c8c"
+          }
+         },
+         [
+          "field",
+          "detail"
+         ]
+        ]
+       ],
+       [
+        "text",
+        {
+         "role": "cell",
+         "style": {
+          "width": 58,
+          "textAlign": "right",
+          "color": "#111111",
+          "fontVariantNumeric": "tabular-nums"
+         }
+        },
+        [
+         "field",
+         "current"
+        ]
+       ],
+       [
+        "text",
+        {
+         "role": "cell",
+         "style": {
+          "width": 64,
+          "textAlign": "right",
+          "color": "#5c5c5c",
+          "fontVariantNumeric": "tabular-nums"
+         }
+        },
+        [
+         "field",
+         "ytd"
+        ]
+       ]
+      ]
+     ],
+     [
+      "view",
+      {
+       "role": "row",
+       "wrap": false,
+       "style": {
+        "flexDirection": "row",
+        "paddingVertical": 8,
+        "borderTop": "0.5 solid #111111",
+        "marginTop": -0.5,
+        "fontWeight": "bold",
+        "color": "#111111"
+       }
+      },
+      [
+       "text",
+       {
+        "role": "cell",
+        "style": {
+         "flex": 1
+        }
+       },
+       "Gross pay"
+      ],
+      [
+       "text",
+       {
+        "role": "cell",
+        "style": {
+         "width": 58,
+         "textAlign": "right",
+         "fontVariantNumeric": "tabular-nums"
+        }
+       },
+       [
+        "field",
+        "grossCurrent"
+       ]
+      ],
+      [
+       "text",
+       {
+        "role": "cell",
+        "style": {
+         "width": 64,
+         "textAlign": "right",
+         "fontVariantNumeric": "tabular-nums"
+        }
+       },
+       [
+        "field",
+        "grossYtd"
+       ]
+      ]
+     ]
+    ],
+    [
+     "view",
+     {
+      "role": "table",
+      "style": {
+       "flex": 1
+      }
+     },
+     [
+      "view",
+      {
+       "role": "row",
+       "fixed": true,
+       "style": {
+        "flexDirection": "row",
+        "paddingBottom": 6,
+        "borderBottom": "1 solid #111111",
+        "fontSize": 7,
+        "letterSpacing": 0.7,
+        "color": "#5c5c5c"
+       }
+      },
+      [
+       "text",
+       {
+        "role": "headerCell",
+        "style": {
+         "flex": 1,
+         "color": "#111111",
+         "fontWeight": "bold"
+        }
+       },
+       "DEDUCTIONS"
+      ],
+      [
+       "text",
+       {
+        "role": "headerCell",
+        "style": {
+         "width": 58,
+         "textAlign": "right"
+        }
+       },
+       "CURRENT"
+      ],
+      [
+       "text",
+       {
+        "role": "headerCell",
+        "style": {
+         "width": 64,
+         "textAlign": "right"
+        }
+       },
+       "YEAR TO DATE"
+      ]
+     ],
+     [
+      "each",
+      "deductions",
+      [
+       "view",
+       {
+        "role": "row",
+        "wrap": false,
+        "style": {
+         "flexDirection": "row",
+         "paddingVertical": 5,
+         "borderBottom": "0.5 solid #e5e5e5"
+        }
+       },
+       [
+        "text",
+        {
+         "role": "cell",
+         "style": {
+          "flex": 1,
+          "paddingRight": 8,
+          "color": "#111111"
+         }
+        },
+        [
+         "field",
+         "label"
+        ]
+       ],
+       [
+        "text",
+        {
+         "role": "cell",
+         "style": {
+          "width": 58,
+          "textAlign": "right",
+          "color": "#111111",
+          "fontVariantNumeric": "tabular-nums"
+         }
+        },
+        [
+         "field",
+         "current"
+        ]
+       ],
+       [
+        "text",
+        {
+         "role": "cell",
+         "style": {
+          "width": 64,
+          "textAlign": "right",
+          "color": "#5c5c5c",
+          "fontVariantNumeric": "tabular-nums"
+         }
+        },
+        [
+         "field",
+         "ytd"
+        ]
+       ]
+      ]
+     ],
+     [
+      "view",
+      {
+       "role": "row",
+       "wrap": false,
+       "style": {
+        "flexDirection": "row",
+        "paddingVertical": 8,
+        "borderTop": "0.5 solid #111111",
+        "marginTop": -0.5,
+        "fontWeight": "bold",
+        "color": "#111111"
+       }
+      },
+      [
+       "text",
+       {
+        "role": "cell",
+        "style": {
+         "flex": 1
+        }
+       },
+       "Total deductions"
+      ],
+      [
+       "text",
+       {
+        "role": "cell",
+        "style": {
+         "width": 58,
+         "textAlign": "right",
+         "fontVariantNumeric": "tabular-nums"
+        }
+       },
+       [
+        "field",
+        "deductionsCurrent"
+       ]
+      ],
+      [
+       "text",
+       {
+        "role": "cell",
+        "style": {
+         "width": 64,
+         "textAlign": "right",
+         "fontVariantNumeric": "tabular-nums"
+        }
+       },
+       [
+        "field",
+        "deductionsYtd"
+       ]
+      ]
+     ]
+    ]
+   ],
+   [
+    "view",
+    {
+     "keepTogether": true,
+     "style": {
+      "flexDirection": "row",
+      "gap": 24,
+      "alignItems": "stretch"
+     }
+    },
+    [
+     "view",
+     {
+      "style": {
+       "flex": 1,
+       "borderTop": "1 solid #111111",
+       "paddingTop": 12
+      }
+     },
+     [
+      "text",
+      {
+       "style": {
+        "fontSize": 7,
+        "letterSpacing": 0.7,
+        "color": "#111111",
+        "fontWeight": "bold",
+        "marginBottom": 2
+       }
+      },
+      "WHERE GROSS PAY WENT"
+     ],
+     [
+      "text",
+      {
+       "style": {
+        "fontSize": 8,
+        "color": "#8c8c8c"
+       }
+      },
+      "Share of ",
+      [
+       "field",
+       "grossCurrent"
+      ],
+      " this period"
+     ],
+     [
+      "chart",
+      {
+       "kind": "bar",
+       "horizontal": true,
+       "stacked": true,
+       "grid": false,
+       "legend": "none",
+       "dataTable": true,
+       "alt": "Gross pay split in percent for the period: most goes to net pay, then taxes, retirement and benefits.",
+       "categories": [
+        "field",
+        "splitCategories"
+       ],
+       "axis": {
+        "minimum": 0,
+        "maximum": 100
+       },
+       "series": [
+        {
+         "name": "Net pay",
+         "values": [
+          "field",
+          "splitNet"
+         ],
+         "color": "#111111"
+        },
+        {
+         "name": "Taxes",
+         "values": [
+          "field",
+          "splitTaxes"
+         ],
+         "color": "#5c5c5c"
+        },
+        {
+         "name": "Retirement",
+         "values": [
+          "field",
+          "splitRetirement"
+         ],
+         "color": "#9e9e9e"
+        },
+        {
+         "name": "Benefits",
+         "values": [
+          "field",
+          "splitBenefits"
+         ],
+         "color": "#cfcfcf"
+        }
+       ],
+       "style": {
+        "width": 240,
+        "height": 56,
+        "fontSize": 6.5,
+        "color": "#5c5c5c"
+       }
+      }
+     ],
+     [
+      "view",
+      {
+       "style": {
+        "gap": 0
+       }
+      },
+      [
+       "view",
+       {
+        "style": {
+         "flexDirection": "row",
+         "alignItems": "center",
+         "paddingVertical": 4,
+         "borderBottom": "0.5 solid #e5e5e5"
+        }
+       },
+       [
+        "view",
+        {
+         "style": {
+          "width": 8,
+          "height": 8,
+          "backgroundColor": "#111111",
+          "marginRight": 8
+         }
+        }
+       ],
+       [
+        "text",
+        {
+         "style": {
+          "flex": 1,
+          "color": "#111111"
+         }
+        },
+        "Net pay"
+       ],
+       [
+        "text",
+        {
+         "style": {
+          "width": 44,
+          "textAlign": "right",
+          "color": "#8c8c8c",
+          "fontVariantNumeric": "tabular-nums"
+         }
+        },
+        [
+         "field",
+         "splitNetShare"
+        ]
+       ],
+       [
+        "text",
+        {
+         "style": {
+          "width": 64,
+          "textAlign": "right",
+          "color": "#111111",
+          "fontVariantNumeric": "tabular-nums"
+         }
+        },
+        [
+         "field",
+         "splitNetValue"
+        ]
+       ]
+      ],
+      [
+       "view",
+       {
+        "style": {
+         "flexDirection": "row",
+         "alignItems": "center",
+         "paddingVertical": 4,
+         "borderBottom": "0.5 solid #e5e5e5"
+        }
+       },
+       [
+        "view",
+        {
+         "style": {
+          "width": 8,
+          "height": 8,
+          "backgroundColor": "#5c5c5c",
+          "marginRight": 8
+         }
+        }
+       ],
+       [
+        "text",
+        {
+         "style": {
+          "flex": 1,
+          "color": "#111111"
+         }
+        },
+        "Taxes"
+       ],
+       [
+        "text",
+        {
+         "style": {
+          "width": 44,
+          "textAlign": "right",
+          "color": "#8c8c8c",
+          "fontVariantNumeric": "tabular-nums"
+         }
+        },
+        [
+         "field",
+         "splitTaxesShare"
+        ]
+       ],
+       [
+        "text",
+        {
+         "style": {
+          "width": 64,
+          "textAlign": "right",
+          "color": "#111111",
+          "fontVariantNumeric": "tabular-nums"
+         }
+        },
+        [
+         "field",
+         "splitTaxesValue"
+        ]
+       ]
+      ],
+      [
+       "view",
+       {
+        "style": {
+         "flexDirection": "row",
+         "alignItems": "center",
+         "paddingVertical": 4,
+         "borderBottom": "0.5 solid #e5e5e5"
+        }
+       },
+       [
+        "view",
+        {
+         "style": {
+          "width": 8,
+          "height": 8,
+          "backgroundColor": "#9e9e9e",
+          "marginRight": 8
+         }
+        }
+       ],
+       [
+        "text",
+        {
+         "style": {
+          "flex": 1,
+          "color": "#111111"
+         }
+        },
+        "Retirement"
+       ],
+       [
+        "text",
+        {
+         "style": {
+          "width": 44,
+          "textAlign": "right",
+          "color": "#8c8c8c",
+          "fontVariantNumeric": "tabular-nums"
+         }
+        },
+        [
+         "field",
+         "splitRetirementShare"
+        ]
+       ],
+       [
+        "text",
+        {
+         "style": {
+          "width": 64,
+          "textAlign": "right",
+          "color": "#111111",
+          "fontVariantNumeric": "tabular-nums"
+         }
+        },
+        [
+         "field",
+         "splitRetirementValue"
+        ]
+       ]
+      ],
+      [
+       "view",
+       {
+        "style": {
+         "flexDirection": "row",
+         "alignItems": "center",
+         "paddingVertical": 4
+        }
+       },
+       [
+        "view",
+        {
+         "style": {
+          "width": 8,
+          "height": 8,
+          "backgroundColor": "#cfcfcf",
+          "marginRight": 8
+         }
+        }
+       ],
+       [
+        "text",
+        {
+         "style": {
+          "flex": 1,
+          "color": "#111111"
+         }
+        },
+        "Benefits"
+       ],
+       [
+        "text",
+        {
+         "style": {
+          "width": 44,
+          "textAlign": "right",
+          "color": "#8c8c8c",
+          "fontVariantNumeric": "tabular-nums"
+         }
+        },
+        [
+         "field",
+         "splitBenefitsShare"
+        ]
+       ],
+       [
+        "text",
+        {
+         "style": {
+          "width": 64,
+          "textAlign": "right",
+          "color": "#111111",
+          "fontVariantNumeric": "tabular-nums"
+         }
+        },
+        [
+         "field",
+         "splitBenefitsValue"
+        ]
+       ]
+      ]
+     ]
+    ],
+    [
+     "view",
+     {
+      "style": {
+       "flex": 1,
+       "gap": 12
+      }
+     },
+     [
+      "view",
+      {
+       "style": {
+        "backgroundColor": "#111111",
+        "color": "#ffffff",
+        "padding": "14 18"
+       }
+      },
+      [
+       "text",
+       {
+        "style": {
+         "fontSize": 7,
+         "letterSpacing": 0.8,
+         "color": "#cfcfcf"
+        }
+       },
+       "NET PAY"
+      ],
+      [
+       "text",
+       {
+        "style": {
+         "fontSize": 26,
+         "fontWeight": "bold",
+         "letterSpacing": -0.6,
+         "lineHeight": 1.15,
+         "marginTop": 4,
+         "fontVariantNumeric": "tabular-nums"
+        }
+       },
+       [
+        "field",
+        "netPay"
+       ]
+      ],
+      [
+       "text",
+       {
+        "style": {
+         "fontSize": 8,
+         "color": "#cfcfcf",
+         "marginTop": 4
+        }
+       },
+       [
+        "field",
+        "netPayWords"
+       ]
+      ],
+      [
+       "view",
+       {
+        "style": {
+         "flexDirection": "row",
+         "justifyContent": "space-between",
+         "marginTop": 12,
+         "paddingTop": 8,
+         "borderTop": "0.5 solid #5c5c5c",
+         "fontSize": 8
+        }
+       },
+       [
+        "text",
+        {
+         "style": {
+          "color": "#8c8c8c"
+         }
+        },
+        "Net pay year to date"
+       ],
+       [
+        "text",
+        {
+         "style": {
+          "fontVariantNumeric": "tabular-nums"
+         }
+        },
+        [
+         "field",
+         "netYtd"
+        ]
+       ]
+      ]
+     ],
+     [
+      "view",
+      {
+       "style": {
+        "flexDirection": "row",
+        "gap": 16
+       }
+      },
+      [
+       "view",
+       {
+        "style": {
+         "flex": 1.3
+        }
+       },
+       [
+        "text",
+        {
+         "style": {
+          "fontSize": 7,
+          "letterSpacing": 0.7,
+          "color": "#8c8c8c",
+          "marginBottom": 4
+         }
+        },
+        "PAYMENT"
+       ],
+       [
+        "each",
+        "deposit",
+        [
+         "view",
+         {
+          "style": {
+           "marginBottom": 3
+          }
+         },
+         [
+          "text",
+          {
+           "style": {
+            "fontSize": 7.5,
+            "color": "#8c8c8c",
+            "lineHeight": 1.3
+           }
+          },
+          [
+           "field",
+           "label"
+          ]
+         ],
+         [
+          "text",
+          {
+           "style": {
+            "fontSize": 8.5,
+            "color": "#111111",
+            "lineHeight": 1.3
+           }
+          },
+          [
+           "field",
+           "value"
+          ]
+         ]
+        ]
+       ]
+      ],
+      [
+       "view",
+       {
+        "style": {
+         "flex": 1
+        }
+       },
+       [
+        "text",
+        {
+         "style": {
+          "fontSize": 7,
+          "letterSpacing": 0.7,
+          "color": "#8c8c8c",
+          "marginBottom": 4
+         }
+        },
+        "LEAVE BALANCE"
+       ],
+       [
+        "each",
+        "leave",
+        [
+         "view",
+         {
+          "style": {
+           "marginBottom": 3,
+           "lineHeight": 1.3
+          }
+         },
+         [
+          "text",
+          {
+           "style": {
+            "fontSize": 7.5,
+            "color": "#8c8c8c"
+           }
+          },
+          [
+           "field",
+           "label"
+          ]
+         ],
+         [
+          "text",
+          {
+           "style": {
+            "fontSize": 8.5,
+            "color": "#111111",
+            "fontVariantNumeric": "tabular-nums"
+           }
+          },
+          [
+           "field",
+           "value"
+          ]
+         ]
+        ]
+       ]
+      ]
+     ]
+    ]
+   ],
+   [
+    "view",
+    {
+     "fixed": true,
+     "style": {
+      "position": "absolute",
+      "left": 44,
+      "right": 44,
+      "bottom": 26,
+      "flexDirection": "row",
+      "justifyContent": "space-between",
+      "alignItems": "flex-end",
+      "paddingTop": 8,
+      "borderTop": "0.5 solid #cfcfcf",
+      "fontSize": 7,
+      "color": "#8c8c8c",
+      "gap": 24
+     }
+    },
+    [
+     "view",
+     {
+      "style": {
+       "flex": 1
+      }
+     },
+     [
+      "text",
+      {
+       "style": {
+        "fontWeight": "bold",
+        "color": "#111111",
+        "letterSpacing": 0.8
+       }
+      },
+      "PRIVATE AND CONFIDENTIAL"
+     ],
+     [
+      "text",
+      {},
+      "This statement is for the named employee only. Questions about your pay: ",
+      [
+       "field",
+       "payrollContact"
+      ]
+     ]
+    ],
+    [
+     "text",
+     {
+      "pageNumberText": "Page {pageNumber} of {totalPages}"
+     }
+    ]
+   ]
+  ]
+ ]
+}

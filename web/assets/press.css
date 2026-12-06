@@ -529,3 +529,10 @@
 .press .stack-tiles span{font:500 12px/1 var(--mono);padding:7px 10px;border-radius:6px;background:#efece3}
 .press .stack-row:hover .stack-tiles span{background:#e5e0d3}
 @media (max-width:640px){.press .stack-row{grid-template-columns:1fr;gap:8px}}
+
+.press .catalog-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:20px}
+.press .catalog-card{display:flex;flex-direction:column;gap:6px;color:var(--ink);text-decoration:none}
+.press .catalog-card img{width:100%;aspect-ratio:210/297;object-fit:cover;object-position:top;background:#fff;border:1.5px solid var(--ink);box-shadow:6px 6px 0 rgba(21,39,34,.14)}
+.press .catalog-card .kicker{font:500 10.5px/1.3 var(--mono);letter-spacing:.08em;color:var(--accent-ink);margin-top:6px}
+.press .catalog-card b{font-size:15px;letter-spacing:-.02em}
+.press .catalog-card:hover img{transform:translate(-1px,-1px);box-shadow:7px 7px 0 var(--ink)}

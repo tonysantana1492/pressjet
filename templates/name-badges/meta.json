@@ -1,0 +1,28 @@
+{
+  "title": "Conference name badges",
+  "category": "Certificates and events",
+  "description": "A printable A4 sheet of six conference badges in a two-by-three grid: event logo and name, a large attendee name, title and company, a portrait for speakers, a check-in QR code and a black or outlined role band.",
+  "size": "A4",
+  "features": [
+    "Six badges per sheet with flexWrap",
+    "Logo and speaker portrait",
+    "Check-in QR code",
+    "Role band, solid or outlined"
+  ],
+  "fields": {
+    "attendees": "One record per badge: [{logo, eventName, eventDates, access, firstName, lastName, pronouns, jobTitle, company, attendeeId, photo, roleSolid, roleOutline}]",
+    "logo": "Event logo, base64 PNG",
+    "eventName": "Event name",
+    "eventDates": "Dates and city",
+    "access": "Pass level",
+    "firstName": "First name, printed largest",
+    "lastName": "Last name",
+    "pronouns": "Pronouns, printed after the last name, or an empty string",
+    "jobTitle": "Job title",
+    "company": "Company",
+    "attendeeId": "Attendee ID, printed and encoded in the QR code",
+    "photo": "Portrait: [{src}] for speakers, [] to leave it out",
+    "roleSolid": "Black role band: [{role}] such as SPEAKER or STAFF, or []",
+    "roleOutline": "Outlined role band: [{role}] such as ATTENDEE, or []"
+  }
+}

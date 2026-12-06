@@ -1,0 +1,29 @@
+{
+  "title": "Expense report",
+  "category": "Billing and finance",
+  "description": "A travel and expense claim with an employee and project header, an itemized expenses table, spend by category as a chart and a summary, receipt photo thumbnails, two approval signatures and the reimbursement due.",
+  "size": "LETTER",
+  "features": ["Logo image", "Expenses table with repeated header", "Spend by category bar chart", "Receipt photo thumbnails", "Signature images", "Reimbursement panel", "Page numbers"],
+  "fields": {
+    "logo": "Company logo, base64 PNG or JPEG",
+    "companyName": "Company name",
+    "companyAddress": "Company address, one line for the footer",
+    "reportNumber": "Expense report number",
+    "submitted": "Submission date",
+    "status": "Status label, such as Approved",
+    "reportTitle": "Trip or purpose of the claim",
+    "header": "Employee, department, project and trip facts: [{label, value, detail}]",
+    "expenses": "Expense lines: [{date, category, merchant, description, receipt, amount}]",
+    "expenseNote": "Note under the table",
+    "totalExpenses": "Total of all expense lines, formatted",
+    "categoryNames": "Chart categories: array of category names",
+    "categoryValues": "Chart values: array of numbers in whole dollars, one per category",
+    "categories": "Category summary: [{label, share, value}]",
+    "receipts": "Receipt thumbnails: [{image, ref, caption, amount}]",
+    "totals": "Total and deductions: [{label, value}]",
+    "reimbursement": "Amount reimbursed to the employee, formatted",
+    "paymentNote": "How and when the reimbursement is paid",
+    "approvals": "Signers: [{role, signature, name, title, date}]",
+    "policyNote": "Certification statement"
+  }
+}

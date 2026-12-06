@@ -1,0 +1,122 @@
+{
+  "v": 1,
+  "root": ["document", {"title": "Purchase order", "lang": "en"},
+    ["page", {"size": "LETTER", "style": {"paddingTop": 40, "paddingBottom": 58, "paddingHorizontal": 50, "fontFamily": "Helvetica", "fontSize": 9, "lineHeight": 1.4, "color": "#262626"}},
+
+      ["view", {"style": {"flexDirection": "row", "justifyContent": "space-between", "alignItems": "stretch", "marginBottom": 20}},
+        ["view", {"style": {"justifyContent": "space-between"}},
+          ["view", {"style": {"flexDirection": "row", "gap": 10, "alignItems": "center"}},
+            ["image", {"src": ["field", "logo"], "style": {"width": 30, "height": 30}}],
+            ["view", {},
+              ["text", {"style": {"fontSize": 12, "fontWeight": "bold", "color": "#111111"}}, ["field", "companyName"]],
+              ["text", {"style": {"fontSize": 8, "color": "#5c5c5c"}}, ["field", "companyTagline"]]
+            ]
+          ],
+          ["text", {"role": "heading", "level": 1, "style": {"fontSize": 28, "fontWeight": "bold", "color": "#111111", "letterSpacing": -0.8, "lineHeight": 1, "marginTop": 12}}, "Purchase order"]
+        ],
+        ["view", {"style": {"flexDirection": "row", "borderWidth": "1 solid #111111"}},
+          ["view", {"style": {"padding": "12 14", "justifyContent": "space-between", "width": 150}},
+            ["view", {},
+              ["text", {"style": {"fontSize": 7, "letterSpacing": 0.8, "color": "#8c8c8c", "marginBottom": 3}}, "PO NUMBER"],
+              ["text", {"style": {"fontSize": 14, "fontWeight": "bold", "color": "#111111", "fontVariantNumeric": "tabular-nums"}}, ["field", "number"]]
+            ],
+            ["text", {"style": {"fontSize": 8, "color": "#5c5c5c", "marginTop": 10}}, "Issued ", ["field", "issued"], "  ·  ", ["field", "revision"]]
+          ],
+          ["view", {"style": {"padding": 10, "borderLeft": "0.5 solid #cfcfcf", "justifyContent": "center"}},
+            ["barcode", {"format": "qr", "value": ["field", "poUrl"], "alt": "QR code that opens purchase order PO-2026-04417 in the supplier portal", "style": {"width": 62, "height": 62}}]
+          ]
+        ]
+      ],
+
+      ["view", {"style": {"flexDirection": "row", "borderTop": "1 solid #111111", "borderBottom": "0.5 solid #cfcfcf"}},
+        ["view", {"style": {"flex": 1, "padding": "9 10 10 0"}},
+          ["text", {"style": {"fontSize": 7, "letterSpacing": 0.8, "color": "#8c8c8c", "marginBottom": 5}}, "BUYER"],
+          ["each", "buyer", ["text", {"style": {"fontSize": 8.5, "color": "#262626"}}, ["field", "line"]]]
+        ],
+        ["view", {"style": {"flex": 1, "padding": "9 10 10", "borderLeft": "0.5 solid #e5e5e5"}},
+          ["text", {"style": {"fontSize": 7, "letterSpacing": 0.8, "color": "#8c8c8c", "marginBottom": 5}}, "VENDOR"],
+          ["each", "vendor", ["text", {"style": {"fontSize": 8.5, "color": "#262626"}}, ["field", "line"]]]
+        ],
+        ["view", {"style": {"flex": 1, "padding": "9 10 10", "borderLeft": "0.5 solid #e5e5e5"}},
+          ["text", {"style": {"fontSize": 7, "letterSpacing": 0.8, "color": "#8c8c8c", "marginBottom": 5}}, "SHIP TO"],
+          ["each", "shipTo", ["text", {"style": {"fontSize": 8.5, "color": "#262626"}}, ["field", "line"]]]
+        ],
+        ["view", {"style": {"flex": 1, "padding": "9 0 10 10", "borderLeft": "0.5 solid #e5e5e5"}},
+          ["text", {"style": {"fontSize": 7, "letterSpacing": 0.8, "color": "#8c8c8c", "marginBottom": 5}}, "BILL TO"],
+          ["each", "billTo", ["text", {"style": {"fontSize": 8.5, "color": "#262626"}}, ["field", "line"]]]
+        ]
+      ],
+
+      ["view", {"style": {"flexDirection": "row", "backgroundColor": "#f5f5f5", "marginTop": 10, "marginBottom": 18}},
+        ["each", "terms", ["view", {"style": {"flex": 1, "padding": "8 10"}},
+          ["text", {"style": {"fontSize": 7, "letterSpacing": 0.6, "color": "#8c8c8c", "marginBottom": 2}}, ["field", "label"]],
+          ["text", {"style": {"fontSize": 8.5, "color": "#111111", "fontWeight": "bold"}}, ["field", "value"]]
+        ]]
+      ],
+
+      ["view", {"role": "table", "style": {"marginBottom": 14}},
+        ["view", {"role": "row", "fixed": true, "style": {"flexDirection": "row", "paddingBottom": 6, "borderBottom": "1 solid #111111", "fontSize": 7, "letterSpacing": 0.7, "color": "#5c5c5c"}},
+          ["text", {"role": "headerCell", "style": {"width": 18}}, "#"],
+          ["text", {"role": "headerCell", "style": {"width": 68}}, "SKU"],
+          ["text", {"role": "headerCell", "style": {"flex": 1}}, "DESCRIPTION"],
+          ["text", {"role": "headerCell", "style": {"width": 46, "textAlign": "right"}}, "QTY"],
+          ["text", {"role": "headerCell", "style": {"width": 36, "paddingLeft": 8}}, "UNIT"],
+          ["text", {"role": "headerCell", "style": {"width": 54, "textAlign": "right"}}, "PRICE"],
+          ["text", {"role": "headerCell", "style": {"width": 68, "textAlign": "right"}}, "AMOUNT"]
+        ],
+        ["each", "items", ["view", {"role": "row", "wrap": false, "style": {"flexDirection": "row", "paddingVertical": 6, "borderBottom": "0.5 solid #e5e5e5", "alignItems": "flex-start", "fontVariantNumeric": "tabular-nums"}},
+          ["text", {"role": "cell", "style": {"width": 18, "color": "#8c8c8c"}}, ["field", "line"]],
+          ["text", {"role": "cell", "style": {"width": 68, "fontFamily": "Courier", "fontSize": 8, "color": "#5c5c5c", "paddingTop": 0.5}}, ["field", "sku"]],
+          ["text", {"role": "cell", "style": {"flex": 1, "paddingRight": 10, "color": "#111111"}}, ["field", "description"], ["text", {"style": {"fontSize": 8, "color": "#8c8c8c"}}, "  ·  ", ["field", "detail"]]],
+          ["text", {"role": "cell", "style": {"width": 46, "textAlign": "right", "color": "#111111"}}, ["field", "quantity"]],
+          ["text", {"role": "cell", "style": {"width": 36, "paddingLeft": 8, "color": "#8c8c8c"}}, ["field", "unit"]],
+          ["text", {"role": "cell", "style": {"width": 54, "textAlign": "right"}}, ["field", "unitPrice"]],
+          ["text", {"role": "cell", "style": {"width": 68, "textAlign": "right", "color": "#111111"}}, ["field", "amount"]]
+        ]]
+      ],
+
+      ["view", {"keepTogether": true, "style": {"flexDirection": "row", "gap": 36, "marginBottom": 14, "alignItems": "flex-end"}},
+        ["view", {"wrap": false, "style": {"flex": 1}},
+          ["text", {"style": {"fontSize": 7, "letterSpacing": 0.8, "color": "#8c8c8c"}}, "APPROVED BY"],
+          ["view", {"style": {"flexDirection": "row", "alignItems": "flex-end", "justifyContent": "space-between", "borderBottom": "0.75 solid #111111"}},
+            ["image", {"src": ["field", "signature"], "alt": "Signature of the approver", "style": {"width": 150, "height": 40}}],
+            ["text", {"style": {"fontSize": 8.5, "color": "#5c5c5c", "paddingBottom": 4}}, ["field", "approvedOn"]]
+          ],
+          ["text", {"style": {"fontWeight": "bold", "color": "#111111", "marginTop": 5}}, ["field", "approverName"]],
+          ["text", {"style": {"fontSize": 8.5, "color": "#5c5c5c"}}, ["field", "approverTitle"], ", ", ["field", "companyName"]]
+        ],
+        ["view", {"style": {"width": 220}},
+          ["each", "totals", ["view", {"style": {"flexDirection": "row", "justifyContent": "space-between", "paddingVertical": 3}},
+            ["text", {"style": {"color": "#5c5c5c"}}, ["field", "label"]],
+            ["text", {"style": {"color": "#111111", "fontVariantNumeric": "tabular-nums"}}, ["field", "value"]]
+          ]],
+          ["view", {"style": {"flexDirection": "row", "justifyContent": "space-between", "alignItems": "center", "marginTop": 8, "padding": "10 14", "backgroundColor": "#111111", "color": "#ffffff"}},
+            ["text", {"style": {"fontSize": 7.5, "letterSpacing": 0.8}}, "ORDER TOTAL"],
+            ["text", {"style": {"fontSize": 15, "fontWeight": "bold", "fontVariantNumeric": "tabular-nums"}}, ["field", "total"]]
+          ]
+        ]
+      ],
+
+      ["view", {"keepTogether": true, "style": {"flexDirection": "row", "gap": 36, "paddingTop": 10, "borderTop": "0.5 solid #cfcfcf"}},
+        ["view", {"style": {"flex": 1}},
+          ["text", {"style": {"fontSize": 7, "letterSpacing": 0.8, "color": "#8c8c8c", "marginBottom": 5}}, "CONDITIONS"],
+          ["each", "conditions", ["view", {"style": {"flexDirection": "row", "gap": 8, "paddingVertical": 0.5}},
+            ["text", {"style": {"width": 8, "color": "#8c8c8c"}}, "—"],
+            ["text", {"style": {"flex": 1, "fontSize": 8.5, "color": "#5c5c5c"}}, ["field", "line"]]
+          ]]
+        ],
+        ["view", {"wrap": false, "style": {"width": 220}},
+          ["text", {"style": {"fontSize": 7, "letterSpacing": 0.8, "color": "#8c8c8c"}}, "VENDOR ACKNOWLEDGMENT"],
+          ["view", {"style": {"height": 32, "borderBottom": "0.75 solid #111111"}}],
+          ["text", {"style": {"fontWeight": "bold", "color": "#111111", "marginTop": 5}}, "Name, title and date"],
+          ["text", {"style": {"fontSize": 8.5, "color": "#5c5c5c"}}, "Sign and return to ", ["field", "companyEmail"]]
+        ]
+      ],
+
+      ["view", {"fixed": true, "style": {"position": "absolute", "left": 50, "right": 50, "bottom": 28, "flexDirection": "row", "justifyContent": "space-between", "paddingTop": 8, "borderTop": "0.5 solid #e5e5e5", "fontSize": 7.5, "color": "#8c8c8c"}},
+        ["text", {}, ["field", "companyName"], "  ·  ", ["field", "number"], "  ·  ", ["field", "companyEmail"], "  ·  ", ["field", "companyPhone"]],
+        ["text", {"pageNumberText": "Page {pageNumber} of {totalPages}"}]
+      ]
+    ]
+  ]
+}

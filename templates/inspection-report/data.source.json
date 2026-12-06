@@ -1,0 +1,360 @@
+{
+  "logo": "asset:logo-grid.png",
+  "firmName": "Keystone Building Consultants",
+  "firmContact": "1180 Ocean Boulevard, Long Beach, CA 90802  ·  (562) 555-0187",
+  "reportNumber": "KBC-26-0931",
+  "inspectionType": "ANNUAL PROPERTY CONDITION ASSESSMENT",
+  "propertyName": "Harborview Commons, Building B",
+  "propertyAddress": "410 Pier Avenue, Long Beach, CA 90813  ·  4-story mixed use, built 1998, 62,400 sq ft",
+  "inspectionDate": "Nov 18, 2026",
+  "facts": [
+    {
+      "label": "INSPECTED",
+      "value": "Nov 18, 2026"
+    },
+    {
+      "label": "INSPECTOR",
+      "value": "Marcus Feld, PE"
+    },
+    {
+      "label": "CLIENT",
+      "value": "Bayline Property Trust"
+    },
+    {
+      "label": "WEATHER",
+      "value": "Clear, 64 °F"
+    }
+  ],
+  "score": "68",
+  "rating": "Fair, action required",
+  "ratingFilled": [
+    {
+      "s": "1"
+    },
+    {
+      "s": "1"
+    },
+    {
+      "s": "1"
+    }
+  ],
+  "ratingEmpty": [
+    {
+      "s": "1"
+    },
+    {
+      "s": "1"
+    }
+  ],
+  "ratingScale": "3 of 5 on the Keystone condition scale",
+  "summary": "The building is in fair condition for its age. The envelope, life-safety systems and accessible route perform as intended. Four items failed: corrosion on the domestic water riser and spalling of the parking slab need prompt repair, while facade sealant and the electrical panel need attention within the next six months.",
+  "counts": [
+    {
+      "value": "16",
+      "label": "ITEMS CHECKED"
+    },
+    {
+      "value": "11",
+      "label": "PASSED"
+    },
+    {
+      "value": "4",
+      "label": "FAILED"
+    },
+    {
+      "value": "1",
+      "label": "NOT APPLICABLE"
+    }
+  ],
+  "photos": [
+    {
+      "image": "asset:photo-pipe.jpg",
+      "figure": "FIG. 1",
+      "caption": "Corrosion at domestic water riser valve",
+      "location": "Basement mechanical room  ·  Item 07"
+    },
+    {
+      "image": "asset:photo-concrete.jpg",
+      "figure": "FIG. 2",
+      "caption": "Spalled slab with exposed reinforcement",
+      "location": "Parking level P1, bay 15  ·  Item 05"
+    },
+    {
+      "image": "asset:photo-panel.jpg",
+      "figure": "FIG. 3",
+      "caption": "Switchboard panel 2B, no circuit directory",
+      "location": "Electrical room, level 1  ·  Item 09"
+    },
+    {
+      "image": "asset:photo-facade.jpg",
+      "figure": "FIG. 4",
+      "caption": "Failed sealant at facade panel joints",
+      "location": "North elevation, levels 3 and 4  ·  Item 03"
+    }
+  ],
+  "checklist": [
+    {
+      "ref": "01",
+      "item": "Roof membrane and flashing",
+      "area": "Roof",
+      "condition": "Good",
+      "pass": [
+        {
+          "s": "1"
+        }
+      ],
+      "fail": [],
+      "na": [],
+      "notes": "Seams intact; minor ponding near drain R3."
+    },
+    {
+      "ref": "02",
+      "item": "Roof drains and scuppers",
+      "area": "Roof",
+      "condition": "Fair",
+      "pass": [
+        {
+          "s": "1"
+        }
+      ],
+      "fail": [],
+      "na": [],
+      "notes": "Debris at R3; clear before rainy season."
+    },
+    {
+      "ref": "03",
+      "item": "Exterior facade panels",
+      "area": "Envelope",
+      "condition": "Fair",
+      "pass": [],
+      "fail": [
+        {
+          "s": "1"
+        }
+      ],
+      "na": [],
+      "notes": "Sealant failure at 6 joints, north elevation."
+    },
+    {
+      "ref": "04",
+      "item": "Windows and glazing seals",
+      "area": "Envelope",
+      "condition": "Good",
+      "pass": [
+        {
+          "s": "1"
+        }
+      ],
+      "fail": [],
+      "na": [],
+      "notes": "No fogged units observed."
+    },
+    {
+      "ref": "05",
+      "item": "Structural slab, parking level",
+      "area": "Structure",
+      "condition": "Poor",
+      "pass": [],
+      "fail": [
+        {
+          "s": "1"
+        }
+      ],
+      "na": [],
+      "notes": "Spalling and exposed rebar, bays P1-14 to P1-17."
+    },
+    {
+      "ref": "06",
+      "item": "Stairwells and handrails",
+      "area": "Structure",
+      "condition": "Good",
+      "pass": [
+        {
+          "s": "1"
+        }
+      ],
+      "fail": [],
+      "na": [],
+      "notes": "Handrail heights within code."
+    },
+    {
+      "ref": "07",
+      "item": "Domestic water supply piping",
+      "area": "Plumbing",
+      "condition": "Poor",
+      "pass": [],
+      "fail": [
+        {
+          "s": "1"
+        }
+      ],
+      "na": [],
+      "notes": "Active corrosion at riser valve, basement."
+    },
+    {
+      "ref": "08",
+      "item": "Sanitary drainage",
+      "area": "Plumbing",
+      "condition": "Good",
+      "pass": [
+        {
+          "s": "1"
+        }
+      ],
+      "fail": [],
+      "na": [],
+      "notes": "Camera survey not in scope."
+    },
+    {
+      "ref": "09",
+      "item": "Main electrical switchboard",
+      "area": "Electrical",
+      "condition": "Fair",
+      "pass": [],
+      "fail": [
+        {
+          "s": "1"
+        }
+      ],
+      "na": [],
+      "notes": "Panel 2B missing directory; breaker warm."
+    },
+    {
+      "ref": "10",
+      "item": "Emergency lighting",
+      "area": "Electrical",
+      "condition": "Good",
+      "pass": [
+        {
+          "s": "1"
+        }
+      ],
+      "fail": [],
+      "na": [],
+      "notes": "All fixtures tested on battery for 30 min."
+    },
+    {
+      "ref": "11",
+      "item": "Fire alarm panel",
+      "area": "Life safety",
+      "condition": "Good",
+      "pass": [
+        {
+          "s": "1"
+        }
+      ],
+      "fail": [],
+      "na": [],
+      "notes": "Last certified Aug 14, 2026."
+    },
+    {
+      "ref": "12",
+      "item": "Sprinkler risers and gauges",
+      "area": "Life safety",
+      "condition": "Good",
+      "pass": [
+        {
+          "s": "1"
+        }
+      ],
+      "fail": [],
+      "na": [],
+      "notes": "Gauge readings 82 psi static."
+    },
+    {
+      "ref": "13",
+      "item": "Fire extinguishers",
+      "area": "Life safety",
+      "condition": "Fair",
+      "pass": [
+        {
+          "s": "1"
+        }
+      ],
+      "fail": [],
+      "na": [],
+      "notes": "Two units due for annual service in Jan."
+    },
+    {
+      "ref": "14",
+      "item": "HVAC rooftop units",
+      "area": "Mechanical",
+      "condition": "Fair",
+      "pass": [
+        {
+          "s": "1"
+        }
+      ],
+      "fail": [],
+      "na": [],
+      "notes": "Filters loaded; belt wear on RTU-2."
+    },
+    {
+      "ref": "15",
+      "item": "Elevator",
+      "area": "Conveyance",
+      "condition": "N/A",
+      "pass": [],
+      "fail": [],
+      "na": [
+        {
+          "s": "1"
+        }
+      ],
+      "notes": "Out of service for modernization."
+    },
+    {
+      "ref": "16",
+      "item": "Accessible entrance and ramp",
+      "area": "Accessibility",
+      "condition": "Good",
+      "pass": [
+        {
+          "s": "1"
+        }
+      ],
+      "fail": [],
+      "na": [],
+      "notes": "Slope 1:13, landings compliant."
+    }
+  ],
+  "findings": [
+    {
+      "number": "1",
+      "title": "Replace corroded riser valve and adjacent piping",
+      "recommendation": "Isolate the riser, replace the 3 in. gate valve and 6 ft of piping, and test the system. Inspect the other risers for similar corrosion.",
+      "priority": "HIGH",
+      "timeframe": "Within 30 days",
+      "estimate": "$8,400"
+    },
+    {
+      "number": "2",
+      "title": "Repair spalled parking slab",
+      "recommendation": "Remove loose concrete, treat the reinforcement and patch with repair mortar in bays P1-14 to P1-17. Engage a structural engineer to confirm the extent.",
+      "priority": "HIGH",
+      "timeframe": "Within 60 days",
+      "estimate": "$22,500"
+    },
+    {
+      "number": "3",
+      "title": "Reseal facade panel joints",
+      "recommendation": "Cut out and replace failed sealant at six joints on the north elevation; survey the remaining elevations during the work.",
+      "priority": "MEDIUM",
+      "timeframe": "Within 6 months",
+      "estimate": "$6,900"
+    },
+    {
+      "number": "4",
+      "title": "Service switchboard panel 2B",
+      "recommendation": "Have a licensed electrician perform an infrared scan, retorque connections and install a circuit directory.",
+      "priority": "MEDIUM",
+      "timeframe": "Within 6 months",
+      "estimate": "$1,850"
+    }
+  ],
+  "statement": "This report reflects conditions visible and accessible on the date of inspection. It is not a warranty and does not cover concealed defects, hazardous materials or code compliance beyond the items listed. Estimated total for recommended work: $39,650.",
+  "signature": "asset:signature-a.png",
+  "inspectorName": "Marcus Feld, PE",
+  "inspectorTitle": "Senior Building Inspector, Lic. CA-41877",
+  "signedOn": "Nov 21, 2026"
+}

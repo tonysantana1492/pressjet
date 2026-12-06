@@ -1,0 +1,287 @@
+{
+  "logo": "data:image/png;base64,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",
+  "companyName": "Kestrel Audio",
+  "revision": "REV C · DEC 2026",
+  "productImage": "data:image/jpeg;base64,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",
+  "modelNumber": "KA-H40",
+  "productName": "Arc 40 Wireless Headphones",
+  "tagline": "Closed-back, over-ear headphones with adaptive noise cancelling and a 40-hour battery.",
+  "highlights": [
+    {
+      "value": "40 h",
+      "label": "Battery, ANC off"
+    },
+    {
+      "value": "−32 dB",
+      "label": "Peak attenuation"
+    },
+    {
+      "value": "268 g",
+      "label": "Weight"
+    }
+  ],
+  "features": [
+    {
+      "title": "Adaptive noise cancelling",
+      "text": "Eight microphones tune cancellation to the fit and the room."
+    },
+    {
+      "title": "Studio tuning",
+      "text": "Beryllium-coated 40 mm drivers with a flat reference curve."
+    },
+    {
+      "title": "All-day comfort",
+      "text": "Memory-foam cushions in replaceable sleeves, 268 g frame."
+    },
+    {
+      "title": "Fast charging",
+      "text": "Ten minutes over USB-C gives five hours of playback."
+    },
+    {
+      "title": "Multipoint",
+      "text": "Connected to two devices at once, switching on the next call."
+    }
+  ],
+  "frequencies": [
+    "63 Hz",
+    "125 Hz",
+    "250 Hz",
+    "500 Hz",
+    "1 kHz",
+    "2 kHz",
+    "4 kHz",
+    "8 kHz"
+  ],
+  "attenuationAnc": [
+    28,
+    32,
+    31,
+    27,
+    22,
+    24,
+    30,
+    33
+  ],
+  "attenuationPassive": [
+    3,
+    5,
+    8,
+    13,
+    18,
+    23,
+    29,
+    33
+  ],
+  "batteryModes": [
+    "ANC off",
+    "ANC on",
+    "Transparency"
+  ],
+  "batteryHours": [
+    40,
+    32,
+    28
+  ],
+  "certifications": [
+    {
+      "mark": "FCC",
+      "scope": "Part 15 Class B"
+    },
+    {
+      "mark": "CE",
+      "scope": "RED 2014/53/EU"
+    },
+    {
+      "mark": "UKCA",
+      "scope": "UK radio rules"
+    },
+    {
+      "mark": "RoHS",
+      "scope": "2011/65/EU"
+    },
+    {
+      "mark": "IPX4",
+      "scope": "Splash resistant"
+    },
+    {
+      "mark": "BT 5.4",
+      "scope": "Bluetooth qualified"
+    }
+  ],
+  "ordering": [
+    {
+      "sku": "KA-H40-BLK",
+      "description": "Arc 40 Wireless Headphones",
+      "finish": "Graphite",
+      "casePack": "6",
+      "msrp": "$349.00"
+    },
+    {
+      "sku": "KA-H40-SLV",
+      "description": "Arc 40 Wireless Headphones",
+      "finish": "Silver",
+      "casePack": "6",
+      "msrp": "$349.00"
+    },
+    {
+      "sku": "KA-H40-SND",
+      "description": "Arc 40 Wireless Headphones",
+      "finish": "Sand",
+      "casePack": "6",
+      "msrp": "$349.00"
+    },
+    {
+      "sku": "KA-EP40-BLK",
+      "description": "Replacement ear cushions, pair",
+      "finish": "Graphite",
+      "casePack": "12",
+      "msrp": "$39.00"
+    },
+    {
+      "sku": "KA-CS40",
+      "description": "Hard-shell travel case",
+      "finish": "Graphite",
+      "casePack": "12",
+      "msrp": "$45.00"
+    }
+  ],
+  "productUrl": "https://kestrel.example/arc-40",
+  "productUrlLabel": "kestrel.example/arc-40",
+  "salesContact": "Dealer and volume orders: sales@kestrel.example  ·  +1 (206) 555-0193  ·  Prices in USD, excluding tax.",
+  "specColumns": [
+    {
+      "groups": [
+        {
+          "group": "ACOUSTICS",
+          "rows": [
+            {
+              "label": "Driver",
+              "value": "40 mm dynamic, beryllium-coated"
+            },
+            {
+              "label": "Frequency response",
+              "value": "5 Hz – 40 kHz"
+            },
+            {
+              "label": "Impedance",
+              "value": "32 Ω"
+            },
+            {
+              "label": "Sensitivity",
+              "value": "102 dB SPL/mW at 1 kHz"
+            },
+            {
+              "label": "Distortion (THD)",
+              "value": "< 0.1% at 1 kHz, 94 dB SPL"
+            }
+          ]
+        },
+        {
+          "group": "NOISE CONTROL",
+          "rows": [
+            {
+              "label": "Noise cancelling",
+              "value": "Hybrid adaptive ANC"
+            },
+            {
+              "label": "Microphones",
+              "value": "8 (6 for ANC, 2 for voice)"
+            },
+            {
+              "label": "Modes",
+              "value": "ANC, Transparency, Off"
+            }
+          ]
+        },
+        {
+          "group": "POWER",
+          "rows": [
+            {
+              "label": "Battery",
+              "value": "Li-ion, 1,100 mAh"
+            },
+            {
+              "label": "Playback",
+              "value": "40 h (ANC off), 32 h (ANC on)"
+            },
+            {
+              "label": "Charging",
+              "value": "USB-C, full in 1 h 50 min"
+            },
+            {
+              "label": "Quick charge",
+              "value": "10 min for 5 h playback"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "groups": [
+        {
+          "group": "CONNECTIVITY",
+          "rows": [
+            {
+              "label": "Bluetooth",
+              "value": "5.4, Class 1, range up to 15 m"
+            },
+            {
+              "label": "Codecs",
+              "value": "LC3, AAC, SBC, aptX Adaptive"
+            },
+            {
+              "label": "Multipoint",
+              "value": "Two simultaneous devices"
+            },
+            {
+              "label": "Wired",
+              "value": "USB-C audio, 3.5 mm analog"
+            }
+          ]
+        },
+        {
+          "group": "PHYSICAL",
+          "rows": [
+            {
+              "label": "Weight",
+              "value": "268 g (9.5 oz)"
+            },
+            {
+              "label": "Folded dimensions",
+              "value": "178 × 152 × 64 mm"
+            },
+            {
+              "label": "Materials",
+              "value": "Aluminum yoke, nylon housing"
+            },
+            {
+              "label": "Water resistance",
+              "value": "IPX4"
+            },
+            {
+              "label": "Operating temperature",
+              "value": "0 – 40 °C"
+            }
+          ]
+        },
+        {
+          "group": "IN THE BOX",
+          "rows": [
+            {
+              "label": "Contents",
+              "value": "Headphones, hard-shell case"
+            },
+            {
+              "label": "Cables",
+              "value": "USB-C (1.2 m), 3.5 mm (1.2 m)"
+            },
+            {
+              "label": "Adapters",
+              "value": "Two-prong flight adapter"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,30 @@
+{
+  "title": "Monthly business report",
+  "category": "Reports",
+  "description": "A two-page monthly report with a dark title band, four KPI tiles with change against last month, a 12-month revenue line chart against the prior year, revenue by region as a bar chart with a summary, a top-10 products table and written commentary.",
+  "size": "A4",
+  "features": ["Title band", "KPI tiles", "Line chart", "Bar chart", "Top-10 table", "Running header", "Page numbers"],
+  "fields": {
+    "company": "Company name",
+    "companyUpper": "Company name in capitals, for labels",
+    "period": "Reporting month",
+    "periodUpper": "Reporting month in capitals, for the running header",
+    "preparedBy": "Team that prepared the report",
+    "issued": "Issue date",
+    "confidentiality": "Handling note in the footer",
+    "kpis": "Four tiles: [{label, value, change}]",
+    "months": "Line chart categories, 12 month names",
+    "revenueThisYear": "Line chart values for this year, numbers",
+    "revenuePriorYear": "Line chart values for the prior year, numbers",
+    "author": "Author of the commentary",
+    "commentary": "Commentary paragraphs: [{paragraph}]",
+    "regions": "Bar chart categories",
+    "regionPrevious": "Bar chart values for last month, numbers",
+    "regionCurrent": "Bar chart values for this month, numbers",
+    "regionTable": "Regional summary: [{region, value, change}]",
+    "regionTotal": "Total of all regions, formatted",
+    "regionTotalChange": "Change of the total, formatted",
+    "topProducts": "Top products: [{rank, product, category, units, revenue, share, change}]",
+    "outlook": "Outlook paragraphs: [{paragraph}]"
+  }
+}

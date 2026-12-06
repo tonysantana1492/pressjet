@@ -1,0 +1,258 @@
+{
+  "logo": "asset:logo-leaf.png",
+  "labName": "Calder Analytical Laboratories",
+  "labAddress": [
+    {
+      "line": "2210 Research Parkway, Building C"
+    },
+    {
+      "line": "Madison, WI 53719"
+    }
+  ],
+  "accreditation": "ISO/IEC 17025:2017 accredited, Certificate 4471.01",
+  "labContact": "+1 608 555 0142  ·  results@calderlabs.example",
+  "certificateNumber": "COA-2026-18834",
+  "issued": "Dec 4, 2026",
+  "sampleId": "S26-118407",
+  "sampleInfo": [
+    {
+      "label": "PRODUCT",
+      "value": "Organic rolled oats"
+    },
+    {
+      "label": "LOT / BATCH",
+      "value": "RO-26-1147"
+    },
+    {
+      "label": "SAMPLE ID",
+      "value": "S26-118407"
+    },
+    {
+      "label": "MATRIX",
+      "value": "Cereal grain, dry"
+    },
+    {
+      "label": "CLIENT",
+      "value": "Prairie Mill Foods LLC"
+    },
+    {
+      "label": "CLIENT ORDER",
+      "value": "PO-55102"
+    },
+    {
+      "label": "SAMPLED BY",
+      "value": "Client"
+    },
+    {
+      "label": "QUANTITY",
+      "value": "2 x 500 g"
+    },
+    {
+      "label": "RECEIVED",
+      "value": "Nov 24, 2026"
+    },
+    {
+      "label": "TESTED",
+      "value": "Nov 24 – Dec 2, 2026"
+    },
+    {
+      "label": "CONDITION",
+      "value": "Sealed, intact"
+    },
+    {
+      "label": "STORAGE",
+      "value": "Ambient, 20 °C"
+    }
+  ],
+  "results": [
+    {
+      "test": "Moisture",
+      "group": "Proximate",
+      "method": "AOAC 925.10",
+      "specification": "≤ 12.0",
+      "result": "10.4",
+      "unit": "%",
+      "pass": [
+        {
+          "label": "PASS"
+        }
+      ],
+      "fail": []
+    },
+    {
+      "test": "Protein (N x 6.25)",
+      "group": "Proximate",
+      "method": "AOAC 992.15",
+      "specification": "≥ 12.0",
+      "result": "13.1",
+      "unit": "%",
+      "pass": [
+        {
+          "label": "PASS"
+        }
+      ],
+      "fail": []
+    },
+    {
+      "test": "Total fat",
+      "group": "Proximate",
+      "method": "AOAC 922.06",
+      "specification": "5.0 – 8.0",
+      "result": "6.6",
+      "unit": "%",
+      "pass": [
+        {
+          "label": "PASS"
+        }
+      ],
+      "fail": []
+    },
+    {
+      "test": "Ash",
+      "group": "Proximate",
+      "method": "AOAC 923.03",
+      "specification": "≤ 2.2",
+      "result": "1.8",
+      "unit": "%",
+      "pass": [
+        {
+          "label": "PASS"
+        }
+      ],
+      "fail": []
+    },
+    {
+      "test": "Aerobic plate count",
+      "group": "Microbiology",
+      "method": "AOAC 990.12",
+      "specification": "≤ 10,000",
+      "result": "2,300",
+      "unit": "CFU/g",
+      "pass": [
+        {
+          "label": "PASS"
+        }
+      ],
+      "fail": []
+    },
+    {
+      "test": "Yeast and mold",
+      "group": "Microbiology",
+      "method": "AOAC 997.02",
+      "specification": "≤ 1,000",
+      "result": "1,400",
+      "unit": "CFU/g",
+      "pass": [],
+      "fail": [
+        {
+          "label": "FAIL"
+        }
+      ]
+    },
+    {
+      "test": "Escherichia coli",
+      "group": "Microbiology",
+      "method": "AOAC 991.14",
+      "specification": "< 10",
+      "result": "< 10",
+      "unit": "CFU/g",
+      "pass": [
+        {
+          "label": "PASS"
+        }
+      ],
+      "fail": []
+    },
+    {
+      "test": "Salmonella spp.",
+      "group": "Microbiology",
+      "method": "AOAC 2013.01",
+      "specification": "Absent",
+      "result": "Absent",
+      "unit": "in 25 g",
+      "pass": [
+        {
+          "label": "PASS"
+        }
+      ],
+      "fail": []
+    },
+    {
+      "test": "Gluten",
+      "group": "Allergens",
+      "method": "AOAC 2012.01",
+      "specification": "≤ 20",
+      "result": "< 5",
+      "unit": "mg/kg",
+      "pass": [
+        {
+          "label": "PASS"
+        }
+      ],
+      "fail": []
+    },
+    {
+      "test": "Lead (Pb)",
+      "group": "Heavy metals",
+      "method": "EPA 6020B",
+      "specification": "≤ 0.10",
+      "result": "0.02",
+      "unit": "mg/kg",
+      "pass": [
+        {
+          "label": "PASS"
+        }
+      ],
+      "fail": []
+    },
+    {
+      "test": "Total aflatoxins",
+      "group": "Mycotoxins",
+      "method": "AOAC 2005.08",
+      "specification": "≤ 4.0",
+      "result": "< 0.5",
+      "unit": "µg/kg",
+      "pass": [
+        {
+          "label": "PASS"
+        }
+      ],
+      "fail": []
+    },
+    {
+      "test": "Glyphosate",
+      "group": "Pesticide residues",
+      "method": "LC-MS/MS, SOP 412",
+      "specification": "≤ 0.01",
+      "result": "< 0.01",
+      "unit": "mg/kg",
+      "pass": [
+        {
+          "label": "PASS"
+        }
+      ],
+      "fail": []
+    }
+  ],
+  "verdict": "Does not conform to specification",
+  "conclusion": "Eleven of twelve results meet the client specification PM-OAT-07 rev. 4. Yeast and mold exceeds the limit (1,400 CFU/g against ≤ 1,000 CFU/g). A retest on a second sample from lot RO-26-1147 is recommended before release.",
+  "signatures": [
+    {
+      "role": "ANALYST",
+      "signature": "asset:signature-a.png",
+      "name": "Priya Raman",
+      "title": "Senior Analyst",
+      "date": "Dec 3, 2026"
+    },
+    {
+      "role": "REVIEWED AND APPROVED",
+      "signature": "asset:signature-b.png",
+      "name": "Thomas Adeyemi, PhD",
+      "title": "Quality Manager",
+      "date": "Dec 4, 2026"
+    }
+  ],
+  "verifyUrl": "https://verify.calderlabs.example/COA-2026-18834",
+  "disclaimer": "Results relate only to the sample as received. This certificate may not be reproduced except in full without the written approval of Calder Analytical Laboratories.",
+  "verifyHost": "verify.calderlabs.example"
+}

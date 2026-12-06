@@ -1,0 +1,116 @@
+{
+  "labels": [
+    {
+      "logo": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAHgAAAB4CAQAAACTbf5ZAAABz0lEQVR42u2aQU7DMBBF/1SNEKgsqp6WE8CxuAW3oFuqkJo9IlbrYeoxvLfNonm17HqeKgEAAAAAAADIGp6MQWFxq+toh10Zdo2tFHs/6XSpsKkcHpc3PVoZU9o+tdXz8UWT5u/PtisbwLS3h2E3cjFb7n9+tF39lmYVlUGNZ012vlK4mNmwZ7Wtv/fmv53SCCOMMMIIZ6Z28ZgHvnhI1108iukw8Hw4mbS7XLhIx4/90/luWOHzZqNXSQvjcGWPToObLWu7GAD+5qGV+2eYCOtd4cSZthZh24STZ9pahG0eHlJn2kqE9U1LWTNtJcI6hBNnWvO8FcUDYYQRRhjhRIyYaSsR1nO1zJtpKxG2TTh7piXC/sY8nD3TEmEBOLQufhIPETZ+hbtlWl+EbRPumml9EdZzl+6VaV0R1jct9cm0rgjrEO6WaS32MykeCCOMMMIIJyJfpnVFWM/VslemdUXYNuG+mZYIe5t5uG+mJcICwNWHVtzPMBE2wwoHZdroCNsmHJhpoyOs5y4dk2mDI6xvWorItMER1iEclGmt9/+CKB4II4wwwggn4taZNjjCeq6WMZk2OMK2CUdmWiJslnk4MtMSYQEAAAAAAAAgli/4EqJdMvlW0gAAAABJRU5ErkJggg==",
+      "carrier": "SWIFTLINE",
+      "serviceCode": "P",
+      "shipDate": "07 DEC 2026",
+      "account": "884 017 236",
+      "fromName": "Halden Ceramics Studio",
+      "fromAddress": [
+        {
+          "line": "77 Kiln Row, Unit 4"
+        },
+        {
+          "line": "Asheville, NC 28801"
+        }
+      ],
+      "fromPhone": "(828) 555-0164",
+      "toName": "ORION HOME GOODS, RECEIVING",
+      "toAddress": [
+        {
+          "line": "ATTN: DOCK 6, NIKO PAPPAS"
+        },
+        {
+          "line": "2950 INDUSTRIAL WAY STE 110"
+        }
+      ],
+      "toCity": "SPARKS NV 89431-6517",
+      "toPhone": "(775) 555-0129",
+      "routingData": "89431-6517|RNO|STN 2|SWL710422910836",
+      "route": "RNO 2",
+      "routeDetail": "Reno hub · Station 2 · Zone 08",
+      "package": "1 of 2",
+      "service": "PRIORITY OVERNIGHT",
+      "deliverBy": "TUE 08 DEC\nBY 10:30 AM",
+      "metrics": [
+        {
+          "label": "WEIGHT",
+          "value": "14.2 LB"
+        },
+        {
+          "label": "DIMENSIONS",
+          "value": "18x14x10 IN"
+        },
+        {
+          "label": "DECLARED",
+          "value": "$480.00"
+        },
+        {
+          "label": "SIGNATURE",
+          "value": "REQUIRED"
+        }
+      ],
+      "trackingNumber": "SWL 7104 2291 0836",
+      "trackingValue": "SWL710422910836",
+      "reference": "PO-40318 / Order 10087",
+      "footer": "Shipment SL-2026-77104"
+    },
+    {
+      "logo": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAHgAAAB4CAQAAACTbf5ZAAABz0lEQVR42u2aQU7DMBBF/1SNEKgsqp6WE8CxuAW3oFuqkJo9IlbrYeoxvLfNonm17HqeKgEAAAAAAADIGp6MQWFxq+toh10Zdo2tFHs/6XSpsKkcHpc3PVoZU9o+tdXz8UWT5u/PtisbwLS3h2E3cjFb7n9+tF39lmYVlUGNZ012vlK4mNmwZ7Wtv/fmv53SCCOMMMIIZ6Z28ZgHvnhI1108iukw8Hw4mbS7XLhIx4/90/luWOHzZqNXSQvjcGWPToObLWu7GAD+5qGV+2eYCOtd4cSZthZh24STZ9pahG0eHlJn2kqE9U1LWTNtJcI6hBNnWvO8FcUDYYQRRhjhRIyYaSsR1nO1zJtpKxG2TTh7piXC/sY8nD3TEmEBOLQufhIPETZ+hbtlWl+EbRPumml9EdZzl+6VaV0R1jct9cm0rgjrEO6WaS32MykeCCOMMMIIJyJfpnVFWM/VslemdUXYNuG+mZYIe5t5uG+mJcICwNWHVtzPMBE2wwoHZdroCNsmHJhpoyOs5y4dk2mDI6xvWorItMER1iEclGmt9/+CKB4II4wwwggn4taZNjjCeq6WMZk2OMK2CUdmWiJslnk4MtMSYQEAAAAAAAAgli/4EqJdMvlW0gAAAABJRU5ErkJggg==",
+      "carrier": "SWIFTLINE",
+      "serviceCode": "P",
+      "shipDate": "07 DEC 2026",
+      "account": "884 017 236",
+      "fromName": "Halden Ceramics Studio",
+      "fromAddress": [
+        {
+          "line": "77 Kiln Row, Unit 4"
+        },
+        {
+          "line": "Asheville, NC 28801"
+        }
+      ],
+      "fromPhone": "(828) 555-0164",
+      "toName": "ORION HOME GOODS, RECEIVING",
+      "toAddress": [
+        {
+          "line": "ATTN: DOCK 6, NIKO PAPPAS"
+        },
+        {
+          "line": "2950 INDUSTRIAL WAY STE 110"
+        }
+      ],
+      "toCity": "SPARKS NV 89431-6517",
+      "toPhone": "(775) 555-0129",
+      "routingData": "89431-6517|RNO|STN 2|SWL710422910844",
+      "route": "RNO 2",
+      "routeDetail": "Reno hub · Station 2 · Zone 08",
+      "package": "2 of 2",
+      "service": "PRIORITY OVERNIGHT",
+      "deliverBy": "TUE 08 DEC\nBY 10:30 AM",
+      "metrics": [
+        {
+          "label": "WEIGHT",
+          "value": "9.6 LB"
+        },
+        {
+          "label": "DIMENSIONS",
+          "value": "16x12x8 IN"
+        },
+        {
+          "label": "DECLARED",
+          "value": "$320.00"
+        },
+        {
+          "label": "SIGNATURE",
+          "value": "REQUIRED"
+        }
+      ],
+      "trackingNumber": "SWL 7104 2291 0844",
+      "trackingValue": "SWL710422910844",
+      "reference": "PO-40318 / Order 10087",
+      "footer": "Shipment SL-2026-77104"
+    }
+  ]
+}

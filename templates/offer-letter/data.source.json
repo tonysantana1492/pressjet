@@ -1,0 +1,41 @@
+{
+  "logo": "asset:logo-ring.png",
+  "companyName": "Halden Systems",
+  "companyTagline": "INDUSTRIAL SOFTWARE",
+  "companyAddress": [{"line": "220 Wacker Drive, Floor 14"}, {"line": "Chicago, IL 60606"}, {"line": "people@halden.example"}],
+  "letterDate": "December 6, 2026",
+  "reference": "OFR-2026-118",
+  "candidateName": "Maya R. Okafor",
+  "candidateFirstName": "Maya",
+  "candidateAddress": [{"line": "1735 West Erie Street, Apt. 3B"}, {"line": "Chicago, IL 60622"}],
+  "intro": [
+    {"paragraph": "On behalf of Halden Systems, I am delighted to offer you the position of Senior Product Designer. Everyone you met during the interviews was impressed by your work on field-service tools and by the care you bring to complex workflows. We believe you will make a lasting contribution to the platform team."},
+    {"paragraph": "The main terms of the offer are summarized below. A full employment agreement and our employee handbook will follow under separate cover."}
+  ],
+  "role": [
+    {"label": "POSITION", "value": "Sr. Product Designer"},
+    {"label": "START DATE", "value": "January 11, 2027"},
+    {"label": "LOCATION", "value": "Chicago, hybrid"},
+    {"label": "REPORTS TO", "value": "Daniel Ferreira"}
+  ],
+  "compensation": [
+    {"component": "Base salary", "terms": "Paid semi-monthly, reviewed each March", "value": "$142,000"},
+    {"component": "Annual bonus", "terms": "Target 12% of base, paid on company and individual results", "value": "$17,040"},
+    {"component": "Equity", "terms": "8,000 restricted stock units vesting over four years, one-year cliff; annualized at the current valuation", "value": "$24,000"},
+    {"component": "Sign-on bonus", "terms": "Paid with the first payroll; repayable within the first year", "value": "$10,000"},
+    {"component": "Benefits", "terms": "Medical, dental and vision, 401(k) match up to 5%, 20 days of paid time off, $1,500 learning budget", "value": "$18,600"}
+  ],
+  "totalValue": "$211,640",
+  "contingencies": [
+    {"number": "01", "item": "Satisfactory completion of a background check and verification of the references you provided."},
+    {"number": "02", "item": "Proof of your eligibility to work in the United States, presented within three business days of your start date."},
+    {"number": "03", "item": "Signature of the company's confidentiality and invention assignment agreement before your first day."}
+  ],
+  "closing": [
+    {"paragraph": "We are excited about the prospect of you joining the team. If you have any questions about this offer, please call me directly at (312) 555-0148."}
+  ],
+  "signerName": "Rebecca Lindqvist",
+  "signerTitle": "Vice President, People",
+  "employerSignature": "asset:signature-b.png",
+  "acceptBy": "December 18, 2026"
+}

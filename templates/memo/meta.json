@@ -1,0 +1,25 @@
+{
+  "title": "Internal memo",
+  "category": "Business documents",
+  "description": "A typographic internal memo with a bold masthead, a To, From, CC and Date grid, a prominent subject line, body paragraphs, a short schedule table, an action item checklist and a distribution footer.",
+  "size": "A4",
+  "features": [
+    "Large masthead",
+    "Header grid",
+    "Schedule table",
+    "Action item checklist",
+    "Distribution footer with page numbers"
+  ],
+  "fields": {
+    "organization": "Organization name",
+    "classification": "Handling note shown above the name",
+    "memoNumber": "Memo reference",
+    "header": "Header grid: [{label, value}] such as To, From, CC and Date",
+    "subject": "Subject line",
+    "body": "Body paragraphs: [{paragraph}]",
+    "tableTitle": "Title above the table",
+    "keyDates": "Table rows: [{date, milestone, people}]",
+    "actions": "Action items: [{task, owner, due}]",
+    "distribution": "Distribution list printed in the footer"
+  }
+}

@@ -1,0 +1,28 @@
+{
+  "title": "Credit note",
+  "category": "Billing and finance",
+  "description": "A credit note that references the original invoice, states the reason, lists the returned items with photos and credits the goods, fees and tax, with a stamped CREDIT mark and a QR code to the credit record.",
+  "size": "A4",
+  "features": ["Logo image", "Stamped credit mark", "Returned items table with product photos", "Credited totals", "Invoice balance after credit", "QR code to the credit record", "Page numbers"],
+  "fields": {
+    "logo": "Company logo, base64 PNG or JPEG",
+    "companyName": "Issuer name",
+    "companyTagline": "Short line under the issuer name",
+    "companyAddress": "Issuer address lines: [{line}]",
+    "companyEmail": "Contact email",
+    "companyWebsite": "Website",
+    "number": "Credit note number",
+    "stampDate": "Date printed in the stamp, in capitals",
+    "customerName": "Credited customer",
+    "customerAddress": "Customer address lines: [{line}]",
+    "details": "Dates and references, including the original invoice, in the side column: [{label, value}]",
+    "reasonTitle": "One-line reason for the credit",
+    "reason": "Explanation of the credit",
+    "items": "Returned items: [{image, sku, description, detail, quantity, unitPrice, amount}]",
+    "totals": "Goods, fees and tax lines: [{label, value}]",
+    "totalCredit": "Total amount credited, formatted",
+    "application": "How the credit changes the invoice balance: [{label, value}]",
+    "creditUrl": "Link encoded in the QR code",
+    "notes": "How the credit is applied or refunded"
+  }
+}

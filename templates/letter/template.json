@@ -1,0 +1,48 @@
+{
+  "v": 1,
+  "root": ["document", {"title": "Business letter", "lang": "en"},
+    ["page", {"size": "LETTER", "style": {"paddingTop": 54, "paddingBottom": 66, "paddingHorizontal": 72, "fontFamily": "Times-Roman", "fontSize": 10.5, "lineHeight": 1.42, "color": "#262626"}},
+
+      ["view", {"style": {"flexDirection": "row", "justifyContent": "space-between", "alignItems": "flex-end", "paddingBottom": 14, "borderBottom": "0.5 solid #111111", "marginBottom": 26}},
+        ["view", {"style": {"flexDirection": "row", "alignItems": "center", "gap": 12}},
+          ["image", {"src": ["field", "logo"], "style": {"width": 30, "height": 30}}],
+          ["text", {"style": {"fontSize": 12.5, "letterSpacing": 1.4, "color": "#111111", "lineHeight": 1}}, ["field", "companyName"]]
+        ],
+        ["view", {"style": {"alignItems": "flex-end"}},
+          ["each", "companyLines", ["text", {"style": {"fontSize": 8.5, "color": "#5c5c5c", "lineHeight": 1.35}}, ["field", "line"]]]
+        ]
+      ],
+
+      ["view", {"style": {"flexDirection": "row", "justifyContent": "space-between", "alignItems": "flex-start", "marginBottom": 22}},
+        ["view", {},
+          ["each", "recipientLines", ["text", {"style": {"color": "#111111"}}, ["field", "line"]]]
+        ],
+        ["view", {"style": {"alignItems": "flex-end"}},
+          ["text", {"style": {"color": "#111111"}}, ["field", "date"]],
+          ["text", {"style": {"fontSize": 9, "fontStyle": "italic", "color": "#8c8c8c"}}, ["field", "reference"]]
+        ]
+      ],
+
+      ["text", {"style": {"fontWeight": "bold", "color": "#111111", "marginBottom": 12}}, "Re: ", ["field", "subject"]],
+      ["text", {"style": {"marginBottom": 10}}, ["field", "salutation"]],
+
+      ["each", "paragraphs", ["text", {"style": {"marginBottom": 10, "textAlign": "justify", "hyphens": "auto"}}, ["field", "text"]]],
+
+      ["view", {"keepTogether": true, "style": {"marginTop": 8}},
+        ["text", {}, ["field", "closing"]],
+        ["image", {"src": ["field", "signature"], "alt": "Signature", "style": {"width": 135, "height": 36, "marginVertical": 2}}],
+        ["text", {"style": {"fontWeight": "bold", "color": "#111111"}}, ["field", "signerName"]],
+        ["text", {"style": {"color": "#5c5c5c"}}, ["field", "signerTitle"]],
+        ["view", {"style": {"marginTop": 12, "gap": 1}},
+          ["text", {"style": {"fontSize": 9.5, "color": "#5c5c5c"}}, ["field", "enclosure"]],
+          ["text", {"style": {"fontSize": 9.5, "color": "#5c5c5c"}}, ["field", "copies"]]
+        ]
+      ],
+
+      ["view", {"fixed": true, "style": {"position": "absolute", "left": 72, "right": 72, "bottom": 34, "flexDirection": "row", "justifyContent": "space-between", "paddingTop": 7, "borderTop": "0.5 solid #cfcfcf", "fontSize": 7.5, "color": "#8c8c8c"}},
+        ["text", {}, ["field", "footerLine"]],
+        ["text", {"pageNumberText": "{pageNumber} / {totalPages}"}]
+      ]
+    ]
+  ]
+}

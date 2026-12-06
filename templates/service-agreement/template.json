@@ -1,0 +1,112 @@
+{
+  "v": 1,
+  "root": ["document", {"title": "Master Services Agreement", "lang": "en"},
+    ["page", {"size": "A4", "style": {"paddingTop": 72, "paddingBottom": 76, "paddingHorizontal": 64, "fontFamily": "Times-Roman", "fontSize": 10, "lineHeight": 1.45, "color": "#262626", "orphans": 2, "widows": 2}},
+
+      ["view", {"fixed": true, "hideOnFirstPage": true, "style": {"position": "absolute", "left": 64, "right": 64, "top": 32, "flexDirection": "row", "justifyContent": "space-between", "paddingBottom": 6, "borderBottom": "0.5 solid #cfcfcf", "fontSize": 8, "color": "#8c8c8c"}},
+        ["text", {"style": {"fontStyle": "italic"}}, ["field", "title"]],
+        ["text", {"style": {"letterSpacing": 0.6, "fontVariantNumeric": "tabular-nums"}}, "No. ", ["field", "agreementNumber"]]
+      ],
+
+      ["view", {"style": {"alignItems": "center", "marginBottom": 26}},
+        ["image", {"src": ["field", "logo"], "style": {"width": 26, "height": 26, "marginBottom": 14}}],
+        ["text", {"style": {"fontSize": 8, "letterSpacing": 2, "color": "#5c5c5c", "marginBottom": 6}}, "AGREEMENT NO. ", ["field", "agreementNumber"]],
+        ["text", {"role": "heading", "level": 1, "style": {"fontSize": 26, "color": "#111111", "lineHeight": 1.15, "textAlign": "center"}}, ["field", "title"]],
+        ["view", {"style": {"width": 48, "borderBottom": "0.75 solid #111111", "marginVertical": 12}}],
+        ["text", {"style": {"fontSize": 10, "fontStyle": "italic", "color": "#5c5c5c"}}, "Effective ", ["field", "effectiveDate"]]
+      ],
+
+      ["text", {"style": {"marginBottom": 10}}, "This Agreement is made between:"],
+      ["view", {"style": {"flexDirection": "row", "borderTop": "1 solid #111111", "borderBottom": "0.5 solid #cfcfcf", "marginBottom": 22}},
+        ["each", "parties", ["view", {"style": {"flex": 1, "paddingVertical": 12, "paddingRight": 18}},
+          ["text", {"style": {"fontSize": 7.5, "letterSpacing": 1.2, "color": "#8c8c8c", "marginBottom": 4}}, ["field", "role"]],
+          ["text", {"style": {"fontSize": 11.5, "fontWeight": "bold", "color": "#111111", "lineHeight": 1.3}}, ["field", "name"]],
+          ["text", {"style": {"fontStyle": "italic", "color": "#5c5c5c"}}, ["field", "description"], ", ", ["field", "shortName"]],
+          ["text", {"style": {"fontSize": 9, "color": "#5c5c5c", "marginTop": 4}}, ["field", "address"]],
+          ["text", {"style": {"fontSize": 9, "color": "#5c5c5c"}}, ["field", "representative"]]
+        ]]
+      ],
+
+      ["text", {"keepWithNext": true, "style": {"fontSize": 8, "letterSpacing": 1.6, "fontWeight": "bold", "color": "#111111", "marginBottom": 8}}, "RECITALS"],
+      ["each", "recitals", ["view", {"style": {"flexDirection": "row", "marginBottom": 6}},
+        ["text", {"style": {"width": 22, "color": "#111111"}}, ["field", "letter"]],
+        ["text", {"style": {"flex": 1, "textAlign": "justify"}}, ["field", "text"]]
+      ]],
+      ["text", {"style": {"marginTop": 8, "marginBottom": 22, "fontStyle": "italic", "color": "#111111"}}, ["field", "operativeIntro"]],
+
+      ["each", "clauses", ["view", {"style": {"marginBottom": 14}},
+        ["view", {"keepWithNext": true, "style": {"flexDirection": "row", "alignItems": "baseline", "marginBottom": 5}},
+          ["text", {"style": {"width": 28, "fontSize": 11, "fontWeight": "bold", "color": "#111111"}}, ["field", "number"]],
+          ["text", {"style": {"flex": 1, "fontSize": 11, "fontWeight": "bold", "color": "#111111"}}, ["field", "heading"]]
+        ],
+        ["text", {"keepWithNext": true, "style": {"marginLeft": 28, "marginBottom": 5, "textAlign": "justify"}}, ["field", "body"]],
+        ["each", "subclauses", ["view", {"style": {"flexDirection": "row", "marginLeft": 28, "marginBottom": 4}},
+          ["text", {"style": {"width": 30, "color": "#5c5c5c", "fontVariantNumeric": "tabular-nums"}}, ["field", "number"]],
+          ["text", {"style": {"flex": 1, "textAlign": "justify", "hyphens": "auto"}}, ["field", "text"]]
+        ]]
+      ]],
+
+      ["view", {"keepTogether": true, "style": {"marginTop": 26, "paddingTop": 18, "borderTop": "0.5 solid #cfcfcf"}},
+        ["text", {"style": {"fontSize": 8, "letterSpacing": 1.6, "fontWeight": "bold", "color": "#111111", "marginBottom": 3}}, "EXECUTION"],
+        ["text", {"style": {"fontSize": 14, "color": "#111111", "marginBottom": 10}}, "Signatures"],
+        ["text", {"style": {"textAlign": "justify", "marginBottom": 30}}, ["field", "signatureIntro"]],
+        ["view", {"style": {"flexDirection": "row", "gap": 36}},
+          ["each", "signers", ["view", {"wrap": false, "style": {"flex": 1, "borderTop": "1 solid #111111", "paddingTop": 10}},
+            ["text", {"style": {"fontSize": 7.5, "letterSpacing": 1.2, "color": "#8c8c8c"}}, "FOR AND ON BEHALF OF"],
+            ["text", {"style": {"fontSize": 11.5, "fontWeight": "bold", "color": "#111111", "marginBottom": 18}}, ["field", "party"]],
+            ["image", {"src": ["field", "signature"], "alt": "Signature", "style": {"width": 150, "height": 40}}],
+            ["view", {"style": {"borderTop": "0.75 solid #111111", "paddingTop": 4, "marginBottom": 14}},
+              ["text", {"style": {"fontSize": 7.5, "letterSpacing": 1, "color": "#8c8c8c"}}, "SIGNATURE"]
+            ],
+            ["view", {"style": {"flexDirection": "row", "paddingVertical": 5, "borderBottom": "0.5 solid #cfcfcf"}},
+              ["text", {"style": {"width": 44, "fontSize": 8, "color": "#8c8c8c"}}, "Name"],
+              ["text", {"style": {"flex": 1, "color": "#111111"}}, ["field", "name"]]
+            ],
+            ["view", {"style": {"flexDirection": "row", "paddingVertical": 5, "borderBottom": "0.5 solid #cfcfcf"}},
+              ["text", {"style": {"width": 44, "fontSize": 8, "color": "#8c8c8c"}}, "Title"],
+              ["text", {"style": {"flex": 1, "color": "#111111"}}, ["field", "title"]]
+            ],
+            ["view", {"style": {"flexDirection": "row", "paddingVertical": 5, "borderBottom": "0.5 solid #cfcfcf"}},
+              ["text", {"style": {"width": 44, "fontSize": 8, "color": "#8c8c8c"}}, "Date"],
+              ["text", {"style": {"flex": 1, "color": "#111111"}}, ["field", "date"]]
+            ]
+          ]]
+        ]
+      ],
+
+      ["view", {"break": true},
+        ["text", {"style": {"fontSize": 8, "letterSpacing": 1.6, "fontWeight": "bold", "color": "#111111", "marginBottom": 3}}, "SCHEDULE A"],
+        ["text", {"style": {"fontSize": 14, "color": "#111111", "marginBottom": 4}}, "Fee schedule"],
+        ["text", {"style": {"fontSize": 9, "fontStyle": "italic", "color": "#5c5c5c", "marginBottom": 10}}, ["field", "feeIntro"]],
+        ["view", {"role": "table"},
+          ["view", {"role": "row", "fixed": true, "style": {"flexDirection": "row", "paddingBottom": 5, "borderBottom": "1 solid #111111", "fontFamily": "Helvetica", "fontSize": 7, "letterSpacing": 0.8, "color": "#5c5c5c"}},
+            ["text", {"role": "headerCell", "style": {"flex": 1}}, "SERVICE"],
+            ["text", {"role": "headerCell", "style": {"width": 120}}, "BASIS"],
+            ["text", {"role": "headerCell", "style": {"width": 78, "textAlign": "right"}}, "AMOUNT"]
+          ],
+          ["each", "fees", ["view", {"role": "row", "wrap": false, "style": {"flexDirection": "row", "paddingVertical": 6, "borderBottom": "0.5 solid #e5e5e5", "alignItems": "flex-start"}},
+            ["view", {"role": "cell", "style": {"flex": 1, "paddingRight": 10}},
+              ["text", {"style": {"color": "#111111"}}, ["field", "item"]],
+              ["text", {"style": {"fontSize": 8.5, "color": "#8c8c8c", "fontStyle": "italic"}}, ["field", "detail"]]
+            ],
+            ["text", {"role": "cell", "style": {"width": 120, "fontSize": 9, "color": "#5c5c5c"}}, ["field", "basis"]],
+            ["text", {"role": "cell", "style": {"width": 78, "textAlign": "right", "color": "#111111", "fontVariantNumeric": "tabular-nums"}}, ["field", "amount"]]
+          ]],
+          ["view", {"role": "row", "wrap": false, "style": {"flexDirection": "row", "justifyContent": "space-between", "paddingVertical": 8, "borderBottom": "1 solid #111111"}},
+            ["text", {"role": "cell", "style": {"fontWeight": "bold", "color": "#111111"}}, ["field", "feeTotalLabel"]],
+            ["text", {"role": "cell", "style": {"width": 90, "textAlign": "right", "fontWeight": "bold", "color": "#111111", "fontVariantNumeric": "tabular-nums"}}, ["field", "feeTotal"]]
+          ]
+        ]
+      ],
+
+      ["view", {"fixed": true, "style": {"position": "absolute", "left": 64, "right": 64, "bottom": 32, "flexDirection": "row", "justifyContent": "space-between", "alignItems": "flex-end", "paddingTop": 8, "borderTop": "0.5 solid #cfcfcf", "fontSize": 8, "color": "#8c8c8c"}},
+        ["view", {"style": {"flexDirection": "row", "alignItems": "flex-end", "gap": 8}},
+          ["text", {"style": {"fontSize": 7, "letterSpacing": 1}}, "INITIALS"],
+          ["view", {"style": {"width": 44, "height": 14, "borderBottom": "0.75 solid #5c5c5c"}}],
+          ["view", {"style": {"width": 44, "height": 14, "borderBottom": "0.75 solid #5c5c5c"}}]
+        ],
+        ["text", {"style": {"fontVariantNumeric": "tabular-nums"}, "pageNumberText": "Page {pageNumber} of {totalPages}"}]
+      ]
+    ]
+  ]
+}

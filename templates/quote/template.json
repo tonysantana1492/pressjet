@@ -1,0 +1,165 @@
+{
+  "v": 1,
+  "root": ["document", {"title": "Quote", "lang": "en"},
+    ["page", {"size": "LETTER", "style": {"paddingTop": 54, "paddingBottom": 66, "paddingHorizontal": 54, "fontFamily": "Helvetica", "fontSize": 9.5, "lineHeight": 1.45, "color": "#262626"}},
+
+      ["view", {"style": {"position": "absolute", "top": 0, "left": 0, "right": 0, "height": 184, "padding": "40 54 0", "backgroundColor": "#111111", "color": "#ffffff"}},
+        ["view", {"style": {"flexDirection": "row", "justifyContent": "space-between", "alignItems": "center", "marginBottom": 34}},
+          ["view", {"style": {"flexDirection": "row", "gap": 10, "alignItems": "center"}},
+            ["view", {"style": {"padding": 5, "backgroundColor": "#ffffff", "borderRadius": 3}},
+              ["image", {"src": ["field", "logo"], "style": {"width": 20, "height": 20}}]
+            ],
+            ["view", {},
+              ["text", {"style": {"fontSize": 11, "fontWeight": "bold"}}, ["field", "companyName"]],
+              ["text", {"style": {"fontSize": 8, "color": "#cfcfcf"}}, ["field", "companyTagline"]]
+            ]
+          ],
+          ["text", {"style": {"fontSize": 7.5, "letterSpacing": 0.8, "color": "#cfcfcf"}}, "QUOTE  ", ["text", {"style": {"color": "#ffffff", "fontWeight": "bold"}}, ["field", "number"]]]
+        ],
+        ["text", {"style": {"fontSize": 7.5, "letterSpacing": 0.8, "color": "#8c8c8c", "marginBottom": 6}}, "PROPOSAL AND QUOTE"],
+        ["text", {"role": "heading", "level": 1, "style": {"fontSize": 24, "fontWeight": "bold", "letterSpacing": -0.5, "lineHeight": 1.1, "maxWidth": 420}}, ["field", "projectTitle"]],
+        ["text", {"style": {"fontSize": 9, "color": "#cfcfcf", "marginTop": 6}}, "Prepared for ", ["field", "preparedFor"], "  ·  Issued ", ["field", "issued"], "  ·  Valid until ", ["field", "validUntil"]]
+      ],
+
+      ["view", {"style": {"marginTop": 156, "flexDirection": "row", "gap": 24, "paddingBottom": 18, "borderBottom": "0.5 solid #cfcfcf", "marginBottom": 24}},
+        ["view", {"style": {"flex": 1}},
+          ["text", {"style": {"fontSize": 7, "letterSpacing": 0.8, "color": "#8c8c8c", "marginBottom": 5}}, "PREPARED FOR"],
+          ["text", {"style": {"fontWeight": "bold", "color": "#111111"}}, ["field", "clientName"]],
+          ["each", "clientAddress", ["text", {"style": {"color": "#5c5c5c"}}, ["field", "line"]]]
+        ],
+        ["view", {"style": {"flex": 1}},
+          ["text", {"style": {"fontSize": 7, "letterSpacing": 0.8, "color": "#8c8c8c", "marginBottom": 5}}, "YOUR CONTACT"],
+          ["text", {"style": {"fontWeight": "bold", "color": "#111111"}}, ["field", "contactName"]],
+          ["text", {"style": {"color": "#5c5c5c"}}, ["field", "contactRole"], ", ", ["field", "companyName"]],
+          ["each", "contactLines", ["text", {"style": {"color": "#5c5c5c"}}, ["field", "line"]]]
+        ],
+        ["view", {"style": {"width": 150, "gap": 4}},
+          ["each", "summary", ["view", {"style": {"flexDirection": "row", "justifyContent": "space-between"}},
+            ["text", {"style": {"fontSize": 8, "color": "#8c8c8c"}}, ["field", "label"]],
+            ["text", {"style": {"fontSize": 9, "color": "#111111", "fontVariantNumeric": "tabular-nums"}}, ["field", "value"]]
+          ]]
+        ]
+      ],
+
+      ["view", {"style": {"flexDirection": "row", "gap": 24, "marginBottom": 28}},
+        ["text", {"role": "heading", "level": 2, "style": {"width": 110, "fontSize": 13, "fontWeight": "bold", "color": "#111111", "lineHeight": 1.2}}, "Scope"],
+        ["view", {"style": {"flex": 1}},
+          ["text", {"style": {"color": "#262626", "textWrap": "pretty", "marginBottom": 10}}, ["field", "scope"]],
+          ["each", "scopePoints", ["view", {"style": {"flexDirection": "row", "gap": 8, "paddingVertical": 2}},
+            ["text", {"style": {"width": 10, "color": "#8c8c8c"}}, "—"],
+            ["text", {"style": {"flex": 1, "color": "#262626"}}, ["field", "line"]]
+          ]]
+        ]
+      ],
+
+      ["view", {"keepWithNext": true, "style": {"flexDirection": "row", "gap": 24, "marginBottom": 10}},
+        ["text", {"role": "heading", "level": 2, "style": {"width": 110, "fontSize": 13, "fontWeight": "bold", "color": "#111111", "lineHeight": 1.2}}, "Fees by phase"],
+        ["text", {"style": {"flex": 1, "color": "#5c5c5c", "paddingTop": 2}}, "Each phase is invoiced when it closes. Quantities are estimates where marked in hours or pages."]
+      ],
+
+      ["view", {"role": "table", "style": {"marginBottom": 20}},
+        ["view", {"role": "row", "fixed": true, "style": {"flexDirection": "row", "paddingBottom": 6, "borderBottom": "1 solid #111111", "fontSize": 7, "letterSpacing": 0.8, "color": "#5c5c5c"}},
+          ["text", {"role": "headerCell", "style": {"flex": 1}}, "WORK"],
+          ["text", {"role": "headerCell", "style": {"width": 64, "textAlign": "right"}}, "QTY"],
+          ["text", {"role": "headerCell", "style": {"width": 70, "textAlign": "right"}}, "RATE"],
+          ["text", {"role": "headerCell", "style": {"width": 80, "textAlign": "right"}}, "AMOUNT"]
+        ],
+        ["each", "phases", ["view", {"style": {}},
+          ["view", {"role": "row", "wrap": false, "keepWithNext": true, "style": {"flexDirection": "row", "alignItems": "baseline", "marginTop": 12, "paddingVertical": 7, "paddingHorizontal": 8, "backgroundColor": "#f5f5f5"}},
+            ["text", {"role": "cell", "style": {"flex": 1, "color": "#111111"}}, ["text", {"style": {"fontSize": 7.5, "letterSpacing": 0.8, "color": "#5c5c5c"}}, ["field", "phase"], "   "], ["text", {"style": {"fontWeight": "bold"}}, ["field", "name"]], ["text", {"style": {"fontSize": 8.5, "color": "#8c8c8c"}}, "   ", ["field", "duration"]]],
+            ["text", {"role": "cell", "style": {"width": 90, "textAlign": "right", "fontWeight": "bold", "color": "#111111", "fontVariantNumeric": "tabular-nums"}}, ["field", "subtotal"]]
+          ],
+          ["each", "items", ["view", {"role": "row", "wrap": false, "style": {"flexDirection": "row", "paddingVertical": 7, "paddingLeft": 8, "borderBottom": "0.5 solid #e5e5e5", "alignItems": "flex-start", "fontVariantNumeric": "tabular-nums"}},
+            ["view", {"role": "cell", "style": {"flex": 1, "paddingRight": 12}},
+              ["text", {"style": {"color": "#111111"}}, ["field", "description"]],
+              ["text", {"style": {"fontSize": 8.5, "color": "#8c8c8c"}}, ["field", "detail"]]
+            ],
+            ["text", {"role": "cell", "style": {"width": 64, "textAlign": "right"}}, ["field", "quantity"]],
+            ["text", {"role": "cell", "style": {"width": 70, "textAlign": "right"}}, ["field", "rate"]],
+            ["text", {"role": "cell", "style": {"width": 80, "textAlign": "right", "color": "#111111"}}, ["field", "amount"]]
+          ]]
+        ]]
+      ],
+
+      ["view", {"keepTogether": true, "style": {"flexDirection": "row", "gap": 24, "marginBottom": 30}},
+        ["view", {"style": {"width": 110}}],
+        ["view", {"style": {"flex": 1, "flexDirection": "row", "justifyContent": "flex-end"}},
+          ["view", {"style": {"width": 260}},
+            ["each", "totals", ["view", {"style": {"flexDirection": "row", "justifyContent": "space-between", "paddingVertical": 4}},
+              ["text", {"style": {"color": "#5c5c5c"}}, ["field", "label"]],
+              ["text", {"style": {"color": "#111111", "fontVariantNumeric": "tabular-nums"}}, ["field", "value"]]
+            ]],
+            ["view", {"style": {"flexDirection": "row", "justifyContent": "space-between", "alignItems": "center", "marginTop": 8, "paddingTop": 10, "borderTop": "2 solid #111111"}},
+              ["text", {"style": {"fontSize": 7.5, "letterSpacing": 0.8, "fontWeight": "bold", "color": "#111111"}}, "QUOTED TOTAL"],
+              ["text", {"style": {"fontSize": 20, "fontWeight": "bold", "color": "#111111", "letterSpacing": -0.4, "fontVariantNumeric": "tabular-nums"}}, ["field", "total"]]
+            ],
+            ["text", {"style": {"fontSize": 8, "color": "#8c8c8c", "marginTop": 6, "textWrap": "pretty"}}, ["field", "deposit"]]
+          ]
+        ]
+      ],
+
+      ["view", {"keepTogether": true, "style": {"flexDirection": "row", "gap": 24, "marginBottom": 28}},
+        ["view", {"style": {"width": 110}},
+          ["text", {"role": "heading", "level": 2, "style": {"fontSize": 13, "fontWeight": "bold", "color": "#111111", "lineHeight": 1.2}}, "Optional extras"],
+          ["text", {"style": {"fontSize": 8, "color": "#8c8c8c", "marginTop": 4}}, "Not included in the total. Tick to add."]
+        ],
+        ["view", {"role": "table", "style": {"flex": 1, "borderTop": "1 solid #111111"}},
+          ["each", "extras", ["view", {"role": "row", "wrap": false, "style": {"flexDirection": "row", "gap": 10, "paddingVertical": 7, "borderBottom": "0.5 solid #e5e5e5", "alignItems": "flex-start"}},
+            ["view", {"role": "cell", "style": {"width": 9, "height": 9, "marginTop": 2, "borderWidth": "0.75 solid #5c5c5c"}}],
+            ["view", {"role": "cell", "style": {"flex": 1}},
+              ["text", {"style": {"color": "#111111"}}, ["field", "description"]],
+              ["text", {"style": {"fontSize": 8.5, "color": "#8c8c8c"}}, ["field", "detail"]]
+            ],
+            ["text", {"role": "cell", "style": {"width": 90, "textAlign": "right", "color": "#111111", "fontVariantNumeric": "tabular-nums"}}, ["field", "price"]]
+          ]]
+        ]
+      ],
+
+      ["view", {"keepTogether": true, "style": {"flexDirection": "row", "gap": 24, "marginBottom": 28}},
+        ["text", {"role": "heading", "level": 2, "style": {"width": 110, "fontSize": 13, "fontWeight": "bold", "color": "#111111", "lineHeight": 1.2}}, "Validity and terms"],
+        ["view", {"style": {"flex": 1}},
+          ["each", "terms", ["view", {"style": {"flexDirection": "row", "gap": 8, "paddingVertical": 2}},
+            ["text", {"style": {"width": 10, "color": "#8c8c8c"}}, "—"],
+            ["text", {"style": {"flex": 1}}, ["field", "line"]]
+          ]]
+        ]
+      ],
+
+      ["view", {"keepTogether": true, "style": {"flexDirection": "row", "gap": 24, "padding": 20, "borderWidth": "1 solid #111111"}},
+        ["view", {"style": {"flex": 1}},
+          ["text", {"role": "heading", "level": 2, "style": {"fontSize": 13, "fontWeight": "bold", "color": "#111111", "marginBottom": 4}}, "Acceptance"],
+          ["text", {"style": {"color": "#5c5c5c", "marginBottom": 22, "textWrap": "pretty"}}, "Sign to accept quote ", ["field", "number"], " and the terms above, or scan the code to accept online."],
+          ["view", {"style": {"flexDirection": "row", "gap": 20}},
+            ["view", {"wrap": false, "style": {"flex": 1.6}},
+              ["view", {"style": {"height": 30, "borderBottomWidth": 0.75, "borderColor": "#111111"}}],
+              ["text", {"style": {"fontSize": 7, "letterSpacing": 0.8, "color": "#8c8c8c", "marginTop": 4}}, "SIGNATURE"]
+            ],
+            ["view", {"wrap": false, "style": {"flex": 1}},
+              ["view", {"style": {"height": 30, "borderBottomWidth": 0.75, "borderColor": "#111111"}}],
+              ["text", {"style": {"fontSize": 7, "letterSpacing": 0.8, "color": "#8c8c8c", "marginTop": 4}}, "DATE"]
+            ]
+          ],
+          ["view", {"style": {"flexDirection": "row", "gap": 20, "marginTop": 14}},
+            ["view", {"wrap": false, "style": {"flex": 1.6}},
+              ["view", {"style": {"height": 22, "borderBottomWidth": 0.75, "borderColor": "#111111"}}],
+              ["text", {"style": {"fontSize": 7, "letterSpacing": 0.8, "color": "#8c8c8c", "marginTop": 4}}, "NAME AND TITLE"]
+            ],
+            ["view", {"wrap": false, "style": {"flex": 1}},
+              ["view", {"style": {"height": 22, "borderBottomWidth": 0.75, "borderColor": "#111111"}}],
+              ["text", {"style": {"fontSize": 7, "letterSpacing": 0.8, "color": "#8c8c8c", "marginTop": 4}}, "PO NUMBER, IF ANY"]
+            ]
+          ]
+        ],
+        ["view", {"style": {"width": 110, "alignItems": "center", "paddingLeft": 20, "borderLeft": "0.5 solid #cfcfcf"}},
+          ["barcode", {"format": "qr", "value": ["field", "acceptUrl"], "alt": "QR code that opens the page to accept this quote online", "style": {"width": 84, "height": 84}}],
+          ["text", {"style": {"fontSize": 7, "letterSpacing": 0.8, "color": "#111111", "marginTop": 8, "textAlign": "center"}}, "ACCEPT ONLINE"]
+        ]
+      ],
+
+      ["view", {"fixed": true, "style": {"position": "absolute", "left": 54, "right": 54, "bottom": 30, "flexDirection": "row", "justifyContent": "space-between", "paddingTop": 8, "borderTop": "0.5 solid #e5e5e5", "fontSize": 7.5, "color": "#8c8c8c"}},
+        ["text", {}, ["field", "companyName"], "  ·  Quote ", ["field", "number"], "  ·  ", ["field", "companyEmail"], "  ·  ", ["field", "companyWebsite"]],
+        ["text", {"pageNumberText": "Page {pageNumber} of {totalPages}"}]
+      ]
+    ]
+  ]
+}

@@ -1,0 +1,133 @@
+{
+  "v": 1,
+  "root": ["document", {"title": "Delivery note", "lang": "en"},
+    ["page", {"size": "A4", "style": {"paddingTop": 40, "paddingBottom": 60, "paddingHorizontal": 40, "fontFamily": "Helvetica", "fontSize": 8.5, "lineHeight": 1.4, "color": "#262626"}},
+
+      ["view", {"style": {"flexDirection": "row", "justifyContent": "space-between", "alignItems": "flex-end", "paddingBottom": 14, "borderBottom": "2 solid #111111", "marginBottom": 18}},
+        ["view", {"style": {"flexDirection": "row", "gap": 12, "alignItems": "center"}},
+          ["image", {"src": ["field", "logo"], "style": {"width": 34, "height": 34}}],
+          ["view", {},
+            ["text", {"style": {"fontSize": 12, "fontWeight": "bold", "color": "#111111"}}, ["field", "supplierName"]],
+            ["text", {"style": {"fontSize": 8, "color": "#5c5c5c"}}, ["field", "supplierTagline"]]
+          ]
+        ],
+        ["view", {"style": {"alignItems": "flex-end"}},
+          ["text", {"style": {"fontSize": 7, "letterSpacing": 0.8, "color": "#8c8c8c"}}, "DELIVERY NOTE  ·  PROOF OF DELIVERY"],
+          ["text", {"role": "heading", "level": 1, "style": {"fontSize": 26, "fontWeight": "bold", "color": "#111111", "letterSpacing": -0.6, "lineHeight": 1.1, "fontVariantNumeric": "tabular-nums"}}, ["field", "reference"]]
+        ]
+      ],
+
+      ["view", {"style": {"flexDirection": "row", "gap": 20}},
+
+        ["view", {"style": {"width": 164, "padding": "14 14 16", "backgroundColor": "#f5f5f5"}},
+          ["text", {"style": {"fontSize": 7, "letterSpacing": 0.8, "color": "#8c8c8c", "marginBottom": 6}}, "DELIVERY REFERENCE"],
+          ["barcode", {"format": "code128", "value": ["field", "reference"], "alt": "Code 128 barcode of the delivery reference", "style": {"width": 136, "height": 38}}],
+          ["text", {"style": {"fontFamily": "Courier", "fontSize": 8.5, "fontWeight": "bold", "color": "#111111", "letterSpacing": 0.8, "textAlign": "center", "marginTop": 3, "marginBottom": 14}}, ["field", "reference"]],
+
+          ["each", "sidebar", ["view", {"style": {"paddingTop": 8, "paddingBottom": 8, "borderTop": "0.5 solid #cfcfcf"}},
+            ["text", {"style": {"fontSize": 7, "letterSpacing": 0.8, "color": "#8c8c8c", "marginBottom": 3}}, ["field", "heading"]],
+            ["each", "rows", ["view", {"style": {"flexDirection": "row", "justifyContent": "space-between", "gap": 6}},
+              ["text", {"style": {"fontSize": 8, "color": "#5c5c5c"}}, ["field", "label"]],
+              ["text", {"style": {"fontSize": 8, "color": "#111111", "textAlign": "right", "fontVariantNumeric": "tabular-nums"}}, ["field", "value"]]
+            ]]
+          ]],
+
+          ["view", {"style": {"marginTop": 6, "paddingTop": 12, "borderTop": "0.5 solid #cfcfcf", "flexDirection": "row", "gap": 10, "alignItems": "center"}},
+            ["barcode", {"format": "qr", "value": ["field", "trackingUrl"], "alt": "QR code that opens the tracking page for this delivery", "style": {"width": 60, "height": 60}}],
+            ["view", {"style": {"flex": 1}},
+              ["text", {"style": {"fontSize": 7, "letterSpacing": 0.8, "color": "#8c8c8c", "marginBottom": 2}}, "TRACK"],
+              ["text", {"style": {"fontSize": 7.5, "color": "#262626"}}, "Scan for live status and the signed copy."]
+            ]
+          ]
+        ],
+
+        ["view", {"style": {"flex": 1}},
+          ["view", {"style": {"flexDirection": "row", "gap": 16, "marginBottom": 18}},
+            ["view", {"style": {"flex": 1}},
+              ["text", {"style": {"fontSize": 7, "letterSpacing": 0.8, "color": "#8c8c8c", "marginBottom": 4}}, "SUPPLIER"],
+              ["text", {"style": {"fontWeight": "bold", "color": "#111111"}}, ["field", "supplierName"]],
+              ["each", "supplierAddress", ["text", {"style": {"color": "#5c5c5c"}}, ["field", "line"]]]
+            ],
+            ["view", {"style": {"flex": 1}},
+              ["text", {"style": {"fontSize": 7, "letterSpacing": 0.8, "color": "#8c8c8c", "marginBottom": 4}}, "DELIVER TO"],
+              ["text", {"style": {"fontWeight": "bold", "color": "#111111"}}, ["field", "customerName"]],
+              ["each", "customerAddress", ["text", {"style": {"color": "#5c5c5c"}}, ["field", "line"]]]
+            ]
+          ],
+
+          ["view", {"role": "table", "style": {"marginBottom": 8}},
+            ["view", {"role": "row", "fixed": true, "style": {"flexDirection": "row", "alignItems": "flex-end", "paddingBottom": 5, "borderBottom": "1 solid #111111", "fontSize": 6.5, "letterSpacing": 0.6, "color": "#5c5c5c"}},
+              ["text", {"role": "headerCell", "style": {"width": 48}}, "CODE"],
+              ["text", {"role": "headerCell", "style": {"flex": 1}}, "DESCRIPTION"],
+              ["text", {"role": "headerCell", "style": {"width": 30, "textAlign": "right"}}, "ORD."],
+              ["text", {"role": "headerCell", "style": {"width": 34, "textAlign": "right"}}, "DELIV."],
+              ["text", {"role": "headerCell", "style": {"width": 26, "textAlign": "center", "marginLeft": 6}}, "OK"],
+              ["text", {"role": "headerCell", "style": {"width": 26, "textAlign": "center"}}, "DMG"],
+              ["text", {"role": "headerCell", "style": {"width": 28, "textAlign": "center"}}, "SHORT"]
+            ],
+            ["each", "items", ["view", {"role": "row", "wrap": false, "style": {"flexDirection": "row", "paddingVertical": 6, "borderBottom": "0.5 solid #e5e5e5", "alignItems": "center"}},
+              ["text", {"role": "cell", "style": {"width": 48, "fontFamily": "Courier", "fontSize": 7.5, "color": "#5c5c5c"}}, ["field", "code"]],
+              ["view", {"role": "cell", "style": {"flex": 1, "paddingRight": 8}},
+                ["text", {"style": {"color": "#111111"}}, ["field", "description"]],
+                ["text", {"style": {"fontSize": 7, "color": "#8c8c8c"}}, ["field", "detail"]]
+              ],
+              ["text", {"role": "cell", "style": {"width": 30, "textAlign": "right", "fontVariantNumeric": "tabular-nums"}}, ["field", "ordered"]],
+              ["text", {"role": "cell", "style": {"width": 34, "textAlign": "right", "fontWeight": "bold", "color": "#111111", "fontVariantNumeric": "tabular-nums"}}, ["field", "delivered"]],
+              ["view", {"role": "cell", "style": {"width": 26, "marginLeft": 6, "alignItems": "center"}},
+                ["view", {"style": {"width": 9, "height": 9, "borderWidth": "0.75 solid #111111", "alignItems": "center", "justifyContent": "center"}},
+                  ["each", "ok", ["view", {"style": {"width": 5, "height": 5, "backgroundColor": "#111111"}}]]
+                ]
+              ],
+              ["view", {"role": "cell", "style": {"width": 26, "alignItems": "center"}},
+                ["view", {"style": {"width": 9, "height": 9, "borderWidth": "0.75 solid #111111", "alignItems": "center", "justifyContent": "center"}},
+                  ["each", "damaged", ["view", {"style": {"width": 5, "height": 5, "backgroundColor": "#111111"}}]]
+                ]
+              ],
+              ["view", {"role": "cell", "style": {"width": 28, "alignItems": "center"}},
+                ["view", {"style": {"width": 9, "height": 9, "borderWidth": "0.75 solid #111111", "alignItems": "center", "justifyContent": "center"}},
+                  ["each", "short", ["view", {"style": {"width": 5, "height": 5, "backgroundColor": "#111111"}}]]
+                ]
+              ]
+            ]],
+            ["view", {"role": "row", "wrap": false, "style": {"flexDirection": "row", "paddingVertical": 6, "fontWeight": "bold", "color": "#111111"}},
+              ["text", {"role": "cell", "style": {"width": 48}}, "Total"],
+              ["text", {"role": "cell", "style": {"flex": 1, "fontWeight": "normal", "fontSize": 7.5, "color": "#8c8c8c"}}, ["field", "totalsNote"]],
+              ["text", {"role": "cell", "style": {"width": 30, "textAlign": "right", "fontVariantNumeric": "tabular-nums"}}, ["field", "totalOrdered"]],
+              ["text", {"role": "cell", "style": {"width": 34, "textAlign": "right", "fontVariantNumeric": "tabular-nums"}}, ["field", "totalDelivered"]],
+              ["view", {"role": "cell", "style": {"width": 86}}]
+            ]
+          ],
+
+          ["view", {"keepTogether": true, "style": {"marginBottom": 16, "padding": "9 12", "borderLeft": "2 solid #111111", "backgroundColor": "#f5f5f5"}},
+            ["text", {"style": {"fontSize": 7, "letterSpacing": 0.8, "color": "#8c8c8c", "marginBottom": 2}}, "REMARKS ON DELIVERY"],
+            ["text", {"style": {"color": "#111111", "textWrap": "pretty"}}, ["field", "remarks"]]
+          ],
+
+          ["view", {"keepTogether": true, "style": {"flexDirection": "row", "gap": 18, "alignItems": "flex-end"}},
+            ["view", {"wrap": false, "style": {"flex": 1}},
+              ["text", {"style": {"fontSize": 7, "letterSpacing": 0.8, "color": "#8c8c8c"}}, "RECEIVED IN GOOD ORDER BY"],
+              ["image", {"src": ["field", "receivedSignature"], "style": {"width": 120, "height": 32, "marginTop": 2}}],
+              ["view", {"style": {"borderTop": "0.75 solid #111111", "paddingTop": 4}},
+                ["text", {"style": {"fontWeight": "bold", "color": "#111111"}}, ["field", "receivedName"]],
+                ["text", {"style": {"fontSize": 7.5, "color": "#5c5c5c"}}, ["field", "receivedRole"]]
+              ]
+            ],
+            ["view", {"wrap": false, "style": {"width": 112}},
+              ["text", {"style": {"fontSize": 7, "letterSpacing": 0.8, "color": "#8c8c8c"}}, "DATE AND TIME"],
+              ["text", {"style": {"fontSize": 11, "fontWeight": "bold", "color": "#111111", "marginTop": 2, "fontVariantNumeric": "tabular-nums"}}, ["field", "receivedTime"]],
+              ["view", {"style": {"borderTop": "0.75 solid #111111", "paddingTop": 4, "marginTop": 4}},
+                ["text", {"style": {"fontSize": 7.5, "color": "#5c5c5c"}}, ["field", "receivedDate"]],
+                ["text", {"style": {"fontSize": 7.5, "color": "#5c5c5c"}}, ["field", "receivedPlace"]]
+              ]
+            ]
+          ]
+        ]
+      ],
+
+      ["view", {"fixed": true, "style": {"position": "absolute", "left": 40, "right": 40, "bottom": 26, "flexDirection": "row", "justifyContent": "space-between", "gap": 24, "paddingTop": 8, "borderTop": "0.5 solid #e5e5e5", "fontSize": 7, "color": "#8c8c8c"}},
+        ["text", {"style": {"flex": 1}}, ["field", "footerNote"]],
+        ["text", {"pageNumberText": "Page {pageNumber} of {totalPages}"}]
+      ]
+    ]
+  ]
+}

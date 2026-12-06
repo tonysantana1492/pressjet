@@ -1,0 +1,114 @@
+{
+  "v": 1,
+  "root": ["document", {"title": "Credit note", "lang": "en"},
+    ["page", {"size": "A4", "style": {"paddingTop": 44, "paddingBottom": 60, "paddingHorizontal": 48, "fontFamily": "Helvetica", "fontSize": 9, "lineHeight": 1.45, "color": "#262626"}},
+
+      ["view", {"style": {"flexDirection": "row", "justifyContent": "space-between", "alignItems": "center", "paddingBottom": 14, "marginBottom": 20, "borderBottom": "0.5 solid #cfcfcf"}},
+        ["view", {"style": {"flexDirection": "row", "gap": 12, "alignItems": "center"}},
+          ["image", {"src": ["field", "logo"], "style": {"width": 28, "height": 28}}],
+          ["view", {},
+            ["text", {"style": {"fontSize": 11.5, "fontWeight": "bold", "color": "#111111"}}, ["field", "companyName"]],
+            ["text", {"style": {"fontSize": 8, "color": "#5c5c5c"}}, ["field", "companyTagline"]]
+          ]
+        ],
+        ["view", {"style": {"alignItems": "flex-end"}},
+          ["each", "companyAddress", ["text", {"style": {"fontSize": 8, "color": "#5c5c5c"}}, ["field", "line"]]]
+        ]
+      ],
+
+      ["view", {"style": {"flexDirection": "row", "gap": 32}},
+
+        ["view", {"style": {"width": 140, "paddingTop": 2}},
+          ["each", "details", ["view", {"style": {"paddingVertical": 6, "borderBottom": "0.5 solid #e5e5e5"}},
+            ["text", {"style": {"fontSize": 7, "letterSpacing": 0.6, "color": "#8c8c8c"}}, ["field", "label"]],
+            ["text", {"style": {"fontSize": 9, "color": "#111111", "fontVariantNumeric": "tabular-nums"}}, ["field", "value"]]
+          ]]
+        ],
+
+        ["view", {"style": {"flex": 1}},
+          ["view", {"style": {"flexDirection": "row", "justifyContent": "space-between", "alignItems": "center", "marginBottom": 16}},
+            ["view", {"style": {"flex": 1}},
+              ["text", {"role": "heading", "level": 1, "style": {"fontSize": 28, "fontWeight": "bold", "color": "#111111", "letterSpacing": -0.7, "lineHeight": 1}}, "Credit note"],
+              ["text", {"style": {"fontSize": 9.5, "color": "#5c5c5c", "marginTop": 6, "fontVariantNumeric": "tabular-nums"}}, "No. ", ["field", "number"]]
+            ],
+            ["view", {"style": {"padding": "10 4"}},
+              ["view", {"style": {"transform": "rotate(-7deg)", "borderWidth": "2.5 solid #8c8c8c", "borderRadius": 4, "padding": 3}},
+                ["view", {"style": {"borderWidth": "0.75 solid #8c8c8c", "borderRadius": 2, "padding": "4 12 5", "alignItems": "center"}},
+                  ["text", {"style": {"fontSize": 24, "fontWeight": "bold", "letterSpacing": 6, "color": "#8c8c8c", "lineHeight": 1}}, "CREDIT"],
+                  ["text", {"style": {"fontSize": 6.5, "letterSpacing": 1.6, "color": "#8c8c8c", "marginTop": 3, "fontFamily": "Courier", "fontWeight": "bold"}}, "ISSUED ", ["field", "stampDate"]]
+                ]
+              ]
+            ]
+          ],
+          ["view", {"style": {"flexDirection": "row", "gap": 20, "paddingVertical": 14, "borderTop": "1 solid #111111", "borderBottom": "0.5 solid #cfcfcf"}},
+            ["view", {"style": {"flex": 1}},
+              ["text", {"style": {"fontSize": 7, "letterSpacing": 0.8, "color": "#8c8c8c", "marginBottom": 5}}, "CREDITED TO"],
+              ["text", {"style": {"fontWeight": "bold", "color": "#111111"}}, ["field", "customerName"]],
+              ["each", "customerAddress", ["text", {"style": {"color": "#5c5c5c"}}, ["field", "line"]]]
+            ],
+            ["view", {"style": {"flex": 1.3}},
+              ["text", {"style": {"fontSize": 7, "letterSpacing": 0.8, "color": "#8c8c8c", "marginBottom": 5}}, "REASON FOR CREDIT"],
+              ["text", {"style": {"fontWeight": "bold", "color": "#111111"}}, ["field", "reasonTitle"]],
+              ["text", {"style": {"fontSize": 8.5, "color": "#5c5c5c", "textWrap": "pretty"}}, ["field", "reason"]]
+            ]
+          ]
+        ]
+      ],
+
+      ["text", {"role": "heading", "level": 2, "keepWithNext": true, "style": {"fontSize": 7, "letterSpacing": 0.8, "color": "#8c8c8c", "marginTop": 22, "marginBottom": 6}}, "RETURNED ITEMS"],
+      ["view", {"role": "table", "style": {"marginBottom": 16}},
+        ["view", {"role": "row", "fixed": true, "style": {"flexDirection": "row", "paddingBottom": 6, "borderBottom": "1 solid #111111", "fontSize": 7, "letterSpacing": 0.7, "color": "#5c5c5c"}},
+          ["text", {"role": "headerCell", "style": {"flex": 1}}, "ITEM"],
+          ["text", {"role": "headerCell", "style": {"width": 72, "textAlign": "right"}}, "RETURNED"],
+          ["text", {"role": "headerCell", "style": {"width": 80, "textAlign": "right"}}, "UNIT PRICE"],
+          ["text", {"role": "headerCell", "style": {"width": 84, "textAlign": "right"}}, "CREDIT"]
+        ],
+        ["each", "items", ["view", {"role": "row", "wrap": false, "style": {"flexDirection": "row", "paddingVertical": 6, "borderBottom": "0.5 solid #e5e5e5", "alignItems": "center", "fontVariantNumeric": "tabular-nums"}},
+          ["view", {"role": "cell", "style": {"flex": 1, "flexDirection": "row", "gap": 10, "alignItems": "center", "paddingRight": 8}},
+            ["image", {"src": ["field", "image"], "alt": "Product photo", "style": {"width": 40, "height": 30}}],
+            ["view", {"style": {"flex": 1}},
+              ["text", {"style": {"color": "#111111"}}, ["field", "description"]],
+              ["text", {"style": {"fontSize": 7.5, "color": "#8c8c8c"}}, ["text", {"style": {"fontFamily": "Courier"}}, ["field", "sku"]], "  ·  ", ["field", "detail"]]
+            ]
+          ],
+          ["text", {"role": "cell", "style": {"width": 72, "textAlign": "right"}}, ["field", "quantity"]],
+          ["text", {"role": "cell", "style": {"width": 80, "textAlign": "right"}}, ["field", "unitPrice"]],
+          ["text", {"role": "cell", "style": {"width": 84, "textAlign": "right", "color": "#111111"}}, ["field", "amount"]]
+        ]]
+      ],
+
+      ["view", {"keepTogether": true, "style": {"flexDirection": "row", "gap": 28, "alignItems": "flex-start"}},
+        ["view", {"style": {"flex": 1, "padding": 16, "backgroundColor": "#f5f5f5"}},
+          ["view", {"style": {"flexDirection": "row", "gap": 16}},
+            ["barcode", {"format": "qr", "value": ["field", "creditUrl"], "alt": "QR code that opens this credit note in the customer portal", "style": {"width": 64, "height": 64}}],
+            ["view", {"style": {"flex": 1}},
+              ["text", {"style": {"fontSize": 7, "letterSpacing": 0.8, "color": "#8c8c8c", "marginBottom": 4}}, "HOW THIS CREDIT IS APPLIED"],
+              ["text", {"style": {"fontSize": 8.5, "color": "#5c5c5c", "textWrap": "pretty"}}, ["field", "notes"]]
+            ]
+          ],
+          ["view", {"style": {"marginTop": 12, "paddingTop": 6, "borderTop": "0.5 solid #cfcfcf"}},
+            ["each", "application", ["view", {"style": {"flexDirection": "row", "justifyContent": "space-between", "paddingVertical": 3}},
+              ["text", {"style": {"fontSize": 8.5, "color": "#5c5c5c"}}, ["field", "label"]],
+              ["text", {"style": {"fontSize": 8.5, "color": "#111111", "fontVariantNumeric": "tabular-nums"}}, ["field", "value"]]
+            ]]
+          ]
+        ],
+        ["view", {"style": {"width": 236}},
+          ["each", "totals", ["view", {"style": {"flexDirection": "row", "justifyContent": "space-between", "paddingVertical": 3}},
+            ["text", {"style": {"color": "#5c5c5c"}}, ["field", "label"]],
+            ["text", {"style": {"color": "#111111", "fontVariantNumeric": "tabular-nums"}}, ["field", "value"]]
+          ]],
+          ["view", {"style": {"flexDirection": "row", "justifyContent": "space-between", "alignItems": "baseline", "marginTop": 6, "paddingVertical": 8, "borderTop": "2 solid #111111", "borderBottom": "0.5 solid #cfcfcf"}},
+            ["text", {"style": {"fontSize": 7.5, "letterSpacing": 0.8, "color": "#111111", "fontWeight": "bold"}}, "TOTAL CREDIT"],
+            ["text", {"style": {"fontSize": 20, "fontWeight": "bold", "color": "#111111", "letterSpacing": -0.4, "fontVariantNumeric": "tabular-nums"}}, ["field", "totalCredit"]]
+          ]
+        ]
+      ],
+
+      ["view", {"fixed": true, "style": {"position": "absolute", "left": 48, "right": 48, "bottom": 28, "flexDirection": "row", "justifyContent": "space-between", "paddingTop": 8, "borderTop": "0.5 solid #e5e5e5", "fontSize": 7.5, "color": "#8c8c8c"}},
+        ["text", {}, ["field", "companyName"], "  ·  ", ["field", "companyEmail"], "  ·  ", ["field", "companyWebsite"]],
+        ["text", {"pageNumberText": "Page {pageNumber} of {totalPages}"}]
+      ]
+    ]
+  ]
+}

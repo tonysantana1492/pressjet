@@ -1,0 +1,20 @@
+{
+  "title": "Standard invoice",
+  "category": "Billing and finance",
+  "description": "A clean one-page invoice with a logo, billing and sender blocks, an itemized table, totals, an amount-due panel and a payment QR code.",
+  "size": "A4",
+  "features": ["Logo image", "Itemized table with repeated header", "Payment QR code", "Totals and amount due", "Page numbers"],
+  "fields": {
+    "logo": "Company logo, base64 PNG or JPEG",
+    "number": "Invoice number",
+    "customerName": "Billed customer",
+    "customerAddress": "Address lines: [{line}]",
+    "details": "Dates and references: [{label, value}]",
+    "items": "Line items: [{description, detail, quantity, unitPrice, amount}]",
+    "totals": "Subtotal, discounts and taxes: [{label, value}]",
+    "amountDue": "Total to pay, formatted",
+    "paymentUrl": "Link encoded in the payment QR code",
+    "bankDetails": "Transfer details: [{label, value}]",
+    "notes": "Closing note or terms"
+  }
+}
