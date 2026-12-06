@@ -42,9 +42,17 @@ pub struct Element {
     pub line: u32,
 }
 
+/// The element a native `chart` node is written as. Its content is fallback for browsers, which do
+/// not know it, and is not read.
+pub const CHART: &str = "pressjet-chart";
+
 impl Element {
     pub(crate) fn is_image(&self) -> bool {
         self.name == "img" || self.svg.is_some()
+    }
+
+    pub(crate) fn is_chart(&self) -> bool {
+        self.name == CHART
     }
 
     pub fn attribute(&self, name: &str) -> Option<&str> {
@@ -501,8 +509,8 @@ fn visit_all(
 
                 let svg = (&*name.local == "svg" && &*name.ns == "http://www.w3.org/2000/svg")
                     .then(|| inline_svg(&handle, &attributes));
-                let skip_children = svg.is_some();
-                if skip_children
+                let skip_children = svg.is_some() || &*name.local == CHART;
+                if svg.is_some()
                     && !attributes.iter().any(|(name, _)| name == "title")
                     && let Some(title) = svg_title(&handle)
                 {
