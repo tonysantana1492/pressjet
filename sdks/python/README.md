@@ -2,7 +2,7 @@
 
 <!-- mcp-name: dev.pressjet/pressjet -->
 
-**Beta 7** · [Install this SDK from the versioned GitHub release](https://github.com/tonysantana1492/pressjet/blob/main/docs/beta.md#choose-an-sdk).
+**Beta 9** · [Install this SDK from the versioned GitHub release](https://github.com/tonysantana1492/pressjet/blob/main/docs/beta.md#choose-an-sdk).
 
 The official Python SDK for [Pressjet](https://github.com/tonysantana1492/pressjet), an open PDF
 rendering service. Build a document tree with plain functions and render it to PDF, preview it as
@@ -16,7 +16,7 @@ images, draw flows, merge, rasterize and sign PDFs.
 ## Install
 
 ```sh
-python -m pip install https://github.com/tonysantana1492/pressjet/releases/download/v0.1.0-beta.7/pressjet-0.1.0b7-py3-none-any.whl
+python -m pip install https://github.com/tonysantana1492/pressjet/releases/download/v0.1.0-beta.9/pressjet-0.1.0b9-py3-none-any.whl
 ```
 
 ## Quick start
@@ -62,7 +62,7 @@ from pressjet import document, page, view, text, image, barcode, svg, table, cha
 
 | Builder | Children | Keyword properties |
 | --- | --- | --- |
-| `document(*pages, title=None, author=None, lang=None, created=None, conformance=None, verification=None)` | pages | `lang`: a language tag such as `"es-MX"`; `created`: ISO 8601; `conformance`: `"pdf-a-2b"`, `"pdf-ua-1"` or a sequence of them; `verification`: a `VerificationSettings` dict |
+| `document(*pages, title=None, author=None, lang=None, created=None, conformance=None, verification=None)` | pages | `lang`: a language tag such as `"es-MX"`; `created`: ISO 8601; `conformance`: `"pdf-a-2b"`, `"pdf-a-3b"`, `"pdf-a-4"`, `"pdf-a-4f"`, `"pdf-ua-1"`, `"pdf-ua-2"` or a sequence of them; `verification`: a `VerificationSettings` dict |
 | `page(*children, size=None, style=None)` | views, text, images, barcodes, svg, tables, charts | `size`: `"LETTER"`, `"A4"`, `"LEGAL"`, `"A5"`, optionally with `landscape` or `portrait` (`"A4 landscape"`), or a width and height (`"210mm 297mm"`) |
 | `view(*children, style=None, fixed=None, hide_on_first_page=None, wrap=None, break_=None, keep_together=None, keep_with_next=None, role=None, level=None, alt=None, id=None)` | views, text, images, barcodes | |
 | `text(*children, style=None, fixed=None, hide_on_first_page=None, wrap=None, break_=None, keep_together=None, keep_with_next=None, role=None, level=None, alt=None, id=None)` | strings, numbers, text, images | |
@@ -411,7 +411,7 @@ bytes keyed by the image's `src`. See [binary HTML images](../../docs/html.md#bi
 
 `client.html("<p>Invoice 42</p>")` returns PDF bytes. `settings` is an `HtmlOptions` dict:
 `stylesheets`, `images` (names mapped to bytes or base64), `omitImages`, `profile`
-(`"standard"`, `"pdf-ua-1"` or `"pdf-a-2b"`), `conformance`, `created`, `lang` (when the HTML has
+(`"standard"`, `"pdf-ua-1"`, `"pdf-ua-2"`, `"pdf-a-2b"`, `"pdf-a-3b"`, `"pdf-a-4"` or `"pdf-a-4f"`), `conformance`, `created`, `lang` (when the HTML has
 no `lang` attribute), `fontFamily`, `fonts` (`FontFace` dicts, as above), `engine`
 (`"native"`, the default, or `"reference"` for the server's optional WeasyPrint service) and
 `verification` (a `VerificationSettings` dict, as for `document`; the native engine only).

@@ -3,8 +3,7 @@
 > Native Rust infrastructure for rendering JSON and print HTML, inspecting layout, processing
 > PDFs, and integrating electronic agreements and certificate-based digital signatures.
 
-GitHub server and SDK prerelease: Beta 7. crates.io Rust SDK and engine: Beta 8.
-Current main: Beta 9 development. Check runtime and release scope before using an API.
+Current prerelease: Beta 9 (0.1.0-beta.9), published as a GitHub release and server image and as npm, PyPI and crates.io packages.
 
 ## Start here
 
@@ -29,9 +28,8 @@ Current main: Beta 9 development. Check runtime and release scope before using a
 - [Document schema](https://raw.githubusercontent.com/tonysantana1492/pressjet/main/spec/document.schema.json)
 - [Template schema](https://raw.githubusercontent.com/tonysantana1492/pressjet/main/spec/template.schema.json)
 - [Layout report schema](https://raw.githubusercontent.com/tonysantana1492/pressjet/main/spec/check.schema.json)
-- [Inspection schema, development](https://raw.githubusercontent.com/tonysantana1492/pressjet/main/spec/inspection.schema.json)
-- [OpenAPI 3.1, development](https://raw.githubusercontent.com/tonysantana1492/pressjet/main/spec/openapi.yaml)
-- [OpenAPI 3.1, Beta 7](https://raw.githubusercontent.com/tonysantana1492/pressjet/v0.1.0-beta.7/spec/openapi.yaml)
+- [Inspection schema](https://raw.githubusercontent.com/tonysantana1492/pressjet/main/spec/inspection.schema.json)
+- [OpenAPI 3.1, Beta 9](https://raw.githubusercontent.com/tonysantana1492/pressjet/v0.1.0-beta.9/spec/openapi.yaml)
 
 ## Deploy or evaluate
 

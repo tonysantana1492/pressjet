@@ -112,7 +112,7 @@ and update the installation links, the release notes and the published version i
 `python3 scripts/check-release.py v0.1.0-beta.1` with the intended tag, then merge the tested
 release commit.
 
-Pushing the matching version tag builds both Linux binaries, the SDK archives and Rust crates, the Go submodule
+Pushing the matching version tag builds the Linux (glibc and musl) and macOS binaries for both architectures, the SDK archives and Rust crates, the Go submodule
 tag and both multi-platform images. GitHub release downloads work independently of registry
 credentials. Beta tags create a GitHub prerelease and versioned container tags. The release
 checks clean npm and pip installs from the release archives on both Linux architectures.

@@ -4,7 +4,7 @@
 Render a declarative JSON document or print-ready HTML on your server, from a local CLI,
 in a Rust process, or in a browser or edge worker through WebAssembly.
 
-[Documentation](docs/index.md) · [Install Beta 7](docs/beta.md) · [Playground](https://pressjet.dev/playground/) · [Release availability](docs/release-notes.md)
+[Documentation](docs/index.md) · [Install Beta 9](docs/beta.md) · [Playground](https://pressjet.dev/playground/) · [Release availability](docs/release-notes.md)
 
 ## What you can build
 
@@ -16,20 +16,20 @@ in a Rust process, or in a browser or edge worker through WebAssembly.
   loop. It can validate the input, locate layout problems by JSON Pointer and inspect the output
   with the CLI or MCP. [AI and agents](docs/agents/README.md)
 - **PDF processing and compliance workflows.** Merge and rasterize PDFs and request archival
-  or accessibility profiles. Rust Beta 8 includes form and redaction tools. The development
-  branch adds PDF overlays, expanded signing and encryption. [PDF operations](docs/pdf-operations.md) · [Standards](docs/standards.md)
+  or accessibility profiles. Beta 9 includes form and redaction tools, PDF overlays,
+  expanded signing and encryption. [PDF operations](docs/pdf-operations.md) · [Standards](docs/standards.md)
 - **Signing in your application.** Collect electronic acceptances with the self-hosted signing
-  pilot. The development branch also provides a storage-neutral signing workflow and
+  pilot. Beta 9 also provides a storage-neutral signing workflow and
   PAdES signing, timestamping and validation APIs. [Electronic signing](docs/signing-workflows.md) · [Digital signatures](docs/pdf-signatures.md)
 
 ## Generate a PDF
 
-Start the published Beta 7 server with Docker:
+Start the Beta 9 server with Docker:
 
 ```sh
 export PRESSJET_API_KEY="$(openssl rand -hex 32)"
 docker run --rm -p 127.0.0.1:8080:8080 -e PRESSJET_API_KEY \
-  ghcr.io/tonysantana1492/pressjet:0.1.0-beta.7
+  ghcr.io/tonysantana1492/pressjet:0.1.0-beta.9
 ```
 
 In a shell with the same key, render a print document:
@@ -56,9 +56,7 @@ Use the [JSON quickstart](docs/quickstart.md#render-a-native-json-document) for 
 | Any HTTP client | [OpenAPI 3.1](spec/openapi.yaml) and [self-hosted Docker or Kubernetes](docs/self-hosting.md) |
 | Local tools and agents | [CLI, Agent Skill and MCP](docs/agents/README.md) |
 
-GitHub Releases and the primary language SDK downloads are at **Beta 7**. crates.io has
-separately published **Beta 8** Rust crates. This repository documents **Beta 9 development**
-where explicitly marked. Check the [release notes](docs/release-notes.md) and
+GitHub Releases, npm, PyPI and crates.io are at **Beta 9**. Check the [release notes](docs/release-notes.md) and
 [capability matrix](docs/capabilities.md) before choosing an install path.
 
 ## Evaluate Pressjet

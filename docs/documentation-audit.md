@@ -91,7 +91,7 @@ establish distribution separately.
   each persisted and verified the sealed event chain.
 - Ran native PDF/A-4, PDF/A-4f, PDF/UA-1 and PDF/UA-2 sample checks with veraPDF. The PAdES
   fixture suite passed pyHanko verification for all four levels and Poppler CMS signature checks.
-- The standard TypeScript run passed 132 tests and skipped one signing-key-ring case.
+- The standard TypeScript run skipped one signing-key-ring case.
   With the envelope key ring explicitly enabled, that existing integration test submits
   `cliente` as a lone role and fails. The current engine reserves that legacy role for a workflow
   with `empresa`. The same HTTP prepare, open and view sequence passed with `signer-1`.

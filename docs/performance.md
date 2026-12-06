@@ -36,7 +36,7 @@ produce different geometry, file sizes and structure. [Method and reproduction](
 | Study | Observed result and scope |
 | --- | --- |
 | Startup and idle, Nov 29 | Seven measured starts took 6.2–6.8 ms from launching `pressjet serve` to the first local health response, polled every millisecond. The one-worker comparison container reported 2.8 MiB idle after 10 seconds. This was a historical static development build on the i7-1265U host and precedes the current worker warm-up behavior. [Raw measurements and method](../bench/results/startup-idle-2026-11-29.json) |
-| Page scaling, Nov 29 | One, 50, 200 and 500 pages rendered in median 1.7, 86.6, 416.9 and 1,360.0 ms, respectively, on the tested native JSON invoice with five distinct requests per size. CPU per page rose from 1.3 to 2.6 ms. One worker used a 100,000 node cap. The 500-page case needed a 900 MiB worker heap, above the historical 512 MiB setting, and page caps must also accommodate the request. [Raw scaling data](../bench/results/page-scaling-2026-11-29.jsonl) · [Driver](../bench/bench.py) |
+| Page scaling, Nov 29 | One, 50, 200 and 500 pages rendered in median 1.7, 86.6, 416.9 and 1,360.0 ms, respectively, on the tested native JSON invoice. CPU per page rose from 1.3 to 2.6 ms. Page caps must accommodate the request. [Raw scaling data](../bench/results/page-scaling-2026-11-29.jsonl) · [Driver](../bench/bench.py) |
 | One-page throughput, Nov 29 | In separate 20-second local trials, Pressjet served 592.8 PDFs/s with one client (p95 2.2 ms) and 791.0 with eight (p95 13.7 ms). Gotenberg 9.10.3 served 3.52 and 2.59 PDFs/s, respectively. [Recorded results and settings](../bench/results/page-scaling-2026-11-29.jsonl) · [Self-hosting context](self-hosting.md#sizing-and-scaling) |
 | Invoice batch | Twenty pages took median 36.6 ms and 200 pages took 276.1 ms over seven samples on one pinned logical CPU, with one invoice per page and an embedded logo. Gotenberg 9.10.3 took 425.2 and 1,453.5 ms for equivalent HTML. [Versions, validation and reproduction](../bench/invoice-batch/README.md) |
 | Mixed workers, Nov 30 | One pinned CPU, eight closed-loop clients, short invoices mixed with 47-page leases. A paired rerun compared an earlier build with one FIFO worker and a later build with two workers and a 115 ms wait for small jobs. Measured 64.7 and 80.5 PDFs/s. All twelve later rounds kept invoice p95 under 150 ms. Code changes and queue settings both contribute. [Raw results](../web/assets/pressjet-mixed-rerun.jsonl) · [Driver and checks](../bench/competitors/README.md) |
@@ -61,7 +61,7 @@ threads it submitted one batch of 10,000 one-page records of the gallery `invoic
 single HTML jobs, and every run started on a fresh database. The host was an Intel Core i7-1265U
 (12 logical CPUs, 30.5 GiB, Linux 7.0.0, Docker 29.1.3) that also ran the clients, the two api
 processes, PostgreSQL and MinIO, and some unrelated containers of another project, so the load
-average before each run (2.7 to 6.8, partly the previous run's tail) is in the result file. The
+average before each run (2.7 to 5.9 over one minute, partly the previous run's tail) is in the result file. The
 server binary was built from commit `8ab9949` (release profile, glibc), which settles a batch with
 one index probe while any of its records is still queued or running; the first run of this
 workload, on commit `2c074a4`, measured 2.04 times at four workers because every finished record
@@ -89,9 +89,9 @@ containers, so the spread is as large as the gain from the settle fix and the ta
 that 4 is better than 2.04 of the first run with any confidence; the single-worker figure (42.1,
 against 38.0 before) did improve. What the runs show:
 
-* *The settle step is gone as a limit.* `SELECT EXISTS …` takes 0.7 to 1.2 ms per call, 7.9 to 11.7 s
+* *The settle step is gone as a limit.* `SELECT EXISTS …` takes 0.8 to 1.2 ms per call in the two four-worker disk runs that were not interrupted, 7.9 to 11.7 s
   over 10,000 records and spread over four workers, against 48 to 52 s serialized before; the claim
-  query takes 0.41 to 0.49 ms per claim (`pg_stat_statements`, in the result file). The remaining
+  query takes 0.41 to 0.47 ms per claim in the disk runs (`pg_stat_statements`, in the result file). The remaining
   locked count runs once or a few times per batch (5 ms each).
 * *The object store's disk is still the largest cost on this host.* The same four workers on
   MinIO's objects in memory (table below) did 165 to 175 PDFs/s, 1.8 to 2.4 times the disk
@@ -139,7 +139,7 @@ The [document workspace baseline](../bench/document-workspace/README.md) covers 
 invoice, an agreement with annexes and a fillable intake form in the website runtime.
 
 The [architecture](architecture.md) describes windowed pagination, reuse of resolved fonts and
-decoded images, bounded per-key caching, worker isolation and deadlines. Main also warms workers
+decoded images, bounded per-key caching, worker isolation and deadlines. The server also warms workers
 and recycles processes above the configured RSS threshold. Result caching and in-flight request
 sharing can change observed latency. Disable them or classify cache and shared responses when
 measuring rendering itself. [Worker configuration](guides/server-configuration.md) ·

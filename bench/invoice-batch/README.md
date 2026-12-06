@@ -1,7 +1,7 @@
 # Invoice batch HTTP benchmark
 
 The November 30, 2026 run printed a batch of synthetic North Quay Supply invoices. Pressjet,
-built from the current checkout (version 0.1.0-beta.1), received native JSON. Gotenberg 9.10.3
+built from the 2026-11-30 working tree (version 0.1.0-beta.1), received native JSON. Gotenberg 9.10.3
 received equivalent HTML, and both used the same monochrome PNG logo. Each page uses the playground invoice layout and has a unique
 invoice number, billing data, a purchase order, 6–8 line items and calculated totals. Poppler
 checked page numbering, all line items and amounts, matching extracted words and an embedded

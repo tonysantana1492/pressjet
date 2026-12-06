@@ -5,9 +5,9 @@
     <meta name="viewport" content="width=device-width,initial-scale=1" />
     <meta
       name="description"
-      content="Download PressJet Beta 7 for Linux and install its TypeScript, Python, Go or PHP SDK."
+      content="Download PressJet Beta 9 for Linux or macOS and install its TypeScript, Python, Go or PHP SDK."
     />
-    <title>Install Beta 7 · PressJet</title>
+    <title>Install Beta 9 · PressJet</title>
     <link rel="icon" href="pressjet-icon.svg" />
     <link rel="preload" href="assets/fonts/Geist-Variable.woff2" as="font" type="font/woff2" crossorigin />
     <link rel="stylesheet" href="assets/site.css" />
@@ -25,10 +25,10 @@
       property="og:url"
       content="https://pressjet.dev/beta.html"
     />
-    <meta property="og:title" content="Install Beta 7 · PressJet" />
+    <meta property="og:title" content="Install Beta 9 · PressJet" />
     <meta
       property="og:description"
-      content="Download PressJet Beta 7 for Linux and install its TypeScript, Python, Go or PHP SDK."
+      content="Download PressJet Beta 9 for Linux or macOS and install its TypeScript, Python, Go or PHP SDK."
     />
     <meta property="og:site_name" content="PressJet" />
     <meta property="og:locale" content="en_US" />
@@ -44,10 +44,10 @@
       content="PressJet logo and an invoice rendering benchmark."
     />
     <meta name="twitter:card" content="summary_large_image" />
-    <meta name="twitter:title" content="Install Beta 7 · PressJet" />
+    <meta name="twitter:title" content="Install Beta 9 · PressJet" />
     <meta
       name="twitter:description"
-      content="Download PressJet Beta 7 for Linux and install its TypeScript, Python, Go or PHP SDK."
+      content="Download PressJet Beta 9 for Linux or macOS and install its TypeScript, Python, Go or PHP SDK."
     />
     <meta
       name="twitter:image"
@@ -77,20 +77,22 @@
     <main id="main" class="wrap story">
       <nav class="masthead story-mast" aria-label="Breadcrumb">
         <span class="crumbs"><a href="./">PressJet</a><i aria-hidden="true">/</i><b aria-current="page">Install beta</b></span>
-        <span class="news"><span>Linux x86-64</span><span class="star" aria-hidden="true">✦</span><span>ARM64</span><span class="star" aria-hidden="true">✦</span><span>Docker</span><span class="star" aria-hidden="true">✦</span><span>Vercel</span></span>
+        <span class="news"><span>Linux x86-64</span><span class="star" aria-hidden="true">✦</span><span>ARM64</span><span class="star" aria-hidden="true">✦</span><span>macOS</span><span class="star" aria-hidden="true">✦</span><span>Docker</span><span class="star" aria-hidden="true">✦</span><span>Vercel</span></span>
         <a class="log" href="https://github.com/tonysantana1492/pressjet/blob/main/CHANGELOG.md">Release notes →</a>
       </nav>
 
       <div class="storyhead">
-        <div class="kicker"><span class="dot"></span>v0.1.0-beta.7</div>
-        <h1>Install PressJet Beta 7.</h1>
+        <div class="kicker"><span class="dot"></span>v0.1.0-beta.9</div>
+        <h1>Install PressJet Beta 9.</h1>
         <p class="lead">
-          One Linux executable renders a file or serves your application. Choose
+          One native executable renders a file or serves your application. Choose
           a binary, run the API with Docker, or add PDF export to your app with an SDK.
         </p>
         <div class="quick-actions">
-          <a class="btn ink" href="https://github.com/tonysantana1492/pressjet/releases/download/v0.1.0-beta.7/pressjet-v0.1.0-beta.7-x86_64-unknown-linux-musl.tar.gz">Download Linux x86-64</a>
-          <a class="btn" href="https://github.com/tonysantana1492/pressjet/releases/download/v0.1.0-beta.7/pressjet-v0.1.0-beta.7-aarch64-unknown-linux-musl.tar.gz">Download Linux ARM64</a>
+          <a class="btn ink" href="https://github.com/tonysantana1492/pressjet/releases/download/v0.1.0-beta.9/pressjet-v0.1.0-beta.9-x86_64-unknown-linux-gnu.tar.gz">Download Linux x86-64</a>
+          <a class="btn" href="https://github.com/tonysantana1492/pressjet/releases/download/v0.1.0-beta.9/pressjet-v0.1.0-beta.9-aarch64-unknown-linux-gnu.tar.gz">Download Linux ARM64</a>
+          <a class="btn" href="https://github.com/tonysantana1492/pressjet/releases/download/v0.1.0-beta.9/pressjet-v0.1.0-beta.9-aarch64-apple-darwin.tar.gz">Download macOS Apple silicon</a>
+          <a class="btn" href="https://github.com/tonysantana1492/pressjet/releases/download/v0.1.0-beta.9/pressjet-v0.1.0-beta.9-x86_64-apple-darwin.tar.gz">Download macOS Intel</a>
           <a class="btn" href="get-started/#local">Run with Docker</a>
           <a class="btn" href="#vercel">Deploy the API to Vercel</a>
         </div>
@@ -98,7 +100,7 @@
       <div class="columns">
         <article class="prose">
           <h2 id="binary">Print a PDF locally</h2>
-          <p>Download your Linux archive above, then get its matching checksum from the <a href="https://github.com/tonysantana1492/pressjet/releases/tag/v0.1.0-beta.7">Beta 7 release</a>. Verify the checksum, extract the archive and run these commands from the extracted folder.</p>
+          <p>Download your archive above (the Linux builds need glibc 2.28 or later; the static <code>unknown-linux-musl</code> archives on the release run on Alpine and older glibc), then get its matching checksum from the <a href="https://github.com/tonysantana1492/pressjet/releases/tag/v0.1.0-beta.9">Beta 9 release</a>. Verify the checksum, extract the archive and run these commands from the extracted folder.</p>
           <pre
             data-language="bash"
           ><code>printf '%s\n' '{"type":"document","properties":{},"children":[{"type":"page","properties":{},"children":[{"type":"text","properties":{},"children":["First print"]}]}]}' &gt; hello.json
@@ -106,16 +108,16 @@
           <h2 id="sdks">Install the SDK for your app</h2>
           <ul>
             <li>
-              <strong>Node.js 22+ / TypeScript.</strong> Install the SDK and its native renderer from the release archives for Linux x64 or ARM64.
+              <strong>Node.js 22+ / TypeScript.</strong> Install the SDK and its native renderer from the release archives for Linux or macOS on x64 or ARM64. On Alpine or glibc older than 2.28, use the <code>pressjet-linux-&lt;arch&gt;-musl</code> renderer package.
             </li>
             <li>
-              <strong>Python 3.11+.</strong> Install a release wheel. The Linux platform wheels include the native CLI.
+              <strong>Python 3.11+.</strong> Install a release wheel. The platform wheels include the native CLI: <code>manylinux_2_28</code> for glibc, <code>musllinux_1_2</code> for Alpine and macOS wheels for macOS.
             </li>
             <li>
               <strong>Go 1.26+.</strong> Pin the module with
               <code
                 >go get
-                github.com/tonysantana1492/pressjet/sdks/go@v0.1.0-beta.7</code
+                github.com/tonysantana1492/pressjet/sdks/go@v0.1.0-beta.9</code
               >.
             </li>
             <li>
@@ -124,7 +126,7 @@
             </li>
             <li>
               <strong>Browser and edge workers.</strong> Install the
-              <a href="https://github.com/tonysantana1492/pressjet/releases/download/v0.1.0-beta.7/pressjet-wasm-0.1.0-beta.7.tgz">WebAssembly SDK</a>
+              <a href="https://github.com/tonysantana1492/pressjet/releases/download/v0.1.0-beta.9/pressjet-wasm-0.1.0-beta.9.tgz">WebAssembly SDK</a>
               for React, Preact, Vue or Svelte.
             </li>
           </ul>
@@ -163,11 +165,11 @@
             data-language="bash"
           ><code>export PRESSJET_API_KEY="$(openssl rand -hex 32)"
 docker run --rm -p 127.0.0.1:8080:8080 \
-  -e PRESSJET_API_KEY ghcr.io/tonysantana1492/pressjet:0.1.0-beta.7</code></pre>
+  -e PRESSJET_API_KEY ghcr.io/tonysantana1492/pressjet:0.1.0-beta.9</code></pre>
           <p>
             For an offline install, download the matching Docker image archive
             from the release and use <code>docker load -i FILE.tar.gz</code>.
-            Beta 7 compiles print HTML inside the API. Requests with
+            Beta 9 compiles print HTML inside the API. Requests with
             <code>"engine": "reference"</code> use the optional isolated HTML worker. The deployment guide also
             covers configuring signing certificates, API keys and
             Prometheus metrics.

@@ -168,7 +168,7 @@ All 105 timed PDFs and 15 warm-ups passed the invoice checks. All five renderers
 
 This is evidence for choosing Pressjet for structured, text-heavy invoices. The experiment measured warm, sequential latency on a shared development machine. Concurrent throughput, cold start, photo-heavy documents, Office conversion, remote SaaS latency and accessibility conformance require different workloads.
 
-**Environment.** Linux x86-64 on an Intel Core i7-1265U, Docker Engine 29.1.3, Compose 2.40.3 and Poppler 26.01. Gotenberg used Chromium 156.0.8078.108. The react-pdf adapter ran on Node 22.23.5 with React 19.3.1 and WeasyPrint on Python 3.13.18. The Pressjet static release binary came from [CI run 46105440750](https://github.com/tonysantana1492/pressjet/actions/runs/46105440750), whose source tree matches merge commit `4c037c0`. Binary SHA-256: `267e5beca639fdad01a50f567da37a7d6c0bd9bef383e83406b46e560cb49028`.
+**Environment.** Linux x86-64 on an Intel Core i7-1265U with Poppler 26.01. Gotenberg used Chromium 156.0.8078.108. The react-pdf adapter used React 19.3.1. The Pressjet binary was the static release build.
 
 ## How CPU, RAM and latency are measured
 
@@ -185,14 +185,14 @@ A second pass measured latency and resource use together, with the same binary, 
 
 | Product | Where it competes | Public project |
 | --- | --- | --- |
-| Gotenberg | Self-hosted HTTP conversion service. Its Chromium route accepts HTML, and separate routes handle Office documents. | [Documentation](https://gotenberg.dev/docs) · [13.7k GitHub stars](https://github.com/gotenberg/gotenberg) |
-| Browserless | Self-hosted or hosted browser service. Its PDF endpoint accepts inline HTML or a URL and exposes browser print options. | [PDF API](https://docs.browserless.io/rest-apis/pdf-api) · [14.0k GitHub stars](https://github.com/browserless/browserless) |
-| react-pdf | The closest programming-model comparison. React components describe a PDF in terms of documents, pages, text and flexbox views. | [Documentation](https://react-pdf.org/) · [16.9k GitHub stars](https://github.com/diegomura/react-pdf) |
-| WeasyPrint | An open-source HTML and CSS print engine for invoices, reports and books. Applications can embed it in Python. | [Project](https://weasyprint.org/) · [9.8k GitHub stars](https://github.com/Kozea/WeasyPrint) |
-| jsPDF | A JavaScript PDF library with about 91 million npm downloads in the month before 29 November 2026, more than PDFKit (76 million), react-pdf (41 million) or pdfmake (20 million). Applications draw pages at coordinates, in Node or in the browser. | [Project](https://github.com/parallax/jsPDF) · [31.3k GitHub stars](https://github.com/parallax/jsPDF) |
-| dompdf | A PHP library that converts HTML and CSS 2.1 to PDF inside the application. | [Project](https://github.com/dompdf/dompdf) · [11.2k GitHub stars](https://github.com/dompdf/dompdf) |
+| Gotenberg | Self-hosted HTTP conversion service. Its Chromium route accepts HTML, and separate routes handle Office documents. | [Documentation](https://gotenberg.dev/docs) · [GitHub](https://github.com/gotenberg/gotenberg) |
+| Browserless | Self-hosted or hosted browser service. Its PDF endpoint accepts inline HTML or a URL and exposes browser print options. | [PDF API](https://docs.browserless.io/rest-apis/pdf-api) · [GitHub](https://github.com/browserless/browserless) |
+| react-pdf | The closest programming-model comparison. React components describe a PDF in terms of documents, pages, text and flexbox views. | [Documentation](https://react-pdf.org/) · [GitHub](https://github.com/diegomura/react-pdf) |
+| WeasyPrint | An open-source HTML and CSS print engine for invoices, reports and books. Applications can embed it in Python. | [Project](https://weasyprint.org/) · [GitHub](https://github.com/Kozea/WeasyPrint) |
+| jsPDF | A JavaScript PDF library. Applications draw pages at coordinates, in Node or in the browser. | [Project](https://github.com/parallax/jsPDF) |
+| dompdf | A PHP library that converts HTML and CSS 2.1 to PDF inside the application. | [Project](https://github.com/dompdf/dompdf) · [GitHub](https://github.com/dompdf/dompdf) |
 
-Rounded star counts were read from the GitHub API on 2026-11-29 and indicate developer visibility. Two commercial alternatives are relevant when customers want a managed API. DocRaptor offers Prince-based pagination and accessibility features. PDFShift converts HTML or URLs through a hosted endpoint. Measuring either would require a separate end-to-end cloud comparison that accounts for region, network and service plan. [DocRaptor](https://docraptor.com/) · [PDFShift](https://pdfshift.io/)
+Two commercial alternatives are relevant when customers want a managed API. DocRaptor offers Prince-based pagination and accessibility features. PDFShift converts HTML or URLs through a hosted endpoint. Measuring either would require a separate end-to-end cloud comparison that accounts for region, network and service plan. [DocRaptor](https://docraptor.com/) · [PDFShift](https://pdfshift.io/)
 
 ## Method of the November 27 run
 
@@ -204,7 +204,7 @@ For each size, the driver discarded one warm-up per renderer, then rotated the o
 
 ## Reproduce the November 27 run
 
-Use native Linux Docker Engine with Compose, Python 3.10+ with venv/pip and Poppler's `pdftotext` on the host. The resource collector needs read access to the containers' cgroup v2 `cpu.stat` and `memory.current` under `/sys/fs/cgroup`. The driver connects to the private bridge addresses. No host ports are published. From the repository root:
+The Dockerfiles in this directory pin today's base images, which are newer than the ones the November 27 run used, so a rebuild reproduces the method but not exactly that environment. Use native Linux Docker Engine with Compose, Python 3.10+ with venv/pip and Poppler's `pdftotext` on the host. The resource collector needs read access to the containers' cgroup v2 `cpu.stat` and `memory.current` under `/sys/fs/cgroup`. The driver connects to the private bridge addresses. No host ports are published. From the repository root:
 
 ```bash
 scripts/build-binary.sh

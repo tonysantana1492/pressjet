@@ -67,6 +67,11 @@ reports the variable name.
 | `PRESSJET_CACHE_BYTES` | 64 MiB | Result cache size; `0` disables it. Signed answers are never cached. |
 | `PRESSJET_CACHE_TTL_MS` | `60000` | How long a cached result is kept. |
 | `PRESSJET_FONTS_DIR` | | A folder of `.ttf` and `.otf` files (64 at most) installed for every document at startup, in the server, its workers and the CLI. `/v1/info` lists their families. Fonts whose license forbids embedding stop the start. |
+| `PRESSJET_TEMPLATE_DIR` | | An operator-owned, read-only folder of up to 128 `<id>.template.json` files, 1 MiB each and 16 MiB in all, loaded at start for `POST /v1/templates/{id}/render` and `pressjet signing serve`, which requires it. It cannot be combined with `PRESSJET_AUTH=postgres`. See [Render a stored template](../self-hosting.md#render-a-stored-template). |
+| `PRESSJET_HTML_SOCKET` | | Path of the Unix socket of the reference HTML service. Without it, requests that ask for the reference renderer get `501 html_not_configured`. |
+| `PRESSJET_REDACTION_TIMEOUT_MS` | `30000` | Time budget of each `pressjet redact` step (100 to 600000). |
+| `PRESSJET_REDACTION_HEAP_MB` | `1024` | Memory limit of the child process that runs each `pressjet redact` step (16 to 65536). |
+| `PRESSJET_REDACTION_CPU_MS` | the time budget | Processor-time limit of that child process (100 to 600000), rounded up to whole seconds. |
 
 ## Durable jobs
 
@@ -112,3 +117,50 @@ reports the variable name.
 | `PRESSJET_SIGNING_KEYS_FILE` | | Path of a file holding the key ring. |
 | `PRESSJET_SIGNING_TRUSTED_PROXY_IP` | | Signing service only. The loopback IPv4 address the reverse proxy connects from; its `X-Real-IP` then counts as the client address for rate limits and receipts. Needs `PRESSJET_SIGNING_PROXY_SECRET`. See [signing API](../signing-api.md#acceptance-receipts-and-signed-evidence). |
 | `PRESSJET_SIGNING_PROXY_SECRET` | | Signing service only. The secret that proxy sends as `X-Pressjet-Proxy-Secret`: at least 32 visible ASCII characters. See [signing API](../signing-api.md#acceptance-receipts-and-signed-evidence). |
+
+## Signing service and Cloud
+
+Read by `pressjet signing serve`, `pressjet signing worker` and `pressjet signing mail`. See
+[Signing](../signing.md), [signing API](../signing-api.md) and [Cloud](../cloud.md).
+
+| Variable | Default | Meaning |
+| --- | --- | --- |
+| `PRESSJET_SIGNING_DATABASE_URL` | | PostgreSQL connection string of the signing database. Required. |
+| `PRESSJET_SIGNING_LINK_SECRET` | | 32 random bytes as base64url; signs the signing links. Required, and the same for every process of one deployment. |
+| `PRESSJET_SIGNING_PROJECTS` | | JSON that maps API key IDs to a project and its templates. Required by `pressjet signing serve`. |
+| `PRESSJET_SIGNING_ORIGIN` | | Origin of the signing page that invitations link to: HTTPS with `smtp`, a loopback HTTP origin with a port with `local`. |
+| `PRESSJET_SIGNING_PANEL_ORIGIN` | `http://127.0.0.1:<port>` | Exact HTTPS (or loopback HTTP) origin of the signing panel. Public Cloud registration requires it. |
+| `PRESSJET_SIGNING_DB_CONNECTIONS` | `12` | Database connections per process (4 to 128). |
+| `PRESSJET_SIGNING_RUNTIME_THREADS` | `2` | Async runtime threads per process (1 to 32). |
+| `PRESSJET_SIGNING_RATE_LIMIT_PER_MINUTE` | `600` | Requests a minute per client (1 to 1,000,000). |
+| `PRESSJET_SIGNING_RATE_LIMIT_BURST` | a sixth of the above, rounded up | Burst of that limit (1 to 1,000,000). |
+| `PRESSJET_SIGNING_EMAIL` | `off` for `serve`, `local` for `mail` | `off`, `local` or `smtp`. |
+| `PRESSJET_SIGNING_SMTP_HOST` | | Relay host name. Required with `smtp`. |
+| `PRESSJET_SIGNING_SMTP_PORT` | `587` with `starttls`, `465` with `implicit` | Relay port. Required with `local`, where the relay is on `127.0.0.1`. |
+| `PRESSJET_SIGNING_SMTP_TLS` | `starttls` | `starttls` or `implicit`. |
+| `PRESSJET_SIGNING_SMTP_USERNAME` | | Relay user name. Required with `smtp`. |
+| `PRESSJET_SIGNING_SMTP_PASSWORD_FILE` | | Path of the file holding the relay password. Required with `smtp`. |
+| `PRESSJET_SIGNING_SMTP_FROM` | | Sender mailbox. Required with `smtp`. |
+| `PRESSJET_SIGNING_SMTP_CA_FILE` | | PEM trust certificate for a private relay. |
+| `PRESSJET_SIGNING_WEBHOOKS_FILE` | | JSON file of webhook destinations per workspace. |
+| `PRESSJET_SIGNING_OIDC_FILE` | | JSON file of OpenID Connect provider connections. |
+| `PRESSJET_CLOUD_COMMAND_SLOTS` | `1` | Concurrent generation and batch jobs per API process (1 up to the smaller of `PRESSJET_WORKERS` and half of `PRESSJET_SIGNING_DB_CONNECTIONS`). |
+| `PRESSJET_CLOUD_SEAL_LEVEL` | `B-B` | Signature level of sealed envelopes: `B-B`, `B-T`, `B-LT` or `B-LTA`. Above `B-B` needs `PRESSJET_TSA_URL`. |
+| `PRESSJET_CLOUD_PERSONAL_ARCHIVE_LEVEL` | `B-B` | Level of the personal archive: `B-B`, `B-T`, `B-LT` or `B-LTA`. |
+| `PRESSJET_CLOUD_EMAIL_ACCESS` | `off` | `off`, `signin` or `signup`; the last two need signing email delivery. |
+| `PRESSJET_CLOUD_AUDIT_READERS` | | JSON map from an API key ID to a workspace ID. |
+| `PRESSJET_CLOUD_PLANS_FILE` | | JSON file that assigns organizations to named plans. |
+| `PRESSJET_CLOUD_USAGE_RATES_FILE` | | JSON file that maps organization IDs to the price of each sent document. |
+| `PRESSJET_CLOUD_STRIPE_MODE` | `test` | `test` or `live`. |
+| `PRESSJET_CLOUD_STRIPE_WEBHOOK_SECRET` | | Stripe signing secret (starts with `whsec_`) for the billing webhook. |
+| `PRESSJET_CLOUD_STRIPE_KEY` | | Stripe key for Checkout. |
+| `PRESSJET_CLOUD_STRIPE_PRICE_ID` | | Stripe price for Checkout. Required with `PRESSJET_CLOUD_STRIPE_KEY`. |
+| `PRESSJET_CLOUD_STRIPE_RETURN_URL` | | HTTPS return URL of Checkout. Required with `PRESSJET_CLOUD_STRIPE_KEY`. |
+| `PRESSJET_CLOUD_STRIPE_INVOICING_KEY` | | Restricted Stripe key (`rk_` or `sk_`, matching the mode) for usage invoices. |
+| `PRESSJET_CLOUD_STRIPE_INVOICING_TEST_URL` | | Loopback origin that replaces the Stripe API in test mode; needs `PRESSJET_CLOUD_STRIPE_INVOICING_KEY`. For tests. |
+| `PRESSJET_CLOUD_CSC_PROVIDERS_FILE` | | JSON file of the approved CSC remote-signing providers. |
+| `PRESSJET_CLOUD_EIDEASY_IDENTITY_FILE` | | JSON file of the eID Easy identity settings. |
+| `PRESSJET_CLOUD_EIDEASY_SIGNING_FILE` | | JSON file of the eID Easy signing settings and issuer certificates. |
+| `PRESSJET_CLOUD_EIDEASY_WIDGET_URL` | | eID Easy widget URL for your client and method. |
+
+`PRESSJET_ADMIN_TOKEN` is not read; setting it stops the start. Use `PRESSJET_ADMIN_TOKEN_FILE`.

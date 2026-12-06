@@ -55,11 +55,11 @@ const { pdf, diagnostics } = await renderPdf(renderer, <Invoice data={data} />, 
 ## Run both comparisons
 
 Use a shell with Node.js and Poppler. Download the WASM tarball from the
-[GitHub release](https://github.com/tonysantana1492/pressjet/releases/tag/v0.1.0-beta.7) and
+[GitHub release](https://github.com/tonysantana1492/pressjet/releases/tag/v0.1.0-beta.9) and
 install it alongside the renderers in a clean directory.
 
 ```sh
-npm install react react-dom puppeteer-core @react-pdf/renderer /path/to/pressjet-wasm-0.1.0-beta.7.tgz
+npm install react react-dom puppeteer-core @react-pdf/renderer /path/to/pressjet-wasm-0.1.0-beta.9.tgz
 cp /path/to/pressjet/examples/migration/render.mjs .
 mkdir -p puppeteer react-pdf
 CHROME_PATH=/path/to/chrome node render.mjs puppeteer puppeteer

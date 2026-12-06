@@ -1,13 +1,12 @@
 {
   "schemaVersion": 1,
   "repository": "https://github.com/tonysantana1492/pressjet",
-  "auditedCommit": "8f5f8879363cf5db7fa1dfdc19b0d9afdd407679",
+  "auditedCommit": "70e9ed9daea6d67fd32ff1ae9a1ec0b51188d23d",
   "sourceVersion": "0.1.0-beta.9",
-  "githubTag": "v0.1.0-beta.7",
-  "checkedOn": "2026-12-04",
+  "githubTag": "v0.1.0-beta.9",
+  "checkedOn": "2026-12-06",
   "channels": {
-    "Beta 7": "GitHub v0.1.0-beta.7 and matching server or client artifacts",
-    "Rust Beta 8": "crates.io 0.1.0-beta.8 for pressjet, pressjet-engine or pressjet-html"
+    "Beta 9": "GitHub v0.1.0-beta.9 and matching server or client artifacts; npm, PyPI and crates.io at 0.1.0-beta.9"
   },
   "features": [
     {
@@ -22,8 +21,7 @@
         "MCP"
       ],
       "published": {
-        "Beta 7": "HTTP, CLI, WASM, SDKs, MCP",
-        "Rust Beta 8": "Rust"
+        "Beta 9": "HTTP, HTTP SDKs, CLI, Rust, WASM, MCP"
       },
       "source": [
         "crates/pressjet-engine/src/layout/engine.rs",
@@ -53,8 +51,7 @@
         "WASM"
       ],
       "published": {
-        "Beta 7": "HTTP, CLI, WASM and SDKs",
-        "Rust Beta 8": "Rust"
+        "Beta 9": "HTTP, HTTP SDKs, CLI, Rust, WASM"
       },
       "source": [
         "crates/pressjet-html/src/lib.rs",
@@ -81,7 +78,9 @@
         "WASM",
         "MCP"
       ],
-      "published": {},
+      "published": {
+        "Beta 9": "HTTP, HTTP SDKs, CLI, Rust, WASM, MCP"
+      },
       "source": [
         "crates/pressjet-engine/src/layout/text.rs",
         "crates/pressjet-engine/src/fonts.rs"
@@ -90,7 +89,7 @@
         "crates/pressjet-engine/src/layout/text.rs",
         "crates/pressjet-engine/src/fonts.rs"
       ],
-      "notes": "Beta 7 already had First Fit, bidi and OpenType shaping via rustybuzz. HarfRust is confirmed on main.",
+      "notes": "Beta 7 already had First Fit, bidi and OpenType shaping via rustybuzz. Beta 9 uses HarfRust.",
       "openapi": []
     },
     {
@@ -104,8 +103,7 @@
         "MCP"
       ],
       "published": {
-        "Beta 7": "CLI, HTTP, SDK clients and MCP",
-        "Rust Beta 8": "Rust"
+        "Beta 9": "HTTP, HTTP SDKs, CLI, Rust, MCP"
       },
       "source": [
         "crates/pressjet-engine/src/template.rs",
@@ -129,7 +127,9 @@
         "Rust",
         "WASM"
       ],
-      "published": {},
+      "published": {
+        "Beta 9": "CLI, Rust, WASM"
+      },
       "source": [
         "crates/pressjet-engine/src/inspect/mod.rs",
         "crates/pressjet-server/src/inspect.rs",
@@ -140,7 +140,7 @@
         "crates/pressjet-engine/src/inspect/tests.rs",
         "scripts/check-spec.py"
       ],
-      "notes": "CLI inspect, local dev, lower-level Rust engine and development WASM inspection. The HTTP service has check, not the full inspection endpoint.",
+      "notes": "CLI inspect, local dev, lower-level Rust engine and WASM inspection. The HTTP service has check, not the full inspection endpoint.",
       "openapi": []
     },
     {
@@ -154,7 +154,7 @@
         "WASM"
       ],
       "published": {
-        "Beta 7": "barcodes and SVG image resources"
+        "Beta 9": "HTTP, HTTP SDKs, CLI, Rust, WASM"
       },
       "source": [
         "crates/pressjet-engine/src/layout/vector.rs",
@@ -165,7 +165,7 @@
         "crates/pressjet-html/src/lib.rs",
         "tools/site/check-render.mjs"
       ],
-      "notes": "Main also has an explicit vector node and bounded basic inline SVG support. Verification keys are separate from ordinary barcode generation.",
+      "notes": "Beta 9 also has an explicit vector node and bounded basic inline SVG support. Verification keys are separate from ordinary barcode generation.",
       "openapi": []
     },
     {
@@ -180,8 +180,7 @@
         "MCP"
       ],
       "published": {
-        "Beta 7": "HTTP, SDKs, CLI and MCP",
-        "Rust Beta 8": "Rust"
+        "Beta 9": "HTTP, HTTP SDKs, CLI, Rust, WASM, MCP"
       },
       "source": [
         "crates/pressjet-engine/src/merge.rs",
@@ -193,7 +192,7 @@
         "crates/pressjet-server/tests/service.rs",
         "tools/site/check-render.mjs"
       ],
-      "notes": "Assemble unsigned PDFs. Tagged merge and signed-input refusals are development behavior; check the deployed version. The current WASM module supports local packet preflight and merge.",
+      "notes": "Assemble unsigned PDFs. Tagged merge and signed-input refusals are behavior of Beta 9; check the deployed version. The current WASM module supports local packet preflight and merge.",
       "openapi": [
         "/v1/merge"
       ]
@@ -207,7 +206,9 @@
         "CLI",
         "Rust"
       ],
-      "published": {},
+      "published": {
+        "Beta 9": "HTTP, HTTP SDKs, CLI, Rust"
+      },
       "source": [
         "crates/pressjet-engine/src/overlay.rs",
         "crates/pressjet/src/lib.rs"
@@ -232,8 +233,7 @@
         "MCP"
       ],
       "published": {
-        "Beta 7": "HTTP, SDKs, CLI and MCP",
-        "Rust Beta 8": "low-level engine"
+        "Beta 9": "HTTP, HTTP SDKs, CLI, Rust, MCP"
       },
       "source": [
         "crates/pressjet-engine/src/raster.rs",
@@ -260,7 +260,7 @@
         "WASM"
       ],
       "published": {
-        "Rust Beta 8": "Rust form operations"
+        "Beta 9": "HTTP, HTTP SDKs, CLI, Rust, WASM"
       },
       "source": [
         "crates/pressjet-engine/src/layout/fields.rs",
@@ -285,8 +285,7 @@
         "Rust"
       ],
       "published": {
-        "Beta 7": "single-step rectangle CLI",
-        "Rust Beta 8": "Rust plan, preview and apply"
+        "Beta 9": "CLI, Rust"
       },
       "source": [
         "crates/pressjet-engine/src/redact.rs",
@@ -296,7 +295,7 @@
         "crates/pressjet-engine/src/redact/tests.rs",
         "scripts/check-redaction.py"
       ],
-      "notes": "Main adds authenticated plans, review reasons, batch CLI and scoped budgets. Output is flattened into pixels.",
+      "notes": "Beta 9 adds authenticated plans, review reasons, batch CLI and scoped budgets. Output is flattened into pixels.",
       "openapi": []
     },
     {
@@ -310,8 +309,7 @@
         "WASM"
       ],
       "published": {
-        "Beta 7": "versioned profile inputs",
-        "Rust Beta 8": "Rust accessibility API"
+        "Beta 9": "HTTP, HTTP SDKs, CLI, Rust, WASM"
       },
       "source": [
         "crates/pressjet-engine/src/layout/paint.rs",
@@ -339,7 +337,7 @@
         "WASM"
       ],
       "published": {
-        "Beta 7": "native carrier and XML attachment"
+        "Beta 9": "HTTP, HTTP SDKs, CLI, Rust, WASM"
       },
       "source": [
         "crates/pressjet-engine/src/layout/factur_x.rs",
@@ -364,8 +362,7 @@
         "Rust"
       ],
       "published": {
-        "Beta 7": "generation and verification",
-        "Rust Beta 8": "low-level engine"
+        "Beta 9": "HTTP, HTTP SDKs, CLI, Rust"
       },
       "source": [
         "crates/pressjet-engine/src/verification.rs",
@@ -375,7 +372,7 @@
         "crates/pressjet-engine/src/verification.rs",
         "crates/pressjet-server/tests/service.rs"
       ],
-      "notes": "Main adds scope restrictions and legacy indicators. A page code authenticates its payload, not arbitrary PDF bytes.",
+      "notes": "Beta 9 adds scope restrictions and legacy indicators. A page code authenticates its payload, not arbitrary PDF bytes.",
       "openapi": [
         "/v1/verify"
       ]
@@ -390,8 +387,7 @@
         "MCP"
       ],
       "published": {
-        "Beta 7": "server signing and MCP",
-        "Rust Beta 8": "Rust sign and approval helpers"
+        "Beta 9": "HTTP, HTTP SDKs, Rust, MCP"
       },
       "source": [
         "crates/pressjet-engine/src/sign.rs",
@@ -415,7 +411,9 @@
         "CLI",
         "Rust"
       ],
-      "published": {},
+      "published": {
+        "Beta 9": "HTTP, HTTP SDKs, CLI, Rust"
+      },
       "source": [
         "crates/pressjet-pades/src/sign.rs",
         "crates/pressjet-pades/src/validate.rs",
@@ -440,7 +438,9 @@
         "CLI",
         "Rust"
       ],
-      "published": {},
+      "published": {
+        "Beta 9": "HTTP, HTTP SDKs, CLI, Rust"
+      },
       "source": [
         "crates/pressjet-engine/src/encrypt.rs",
         "crates/pressjet-engine/src/job.rs"
@@ -462,7 +462,7 @@
         "CLI"
       ],
       "published": {
-        "Beta 7": "PostgreSQL pilot, two ordered recipients"
+        "Beta 9": "HTTP, CLI"
       },
       "source": [
         "crates/pressjet-server/src/signing/schema.sql",
@@ -473,7 +473,7 @@
         "scripts/check-native-signing.py",
         "scripts/check-pilot-scenarios.py"
       ],
-      "notes": "Main supports up to 32 ordered recipients. The pilot routes are documented in the signing API guide.",
+      "notes": "Beta 9 supports up to 32 ordered recipients. The pilot routes are documented in the signing API guide.",
       "openapi": []
     },
     {
@@ -484,7 +484,9 @@
         "HTTP SDKs",
         "Rust"
       ],
-      "published": {},
+      "published": {
+        "Beta 9": "HTTP, HTTP SDKs, Rust"
+      },
       "source": [
         "crates/pressjet-engine/src/envelope/job.rs",
         "crates/pressjet-engine/src/envelope/rules.rs",
@@ -516,7 +518,7 @@
         "HTTP"
       ],
       "published": {
-        "Beta 7": "PostgreSQL-backed HTTP service"
+        "Beta 9": "HTTP"
       },
       "source": [
         "crates/pressjet-server/src/server/jobs.rs",
@@ -541,7 +543,9 @@
         "HTTP",
         "HTTP SDKs"
       ],
-      "published": {},
+      "published": {
+        "Beta 9": "HTTP, HTTP SDKs"
+      },
       "source": [
         "crates/pressjet-server/src/server/documents.rs",
         "crates/pressjet-server/src/server/documents/schema.sql"
@@ -562,7 +566,9 @@
       "surfaces": [
         "HTTP"
       ],
-      "published": {},
+      "published": {
+        "Beta 9": "HTTP"
+      },
       "source": [
         "crates/pressjet-server/src/tenancy/mod.rs",
         "crates/pressjet-server/src/tenancy/admin.rs",
@@ -596,7 +602,9 @@
         "HTTP SDKs",
         "CLI"
       ],
-      "published": {},
+      "published": {
+        "Beta 9": "HTTP, HTTP SDKs, CLI"
+      },
       "source": [
         "crates/pressjet-server/src/tickets.rs",
         "crates/pressjet-server/src/server/ticket_http.rs"
@@ -617,7 +625,9 @@
       "surfaces": [
         "WASM"
       ],
-      "published": {},
+      "published": {
+        "Beta 9": "WASM"
+      },
       "source": [
         "sdks/wasm/frameworks/react-pdf.js"
       ],
@@ -636,7 +646,7 @@
         "MCP"
       ],
       "published": {
-        "Beta 7": "stdio, HTTP, Agent Skill and registry entry"
+        "Beta 9": "CLI, HTTP, MCP"
       },
       "source": [
         "crates/pressjet-server/src/mcp/tools.rs",
@@ -663,8 +673,7 @@
         "Rust"
       ],
       "published": {
-        "Beta 7": "HTTP, SDKs and CLI",
-        "Rust Beta 8": "low-level engine"
+        "Beta 9": "HTTP, HTTP SDKs, CLI, Rust"
       },
       "source": [
         "crates/pressjet-engine/src/flow.rs",
@@ -690,8 +699,7 @@
         "WASM"
       ],
       "published": {
-        "Beta 7": "native request fonts, HTML font-face and deployment fonts",
-        "Rust Beta 8": "Rust font catalog"
+        "Beta 9": "HTTP, HTTP SDKs, CLI, Rust, WASM"
       },
       "source": [
         "crates/pressjet-engine/src/fonts.rs",
@@ -712,7 +720,7 @@
         "WASM"
       ],
       "published": {
-        "Beta 7": "JS framework adapters"
+        "Beta 9": "WASM"
       },
       "source": [
         "sdks/wasm/package.json",
@@ -732,7 +740,7 @@
         "Rust"
       ],
       "published": {
-        "Rust Beta 8": "Rust approval chain"
+        "Beta 9": "Rust"
       },
       "source": [
         "crates/pressjet-engine/src/sign.rs",
@@ -750,7 +758,9 @@
       "surfaces": [
         "Rust"
       ],
-      "published": {},
+      "published": {
+        "Beta 9": "Rust"
+      },
       "source": [
         "crates/pressjet-pades/src/provider.rs",
         "crates/pressjet-pades/src/provider/remote.rs",
@@ -772,7 +782,7 @@
         "Rust"
       ],
       "published": {
-        "Beta 7": "pilot CMS evidence"
+        "Beta 9": "HTTP, HTTP SDKs, Rust"
       },
       "source": [
         "crates/pressjet-pades/src/evidence.rs",

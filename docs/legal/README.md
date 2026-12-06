@@ -1,7 +1,7 @@
 # Legal documents for Hosted Pressjet
 
 **Status: draft, not in force.** These documents are for the hosted Pressjet API
-([roadmap](../roadmap.md), "Hosted Pressjet"), which does not exist yet. Self-hosted Pressjet is
+([Pressjet Cloud](../cloud.md)), which does not exist yet. Self-hosted Pressjet is
 covered only by the licenses in [licensing.md](../licensing.md). A lawyer admitted in the United
 States, with GDPR experience, should review these drafts before the hosted service takes payment or
 customer documents. Then publish them on the site and link them from the footer.
@@ -20,14 +20,21 @@ customer documents. Then publish them on the site and link them from the footer.
 They describe the code as it is in this repository. If the code changes, update them in the same
 pull request.
 
-- Request bodies and documents are held only in memory and never written to disk or a database.
-  The server has no database or object storage.
+- The stateless render API holds request bodies and documents only in memory and does not write
+  them to disk, a database or object storage.
+- The code also has optional features that store data when an operator enables them, and these
+  drafts do not yet describe them: durable render jobs (`PRESSJET_JOBS_DATABASE_URL`), which keep
+  succeeded PDFs in an artifact store (PostgreSQL, files or S3-compatible) and job metadata;
+  the signing service (`PRESSJET_SIGNING_DATABASE_URL`), which stores agreements, PDFs, evidence
+  and acceptance receipts that include the signer's IP address and browser; templates read from
+  `PRESSJET_TEMPLATE_DIR`; completion webhooks; and per-project job usage counts. The text below
+  applies to the stateless render API only.
 - The only copy of output is the in-memory result cache, partitioned per API key, with a TTL of
   at most 1 hour (`PRESSJET_CACHE_TTL_MS`).
 - The access log records request id, key id, operation, status, duration and byte counts. It
   records no IP address, user agent or document content.
 - API keys are stored only as SHA-256 digests.
-- Verification codes are stateless. Pressjet keeps no record of the documents it signed.
+- Verification codes are stateless. The stateless signing operation keeps no record of the documents it signed. The signing service keeps its own records, as above.
 
 The drafts also commit the AWS deployment to specific settings. [retention.md](retention.md#settings-that-implement-this-policy)
 lists them, and the infrastructure must match before launch:
@@ -40,8 +47,8 @@ lists them, and the infrastructure must match before launch:
 - TLS 1.2+;
 - MFA on admin accounts.
 
-Changes that would need new text include templates stored on the server, document storage,
-webhooks and per-customer usage metering.
+Using the optional features listed under the facts above in the hosted service would need new
+text.
 
 ## Placeholders to fill before publishing
 

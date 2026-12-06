@@ -13,8 +13,8 @@ measurements at `b4648b6` (HEAD of `perf/quick-wins-beta-8`) against `baseline-c
   after `scripts/build-binary.sh` for the static musl binary. Three complete passes; the table
   uses the per-case median of each metric. Instruction counts agreed between passes within 0.02 %.
 - Machine: load average 3 to 4 during the passes (instructions are not affected by load).
-- The glibc build, measured separately in `ALLOCATOR.md`, gives an extra 1.3 to 1.4 times HTTP
-  throughput over the static musl binary. That is not part of this table.
+- The glibc build, measured separately in `ALLOCATOR.md`, gives an extra 1.29 to 1.33 times HTTP
+  throughput over the static musl binary in the allocator comparison and 1.42 to 1.55 times in the glibc decision run. That is not part of this table.
 
 Command: `python3 bench/perf/check.py bench/perf/baseline-c05ade5.json target/perf-candidate.json --target-ratio 0.85`
 (no case exceeds the 3 % regression limit; the target-ratio lines list the cases above 0.85).

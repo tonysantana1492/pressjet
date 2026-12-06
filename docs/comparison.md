@@ -35,7 +35,7 @@ Compare your actual templates and required PDF output before changing renderers.
 | SignuDoc (NYLLON SOFTWARE) | Official GitHub upstream documents an MIT-licensed app deployed under the organization's Vercel account, with an upload/field authoring UI, sender and signer pages, Postgres/Neon, Vercel Blob and Resend in its Vercel setup. Its upstream API supports bearer keys, an OpenAPI description, one PDF per envelope, order or parallel groups, signed webhooks, embedded signing, idempotency and optional access/email code checks. [Upstream](https://github.com/NYLLON-SOFTWARE/SignuDoc) · [Current API guide](https://github.com/NYLLON-SOFTWARE/SignuDoc/blob/main/docs/api.md) | Upstream documents a hash-chained audit log, organization PAdES sealing, a verification page, an optional TSA and best-effort long-term validation, conditional external-provider signatures and that operators validate their deployment. B-LTA depends on configured services and evidence availability. [Self-hosting and PAdES](https://github.com/NYLLON-SOFTWARE/SignuDoc/blob/main/docs/self-hosting.md#signed-pdfs-and-the-seal) |
 | Docusign eSignature | Managed agreement service with envelope REST API, SDK examples, multiple documents per envelope, embedded and remote signing and Connect status webhooks. [eSignature API](https://developers.docusign.com/docs/esign-rest-api/esign101/) · [Embedded signing](https://developers.docusign.com/docs/esign-rest-api/esign101/concepts/embedding/embedded-signing) · [Connect](https://developers.docusign.com/platform/webhooks) | Docusign documents signer authentication options, with responsibilities on the integrating app for embedded signing. The service publishes a Trust Center with security/compliance claims under its own scopes; product, configuration and plan matter. [Embedded authentication](https://developers.docusign.com/docs/esign-rest-api/esign101/concepts/embedding/embedded-signing) · [Trust Center](https://www.docusign.com/trust/compliance) |
 
-Pressjet's PostgreSQL signing pilot includes sender and recipient screens. On main, the separate
+Pressjet's PostgreSQL signing pilot includes sender and recipient screens. The separate
 storage-neutral interface returns authenticated state and effects so an existing application
 can own its database, identity, UI, delivery and retention. A managed platform or packaged
 signing application handles more of that workflow. The SignuDoc row refers to the named
@@ -48,7 +48,8 @@ Dompdf, jsPDF, react-pdf and WeasyPrint. It checks equivalent invoice content an
 different authoring paths and adapters. The [paired Forme trials](../bench/results/forme-2026-11-30/README.md)
 test different fixtures across CLI, WASM and Chrome. Pressjet Beta 6 had the lower observed
 Node/WASM median for the 500-line invoice. Forme had the lower median for the one-line
-CLI invoice and Anvil Node/WASM template. The Chrome PDF/UA-2 comparison's interval covered
+CLI invoice and for the Anvil and Sparksuite Node/WASM templates (the Sparksuite paired
+median was near parity). The Chrome PDF/UA-2 comparison's interval covered
 parity and both outputs passed veraPDF. [Forme's published corpus](https://parity.formepdf.com/)
 
 The repository contains no matched SignuDoc or Docusign benchmark. Browserless results here

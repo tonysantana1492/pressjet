@@ -204,6 +204,14 @@ class DiagnosticCode(StrEnum):
     """HTML that is not rendered, such as scripts."""
     MISSING_RESOURCE = "missing_resource"
     """An image, style sheet or font file that is not attached."""
+    HTML_TOO_DEEP = "html_too_deep"
+    """HTML whose elements nest more than 512 levels deep."""
+    HTML_TOO_MANY_ELEMENTS = "html_too_many_elements"
+    """HTML that makes the parser create far more elements than its size explains."""
+    HTML_TOO_LARGE = "html_too_large"
+    """HTML with more elements and comments, styles or layout nodes than the node limit allows."""
+    UNSUPPORTED_SVG = "unsupported_svg"
+    """An inline SVG the renderer cannot draw."""
 
 
 @dataclass(frozen=True)

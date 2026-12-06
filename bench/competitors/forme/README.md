@@ -23,9 +23,10 @@ first render of each trial. In Node the import can already be cached from an ear
 The browser uses fresh contexts with module bytes served over loopback HTTP and caching disabled.
 
 ```sh
-PRESSJET_BENCH_ROUNDS=9 PRESSJET_BENCH_SAMPLES=11 \
+PRESSJET_BENCH_ROUNDS=5 PRESSJET_BENCH_SAMPLES=7 \
   node bench/competitors/forme/measure.mjs "$SDK" > node-wasm.jsonl
-node bench/competitors/forme/measure.mjs "$SDK" /path/to/chrome > chrome.jsonl
+PRESSJET_BENCH_ROUNDS=5 PRESSJET_BENCH_SAMPLES=7 \
+  node bench/competitors/forme/measure.mjs "$SDK" /path/to/chrome > chrome.jsonl
 python3 bench/competitors/forme/summarize.py chrome.jsonl
 ```
 
@@ -44,7 +45,8 @@ Use the tagged PressJet binary and build the Forme HTML CLI from the
 `cargo build --manifest-path html/Cargo.toml --locked --release --bin forme-html`.
 
 ```sh
-node bench/competitors/forme/measure.mjs "$SDK" --native /path/to/pressjet /path/to/forme-html > native-cli.jsonl
+PRESSJET_BENCH_ROUNDS=3 PRESSJET_BENCH_SAMPLES=7 \
+  node bench/competitors/forme/measure.mjs "$SDK" --native /path/to/pressjet /path/to/forme-html > native-cli.jsonl
 ```
 
 The native score includes process startup and writing the PDF. Use equivalent executable builds
@@ -59,7 +61,7 @@ request. Validation compares each response with independently checked warmups, a
 identify rejected requests, generator delays and process high-water RSS.
 
 ```sh
-PRESSJET_BENCH_RATES=12,25 PRESSJET_BENCH_ROUNDS=5 PRESSJET_BENCH_REQUESTS=300 \
+PRESSJET_BENCH_RATES=12 PRESSJET_BENCH_ROUNDS=1 PRESSJET_BENCH_REQUESTS=90 \
   node bench/competitors/forme/load.mjs "$SDK/dist" > mixed-node.jsonl
 python3 bench/competitors/forme/summarize.py mixed-node.jsonl
 ```

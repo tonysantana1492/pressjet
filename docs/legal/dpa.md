@@ -76,7 +76,7 @@ Customer:
 
 - has a lawful basis for the processing and gives data subjects the required notices;
 - sends only the personal data needed to produce its documents;
-- keeps its own copy of source documents. Pressjet keeps no archive of them.
+- keeps its own copy of source documents. The stateless render API keeps no archive of them.
 
 ## 5. Liability and term
 
@@ -97,12 +97,12 @@ does not allow them. This DPA lasts as long as Pressjet processes personal data 
 | Frequency | Continuous, per API request |
 | Nature of processing | Receiving, validating, laying out, rendering to PDF/PNG, signing and stamping verification codes, and returning the result |
 | Purpose | Providing the Service to Customer |
-| Retention | **Request bodies:** in memory only, for the duration of the request, never written to disk. **Output:** in an in-memory cache partitioned per API key, for at most 60 seconds (`PRESSJET_CACHE_TTL_MS=60000`), then evicted. **Access log:** request id, key id, operation, status, duration and byte counts, with no content, IP address or user agent, for 30 days. See [retention.md](retention.md) |
+| Retention | **Request bodies:** in memory only, for the duration of the request, not written to disk by the stateless render API. **Output:** in an in-memory cache partitioned per API key, for at most 60 seconds (`PRESSJET_CACHE_TTL_MS=60000`), then evicted. **Access log:** request id, key id, operation, status, duration and byte counts, with no content, IP address or user agent, for 30 days. See [retention.md](retention.md) |
 | Transfers to subprocessors | Hosting only, as listed in [subprocessors.md](subprocessors.md) |
 
 ## Annex II: Security measures
 
-1. **Memory-only processing.** Documents and output are never written to disk, a database or
+1. **Memory-only processing.** The stateless render API does not write documents or output to disk, a database or
    object storage. Containers run with a read-only root filesystem.
 2. **Isolation.** Each document is rendered in a separate worker process with an empty environment
    and no network access. The renderer fetches nothing and reads nothing from disk while rendering.

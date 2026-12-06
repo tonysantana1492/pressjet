@@ -25,12 +25,12 @@
     <meta property="og:image:type" content="image/jpeg" />
     <meta property="og:image:width" content="1200" />
     <meta property="og:image:height" content="630" />
-    <meta property="og:image:alt" content="PressJet folded P and a 36.6 ms median HTTP time for a 20-page invoice batch." />
+    <meta property="og:image:alt" content="PressJet homepage: the headline Generate PDFs from JSON and HTML, fast, beside a 17-page invoice stamped with a 52.73 ms median HTTP time for 500 items." />
     <meta name="twitter:card" content="summary_large_image" />
     <meta name="twitter:title" content="PressJet · Generate PDFs from JSON and HTML, fast" />
     <meta name="twitter:description" content="Generate PDFs from JSON or HTML with a self-hosted engine." />
     <meta name="twitter:image" content="https://pressjet.dev/assets/pressjet-social-invoice-batch.jpg" />
-    <meta name="twitter:image:alt" content="PressJet folded P and a 36.6 ms median HTTP time for a 20-page invoice batch." />
+    <meta name="twitter:image:alt" content="PressJet homepage: the headline Generate PDFs from JSON and HTML, fast, beside a 17-page invoice stamped with a 52.73 ms median HTTP time for 500 items." />
     <script type="application/ld+json">
       {
         "@context": "https://schema.org",
@@ -58,7 +58,7 @@
             "url": "https://pressjet.dev/",
             "description": "Generate PDFs from JSON or HTML with PressJet. Run the Rust engine locally or self-host the HTTP API. Explore reproducible benchmarks and install the SDKs.",
             "applicationCategory": "DeveloperApplication",
-            "operatingSystem": "Linux",
+            "operatingSystem": "Linux, macOS",
             "downloadUrl": "https://pressjet.dev/beta.html",
             "featureList": [
               "PDF generation from JSON and HTML",
@@ -68,7 +68,7 @@
               "Digital PDF signatures",
               "Ordered signatures from multiple recipients with signed evidence"
             ],
-            "softwareVersion": "0.1.0-beta.7",
+            "softwareVersion": "0.1.0-beta.9",
             "publisher": { "@id": "https://pressjet.dev/#publisher" }
           }
         ]
@@ -96,7 +96,7 @@
       <section class="home-sec home-paper" id="top" aria-labelledby="hero-title">
         <div class="home-wrap">
           <div class="masthead">
-            <span style="letter-spacing: 0.08em">VOL. 1 · BETA 8</span>
+            <span style="letter-spacing: 0.08em">VOL. 1 · BETA 9</span>
             <span aria-hidden="true" style="width: 1px; height: 16px; background: var(--ink)"></span>
             <span class="news"><a href="docs/pdf-signatures/">PAdES signing up to B-LTA</a><span class="star" aria-hidden="true">✦</span><a href="docs/layout-report/">Inspection report</a><span class="star" aria-hidden="true">✦</span><a href="features/#watermarks">Overlay API</a><span class="star" aria-hidden="true">✦</span><a href="playground/">react-pdf in the browser</a></span>
             <a class="log" href="https://github.com/tonysantana1492/pressjet/blob/main/CHANGELOG.md">Changelog →</a>
@@ -166,7 +166,7 @@
               <h2 class="pj-h2" id="agent-setup-title">Set up your <em>coding agent</em><span class="pj-dot">.</span></h2>
               <p class="pj-lede">One command installs the CLI and connects it to Claude Code, Codex and Cursor. Or hand your agent one line and let it do the setup.</p>
               <div class="agent-prompt">
-                <span class="agent-label" id="agent-install-label">Install · Linux · Windows with WSL 2</span>
+                <span class="agent-label" id="agent-install-label">Install · Linux · macOS · Windows with WSL 2</span>
                 <div class="agent-cmd">
                   <code aria-labelledby="agent-install-label"><span aria-hidden="true">$ </span>curl -fsSL https://pressjet.dev/install.sh | sh</code>
                   <button type="button" class="agent-copy" data-copy="curl -fsSL https://pressjet.dev/install.sh | sh"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="8" y="8" width="12" height="12" rx="2" /><path d="M16 8V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h3" /></svg><span data-label>Copy</span></button>
@@ -184,12 +184,12 @@
               </div>
               <a class="agent-playbook" href="get-started.md">Read the playbook your agent follows →</a>
             </div>
-            <div class="agent-term" role="img" aria-label="The installer output: it checks the download, installs pressjet 0.1.0-beta.7, adds the MCP server and the skill to Claude Code and Codex, and reports that PressJet is ready.">
+            <div class="agent-term" role="img" aria-label="The installer output: it checks the download, installs pressjet 0.1.0-beta.9, adds the MCP server and the skill to Claude Code and Codex, and reports that PressJet is ready.">
               <div class="agent-term-bar" aria-hidden="true"><i></i><i></i><i></i><span>~ · zsh</span></div>
               <div class="agent-term-body" aria-hidden="true">
                 <div><span class="sq">$</span> curl -fsSL https://pressjet.dev/install.sh | sh</div>
                 <div class="dim">Checked SHA-256 8d03a3a5…c8c16f</div>
-                <div>Installed pressjet 0.1.0-beta.7</div>
+                <div>Installed pressjet 0.1.0-beta.9</div>
                 <div>Claude Code</div>
                 <div class="dim">  <span class="ok">✓</span> mcp: added pressjet for every project</div>
                 <div class="dim">  <span class="ok">✓</span> skill: ~/.claude/skills/pressjet-pdf</div>
@@ -317,7 +317,7 @@
             <div><span class="pj-kicker">Features</span><h2 class="pj-h2" id="features-title">Everything the press <em>can print</em><span class="pj-dot">.</span></h2></div>
             <p class="pj-lede" style="max-width: 420px">Layout, signatures, standards and tooling in one engine. No plugins, no browser, nothing to bolt on.</p>
           </div>
-          <span class="pj-marker" style="font-size: 40px; color: var(--accent); transform: rotate(-3deg); transform-origin: left bottom; align-self: flex-start; margin: 14px 0 -4px 4px">New in beta 8</span>
+          <span class="pj-marker" style="font-size: 40px; color: var(--accent); transform: rotate(-3deg); transform-origin: left bottom; align-self: flex-start; margin: 14px 0 -4px 4px">New in beta 9</span>
 <div class="bento">
 
 <a href="docs/pdf-signatures/" class="bx span2 tall" style="background: #203932; color: #f2efe6">
@@ -1075,7 +1075,7 @@
 </div>
 <div style="flex: 1 1 420px; display: flex; flex-direction: column; gap: 6px; padding: 26px 30px">
 <b style="font-family: Arial, Helvetica, sans-serif; font-size: 30px; letter-spacing: -0.04em">Need signatures <em style="font-family: Georgia, serif; font-weight: 400">too?</em></b>
-<span style="font-size: 17px; line-height: 1.5; color: #4a5a54">Deploy the signing demo: the same PDF API plus a sender dashboard and a sample agreement. Send it to one signer or a whole team, up to 32, in order. Demo data clears on restart.</span>
+<span style="font-size: 17px; line-height: 1.5; color: #4a5a54">Deploy the signing demo: the same PDF API plus a sender dashboard and a sample agreement for two signers, signed in order. Demo data clears on restart.</span>
 </div>
 <div style="flex: 0 1 auto; display: flex; flex-wrap: wrap; align-items: center; gap: 12px; padding: 26px 30px">
 <a href="https://vercel.com/new/clone?repository-url=https%3A%2F%2Fgithub.com%2Ftonysantana1492%2Fpressjet&amp;project-name=pressjet-signing-demo&amp;env=PRESSJET_API_KEY%2CPORT&amp;envDefaults=%7B%22PORT%22%3A%228080%22%7D&amp;envDescription=Generate%20your%20own%20key%20with%20openssl%20rand%20-hex%2032.&amp;envLink=https%3A%2F%2Fpressjet.dev%2Fdocs%2Fself-hosting%2F%23deploy-the-signing-demo-to-vercel&amp;root-directory=deploy%2Fvercel-signing-demo" class="pj-key sign-key">
@@ -1101,7 +1101,7 @@
 <div class="pj-console-body">
 <div><span class="c-prompt">$</span> export PRESSJET_API_KEY=$(openssl rand -hex 32)</div>
 <div><span class="c-prompt">$</span> docker run --rm -p 127.0.0.1:8080:8080 -e PRESSJET_API_KEY \</div>
-<div>    ghcr.io/tonysantana1492/pressjet:0.1.0-beta.7</div>
+<div>    ghcr.io/tonysantana1492/pressjet:0.1.0-beta.9</div>
 <div><span class="c-ok">listening on 127.0.0.1:8080</span> <span class="pj-cursor"></span></div>
 </div>
 </div>

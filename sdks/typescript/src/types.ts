@@ -943,6 +943,14 @@ export const DiagnosticCode = {
   IgnoredHtml: "ignored_html",
   /** An image, style sheet or font file that is not attached. */
   MissingResource: "missing_resource",
+  /** HTML whose elements nest more than 512 levels deep. */
+  HtmlTooDeep: "html_too_deep",
+  /** HTML that makes the parser create far more elements than its size explains. */
+  HtmlTooManyElements: "html_too_many_elements",
+  /** HTML with more elements and comments, styles or layout nodes than the node limit allows. */
+  HtmlTooLarge: "html_too_large",
+  /** An inline SVG the renderer cannot draw. */
+  UnsupportedSvg: "unsupported_svg",
 } as const;
 
 /** A known diagnostic code, or one added by a newer server. */

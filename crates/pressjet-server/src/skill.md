@@ -78,7 +78,8 @@ bar, line, area, pie, donut or scatter chart and never splits across pages.
   `backgroundImage: "linear-gradient(90deg, #0ea5e9, #6366f1)"`.
 - Numbers are points; strings may use `mm`, `cm`, `in`, `%`. Colors are CSS colors.
 - Fonts: Helvetica (default), Times-Roman, Courier, Archivo, with bold and italic. Latin, Greek,
-  Cyrillic, arrows, math and technical symbols are covered; emoji, CJK, Arabic and Hebrew are not.
+  Cyrillic, Arabic, Hebrew, arrows, math and technical symbols are covered (Arabic and Hebrew by
+  the bundled DejaVu Sans fallback); emoji and CJK are not.
 
 ## More, only when needed
 

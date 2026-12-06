@@ -363,7 +363,7 @@ Lines break at Unicode line-break opportunities. By default each line is filled 
 (`textWrap: "wrap"`, First Fit); `textWrap: "pretty"` plans a whole paragraph at once to even out
 the spaces, and `"balance"` narrows a short text so its lines come out about equally long.
 Words break at the U+00AD soft hyphens in the text, and with `hyphens: "auto"` also at the
-syllables of the text's language (English and Spanish among 51 languages; a language without
+syllables of the text's language (English and Spanish among the languages the hyphenation patterns cover; a language without
 patterns breaks nowhere new). A wider token can break at a shaping cluster boundary, and `justify`
 spreads eligible spaces on non-final lines. `check` reports `loose_line` where a justified line's
 spaces stretch too far and `hyphens_without_language` where `auto` has no language to use. A
@@ -378,7 +378,7 @@ nodes, nesting 32 deep, 24 million image pixels, 100,000 characters per string, 
 
 ## Coming from react-pdf
 
-The native format uses familiar document, page, view and text nodes. The development
+The native format uses familiar document, page, view and text nodes. The
 [react-pdf adapter](guides/browser.md#render-framework-components) maps a supported subset.
 When migrating, check these differences:
 

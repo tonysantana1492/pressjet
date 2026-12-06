@@ -1,6 +1,6 @@
 # Reader and recipient acceptance
 
-Use the release candidate to generate synthetic fixtures, with the Python reader packages
+Use the release build to generate synthetic fixtures, with the Python reader packages
 listed in the PDF interoperability CI job and OpenSSL, Poppler and NSS `certutil` available on PATH.
 
 ```sh
@@ -40,11 +40,11 @@ running, navigate to the heading, link, list and table using its structural navi
 The expected reading order is Inventory, the public inventory link, First entry and Second entry,
 then the Region and Orders table headers and the row North, 42.
 
-Firefox 160.0.1 exposed those roles in order to AT-SPI. In the local Orca session, keyboard
+Firefox exposed those roles in order to AT-SPI. In the local Orca session, keyboard
 navigation produced speech for the Inventory heading, public inventory link, First entry and the
 table, including the Region header and the North, 42 row. The native fixture embeds the
 image rectangle and its alternative text in the figure tag. Focus the internal link that follows
-the image and press Shift+G in Orca to navigate to the previous image. Orca 50.3 announced
+the image and press Shift+G in Orca to navigate to the previous image. Orca announced
 Blue square as an image in the local test.
 [Firefox PDF accessibility](https://hacks.mozilla.org/2021/10/implementing-form-filling-and-accessibility-in-the-firefox-pdf-viewer/) · [Orca](https://orca.gnome.org/)
 

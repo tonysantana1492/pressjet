@@ -2,7 +2,7 @@
 
 The PressJet API runs on your own deployment. For the examples below, use the local server from the [quickstart](quickstart.md) at `http://127.0.0.1:8080`.
 
-For the published Beta 7 image, use the [Beta 7 OpenAPI contract](https://github.com/tonysantana1492/pressjet/blob/v0.1.0-beta.7/spec/openapi.yaml). The table below describes the current source tree and marks candidate-only routes.
+For the Beta 9 image, use the [Beta 9 OpenAPI contract](https://github.com/tonysantana1492/pressjet/blob/v0.1.0-beta.9/spec/openapi.yaml). The table below describes the current source tree.
 
 ## Authentication and request bodies
 
@@ -28,15 +28,15 @@ Pass `Authorization: Bearer <key>` with requests to protected routes. Use `Conte
 | `POST /v1/preview` | Preview document pages as PNG |
 | `POST /v1/draw` | Render text that flows across pages |
 | `POST /v1/merge` | Combine PDFs |
-| `POST /v1/overlay` | Paint stamps, signature images or watermarks over PDF pages (Beta 9 RC) |
+| `POST /v1/overlay` | Paint stamps, signature images or watermarks over PDF pages |
 | `POST /v1/rasterize` | Render existing PDF pages as images |
 | `POST /v1/sign` | Sign a PDF with a deployment certificate |
-| `POST /v1/validate-signatures` | Validate supported PDF signatures with explicit trust anchors (development) |
-| `POST /v1/encrypt` | Encrypt an unsigned PDF with AES-256 (development) |
-| `POST /v1/signing/*` | Prepare and advance a storage-neutral agreement (development). See the exact routes in [OpenAPI](../spec/openapi.yaml). |
+| `POST /v1/validate-signatures` | Validate supported PDF signatures with explicit trust anchors |
+| `POST /v1/encrypt` | Encrypt an unsigned PDF with AES-256 |
+| `POST /v1/signing/*` | Prepare and advance a storage-neutral agreement. See the exact routes in [OpenAPI](../spec/openapi.yaml). |
 | `POST /mcp` | Discover and invoke the authenticated tool routes. [Agent guide](agents/README.md) |
 | `POST /v1/verify` | Verify a [PressJet page code](verification.md) |
-| `GET /v1/documents`, `GET`/`DELETE /v1/documents/{id}`, `GET /v1/documents/{id}/pdf` | List, read, delete and download [saved documents](#saved-documents) (development) |
+| `GET /v1/documents`, `GET`/`DELETE /v1/documents/{id}`, `GET /v1/documents/{id}/pdf` | List, read, delete and download [saved documents](#saved-documents) |
 
 The separate PostgreSQL signing pilot has its own [route reference](signing-api.md).
 See [stored templates](self-hosting.md#render-a-stored-template) and [durable jobs](durable-jobs.md) for deployment-specific routes.

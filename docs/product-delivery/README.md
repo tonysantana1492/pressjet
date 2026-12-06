@@ -1,8 +1,10 @@
 # PressJet product delivery plan
 
+These are the delivery plans as written. The current state is in [release notes](../release-notes.md) and [capabilities](../capabilities.md).
+
 The first milestone is complete when an application developer installs the browser package, renders a two-page invoice in a worker, and gets the same pages from the native CLI. In parallel, the engine team fixes two cases where the printed text is visibly wrong. The next milestone takes that invoice from a live local preview to an authenticated Docker endpoint that accepts its data.
 
-These are proposed contracts. The starting point is the beta.5 release and the main branch at `fbc4b38`. PressJet already ships a native CLI, local template expansion, an HTTP service, versioned container images for two CPU architectures, SDKs and a browser playground. A local WebAssembly package prototype is available for evaluation. Rebuild and test it against the release candidate before publishing it.
+These are proposed contracts. The starting point is the beta.5 release and the main branch at `fbc4b38`. PressJet already ships a native CLI, local template expansion, an HTTP service, versioned container images for two CPU architectures, SDKs and a browser playground.
 
 ## Delivery order
 

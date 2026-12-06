@@ -225,7 +225,7 @@ $("#upload").addEventListener("change", async (event) => {
   event.target.value = "";
   if (!file) return;
   const current = ++uploadId;
-  if (file.size > 2_000_000) {
+  if (file.size > 2 * 1024 * 1024) {
     setStatus("err", "Choose an HTML or JSON file smaller than 2 MB.");
     return;
   }

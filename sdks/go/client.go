@@ -248,6 +248,14 @@ const (
 	DiagnosticIgnoredHTML = "ignored_html"
 	// DiagnosticMissingResource is an image, style sheet or font file that is not attached.
 	DiagnosticMissingResource = "missing_resource"
+	// DiagnosticHTMLTooDeep is HTML whose elements nest more than 512 levels deep.
+	DiagnosticHTMLTooDeep = "html_too_deep"
+	// DiagnosticHTMLTooManyElements is HTML that makes the parser create far more elements than its size explains.
+	DiagnosticHTMLTooManyElements = "html_too_many_elements"
+	// DiagnosticHTMLTooLarge is HTML with more elements and comments, styles or layout nodes than the node limit allows.
+	DiagnosticHTMLTooLarge = "html_too_large"
+	// DiagnosticUnsupportedSVG is an inline SVG the renderer cannot draw.
+	DiagnosticUnsupportedSVG = "unsupported_svg"
 )
 
 // Severities of a [Diagnostic].

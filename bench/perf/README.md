@@ -7,7 +7,7 @@ targets must reach its target ratio.
 ## Why instructions, not wall time
 
 On the development machine (i7-1265U with other containers and the desktop running) the wall time of
-the same case varied by 140 % to 390 % between passes (invoice-1650: 60 to 181 ms), even pinned to one
+the same case varied widely between passes, even pinned to one
 core with a warm-up. A 3 % wall-time gate cannot work there. Retired user-space instructions per
 render are deterministic: two complete passes agreed within 0.21 % on every case. So `check.py`
 gates `instructions` and `peak_anon_kib`; `peak_kib`, `median_ms` and `cpu_ms` are recorded and
@@ -27,7 +27,7 @@ python3 bench/perf/test_check.py      # the checker's tests
 allocator. `allocator.py` compares server binaries on the worker's job path instead; see
 `ALLOCATOR.md`.
 
-`run.sh` builds the `speed` example in the dev image (`pressjet-dev:1.100`, see `CONTRIBUTING.md`)
+`run.sh` builds the `speed` example in a local dev image (`pressjet-dev:1.100`, a Rust 1.100 image with `perf`; it is not published or built by this repository, and `PRESSJET_DEV_IMAGE` selects another)
 and runs each case in its own container pinned to one P-core (`PERF_CPU`, default 2; CPUs 0 and 2
 are on different physical cores of the i7-1265U, and CPU 2 is the less used by the desktop) with
 `--only <case> --json`, 15 runs each (`PERF_RUNS`). Each case is its own process so `peak_kib` is

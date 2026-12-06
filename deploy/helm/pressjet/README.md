@@ -42,7 +42,7 @@ kubectl port-forward svc/pressjet 8080:80
 curl http://127.0.0.1:8080/health
 ```
 
-Add keys by updating the Secret: the server reads the new file within a minute, without restarting.
+Add keys by updating the Secret: the server reloads the file within 5 seconds of Kubernetes updating the mounted file, which Kubernetes does on its own schedule, without restarting.
 
 ## Size it
 

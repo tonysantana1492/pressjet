@@ -33,7 +33,7 @@ never hide a server refusal.
 The `pressjet/local` entry point exports `renderLocal(document, options?)`. It sends the same
 versioned document as `generate` to a short-lived native process and returns the PDF as a
 `Uint8Array`. The executable receives embedded images only. Release packages use an exact-version
-optional dependency for the host CPU on Linux. Applications can also supply the executable.
+optional dependency for the host CPU and C library on Linux and macOS. Applications can also supply the executable.
 [Usage and configuration](../sdks/typescript/README.md#export-a-pdf-locally-in-nodejs)
 
 ## Client

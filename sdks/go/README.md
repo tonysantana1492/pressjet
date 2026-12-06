@@ -1,6 +1,6 @@
 # Pressjet Go SDK
 
-**Beta 7** · [Install this SDK from the versioned GitHub release](https://github.com/tonysantana1492/pressjet/blob/main/docs/beta.md#choose-an-sdk).
+**Beta 9** · [Install this SDK from the versioned GitHub release](https://github.com/tonysantana1492/pressjet/blob/main/docs/beta.md#choose-an-sdk).
 
 The official Go client for [Pressjet](https://github.com/tonysantana1492/pressjet), an open PDF
 rendering service. Build a document tree with typed builders, send it to a Pressjet server, and get
@@ -9,7 +9,7 @@ PDF bytes back. Standard library only; Go 1.26 or newer.
 ## Install
 
 ```sh
-go get github.com/tonysantana1492/pressjet/sdks/go@v0.1.0-beta.7
+go get github.com/tonysantana1492/pressjet/sdks/go@v0.1.0-beta.9
 ```
 
 ```go
@@ -140,7 +140,7 @@ PageNumber(template, PageNumberProps{Style, Fixed, HideOnFirstPage})
   the logical structure of a tagged PDF. `ID` (`^[A-Za-z0-9_.:-]{1,64}$`, unique) names the node:
   the layout report lists where it was placed and the PDF carries it as a named destination.
 - `DocumentProps.Lang` is a language tag such as `es-MX`; PDF/UA-1 needs it. `Created` is an
-  ISO 8601 date-time; PDF/A-2b needs it. `Conformance` lists the standards the PDF is written to:
+  ISO 8601 date-time; PDF/A-2b needs it. `Conformance` lists the standards the PDF is written to (`StandardPDFA2B`, `StandardPDFA3B`, `StandardPDFA4`, `StandardPDFA4F`, `StandardPDFUA1`, `StandardPDFUA2`):
   `pressjet.Conformance{pressjet.StandardPDFA2B, pressjet.StandardPDFUA1}`.
 - `Barcode` is a block, so it stands wherever a view may but not inside text. `Format` is
   `pressjet.BarcodeQR`, `BarcodePDF417`, `BarcodeDataMatrix` or `BarcodeCode128`; `Value` may hold
@@ -331,7 +331,7 @@ keyed by the image's `src`. See [binary HTML images](../../docs/html.md#binary-i
 `client.HTML(ctx, "<p>Invoice 42</p>", nil)` returns PDF bytes. `HTMLOptions` carries print
 `Stylesheets`, `Images` (raw PNG or JPEG bytes; no URL is fetched), `OmitImages`, `FontFamily`,
 `Fonts`, `Lang`, `Created`, `Conformance`, `Verification` (native engine only), `Profile`
-(`pressjet.ProfileStandard`, `ProfilePDFUA1` or `ProfilePDFA2B`) and `Engine`: `pressjet.EngineNative` (the default) renders
+(`pressjet.ProfileStandard`, `ProfilePDFUA1`, `ProfilePDFUA2`, `ProfilePDFA2B`, `ProfilePDFA3B`, `ProfilePDFA4` or `ProfilePDFA4F`) and `Engine`: `pressjet.EngineNative` (the default) renders
 with the same engine as `Generate`, and `pressjet.EngineReference` uses the server's optional
 reference service, refused with `CodeHtmlNotConfigured` without one.
 
