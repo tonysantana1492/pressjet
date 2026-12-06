@@ -870,6 +870,198 @@
       "docs": "cloud.md"
     },
     {
+      "id": "cloud-envelopes",
+      "name": "Multi-document envelopes, roles and field placement",
+      "group": "Electronic signing",
+      "description": "Send up to 16 PDFs to up to 128 recipients as signers, approvers, witnesses, readers or copies, place eleven field types on the pages in the sender panel, and add reminders, deadlines, delegation and reassignment.",
+      "docs": "cloud/envelopes.md",
+      "surfaces": [
+        "HTTP"
+      ],
+      "published": {
+        "Beta 9": "HTTP"
+      },
+      "source": [
+        "crates/pressjet-server/src/signing/http/cloud.rs",
+        "crates/pressjet-server/src/signing/http/envelopes.rs"
+      ],
+      "checks": [
+        "scripts/check-cloud-roles.py",
+        "scripts/check-cloud-fields.py",
+        "scripts/check-cloud-reminders.py"
+      ],
+      "notes": "PressJet Cloud API at /cloud/v1.",
+      "openapi": []
+    },
+    {
+      "id": "signer-authentication",
+      "name": "Signer verification codes and identity checks",
+      "group": "Electronic signing",
+      "description": "Require an emailed one-time code or a private access code before a recipient opens an agreement, verify legal names with eID Easy, and ask for MFA again at the point of signing.",
+      "docs": "cloud/envelopes.md",
+      "surfaces": [
+        "HTTP"
+      ],
+      "published": {
+        "Beta 9": "HTTP"
+      },
+      "source": [
+        "crates/pressjet-server/src/signing/http/cloud_access.rs",
+        "crates/pressjet-server/src/signing/otp.rs",
+        "crates/pressjet-server/src/signing/http/eid_identity.rs"
+      ],
+      "checks": [
+        "scripts/check-cloud-email-access.py",
+        "scripts/check-cloud-eid.py"
+      ],
+      "notes": "Delivery is email; SMS is not available.",
+      "openapi": []
+    },
+    {
+      "id": "embedded-signing",
+      "name": "Embedded signing",
+      "group": "Electronic signing",
+      "description": "Show the PressJet Cloud signing page inside your application in an iframe, restricted to your origins, and react to its postMessage events.",
+      "docs": "cloud/embedded-signing.md",
+      "surfaces": [
+        "HTTP"
+      ],
+      "published": {
+        "Beta 9": "HTTP"
+      },
+      "source": [
+        "crates/pressjet-server/src/signing/http/embed.rs",
+        "crates/pressjet-server/src/signing/http/sessions.rs"
+      ],
+      "checks": [
+        "scripts/check-cloud-signing.py"
+      ],
+      "notes": "Origins are allow-listed per workspace.",
+      "openapi": []
+    },
+    {
+      "id": "signing-webhooks",
+      "name": "Agreement webhooks, events and reports",
+      "group": "Electronic signing",
+      "description": "Receive HMAC-signed webhooks when agreements change, with a delivery log and retries, follow a server-sent event stream, and export agreement reports.",
+      "docs": "cloud/webhooks-and-reports.md",
+      "surfaces": [
+        "HTTP"
+      ],
+      "published": {
+        "Beta 9": "HTTP"
+      },
+      "source": [
+        "crates/pressjet-server/src/signing/webhooks.rs",
+        "crates/pressjet-server/src/signing/http/cloud_webhooks.rs"
+      ],
+      "checks": [
+        "scripts/check-cloud-webhooks.py"
+      ],
+      "notes": "Separate from render job webhooks.",
+      "openapi": []
+    },
+    {
+      "id": "envelope-templates",
+      "name": "Envelope templates, bulk send, public forms and workflows",
+      "group": "Electronic signing",
+      "description": "Reuse documents, recipients and fields as versioned envelope templates, send one agreement per CSV row, publish forms anyone can sign, schedule sends and chain agreements with conditional workflows.",
+      "docs": "cloud/templates-and-bulk-send.md",
+      "surfaces": [
+        "HTTP"
+      ],
+      "published": {
+        "Beta 9": "HTTP"
+      },
+      "source": [
+        "crates/pressjet-server/src/signing/http/cloud_templates.rs",
+        "crates/pressjet-server/src/signing/http/cloud_commands.rs",
+        "crates/pressjet-server/src/signing/http/public_forms.rs",
+        "crates/pressjet-server/src/signing/http/cloud_workflows.rs"
+      ],
+      "checks": [
+        "scripts/check-cloud-product.py"
+      ],
+      "notes": "Bulk sends and forms run through the same envelope rules.",
+      "openapi": []
+    },
+    {
+      "id": "qualified-signatures",
+      "name": "Personal certificates, remote and qualified signatures",
+      "group": "Electronic signing",
+      "description": "Let signers sign with their own certificate, a remote certificate through the Cloud Signature Consortium API, or advanced and qualified electronic signatures and ID cards through eID Easy.",
+      "docs": "cloud/certificates.md",
+      "surfaces": [
+        "HTTP"
+      ],
+      "published": {
+        "Beta 9": "HTTP"
+      },
+      "source": [
+        "crates/pressjet-server/src/signing/http/personal.rs",
+        "crates/pressjet-server/src/signing/http/csc_authorization.rs",
+        "crates/pressjet-server/src/signing/http/hosted_signature.rs",
+        "crates/pressjet-server/src/signing/certificate_providers.rs"
+      ],
+      "checks": [
+        "scripts/check-cloud-certificates.py",
+        "scripts/check-cloud-eid.py"
+      ],
+      "notes": "Provider accounts are configured by the operator.",
+      "openapi": []
+    },
+    {
+      "id": "cloud-teams",
+      "name": "Teams, roles, single sign-on and billing",
+      "group": "Electronic signing",
+      "description": "Run workspaces for teams with roles and invitations, OIDC single sign-on, Google and Microsoft sign-in, MFA, scoped integration keys, monthly plan limits and Stripe billing.",
+      "docs": "cloud/team-and-sign-in.md",
+      "surfaces": [
+        "HTTP"
+      ],
+      "published": {
+        "Beta 9": "HTTP"
+      },
+      "source": [
+        "crates/pressjet-server/src/signing/http/cloud_team.rs",
+        "crates/pressjet-server/src/signing/oidc.rs",
+        "crates/pressjet-server/src/signing/http/mfa.rs",
+        "crates/pressjet-server/src/signing/billing.rs"
+      ],
+      "checks": [
+        "scripts/check-cloud-team.py",
+        "scripts/check-cloud-oidc.py",
+        "scripts/check-cloud-plans.py"
+      ],
+      "notes": "SAML is not available.",
+      "openapi": []
+    },
+    {
+      "id": "audit-compliance",
+      "name": "Audit chain, verification page and regulated records",
+      "group": "Electronic signing",
+      "description": "Keep a tamper-evident audit chain with SIEM export, issue a completion certificate, offer a public page that verifies a completed PDF by its hash, set retention and legal hold, and turn on 21 CFR Part 11-style regulated records.",
+      "docs": "cloud/security-and-compliance.md",
+      "surfaces": [
+        "HTTP"
+      ],
+      "published": {
+        "Beta 9": "HTTP"
+      },
+      "source": [
+        "crates/pressjet-server/src/signing/http/audit.rs",
+        "crates/pressjet-server/src/signing/http/workspace_settings.rs",
+        "crates/pressjet-server/src/signing/http/regulated.rs",
+        "crates/pressjet-server/src/signing/http/privacy.rs"
+      ],
+      "checks": [
+        "scripts/check-cloud-governance.py",
+        "scripts/check-cloud-enterprise.py"
+      ],
+      "notes": "Operators validate their own deployment; see the validation record.",
+      "openapi": []
+    },
+    {
       "id": "signing-stateless",
       "name": "Signing API: agreements in your own database",
       "surfaces": [

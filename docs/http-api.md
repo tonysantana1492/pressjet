@@ -38,7 +38,7 @@ Pass `Authorization: Bearer <key>` with requests to protected routes. Use `Conte
 | `POST /v1/sign` | Sign a PDF with a deployment certificate |
 | `POST /v1/validate-signatures` | Validate supported PDF signatures with explicit trust anchors |
 | `POST /v1/encrypt` | Encrypt an unsigned PDF with AES-256 |
-| `POST /v1/signing/*` | Prepare and advance a storage-neutral agreement. See the exact routes in [OpenAPI](../spec/openapi.yaml). |
+| `POST /v1/signing/*` | Run an agreement with the [Signing API](signing-library.md), stored in your own database. Routes in [OpenAPI](../spec/openapi.yaml). |
 | `POST /mcp` | Discover and invoke the authenticated tool routes. [Agent guide](agents/README.md) |
 | `POST /v1/verify` | Verify a [PressJet page code](verification.md) |
 | `GET /v1/documents`, `GET`/`DELETE /v1/documents/{id}`, `GET /v1/documents/{id}/pdf` | List, read, delete and download [saved documents](#saved-documents) |

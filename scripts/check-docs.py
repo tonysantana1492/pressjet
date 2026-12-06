@@ -55,7 +55,7 @@ def nav(mkdocs):
         if heading := re.fullmatch(r"  - ([^:]+):", line):
             group = heading[1]
         elif (item := re.fullmatch(r"      - (.+): (\S+\.md)", line)) and "://" not in item[2]:
-            pages.append((group, item[1], item[2]))
+            pages.append((group, item[1].strip('"'), item[2]))
     return pages
 
 

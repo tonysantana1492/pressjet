@@ -7,7 +7,7 @@ multi-signer electronic signature workflows. It runs as a CLI, an HTTP server yo
 a Rust library, or WebAssembly in the browser and at the edge, with SDKs for TypeScript,
 Python, Go, PHP and Rust and an MCP server for AI agents. It is free to self-host.
 
-This page lists all 50 capabilities, each with the guide that explains it. The
+This page lists all 58 capabilities, each with the guide that explains it. The
 [capability matrix](capabilities.md) shows the interfaces that expose each one, and the
 [machine-readable catalog](capabilities.json) has the same list for programs.
 
@@ -60,6 +60,14 @@ This page lists all 50 capabilities, each with the guide that explains it. The
 
 - **[PressJet Sign: signing server with sender and signer pages](signing.md)**. Send an agreement to up to 32 signers in sequential or parallel stages from your own server, with a sender dashboard, signer pages, email invitations, recorded consent, and a sealed PDF with signed evidence.
 - **[PressJet Cloud: self-hosted e-signature platform](cloud.md)**. Run a full electronic signature platform on your infrastructure: multi-document envelopes, signer, approver, witness, reader and copy roles, visual field placement, reminders, delegation, access codes, embedded signing, webhooks, envelope templates, bulk send, public forms, teams with SSO and MFA, an audit chain, and qualified signatures through CSC and eID Easy.
+- **[Multi-document envelopes, roles and field placement](cloud/envelopes.md)**. Send up to 16 PDFs to up to 128 recipients as signers, approvers, witnesses, readers or copies, place eleven field types on the pages in the sender panel, and add reminders, deadlines, delegation and reassignment.
+- **[Signer verification codes and identity checks](cloud/envelopes.md)**. Require an emailed one-time code or a private access code before a recipient opens an agreement, verify legal names with eID Easy, and ask for MFA again at the point of signing.
+- **[Embedded signing](cloud/embedded-signing.md)**. Show the PressJet Cloud signing page inside your application in an iframe, restricted to your origins, and react to its postMessage events.
+- **[Agreement webhooks, events and reports](cloud/webhooks-and-reports.md)**. Receive HMAC-signed webhooks when agreements change, with a delivery log and retries, follow a server-sent event stream, and export agreement reports.
+- **[Envelope templates, bulk send, public forms and workflows](cloud/templates-and-bulk-send.md)**. Reuse documents, recipients and fields as versioned envelope templates, send one agreement per CSV row, publish forms anyone can sign, schedule sends and chain agreements with conditional workflows.
+- **[Personal certificates, remote and qualified signatures](cloud/certificates.md)**. Let signers sign with their own certificate, a remote certificate through the Cloud Signature Consortium API, or advanced and qualified electronic signatures and ID cards through eID Easy.
+- **[Teams, roles, single sign-on and billing](cloud/team-and-sign-in.md)**. Run workspaces for teams with roles and invitations, OIDC single sign-on, Google and Microsoft sign-in, MFA, scoped integration keys, monthly plan limits and Stripe billing.
+- **[Audit chain, verification page and regulated records](cloud/security-and-compliance.md)**. Keep a tamper-evident audit chain with SIEM export, issue a completion certificate, offer a public page that verifies a completed PDF by its hash, set retention and legal hold, and turn on 21 CFR Part 11-style regulated records.
 - **[Signing API: agreements in your own database](signing-library.md)**. Run multi-signer agreements without PressJet storing them: each call returns the sealed envelope state and the effects to perform, and your application keeps them in its own database (tested with PostgreSQL, MySQL, MongoDB and SQLite).
 - **[Signed evidence and audit trail](signing-workflows.md)**. Seal each completed agreement with CMS-signed evidence of who reviewed, consented and decided, verifiable offline with the bundled verifier.
 

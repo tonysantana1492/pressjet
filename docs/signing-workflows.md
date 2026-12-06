@@ -1,24 +1,52 @@
-# Electronic signing workflows
+# Electronic signing
 
-An electronic acceptance records what a participant reviewed, the decision and consent they
-gave, and the context your application captured. The final PDF and signed evidence can be
-sealed with an organization's certificate. A typed name, initials or drawn mark represents
-the participant's recorded action. Certificate-based signatures over PDF byte ranges have
-their own validation and trust policy. [Digital signatures](pdf-signatures.md)
+PressJet runs electronic signature workflows on your own infrastructure. Send an agreement to
+one or many people, let each review and sign in the order you choose, record their consent, and
+finish with a PDF sealed by your organization's certificate and signed evidence of every step.
+There are three ways to run it, from a complete platform with its own pages to an API that leaves
+storage and screens to your application.
 
-## Choose deployment and storage
+| | [PressJet Sign](signing.md) | [PressJet Cloud](cloud.md) | [Signing API](signing-library.md) |
+| --- | --- | --- | --- |
+| What it is | A signing server with sender and signer pages | A full e-signature platform on the same server | Stateless signing calls on the rendering server, or in your Rust process |
+| Where agreements live | PostgreSQL, managed by PressJet | PostgreSQL, managed by PressJet | Your database, any engine. [Tested recipes](integrations/databases.md) |
+| Screens | Sender dashboard and signer pages, or your own | Sender panel with visual field placement, signer pages, embedded signing | Yours, with a [sample signer page](signing-library.md#the-signers-page) |
+| Documents | One template-based document | Up to 16 uploaded PDFs per envelope | A template or your own PDF with signature boxes |
+| Signers | Up to 32, sequential or parallel stages | Up to 128 recipients: signers, approvers, witnesses, readers and copies | Up to 32, in order |
+| Signatures | Typed names and initials | Typed or drawn, eleven field types, personal certificates, CSC remote signing, eID Easy advanced and qualified signatures | Typed or drawn signatures and initials |
+| Delivery | Email through your SMTP relay, or links you share | Email with reminders and deadlines, delegation and reassignment | Effects your application delivers |
+| Signer checks | Possession of the invitation link | Email codes, private access codes, eID checks, MFA at the point of signing | Your application's sign-in |
+| Integration | Panel links from your backend | Webhooks, event stream, embedded signing, reports, integration keys | Your code calls the API |
+| Reuse and scale | Signing templates | Envelope templates, CSV bulk send, public forms, conditional workflows | Your code |
+| Teams | Projects with API keys | Workspaces, roles, OIDC SSO, Google and Microsoft sign-in, billing | Your application's users |
+| Evidence | Sealed PDF and CMS evidence | Sealed PDF up to PAdES B-LTA, completion certificate, audit chain with SIEM export, public verification page | Sealed PDF, CMS evidence and an event chain you can verify offline |
 
-| Responsibility | PressJet Sign | Signing API (your own database) |
-| --- | --- | --- |
-| Service or library | `pressjet signing serve`, `worker` and optional `mail` processes | Ordinary HTTP server, or in-process Rust with `pressjet::signing` |
-| Documents and signers | Registry template and exact review bytes. Up to 32 signers in sequential or parallel stages. | Templates or supported unsigned PDFs with boxes. 1–32 ordered participants and at most 256 marks. Use `signer-1` for a one-person agreement. |
-| Review UI and marks | Included sender and recipient pages, or build your own over the API. Typed names and initials. | Caller supplies the UI. Typed or drawn PNG signatures and initials. |
-| Persistence and concurrency | PostgreSQL stores revisions, envelopes, receipts and leased jobs. Preparation is idempotent. Transactions guard acceptance and finalization. | Caller stores the sealed envelope verbatim and commits each transition with a version check, event append and delivery work. |
-| Notifications | Manual links or configured SMTP worker for invitations and completion. | PressJet returns invitation, seal and completion effects. The caller dispatches them idempotently. |
-| Stop a workflow | Decline or revoke an open envelope. | Decline, revoke or expire an open agreement. Void a completed agreement and issue a separate VOIDED copy. |
-| Verification | CMS v1 evidence (v3 for staged agreements) and sealed PDF. | Authenticated revisions, envelopes and event chains, plus CMS v2 evidence and a sealed PDF. |
+Choose **PressJet Sign** to add signing to a product quickly with ready-made pages, **PressJet
+Cloud** when your team needs a DocuSign-style platform it hosts itself, and the **Signing API**
+when your application already has users, storage and email and the agreements must live next to
+your data. All three run in the Beta 9 image, and all three are free to self-host.
 
-[PressJet Sign](signing.md) · [PressJet Sign API](signing-api.md) · [PressJet Cloud](cloud.md) · [Signing API how-to and examples](signing-library.md)
+## What every mode records
+
+- The exact document each person reviewed, bound by its SHA-256.
+- Each decision, the consent text and version shown, and the time.
+- A sealed final PDF signed with your organization's certificate.
+- CMS-signed evidence that anyone with your trust anchor can verify offline with the
+  [bundled verifier](#verify-the-final-artifacts).
+
+PressJet records this evidence; whether a signature meets the requirements of ESIGN, UETA, eIDAS
+or another framework depends on how you identify signers and run the process. For signatures
+made with a certificate over the PDF itself, see [PDF signatures](pdf-signatures.md).
+
+## Which API is which
+
+The three modes have separate APIs. Two of them use the `/v1/signing/` prefix on different servers.
+
+| Mode | Server | Routes | Reference |
+| --- | --- | --- | --- |
+| Signing API | `pressjet serve` (the rendering server) | `POST /v1/signing/prepare`, `open`, `view`, `decide`, `revoke`, `seal`, `void`, `void-copy`, `effects`, `verify` | [Guide](signing-library.md) · [OpenAPI](/docs/spec/openapi.yaml) |
+| PressJet Sign | `pressjet signing serve` | Sender, recipient and panel routes under `/v1/signing/` | [Route reference](signing-api.md) |
+| PressJet Cloud | `pressjet signing serve`, the same process | `/cloud/v1/` envelopes, templates, forms, workflows, webhooks, team and billing | [Guides](cloud.md) · [OpenAPI](/docs/spec/cloud.openapi.yaml) |
 
 ## Follow the agreement lifecycle
 
@@ -26,14 +54,14 @@ their own validation and trust policy. [Digital signatures](pdf-signatures.md)
    fields and positions, then bind the review to its SHA-256. Keep the original bytes and
    revision available for the signer.
 2. **Invite participants.** A bearer token authorizes the specified invitation. In PressJet Sign, everyone in a signing stage can act as soon as that stage opens.
-   The default window is seven days. The storage-neutral workflow accepts a configured future
+   The default window is seven days. The Signing API accepts a configured future
    expiry up to 365 days. Expiration is evaluated against the transition clock.
 3. **Capture the decision.** Return the review ID and PDF hash, consent and consent version,
    the mark and any prior receipt required for continuity. The state machine checks roles,
    turn order and competing state updates. A repeated decision can return the original receipt.
 4. **Seal and publish.** Bind the rendered marks and exact PDF to the accepted state, seal the
    finished PDF and sign the evidence. Publish artifacts with the committed agreement. In the
-   storage-neutral workflow, an application can issue a separately derived voided copy while
+   Signing API, an application can issue a separately derived voided copy while
    preserving the previously sealed bytes and history.
 
 [Envelope rules and tests](../crates/pressjet-engine/src/envelope/rules.rs) ·
@@ -46,14 +74,14 @@ their own validation and trust policy. [Digital signatures](pdf-signatures.md)
 Invitation access shows possession of the token. Your application determines how to establish
 a signer's identity, tenancy and authority, and what written consent and evidence it requires.
 PressJet Sign can observe request metadata, including IP with a configured trusted proxy. In the
-storage-neutral flow the application supplies signer metadata and controls how artifacts and
+Signing API the application supplies signer metadata and controls how artifacts and
 personal data are presented, retained and deleted. A server with both the database and its
 keys can alter state. A valid old envelope can also be replayed by an integrator without
 appropriate sequence controls. Separate keys from storage and commit the state transition and
 outbox atomically.
 
-The [PostgreSQL, MySQL and MongoDB recipes](signing-library.md#recipes) are integrator examples
-with a repository check. SQLite has a runnable example. They demonstrate compare-and-swap,
+With the Signing API, the [PostgreSQL, MySQL and MongoDB recipes](integrations/databases.md) are
+tested end to end in CI, and SQLite has a runnable example app. They demonstrate compare-and-swap,
 idempotent insertion, event persistence and safe replay under the app's transaction model.
 The stateless service itself makes no database connection for these routes. Use an
 application-owned authentication and notification provider.
@@ -65,7 +93,7 @@ application-owned authentication and notification provider.
 
 Verify the certificate and signature over the final PDF, then check the CMS evidence against
 a trust anchor you supply. The evidence carries the original and sealed PDF hashes, receipts
-and identifiers for the agreement. For the storage-neutral workflow, verify the stored event
+and identifiers for the agreement. For the Signing API, verify the stored event
 chain when you need to check the sequence of transitions. An authorized party can independently
 check the delivered PDF and evidence with the repository verifier and pyHanko.
 
@@ -78,4 +106,4 @@ Pass the original PDF and, for v2, the events when those files are available. Tr
 recipient's approved anchor. A self-issued fixture certificate requires explicit trust.
 [Verifier implementation](../scripts/verify_signing_agreement.py) ·
 [Verifier tests](../scripts/tests/test_verify_signing_agreement.py) ·
-[Storage-neutral evidence](signing-library.md#what-is-guaranteed)
+[Signing API evidence](signing-library.md#what-is-guaranteed)
