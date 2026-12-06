@@ -27,31 +27,33 @@ import urllib.request
 from PIL import Image, ImageDraw, ImageFilter
 
 OUT = pathlib.Path(__file__).resolve().parent.parent / "web/assets/showcase"
-ORANGE, INK, CREAM, MUTED, LINE = "#ff6038", "#172822", "#ffefe0", "#5b6b66", "#e3e7e5"
+# Neutral palette: ink, greys and white only.
+INK, MUTED, LINE, GREY, PANEL = "#1f2328", "#656d76", "#e3e6e8", "#8c959f", "#f3f4f6"
+CREAM = PANEL
 FONT = "Archivo"
 
 LOGO = (
     '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">'
-    '<rect width="64" height="64" rx="14" fill="#172822"/>'
-    '<path d="M12 40 L52 40 L46 50 L18 50 Z" fill="#ff6038"/>'
-    '<rect x="18" y="26" width="10" height="12" fill="#ffefe0"/>'
-    '<rect x="30" y="20" width="10" height="18" fill="#ffefe0"/>'
-    '<rect x="42" y="30" width="6" height="8" fill="#ff6038"/>'
-    '<path d="M8 54 Q18 50 28 54 T48 54 T60 54" stroke="#ffefe0" stroke-width="2" fill="none"/>'
+    '<rect width="64" height="64" rx="14" fill="#1f2328"/>'
+    '<path d="M12 40 L52 40 L46 50 L18 50 Z" fill="#8c959f"/>'
+    '<rect x="18" y="26" width="10" height="12" fill="#ffffff"/>'
+    '<rect x="30" y="20" width="10" height="18" fill="#ffffff"/>'
+    '<rect x="42" y="30" width="6" height="8" fill="#d0d7de"/>'
+    '<path d="M8 54 Q18 50 28 54 T48 54 T60 54" stroke="#d0d7de" stroke-width="2" fill="none"/>'
     "</svg>"
 )
 
 ROUTE_MAP = (
     '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 120">'
-    '<rect width="240" height="120" rx="8" fill="#f4f6f5"/>'
-    '<path d="M0 84 C40 70 60 96 100 80 S170 50 240 66 L240 120 L0 120 Z" fill="#dfe8f1"/>'
-    '<path d="M24 34 C70 20 110 60 150 40 S210 30 222 86" stroke="#ff6038" stroke-width="3" '
+    '<rect width="240" height="120" rx="8" fill="#f3f4f6"/>'
+    '<path d="M0 84 C40 70 60 96 100 80 S170 50 240 66 L240 120 L0 120 Z" fill="#e3e6e8"/>'
+    '<path d="M24 34 C70 20 110 60 150 40 S210 30 222 86" stroke="#1f2328" stroke-width="2.5" '
     'fill="none" stroke-dasharray="6 4" stroke-linecap="round"/>'
-    '<circle cx="24" cy="34" r="6" fill="#172822"/><circle cx="150" cy="40" r="5" fill="#172822"/>'
-    '<circle cx="222" cy="86" r="7" fill="#ff6038" stroke="#fff" stroke-width="2"/>'
-    '<text x="18" y="20" font-size="9" font-family="Archivo" fill="#172822">Rotterdam</text>'
-    '<text x="132" y="30" font-size="9" font-family="Archivo" fill="#172822">Hamburg</text>'
-    '<text x="164" y="104" font-size="9" font-family="Archivo" fill="#172822">Gdańsk</text>'
+    '<circle cx="24" cy="34" r="6" fill="#1f2328"/><circle cx="150" cy="40" r="5" fill="#1f2328"/>'
+    '<circle cx="222" cy="86" r="7" fill="#1f2328" stroke="#fff" stroke-width="2"/>'
+    '<text x="18" y="20" font-size="9" font-family="Archivo" fill="#1f2328">Rotterdam</text>'
+    '<text x="132" y="30" font-size="9" font-family="Archivo" fill="#1f2328">Hamburg</text>'
+    '<text x="164" y="104" font-size="9" font-family="Archivo" fill="#1f2328">Gdańsk</text>'
     "</svg>"
 )
 
@@ -59,12 +61,12 @@ ROUTE_MAP = (
 SEAL = (
     '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120">'
     + "".join(f'<circle cx="{60 + 52 * __import__("math").cos(i * 0.2618):.2f}" '
-              f'cy="{60 + 52 * __import__("math").sin(i * 0.2618):.2f}" r="9" fill="#ff6038"/>'
+              f'cy="{60 + 52 * __import__("math").sin(i * 0.2618):.2f}" r="9" fill="#1f2328"/>'
               for i in range(24))
-    + '<circle cx="60" cy="60" r="50" fill="#ff6038"/>'
-    '<circle cx="60" cy="60" r="42" fill="none" stroke="#ffefe0" stroke-width="1.5" stroke-dasharray="3 3"/>'
-    '<circle cx="60" cy="60" r="34" fill="#172822"/>'
-    '<path d="M44 61 L55 72 L77 49" stroke="#ffefe0" stroke-width="7" fill="none" '
+    + '<circle cx="60" cy="60" r="50" fill="#1f2328"/>'
+    '<circle cx="60" cy="60" r="42" fill="none" stroke="#ffffff" stroke-width="1.5" stroke-dasharray="3 3"/>'
+    '<circle cx="60" cy="60" r="34" fill="#ffffff"/>'
+    '<path d="M44 61 L55 72 L77 49" stroke="#1f2328" stroke-width="7" fill="none" '
     'stroke-linecap="round" stroke-linejoin="round"/>'
     "</svg>"
 )
@@ -92,7 +94,7 @@ def heatmap_png():
         peak = math.exp(-((c - 10) ** 2) / 18) + 0.7 * math.exp(-((c - 16) ** 2) / 10)
         return min(1.0, peak * (1.0 if r < 5 else 0.35) + random.random() * 0.08)
     grid = [[level(c, r) for c in range(cols)] for r in range(rows)]
-    cream, orange, ink = (255, 239, 224), (255, 96, 56), (23, 40, 34)
+    cream, orange, ink = (246, 247, 248), (140, 149, 159), (31, 35, 40)
     for y in range(h):
         for x in range(w):
             c, r = x * cols / w, y * rows / h
@@ -138,10 +140,10 @@ def footer():
 def kpi(value, label, delta, good=True):
     return view(
         {"flex": 1, "padding": 10, "backgroundColor": "#f6f7f6",
-         "borderTopWidth": 3, "borderTopColor": ORANGE},
+         "borderTopWidth": 2, "borderTopColor": INK},
         text(label.upper(), fontSize=7, letterSpacing=0.6, color=MUTED),
         text(value, fontSize=19, fontWeight=700, color=INK, marginTop=3),
-        text(delta, fontSize=7.5, color="#1f8a5b" if good else "#c2410c", marginTop=2),
+        text(delta, fontSize=7.5, color=MUTED, marginTop=2),
     )
 
 
@@ -157,7 +159,7 @@ def report():
              "Le Havre → Madrid", "Gdańsk → Vilnius", "Hamburg → Prague", "Antwerp → Basel"]
     rows = []
     def status(ok):
-        return "On time" if ok else node("text", {"style": {"color": "#c2410c", "fontWeight": 700}}, "Delayed")
+        return "On time" if ok else node("text", {"style": {"color": INK, "fontWeight": 700}}, "Delayed")
     for i in range(64):
         lane = lanes[i % len(lanes)]
         pallets = random.randint(6, 33)
@@ -187,7 +189,7 @@ def report():
         "fontFamily": FONT, "fontSize": 9.5, "color": INK}},
         header(),
         footer(),
-        text("Q3 2026 · OPERATIONS", fontSize=8, letterSpacing=1.2, color=ORANGE, fontWeight=700),
+        text("Q3 2026 · OPERATIONS", fontSize=8, letterSpacing=1.2, color=MUTED, fontWeight=700),
         text("Quarterly operations report", fontSize=26, fontWeight=700, letterSpacing=-0.6,
              marginTop=4),
         text("Volumes, punctuality and revenue across the eight European lanes, July to September.",
@@ -202,24 +204,25 @@ def report():
                   section("Shipments by month"),
                   node("chart", {"kind": "bar", "alt": "Shipments grew every month in Q3.",
                                  "categories": months,
-                                 "series": [{"name": "2026", "values": [1504, 1611, 1697], "color": ORANGE},
-                                            {"name": "2025", "values": [1340, 1395, 1452], "color": INK}],
+                                 "series": [{"name": "2026", "values": [1504, 1611, 1697], "color": INK},
+                                            {"name": "2025", "values": [1340, 1395, 1452], "color": "#afb8c1"}],
                                  "legend": "top", "valueLabels": True, "dataTable": True,
                                  "axis": {"minimum": 0},
                                  "style": {"width": 280, "height": 150, "fontSize": 7.5}})),
              view({"flex": 1},
                   section("Freight mix"),
-                  node("chart", {"kind": "donut", "alt": "Full loads are 46% of freight.",
+                  node("chart", {"kind": "bar", "horizontal": True, "alt": "Full loads are 46% of freight.",
                                  "categories": ["Full load", "Part load", "Reefer", "Hazmat"],
-                                 "series": [{"values": [46, 31, 15, 8]}],
-                                 "legend": "right", "dataTable": True,
+                                 "series": [{"name": "Share %", "values": [46, 31, 15, 8], "color": GREY}],
+                                 "valueLabels": True, "legend": "none", "dataTable": True,
+                                 "axis": {"minimum": 0, "maximum": 50},
                                  "style": {"width": 190, "height": 150, "fontSize": 7.5}}))),
         section("On-time rate by week"),
         node("chart", {"kind": "area", "alt": "On-time rate stayed above 94% all quarter.",
                        "categories": weeks,
                        "series": [{"name": "On time %", "values":
                                    [94.8, 95.1, 95.6, 94.9, 96.0, 96.4, 96.1, 96.9, 97.2, 96.8, 97.4, 97.1, 97.6],
-                                   "color": ORANGE}],
+                                   "color": INK}],
                        "axis": {"minimum": 92, "maximum": 99}, "dataTable": True,
                        "style": {"width": 499, "height": 110, "fontSize": 7.5}}),
         view({"flexDirection": "row", "gap": 14, "marginTop": 4},
@@ -256,7 +259,7 @@ def label():
              node("svg", {"src": LOGO, "style": {"width": 30, "height": 30}}),
              view({"flex": 1},
                   text("Quayside Freight", fontWeight=700, fontSize=13),
-                  text("EXPRESS · PRIORITY 1", fontSize=7, letterSpacing=1.2, color=ORANGE, fontWeight=700)),
+                  text("EXPRESS · PRIORITY 1", fontSize=7, letterSpacing=1.2, color=MUTED, fontWeight=700)),
              view({"backgroundColor": INK, "paddingVertical": 6, "paddingHorizontal": 10, "borderRadius": 4},
                   text("P1", color="#ffffff", fontWeight=700, fontSize=18))),
         view({"flexDirection": "row", "gap": 10, "paddingVertical": 10,
@@ -346,8 +349,8 @@ def contract():
 
     def party(role, company, person, title):
         return view({"flex": 1, "padding": 9, "backgroundColor": "#f6f7f6",
-                     "borderTopWidth": 2, "borderTopColor": ORANGE},
-                    text(role.upper(), fontSize=6.5, letterSpacing=1, color=ORANGE, fontWeight=700),
+                     "borderTopWidth": 2, "borderTopColor": INK},
+                    text(role.upper(), fontSize=6.5, letterSpacing=1, color=MUTED, fontWeight=700),
                     text(company, fontWeight=700, fontSize=9.5, marginTop=3),
                     text(f"{person}, {title}", fontSize=8, color=MUTED, marginTop=1))
 
@@ -363,7 +366,7 @@ def contract():
                  view({"borderTopWidth": 1, "borderTopColor": INK, "paddingTop": 3},
                       text(f"Signature of the {role.lower()}", fontSize=7, color=MUTED))),
             view({"flex": 1, "paddingTop": 6},
-                 text(role.upper(), fontSize=6.5, letterSpacing=1, color=ORANGE, fontWeight=700),
+                 text(role.upper(), fontSize=6.5, letterSpacing=1, color=MUTED, fontWeight=700),
                  text(name, fontWeight=700, fontSize=11, marginTop=2),
                  text(title, fontSize=8.5, color=MUTED),
                  text(company, fontSize=8.5, color=MUTED),
@@ -385,7 +388,7 @@ def contract():
         view({"flexDirection": "row", "gap": 8},
              *[party(role, company, name, title) for _, name, title, company, role in SIGNERS]),
         *[node("view", {"wrap": False, "style": {"flexDirection": "row", "gap": 10, "marginTop": 9}},
-               text(f"{i}.", fontWeight=700, color=ORANGE, width=16),
+               text(f"{i}.", fontWeight=700, color=INK, width=16),
                view({"flex": 1}, text(t, fontWeight=700), text(b, marginTop=1)))
           for i, (t, b) in enumerate(clauses, 1)],
         text("Signatures", fontSize=18, fontWeight=700, marginTop=20) | {"properties": {
@@ -401,7 +404,7 @@ def contract():
              node("svg", {"src": SEAL, "alt": "Certification seal", "style": {"width": 64, "height": 64}}),
              view({"flex": 1},
                   text("CERTIFIED BY QUAYSIDE FREIGHT B.V.", fontSize=7, letterSpacing=1,
-                       color=ORANGE, fontWeight=700),
+                       color=MUTED, fontWeight=700),
                   text("Sealed with a PAdES certification signature", fontWeight=700,
                        fontSize=11, marginTop=2),
                   text("One certification by the organisation's certificate covers the whole PDF "

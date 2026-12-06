@@ -66,11 +66,11 @@ Real PDFs from PressJet Beta 9. Click a page to open its PDF; each one's JSON so
 [web/assets/showcase](web/assets/showcase).
 
 <p align="center">
-  <a href="web/assets/showcase/report.pdf"><img src="web/assets/showcase/report-1.png" width="48%" alt="Page 1 of a quarterly report: KPI cards, bar, donut and area charts, a PNG heat map and an SVG route map"></a>
+  <a href="web/assets/showcase/report.pdf"><img src="web/assets/showcase/report-1.png" width="48%" alt="Page 1 of a quarterly report: KPI cards, bar and area charts, a PNG heat map and an SVG route map"></a>
   <a href="web/assets/showcase/report.pdf"><img src="web/assets/showcase/report-3.png" width="48%" alt="Page 3 of the same report: the shipment table continues under its repeated header row"></a>
 </p>
 
-**Quarterly report, 3 pages.** Bar, donut and area charts · SVG logo and route map · PNG heat map ·
+**Quarterly report, 3 pages.** Vertical bar, horizontal bar and area charts · SVG logo and route map · PNG heat map ·
 a 64-row table that flows over three pages and repeats its header · running header and footer
 with "Page X of Y".
 

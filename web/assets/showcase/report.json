@@ -15,7 +15,7 @@
      "paddingHorizontal": 48,
      "fontFamily": "Archivo",
      "fontSize": 9.5,
-     "color": "#172822"
+     "color": "#1f2328"
     }
    },
    "children": [
@@ -33,14 +33,14 @@
        "gap": 8,
        "paddingBottom": 8,
        "borderBottomWidth": 0.75,
-       "borderBottomColor": "#e3e7e5"
+       "borderBottomColor": "#e3e6e8"
       }
      },
      "children": [
       {
        "type": "svg",
        "properties": {
-        "src": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 64 64\"><rect width=\"64\" height=\"64\" rx=\"14\" fill=\"#172822\"/><path d=\"M12 40 L52 40 L46 50 L18 50 Z\" fill=\"#ff6038\"/><rect x=\"18\" y=\"26\" width=\"10\" height=\"12\" fill=\"#ffefe0\"/><rect x=\"30\" y=\"20\" width=\"10\" height=\"18\" fill=\"#ffefe0\"/><rect x=\"42\" y=\"30\" width=\"6\" height=\"8\" fill=\"#ff6038\"/><path d=\"M8 54 Q18 50 28 54 T48 54 T60 54\" stroke=\"#ffefe0\" stroke-width=\"2\" fill=\"none\"/></svg>",
+        "src": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 64 64\"><rect width=\"64\" height=\"64\" rx=\"14\" fill=\"#1f2328\"/><path d=\"M12 40 L52 40 L46 50 L18 50 Z\" fill=\"#8c959f\"/><rect x=\"18\" y=\"26\" width=\"10\" height=\"12\" fill=\"#ffffff\"/><rect x=\"30\" y=\"20\" width=\"10\" height=\"18\" fill=\"#ffffff\"/><rect x=\"42\" y=\"30\" width=\"6\" height=\"8\" fill=\"#d0d7de\"/><path d=\"M8 54 Q18 50 28 54 T48 54 T60 54\" stroke=\"#d0d7de\" stroke-width=\"2\" fill=\"none\"/></svg>",
         "style": {
          "width": 18,
          "height": 18
@@ -54,7 +54,7 @@
         "style": {
          "fontWeight": 700,
          "fontSize": 10,
-         "color": "#172822"
+         "color": "#1f2328"
         }
        },
        "children": [
@@ -75,7 +75,7 @@
        "properties": {
         "style": {
          "fontSize": 8.5,
-         "color": "#5b6b66"
+         "color": "#656d76"
         }
        },
        "children": [
@@ -96,7 +96,7 @@
        "flexDirection": "row",
        "paddingTop": 6,
        "borderTopWidth": 0.75,
-       "borderTopColor": "#e3e7e5"
+       "borderTopColor": "#e3e6e8"
       }
      },
      "children": [
@@ -105,7 +105,7 @@
        "properties": {
         "style": {
          "fontSize": 8,
-         "color": "#5b6b66"
+         "color": "#656d76"
         }
        },
        "children": [
@@ -127,7 +127,7 @@
         "pageNumberText": "Page {pageNumber} of {totalPages}",
         "style": {
          "fontSize": 8,
-         "color": "#5b6b66"
+         "color": "#656d76"
         }
        },
        "children": [
@@ -142,7 +142,7 @@
       "style": {
        "fontSize": 8,
        "letterSpacing": 1.2,
-       "color": "#ff6038",
+       "color": "#656d76",
        "fontWeight": 700
       }
      },
@@ -169,7 +169,7 @@
      "properties": {
       "style": {
        "fontSize": 10.5,
-       "color": "#5b6b66",
+       "color": "#656d76",
        "marginTop": 4,
        "marginBottom": 14
       }
@@ -194,8 +194,8 @@
          "flex": 1,
          "padding": 10,
          "backgroundColor": "#f6f7f6",
-         "borderTopWidth": 3,
-         "borderTopColor": "#ff6038"
+         "borderTopWidth": 2,
+         "borderTopColor": "#1f2328"
         }
        },
        "children": [
@@ -205,7 +205,7 @@
           "style": {
            "fontSize": 7,
            "letterSpacing": 0.6,
-           "color": "#5b6b66"
+           "color": "#656d76"
           }
          },
          "children": [
@@ -218,7 +218,7 @@
           "style": {
            "fontSize": 19,
            "fontWeight": 700,
-           "color": "#172822",
+           "color": "#1f2328",
            "marginTop": 3
           }
          },
@@ -231,7 +231,7 @@
          "properties": {
           "style": {
            "fontSize": 7.5,
-           "color": "#1f8a5b",
+           "color": "#656d76",
            "marginTop": 2
           }
          },
@@ -248,8 +248,8 @@
          "flex": 1,
          "padding": 10,
          "backgroundColor": "#f6f7f6",
-         "borderTopWidth": 3,
-         "borderTopColor": "#ff6038"
+         "borderTopWidth": 2,
+         "borderTopColor": "#1f2328"
         }
        },
        "children": [
@@ -259,7 +259,7 @@
           "style": {
            "fontSize": 7,
            "letterSpacing": 0.6,
-           "color": "#5b6b66"
+           "color": "#656d76"
           }
          },
          "children": [
@@ -272,7 +272,7 @@
           "style": {
            "fontSize": 19,
            "fontWeight": 700,
-           "color": "#172822",
+           "color": "#1f2328",
            "marginTop": 3
           }
          },
@@ -285,7 +285,7 @@
          "properties": {
           "style": {
            "fontSize": 7.5,
-           "color": "#1f8a5b",
+           "color": "#656d76",
            "marginTop": 2
           }
          },
@@ -302,8 +302,8 @@
          "flex": 1,
          "padding": 10,
          "backgroundColor": "#f6f7f6",
-         "borderTopWidth": 3,
-         "borderTopColor": "#ff6038"
+         "borderTopWidth": 2,
+         "borderTopColor": "#1f2328"
         }
        },
        "children": [
@@ -313,7 +313,7 @@
           "style": {
            "fontSize": 7,
            "letterSpacing": 0.6,
-           "color": "#5b6b66"
+           "color": "#656d76"
           }
          },
          "children": [
@@ -326,7 +326,7 @@
           "style": {
            "fontSize": 19,
            "fontWeight": 700,
-           "color": "#172822",
+           "color": "#1f2328",
            "marginTop": 3
           }
          },
@@ -339,7 +339,7 @@
          "properties": {
           "style": {
            "fontSize": 7.5,
-           "color": "#1f8a5b",
+           "color": "#656d76",
            "marginTop": 2
           }
          },
@@ -356,8 +356,8 @@
          "flex": 1,
          "padding": 10,
          "backgroundColor": "#f6f7f6",
-         "borderTopWidth": 3,
-         "borderTopColor": "#ff6038"
+         "borderTopWidth": 2,
+         "borderTopColor": "#1f2328"
         }
        },
        "children": [
@@ -367,7 +367,7 @@
           "style": {
            "fontSize": 7,
            "letterSpacing": 0.6,
-           "color": "#5b6b66"
+           "color": "#656d76"
           }
          },
          "children": [
@@ -380,7 +380,7 @@
           "style": {
            "fontSize": 19,
            "fontWeight": 700,
-           "color": "#172822",
+           "color": "#1f2328",
            "marginTop": 3
           }
          },
@@ -393,7 +393,7 @@
          "properties": {
           "style": {
            "fontSize": 7.5,
-           "color": "#1f8a5b",
+           "color": "#656d76",
            "marginTop": 2
           }
          },
@@ -429,7 +429,7 @@
           "style": {
            "fontSize": 12,
            "fontWeight": 700,
-           "color": "#172822",
+           "color": "#1f2328",
            "marginTop": 16,
            "marginBottom": 6
           }
@@ -456,7 +456,7 @@
              1611,
              1697
             ],
-            "color": "#ff6038"
+            "color": "#1f2328"
            },
            {
             "name": "2025",
@@ -465,7 +465,7 @@
              1395,
              1452
             ],
-            "color": "#172822"
+            "color": "#afb8c1"
            }
           ],
           "legend": "top",
@@ -498,7 +498,7 @@
           "style": {
            "fontSize": 12,
            "fontWeight": 700,
-           "color": "#172822",
+           "color": "#1f2328",
            "marginTop": 16,
            "marginBottom": 6
           }
@@ -510,7 +510,8 @@
         {
          "type": "chart",
          "properties": {
-          "kind": "donut",
+          "kind": "bar",
+          "horizontal": true,
           "alt": "Full loads are 46% of freight.",
           "categories": [
            "Full load",
@@ -520,16 +521,23 @@
           ],
           "series": [
            {
+            "name": "Share %",
             "values": [
              46,
              31,
              15,
              8
-            ]
+            ],
+            "color": "#8c959f"
            }
           ],
-          "legend": "right",
+          "valueLabels": true,
+          "legend": "none",
           "dataTable": true,
+          "axis": {
+           "minimum": 0,
+           "maximum": 50
+          },
           "style": {
            "width": 190,
            "height": 150,
@@ -548,7 +556,7 @@
       "style": {
        "fontSize": 12,
        "fontWeight": 700,
-       "color": "#172822",
+       "color": "#1f2328",
        "marginTop": 16,
        "marginBottom": 6
       }
@@ -595,7 +603,7 @@
          97.1,
          97.6
         ],
-        "color": "#ff6038"
+        "color": "#1f2328"
        }
       ],
       "axis": {
@@ -635,7 +643,7 @@
           "style": {
            "fontSize": 12,
            "fontWeight": 700,
-           "color": "#172822",
+           "color": "#1f2328",
            "marginTop": 16,
            "marginBottom": 6
           }
@@ -647,7 +655,7 @@
         {
          "type": "image",
          "properties": {
-          "src": "data:image/png;base64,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",
+          "src": "data:image/png;base64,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",
           "alt": "Pickups peak at 10:00 on weekdays.",
           "style": {
            "width": 270,
@@ -661,7 +669,7 @@
          "properties": {
           "style": {
            "fontSize": 7,
-           "color": "#5b6b66",
+           "color": "#656d76",
            "marginTop": 3
           }
          },
@@ -685,7 +693,7 @@
           "style": {
            "fontSize": 12,
            "fontWeight": 700,
-           "color": "#172822",
+           "color": "#1f2328",
            "marginTop": 16,
            "marginBottom": 6
           }
@@ -697,7 +705,7 @@
         {
          "type": "svg",
          "properties": {
-          "src": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 240 120\"><rect width=\"240\" height=\"120\" rx=\"8\" fill=\"#f4f6f5\"/><path d=\"M0 84 C40 70 60 96 100 80 S170 50 240 66 L240 120 L0 120 Z\" fill=\"#dfe8f1\"/><path d=\"M24 34 C70 20 110 60 150 40 S210 30 222 86\" stroke=\"#ff6038\" stroke-width=\"3\" fill=\"none\" stroke-dasharray=\"6 4\" stroke-linecap=\"round\"/><circle cx=\"24\" cy=\"34\" r=\"6\" fill=\"#172822\"/><circle cx=\"150\" cy=\"40\" r=\"5\" fill=\"#172822\"/><circle cx=\"222\" cy=\"86\" r=\"7\" fill=\"#ff6038\" stroke=\"#fff\" stroke-width=\"2\"/><text x=\"18\" y=\"20\" font-size=\"9\" font-family=\"Archivo\" fill=\"#172822\">Rotterdam</text><text x=\"132\" y=\"30\" font-size=\"9\" font-family=\"Archivo\" fill=\"#172822\">Hamburg</text><text x=\"164\" y=\"104\" font-size=\"9\" font-family=\"Archivo\" fill=\"#172822\">Gdańsk</text></svg>",
+          "src": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 240 120\"><rect width=\"240\" height=\"120\" rx=\"8\" fill=\"#f3f4f6\"/><path d=\"M0 84 C40 70 60 96 100 80 S170 50 240 66 L240 120 L0 120 Z\" fill=\"#e3e6e8\"/><path d=\"M24 34 C70 20 110 60 150 40 S210 30 222 86\" stroke=\"#1f2328\" stroke-width=\"2.5\" fill=\"none\" stroke-dasharray=\"6 4\" stroke-linecap=\"round\"/><circle cx=\"24\" cy=\"34\" r=\"6\" fill=\"#1f2328\"/><circle cx=\"150\" cy=\"40\" r=\"5\" fill=\"#1f2328\"/><circle cx=\"222\" cy=\"86\" r=\"7\" fill=\"#1f2328\" stroke=\"#fff\" stroke-width=\"2\"/><text x=\"18\" y=\"20\" font-size=\"9\" font-family=\"Archivo\" fill=\"#1f2328\">Rotterdam</text><text x=\"132\" y=\"30\" font-size=\"9\" font-family=\"Archivo\" fill=\"#1f2328\">Hamburg</text><text x=\"164\" y=\"104\" font-size=\"9\" font-family=\"Archivo\" fill=\"#1f2328\">Gdańsk</text></svg>",
           "style": {
            "width": 215,
            "height": 112
@@ -716,7 +724,7 @@
       "style": {
        "fontSize": 12,
        "fontWeight": 700,
-       "color": "#172822",
+       "color": "#1f2328",
        "marginTop": 16,
        "marginBottom": 6
       },
@@ -731,7 +739,7 @@
      "properties": {
       "style": {
        "fontSize": 9,
-       "color": "#5b6b66",
+       "color": "#656d76",
        "marginBottom": 8
       }
      },
@@ -821,7 +829,7 @@
          "type": "text",
          "properties": {
           "style": {
-           "color": "#c2410c",
+           "color": "#1f2328",
            "fontWeight": 700
           }
          },
@@ -976,7 +984,7 @@
          "type": "text",
          "properties": {
           "style": {
-           "color": "#c2410c",
+           "color": "#1f2328",
            "fontWeight": 700
           }
          },
@@ -1099,7 +1107,7 @@
          "type": "text",
          "properties": {
           "style": {
-           "color": "#c2410c",
+           "color": "#1f2328",
            "fontWeight": 700
           }
          },
@@ -1142,7 +1150,7 @@
          "type": "text",
          "properties": {
           "style": {
-           "color": "#c2410c",
+           "color": "#1f2328",
            "fontWeight": 700
           }
          },
@@ -1225,7 +1233,7 @@
          "type": "text",
          "properties": {
           "style": {
-           "color": "#c2410c",
+           "color": "#1f2328",
            "fontWeight": 700
           }
          },
@@ -1343,7 +1351,7 @@
        "fontSize": 8.5
       },
       "headerStyle": {
-       "backgroundColor": "#172822",
+       "backgroundColor": "#1f2328",
        "color": "#ffffff",
        "paddingVertical": 5,
        "paddingHorizontal": 6,
@@ -1352,7 +1360,7 @@
       "rowStyle": {
        "paddingVertical": 4,
        "paddingHorizontal": 6,
-       "borderBottomColor": "#e3e7e5"
+       "borderBottomColor": "#e3e6e8"
       },
       "id": "ledger"
      },

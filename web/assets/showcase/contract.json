@@ -16,7 +16,7 @@
      "fontFamily": "Archivo",
      "fontSize": 9.5,
      "lineHeight": 1.45,
-     "color": "#172822"
+     "color": "#1f2328"
     }
    },
    "children": [
@@ -34,7 +34,7 @@
        "gap": 10,
        "paddingTop": 8,
        "borderTopWidth": 0.75,
-       "borderTopColor": "#e3e7e5"
+       "borderTopColor": "#e3e6e8"
       }
      },
      "children": [
@@ -51,7 +51,7 @@
          "properties": {
           "style": {
            "fontSize": 7.5,
-           "color": "#5b6b66"
+           "color": "#656d76"
           }
          },
          "children": [
@@ -64,7 +64,7 @@
           "pageNumberText": "Page {pageNumber} of {totalPages}",
           "style": {
            "fontSize": 7.5,
-           "color": "#5b6b66",
+           "color": "#656d76",
            "marginTop": 2
           }
          },
@@ -80,7 +80,7 @@
         "style": {
          "fontSize": 6.5,
          "letterSpacing": 1,
-         "color": "#5b6b66",
+         "color": "#656d76",
          "fontWeight": 700,
          "marginBottom": 14
         }
@@ -117,7 +117,7 @@
          "properties": {
           "style": {
            "fontSize": 6.5,
-           "color": "#5b6b66",
+           "color": "#656d76",
            "marginTop": 2
           }
          },
@@ -155,7 +155,7 @@
          "properties": {
           "style": {
            "fontSize": 6.5,
-           "color": "#5b6b66",
+           "color": "#656d76",
            "marginTop": 2
           }
          },
@@ -193,7 +193,7 @@
          "properties": {
           "style": {
            "fontSize": 6.5,
-           "color": "#5b6b66",
+           "color": "#656d76",
            "marginTop": 2
           }
          },
@@ -218,7 +218,7 @@
       {
        "type": "svg",
        "properties": {
-        "src": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 64 64\"><rect width=\"64\" height=\"64\" rx=\"14\" fill=\"#172822\"/><path d=\"M12 40 L52 40 L46 50 L18 50 Z\" fill=\"#ff6038\"/><rect x=\"18\" y=\"26\" width=\"10\" height=\"12\" fill=\"#ffefe0\"/><rect x=\"30\" y=\"20\" width=\"10\" height=\"18\" fill=\"#ffefe0\"/><rect x=\"42\" y=\"30\" width=\"6\" height=\"8\" fill=\"#ff6038\"/><path d=\"M8 54 Q18 50 28 54 T48 54 T60 54\" stroke=\"#ffefe0\" stroke-width=\"2\" fill=\"none\"/></svg>",
+        "src": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 64 64\"><rect width=\"64\" height=\"64\" rx=\"14\" fill=\"#1f2328\"/><path d=\"M12 40 L52 40 L46 50 L18 50 Z\" fill=\"#8c959f\"/><rect x=\"18\" y=\"26\" width=\"10\" height=\"12\" fill=\"#ffffff\"/><rect x=\"30\" y=\"20\" width=\"10\" height=\"18\" fill=\"#ffffff\"/><rect x=\"42\" y=\"30\" width=\"6\" height=\"8\" fill=\"#d0d7de\"/><path d=\"M8 54 Q18 50 28 54 T48 54 T60 54\" stroke=\"#d0d7de\" stroke-width=\"2\" fill=\"none\"/></svg>",
         "style": {
          "width": 22,
          "height": 22
@@ -252,7 +252,7 @@
        "properties": {
         "style": {
          "fontSize": 8.5,
-         "color": "#5b6b66"
+         "color": "#656d76"
         }
        },
        "children": [
@@ -279,7 +279,7 @@
      "type": "text",
      "properties": {
       "style": {
-       "color": "#5b6b66",
+       "color": "#656d76",
        "fontSize": 10.5,
        "marginTop": 3,
        "marginBottom": 12
@@ -306,7 +306,7 @@
          "padding": 9,
          "backgroundColor": "#f6f7f6",
          "borderTopWidth": 2,
-         "borderTopColor": "#ff6038"
+         "borderTopColor": "#1f2328"
         }
        },
        "children": [
@@ -316,7 +316,7 @@
           "style": {
            "fontSize": 6.5,
            "letterSpacing": 1,
-           "color": "#ff6038",
+           "color": "#656d76",
            "fontWeight": 700
           }
          },
@@ -342,7 +342,7 @@
          "properties": {
           "style": {
            "fontSize": 8,
-           "color": "#5b6b66",
+           "color": "#656d76",
            "marginTop": 1
           }
          },
@@ -360,7 +360,7 @@
          "padding": 9,
          "backgroundColor": "#f6f7f6",
          "borderTopWidth": 2,
-         "borderTopColor": "#ff6038"
+         "borderTopColor": "#1f2328"
         }
        },
        "children": [
@@ -370,7 +370,7 @@
           "style": {
            "fontSize": 6.5,
            "letterSpacing": 1,
-           "color": "#ff6038",
+           "color": "#656d76",
            "fontWeight": 700
           }
          },
@@ -396,7 +396,7 @@
          "properties": {
           "style": {
            "fontSize": 8,
-           "color": "#5b6b66",
+           "color": "#656d76",
            "marginTop": 1
           }
          },
@@ -414,7 +414,7 @@
          "padding": 9,
          "backgroundColor": "#f6f7f6",
          "borderTopWidth": 2,
-         "borderTopColor": "#ff6038"
+         "borderTopColor": "#1f2328"
         }
        },
        "children": [
@@ -424,7 +424,7 @@
           "style": {
            "fontSize": 6.5,
            "letterSpacing": 1,
-           "color": "#ff6038",
+           "color": "#656d76",
            "fontWeight": 700
           }
          },
@@ -450,7 +450,7 @@
          "properties": {
           "style": {
            "fontSize": 8,
-           "color": "#5b6b66",
+           "color": "#656d76",
            "marginTop": 1
           }
          },
@@ -478,7 +478,7 @@
        "properties": {
         "style": {
          "fontWeight": 700,
-         "color": "#ff6038",
+         "color": "#1f2328",
          "width": 16
         }
        },
@@ -536,7 +536,7 @@
        "properties": {
         "style": {
          "fontWeight": 700,
-         "color": "#ff6038",
+         "color": "#1f2328",
          "width": 16
         }
        },
@@ -594,7 +594,7 @@
        "properties": {
         "style": {
          "fontWeight": 700,
-         "color": "#ff6038",
+         "color": "#1f2328",
          "width": 16
         }
        },
@@ -652,7 +652,7 @@
        "properties": {
         "style": {
          "fontWeight": 700,
-         "color": "#ff6038",
+         "color": "#1f2328",
          "width": 16
         }
        },
@@ -710,7 +710,7 @@
        "properties": {
         "style": {
          "fontWeight": 700,
-         "color": "#ff6038",
+         "color": "#1f2328",
          "width": 16
         }
        },
@@ -768,7 +768,7 @@
        "properties": {
         "style": {
          "fontWeight": 700,
-         "color": "#ff6038",
+         "color": "#1f2328",
          "width": 16
         }
        },
@@ -826,7 +826,7 @@
        "properties": {
         "style": {
          "fontWeight": 700,
-         "color": "#ff6038",
+         "color": "#1f2328",
          "width": 16
         }
        },
@@ -884,7 +884,7 @@
        "properties": {
         "style": {
          "fontWeight": 700,
-         "color": "#ff6038",
+         "color": "#1f2328",
          "width": 16
         }
        },
@@ -942,7 +942,7 @@
        "properties": {
         "style": {
          "fontWeight": 700,
-         "color": "#ff6038",
+         "color": "#1f2328",
          "width": 16
         }
        },
@@ -1000,7 +1000,7 @@
        "properties": {
         "style": {
          "fontWeight": 700,
-         "color": "#ff6038",
+         "color": "#1f2328",
          "width": 16
         }
        },
@@ -1060,7 +1060,7 @@
      "type": "text",
      "properties": {
       "style": {
-       "color": "#5b6b66",
+       "color": "#656d76",
        "marginTop": 4,
        "marginBottom": 8
       }
@@ -1077,7 +1077,7 @@
        "gap": 18,
        "paddingVertical": 14,
        "borderBottomWidth": 0.75,
-       "borderBottomColor": "#e3e7e5"
+       "borderBottomColor": "#e3e6e8"
       }
      },
      "children": [
@@ -1088,7 +1088,7 @@
          "width": 18,
          "height": 18,
          "borderRadius": 9,
-         "backgroundColor": "#172822",
+         "backgroundColor": "#1f2328",
          "alignItems": "center",
          "justifyContent": "center",
          "marginTop": 2
@@ -1134,7 +1134,7 @@
          "properties": {
           "style": {
            "borderTopWidth": 1,
-           "borderTopColor": "#172822",
+           "borderTopColor": "#1f2328",
            "paddingTop": 3
           }
          },
@@ -1144,7 +1144,7 @@
            "properties": {
             "style": {
              "fontSize": 7,
-             "color": "#5b6b66"
+             "color": "#656d76"
             }
            },
            "children": [
@@ -1170,7 +1170,7 @@
           "style": {
            "fontSize": 6.5,
            "letterSpacing": 1,
-           "color": "#ff6038",
+           "color": "#656d76",
            "fontWeight": 700
           }
          },
@@ -1196,7 +1196,7 @@
          "properties": {
           "style": {
            "fontSize": 8.5,
-           "color": "#5b6b66"
+           "color": "#656d76"
           }
          },
          "children": [
@@ -1208,7 +1208,7 @@
          "properties": {
           "style": {
            "fontSize": 8.5,
-           "color": "#5b6b66"
+           "color": "#656d76"
           }
          },
          "children": [
@@ -1220,7 +1220,7 @@
          "properties": {
           "style": {
            "fontSize": 7.5,
-           "color": "#5b6b66",
+           "color": "#656d76",
            "marginTop": 4
           }
          },
@@ -1240,7 +1240,7 @@
        "gap": 18,
        "paddingVertical": 14,
        "borderBottomWidth": 0.75,
-       "borderBottomColor": "#e3e7e5"
+       "borderBottomColor": "#e3e6e8"
       }
      },
      "children": [
@@ -1251,7 +1251,7 @@
          "width": 18,
          "height": 18,
          "borderRadius": 9,
-         "backgroundColor": "#172822",
+         "backgroundColor": "#1f2328",
          "alignItems": "center",
          "justifyContent": "center",
          "marginTop": 2
@@ -1297,7 +1297,7 @@
          "properties": {
           "style": {
            "borderTopWidth": 1,
-           "borderTopColor": "#172822",
+           "borderTopColor": "#1f2328",
            "paddingTop": 3
           }
          },
@@ -1307,7 +1307,7 @@
            "properties": {
             "style": {
              "fontSize": 7,
-             "color": "#5b6b66"
+             "color": "#656d76"
             }
            },
            "children": [
@@ -1333,7 +1333,7 @@
           "style": {
            "fontSize": 6.5,
            "letterSpacing": 1,
-           "color": "#ff6038",
+           "color": "#656d76",
            "fontWeight": 700
           }
          },
@@ -1359,7 +1359,7 @@
          "properties": {
           "style": {
            "fontSize": 8.5,
-           "color": "#5b6b66"
+           "color": "#656d76"
           }
          },
          "children": [
@@ -1371,7 +1371,7 @@
          "properties": {
           "style": {
            "fontSize": 8.5,
-           "color": "#5b6b66"
+           "color": "#656d76"
           }
          },
          "children": [
@@ -1383,7 +1383,7 @@
          "properties": {
           "style": {
            "fontSize": 7.5,
-           "color": "#5b6b66",
+           "color": "#656d76",
            "marginTop": 4
           }
          },
@@ -1403,7 +1403,7 @@
        "gap": 18,
        "paddingVertical": 14,
        "borderBottomWidth": 0.75,
-       "borderBottomColor": "#e3e7e5"
+       "borderBottomColor": "#e3e6e8"
       }
      },
      "children": [
@@ -1414,7 +1414,7 @@
          "width": 18,
          "height": 18,
          "borderRadius": 9,
-         "backgroundColor": "#172822",
+         "backgroundColor": "#1f2328",
          "alignItems": "center",
          "justifyContent": "center",
          "marginTop": 2
@@ -1460,7 +1460,7 @@
          "properties": {
           "style": {
            "borderTopWidth": 1,
-           "borderTopColor": "#172822",
+           "borderTopColor": "#1f2328",
            "paddingTop": 3
           }
          },
@@ -1470,7 +1470,7 @@
            "properties": {
             "style": {
              "fontSize": 7,
-             "color": "#5b6b66"
+             "color": "#656d76"
             }
            },
            "children": [
@@ -1496,7 +1496,7 @@
           "style": {
            "fontSize": 6.5,
            "letterSpacing": 1,
-           "color": "#ff6038",
+           "color": "#656d76",
            "fontWeight": 700
           }
          },
@@ -1522,7 +1522,7 @@
          "properties": {
           "style": {
            "fontSize": 8.5,
-           "color": "#5b6b66"
+           "color": "#656d76"
           }
          },
          "children": [
@@ -1534,7 +1534,7 @@
          "properties": {
           "style": {
            "fontSize": 8.5,
-           "color": "#5b6b66"
+           "color": "#656d76"
           }
          },
          "children": [
@@ -1546,7 +1546,7 @@
          "properties": {
           "style": {
            "fontSize": 7.5,
-           "color": "#5b6b66",
+           "color": "#656d76",
            "marginTop": 4
           }
          },
@@ -1567,7 +1567,7 @@
        "alignItems": "center",
        "marginTop": 22,
        "padding": 14,
-       "backgroundColor": "#ffefe0",
+       "backgroundColor": "#f3f4f6",
        "borderRadius": 8
       }
      },
@@ -1575,7 +1575,7 @@
       {
        "type": "svg",
        "properties": {
-        "src": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 120 120\"><circle cx=\"112.00\" cy=\"60.00\" r=\"9\" fill=\"#ff6038\"/><circle cx=\"110.23\" cy=\"73.46\" r=\"9\" fill=\"#ff6038\"/><circle cx=\"105.03\" cy=\"86.00\" r=\"9\" fill=\"#ff6038\"/><circle cx=\"96.77\" cy=\"96.77\" r=\"9\" fill=\"#ff6038\"/><circle cx=\"86.00\" cy=\"105.03\" r=\"9\" fill=\"#ff6038\"/><circle cx=\"73.46\" cy=\"110.23\" r=\"9\" fill=\"#ff6038\"/><circle cx=\"60.00\" cy=\"112.00\" r=\"9\" fill=\"#ff6038\"/><circle cx=\"46.54\" cy=\"110.23\" r=\"9\" fill=\"#ff6038\"/><circle cx=\"34.00\" cy=\"105.03\" r=\"9\" fill=\"#ff6038\"/><circle cx=\"23.23\" cy=\"96.77\" r=\"9\" fill=\"#ff6038\"/><circle cx=\"14.97\" cy=\"86.00\" r=\"9\" fill=\"#ff6038\"/><circle cx=\"9.77\" cy=\"73.46\" r=\"9\" fill=\"#ff6038\"/><circle cx=\"8.00\" cy=\"60.00\" r=\"9\" fill=\"#ff6038\"/><circle cx=\"9.77\" cy=\"46.54\" r=\"9\" fill=\"#ff6038\"/><circle cx=\"14.97\" cy=\"34.00\" r=\"9\" fill=\"#ff6038\"/><circle cx=\"23.23\" cy=\"23.23\" r=\"9\" fill=\"#ff6038\"/><circle cx=\"34.00\" cy=\"14.97\" r=\"9\" fill=\"#ff6038\"/><circle cx=\"46.54\" cy=\"9.77\" r=\"9\" fill=\"#ff6038\"/><circle cx=\"60.00\" cy=\"8.00\" r=\"9\" fill=\"#ff6038\"/><circle cx=\"73.46\" cy=\"9.77\" r=\"9\" fill=\"#ff6038\"/><circle cx=\"86.00\" cy=\"14.97\" r=\"9\" fill=\"#ff6038\"/><circle cx=\"96.77\" cy=\"23.23\" r=\"9\" fill=\"#ff6038\"/><circle cx=\"105.03\" cy=\"34.00\" r=\"9\" fill=\"#ff6038\"/><circle cx=\"110.23\" cy=\"46.54\" r=\"9\" fill=\"#ff6038\"/><circle cx=\"60\" cy=\"60\" r=\"50\" fill=\"#ff6038\"/><circle cx=\"60\" cy=\"60\" r=\"42\" fill=\"none\" stroke=\"#ffefe0\" stroke-width=\"1.5\" stroke-dasharray=\"3 3\"/><circle cx=\"60\" cy=\"60\" r=\"34\" fill=\"#172822\"/><path d=\"M44 61 L55 72 L77 49\" stroke=\"#ffefe0\" stroke-width=\"7\" fill=\"none\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/></svg>",
+        "src": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 120 120\"><circle cx=\"112.00\" cy=\"60.00\" r=\"9\" fill=\"#1f2328\"/><circle cx=\"110.23\" cy=\"73.46\" r=\"9\" fill=\"#1f2328\"/><circle cx=\"105.03\" cy=\"86.00\" r=\"9\" fill=\"#1f2328\"/><circle cx=\"96.77\" cy=\"96.77\" r=\"9\" fill=\"#1f2328\"/><circle cx=\"86.00\" cy=\"105.03\" r=\"9\" fill=\"#1f2328\"/><circle cx=\"73.46\" cy=\"110.23\" r=\"9\" fill=\"#1f2328\"/><circle cx=\"60.00\" cy=\"112.00\" r=\"9\" fill=\"#1f2328\"/><circle cx=\"46.54\" cy=\"110.23\" r=\"9\" fill=\"#1f2328\"/><circle cx=\"34.00\" cy=\"105.03\" r=\"9\" fill=\"#1f2328\"/><circle cx=\"23.23\" cy=\"96.77\" r=\"9\" fill=\"#1f2328\"/><circle cx=\"14.97\" cy=\"86.00\" r=\"9\" fill=\"#1f2328\"/><circle cx=\"9.77\" cy=\"73.46\" r=\"9\" fill=\"#1f2328\"/><circle cx=\"8.00\" cy=\"60.00\" r=\"9\" fill=\"#1f2328\"/><circle cx=\"9.77\" cy=\"46.54\" r=\"9\" fill=\"#1f2328\"/><circle cx=\"14.97\" cy=\"34.00\" r=\"9\" fill=\"#1f2328\"/><circle cx=\"23.23\" cy=\"23.23\" r=\"9\" fill=\"#1f2328\"/><circle cx=\"34.00\" cy=\"14.97\" r=\"9\" fill=\"#1f2328\"/><circle cx=\"46.54\" cy=\"9.77\" r=\"9\" fill=\"#1f2328\"/><circle cx=\"60.00\" cy=\"8.00\" r=\"9\" fill=\"#1f2328\"/><circle cx=\"73.46\" cy=\"9.77\" r=\"9\" fill=\"#1f2328\"/><circle cx=\"86.00\" cy=\"14.97\" r=\"9\" fill=\"#1f2328\"/><circle cx=\"96.77\" cy=\"23.23\" r=\"9\" fill=\"#1f2328\"/><circle cx=\"105.03\" cy=\"34.00\" r=\"9\" fill=\"#1f2328\"/><circle cx=\"110.23\" cy=\"46.54\" r=\"9\" fill=\"#1f2328\"/><circle cx=\"60\" cy=\"60\" r=\"50\" fill=\"#1f2328\"/><circle cx=\"60\" cy=\"60\" r=\"42\" fill=\"none\" stroke=\"#ffffff\" stroke-width=\"1.5\" stroke-dasharray=\"3 3\"/><circle cx=\"60\" cy=\"60\" r=\"34\" fill=\"#ffffff\"/><path d=\"M44 61 L55 72 L77 49\" stroke=\"#1f2328\" stroke-width=\"7\" fill=\"none\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/></svg>",
         "alt": "Certification seal",
         "style": {
          "width": 64,
@@ -1598,7 +1598,7 @@
           "style": {
            "fontSize": 7,
            "letterSpacing": 1,
-           "color": "#ff6038",
+           "color": "#656d76",
            "fontWeight": 700
           }
          },
@@ -1624,7 +1624,7 @@
          "properties": {
           "style": {
            "fontSize": 8.5,
-           "color": "#5b6b66",
+           "color": "#656d76",
            "marginTop": 3
           }
          },
