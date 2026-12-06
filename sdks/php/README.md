@@ -336,6 +336,30 @@ stack, such as a PSR-18 client, implement the interface and pass it as
 only moves bytes and throws `ConnectionException`, `TimeoutException` or
 `ResponseTooLargeException`.
 
+## Templates, saved documents and batches
+
+Render a template stored on your server by its ID, keep the PDF on the server, or render many
+records in the background. [Templates](https://pressjet.dev/docs/templates/) · [Template registry](https://pressjet.dev/docs/guides/template-registry/)
+
+```php
+$pdf = $pressjet->renderTemplate('invoice', ['number' => 'INV-1042', 'items' => $items]);
+
+$saved = $pressjet->documents()->renderTemplate('invoice', $data, ['customer' => '42']);
+$bytes = $pressjet->documents()->pdf($saved['id']);
+
+$queued = $pressjet->batches()->render('invoice', $records, output: 'merged');
+$batch = $pressjet->batches()->get($queued['id']); // poll until $batch['state'] is not 'running'
+```
+
+| Method | Returns |
+| --- | --- |
+| `renderTemplate($id, $data)` | The PDF from `POST /v1/templates/{id}/render` |
+| `documents()->renderTemplate($id, $data, $metadata)` | A saved document; also `generate`, `html`, `get`, `pdf`, `list`, `delete` |
+| `batches()->render($templateId, $records, output:, idempotencyKey:, webhook:)` | A queued batch of up to 10,000 records, `'files'` or `'merged'` |
+| `batches()->get($id)` | The batch state, counts, errors and document IDs |
+
+Saved documents and batches need the server's durable jobs database.
+
 ## PAdES signatures, validation and encryption
 
 ```php

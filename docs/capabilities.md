@@ -35,8 +35,8 @@ the [standards matrix](standards.md).
 
 | Capability | What it does | Interfaces | Guide |
 | --- | --- | --- | --- |
-| Reusable templates with data binding | Save a layout once as a versioned template and render it with JSON data from the CLI, the SDKs, MCP or POST /v1/templates/{id}/render; text, images, barcodes and charts bind to data fields and lists repeat per record. | HTTP, HTTP SDKs, CLI, Rust, MCP, Web | [Guide](templates.md) · [Open](https://pressjet.dev/template-builder/) |
-| Versioned template registry | Store templates on the server from a directory or, with tenancy, as per-project revisions that are validated on upload, previewed, activated and rolled back; callers render the active revision by ID. | HTTP | [Guide](guides/tenancy.md#stored-templates) |
+| Reusable templates with data binding | Save a layout once as a versioned template and render it with JSON data from the CLI, the SDKs, MCP or POST /v1/templates/{id}/render; text, images, barcodes and charts bind to data fields and lists repeat per record. | HTTP, HTTP SDKs, CLI, Rust, MCP, Web | [Guide](templates.md) · [Open](https://pressjet.dev/templates/) |
+| Versioned template registry | Store templates on the server from a directory or, with tenancy, as per-project revisions that are validated on upload, previewed, activated and rolled back; callers render the active revision by ID. | HTTP | [Guide](guides/template-registry.md) |
 | Starter templates | Start from bundled dispatch-slip, dispatch-list and section-report templates in the npm package, and from the invoice, statement and shipping-label examples in the template gallery. | CLI, HTTP SDKs | [Guide](examples/index.md) |
 | Visual template builder | Compose a template from pages and blocks in the browser, bind blocks to sample data, and export it for the CLI, SDKs or server. | Web | [Guide](guides/visual-templates.md) · [Open](https://pressjet.dev/template-builder/) |
 

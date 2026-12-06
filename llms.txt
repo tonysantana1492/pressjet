@@ -29,7 +29,7 @@ act on the report it prints.
 - [Bookmarks, links and metadata](https://pressjet.dev/docs/document-format/#structure-standards-and-anchors): Generate PDF bookmarks from headings, internal links and named destinations, external links, and document title, author, language and dates.
 - [Layout check with fix locations](https://pressjet.dev/docs/layout-report/): Check a document before writing it and get findings (content past the page, missing glyphs, cramped lines, stranded headings, low-resolution images, barcodes too small to scan) located by JSON Pointer, so a program or an AI agent can fix the right node.
 - [Reusable templates with data binding](https://pressjet.dev/docs/templates/): Save a layout once as a versioned template and render it with JSON data from the CLI, the SDKs, MCP or POST /v1/templates/{id}/render; text, images, barcodes and charts bind to data fields and lists repeat per record.
-- [Versioned template registry](https://pressjet.dev/docs/guides/tenancy/#stored-templates): Store templates on the server from a directory or, with tenancy, as per-project revisions that are validated on upload, previewed, activated and rolled back; callers render the active revision by ID.
+- [Versioned template registry](https://pressjet.dev/docs/guides/template-registry/): Store templates on the server from a directory or, with tenancy, as per-project revisions that are validated on upload, previewed, activated and rolled back; callers render the active revision by ID.
 - [Starter templates](https://pressjet.dev/docs/examples/): Start from bundled dispatch-slip, dispatch-list and section-report templates in the npm package, and from the invoice, statement and shipping-label examples in the template gallery.
 - [Visual template builder](https://pressjet.dev/docs/guides/visual-templates/): Compose a template from pages and blocks in the browser, bind blocks to sample data, and export it for the CLI, SDKs or server.
 - [Merge PDFs](https://pressjet.dev/docs/api/operations/#merge-pdfs): Combine PDFs in order into one document, keeping tagged structure for accessible inputs and adding one bookmark per input.
@@ -94,12 +94,14 @@ act on the report it prints.
 
 ### Templates
 
+- [Templates overview](https://pressjet.dev/docs/templates/)
+- [Template syntax reference](https://pressjet.dev/docs/template-syntax/)
+- [Template registry and versions](https://pressjet.dev/docs/guides/template-registry/)
+- [Visual template builder](https://pressjet.dev/docs/guides/visual-templates/)
 - [Template gallery](https://pressjet.dev/docs/examples/)
-- [Invoice with JSON data](https://pressjet.dev/docs/templates/)
 - [Paginated statement](https://pressjet.dev/docs/examples/statement/)
 - [Shipping labels](https://pressjet.dev/docs/examples/shipping-labels/)
-- [Author a template](https://pressjet.dev/docs/agents/templates/)
-- [Visual template builder](https://pressjet.dev/docs/guides/visual-templates/)
+- [Design templates with an AI agent](https://pressjet.dev/docs/agents/templates/)
 
 ### Migrate
 
