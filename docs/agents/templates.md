@@ -1,4 +1,9 @@
-# Designing a PDF once and rendering it with data
+# Design templates with an AI agent
+
+An agent can design a new template from a short brief, pick one of your saved templates, or fill
+only the prose a layout needs, while your application keeps the data. This page covers the
+prompt, the agent loop and the limits. The [syntax reference](../template-syntax.md) describes the
+grammar and the [templates overview](../templates.md) the ways to render it.
 
 Use the native document schema for PDF layout and the versioned template format for authoring
 that layout. A template expands into an ordinary document with the same properties and child

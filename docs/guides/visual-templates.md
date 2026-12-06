@@ -1,7 +1,11 @@
-# Edit a template in the browser
+# Visual template builder
 
-Use the [PressJet template builder](https://pressjet.dev/template-builder/) to compose a
-document from pages and blocks. Drag a block by its handle, or select it and use **Move up**
+The [PressJet template builder](https://pressjet.dev/template-builder/) designs templates in the
+browser: pages and blocks you drag into place, bound to sample data you edit next to a live PDF
+preview. It runs entirely in your browser with the PressJet WebAssembly renderer; nothing is
+uploaded.
+
+Compose a document from pages and blocks. Drag a block by its handle, or select it and use **Move up**
 and **Move down**. Add text, images, tables, running headers and footers, form controls,
 and blank signature fields. Use the document panel to set page size, margins, language,
 and accessibility. Form controls take their keyboard order from the authored document
@@ -29,3 +33,11 @@ For a local checkout, build the static site's WASM runtime with
 `scripts/build-site-runtime.sh` after building the TypeScript SDK and the
 `pressjet-wasm` crate. Serve `web/` and open `template-builder/`. The host should serve
 `.wasm` as `application/wasm`.
+
+## Use a builder template outside the builder
+
+The builder saves the same node tuples as the [template syntax](../template-syntax.md) and adds
+tables, SVG, form fields and `["when", "key", child]`, which shows a block when the key is true.
+The builder renders all of them. The CLI, the SDKs and the server render the v1 grammar: a
+template that uses only its nodes and the `field` and `each` directives can be saved as
+`{"v": 1, "root": ...}` and stored in the [template registry](template-registry.md).

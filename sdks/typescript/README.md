@@ -388,6 +388,31 @@ if (result.valid && result.signature === "valid" && result.documentMatches) {
 or the signature or the document contradicts it. A `signature` of `absent` or `unchecked` (signed,
 but no key to check it with) proves only what `documentMatches` says.
 
+## Templates, saved documents and batches
+
+Render a template stored on your server by its ID, keep the PDF on the server, or render many
+records in the background. [Templates](https://pressjet.dev/docs/templates/) · [Template registry](https://pressjet.dev/docs/guides/template-registry/)
+
+```ts
+const pdf = await pressjet.renderTemplate("invoice", { number: "INV-1042", items });
+
+const saved = await pressjet.documents.renderTemplate("invoice", data, { metadata: { customer: "42" } });
+const bytes = await pressjet.documents.pdf(saved.id);
+
+const queued = await pressjet.batches.render("invoice", records, { output: "merged" });
+const batch = await pressjet.batches.get(queued.id); // poll until batch.state is not "running"
+```
+
+| Method | Returns |
+| --- | --- |
+| `renderTemplate(id, data)` | The PDF from `POST /v1/templates/{id}/render` |
+| `documents.renderTemplate(id, data, { metadata }?)` | A saved document; also `documents.generate`, `documents.html`, `get`, `pdf`, `list`, `delete` |
+| `batches.render(id, records, { output, idempotencyKey, webhook }?)` | A queued batch of up to 10,000 records, `"files"` or `"merged"` |
+| `batches.get(id)` | The batch state, counts, errors and document IDs |
+
+Saved documents and batches need the server's durable jobs database. `expandTemplate` from
+`pressjet/template` expands a template in your process without a server.
+
 ## PAdES signatures, validation and encryption
 
 ```ts

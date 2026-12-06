@@ -32,12 +32,14 @@ nav:
       - Barcodes and verification: verification.md
       - Charts: guides/charts.md
   - Templates:
+      - Templates overview: templates.md
+      - Template syntax reference: template-syntax.md
+      - Template registry and versions: guides/template-registry.md
+      - Visual template builder: guides/visual-templates.md
       - Template gallery: examples/index.md
-      - Invoice with JSON data: templates.md
       - Paginated statement: examples/statement.md
       - Shipping labels: examples/shipping-labels.md
-      - Author a template: agents/templates.md
-      - Visual template builder: guides/visual-templates.md
+      - Design templates with an AI agent: agents/templates.md
   - Migrate:
       - Compare alternatives: comparison.md
       - Plan a migration: migrate-to-pressjet.md

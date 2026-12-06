@@ -1,0 +1,117 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <meta name="theme-color" content="#f7f5ee" />
+    <title>PressJet templates · Design a PDF once, render it with data</title>
+    <link rel="icon" href="../pressjet-icon.svg" />
+    <link rel="preload" href="../assets/fonts/Geist-Variable.woff2" as="font" type="font/woff2" crossorigin />
+    <link rel="stylesheet" href="../assets/site.css" />
+    <link rel="stylesheet" href="../assets/press.css" />
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Caveat:wght@500;600;700&amp;family=Permanent+Marker&amp;display=swap" />
+    <link rel="canonical" href="https://pressjet.dev/templates/" />
+    <meta name="description" content="Reusable PDF templates for invoices, statements, labels and reports: bind JSON data, store versioned templates on your server, render by ID from any SDK or in batches of 10,000, and design them in a visual builder." />
+    <meta property="og:type" content="website" />
+    <meta property="og:url" content="https://pressjet.dev/templates/" />
+    <meta property="og:title" content="PressJet templates · Design a PDF once, render it with data" />
+    <meta property="og:description" content="Reusable PDF templates for invoices, statements, labels and reports: bind JSON data, store versioned templates on your server, render by ID from any SDK or in batches of 10,000, and design them in a visual builder." />
+    <meta property="og:site_name" content="PressJet" />
+    <meta property="og:image" content="https://pressjet.dev/assets/pressjet-social-invoice-batch.jpg" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:image" content="https://pressjet.dev/assets/pressjet-social-invoice-batch.jpg" />
+  </head>
+  <body class="press" data-nav="templates">
+    <!-- site-header -->
+    <a class="skip" href="#main">Skip to content</a>
+    <header class="site-header">
+      <div class="bar">
+        <a class="brand" href="../"><img src="../pressjet-icon.svg" alt="" width="34" height="34" />PressJet</a>
+        <nav class="site-nav" aria-label="Main"><a href="../benchmarks/">Benchmarks</a><a href="../use-cases/">Use cases</a><a href="../features/">Features</a><a href="../templates/" aria-current="page">Templates</a><a href="../signing/">Signing</a><a href="../playground/">Playground</a><a href="../docs/">Docs</a><a href="../blog/">Blog</a></nav>
+        <div class="header-actions">
+          <a class="gh" href="https://github.com/tonysantana1492/pressjet">GitHub<span class="ext" aria-hidden="true"></span></a>
+          <a class="btn ink sm" href="../get-started/">Get started</a>
+          <button class="menu-toggle" type="button" aria-expanded="false" aria-controls="mobile-menu" aria-label="Open menu"><svg class="open" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg><svg class="close" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+        </div>
+      </div>
+      <nav class="mobile-menu" id="mobile-menu" aria-label="Main menu" hidden><a class="item" href="../benchmarks/">Benchmarks</a><a class="item" href="../use-cases/">Use cases</a><a class="item" href="../features/">Features</a><a class="item" href="../templates/" aria-current="page">Templates</a><a class="item" href="../signing/">Signing</a><a class="item" href="../playground/">Playground</a><a class="item" href="../docs/">Docs</a><a class="item" href="../blog/">Blog</a><div class="row"><a class="btn sm" href="https://github.com/tonysantana1492/pressjet">GitHub<span class="ext" aria-hidden="true"></span></a><a class="btn sm" href="../beta.html">Install beta</a></div></nav>
+    </header>
+    <!-- /site-header -->
+    <main id="main">
+      <section class="press-head" aria-labelledby="templates-title">
+        <div class="wrap">
+          <nav class="masthead" aria-label="Breadcrumb">
+            <span class="crumbs"><a href="../">PressJet</a><i aria-hidden="true">/</i><b aria-current="page">Templates</b></span>
+            <span class="news"><span>bind data</span><span class="star" aria-hidden="true">✦</span><span>version on your server</span><span class="star" aria-hidden="true">✦</span><span>render by ID</span><span class="star" aria-hidden="true">✦</span><span>batches of 10,000</span></span>
+            <a class="log" href="../docs/templates/">Templates guide →</a>
+          </nav>
+          <div class="press-hero features-hero">
+            <div class="press-hero-copy">
+              <span class="pj-eyebrow">Templates · Beta 9</span>
+              <h1 class="pj-h1" id="templates-title">Design it once, <em>render it with data</em><span class="pj-dot">.</span></h1>
+              <p class="pj-lede">Write an invoice, a statement or a label as a template, store it on your server, and send only the data. Text, images, barcodes and charts bind to fields; lists repeat across as many pages as the data needs.</p>
+              <div class="quick-actions">
+                <a class="btn accent lg" href="../docs/templates/">Read the templates guide</a>
+                <a class="btn cream lg" href="../template-builder/">Open the template builder</a>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section class="wrap stack" id="gallery" style="padding-block: 32px; gap: 18px">
+        <div class="group-head"><svg class="icon s34 tone-sky" aria-hidden="true"><use href="../assets/icons.svg#template" /></svg><h2>Start from a template</h2><p>Rendered by PressJet from sample data</p></div>
+        <div class="grid-cards feature-grid-pairs">
+          <a class="card feature-card" id="invoice" href="../docs/examples/"><div class="art"><img src="../assets/templates/invoice.png" alt="Invoice INV-1042 rendered from a template, with line items and amounts" loading="lazy" /></div><div class="body"><span class="kicker" style="font-size: 12px">Template · A5 · 2 pages</span><b class="title">Invoice</b><span class="muted">24 line items flow onto a second page, the invoice number repeats on each page and the total follows the last item.</span><code>["each", "items", ["text", ["field", "name"]]]</code><span class="card-action">Open the gallery →</span></div></a>
+          <a class="card feature-card" id="statement" href="../docs/examples/statement/"><div class="art"><img src="../assets/templates/statement.png" alt="Account statement rendered from HTML, with a repeating header and a table of orders" loading="lazy" /></div><div class="body"><span class="kicker" style="font-size: 12px">HTML and print CSS · A5</span><b class="title">Account statement</b><span class="muted">A repeating account header, a table header on every page and page numbers in the footer, from plain HTML.</span><code>@page { size: A5 }</code><span class="card-action">Render the statement →</span></div></a>
+          <a class="card feature-card" id="labels" href="../docs/examples/shipping-labels/"><div class="art"><img src="../assets/templates/shipping-labels.png" alt="Dispatch label for box 41 with a delivery address" loading="lazy" /></div><div class="body"><span class="kicker" style="font-size: 12px">Template · 105 × 148 mm</span><b class="title">Shipping labels</b><span class="muted">One label per record with an explicit page break, ready for a label printer.</span><code>["each", "labels", ["page", …]]</code><span class="card-action">Print labels →</span></div></a>
+          <a class="card feature-card" id="report" href="../docs/agents/templates/#long-original-documents"><div class="art"><img src="../assets/templates/section-report.png" alt="Quarterly status report with section headings and paragraphs" loading="lazy" /></div><div class="body"><span class="kicker" style="font-size: 12px">Starter in the npm package</span><b class="title">Section report</b><span class="muted">A title, sections and paragraphs from nested lists, for reports of any length.</span><code>npx pressjet-template render section-report data.json</code><span class="card-action">Use the starter →</span></div></a>
+        </div>
+      </section>
+
+      <section class="wrap stack" id="render" style="padding-block: 32px; gap: 18px">
+        <div class="group-head"><svg class="icon s34 tone-green" aria-hidden="true"><use href="../assets/icons.svg#seal" /></svg><h2>Render it anywhere</h2><p>CLI, SDKs, HTTP, batches and browsers</p></div>
+        <div class="grid-cards feature-grid-pairs">
+          <a class="card feature-card" id="cli" href="../docs/template-syntax/#check-and-render"><div class="body"><span class="kicker" style="font-size: 12px">CLI · Live preview</span><b class="title">Check and render on your machine</b><span class="muted">Check a template against sample data, render it, or preview it live while you edit.</span><code>pressjet template render invoice.template.json data.json invoice.pdf</code><span class="card-action">Template syntax →</span></div></a>
+          <a class="card feature-card" id="sdks" href="../docs/templates/#render-a-template-from-your-application"><div class="body"><span class="kicker" style="font-size: 12px">TypeScript · Python · Go · PHP</span><b class="title">Render by ID from your app</b><span class="muted">Every SDK renders a stored template with your data, or keeps the PDF on the server for later.</span><code>pressjet.renderTemplate("invoice", data)</code><span class="card-action">Render from an SDK →</span></div></a>
+          <a class="card feature-card" id="batches" href="../docs/durable-jobs/#batches"><div class="body"><span class="kicker" style="font-size: 12px">Durable jobs</span><b class="title">Render 10,000 records at once</b><span class="muted">A batch renders every record in the background, as separate PDFs or one merged PDF with a bookmark per record, and signs a webhook when it finishes.</span><code>POST /v1/templates/invoice/batch</code><span class="card-action">Run a batch →</span></div></a>
+          <a class="card feature-card" id="tickets" href="../docs/guides/render-tickets/"><div class="body"><span class="kicker" style="font-size: 12px">Render tickets</span><b class="title">Let a web page render it</b><span class="muted">Your backend issues a single-use ticket for one template, and the browser downloads the PDF without an API key.</span><code>{"operation": "template-render", "template": "invoice"}</code><span class="card-action">Use render tickets →</span></div></a>
+        </div>
+      </section>
+
+      <section class="wrap stack" id="manage" style="padding-block: 32px; gap: 18px">
+        <div class="group-head"><svg class="icon s34 tone-plum" aria-hidden="true"><use href="../assets/icons.svg#verify" /></svg><h2>Keep templates under control</h2><p>Versions, previews and rollbacks on your server</p></div>
+        <div class="grid-cards feature-grid-pairs">
+          <a class="card feature-card" id="registry" href="../docs/guides/template-registry/"><div class="body"><span class="kicker" style="font-size: 12px">Template registry</span><b class="title">Version, activate, roll back</b><span class="muted">Upload a revision, preview it with sample data, activate it for every replica, and go back to an earlier revision in one call. Each PDF carries the digest of the template that made it.</span><code>POST /admin/v1/projects/{id}/templates/invoice/activate</code><span class="card-action">Set up the registry →</span></div></a>
+          <a class="card feature-card" id="builder" href="../template-builder/"><div class="body"><span class="kicker" style="font-size: 12px">Visual builder</span><b class="title">Design it in the browser</b><span class="muted">Drag pages and blocks, bind them to sample records and watch the PDF update. Nothing leaves your browser.</span><code>pressjet.dev/template-builder</code><span class="card-action">Open the builder →</span></div></a>
+          <a class="card feature-card" id="agents" href="../docs/agents/templates/"><div class="body"><span class="kicker" style="font-size: 12px">AI agents · MCP</span><b class="title">Let an agent design the layout</b><span class="muted">Give a model your field names and a brief; it returns a reusable template, and your app renders it with the real data at zero model cost.</span><code>{"v": 1, "root": ["document", …]}</code><span class="card-action">Design with an agent →</span></div></a>
+          <a class="card feature-card" id="syntax" href="../docs/template-syntax/"><div class="body"><span class="kicker" style="font-size: 12px">JSON · JSON Schema</span><b class="title">Two directives, every native style</b><span class="muted"><code style="display: inline; padding: 0 4px">field</code> inserts a value and <code style="display: inline; padding: 0 4px">each</code> repeats a block. Everything else is the native document format, checked by a JSON Schema.</span><code>["field", "number"]</code><span class="card-action">Read the syntax →</span></div></a>
+        </div>
+      </section>
+
+      <section class="wrap" style="padding-top: 48px; padding-bottom: 80px">
+        <div class="cta-box">
+          <h2 class="h3" style="max-width: 620px">Render your first <em>template</em>.</h2>
+          <a class="btn accent lg" href="../docs/templates/#try-it-in-one-minute">Try it in one minute →</a>
+        </div>
+      </section>
+    </main>
+    <!-- site-footer -->
+    <footer class="site-footer">
+      <div class="wrap">
+        <div class="footer-cols">
+          <div class="footer-about">
+            <a class="brand" href="../"><img src="../pressjet-icon.svg" alt="" width="30" height="30" />PressJet</a>
+            <span>Self-hosted PDF infrastructure: render JSON and HTML, fill templates, edit and sign PDFs, and run e-signature workflows.</span>
+          </div>
+          <nav aria-label="Product"><b>Product</b><a href="../features/">Features</a><a href="../templates/">Templates</a><a href="../signing/">Signing</a><a href="../benchmarks/">Benchmarks</a><a href="../playground/">Playground</a><a href="../template-builder/">Template builder</a></nav>
+          <nav aria-label="Developers"><b>Developers</b><a href="../get-started/">Get started</a><a href="../beta.html">Install beta</a><a href="../docs/">Docs</a><a href="../docs/changelog/">Changelog</a><a href="../html-to-pdf/">HTML to PDF</a><a href="https://github.com/tonysantana1492/pressjet">GitHub</a></nav>
+          <nav aria-label="Learn"><b>Learn</b><a href="../use-cases/">Use cases</a><a href="../digital-signatures/">Digital signatures</a><a href="../blog/">Blog</a><a href="https://github.com/tonysantana1492/pressjet/discussions">Discussions</a><a href="https://github.com/sponsors/tonysantana1492">Sponsor</a></nav>
+        </div>
+        <div class="footer-base"><span>© 2026 Tony Santana. PressJet is a project by <a href="https://tonysantana.dev" rel="author">Tony Santana</a>.</span><a href="../assets/NOTICES.txt">Logo and font notices</a></div>
+      </div>
+    </footer>
+    <!-- /site-footer -->
+    <script type="module" src="../assets/common.js"></script>
+  </body>
+</html>

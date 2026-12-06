@@ -25,6 +25,11 @@ Pass `Authorization: Bearer <key>` with requests to protected routes. Use `Conte
 | `POST /v1/html` | Print populated [HTML and CSS](html.md) |
 | `POST /v1/generate` | Render a [native document tree](document-format.md) |
 | `POST /v1/check` | Inspect [layout diagnostics](layout-report.md) |
+| `POST /v1/templates/{id}/render` | Render a [stored template](guides/template-registry.md) with data, optionally keeping the PDF |
+| `POST /v1/templates/{id}/jobs` | Render a stored template in the background ([durable jobs](durable-jobs.md)) |
+| `POST /v1/templates/{id}/batch`, `GET /v1/batches/{id}` | Render a stored template for up to 10,000 records ([batches](durable-jobs.md#batches)) |
+| `POST /v1/jobs`, `GET /v1/jobs/{id}`, `GET /v1/jobs/{id}/pdf` | Render a document or HTML in the background ([durable jobs](durable-jobs.md)) |
+| `POST /v1/tickets` | Issue a [render ticket](guides/render-tickets.md) a browser can use without an API key |
 | `POST /v1/preview` | Preview document pages as PNG |
 | `POST /v1/draw` | Render text that flows across pages |
 | `POST /v1/merge` | Combine PDFs |
@@ -39,7 +44,7 @@ Pass `Authorization: Bearer <key>` with requests to protected routes. Use `Conte
 | `GET /v1/documents`, `GET`/`DELETE /v1/documents/{id}`, `GET /v1/documents/{id}/pdf` | List, read, delete and download [saved documents](#saved-documents) |
 
 PressJet Sign has its own [route reference](signing-api.md), and PressJet Cloud has the [Cloud API reference](cloud.md).
-See [stored templates](self-hosting.md#render-a-stored-template) and [durable jobs](durable-jobs.md) for deployment-specific routes.
+Stored templates, jobs and batches need their [server options](guides/server-configuration.md). The [admin API](guides/tenancy.md#the-admin-api) manages organizations, keys and template revisions in multi-tenancy mode.
 
 ## Handle responses
 
