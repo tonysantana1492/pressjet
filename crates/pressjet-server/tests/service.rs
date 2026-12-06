@@ -19,12 +19,73 @@ const BINARY: &str = env!("CARGO_BIN_EXE_pressjet");
 struct Server {
     child: Child,
     origin: String,
+    /// The database schema this server's tests use, dropped after the server has stopped.
+    _schema: Option<TestSchema>,
 }
 
 impl Drop for Server {
     fn drop(&mut self) {
         let _ = self.child.kill();
         let _ = self.child.wait();
+    }
+}
+
+/// A PostgreSQL schema of its own for one server, so its workers claim only its own jobs and the
+/// tests that run at the same time never see one another's rows. Dropped with the server, even
+/// when the test fails.
+struct TestSchema {
+    name: String,
+    base: String,
+    url: String,
+}
+
+impl TestSchema {
+    fn new(base: &str) -> TestSchema {
+        let mut random = [0_u8; 8];
+        getrandom::fill(&mut random).expect("random");
+        let name =
+            format!("t_{}", random.iter().map(|byte| format!("{byte:02x}")).collect::<String>());
+
+        Self::run(base, &format!("CREATE SCHEMA {name}"));
+
+        let url = if base.contains("://") {
+            let joiner = if base.contains('?') { '&' } else { '?' };
+            format!(
+                "{base}{joiner}options=-c%20search_path%3D{name}%20-c%20application_name%3D{name}"
+            )
+        } else {
+            format!("{base} options='-c search_path={name} -c application_name={name}'")
+        };
+
+        TestSchema { name, base: base.to_owned(), url }
+    }
+
+    fn run(base: &str, statement: &str) {
+        let runtime =
+            tokio::runtime::Builder::new_current_thread().enable_all().build().expect("a runtime");
+
+        runtime.block_on(async {
+            let config: tokio_postgres::Config = base.parse().expect("PRESSJET_TEST_DATABASE_URL");
+            let (client, connection) =
+                config.connect(tokio_postgres::NoTls).await.expect("the test database");
+
+            tokio::spawn(connection);
+            client.batch_execute(statement).await.expect("a statement");
+        });
+    }
+}
+
+impl Drop for TestSchema {
+    fn drop(&mut self) {
+        let name = &self.name;
+        let (base, statement) = (
+            self.base.clone(),
+            format!(
+                "SELECT pg_terminate_backend(pid) FROM pg_stat_activity
+                 WHERE application_name = '{name}'; DROP SCHEMA IF EXISTS {name} CASCADE"
+            ),
+        );
+        let _ = std::thread::spawn(move || Self::run(&base, &statement)).join();
     }
 }
 
@@ -96,6 +157,7 @@ impl Server {
         let server = Server {
             child: command.spawn().expect("the server starts"),
             origin: format!("http://{host}:{port}"),
+            _schema: None,
         };
         let deadline = Instant::now() + Duration::from_secs(10);
 
@@ -5022,7 +5084,8 @@ fn single_use_tickets_and_links_open_once_and_as_plain_urls() {
 /// is unset, so the saved-document tests are skipped.
 fn documents_server(projects: usize, variables: &[(&str, &str)]) -> Option<(Server, Vec<String>)> {
     static SERVERS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
-    let database = std::env::var("PRESSJET_TEST_DATABASE_URL").ok()?;
+    let base = std::env::var("PRESSJET_TEST_DATABASE_URL").ok()?;
+    let schema = TestSchema::new(&base);
     let started = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .expect("a clock after 1970")
@@ -5037,9 +5100,13 @@ fn documents_server(projects: usize, variables: &[(&str, &str)]) -> Option<(Serv
 
     let mut variables = variables.to_vec();
     variables.push(("PRESSJET_API_KEYS_FILE", file.to_str().expect("a path")));
-    variables.push(("PRESSJET_JOBS_DATABASE_URL", &database));
+    variables.push(("PRESSJET_JOBS_DATABASE_URL", &schema.url));
 
-    Some((Server::start(&variables), secrets))
+    let mut server = Server::start(&variables);
+
+    server._schema = Some(schema);
+
+    Some((server, secrets))
 }
 
 impl Server {

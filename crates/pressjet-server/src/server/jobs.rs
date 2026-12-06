@@ -1388,6 +1388,7 @@ mod tests {
     mod database {
         use super::*;
         use crate::artifact::{PostgresStore, StoreFuture, Stored};
+        use crate::test_schema::Isolated;
 
         /// A store that cannot be reached, or that refuses every write.
         struct Broken(StoreError);
@@ -1440,14 +1441,10 @@ mod tests {
         /// Cleanup acts on every expired row, so the tests that run it take turns.
         static CLEANUP: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
-        async fn database() -> Option<Database> {
-            let url = std::env::var("PRESSJET_TEST_DATABASE_URL").ok()?;
-            let config: tokio_postgres::Config = url.parse().expect("PRESSJET_TEST_DATABASE_URL");
-            let database = Database::builder(Manager::new(config, NoTls))
-                .max_size(4)
-                .runtime(Runtime::Tokio1)
-                .build()
-                .expect("database pool");
+        /// A database of its own: a schema that goes with the pool, so tests that run at once
+        /// never see one another's jobs.
+        async fn database() -> Option<Isolated> {
+            let database = Isolated::new(4).await?;
             migrate(&database).await.expect("jobs schema");
             Some(database)
         }
@@ -2190,23 +2187,9 @@ mod tests {
 
         #[tokio::test]
         async fn the_batch_migration_runs_over_a_table_with_rows_and_keeps_checking_new_ones() {
-            let Some(database) = database().await else { return };
-            let mut random = [0_u8; 8];
-            getrandom::fill(&mut random).expect("random");
-            let name = format!(
-                "migration_{}",
-                random.iter().map(|b| format!("{b:02x}")).collect::<String>()
-            );
-            let client = database.get().await.expect("client");
-            client.batch_execute(&format!("CREATE SCHEMA {name}")).await.expect("schema");
-            let url = std::env::var("PRESSJET_TEST_DATABASE_URL").expect("url");
-            let mut config: tokio_postgres::Config = url.parse().expect("url");
-            config.options(format!("-c search_path={name}"));
-            let scoped = Database::builder(Manager::new(config, NoTls))
-                .max_size(2)
-                .runtime(Runtime::Tokio1)
-                .build()
-                .expect("pool");
+            // The schema is the whole database of this test: it holds the table as it was.
+            let Some(schema) = crate::test_schema::Schema::new().await else { return };
+            let scoped = schema.pool(2);
 
             // The table as it was before batches, holding a row.
             let old = scoped.get().await.expect("client");
@@ -2256,8 +2239,6 @@ mod tests {
             assert!(!validated.get::<_, bool>(0));
             drop(client);
             drop(scoped);
-            let client = database.get().await.expect("client");
-            client.batch_execute(&format!("DROP SCHEMA {name} CASCADE")).await.expect("drop");
         }
 
         #[tokio::test]
@@ -2381,21 +2362,52 @@ mod tests {
             assert_eq!(status["errors"][0]["code"], "limit_exceeded");
         }
 
-        /// A database of its own, so a claim sees only the jobs a test queued: claims are global.
-        async fn alone() -> Option<Database> {
-            let url = std::env::var("PRESSJET_TEST_DATABASE_URL").ok()?;
-            let config: tokio_postgres::Config = url.parse().expect("PRESSJET_TEST_DATABASE_URL");
-            let schema = format!("claim_{}", random().to_lowercase().replace(['-', '_'], "x"));
-            let (admin, connection) = config.connect(NoTls).await.expect("connect");
-            tokio::spawn(connection);
-            admin.batch_execute(&format!("CREATE SCHEMA {schema}")).await.expect("schema");
-            let mut config = config;
-            config.options(format!("-c search_path={schema}"));
-            let database = Database::builder(Manager::new(config, NoTls))
-                .max_size(12)
-                .runtime(Runtime::Tokio1)
-                .build()
-                .expect("database pool");
+        /// The most rows any one scan of a plan may have read, over all its loops.
+        const SCAN_ROWS_BOUND: u64 = 20_000;
+
+        #[derive(Debug)]
+        struct ScanNode {
+            kind: String,
+            index: Option<String>,
+            rows: u64,
+        }
+
+        /// The scans of the jobs tables in an `EXPLAIN (ANALYZE)` plan: how each reads (index,
+        /// sequential, bitmap), by which index, and the rows it returned over all its loops.
+        fn scan_nodes(plan: &str) -> Vec<ScanNode> {
+            let number = |line: &str, name: &str| -> Option<u64> {
+                let after = &line[line.find(&format!("{name}="))? + name.len() + 1..];
+                after.split(|c: char| !c.is_ascii_digit()).next()?.parse().ok()
+            };
+            plan.lines()
+                .filter_map(|line| {
+                    let text = line.trim_start_matches([' ', '-', '>']).trim_start();
+                    let kind = [
+                        "Index Only Scan",
+                        "Index Scan",
+                        "Bitmap Index Scan",
+                        "Bitmap Heap Scan",
+                        "Seq Scan",
+                    ]
+                    .into_iter()
+                    .find(|kind| text.starts_with(kind))?;
+                    let index = text.split_once(" using ").map(|(_, rest)| {
+                        rest.split_whitespace().next().unwrap_or_default().to_owned()
+                    });
+                    let on = text.contains("pressjet_jobs") || kind == "Bitmap Index Scan";
+                    on.then(|| ScanNode {
+                        kind: kind.to_owned(),
+                        index,
+                        rows: number(line, "rows").unwrap_or(0)
+                            * number(line, "loops").unwrap_or(1),
+                    })
+                })
+                .collect()
+        }
+
+        /// As `database`, with more connections for the tests that claim from many tasks.
+        async fn alone() -> Option<Isolated> {
+            let database = Isolated::new(12).await?;
             migrate(&database).await.expect("jobs schema");
             Some(database)
         }
@@ -2541,13 +2553,19 @@ mod tests {
                 )
                 .await
                 .expect("finished jobs");
-            client.batch_execute("ANALYZE pressjet_jobs").await.expect("analyze");
+            // Fresh statistics and a settled table, so the planner chooses as it would in service.
+            client.batch_execute("VACUUM (ANALYZE) pressjet_jobs").await.expect("vacuum");
             // The list a claim visits is the same size however many projects are active.
             let fair = Fair::default();
             let projects = fair.projects(&client).await.expect("projects");
             assert_eq!(projects.len(), (FAIR_HEAD + FAIR_ROTATING) as usize);
             let lease = 30.0_f64;
             let transaction = client.transaction().await.expect("transaction");
+            // One process, no compilation: the plan does not depend on the machine's cores.
+            transaction
+                .batch_execute("SET LOCAL max_parallel_workers_per_gather = 0; SET LOCAL jit = off")
+                .await
+                .expect("settings");
             let mut plans = Vec::new();
             for (name, statement) in [("claim", CLAIM), ("oldest", CLAIM_OLDEST)] {
                 let explain = format!("EXPLAIN (ANALYZE, COSTS OFF) {statement}");
@@ -2584,18 +2602,76 @@ mod tests {
 
             for (name, plan) in &plans {
                 println!("== {name}\n{plan}");
-                let timing = plan.lines().find(|line| line.contains("Execution Time"));
-                println!("{name}: {timing:?}");
-                assert!(!plan.contains("Seq Scan") && !plan.contains("Bitmap"), "{plan}");
-                assert!(!plan.contains("pressjet_jobs_project_created"), "{plan}");
-                // Nothing reads the queue: no node sees a table's worth of rows.
-                assert!(!plan.contains("rows=100000") && !plan.contains("rows=90000"), "{plan}");
+                let nodes = scan_nodes(plan);
+                assert!(!nodes.is_empty(), "{plan}");
+                for node in &nodes {
+                    // Every read of the jobs table is by an index, and none is of the table's
+                    // size: the queue holds a hundred thousand jobs and the table four hundred
+                    // thousand rows.
+                    assert!(node.kind.contains("Index"), "{name}: {node:?}\n{plan}");
+                    assert!(node.rows < SCAN_ROWS_BOUND, "{name}: {node:?}\n{plan}");
+                    assert_ne!(
+                        node.index.as_deref(),
+                        Some("pressjet_jobs_project_created"),
+                        "{plan}"
+                    );
+                }
             }
             println!("== refresh (once a second)\n{refresh}");
-            assert!(!refresh.contains("Seq Scan"), "{refresh}");
-            assert!(plans[0].1.contains("pressjet_jobs_claim"), "{}", plans[0].1);
-            assert!(plans[1].1.contains("pressjet_jobs_ready "), "{}", plans[1].1);
-            assert!(plans[2].1.contains("pressjet_jobs_ready_operation"), "{}", plans[2].1);
+            for node in scan_nodes(&refresh) {
+                assert!(node.kind.contains("Index"), "{node:?}\n{refresh}");
+                assert!(node.rows < SCAN_ROWS_BOUND, "{node:?}\n{refresh}");
+            }
+            let used = |plan: &str| {
+                scan_nodes(plan).into_iter().filter_map(|node| node.index).collect::<Vec<_>>()
+            };
+            assert!(
+                used(&plans[0].1).iter().any(|index| index == "pressjet_jobs_claim"),
+                "{}",
+                plans[0].1
+            );
+            assert!(
+                used(&plans[1].1).iter().any(|index| index == "pressjet_jobs_ready"),
+                "{}",
+                plans[1].1
+            );
+            assert!(
+                used(&plans[2].1).iter().any(|index| index == "pressjet_jobs_ready_operation"),
+                "{}",
+                plans[2].1
+            );
+        }
+
+        #[tokio::test]
+        async fn work_waiting_for_a_worker_is_counted_by_the_projects_that_asked_for_it() {
+            let Some(database) = alone().await else { return };
+            queue_plain(&database, "a", 3, 0).await;
+            queue_plain(&database, "b", 2, 10).await;
+            queue_plain(&database, "elsewhere", 7, 20).await;
+
+            let both = ["a".to_owned(), "b".to_owned()];
+
+            assert_eq!(batches::outstanding(&database, &both).await.expect("a count"), 5);
+            assert_eq!(batches::outstanding(&database, &[]).await.expect("a count"), 0);
+
+            // A job that settles stops waiting, a running one still waits, and the merge of a
+            // batch is not an operation of its own.
+            let client = database.get().await.expect("client");
+
+            client
+                .batch_execute(
+                    "UPDATE pressjet_jobs SET state = 'succeeded', finished_at = now()
+                     WHERE id = 'a0';
+                     UPDATE pressjet_jobs SET state = 'running' WHERE id = 'a1';
+                     UPDATE pressjet_jobs SET state = 'failed', finished_at = now() WHERE id = 'b10';
+                     INSERT INTO pressjet_jobs
+                         (id, project, idempotency_key, request_hash, operation, request)
+                     VALUES ('merging', 'a', 'merging', '\\x00', 'merge', '{}')",
+                )
+                .await
+                .expect("settled");
+
+            assert_eq!(batches::outstanding(&database, &both).await.expect("a count"), 3);
         }
 
         #[tokio::test]
