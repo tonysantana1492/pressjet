@@ -270,9 +270,9 @@ act on the report it prints.
 - [Blog](https://pressjet.dev/blog/): Integration guides and case studies
 - [Pricing and license](https://pressjet.dev/pricing/): Free to self-host; FSL-1.1-ALv2 converting to Apache 2.0, SDKs Apache 2.0
 - [Compare](https://pressjet.dev/compare/): PressJet against Forme, Gotenberg, headless Chrome, WeasyPrint, react-pdf, DocRaptor, Docusign and SignuDoc
-- [Browser tools](https://pressjet.dev/tools/): Playground, template builder, packet builder, redaction and benchmarks
+- [Browser tools](https://pressjet.dev/tools/): Playground, packet builder, redaction and benchmarks
 - [FAQ](https://pressjet.dev/faq/): Short answers about templates, signing, standards, licensing and hosting
-- [Templates](https://pressjet.dev/templates/): Reusable PDF templates, the template registry and the visual builder
+- [Templates](https://pressjet.dev/templates/): Reusable PDF templates, the catalog, AI-assisted authoring and the template registry
 - [Browser playground](https://pressjet.dev/playground/): Render JSON or HTML to PDF in the browser and compare both authoring paths, with no install.
 
 ## Optional

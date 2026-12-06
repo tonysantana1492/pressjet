@@ -234,9 +234,9 @@ SITE_PAGES = [
     ("Blog", "/blog/", "Integration guides and case studies"),
     ("Pricing and license", "/pricing/", "Free to self-host; FSL-1.1-ALv2 converting to Apache 2.0, SDKs Apache 2.0"),
     ("Compare", "/compare/", "PressJet against Forme, Gotenberg, headless Chrome, WeasyPrint, react-pdf, DocRaptor, Docusign and SignuDoc"),
-    ("Browser tools", "/tools/", "Playground, template builder, packet builder, redaction and benchmarks"),
+    ("Browser tools", "/tools/", "Playground, packet builder, redaction and benchmarks"),
     ("FAQ", "/faq/", "Short answers about templates, signing, standards, licensing and hosting"),
-    ("Templates", "/templates/", "Reusable PDF templates, the template registry and the visual builder"),
+    ("Templates", "/templates/", "Reusable PDF templates, the catalog, AI-assisted authoring and the template registry"),
 ]
 
 
