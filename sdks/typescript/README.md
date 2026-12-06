@@ -547,18 +547,18 @@ Use `client.htmlMultipart(html, images, settings?)` to attach JPEG or PNG files 
 `await client.html("<p>Invoice 42</p>")` returns PDF bytes. The server compiles the HTML and its
 print CSS into a document and renders it with the same engine as `generate`. The settings are:
 
-| Setting        | Meaning                                                                                          |
-| -------------- | ------------------------------------------------------------------------------------------------ |
-| `stylesheets`  | Print style sheets as CSS text, up to 8.                                                         |
-| `images`       | Resource names mapped to PNG or JPEG bytes, base64 or `data:` URLs, up to 16. No URL is fetched. |
-| `omitImages`   | Image names left out on purpose.                                                                 |
-| `profile`      | `standard` (the default), `pdf-ua-1`, `pdf-ua-2`, `pdf-a-2b`, `pdf-a-3b`, `pdf-a-4` or `pdf-a-4f`. |
+| Setting        | Meaning                                                                                                |
+| -------------- | ------------------------------------------------------------------------------------------------------ |
+| `stylesheets`  | Print style sheets as CSS text, up to 8.                                                               |
+| `images`       | Resource names mapped to PNG or JPEG bytes, base64 or `data:` URLs, up to 16. No URL is fetched.       |
+| `omitImages`   | Image names left out on purpose.                                                                       |
+| `profile`      | `standard` (the default), `pdf-ua-1`, `pdf-ua-2`, `pdf-a-2b`, `pdf-a-3b`, `pdf-a-4` or `pdf-a-4f`.     |
 | `conformance`  | `"pdf-a-2b"`, `"pdf-a-3b"`, `"pdf-a-4"`, `"pdf-a-4f"`, `"pdf-ua-1"`, `"pdf-ua-2"` or an array of them. |
-| `created`      | When the document was made, a `Date` (sent as RFC 3339 in UTC) or a string; needed for PDF/A-2b. |
-| `lang`         | The document's language when the HTML has no `lang` attribute.                                   |
-| `fontFamily`   | The default family when the CSS names none.                                                      |
-| `fonts`        | Font files the CSS may name, as for `generate`.                                                  |
-| `engine`       | `native` (the default), or `reference` for the server's optional WeasyPrint service.             |
-| `verification` | A [verification code](#verification-codes) on every page; the native engine only.                |
+| `created`      | When the document was made, a `Date` (sent as RFC 3339 in UTC) or a string; needed for PDF/A-2b.       |
+| `lang`         | The document's language when the HTML has no `lang` attribute.                                         |
+| `fontFamily`   | The default family when the CSS names none.                                                            |
+| `fonts`        | Font files the CSS may name, as for `generate`.                                                        |
+| `engine`       | `native` (the default), or `reference` for the server's optional WeasyPrint service.                   |
+| `verification` | A [verification code](#verification-codes) on every page; the native engine only.                      |
 
 [Deployment and limits](../../docs/self-hosting.md#print-existing-html)
