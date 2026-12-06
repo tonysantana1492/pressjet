@@ -208,6 +208,43 @@ const pdf = await client.html(await readFile("invoice.html", "utf8"), {
 });
 ```
 
+## Charts
+
+`<pressjet-chart>` draws a native [`chart`](document-format.md) node: a bar, line, area, pie,
+donut or scatter chart set as vector shapes with real text labels.
+
+```html
+<pressjet-chart kind="bar" alt="Revenue rose each quarter, from 3 to 5 million"
+  data='{"categories":["Q1","Q2"],"series":[{"name":"Revenue","values":[3,5]}]}'
+  style="width:360px;height:200px"></pressjet-chart>
+```
+
+The `data` attribute holds a JSON object with the chart's data members only: `categories`,
+`series` and `points`, as the chart node takes them, in at most 256 KiB. The other properties are
+attributes:
+
+| Attribute | Chart property |
+| --- | --- |
+| `kind` (required) | `kind`: `bar`, `line`, `area`, `pie`, `donut` or `scatter` |
+| `alt` | `alt` |
+| `stacked`, `horizontal`, `value-labels`, `grid`, `data-table` | `stacked`, `horizontal`, `valueLabels`, `grid`, `dataTable`: empty or `true` is on, `false` is off |
+| `legend` | `legend`: `none`, `top`, `bottom` or `right` |
+| `axis-min`, `axis-max`, `axis-title` | `axis.minimum`, `axis.maximum`, `axis.title` |
+
+The CSS `width` and `height` are the chart's size, a length from 48px to 1920px (36 pt to
+1440 pt); without them the chart is 360 by 200 points. Its other box properties (margins, padding,
+borders, background, `break-*`, `position`) apply to a block around the chart, as they would to a
+`div` holding it, and the labels take the inherited font family. The element is always a block.
+Its content is not read, so it can hold a fallback for browsers.
+
+A chart the native node would refuse never stops the document: malformed JSON, an unknown
+attribute or `data` member, a value outside the chart's rules (a negative slice of a pie, an axis
+whose minimum is not below its maximum, more than 2,000 values) or a size out of range is reported
+as `ignored_html`, naming the reason, and the chart is not drawn. Only a chart too small for its
+labels and legend, which takes the labels measured in their font to find, is refused by the
+renderer at its node as in a JSON document. Under `pdf-ua-1` and `pdf-ua-2` a chart needs `alt`, as
+an image does.
+
 ## Fillable controls
 
 Use named `input`, `textarea` and `select` controls in the native HTML renderer.

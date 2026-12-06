@@ -10,6 +10,7 @@
 //! font without a fallback stops it.
 
 mod build;
+mod chart;
 mod css;
 mod diagnostics;
 mod dom;
@@ -3266,5 +3267,144 @@ mod tests {
             assert_eq!(errors.len(), 1, "{errors:?}");
             assert!(errors[0].starts_with("unsupported_svg: "), "{errors:?}");
         }
+    }
+
+    /// The chart nodes of a compiled body.
+    fn charts(body: &Value) -> Vec<&Value> {
+        all(body, &|node| node["type"] == "chart")
+    }
+
+    /// The `ignored_html` entries of a compile.
+    fn ignored_html(codes: &[String]) -> Vec<&String> {
+        codes.iter().filter(|code| code.starts_with("ignored_html")).collect()
+    }
+
+    #[test]
+    fn a_pressjet_chart_element_becomes_a_native_chart() {
+        let (body, codes) = compiled(
+            "<pressjet-chart kind=\"bar\" alt=\"Revenue by quarter\" \
+             data='{\"categories\":[\"Q1\",\"Q2\"],\"series\":[{\"name\":\"Revenue\",\"values\":[3,5]}]}' \
+             style=\"width:360px;height:200px\"></pressjet-chart>",
+        );
+        let charts = charts(&body);
+
+        assert_eq!(charts.len(), 1, "{body}");
+        let properties = &charts[0]["properties"];
+
+        assert_eq!(properties["kind"], "bar");
+        assert_eq!(properties["alt"], "Revenue by quarter");
+        assert_eq!(properties["categories"], json!(["Q1", "Q2"]));
+        assert_eq!(properties["series"], json!([{ "name": "Revenue", "values": [3, 5] }]));
+        assert_eq!(properties["style"]["width"], json!(270.0));
+        assert_eq!(properties["style"]["height"], json!(150.0));
+        assert_eq!(charts[0]["children"], json!([]));
+        assert!(ignored_html(&codes).is_empty(), "{codes:?}");
+    }
+
+    #[test]
+    fn every_chart_attribute_maps_to_its_chart_property() {
+        let (body, codes) = compiled(
+            "<div><pressjet-chart kind=\"bar\" alt=\"Sales\" stacked horizontal=\"true\" \
+             legend=\"top\" value-labels grid=\"false\" data-table=\"\" axis-min=\"-5\" \
+             axis-max=\"1e2\" axis-title=\"EUR\" \
+             data='{\"series\":[{\"values\":[1,2]},{\"values\":[3,4],\"color\":\"#0af\"}]}'>\
+             <p>Fallback text for browsers</p></pressjet-chart></div>",
+        );
+        let charts = charts(&body);
+
+        assert_eq!(charts.len(), 1, "{body}");
+        assert_eq!(
+            charts[0]["properties"],
+            json!({
+                "kind": "bar", "alt": "Sales",
+                "series": [{ "values": [1, 2] }, { "values": [3, 4], "color": "#0af" }],
+                "stacked": true, "horizontal": true, "legend": "top", "valueLabels": true,
+                "grid": false, "dataTable": true,
+                "axis": { "minimum": -5.0, "maximum": 100.0, "title": "EUR" },
+            })
+        );
+        assert!(!body.to_string().contains("Fallback"), "{body}");
+        assert!(ignored_html(&codes).is_empty(), "{codes:?}");
+    }
+
+    #[test]
+    fn a_chart_with_malformed_data_is_left_out_and_named() {
+        let (body, codes) = compiled(
+            "<p>Before</p><pressjet-chart kind=\"bar\" data='{\"series\":[{\"values\":[1,'>\
+             </pressjet-chart><p>After</p>",
+        );
+
+        assert!(charts(&body).is_empty(), "{body}");
+        assert_eq!(ignored_html(&codes).len(), 1, "{codes:?}");
+        assert!(ignored_html(&codes)[0].contains("pressjet-chart"), "{codes:?}");
+        assert!(ignored_html(&codes)[0].contains("data"), "{codes:?}");
+        assert_eq!(all(&body, &|node| node["type"] == "text").len(), 2, "{body}");
+    }
+
+    #[test]
+    fn a_chart_the_native_node_would_refuse_is_left_out_and_named() {
+        for (element, reason) in [
+            // A pie cannot show a negative value.
+            (
+                "kind=\"pie\" data='{\"categories\":[\"A\",\"B\"],\"series\":[{\"values\":[3,-1]}]}'",
+                "negative",
+            ),
+            ("kind=\"radar\" data='{\"series\":[{\"values\":[1]}]}'", "kind"),
+            ("data='{\"series\":[{\"values\":[1]}]}'", "kind"),
+            ("kind=\"bar\" stacked=\"yes\" data='{\"series\":[{\"values\":[1]}]}'", "stacked"),
+            ("kind=\"bar\" colour=\"red\" data='{\"series\":[{\"values\":[1]}]}'", "colour"),
+            ("kind=\"bar\" data='{\"kind\":\"bar\",\"series\":[{\"values\":[1]}]}'", "kind"),
+            ("kind=\"bar\" axis-min=\"ten\" data='{\"series\":[{\"values\":[1]}]}'", "axis-min"),
+            ("kind=\"bar\" style=\"width:20px\" data='{\"series\":[{\"values\":[1]}]}'", "width"),
+            ("kind=\"bar\" style=\"width:50%\" data='{\"series\":[{\"values\":[1]}]}'", "width"),
+        ] {
+            let (body, codes) = compiled(&format!("<pressjet-chart {element}></pressjet-chart>"));
+
+            assert!(charts(&body).is_empty(), "{element}: {body}");
+            assert_eq!(ignored_html(&codes).len(), 1, "{element}: {codes:?}");
+            assert!(ignored_html(&codes)[0].contains("pressjet-chart"), "{element}: {codes:?}");
+            assert!(ignored_html(&codes)[0].contains(reason), "{element}: {codes:?}");
+        }
+    }
+
+    #[test]
+    fn chart_data_past_its_size_bound_is_not_parsed() {
+        // Valid JSON, but longer than the bound: refused before it is read.
+        let padding = " ".repeat(super::chart::MAXIMUM_DATA_BYTES);
+        let (body, codes) = compiled(&format!(
+            "<pressjet-chart kind=\"bar\" data='{{\"series\":[{{\"values\":[1]}}]}}{padding}'>\
+             </pressjet-chart>"
+        ));
+
+        assert!(charts(&body).is_empty(), "{body}");
+        assert_eq!(ignored_html(&codes).len(), 1, "{codes:?}");
+        assert!(ignored_html(&codes)[0].contains("KiB"), "{codes:?}");
+    }
+
+    #[test]
+    fn charts_keep_their_place_in_flow_inline_content_and_grids() {
+        let chart = "<pressjet-chart kind=\"line\" data='{\"series\":[{\"values\":[1,3,2]}]}' \
+                     style=\"margin-top:12px;break-before:page\"></pressjet-chart>";
+        let (body, codes) = compiled(&format!(
+            "<p>Text <span>{chart}</span> more</p>\
+             <div style=\"display:grid;grid-template-columns:1fr 1fr\">{chart}{chart}</div>"
+        ));
+        let charts = charts(&body);
+
+        assert_eq!(charts.len(), 3, "{body}");
+        for chart in &charts {
+            // The box properties sit on a view around the chart, whose own style is its size.
+            assert!(chart["properties"].get("style").is_none(), "{chart}");
+        }
+        let around = all(&body, &|node| {
+            node["children"]
+                .as_array()
+                .is_some_and(|children| children.len() == 1 && children[0]["type"] == "chart")
+        });
+
+        assert_eq!(around.len(), 3, "{body}");
+        assert_eq!(around[0]["properties"]["style"]["marginTop"], json!(9.0));
+        assert_eq!(around[0]["properties"]["break"], json!(true));
+        assert!(ignored_html(&codes).is_empty(), "{codes:?}");
     }
 }
