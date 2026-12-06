@@ -2082,7 +2082,7 @@
               "properties": {
                 "minimum": {
                   "type": "number",
-                  "description": "The value at the axis' start; values below it are drawn at the start."
+                  "description": "The value at the axis' start; values below it are drawn at the start. Bars and areas grow from zero, or from the axis' start when it is above zero."
                 },
                 "maximum": {
                   "type": "number",

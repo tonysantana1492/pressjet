@@ -905,7 +905,9 @@ struct ValueAxis {
 
 impl ValueAxis {
     /// The axis for data from `low` to `high`, with zero when `include_zero`, held to the
-    /// chart's `axis.minimum` and `axis.maximum` where set.
+    /// chart's `axis.minimum` and `axis.maximum` where set. Zero is added only to a side no
+    /// bound holds, so a minimum above zero keeps its ticks; bars and areas, which grow from
+    /// zero, then grow from the axis' start.
     fn new(chart: &Chart, low: f64, high: f64, include_zero: bool) -> Result<Self, Refusal> {
         let (pinned_low, pinned_high) = (chart.axis.minimum, chart.axis.maximum);
         let low = match pinned_low {
@@ -926,7 +928,8 @@ impl ValueAxis {
             );
         }
 
-        let nice = Scale::nice(low, high, include_zero);
+        // `low` and `high` already reach zero where no bound holds them.
+        let nice = Scale::nice(low, high, false);
         let minimum = pinned_low.unwrap_or(nice.minimum);
         let maximum = pinned_high.unwrap_or(nice.maximum);
         let ticks =
@@ -2064,6 +2067,33 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn a_minimum_above_zero_keeps_its_ticks() {
+        for kind in ["bar", "area", "line"] {
+            let lowered = lower(&properties(json!({ "kind": kind, "alt": "x", "categories": ["A", "B", "C", "D"],
+                "series": [{ "values": [96, 97.5, 99.2, 98] }], "axis": { "minimum": 95, "maximum": 100 } })), "/c")
+            .unwrap();
+            let ticks: Vec<String> =
+                text_of(&lowered).into_iter().filter(|text| text.parse::<f64>().is_ok()).collect();
+
+            assert_eq!(ticks, ["95", "96", "97", "98", "99", "100"], "{kind}");
+        }
+
+        // Bars grow from the axis' start: the first bar's bottom is the plot's bottom.
+        let lowered = lower(
+            &properties(json!({ "kind": "bar", "alt": "x", "categories": ["A", "B"],
+            "series": [{ "values": [96, 99] }], "axis": { "minimum": 95 } })),
+            "/c",
+        )
+        .unwrap();
+        let bars = rectangles(&lowered);
+
+        assert!(
+            (bars[0].bottom - bars[1].bottom).abs() < 0.01 && bars[0].top > bars[1].top,
+            "{bars:?}"
+        );
     }
 
     #[test]
