@@ -23,6 +23,7 @@ use crate::config::Authentication;
 use crate::keys::Kind;
 use crate::pool::{Failure, Format, Payload, Pool};
 
+use super::batches::{self, Batches};
 use super::documents::Documents;
 use super::{App, CONTENT_TYPE, Exchange, JSON, with_body};
 
@@ -53,7 +54,7 @@ pub(super) struct Jobs {
 }
 
 /// Creates or completes the jobs schema, once at a time across replicas.
-async fn migrate(database: &Database) -> std::io::Result<()> {
+pub(super) async fn migrate(database: &Database) -> std::io::Result<()> {
     let mut client = database.get().await.map_err(std::io::Error::other)?;
     let tx = client.transaction().await.map_err(std::io::Error::other)?;
     tx.query_one("SELECT pg_advisory_xact_lock(7531858892743146002)", &[])
@@ -61,6 +62,7 @@ async fn migrate(database: &Database) -> std::io::Result<()> {
         .map_err(std::io::Error::other)?;
     tx.batch_execute(include_str!("jobs/schema.sql")).await.map_err(std::io::Error::other)?;
     tx.batch_execute(include_str!("documents/schema.sql")).await.map_err(std::io::Error::other)?;
+    tx.batch_execute(include_str!("batches/schema.sql")).await.map_err(std::io::Error::other)?;
     tx.commit().await.map_err(std::io::Error::other)
 }
 
@@ -377,6 +379,15 @@ impl Jobs {
         )
     }
 
+    /// Batches of records, queued in the same database.
+    pub(super) fn batches(&self) -> Batches {
+        let webhooks = self.webhooks.clone();
+
+        Batches::new(self.database.clone(), self.queue.clone(), move |project| {
+            webhooks.contains(project)
+        })
+    }
+
     async fn enqueue(&self, job: Submission<'_>) -> Result<(Row, bool), Failure> {
         let mut client = self.database.get().await.map_err(unavailable)?;
         let tx = client.transaction().await.map_err(unavailable)?;
@@ -401,7 +412,7 @@ impl Jobs {
         let row = tx.query_one(
             "SELECT count(*) FILTER (WHERE state IN ('queued','running')), count(*) FILTER
                  (WHERE created_at >= (date_trunc('day', now() AT TIME ZONE 'UTC') AT TIME ZONE 'UTC'))
-             FROM pressjet_jobs WHERE project = $1", &[&job.project],
+             FROM pressjet_jobs WHERE project = $1 AND batch_id IS NULL", &[&job.project],
         ).await.map_err(unavailable)?;
         if row.get::<_, i64>(0) >= MAX_ACTIVE || row.get::<_, i64>(1) >= MAX_DAILY {
             return Err(Failure::new(429, "job_quota"));
@@ -489,7 +500,7 @@ impl Jobs {
             .query_one(
                 "SELECT count(*), count(*) FILTER (WHERE state = 'succeeded'),
                   count(*) FILTER (WHERE state = 'failed')
-             FROM pressjet_jobs WHERE project = $1
+             FROM pressjet_jobs WHERE project = $1 AND batch_id IS NULL
                AND created_at >= (date_trunc('day', now() AT TIME ZONE 'UTC') AT TIME ZONE 'UTC')",
                 &[&project],
             )
@@ -667,7 +678,10 @@ async fn cleanup(worker: &Worker) -> Result<(), Error> {
          DELETE FROM pressjet_ticket_uses WHERE expires_at < now();",
         )
         .await?;
-    artifacts.and(documents)
+    // The batches whose last job finished without settling them, and those that are over.
+    let stalled = batches::settle_stalled(&worker.database).await;
+    let removed = batches::remove_old(&worker.database).await;
+    artifacts.and(documents).and(stalled).and(removed)
 }
 
 /// Deletes the artifacts past their `expires_at`, then forgets their keys. A key the store does
@@ -720,6 +734,17 @@ struct Claimed {
     month: String,
     /// Seconds since the job was queued.
     age: f64,
+    /// The batch the job belongs to.
+    batch: Option<String>,
+    /// A record's position in its batch; the job that merges a batch has none.
+    index: Option<i32>,
+    /// The saved document that keeps this job's PDF, for the records of a batch of files and for
+    /// the merge of a merged one. Every other job keeps its PDF under its own key.
+    document: Option<String>,
+    /// The pages of the PDF, counted for a job that keeps a document.
+    pages: Option<i32>,
+    /// Whether this is the job that merges a batch.
+    merge: bool,
 }
 
 impl Claimed {
@@ -730,13 +755,107 @@ impl Claimed {
             attempts: row.get("attempts"),
             month: row.get("month"),
             age: row.get("age"),
+            batch: None,
+            index: None,
+            document: None,
+            pages: None,
+            merge: false,
         }
+    }
+
+    /// The batch a claimed row belongs to, if any.
+    fn in_batch(mut self, row: &Row) -> Claimed {
+        self.batch = row.get("batch_id");
+        self.index = row.get("batch_index");
+        self.document = row.get("document_id");
+        self.merge = row.get::<_, &str>("operation") == "merge";
+        self
     }
 
     /// Seconds to the next attempt: up to a second of jitter from the id, so retries spread.
     fn jitter(&self) -> f64 {
         f64::from(self.id.as_bytes()[0] % 10) / 10.0
     }
+}
+
+/// The PDFs of a merged batch's records, in order, joined into one with a bookmark for each.
+async fn merged(worker: &Worker, pool: &Pool, job: &Claimed) -> Result<Bytes, Failure> {
+    let batch = job.batch.as_deref().ok_or(Failure::new(500, "internal_error"))?;
+    let client = worker.database.get().await.map_err(unavailable)?;
+    let rows = client
+        .query(
+            "SELECT batch_index, artifact_key, artifact_bytes FROM pressjet_jobs
+             WHERE batch_id = $1 AND batch_index IS NOT NULL AND state = 'succeeded'
+               AND artifact_key IS NOT NULL
+             ORDER BY batch_index",
+            &[&batch],
+        )
+        .await
+        .map_err(unavailable)?;
+    drop(client);
+    // The merged PDF is about as large as its parts, and may be no larger than any answer.
+    let total: i64 =
+        rows.iter().map(|row| row.get::<_, Option<i64>>("artifact_bytes").unwrap_or(0)).sum();
+    if total > pool.maximum_response_bytes() as i64 {
+        return Err(Failure {
+            detail: Some("The PDFs of the batch are larger than the response limit".into()),
+            ..Failure::new(422, "limit_exceeded")
+        });
+    }
+    let mut parts = Vec::with_capacity(rows.len());
+    for row in &rows {
+        let key: &str = row.get("artifact_key");
+        let pdf = worker
+            .store
+            .get(key)
+            .await
+            .map_err(store_unavailable)?
+            .ok_or(Failure::new(500, "internal_error"))?;
+        // A bookmark is titled by the record's position, counted from one.
+        parts.push((format!("Record {}", row.get::<_, i32>("batch_index") + 1), pdf));
+    }
+    let body = crate::protocol::encode_merge_body(&parts);
+    drop(parts);
+    let scope = Sha256::digest(job.project.as_bytes()).into();
+    let payload = Payload {
+        body: body.into(),
+        images: Default::default(),
+        format: Format::BatchMerge,
+        certify: false,
+        engine: None,
+    };
+    let tenant = crate::pool::Tenant::counted(&job.project);
+
+    pool.submit_served(Operation::Merge, &scope, None, tenant, payload, ())
+        .await
+        .map(|(pdf, _)| pdf)
+}
+
+/// The pages of a rendered PDF, counted by a worker so this process never parses it.
+async fn count_pages(pool: &Pool, project: &str, pdf: &Bytes) -> Result<i32, Failure> {
+    let scope = Sha256::digest(project.as_bytes()).into();
+    let payload = Payload {
+        body: pdf.clone(),
+        images: Default::default(),
+        format: Format::PageCount,
+        certify: false,
+        engine: None,
+    };
+    let (count, _) = pool
+        .submit_served(
+            Operation::Generate,
+            &scope,
+            None,
+            crate::pool::Tenant::counted(project),
+            payload,
+            (),
+        )
+        .await?;
+
+    <[u8; 4]>::try_from(count.as_ref())
+        .ok()
+        .and_then(|count| i32::try_from(u32::from_le_bytes(count)).ok())
+        .ok_or(Failure::new(500, "internal_error"))
 }
 
 async fn render_one(
@@ -760,6 +879,9 @@ async fn render_one(
              ready_at = clock_timestamp() + make_interval(secs => $1)
          FROM next WHERE j.id = next.id
          RETURNING j.id, j.project, j.operation, j.request, j.attempts, j.verification_scope,
+             j.batch_id, j.batch_index, j.document_id,
+             (SELECT b.template FROM pressjet_batches b
+              WHERE b.id = j.batch_id AND j.batch_index IS NOT NULL) AS template,
              to_char(j.created_at AT TIME ZONE 'UTC', 'YYYY/MM') AS month,
              extract(epoch FROM clock_timestamp() - j.created_at)::float8 AS age",
             &[&lease, &order],
@@ -768,19 +890,25 @@ async fn render_one(
     else {
         return Ok(false);
     };
-    let claimed = Claimed::read(&job);
+    let mut claimed = Claimed::read(&job).in_batch(&job);
     rotation.served(&claimed.project);
     let kind: &str = job.get("operation");
     let operation = if kind == "template" { Operation::TemplateRender } else { Operation::Html };
-    let body: Vec<u8> = job.get("request");
+    let mut body: Vec<u8> = job.get::<_, Option<Vec<u8>>>("request").unwrap_or_default();
+    // A record of a batch holds its data only; the template is the batch's, kept once.
+    if let Some(template) = job.get::<_, Option<Vec<u8>>>("template") {
+        body = crate::template_registry::join(&template, &body);
+    }
     // Signed for the scope of the key that queued the job; jobs queued without one stay unsigned.
     let verification = job
         .get::<_, Option<&[u8]>>("verification_scope")
         .and_then(|scope| <[u8; 8]>::try_from(scope).ok());
     drop(client);
 
-    let result = if claimed.attempts > MAX_ATTEMPTS {
+    let mut result = if claimed.attempts > MAX_ATTEMPTS {
         Err(Failure::new(500, "render_failed"))
+    } else if claimed.merge {
+        merged(worker, pool, &claimed).await
     } else {
         let scope = Sha256::digest(claimed.project.as_bytes()).into();
         let engine =
@@ -801,6 +929,15 @@ async fn render_one(
             if pdf.len() <= MAX_PDF { Ok(pdf) } else { Err(Failure::new(422, "limit_exceeded")) }
         })
     };
+    // A PDF that is kept as a document is recorded with its pages.
+    if claimed.document.is_some()
+        && let Ok(pdf) = &result
+    {
+        match count_pages(pool, &claimed.project, pdf).await {
+            Ok(pages) => claimed.pages = Some(pages),
+            Err(failure) => result = Err(failure),
+        }
+    }
     finish(worker, &claimed, result).await?;
     outbox.notify_one();
     Ok(true)
@@ -836,7 +973,13 @@ async fn finish(
                 if held == 0 {
                     return Ok(());
                 }
-                let key = artifact::job_key(&job.project, &job.month, &job.id);
+                // A document's key is its own, chosen when the job was queued, so a retry writes
+                // the same one as the attempt before it.
+                let key = artifact::job_key(
+                    &job.project,
+                    &job.month,
+                    job.document.as_ref().unwrap_or(&job.id),
+                );
                 let upload = worker.store.put(&key, &pdf);
                 let allowance = worker.lease.saturating_sub(LEASE_MARGIN);
                 let stored = tokio::time::timeout(allowance, upload).await.unwrap_or_else(|_| {
@@ -863,6 +1006,9 @@ async fn finish(
             }
             Err(failure) => Err(failure),
         };
+    if let (Ok(stored), Some(document)) = (&result, &job.document) {
+        return keep_document(worker, job, document, stored).await;
+    }
     let client = worker.database.get().await?;
     if let Err(error) = &result
         && matches!(error.status, 429 | 500 | 502 | 503 | 504)
@@ -880,11 +1026,18 @@ async fn finish(
         Ok(stored) => ("succeeded", Some(stored), None),
         Err(error) => ("failed", None, Some(error.code)),
     };
+    // Why a record failed is part of its batch's answer; it names the engine's reason, as the
+    // response of the same render would.
+    let detail = result
+        .as_ref()
+        .err()
+        .and_then(|error| error.detail.as_deref())
+        .map(|detail| detail.chars().take(batches::MAX_DETAIL_CHARACTERS).collect::<String>());
     let key = stored.map(|stored| stored.key.as_str());
     let bytes = stored.map(|stored| stored.bytes as i64);
     let sha256 = stored.map(|stored| stored.sha256.as_slice());
     let retention = i32::try_from(worker.retention_days).unwrap_or(i32::MAX);
-    client
+    let finished = client
         .execute(
             "UPDATE pressjet_jobs SET state = $3, error = $4, request = NULL,
              artifact_key = $5, artifact_bytes = $6, artifact_sha256 = $7,
@@ -892,11 +1045,83 @@ async fn finish(
                  THEN clock_timestamp() + make_interval(days => $8) END),
              finished_at = clock_timestamp(),
              webhook_state = (CASE WHEN notify THEN 'queued' END),
-             webhook_ready_at = (CASE WHEN notify THEN clock_timestamp() END)
+             webhook_ready_at = (CASE WHEN notify THEN clock_timestamp() END),
+             error_detail = $9
          WHERE id = $1 AND attempts = $2 AND state = 'running'",
-            &[&job.id, &job.attempts, &state, &error, &key, &bytes, &sha256, &retention],
+            &[&job.id, &job.attempts, &state, &error, &key, &bytes, &sha256, &retention, &detail],
         )
         .await?;
+    drop(client);
+    if finished == 1
+        && let Some(batch) = &job.batch
+    {
+        batches::settle(&worker.database, batch).await?;
+    }
+    Ok(())
+}
+
+/// Records a succeeded job whose PDF is kept as a saved document: the document and the job's
+/// success are written in one transaction, only for the claim that rendered it, so a document is
+/// never listed without its job having succeeded and a retry makes no second one. A merge also
+/// records its document as the batch's.
+async fn keep_document(
+    worker: &Worker,
+    job: &Claimed,
+    document: &str,
+    stored: &artifact::Stored,
+) -> Result<(), Error> {
+    let mut client = worker.database.get().await?;
+    let tx = client.transaction().await?;
+    let finished = tx
+        .execute(
+            "UPDATE pressjet_jobs SET state = 'succeeded', error = NULL, request = NULL,
+                 finished_at = clock_timestamp()
+             WHERE id = $1 AND attempts = $2 AND state = 'running'",
+            &[&job.id, &job.attempts],
+        )
+        .await?;
+    if finished == 0 {
+        // Another replica claimed the job meanwhile; the transaction is dropped unwritten.
+        return Ok(());
+    }
+    let retention = i32::try_from(worker.retention_days).unwrap_or(i32::MAX);
+    let mut metadata = serde_json::Map::new();
+    if let Some(batch) = &job.batch {
+        metadata.insert("batch".into(), json!(batch));
+    }
+    if let Some(index) = job.index {
+        metadata.insert("index".into(), json!(index.to_string()));
+    }
+    tx.execute(
+        "INSERT INTO pressjet_documents
+         (id, project, artifact_key, bytes, sha256, pages, metadata, expires_at)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, CASE WHEN $8::int4 > 0
+             THEN clock_timestamp() + make_interval(days => $8) END)
+         ON CONFLICT (id) DO NOTHING",
+        &[
+            &document,
+            &job.project,
+            &stored.key,
+            &(stored.bytes as i64),
+            &stored.sha256.as_slice(),
+            &job.pages.unwrap_or(0),
+            &Value::Object(metadata),
+            &retention,
+        ],
+    )
+    .await?;
+    if job.merge {
+        tx.execute(
+            "UPDATE pressjet_batches SET merged_document = $2 WHERE id = $1",
+            &[&job.batch, &document],
+        )
+        .await?;
+    }
+    tx.commit().await?;
+    if let Some(batch) = &job.batch {
+        batches::settle(&worker.database, batch).await?;
+    }
+
     Ok(())
 }
 
@@ -1046,6 +1271,360 @@ mod tests {
                 )
                 .await
                 .expect("row")
+        }
+
+        /// A batch of `records` records of project `project`, queued as a request would.
+        async fn queue_batch(
+            database: &Database,
+            project: &str,
+            output: batches::Output,
+            records: usize,
+        ) -> (batches::Batches, Value) {
+            let batches =
+                batches::Batches::new(database.clone(), Arc::new(Notify::new()), |_| false);
+            let saved = batches
+                .submit(batches::Queued {
+                    project,
+                    verification: None,
+                    template_id: "invoice",
+                    template_digest: "digest",
+                    template: br#"{"v":1}"#,
+                    token: &format!("key-{}", random()),
+                    hash: [7; 32],
+                    output,
+                    notify: false,
+                    records: (0..records)
+                        .map(|number| {
+                            format!(r#"{{"version":1,"data":{{"n":{number}}}}}"#).into_bytes()
+                        })
+                        .collect(),
+                })
+                .await
+                .map_err(|failure| failure.code)
+                .expect("a batch");
+            assert!(saved.created);
+            (batches, saved.json)
+        }
+
+        /// A job of a batch as a claim leaves it: running on its first attempt.
+        async fn claim_batch_job(database: &Database, batch: &str, index: Option<i32>) -> Claimed {
+            let client = database.get().await.expect("client");
+            let row = client
+                .query_one(
+                    "UPDATE pressjet_jobs SET state = 'running', attempts = attempts + 1,
+                         ready_at = clock_timestamp() + interval '1 hour'
+                     WHERE batch_id = $1 AND batch_index IS NOT DISTINCT FROM $2
+                     RETURNING id, project, attempts, operation, batch_id, batch_index, document_id,
+                         to_char(created_at AT TIME ZONE 'UTC', 'YYYY/MM') AS month,
+                         extract(epoch FROM clock_timestamp() - created_at)::float8 AS age",
+                    &[&batch, &index],
+                )
+                .await
+                .expect("the job");
+            Claimed::read(&row).in_batch(&row)
+        }
+
+        async fn batch_row(database: &Database, id: &str) -> Row {
+            let client = database.get().await.expect("client");
+            client
+                .query_one(
+                    "SELECT state, merged_document, finished_at IS NOT NULL AS finished
+                     FROM pressjet_batches WHERE id = $1",
+                    &[&id],
+                )
+                .await
+                .expect("batch")
+        }
+
+        async fn count(database: &Database, query: &str, id: &str) -> i64 {
+            let client = database.get().await.expect("client");
+            client.query_one(query, &[&id]).await.expect("count").get(0)
+        }
+
+        #[tokio::test]
+        async fn a_batch_queues_with_all_its_records_and_answers_a_repeat_with_the_same_batch() {
+            let Some(database) = database().await else { return };
+            let project = format!("test-{}", random());
+            let (batches, queued) =
+                queue_batch(&database, &project, batches::Output::Files, 25).await;
+            let id = queued["id"].as_str().expect("id").to_owned();
+
+            assert_eq!(
+                (queued["state"].as_str(), queued["total"].as_i64()),
+                (Some("running"), Some(25))
+            );
+            let jobs = "SELECT count(*) FROM pressjet_jobs WHERE batch_id = $1 AND state = 'queued'
+                        AND operation = 'template' AND document_id IS NOT NULL";
+            assert_eq!(count(&database, jobs, &id).await, 25);
+            // The records are numbered from zero in the order sent, and the template is kept once.
+            let first = count(
+                &database,
+                "SELECT count(*) FROM pressjet_jobs WHERE batch_id = $1 AND batch_index = 0
+                 AND convert_from(request, 'UTF8') = '{\"version\":1,\"data\":{\"n\":0}}'",
+                &id,
+            )
+            .await;
+            assert_eq!(first, 1);
+            assert_eq!(
+                count(&database, "SELECT count(*) FROM pressjet_batches WHERE id = $1", &id).await,
+                1
+            );
+            // The batch's jobs do not count toward the 32 active jobs a project may queue by hand.
+            let client = database.get().await.expect("client");
+            let manual = client
+                .query_one(
+                    "SELECT count(*) FROM pressjet_jobs WHERE project = $1 AND batch_id IS NULL",
+                    &[&project],
+                )
+                .await
+                .expect("count");
+            assert_eq!(manual.get::<_, i64>(0), 0);
+            drop(batches);
+        }
+
+        #[tokio::test]
+        async fn the_same_idempotency_key_answers_the_same_batch_and_another_request_is_refused() {
+            let Some(database) = database().await else { return };
+            let project = format!("test-{}", random());
+            let batches =
+                batches::Batches::new(database.clone(), Arc::new(Notify::new()), |_| false);
+            let queue = |hash: u8, output| batches::Queued {
+                project: &project,
+                verification: None,
+                template_id: "invoice",
+                template_digest: "digest",
+                template: b"{}",
+                token: "repeated",
+                hash: [hash; 32],
+                output,
+                notify: false,
+                records: vec![br#"{"version":1,"data":{}}"#.to_vec(); 3],
+            };
+
+            let first = batches.submit(queue(1, batches::Output::Files)).await.expect("first");
+            let again = batches.submit(queue(1, batches::Output::Files)).await.expect("again");
+            let other = batches.submit(queue(2, batches::Output::Merged)).await;
+
+            assert!(first.created && !again.created);
+            assert_eq!(first.json["id"], again.json["id"]);
+            assert_eq!(
+                other.err().map(|failure| (failure.status, failure.code)),
+                Some((409, "idempotency_conflict"))
+            );
+            let id = first.json["id"].as_str().expect("id");
+            assert_eq!(
+                count(&database, "SELECT count(*) FROM pressjet_jobs WHERE batch_id = $1", id)
+                    .await,
+                3,
+                "the repeat queued nothing"
+            );
+        }
+
+        #[tokio::test]
+        async fn a_failed_record_leaves_a_partial_batch_with_its_index_and_reason() {
+            let Some(database) = database().await else { return };
+            let store: Arc<dyn ArtifactStore> = Arc::new(PostgresStore::new(database.clone()));
+            let worker = worker(&database, store.clone(), 30);
+            let project = format!("test-{}", random());
+            let (batches, queued) =
+                queue_batch(&database, &project, batches::Output::Files, 3).await;
+            let id = queued["id"].as_str().expect("id");
+
+            for index in 0..3 {
+                let mut job = claim_batch_job(&database, id, Some(index)).await;
+                let result = if index == 1 {
+                    Err(Failure {
+                        detail: Some("The template cannot be filled with this data".into()),
+                        ..Failure::new(422, "invalid_document")
+                    })
+                } else {
+                    job.pages = Some(2);
+                    Ok(Bytes::from(format!("%PDF-1.7 record {index}")))
+                };
+                // The batch is running until its last record has finished.
+                assert_eq!(batch_row(&database, id).await.get::<_, &str>("state"), "running");
+                finish(&worker, &job, result).await.expect("finish");
+            }
+
+            let row = batch_row(&database, id).await;
+            assert_eq!(row.get::<_, &str>("state"), "partial");
+            assert!(row.get::<_, bool>("finished"));
+            let response = batches.status(&project, id).await.expect("status");
+            let body = to_bytes(response.into_body(), 1 << 20).await.expect("body");
+            let status: Value = serde_json::from_slice(&body).expect("JSON");
+            assert_eq!(
+                (status["succeeded"].as_i64(), status["failed"].as_i64()),
+                (Some(2), Some(1))
+            );
+            assert_eq!(status["errors"][0]["index"], 1);
+            assert_eq!(status["errors"][0]["code"], "invalid_document");
+            assert_eq!(
+                status["errors"][0]["detail"],
+                "The template cannot be filled with this data"
+            );
+            let documents = status["documents"].as_array().expect("documents");
+            assert_eq!(documents.len(), 2);
+            // A document is the PDF of its record, labelled with the batch and the index.
+            let client = database.get().await.expect("client");
+            let document = client
+                .query_one(
+                    "SELECT pages, metadata->>'batch', metadata->>'index', artifact_key
+                     FROM pressjet_documents WHERE id = $1",
+                    &[&documents[1].as_str().expect("id")],
+                )
+                .await
+                .expect("document");
+            assert_eq!(document.get::<_, i32>(0), 2);
+            assert_eq!(document.get::<_, &str>(1), id);
+            assert_eq!(document.get::<_, &str>(2), "2");
+            let pdf = store.get(document.get::<_, &str>(3)).await.expect("get");
+            assert_eq!(pdf, Some(b"%PDF-1.7 record 2".to_vec()));
+            // Another project sees no such batch.
+            let other = batches.status("another-project", id).await;
+            assert_eq!(other.err().map(|failure| failure.status), Some(404));
+        }
+
+        #[tokio::test]
+        async fn a_batch_whose_records_all_fail_is_failed() {
+            let Some(database) = database().await else { return };
+            let store: Arc<dyn ArtifactStore> = Arc::new(PostgresStore::new(database.clone()));
+            let worker = worker(&database, store, 30);
+            let project = format!("test-{}", random());
+            let (_, queued) = queue_batch(&database, &project, batches::Output::Merged, 2).await;
+            let id = queued["id"].as_str().expect("id");
+
+            for index in 0..2 {
+                let job = claim_batch_job(&database, id, Some(index)).await;
+                finish(&worker, &job, Err(Failure::new(422, "invalid_document")))
+                    .await
+                    .expect("finish");
+            }
+
+            assert_eq!(batch_row(&database, id).await.get::<_, &str>("state"), "failed");
+            // No record to join: no merge was queued.
+            assert_eq!(
+                count(&database, "SELECT count(*) FROM pressjet_jobs WHERE batch_id = $1 AND operation = 'merge'", id)
+                    .await,
+                0
+            );
+        }
+
+        #[tokio::test]
+        async fn a_record_retried_after_a_stopped_attempt_keeps_one_document() {
+            let Some(database) = database().await else { return };
+            let store: Arc<dyn ArtifactStore> = Arc::new(PostgresStore::new(database.clone()));
+            let worker = worker(&database, store.clone(), 30);
+            let project = format!("test-{}", random());
+            let (_, queued) = queue_batch(&database, &project, batches::Output::Files, 1).await;
+            let id = queued["id"].as_str().expect("id");
+            let mut job = claim_batch_job(&database, id, Some(0)).await;
+            let document = job.document.clone().expect("a document chosen when queued");
+            // The first attempt stored the PDF and stopped before it committed.
+            let key = artifact::job_key(&job.project, &job.month, &document);
+            store.put(&key, b"%PDF-1.7 first attempt").await.expect("upload");
+            let client = database.get().await.expect("client");
+            client
+                .execute(
+                    "UPDATE pressjet_jobs SET ready_at = clock_timestamp() - interval '1 second'
+                     WHERE batch_id = $1",
+                    &[&id],
+                )
+                .await
+                .expect("lease spent");
+            let retry = claim_batch_job(&database, id, Some(0)).await;
+            assert_eq!((retry.attempts, retry.document.as_deref()), (2, Some(document.as_str())));
+
+            job = retry;
+            job.pages = Some(1);
+            finish(&worker, &job, Ok(Bytes::from_static(b"%PDF-1.7 retry"))).await.expect("finish");
+
+            assert_eq!(store.get(&key).await.expect("get"), Some(b"%PDF-1.7 retry".to_vec()));
+            let documents = "SELECT count(*) FROM pressjet_documents WHERE metadata->>'batch' = $1";
+            assert_eq!(count(&database, documents, id).await, 1);
+            assert_eq!(batch_row(&database, id).await.get::<_, &str>("state"), "succeeded");
+        }
+
+        #[tokio::test]
+        async fn the_last_record_of_a_merged_batch_queues_one_merge_whose_document_ends_the_batch()
+        {
+            let Some(database) = database().await else { return };
+            let store: Arc<dyn ArtifactStore> = Arc::new(PostgresStore::new(database.clone()));
+            let worker = worker(&database, store.clone(), 30);
+            let project = format!("test-{}", random());
+            let (batches, queued) =
+                queue_batch(&database, &project, batches::Output::Merged, 3).await;
+            let id = queued["id"].as_str().expect("id");
+            let merges =
+                "SELECT count(*) FROM pressjet_jobs WHERE batch_id = $1 AND operation = 'merge'";
+
+            for index in 0..3 {
+                assert_eq!(count(&database, merges, id).await, 0, "not before the last record");
+                let job = claim_batch_job(&database, id, Some(index)).await;
+                assert!(job.document.is_none(), "the records of a merged batch keep no document");
+                finish(&worker, &job, Ok(Bytes::from(format!("%PDF-1.7 part {index}"))))
+                    .await
+                    .expect("finish");
+            }
+            // The records are done; the batch waits for its merge, which is queued exactly once.
+            assert_eq!(batch_row(&database, id).await.get::<_, &str>("state"), "running");
+            batches::settle(&worker.database, id).await.expect("settled again");
+            assert_eq!(count(&database, merges, id).await, 1);
+
+            let mut merge = claim_batch_job(&database, id, None).await;
+            assert!(merge.merge && merge.index.is_none());
+            merge.pages = Some(6);
+            finish(&worker, &merge, Ok(Bytes::from_static(b"%PDF-1.7 merged")))
+                .await
+                .expect("finish");
+
+            let row = batch_row(&database, id).await;
+            assert_eq!(row.get::<_, &str>("state"), "succeeded");
+            let merged: &str =
+                row.get::<_, Option<&str>>("merged_document").expect("merged document");
+            assert_eq!(Some(merged), merge.document.as_deref());
+            let pages = count(
+                &database,
+                "SELECT pages::bigint FROM pressjet_documents WHERE id = $1",
+                merged,
+            )
+            .await;
+            assert_eq!(pages, 6);
+            // The parts are no longer needed: they expire with the next cleanup.
+            let expiring = "SELECT count(*) FROM pressjet_jobs WHERE batch_id = $1
+                            AND batch_index IS NOT NULL AND expires_at <= clock_timestamp()";
+            assert_eq!(count(&database, expiring, id).await, 3);
+            let response = batches.status(&project, id).await.expect("status");
+            let body = to_bytes(response.into_body(), 1 << 20).await.expect("body");
+            let status: Value = serde_json::from_slice(&body).expect("JSON");
+            assert_eq!(status["merged"], merged);
+            assert!(status.get("documents").is_none());
+        }
+
+        #[tokio::test]
+        async fn a_batch_left_with_nothing_to_run_is_settled_by_the_cleanup() {
+            let Some(database) = database().await else { return };
+            let _turn = CLEANUP.lock().await;
+            let store: Arc<dyn ArtifactStore> = Arc::new(PostgresStore::new(database.clone()));
+            let worker = worker(&database, store, 30);
+            let project = format!("test-{}", random());
+            let (_, queued) = queue_batch(&database, &project, batches::Output::Merged, 1).await;
+            let id = queued["id"].as_str().expect("id");
+            let client = database.get().await.expect("client");
+            // The last record committed and its worker stopped before it settled the batch.
+            client
+                .execute(
+                    "UPDATE pressjet_jobs SET state = 'succeeded', request = NULL, finished_at = now()
+                     WHERE batch_id = $1",
+                    &[&id],
+                )
+                .await
+                .expect("a finished record");
+
+            cleanup(&worker).await.expect("cleanup");
+
+            let merges =
+                "SELECT count(*) FROM pressjet_jobs WHERE batch_id = $1 AND operation = 'merge'";
+            assert_eq!(count(&database, merges, id).await, 1);
         }
 
         #[tokio::test]

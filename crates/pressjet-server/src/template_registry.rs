@@ -17,15 +17,20 @@ pub struct Entry {
     pub text_fields: Option<Vec<String>>,
 }
 
+/// The body of a template job: the template's bytes and the request, as a JSON array.
+pub fn join(template: &[u8], request: &[u8]) -> Vec<u8> {
+    let mut bytes = Vec::with_capacity(template.len() + request.len() + 3);
+    bytes.push(b'[');
+    bytes.extend(template);
+    bytes.push(b',');
+    bytes.extend(request);
+    bytes.push(b']');
+    bytes
+}
+
 impl Entry {
     pub fn job(&self, request: &[u8]) -> axum::body::Bytes {
-        let mut bytes = Vec::with_capacity(self.bytes.len() + request.len() + 3);
-        bytes.push(b'[');
-        bytes.extend(&self.bytes);
-        bytes.push(b',');
-        bytes.extend(request);
-        bytes.push(b']');
-        bytes.into()
+        join(&self.bytes, request).into()
     }
 
     /// The template file exactly as it was read, which `load` checked is UTF-8 text.

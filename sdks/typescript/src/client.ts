@@ -16,6 +16,7 @@ import {
 } from "./answers.js";
 import { toBase64Input } from "./base64.js";
 import type { PressjetElement } from "./components.js";
+import { Batches } from "./batches.js";
 import { Documents } from "./documents.js";
 import { type FetchLike, type HttpRequest, type RequestOptions, send, type TransportConfig } from "./http.js";
 import { isBrowser, readEnvironment } from "./runtime.js";
@@ -170,6 +171,9 @@ export class Pressjet {
   /** Saved documents: renders the server keeps for the key's project. */
   readonly documents: Documents;
 
+  /** Batches: one stored template rendered for many records, in the background. */
+  readonly batches: Batches;
+
   /** Creates a client; options fall back to the environment, then to the defaults. */
   constructor(options: PressjetOptions = {}) {
     const baseUrl = options.baseUrl ?? readEnvironment("PRESSJET_URL") ?? DEFAULT_BASE_URL;
@@ -198,6 +202,7 @@ export class Pressjet {
       documentBody,
       htmlBody,
     });
+    this.batches = new Batches({ send: (request, call) => send(this.#config, request, call) });
   }
 
   /** The server origin this client talks to. */

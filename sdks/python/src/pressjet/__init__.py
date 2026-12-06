@@ -9,6 +9,7 @@ Build a document with the builders and render it with a client::
         pdf = client.generate(document(page(text("Hello")), title="Hello"))
 """
 
+from ._batches import AsyncBatches, Batch, BatchError, Batches, QueuedBatch
 from ._builders import (
     DEFAULT_PAGE_NUMBER_TEMPLATE,
     BinaryData,
@@ -134,12 +135,16 @@ __all__ = [
     "APIError",
     "Anchor",
     "AssociatedFile",
+    "AsyncBatches",
     "AsyncClient",
     "AsyncDocuments",
     "AsyncSigning",
     "BarcodeFormat",
     "BarcodeNode",
     "BarcodeProperties",
+    "Batch",
+    "BatchError",
+    "Batches",
     "Binary",
     "BinaryData",
     "BlockChild",
@@ -192,6 +197,7 @@ __all__ = [
     "PressjetTimeoutError",
     "Preview",
     "QrErrorCorrection",
+    "QueuedBatch",
     "Raster",
     "RasterOptions",
     "Receipt",

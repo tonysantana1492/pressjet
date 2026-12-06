@@ -1,0 +1,83 @@
+-- Batches: one template rendered for many records. Each record is a row of `pressjet_jobs` with the
+-- batch's id and its position in the request; a merged batch also has one job that joins the PDFs
+-- once the last record has finished. The template is kept here once, not in every job.
+CREATE TABLE IF NOT EXISTS pressjet_batches (
+    id text PRIMARY KEY,
+    project text NOT NULL,
+    idempotency_key text NOT NULL,
+    request_hash bytea NOT NULL CHECK (length(request_hash) = 32),
+    template_id text NOT NULL,
+    template_digest text NOT NULL,
+    template bytea NOT NULL,
+    output text NOT NULL CHECK (output IN ('files', 'merged')),
+    total integer NOT NULL CHECK (total BETWEEN 1 AND 10000),
+    state text NOT NULL DEFAULT 'running' CHECK (state IN ('running', 'succeeded', 'partial', 'failed')),
+    merged_document text,
+    created_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+    finished_at timestamptz,
+    notify boolean NOT NULL DEFAULT false,
+    webhook_state text CHECK (webhook_state IN ('queued', 'sending', 'delivered', 'failed')),
+    webhook_attempts integer NOT NULL DEFAULT 0,
+    webhook_ready_at timestamptz,
+    UNIQUE (project, idempotency_key)
+);
+-- Indexes are created only when missing, with a check that takes no lock: CREATE INDEX IF NOT
+-- EXISTS locks its table first, and a start of this server would then wait for, and could deadlock
+-- with, the batches another replica is queueing.
+DO $batches_indexes$
+BEGIN
+    IF to_regclass('pressjet_batches_created') IS NULL THEN
+        CREATE INDEX pressjet_batches_created ON pressjet_batches (created_at);
+    END IF;
+    IF to_regclass('pressjet_batches_webhook') IS NULL THEN
+        CREATE INDEX pressjet_batches_webhook ON pressjet_batches (webhook_ready_at, id)
+            WHERE webhook_state IN ('queued', 'sending');
+    END IF;
+END
+$batches_indexes$;
+-- What a job of a batch records: the batch, its position in the request, the document that keeps
+-- its PDF (chosen when the batch is queued, so a retry writes the same one) and why it failed.
+-- Altered only when missing, so a restart takes no table lock.
+DO $batch_jobs_migration$
+BEGIN
+    IF NOT EXISTS (SELECT 1 FROM pg_attribute
+        WHERE attrelid = 'pressjet_jobs'::regclass AND attname = 'batch_id' AND NOT attisdropped)
+    THEN
+        ALTER TABLE pressjet_jobs ADD COLUMN batch_id text;
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM pg_attribute
+        WHERE attrelid = 'pressjet_jobs'::regclass AND attname = 'batch_index' AND NOT attisdropped)
+    THEN
+        ALTER TABLE pressjet_jobs ADD COLUMN batch_index integer;
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM pg_attribute
+        WHERE attrelid = 'pressjet_jobs'::regclass AND attname = 'document_id' AND NOT attisdropped)
+    THEN
+        ALTER TABLE pressjet_jobs ADD COLUMN document_id text;
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM pg_attribute
+        WHERE attrelid = 'pressjet_jobs'::regclass AND attname = 'error_detail' AND NOT attisdropped)
+    THEN
+        ALTER TABLE pressjet_jobs ADD COLUMN error_detail text;
+    END IF;
+    -- A merged batch's last job joins its PDFs. The constraint is replaced only when it does not
+    -- allow that yet, and validated apart from taking the lock.
+    IF EXISTS (SELECT 1 FROM pg_constraint
+        WHERE conrelid = 'pressjet_jobs'::regclass AND conname = 'pressjet_jobs_operation_check'
+          AND pg_get_constraintdef(oid) NOT LIKE '%merge%')
+    THEN
+        ALTER TABLE pressjet_jobs DROP CONSTRAINT pressjet_jobs_operation_check;
+        ALTER TABLE pressjet_jobs ADD CONSTRAINT pressjet_jobs_operation_check
+            CHECK (operation IN ('html', 'template', 'merge')) NOT VALID;
+        ALTER TABLE pressjet_jobs VALIDATE CONSTRAINT pressjet_jobs_operation_check;
+    END IF;
+END
+$batch_jobs_migration$;
+DO $batch_jobs_index$
+BEGIN
+    IF to_regclass('pressjet_jobs_batch') IS NULL THEN
+        CREATE INDEX pressjet_jobs_batch ON pressjet_jobs (batch_id, batch_index)
+            WHERE batch_id IS NOT NULL;
+    END IF;
+END
+$batch_jobs_index$;

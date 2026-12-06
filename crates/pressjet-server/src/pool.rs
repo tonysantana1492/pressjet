@@ -36,7 +36,7 @@ use pressjet_engine::{Operation, Signer};
 use crate::config::Config;
 use crate::protocol::{
     STATUS_DOCUMENT, STATUS_DONE, STATUS_LIMIT, STATUS_REQUEST, encode_job_header,
-    encode_job_trailer, encode_page_count_header,
+    encode_job_trailer, encode_merge_header, encode_page_count_header,
 };
 
 /// Why a job did not produce output: the HTTP status, a stable code and, when the engine refused
@@ -281,6 +281,8 @@ pub enum Format {
     Mcp,
     /// The body is a rendered PDF; the answer is its page count as a little-endian `u32`.
     PageCount,
+    /// The body lists PDFs and their bookmark titles; the answer is the merged PDF. Never cached.
+    BatchMerge,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -1006,6 +1008,11 @@ impl Shared {
 }
 
 impl Pool {
+    /// The most bytes a job's answer may have.
+    pub fn maximum_response_bytes(&self) -> usize {
+        self.shared.config.limits.maximum_response_bytes
+    }
+
     pub fn new(config: Arc<Config>) -> std::io::Result<Pool> {
         Ok(Pool::with_executable(config, std::env::current_exe()?))
     }
@@ -1133,7 +1140,7 @@ impl Pool {
             digest.update(bytes);
         }
         // Signed answers are never read from or stored in the cache, nor shared in flight.
-        let cached = cacheable(operation);
+        let cached = cacheable(operation) && payload.format != Format::BatchMerge;
         if !cached {
             digest.update(shared.uncached.fetch_add(1, Ordering::Relaxed).to_le_bytes());
         }
@@ -1317,6 +1324,8 @@ impl Pool {
 
         let header = if format == Format::PageCount {
             encode_page_count_header(&config.limits, body.len())
+        } else if format == Format::BatchMerge {
+            encode_merge_header(&config.limits, body.len())
         } else {
             encode_job_header(
                 operation,

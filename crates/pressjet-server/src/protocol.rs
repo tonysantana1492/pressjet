@@ -24,6 +24,10 @@ const MCP_FLAG: u8 = 0x80;
 /// A page-count job: its body is a rendered PDF, and the result is the PDF's page count as a
 /// little-endian `u32`, so the HTTP process never parses a PDF itself.
 const PAGE_COUNT_FLAG: u8 = 0x40;
+/// A batch merge job: its body is a list of bookmark titles and PDFs (see [`encode_merge_body`]),
+/// and the result is the PDFs merged in order with one bookmark for each, so the HTTP process
+/// never parses a PDF itself.
+const MERGE_FLAG: u8 = 0x20;
 /// Trailer flags: the first byte after the attachments. A job without a key ring keeps the
 /// original trailer byte for byte: `0`, or `1` and the signer.
 const TRAILER_SIGNER: u8 = 1;
@@ -35,6 +39,8 @@ pub struct Job {
     pub mcp: bool,
     /// The body is a PDF whose pages are counted; see [`encode_page_count_header`].
     pub page_count: bool,
+    /// The body lists the PDFs to merge, each with its bookmark title; see [`decode_merge_body`].
+    pub batch_merge: bool,
     pub operation: Operation,
     pub limits: Limits,
     /// The key scope the job's verification codes are signed for; `None` leaves them unsigned.
@@ -92,6 +98,54 @@ pub fn encode_page_count_header(limits: &Limits, body_length: usize) -> Vec<u8> 
     let code = Operation::Generate as u8 | PAGE_COUNT_FLAG;
 
     encode_header(code, limits, None, [0; 8], body_length)
+}
+
+/// The header of a job that merges the PDFs listed in its body within `limits`.
+pub fn encode_merge_header(limits: &Limits, body_length: usize) -> Vec<u8> {
+    let code = Operation::Merge as u8 | MERGE_FLAG;
+
+    encode_header(code, limits, None, [0; 8], body_length)
+}
+
+/// The body of a batch merge job: the number of PDFs, then for each one its title and its bytes,
+/// each prefixed with its length as `u32`.
+pub fn encode_merge_body(parts: &[(String, Vec<u8>)]) -> Vec<u8> {
+    let length = 4 + parts.iter().map(|(title, pdf)| 8 + title.len() + pdf.len()).sum::<usize>();
+    let mut body = Vec::with_capacity(length);
+
+    body.extend_from_slice(&(parts.len() as u32).to_le_bytes());
+
+    for (title, pdf) in parts {
+        put_bytes(&mut body, title.as_bytes());
+        put_bytes(&mut body, pdf);
+    }
+
+    body
+}
+
+/// The titles and PDFs of a batch merge body; `None` when the body is not one.
+pub fn decode_merge_body(body: &[u8]) -> Option<Vec<(String, &[u8])>> {
+    fn take<'a>(rest: &mut &'a [u8]) -> Option<&'a [u8]> {
+        let (length, tail) = rest.split_first_chunk::<4>()?;
+        let length = u32::from_le_bytes(*length) as usize;
+        let (bytes, tail) = tail.split_at_checked(length)?;
+
+        *rest = tail;
+
+        Some(bytes)
+    }
+
+    let (count, mut rest) = body.split_first_chunk::<4>()?;
+    let count = u32::from_le_bytes(*count) as usize;
+    let mut parts = Vec::with_capacity(count.min(1 << 16));
+
+    for _ in 0..count {
+        let title = String::from_utf8(take(&mut rest)?.to_vec()).ok()?;
+
+        parts.push((title, take(&mut rest)?));
+    }
+
+    rest.is_empty().then_some(parts)
 }
 
 fn encode_header(
@@ -228,10 +282,13 @@ pub fn read_job(source: &mut impl Read) -> io::Result<Option<Job>> {
 
     let mcp = code[0] & MCP_FLAG != 0;
     let page_count = code[0] & PAGE_COUNT_FLAG != 0;
-    if mcp && page_count {
+    let batch_merge = code[0] & MERGE_FLAG != 0;
+    if [mcp, page_count, batch_merge].into_iter().filter(|flag| *flag).count() > 1
+        || (batch_merge && code[0] & !(MERGE_FLAG) != Operation::Merge as u8)
+    {
         return Err(io::ErrorKind::InvalidData.into());
     }
-    let operation = Operation::from_code(code[0] & !(MCP_FLAG | PAGE_COUNT_FLAG))
+    let operation = Operation::from_code(code[0] & !(MCP_FLAG | PAGE_COUNT_FLAG | MERGE_FLAG))
         .ok_or(io::ErrorKind::InvalidData)?;
 
     let limits = Limits {
@@ -317,6 +374,7 @@ pub fn read_job(source: &mut impl Read) -> io::Result<Option<Job>> {
     Ok(Some(Job {
         mcp,
         page_count,
+        batch_merge,
         operation,
         limits,
         verification,
@@ -395,6 +453,31 @@ mod tests {
         assert!(!round_trip(None, [0; 8]).page_count);
         frame[0] |= MCP_FLAG;
         assert!(read_job(&mut frame.as_slice()).is_err(), "never both");
+    }
+
+    #[test]
+    fn a_batch_merge_frame_carries_titles_and_pdfs_and_is_no_other_kind_of_job() {
+        let parts = vec![("Record 1".to_owned(), b"%PDF-a".to_vec()), ("é".to_owned(), Vec::new())];
+        let body = encode_merge_body(&parts);
+        let mut frame = encode_merge_header(&Limits::default(), body.len());
+        frame.extend_from_slice(&body);
+        frame.extend_from_slice(&0u32.to_le_bytes());
+        frame.extend_from_slice(&encode_job_trailer(None, None));
+        let job = read_job(&mut frame.as_slice()).expect("a frame").expect("a job");
+        assert!(job.batch_merge && !job.page_count && !job.mcp);
+        assert_eq!(job.operation, Operation::Merge);
+        let decoded = decode_merge_body(&job.body).expect("a merge body");
+        assert_eq!(
+            decoded.iter().map(|(title, pdf)| (title.as_str(), *pdf)).collect::<Vec<_>>(),
+            [("Record 1", &b"%PDF-a"[..]), ("é", &b""[..])]
+        );
+
+        assert!(decode_merge_body(&body[..body.len() - 1]).is_none(), "a cut body");
+        assert!(decode_merge_body(&[body.as_slice(), b"x"].concat()).is_none(), "trailing bytes");
+        frame[0] |= PAGE_COUNT_FLAG;
+        assert!(read_job(&mut frame.as_slice()).is_err(), "never two kinds");
+        frame[0] = Operation::Generate as u8 | MERGE_FLAG;
+        assert!(read_job(&mut frame.as_slice()).is_err(), "only merging");
     }
 
     #[test]

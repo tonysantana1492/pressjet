@@ -43,6 +43,15 @@ export {
 } from "./client.js";
 export { type RenderTicket, type TicketOperation, type TicketRequest } from "./tickets.js";
 export {
+  Batches,
+  type Batch,
+  type BatchError,
+  type BatchOptions,
+  type BatchOutput,
+  type BatchState,
+  type QueuedBatch,
+} from "./batches.js";
+export {
   Documents,
   type DocumentList,
   type ListDocumentsOptions,

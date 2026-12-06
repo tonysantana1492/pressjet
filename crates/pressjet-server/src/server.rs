@@ -6,6 +6,7 @@
 
 mod admitted;
 mod artifacts;
+mod batches;
 mod documents;
 mod jobs;
 mod mcp_http;
@@ -64,6 +65,7 @@ pub struct App {
     jobs: Option<jobs::Jobs>,
     /// Saved documents, in the jobs database; `None` answers `store` with 409.
     documents: Option<documents::Documents>,
+    batches: Option<batches::Batches>,
     admitted: Arc<AtomicUsize>,
     /// Bytes of rendered answers waiting for their clients.
     response_bytes: ByteBudget,
@@ -395,6 +397,7 @@ impl App {
             templates,
             jobs: None,
             documents: None,
+            batches: None,
             pool,
             keys: RwLock::new(Arc::new(keys)),
             limiter: Limiter::default(),
@@ -459,6 +462,7 @@ impl App {
         )
         .await?;
         self.documents = self.jobs.as_ref().map(jobs::Jobs::documents);
+        self.batches = self.jobs.as_ref().map(jobs::Jobs::batches);
         Ok(())
     }
 
@@ -1235,6 +1239,9 @@ async fn handle(State(app): State<Arc<App>>, request: Request) -> Response {
         app.open_ticket_link(request, &mut exchange).await
     } else if documents::matches(path) {
         app.documents_response(request, &mut exchange).await
+    } else if batches::matches(path) {
+        exchange.allow = "GET, POST";
+        app.batches_response(request, &mut exchange).await
     } else if jobs::matches(path) {
         app.jobs_response(request, &mut exchange).await
     } else {

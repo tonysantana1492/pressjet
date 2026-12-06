@@ -13,6 +13,7 @@ from enum import StrEnum
 from types import TracebackType
 from typing import Any, Literal, TypeAlias, TypedDict, TypeVar, cast
 
+from ._batches import AsyncBatches, Batches
 from ._builders import BinaryData, encode_binary
 from ._documents import AsyncDocuments, Documents, _Calls
 from ._errors import PressjetError
@@ -606,6 +607,11 @@ class Client:
         """Saved documents: renders the server keeps for the key's project; see ``Documents``."""
         return Documents(self._run, _Calls(_layout_body, _html_body))
 
+    @property
+    def batches(self) -> Batches:
+        """Batches: one stored template rendered for many records; see ``Batches``."""
+        return Batches(self._run)
+
     def _run(self, call: Call[T], timeout: float | None, headers: Mapping[str, str] | None) -> T:
         response = self._operations.transport.send(
             call.method,
@@ -966,6 +972,11 @@ class AsyncClient:
     def documents(self) -> AsyncDocuments:
         """Saved documents; see ``AsyncDocuments``."""
         return AsyncDocuments(self._run, _Calls(_layout_body, _html_body))
+
+    @property
+    def batches(self) -> AsyncBatches:
+        """Batches; see ``AsyncBatches``."""
+        return AsyncBatches(self._run)
 
     async def _run(
         self, call: Call[T], timeout: float | None, headers: Mapping[str, str] | None

@@ -3,7 +3,7 @@
 
 use std::collections::{BTreeMap, HashSet};
 
-use lopdf::{Dictionary, Document, Object, ObjectId};
+use lopdf::{Dictionary, Document, Object, ObjectId, StringFormat};
 use serde_json::Value;
 
 use crate::images::decode_base64;
@@ -142,12 +142,68 @@ fn copy_pages(
 /// Copies pages into a fresh PDF. Inputs with signature evidence or document permissions
 /// are refused because rewriting them would change the signed byte ranges.
 pub fn merge_documents(documents: &[Vec<u8>], limits: &Limits) -> Result<Vec<u8>, String> {
-    merge_inputs(documents, limits)
+    merge_inputs(documents, None, limits)
 }
 
 /// Merges borrowed in-memory PDFs using the same signature and resource checks.
 pub fn merge_pdf_slices(documents: &[&[u8]], limits: &Limits) -> Result<Vec<u8>, String> {
-    merge_inputs(documents, limits)
+    merge_inputs(documents, None, limits)
+}
+
+/// Merges borrowed in-memory PDFs as [`merge_pdf_slices`] does and adds one bookmark per input,
+/// titled `titles[n]` and leading to the first page of input `n`.
+pub fn merge_pdf_slices_with_bookmarks(
+    documents: &[&[u8]],
+    titles: &[String],
+    limits: &Limits,
+) -> Result<Vec<u8>, String> {
+    if titles.len() != documents.len() {
+        return Err("One bookmark title for each PDF".into());
+    }
+
+    merge_inputs(documents, Some(titles), limits)
+}
+
+/// Adds the outline of `entries`, each a title and the page it opens, and returns its root.
+fn add_outline(merged: &mut Document, entries: &[(&str, ObjectId)]) -> ObjectId {
+    let root = merged.new_object_id();
+    let items: Vec<ObjectId> = entries.iter().map(|_| merged.new_object_id()).collect();
+
+    for (position, ((title, page), id)) in entries.iter().zip(&items).enumerate() {
+        // A text string: UTF-16BE with a byte order mark.
+        let mut text = vec![0xFE, 0xFF];
+        text.extend(title.encode_utf16().flat_map(u16::to_be_bytes));
+
+        let mut item = Dictionary::new();
+
+        item.set("Title", Object::String(text, StringFormat::Hexadecimal));
+        item.set("Parent", root);
+        item.set("Dest", vec![Object::Reference(*page), Object::Name(b"Fit".to_vec())]);
+
+        if let Some(previous) = position.checked_sub(1) {
+            item.set("Prev", items[previous]);
+        }
+
+        if let Some(next) = items.get(position + 1) {
+            item.set("Next", *next);
+        }
+
+        merged.objects.insert(*id, Object::Dictionary(item));
+    }
+
+    let mut outlines = Dictionary::new();
+
+    outlines.set("Type", Object::Name(b"Outlines".to_vec()));
+    outlines.set("Count", items.len() as i64);
+
+    if let (Some(first), Some(last)) = (items.first(), items.last()) {
+        outlines.set("First", *first);
+        outlines.set("Last", *last);
+    }
+
+    merged.objects.insert(root, Object::Dictionary(outlines));
+
+    root
 }
 
 /// Check the same input constraints as merging and report page count and form presence.
@@ -169,7 +225,11 @@ fn load_merge_source(bytes: &[u8], page_budget: usize) -> Result<(Document, usiz
     Ok((source, count))
 }
 
-fn merge_inputs(documents: &[impl AsRef<[u8]>], limits: &Limits) -> Result<Vec<u8>, String> {
+fn merge_inputs(
+    documents: &[impl AsRef<[u8]>],
+    titles: Option<&[String]>,
+    limits: &Limits,
+) -> Result<Vec<u8>, String> {
     if documents.is_empty() || documents.len() > limits.maximum_pages {
         return Err("Invalid PDF document count".into());
     }
@@ -177,6 +237,7 @@ fn merge_inputs(documents: &[impl AsRef<[u8]>], limits: &Limits) -> Result<Vec<u
     let mut merged = Document::with_version("1.7");
     let pages_id = merged.new_object_id();
     let mut kids: Vec<Object> = Vec::new();
+    let mut first_pages: Vec<ObjectId> = Vec::new();
     let mut tags = tags::Tags::default();
 
     for bytes in documents {
@@ -192,11 +253,10 @@ fn merge_inputs(documents: &[impl AsRef<[u8]>], limits: &Limits) -> Result<Vec<u
         {
             merged.version = "2.0".into();
         }
-        kids.extend(
-            copy_pages(&mut merged, source, pages_id, &mut tags)?
-                .into_iter()
-                .map(Object::Reference),
-        );
+        let copied = copy_pages(&mut merged, source, pages_id, &mut tags)?;
+
+        first_pages.extend(copied.first().copied());
+        kids.extend(copied.into_iter().map(Object::Reference));
     }
 
     let mut pages = Dictionary::new();
@@ -210,6 +270,16 @@ fn merge_inputs(documents: &[impl AsRef<[u8]>], limits: &Limits) -> Result<Vec<u
 
     catalog.set("Type", Object::Name(b"Catalog".to_vec()));
     catalog.set("Pages", pages_id);
+
+    if let Some(titles) = titles {
+        let entries: Vec<(&str, ObjectId)> =
+            titles.iter().map(String::as_str).zip(first_pages.iter().copied()).collect();
+
+        let outline = add_outline(&mut merged, &entries);
+
+        catalog.set("Outlines", outline);
+        catalog.set("PageMode", Object::Name(b"UseOutlines".to_vec()));
+    }
 
     tags.finish(&mut merged, &mut catalog, documents.len())?;
     let catalog_id = merged.add_object(catalog);
@@ -275,6 +345,28 @@ mod tests {
             content_streams(&source, source.get_pages()[&1])
         );
         assert!(!content_streams(&merged, pages[&3]).is_empty());
+    }
+
+    #[test]
+    fn bookmarks_open_the_first_page_of_each_input_in_order() {
+        let inputs = [drawn("First", 2), drawn("Second", 1), drawn("Third", 3)];
+        let slices: Vec<&[u8]> = inputs.iter().map(Vec::as_slice).collect();
+        let titles: Vec<String> =
+            ["Record 1", "Récord 2 \u{2713}", "Record 3"].into_iter().map(str::to_owned).collect();
+        let merged = super::merge_pdf_slices_with_bookmarks(&slices, &titles, &LIMITS)
+            .expect("a merged PDF with bookmarks");
+        let merged = Document::load_mem(&merged).expect("a readable PDF");
+        let toc = merged.get_toc().expect("an outline");
+
+        assert_eq!(merged.get_pages().len(), 6);
+        assert_eq!(toc.toc.len(), 3);
+        let found: Vec<(&str, usize)> =
+            toc.toc.iter().map(|entry| (entry.title.as_str(), entry.page)).collect();
+        assert_eq!(found, [("Record 1", 1), ("Récord 2 \u{2713}", 3), ("Record 3", 4)]);
+        assert!(super::merge_pdf_slices_with_bookmarks(&slices, &titles[..2], &LIMITS).is_err());
+        // Without titles the merge is what it always was: no outline.
+        let plain = super::merge_pdf_slices(&slices, &LIMITS).expect("a merged PDF");
+        assert!(Document::load_mem(&plain).expect("a readable PDF").get_toc().is_err());
     }
 
     #[test]

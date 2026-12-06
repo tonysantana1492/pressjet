@@ -47,6 +47,77 @@ expired leases. Projects take turns: the next job comes from a project that has 
 yet, or else from the one served longest ago, so one project's backlog does not hold up the
 others' jobs.
 
+## Batches
+
+`POST /v1/templates/{id}/batch` renders one stored template for many records. It needs the jobs
+database and a template in `PRESSJET_TEMPLATE_DIR`.
+
+```sh
+curl --fail-with-body http://127.0.0.1:8092/v1/templates/invoice/batch \
+  -H "Authorization: Bearer $PRESSJET_API_KEY" \
+  -H 'Content-Type: application/json' \
+  -d '{"idempotencyKey":"invoices-2026-12","output":"files","records":[{"number":"INV-1"},{"number":"INV-2"}]}'
+```
+
+The answer is `202` with `{"id":"bat_…","state":"running","total":2,"output":"files","url":"/v1/batches/bat_…"}`.
+`records` holds 1 to 10,000 objects, each the `data` of a template render, and the request is
+limited by the usual request size. The same `idempotencyKey` with the same request returns `200`
+and the batch already queued, and with another request `409 idempotency_conflict`; the key may also
+come in the `Idempotency-Key` header.
+
+`GET /v1/batches/{id}` reports `state` (`running`, then `succeeded` when every record rendered,
+`partial` when some did, `failed` when none did), the `total`, `succeeded` and `failed` counts, and
+`errors`: for each failed record (up to 1,000) its `index` in `records`, counted from zero, its
+`code` and `detail`. The other records are not affected. With `"output": "files"` (the default)
+`documents` lists the ids of the records that succeeded, in order; each is a saved document whose
+metadata names the `batch` and the record's `index`, kept for `PRESSJET_ARTIFACT_RETENTION_DAYS`
+like any saved document. With `"output": "merged"` the batch queues one more job when
+the last record has finished: it joins the records' PDFs, in order, into one document with a
+bookmark titled `Record 1`, `Record 2` and so on for each, and `merged` holds that document's id.
+Records that failed are left out of it. The merged PDF may have at most `PRESSJET_MAX_PAGES` pages
+and `PRESSJET_MAX_RESPONSE_BYTES` bytes; a batch that goes beyond them ends `failed` with the
+reason in `errors` (with an `index` of `null`), and its records' PDFs are removed by the next
+cleanup after the merge, whichever way it ends. A batch and its jobs are kept for 30 days after
+they finish.
+
+A batch is queued with all its records in one transaction: the batch row, and one row of
+`pressjet_jobs` for each record, written by one multi-row `INSERT … SELECT FROM unnest(…)`, so a
+batch is never left with some of its records. Each record is a job like any other: it is claimed
+with `FOR UPDATE SKIP LOCKED`, retried with a backoff, and runs again after the claim expires when
+the server stops, and the project's jobs take turns with those of other projects. A record's
+document id is chosen when the batch is queued, so a retry writes the same PDF key and
+makes no second document. The template is stored once with the batch, not in every record. Batch
+records do not count toward the 32 active and 1,000 daily jobs a project may queue by hand; a
+project may have 20,000 records waiting or running and queue 100,000 a day, beyond which a batch is
+refused with `429 job_quota`. With `"webhook": true`, and a receiver configured for the project
+below, one `batch.<state>` notice (`batch.succeeded`, `batch.partial` or `batch.failed`) is sent
+when the batch finishes, signed as the job notices are; without a receiver the flag is ignored.
+
+A worker renders one record at a time, so a batch of 1,000 invoices of two pages takes about half a
+minute on one process; start more replicas to share a larger one.
+
+Every worker keeps up to 64 parsed templates (16 MiB of template text at most), the least recently
+used dropped first, so the template of a batch is parsed once by each worker instead of once for
+each record.
+
+The processor time per PDF, measured with `python3 scripts/check-batches.py --measure` on one
+Linux host (Docker, cgroup v2; the gallery `invoice`, two pages, 1,000 records one at a time,
+median of three rounds, from the containers' cgroup counters):
+
+| 1,000 PDFs | Pressjet container | Pressjet, PostgreSQL and MinIO |
+| --- | --- | --- |
+| single renders, `POST /v1/templates/invoice/render` | 2.0 ms per PDF | 2.1 ms per PDF |
+| single renders that keep the PDF (`"store": true`) | 4.4 ms per PDF | 9.1 ms per PDF |
+| one batch of 1,000 records (`"output": "files"`) | 4.5 ms per PDF | 13.8 ms per PDF |
+
+A batch keeps every PDF as a document, so it is compared with the renders that keep theirs: the
+Pressjet process spends the same, 4.4 and 4.5 ms per PDF (a stored PDF is counted for its pages by
+a worker and uploaded to the store), but PostgreSQL and MinIO together spend about half as much
+again for a batch (the share of each was not measured separately). Next to renders that keep nothing, a batch is not cheaper: it
+spends 2.2 times the CPU of the Pressjet container, and the cost is the persistence a batch gives
+(its records survive a restart, and its PDFs are kept) rather than rendering. A batch is chosen
+for that, and for its single request, not for a saving of processor time.
+
 ## Where PDFs are kept
 
 A succeeded job's PDF goes to the artifact store chosen with `PRESSJET_ARTIFACT_STORE`: the table
@@ -103,4 +174,13 @@ SHA-256, an API download, a redirect download and a MinIO outage.
 
 ```sh
 python3 scripts/check-artifact-store.py target/release/pressjet
+```
+
+Batches are checked against the whole stack of `deploy/storage.compose.yml`, which the check builds
+from this checkout, starts and removes (Docker with Compose is needed): a batch of 1,000 records,
+one with an invalid record, a merged PDF with 1,000 bookmarks, a repeated request, and the server
+killed in the middle of a batch and started again.
+
+```sh
+python3 scripts/check-batches.py
 ```

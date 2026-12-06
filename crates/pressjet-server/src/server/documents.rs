@@ -155,7 +155,7 @@ fn valid_id(id: &str) -> bool {
     })
 }
 
-fn new_id() -> Result<String, Failure> {
+pub(super) fn new_id() -> Result<String, Failure> {
     let mut random = [0_u8; ID_BYTES];
     getrandom::fill(&mut random).map_err(|_| Failure::new(500, "internal_error"))?;
     Ok(format!("{PREFIX}{}", hex(&random)))

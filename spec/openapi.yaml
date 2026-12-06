@@ -1198,6 +1198,62 @@ paths:
             Location:
               schema: { type: string, format: uri }
         default: { $ref: "#/components/responses/Problem" }
+  /v1/templates/{id}/batch:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string } }
+    post:
+      operationId: enqueueBatch
+      summary: Render one stored template for many records
+      description: |
+        Queues one durable job for each record, all in one transaction, and answers `202` with the
+        batch. A record that fails fails alone: the others complete, and the batch ends `partial`
+        with the failed record's `index` and reason in `errors`. With `"output": "files"` each
+        record's PDF is kept as a saved document (labelled with the batch and the record's index);
+        with `"merged"` the PDFs are joined, in record order, into one document with a bookmark
+        for each record, once the last record has finished. The merged PDF may have at most
+        `PRESSJET_MAX_PAGES` pages and `PRESSJET_MAX_RESPONSE_BYTES` bytes. Needs a secret key and
+        the durable jobs database; without it 409 `storage_unavailable`. A request holds 1 to
+        10,000 records and is limited by the request size limit; a project may have 20,000 records
+        waiting or running and queue 100,000 a day (429 `job_quota`). The same `idempotencyKey`
+        with the same request answers `200` with the batch already queued; with another request,
+        409 `idempotency_conflict`. A batch is kept for 30 days after it finishes.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/BatchRequest" }
+      responses:
+        "202":
+          description: The batch is queued
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/BatchQueued" }
+        "200":
+          description: "A repeated request: the batch it made"
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/BatchQueued" }
+        default: { $ref: "#/components/responses/Problem" }
+  /v1/batches/{id}:
+    parameters:
+      - { name: id, in: path, required: true, schema: { $ref: "#/components/schemas/BatchId" } }
+    get:
+      operationId: getBatch
+      summary: Get a batch's progress and outcome
+      description: |
+        While the batch runs, its counts grow. When it has finished, `state` is `succeeded` (every
+        record), `partial` (some), or `failed` (none, or a merge that did not produce its PDF).
+        `errors` lists up to 1,000 failed records by `index` (their position in `records`, from
+        zero); a merge that failed has the index `null`. `documents` holds the ids of the records
+        that succeeded, in record order, or `merged` the id of the one merged document. Another
+        project's batch answers 404 `not_found`.
+      responses:
+        "200":
+          description: The batch
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Batch" }
+        default: { $ref: "#/components/responses/Problem" }
 components:
   parameters:
     StoreIdempotency:
@@ -1755,6 +1811,75 @@ components:
           format: date-time
           description: When the document and its PDF are removed; null keeps them until deleted.
         metadata: { $ref: "#/components/schemas/DocumentMetadata" }
+    BatchId:
+      type: string
+      pattern: '^bat_[0-9a-f]{32}$'
+    BatchRequest:
+      type: object
+      additionalProperties: false
+      required: [records, idempotencyKey]
+      properties:
+        version:
+          { $ref: "#/components/schemas/Version", description: "Optional here; the SDKs of some languages send it." }
+        records:
+          type: array
+          minItems: 1
+          maxItems: 10000
+          items: { type: object, description: "The record's data, as `data` of a template render." }
+        output:
+          enum: [files, merged]
+          default: files
+        idempotencyKey:
+          type: string
+          pattern: '^[A-Za-z0-9._-]{1,128}$'
+          description: The `Idempotency-Key` header is taken instead when this is absent.
+        webhook:
+          type: boolean
+          default: false
+          description: |
+            Sends one `batch.<state>` notice to the project's receiver when the batch finishes, if
+            the operator configured one for the project in `PRESSJET_JOBS_WEBHOOKS_FILE`; without
+            a receiver it is ignored.
+    BatchQueued:
+      type: object
+      additionalProperties: false
+      required: [id, state, total, output, url]
+      properties:
+        id: { $ref: "#/components/schemas/BatchId" }
+        state: { enum: [running, succeeded, partial, failed] }
+        total: { type: integer, minimum: 1, maximum: 10000 }
+        output: { enum: [files, merged] }
+        url: { type: string, description: "The batch's path: /v1/batches/{id}." }
+    BatchError:
+      type: object
+      additionalProperties: false
+      required: [index, code, detail]
+      properties:
+        index: { type: [integer, "null"], minimum: 0 }
+        code: { type: [string, "null"] }
+        detail: { type: [string, "null"] }
+    Batch:
+      type: object
+      additionalProperties: false
+      required: [id, state, output, total, succeeded, failed, errors, url, createdAt, finishedAt]
+      properties:
+        id: { $ref: "#/components/schemas/BatchId" }
+        state: { enum: [running, succeeded, partial, failed] }
+        output: { enum: [files, merged] }
+        total: { type: integer, minimum: 1, maximum: 10000 }
+        succeeded: { type: integer, minimum: 0 }
+        failed: { type: integer, minimum: 0 }
+        errors: { type: array, maxItems: 1000, items: { $ref: "#/components/schemas/BatchError" } }
+        documents:
+          type: array
+          items: { $ref: "#/components/schemas/DocumentId" }
+          description: With `files`, the documents of the records that succeeded, in record order.
+        merged:
+          $ref: "#/components/schemas/DocumentId"
+          description: With `merged`, the joined document once the batch has finished.
+        url: { type: string }
+        createdAt: { type: string, format: date-time }
+        finishedAt: { type: [string, "null"], format: date-time }
     Problem:
       type: object
       required: [type, title, status, code, requestId]

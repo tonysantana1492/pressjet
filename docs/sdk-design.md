@@ -142,6 +142,23 @@ the client's headers, with the same timeout and size limit. Any other redirect i
 A server without the durable jobs database refuses with `storage_unavailable`, which the
 integration case treats as a skip.
 
+## Batches
+
+The batches group wraps batch rendering: `pressjet.batches` in TypeScript, `client.Batches()` in Go,
+`$client->batches()` in PHP and `client.batches` in Python.
+
+| Method | Route | Returns |
+| --- | --- | --- |
+| `render(templateId, records, { output?, idempotencyKey?, webhook? })` | `POST /v1/templates/{id}/batch` | `{ id, state, total, output, url }` |
+| `get(id)` | `GET /v1/batches/{id}` | `{ id, state, output, total, succeeded, failed, errors, documents \| merged, ... }` |
+
+`records` is a list of the `data` objects of a template render, at most 10,000. `output` is
+`files` (the default) or `merged`. A call without an `idempotencyKey` sends a new random one and keeps
+it across its retries, so a retry after a lost answer gets the same batch instead of a second one.
+Batch ids are checked against `bat_` and 32 hexadecimal digits before a request is sent. A batch
+runs in the background: poll `get` until `state` is not `running`; the documents it made are read
+with the documents group.
+
 ## Errors
 
 - `PressjetError` (or the idiomatic equivalent) for every problem answer, with `status`, `code`,

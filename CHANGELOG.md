@@ -33,6 +33,16 @@ All notable changes are listed here. The format follows
   `PRESSJET_ARTIFACT_RETENTION_DAYS`. Without the durable jobs database `store` answers
   `409 storage_unavailable`; requests without it are unchanged. The four SDKs add a
   `documents` group.
+- Batch rendering. `POST /v1/templates/{id}/batch` renders one stored template for 1 to 10,000
+  records and answers `202` with a batch; `GET /v1/batches/{id}` reports its state (`running`,
+  `succeeded`, `partial` or `failed`), counts, the `index` and reason of each failed record, and its
+  documents. Every record is a durable job, queued with the batch in one transaction, so a record
+  that fails fails alone and a stopped server leaves the rest to be claimed again.
+  `"output": "files"` keeps each record's PDF as a saved document; `"merged"` joins them in
+  record order into one document with a bookmark for each record, once the last record has
+  finished. The same `idempotencyKey` answers the same batch. The worker keeps up to 64 parsed
+  templates, so a batch parses its template once per worker. Needs the durable jobs database;
+  requests without it, and every other route, are unchanged. The four SDKs add a `batches` group.
 - Single-use render tickets and links. `"singleUse": true` spends a ticket on its first successful
   answer (`409 ticket_used` afterwards). The durable jobs database remembers spent tickets for every
   replica; `PRESSJET_TICKET_SINGLE_USE=memory` remembers them in a single replica. `"link": true`

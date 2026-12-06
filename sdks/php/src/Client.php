@@ -608,6 +608,19 @@ class Client
     }
 
     /**
+     * Batches: one stored template rendered for many records, in the background
+     * (`POST /v1/templates/{id}/batch` and `/v1/batches/{id}`). Needs a secret key and a server
+     * with the durable jobs database.
+     */
+    public function batches(): Batches
+    {
+        return new Batches(
+            fn(string $path, array $payload, ?RequestOptions $options): array => $this->json($this->post($path, $payload, $options)),
+            fn(string $path, ?RequestOptions $options): array => $this->json($this->send('GET', $path, null, $options)),
+        );
+    }
+
+    /**
      * A render ticket (`POST /v1/tickets`), asked for with this client's secret key. `$operation`
      * is `generate`, `html`, `preview`, `check` or `template-render`. `$settings` may hold
      * `template` (for `template-render`), `body` (the exact request the browser will send: the
