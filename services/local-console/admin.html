@@ -1,0 +1,295 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; connect-src 'self'; base-uri 'none'; form-action 'none'">
+<title>PressJet Console</title>
+<style>
+:root {
+  color-scheme: light dark;
+  --paper: #f6f1e7; --card: #fffdf8; --ink: #1b1a17; --muted: #5d584d; --line: #d9d0bd;
+  --orange: #e8590c; --key: #1b1a17; --keytext: #fffdf8; --ok: #1d6b3a; --bad: #a4261b; --tagbg: #ece4d0;
+  font: 16px/1.45 system-ui, sans-serif;
+}
+@media (prefers-color-scheme: dark) {
+  :root { --paper: #15140f; --card: #1f1d17; --ink: #f1ebdd; --muted: #b3ab97; --line: #3a362b;
+          --key: #f1ebdd; --keytext: #15140f; --ok: #6fcf97; --bad: #ff8a7a; --tagbg: #2c2a21; }
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--paper); color: var(--ink); }
+header { background: var(--card); border-bottom: 1px solid var(--line); padding: .75rem 1rem; }
+header h1 { margin: 0 0 .5rem; font-size: 1.15rem; letter-spacing: .02em; }
+.bar { display: grid; grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr)); gap: .5rem .75rem; }
+label { display: grid; gap: .2rem; font-size: .85rem; color: var(--muted); min-width: 0; }
+input, select, textarea { font: inherit; color: var(--ink); background: var(--paper); border: 1px solid var(--line);
+  border-radius: 4px; padding: .45rem .55rem; width: 100%; min-width: 0; }
+textarea { font: .85rem/1.4 ui-monospace, monospace; min-height: 14rem; resize: vertical; }
+nav { display: flex; flex-wrap: wrap; gap: .4rem; padding: .75rem 1rem 0; }
+nav button.on { outline: 2px solid var(--ink); outline-offset: 2px; }
+button { font: inherit; font-weight: 600; background: var(--key); color: var(--keytext); border: 0;
+  border-bottom: 3px solid var(--orange); border-radius: 4px; padding: .45rem .9rem; cursor: pointer; }
+button:disabled { opacity: .5; cursor: default; }
+button.quiet { background: transparent; color: var(--ink); border: 1px solid var(--line); border-bottom: 3px solid var(--orange); }
+main { padding: 1rem; max-width: 72rem; margin: 0 auto; display: grid; gap: 1rem; }
+#view { display: grid; gap: 1rem; min-width: 0; }
+section { background: var(--card); border: 1px solid var(--line); border-radius: 6px; padding: 1rem; min-width: 0; }
+h2 { margin: 0 0 .75rem; font-size: 1.05rem; }
+.form { display: grid; grid-template-columns: repeat(auto-fit, minmax(12rem, 1fr)); gap: .6rem; align-items: end; margin-top: .75rem; }
+.rows { display: grid; gap: 0; }
+.row { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1.2fr) minmax(0, 2fr) auto; gap: .5rem .75rem;
+  padding: .55rem 0; border-top: 1px solid var(--line); align-items: center; }
+.row:first-child { border-top: 0; }
+.row > * { overflow-wrap: anywhere; min-width: 0; }
+.muted { color: var(--muted); font-size: .85rem; }
+code { font: .85rem ui-monospace, monospace; }
+.tag { display: inline-block; background: var(--tagbg); border-radius: 2px; padding: .05rem .45rem; font-size: .8rem; margin-right: .3rem; }
+.tag.ok { color: var(--ok); } .tag.bad { color: var(--bad); }
+.notice { border-left: 4px solid var(--orange); padding: .6rem .8rem; background: var(--tagbg); border-radius: 0 4px 4px 0; overflow-wrap: anywhere; margin-top: .75rem; }
+.notice.bad { border-color: var(--bad); }
+.notice pre { margin: .4rem 0 0; white-space: pre-wrap; overflow-wrap: anywhere; font: .85rem ui-monospace, monospace; }
+pre.notice { white-space: pre-wrap; font: .85rem ui-monospace, monospace; }
+.secret { font: 1rem ui-monospace, monospace; word-break: break-all; background: var(--paper); border: 1px dashed var(--ink); padding: .5rem; margin: .5rem 0; }
+.actions { display: flex; flex-wrap: wrap; gap: .5rem; margin-top: .75rem; }
+.editor { display: grid; grid-template-columns: repeat(auto-fit, minmax(18rem, 1fr)); gap: .75rem; margin-top: .75rem; }
+.pages { display: grid; grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr)); gap: .75rem; margin-top: .75rem; }
+.pages img { width: 100%; height: auto; border: 1px solid var(--line); background: #fff; }
+.bar-track { background: var(--tagbg); border-radius: 2px; height: .7rem; }
+.bar-fill { background: var(--orange); height: 100%; border-radius: 2px; }
+.day { grid-template-columns: 7rem 4rem minmax(0, 1fr) 11rem; }
+@media (max-width: 40rem) {
+  .row, .day { grid-template-columns: minmax(0, 1fr); gap: .2rem; }
+  main { padding: .75rem; } section { padding: .8rem; }
+}
+</style>
+</head>
+<body>
+<header>
+  <h1>PressJet Console</h1>
+  <div class="bar">
+    <label>Console key <input id="console-key" type="password" autocomplete="off"></label>
+    <label>Project <select id="project"><option value="">No project</option></select></label>
+    <label>Project key, for preview and documents <input id="project-key" type="password" autocomplete="off" placeholder="pj_sk_..."></label>
+  </div>
+</header>
+<nav id="tabs"></nav>
+<main><div id="view"></div></main>
+<script>
+'use strict';
+const $ = (id) => document.getElementById(id);
+const h = (tag, props, ...kids) => {
+  const node = document.createElement(tag);
+  for (const [name, value] of Object.entries(props || {})) {
+    if (name.startsWith('on')) node.addEventListener(name.slice(2), value);
+    else if (name === 'class') node.className = value;
+    else if (value !== false && value != null) node.setAttribute(name, value);
+  }
+  for (const kid of kids.flat()) if (kid != null && kid !== false) node.append(kid);
+  return node;
+};
+const state = {view: 'projects', projects: [], orgs: []};
+const q = (params) => {
+  const text = new URLSearchParams(Object.entries(params).filter(([, v]) => v)).toString();
+  return text ? '?' + text : '';
+};
+
+async function api(method, path, body, projectKey) {
+  const headers = {'Content-Type': 'application/json', Authorization: 'Bearer ' + $('console-key').value};
+  if (projectKey) headers['X-Project-Key'] = $('project-key').value;
+  const response = await fetch(path, {method, headers, body: body === undefined ? undefined : JSON.stringify(body)});
+  let data = {};
+  try { data = await response.json(); } catch (_) { /* not JSON */ }
+  if (!response.ok) {
+    const error = new Error(data.detail || data.error || data.title || data.code || ('Request failed: ' + response.status));
+    error.problem = data;
+    throw error;
+  }
+  return data;
+}
+function problem(error) {
+  const data = error.problem || {};
+  const extra = [data.code && 'code: ' + data.code, data.requestId && 'request: ' + data.requestId].filter(Boolean).join('   ');
+  return h('div', {class: 'notice bad', role: 'alert'}, h('strong', {}, error.message), extra && h('pre', {}, extra),
+    Array.isArray(data.diagnostics) && h('pre', {}, data.diagnostics.map((d) => (d.pointer || '') + ' ' + (d.message || d.code || '')).join('\n')));
+}
+async function guarded(target, work) {
+  target.replaceChildren(h('p', {class: 'muted'}, 'Working'));
+  try { target.replaceChildren(...[await work()].flat().filter(Boolean)); }
+  catch (error) { target.replaceChildren(problem(error)); }
+}
+const rowsOf = (items, row) => h('div', {class: 'rows'}, items.length ? items.map(row) : h('p', {class: 'muted'}, 'Nothing here yet.'));
+const bytes = (n) => n < 1024 ? n + ' B' : n < 1048576 ? (n / 1024).toFixed(1) + ' KiB' : (n / 1048576).toFixed(1) + ' MiB';
+const field = (label, input) => h('label', {}, label, input);
+const needProject = () => $('project').value ? null : h('section', {}, h('div', {class: 'notice'}, 'Choose a project first, or create one under Projects.'));
+
+async function loadProjects() {
+  const [orgs, projects] = await Promise.all([api('GET', '/admin/orgs?limit=200'), api('GET', '/admin/projects?limit=200')]);
+  state.orgs = orgs.orgs; state.projects = projects.projects;
+  const chosen = $('project').value;
+  $('project').replaceChildren(h('option', {value: ''}, 'No project'),
+    ...state.projects.map((p) => h('option', {value: p.id}, p.name + ' (' + p.id + ')')));
+  $('project').value = state.projects.some((p) => p.id === chosen) ? chosen : '';
+}
+
+const views = {
+  async organizations() {
+    const name = h('input', {maxlength: 120}), plan = h('input', {value: 'default'});
+    const result = h('div');
+    return h('section', {}, h('h2', {}, 'Organizations'),
+      rowsOf(state.orgs, (o) => h('div', {class: 'row'}, h('strong', {}, o.name), h('span', {}, h('span', {class: 'tag'}, o.plan)), h('code', {}, o.id), h('span'))),
+      h('div', {class: 'form'}, field('Name', name), field('Plan', plan),
+        h('button', {onclick: () => guarded(result, async () => {
+          await api('POST', '/admin/orgs', {name: name.value, plan: plan.value || undefined});
+          await show('organizations');
+        })}, 'Create organization')), result);
+  },
+  async projects() {
+    const org = h('select', {}, state.orgs.map((o) => h('option', {value: o.id}, o.name)));
+    const name = h('input', {maxlength: 120});
+    const result = h('div');
+    return h('section', {}, h('h2', {}, 'Projects'),
+      rowsOf(state.projects, (p) => h('div', {class: 'row'}, h('strong', {}, p.name), h('span', {class: 'muted'}, p.org), h('code', {}, p.id),
+        h('button', {class: 'quiet', onclick: () => { $('project').value = p.id; show('keys'); }}, 'Open'))),
+      h('div', {class: 'form'}, field('Organization', org), field('Name', name),
+        h('button', {onclick: () => guarded(result, async () => {
+          await api('POST', '/admin/projects', {org: org.value, name: name.value});
+          await show('projects');
+        })}, 'Create project')), result);
+  },
+  async keys() {
+    const missing = needProject(); if (missing) return missing;
+    const project = $('project').value;
+    const secretBox = h('div'), result = h('div'), holder = h('div');
+    const name = h('input', {maxlength: 120, value: 'server'});
+    const kind = h('select', {}, h('option', {value: 'secret'}, 'Secret (servers)'), h('option', {value: 'publishable'}, 'Publishable (browsers)'));
+    const origins = h('input', {placeholder: 'https://app.example.com (publishable keys)'});
+    const reload = async () => {
+      const found = await api('GET', '/admin/keys' + q({project, limit: 200}));
+      holder.replaceChildren(rowsOf(found.keys, (k) => h('div', {class: 'row'}, h('strong', {}, k.name || '(unnamed)'),
+        h('span', {}, h('span', {class: 'tag'}, k.kind), k.revokedAt && h('span', {class: 'tag bad'}, 'revoked')), h('code', {}, k.id),
+        k.revokedAt ? h('span') : h('button', {class: 'quiet', onclick: () => guarded(result, async () => {
+          await api('DELETE', '/admin/keys/' + encodeURIComponent(k.id)); await reload();
+        })}, 'Revoke'))));
+    };
+    await reload();
+    const issue = h('button', {onclick: () => guarded(result, async () => {
+      const body = {project, name: name.value, kind: kind.value};
+      if (kind.value === 'publishable') body.allowedOrigins = origins.value.split(',').map((s) => s.trim()).filter(Boolean);
+      const key = await api('POST', '/admin/keys', body);
+      const clear = () => secretBox.replaceChildren();
+      secretBox.replaceChildren(h('div', {class: 'notice'}, h('strong', {}, 'Copy this key now. It is shown once and cannot be shown again.'),
+        h('div', {class: 'secret'}, key.secret),
+        h('div', {class: 'actions'},
+          h('button', {onclick: () => navigator.clipboard && navigator.clipboard.writeText(key.secret)}, 'Copy'),
+          key.kind === 'secret' && h('button', {class: 'quiet', onclick: () => { $('project-key').value = key.secret; clear(); }}, 'Use for preview and documents'),
+          h('button', {class: 'quiet', onclick: clear}, 'I have saved it'))));
+      await reload();
+    })}, 'Issue key');
+    return h('section', {}, h('h2', {}, 'Keys'), secretBox, holder,
+      h('div', {class: 'form'}, field('Name', name), field('Kind', kind), field('Allowed origins', origins), issue), result);
+  },
+  async templates() {
+    const missing = needProject(); if (missing) return missing;
+    const project = $('project').value;
+    const data = await api('GET', '/admin/projects/' + encodeURIComponent(project) + '/templates?limit=200');
+    const id = h('input', {value: 'invoice', maxlength: 64});
+    const source = h('textarea', {spellcheck: 'false', 'aria-label': 'Template JSON'});
+    const sample = h('textarea', {spellcheck: 'false', 'aria-label': 'Sample data JSON'}, '{}');
+    const diagnostics = h('div'), revisions = h('div'), pages = h('div', {class: 'pages'});
+    const parse = (text, what) => { try { return JSON.parse(text); } catch (e) { throw new Error(what + ' is not valid JSON: ' + e.message); } };
+    const base = () => '/admin/projects/' + encodeURIComponent(project) + '/templates/' + encodeURIComponent(id.value);
+    const loadRevisions = () => guarded(revisions, async () => {
+      const found = await api('GET', base());
+      return rowsOf(found.revisions, (r) => h('div', {class: 'row'}, h('strong', {}, 'Revision ' + r.revision),
+        h('span', {}, r.active && h('span', {class: 'tag ok'}, 'active')), h('code', {}, r.digest.slice(0, 12)),
+        h('span', {class: 'actions'}, h('button', {class: 'quiet', onclick: () => guarded(diagnostics, async () => {
+          const one = await api('GET', base() + '?revision=' + r.revision);
+          source.value = JSON.stringify(one.template, null, 2);
+        })}, 'Load'), !r.active && h('button', {class: 'quiet', onclick: () => guarded(diagnostics, async () => {
+          await api('POST', base() + '/activate', {revision: r.revision}); await loadRevisions();
+          return h('div', {class: 'notice'}, 'Revision ' + r.revision + ' is active.');
+        })}, 'Activate'))));
+    });
+    const store = (activate) => { pages.replaceChildren(); return guarded(diagnostics, async () => {
+      const saved = await api('PUT', base() + (activate ? '?activate=true' : ''), parse(source.value, 'The template'));
+      await loadRevisions();
+      return h('div', {class: 'notice'}, 'Stored revision ' + saved.revision + (saved.active ? ' and activated it.' : '. It is not active yet.'));
+    }); };
+    const preview = () => { diagnostics.replaceChildren(); return guarded(pages, async () => {
+      const done = await api('POST', '/key/preview', {project, template: parse(source.value, 'The template'), sample: parse(sample.value, 'The sample data')}, true);
+      const images = done.pages.filter((p) => /^data:image\/png;base64,[A-Za-z0-9+\/=]+$/.test(p.dataUrl));
+      return images.map((p) => h('img', {src: p.dataUrl, alt: 'Page ' + p.pageNumber + ' of ' + done.totalPages}));
+    }); };
+    const open = (row) => h('div', {class: 'row'}, h('strong', {}, row.id),
+      h('span', {}, h('span', {class: 'tag'}, 'latest ' + row.latestRevision), row.activeRevision == null ? h('span', {class: 'tag'}, 'inactive') : h('span', {class: 'tag ok'}, 'active ' + row.activeRevision)),
+      h('span'), h('button', {class: 'quiet', onclick: () => { id.value = row.id; guarded(diagnostics, async () => {
+        const found = await api('GET', '/admin/projects/' + encodeURIComponent(project) + '/templates/' + encodeURIComponent(row.id));
+        const rev = found.revisions.find((r) => r.active) || found.revisions[0];
+        if (rev) source.value = JSON.stringify((await api('GET', base() + '?revision=' + rev.revision)).template, null, 2);
+        await loadRevisions();
+      }); }}, 'Edit'));
+    return [h('section', {}, h('h2', {}, 'Templates'), rowsOf(data.templates.filter((t) => t.id !== 'preview-draft'), open),
+      h('p', {class: 'muted'}, 'Preview stores the draft as the scratch template "preview-draft", renders it with the project key and shows the pages. It never changes the template you are editing.')),
+      h('section', {}, h('h2', {}, 'Editor'),
+        h('div', {class: 'form'}, field('Template ID', id)),
+        h('div', {class: 'editor'}, field('Template', source), field('Sample data', sample)),
+        h('div', {class: 'actions'}, h('button', {onclick: preview}, 'Preview'), h('button', {class: 'quiet', onclick: () => store(false)}, 'Store revision'),
+          h('button', {onclick: () => store(true)}, 'Store and activate'), h('button', {class: 'quiet', onclick: loadRevisions}, 'Show revisions')),
+        diagnostics, pages, revisions)];
+  },
+  async usage() {
+    const missing = needProject(); if (missing) return missing;
+    const project = $('project').value;
+    const today = new Date().toISOString().slice(0, 10);
+    const from = h('input', {type: 'date', value: today.slice(0, 8) + '01'}), to = h('input', {type: 'date', value: today});
+    const out = h('div');
+    const run = () => guarded(out, async () => {
+      const report = await api('GET', '/admin/projects/' + encodeURIComponent(project) + '/usage' + q({from: from.value, to: to.value}));
+      const top = Math.max(1, ...report.perDay.map((d) => d.operations));
+      return [h('p', {}, h('span', {class: 'tag'}, report.totals.operations + ' operations'), h('span', {class: 'tag'}, report.totals.pages + ' pages'), h('span', {class: 'tag'}, bytes(report.totals.bytes))),
+        rowsOf(report.perDay, (d) => h('div', {class: 'row day'}, h('code', {}, d.day), h('strong', {}, String(d.operations)),
+          h('div', {class: 'bar-track'}, h('div', {class: 'bar-fill', style: 'width:' + Math.round(100 * d.operations / top) + '%'})), h('span', {class: 'muted'}, d.pages + ' pages, ' + bytes(d.bytes))))];
+    });
+    setTimeout(run, 0);
+    return h('section', {}, h('h2', {}, 'Usage per day'), h('div', {class: 'form'}, field('From', from), field('To', to), h('button', {onclick: run}, 'Show usage')), out);
+  },
+  async documents() {
+    const listing = h('div'), batchOut = h('div');
+    const id = h('input', {placeholder: 'bat_...'});
+    const load = () => guarded(listing, async () => {
+      const found = await api('GET', '/key/documents?limit=50', undefined, true);
+      return rowsOf(found.documents, (d) => h('div', {class: 'row'}, h('code', {}, d.id), h('span', {}, h('span', {class: 'tag'}, d.pages + ' pages'), h('span', {class: 'tag'}, bytes(d.bytes))),
+        h('span', {class: 'muted'}, d.createdAt + (d.expiresAt ? ', expires ' + d.expiresAt : '')), h('span')));
+    });
+    const check = () => guarded(batchOut, async () => {
+      const b = await api('GET', '/key/batches/' + encodeURIComponent(id.value.trim()), undefined, true);
+      const done = b.succeeded + b.failed;
+      return [h('p', {}, h('span', {class: 'tag ' + (b.state === 'succeeded' ? 'ok' : b.state === 'failed' ? 'bad' : '')}, b.state),
+          h('span', {class: 'tag'}, done + ' of ' + b.total), h('span', {class: 'tag ok'}, b.succeeded + ' succeeded'), b.failed ? h('span', {class: 'tag bad'}, b.failed + ' failed') : null),
+        h('div', {class: 'bar-track'}, h('div', {class: 'bar-fill', style: 'width:' + Math.round(100 * done / Math.max(1, b.total)) + '%'})),
+        b.errors.length ? h('pre', {class: 'notice bad'}, b.errors.slice(0, 20).map((e) => '#' + e.index + ' ' + (e.code || '') + ' ' + (e.detail || e.message || '')).join('\n')) : null];
+    });
+    setTimeout(load, 0);
+    return [h('section', {}, h('h2', {}, 'Saved documents'), h('p', {class: 'muted'}, 'Listed with the project key above, because documents belong to a key\'s project.'),
+      h('div', {class: 'actions'}, h('button', {onclick: load}, 'Refresh')), listing),
+      h('section', {}, h('h2', {}, 'Batch status'), h('div', {class: 'form'}, field('Batch ID', id), h('button', {onclick: check}, 'Check batch')), batchOut)];
+  },
+};
+const names = {organizations: 'Organizations', projects: 'Projects', keys: 'Keys', templates: 'Templates', usage: 'Usage', documents: 'Documents'};
+async function show(view) {
+  state.view = view;
+  for (const button of $('tabs').children) button.className = button.dataset.view === view ? 'quiet on' : 'quiet';
+  const target = $('view');
+  target.replaceChildren(h('p', {class: 'muted'}, 'Working'));
+  try {
+    await loadProjects();
+    target.replaceChildren(...[await views[view]()].flat());
+  } catch (error) { target.replaceChildren(problem(error)); }
+}
+$('tabs').replaceChildren(...Object.entries(names).map(([view, label]) => h('button', {class: 'quiet', 'data-view': view, onclick: () => show(view)}, label)));
+$('project').addEventListener('change', () => { if (state.view !== 'organizations' && state.view !== 'projects') show(state.view); });
+$('console-key').addEventListener('change', () => show(state.view));
+show('projects');
+</script>
+</body>
+</html>

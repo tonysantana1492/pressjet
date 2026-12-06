@@ -1,5 +1,6 @@
 """Run the PressJet console locally with the standard Python library."""
 from contextlib import contextmanager
+import base64
 import hashlib
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
@@ -12,6 +13,9 @@ import subprocess
 import tempfile
 import threading
 import time
+import urllib.error
+import urllib.parse
+import urllib.request
 import uuid
 
 DB = Path(os.getenv("PRESSJET_CONSOLE_DB", "console.sqlite3"))
@@ -20,6 +24,37 @@ CLI = os.getenv("PRESSJET_BINARY", "pressjet")
 ID = re.compile(r"[a-z0-9][a-z0-9-]{0,63}")
 WORKERS = threading.BoundedSemaphore(2)
 LIMIT = 1024 * 1024
+# Admin mode: the console is a server-side proxy, so the admin token never reaches the browser.
+ADMIN_URL = os.getenv("PRESSJET_ADMIN_URL", "").rstrip("/")
+ADMIN_TOKEN_FILE = os.getenv("PRESSJET_ADMIN_TOKEN_FILE", "")
+ADMIN_TOKEN = ""
+UPSTREAM_LIMIT = 24 * 1024 * 1024
+SEGMENT = r"[A-Za-z0-9_-]{1,80}"
+# (method, console path after /admin/, upstream path, query names that are forwarded)
+ADMIN_ROUTES = [
+    ("GET", "orgs", "orgs", ("limit", "after")),
+    ("POST", "orgs", "orgs", ()),
+    ("GET", "projects", "projects", ("org", "limit", "after")),
+    ("POST", "projects", "projects", ()),
+    ("GET", "keys", "keys", ("project", "limit", "after")),
+    ("POST", "keys", "keys", ()),
+    ("DELETE", f"keys/({SEGMENT})", "keys/{}", ()),
+    ("GET", f"projects/({SEGMENT})/templates", "projects/{}/templates", ("limit", "after")),
+    ("GET", f"projects/({SEGMENT})/templates/({SEGMENT})", "projects/{}/templates/{}", ("revision",)),
+    ("PUT", f"projects/({SEGMENT})/templates/({SEGMENT})", "projects/{}/templates/{}", ("activate",)),
+    ("POST", f"projects/({SEGMENT})/templates/({SEGMENT})/activate", "projects/{}/templates/{}/activate", ()),
+    ("GET", f"projects/({SEGMENT})/usage", "projects/{}/usage", ("from", "to")),
+]
+QUERY_VALUE = re.compile(r"[A-Za-z0-9_.:-]{1,200}")
+SCRATCH = "preview-draft"
+
+
+class NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, *_args, **_kwargs):
+        return None
+
+
+OPENER = urllib.request.build_opener(NoRedirect)
 
 
 class Problem(Exception):
@@ -77,6 +112,39 @@ def job(template, data, *, check_only=False):
         WORKERS.release()
 
 
+def upstream(method, path, *, token, body=None):
+    """One bounded call to the Pressjet server; returns (status, bytes, content type)."""
+    data = None if body is None else compact(body).encode()
+    headers = {"Authorization": f"Bearer {token}"}
+    if data is not None or method in ("POST", "PUT"):
+        headers["Content-Type"] = "application/json"
+        data = data or b""
+    request = urllib.request.Request(ADMIN_URL + path, data, headers, method=method)
+    try:
+        response = OPENER.open(request, timeout=30)
+    except urllib.error.HTTPError as error:
+        response = error
+    except (urllib.error.URLError, OSError) as error:
+        raise Problem(502, "The Pressjet server could not be reached") from error
+    with response:
+        content = response.read(UPSTREAM_LIMIT + 1)
+        if len(content) > UPSTREAM_LIMIT:
+            raise Problem(502, "The Pressjet server answered with too much data")
+        return response.status, content, response.headers.get_content_type()
+
+
+def usage_per_day(report):
+    """Sum every operation of each day, so the console shows one row per day."""
+    days = []
+    for day in report.get("days", []):
+        total = {"operations": 0, "pages": 0, "bytes": 0}
+        for counts in day.get("byOperation", {}).values():
+            for name in total:
+                total[name] += int(counts.get(name, 0))
+        days.append({"day": day.get("day"), **total})
+    return days
+
+
 class Console(BaseHTTPRequestHandler):
     def log_message(self, *_args):
         pass
@@ -122,7 +190,10 @@ class Console(BaseHTTPRequestHandler):
             if self.headers.get("Host") != expected or self.headers.get("Origin") not in (None, f"http://{expected}"):
                 raise Problem(403, "Open the console at its loopback address")
             if self.command == "GET" and self.path == "/":
-                return self.send(200, Path(__file__).with_name("index.html").read_bytes(), "text/html; charset=utf-8")
+                page = "admin.html" if ADMIN_TOKEN else "index.html"
+                return self.send(200, Path(__file__).with_name(page).read_bytes(), "text/html; charset=utf-8")
+            if ADMIN_TOKEN:
+                return self.admin_mode()
             parts = self.path.split("/")[1:]
             if self.command == "POST" and len(parts) == 3 and parts[0] == "render":
                 return self.render(*parts[1:])
@@ -142,7 +213,83 @@ class Console(BaseHTTPRequestHandler):
         except OSError:
             self.send(500, {"error": "Local renderer could not complete the request"})
 
-    do_GET = do_POST = do_DELETE = dispatch
+    do_GET = do_POST = do_PUT = do_DELETE = dispatch
+
+    def admin_mode(self):
+        if not secrets.compare_digest(self.bearer().encode(), ADMIN.encode()):
+            raise Problem(401, "Console key required")
+        url = urllib.parse.urlsplit(self.path)
+        path, query = url.path, urllib.parse.parse_qs(url.query, keep_blank_values=True)
+        if path.startswith("/key/"):
+            return self.project_key_route(path[5:], query)
+        if not path.startswith("/admin/"):
+            raise Problem(404, "Unknown route")
+        known = False
+        for method, pattern, target, names in ADMIN_ROUTES:
+            match = re.fullmatch(pattern, path[7:])
+            if not match:
+                continue
+            known = True
+            if method != self.command:
+                continue
+            pairs = []
+            for name in names:
+                for value in query.get(name, [])[:1]:
+                    if not QUERY_VALUE.fullmatch(value):
+                        raise Problem(400, f"Invalid {name}")
+                    pairs.append((name, value))
+            upstream_path = "/admin/v1/" + target.format(*match.groups()) + ("?" + urllib.parse.urlencode(pairs) if pairs else "")
+            body = self.body() if method in ("POST", "PUT") else None
+            status, content, kind = upstream(method, upstream_path, token=ADMIN_TOKEN, body=body)
+            return self.pass_through(status, content, kind, path)
+        raise Problem(405 if known else 404, "Unknown route")
+
+    def pass_through(self, status, content, kind, path=""):
+        if kind not in ("application/json", "application/problem+json"):
+            return self.send(502 if status < 400 else status, {"error": "The Pressjet server did not answer with JSON"})
+        if status == 200 and path.endswith("/usage"):
+            report = json.loads(content)
+            report["perDay"] = usage_per_day(report)
+            return self.send(200, report)
+        self.send(status, json.loads(content) if content else {})
+
+    def project_key(self):
+        key = self.headers.get("X-Project-Key", "")
+        if not re.fullmatch(r"pj_[a-z]{2}_[A-Za-z0-9_-]{20,80}", key):
+            raise Problem(400, "Paste a project key (pj_sk_...) first")
+        return key
+
+    def project_key_route(self, path, query):
+        key = self.project_key()
+        if self.command == "GET" and path == "documents":
+            pairs = [(n, query[n][0]) for n in ("limit", "after") if n in query and QUERY_VALUE.fullmatch(query[n][0])]
+            status, content, kind = upstream("GET", "/v1/documents" + ("?" + urllib.parse.urlencode(pairs) if pairs else ""), token=key)
+            return self.pass_through(status, content, kind)
+        if self.command == "GET" and re.fullmatch(r"batches/bat_[0-9a-f]{32}", path):
+            status, content, kind = upstream("GET", "/v1/" + path, token=key)
+            return self.pass_through(status, content, kind)
+        if self.command == "POST" and path == "preview":
+            return self.preview(key)
+        raise Problem(404, "Unknown route")
+
+    def preview(self, key):
+        """Preview a draft: store it as a scratch template, render it with the project's key and rasterize it."""
+        body = self.body()
+        project = body.get("project")
+        template, sample = body.get("template"), body.get("sample")
+        if not (isinstance(project, str) and re.fullmatch(SEGMENT, project) and isinstance(template, dict) and isinstance(sample, dict)):
+            raise Problem(400, "Send project, template and sample")
+        status, content, kind = upstream(
+            "PUT", f"/admin/v1/projects/{project}/templates/{SCRATCH}?activate=true", token=ADMIN_TOKEN, body=template)
+        if status >= 300:
+            return self.pass_through(status, content, kind)
+        status, pdf, kind = upstream("POST", f"/v1/templates/{SCRATCH}/render", token=key, body={"version": 1, "data": sample})
+        if status != 200 or kind != "application/pdf":
+            return self.pass_through(status, pdf, kind)
+        encoded = base64.b64encode(pdf).decode()
+        status, content, kind = upstream("POST", "/v1/rasterize", token=key,
+                                         body={"version": 1, "bytes": encoded, "options": {"scale": 1, "maximumPages": 4}})
+        self.pass_through(status, content, kind)
 
     def projects(self):
         with database() as db:
@@ -239,9 +386,20 @@ class Console(BaseHTTPRequestHandler):
 
 
 def main():
+    global ADMIN_TOKEN
     if len(ADMIN) < 32:
         raise SystemExit("Set PRESSJET_CONSOLE_KEY to at least 32 characters")
     os.umask(0o077)
+    if bool(ADMIN_URL) != bool(ADMIN_TOKEN_FILE):
+        raise SystemExit("Set both PRESSJET_ADMIN_URL and PRESSJET_ADMIN_TOKEN_FILE, or neither")
+    if ADMIN_URL:
+        if urllib.parse.urlsplit(ADMIN_URL).scheme not in ("http", "https"):
+            raise SystemExit("PRESSJET_ADMIN_URL must be an http or https URL")
+        with open(ADMIN_TOKEN_FILE, "rb") as handle:
+            ADMIN_TOKEN = handle.read(1025).decode().strip()
+        if not 32 <= len(ADMIN_TOKEN) <= 1024:
+            raise SystemExit("The admin token file must hold 32 to 1024 characters")
+        return serve()
     DB.parent.mkdir(parents=True, exist_ok=True)
     with database() as db:
         db.executescript("""
@@ -256,6 +414,10 @@ def main():
                 digest TEXT, status INTEGER, pages INTEGER, ms INTEGER, created INTEGER);
             CREATE INDEX IF NOT EXISTS usage_by_project ON usage (project,created);
         """)
+    serve()
+
+
+def serve():
     port = int(os.getenv("PRESSJET_CONSOLE_PORT", "8789"))
     server = ThreadingHTTPServer((os.getenv("PRESSJET_CONSOLE_BIND", "127.0.0.1"), port), Console)
     server.public_port = server.server_port

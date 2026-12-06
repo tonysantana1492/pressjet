@@ -9,8 +9,15 @@ services:
       PRESSJET_CONSOLE_BIND: 0.0.0.0
       PRESSJET_CONSOLE_DB: /state/console.sqlite3
       PRESSJET_CONSOLE_KEY: ${PRESSJET_CONSOLE_KEY:?set a local console key}
+      # Admin mode: set PRESSJET_ADMIN_URL and PRESSJET_ADMIN_TOKEN_PATH (a file readable by uid 65532).
+      # With neither, the console keeps its local SQLite mode.
+      PRESSJET_ADMIN_URL: ${PRESSJET_ADMIN_URL:-}
+      PRESSJET_ADMIN_TOKEN_FILE: ${PRESSJET_ADMIN_URL:+/run/secrets/admin-token}
     volumes:
       - console-state:/state
+      - ${PRESSJET_ADMIN_TOKEN_PATH:-/dev/null}:/run/secrets/admin-token:ro
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     read_only: true
     tmpfs:
       - /tmp:size=64m

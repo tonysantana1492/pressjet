@@ -8,6 +8,11 @@ All notable changes are listed here. The format follows
 
 ### Added
 
+- The local console can manage a tenancy server. With `PRESSJET_ADMIN_URL` and
+  `PRESSJET_ADMIN_TOKEN_FILE` it lists and creates organizations and projects, issues and revokes
+  keys (the secret is shown once and never kept), edits template revisions with a preview, reports
+  usage per day, and lists saved documents and batch status, as a server-side proxy: the admin token
+  never reaches the browser. Without them it keeps its SQLite mode unchanged.
 - PostgreSQL tenancy. `PRESSJET_AUTH=postgres` with `PRESSJET_TENANCY_DATABASE_URL` and
   `PRESSJET_ADMIN_TOKEN_FILE` keeps organizations, projects, API keys (stored as SHA-256 hashes),
   plans, daily usage and stored template revisions in PostgreSQL, managed through the admin API
