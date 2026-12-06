@@ -9,8 +9,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 ENGINES = {
-    "pressjet-html": "Pressjet native",
-    "pressjet-wasm": "Pressjet Node/WASM",
+    "pressjet-html": "PressJet native",
+    "pressjet-wasm": "PressJet Node/WASM",
     "forme": "Forme Node/WASM",
 }
 
@@ -140,7 +140,7 @@ def main():
     updated = head + marker + "Local API, result cache enabled and every response freshly rendered. " + " ".join(verification) + "</p>" + tail
     browser = [json.loads(line) for line in (assets / "forme-chrome.jsonl").read_text().splitlines()]
     browser_rows = []
-    for engine, label in [("pressjet", "Pressjet WASM"), ("forme", "Forme WASM")]:
+    for engine, label in [("pressjet", "PressJet WASM"), ("forme", "Forme WASM")]:
         samples = [row for row in browser if row["engine"] == engine]
         if sorted(row["trial"] for row in samples) != list(range(1, 10)) or any(len(row["warmMs"]) != 7 for row in samples):
             raise ValueError("Incomplete browser test")

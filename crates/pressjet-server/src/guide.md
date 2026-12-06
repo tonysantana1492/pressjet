@@ -1,4 +1,4 @@
-# Making PDFs with Pressjet
+# Making PDFs with PressJet
 
 Describe the document as a JSON tree, render it with one command, and read the report it prints.
 No browser, no network, no PDF library.
