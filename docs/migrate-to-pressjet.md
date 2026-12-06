@@ -1,5 +1,7 @@
 # Plan a migration to PressJet
 
+Moving to PressJet usually means keeping the HTML and data you already have and replacing the call that prints it. This page is the plan; the guides below cover Puppeteer and Playwright, Gotenberg, WeasyPrint, wkhtmltopdf, Dompdf, react-pdf and Forme.
+
 Start with a document people already receive. Keep its CSS, fonts and images beside it, and save
 reference PDFs for representative inputs. Include the longest document and a case with repeated
 table headers.

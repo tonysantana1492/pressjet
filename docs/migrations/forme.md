@@ -1,5 +1,7 @@
 # Migrate from Forme
 
+Moving from Forme to PressJet keeps a browserless Rust engine and adds e-signature workflows, PAdES B-T to B-LTA, Factur-X, encryption and a versioned template registry. [PressJet vs Forme](../vs/forme.md)
+
 Start by identifying what your app sends today. Forme HTML, Forme JSX, and Forme hosted template slugs carry different inputs.
 
 | If you use | Start here |

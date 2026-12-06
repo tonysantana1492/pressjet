@@ -1,5 +1,7 @@
 # Tenancy, quotas and usage
 
+Multi-tenancy mode lets one PressJet deployment serve many organizations: projects with their own API keys, templates, jobs and usage, plans with monthly quotas, and an admin API to manage them without restarts.
+
 `PRESSJET_AUTH=postgres` moves the things a key file and a template directory hold into PostgreSQL, so one deployment can serve many organizations and be managed without restarts:
 
 | What | Meaning |

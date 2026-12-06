@@ -1,5 +1,7 @@
 # HTTP API
 
+The PressJet HTTP API renders JSON documents, HTML and stored templates to PDF, checks layouts, works with existing PDFs, signs and validates signatures, runs durable jobs and batches, keeps saved documents and runs Signing API agreements. The [API reference](api/reference.md) lists every route.
+
 The PressJet API runs on your own deployment. For the examples below, use the local server from the [quickstart](quickstart.md) at `http://127.0.0.1:8080`.
 
 For the Beta 9 image, use the [Beta 9 OpenAPI contract](https://github.com/tonysantana1492/pressjet/blob/v0.1.0-beta.9/spec/openapi.yaml). The table below describes the current source tree.

@@ -1,5 +1,7 @@
 # SDKs
 
+PressJet has SDKs for TypeScript and JavaScript, Python, Go and PHP that call a PressJet server, a Rust crate that renders inside your process, and a WebAssembly package for browsers and edge workers. Each SDK builds documents, renders templates, works with existing PDFs and signs them; each has its own reference page below.
+
 Choose a client for the language you already use. HTTP clients call a [PressJet server](self-hosting.md) with its base URL and a bearer key. Server-side code should keep that key in the application's secret configuration.
 
 | SDK | Run options | Start here |

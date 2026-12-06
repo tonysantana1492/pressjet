@@ -1,5 +1,7 @@
 # Migrate from Puppeteer or Playwright
 
+PressJet prints the same HTML without running a browser: it compiles your print CSS into its own layout engine, so renders are faster and use far less memory, and you gain PDF/A, PDF/UA, templates and PAdES signatures. The change is in the call that prints, not in your data code. [PressJet vs headless Chrome](../vs/chromium.md)
+
 Move the final HTML your application prints. Keep your current code that loads records and prepares the document data. If Chrome currently builds part of the document using JavaScript, produce that markup before handing it to PressJet.
 
 ## Capture the printable input

@@ -1,8 +1,13 @@
 # Performance and benchmarks
 
-The numbers below come from recorded repository runs. Each study pins a workload, build,
-runtime and run configuration. The tables describe those samples and do not define production
-capacity, minimum memory requirements or latency guarantees.
+PressJet renders a 500-item invoice over HTTP in a median 52.73 ms from JSON and 108.21 ms from
+HTML, with about 26 MiB of memory, about 10 times faster than Gotenberg and 15 to 48 times faster
+than Browserless, WeasyPrint and react-pdf in the same run. It starts in under 7 ms and serves
+about 590 one-page PDFs per second on one client. Every study below publishes its workload,
+versions, settings and raw data so you can reproduce it.
+
+Each study pins a workload, build, runtime and run configuration. The tables describe those
+samples; measure your own documents and hardware before sizing a production deployment.
 
 ## Warm HTTP renders
 

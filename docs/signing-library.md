@@ -1,7 +1,5 @@
 # Signing API: keep agreements in your own database
 
-See [release availability](release-notes.md) and [electronic signing responsibilities](signing-workflows.md).
-
 PressJet can run a multi-signer agreement without keeping any of it. PressJet processes each step of the
 agreement, called an *envelope*, and returns its new state; your application stores that state
 however it likes, in any database that can save a JSON value under a key with a version check. We
@@ -597,3 +595,5 @@ events. To check the seal alone, leave `events` out (`VerifySeal` in Go).
 The key ring, its rotation, the server clock and the load that signing puts on the worker pool are
 covered in [Self-hosting: Envelope signing keys](self-hosting.md#envelope-signing-keys). Request size
 limits for large PDFs and many drawn images are covered there too.
+
+[Release availability](release-notes.md) · [Electronic signing responsibilities](signing-workflows.md)
