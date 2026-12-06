@@ -32,6 +32,7 @@ DEFAULT_MAX_RETRIES = 2
 DEFAULT_MAX_RESPONSE_BYTES = 128 * 1024 * 1024
 
 RETRY_STATUSES = frozenset({429, 502, 503, 504})
+REDIRECT_STATUSES = frozenset({301, 302, 303, 307, 308})
 USER_AGENT = f"pressjet-python/{__version__}"
 
 _BACKOFF_BASE = 0.5
@@ -66,6 +67,11 @@ class Call(Generic[T]):
     body: Mapping[str, Any] | bytes | None
     parse: Callable[[Response], T]
     content_type: str | None = None
+    redirects: bool = False
+    """Answer a redirect with a ``Location`` instead of failing on it."""
+    presigned: bool = False
+    """``path`` is an absolute URL that carries its own authorization: it gets neither the API
+    key nor the client's or the call's headers."""
 
 
 @dataclass(frozen=True)
@@ -109,12 +115,14 @@ class Transport:
         timeout: float | None = None,
         headers: Mapping[str, str] | None = None,
         content_type: str | None = None,
+        redirects: bool = False,
+        presigned: bool = False,
     ) -> Response:
         settings = self.settings
         budget = settings.timeout if timeout is None else timeout
         deadline = _monotonic() + budget
         data = body if body is None or isinstance(body, bytes) else _encode_json(body)
-        url = settings.base_url + path
+        url = path if presigned else settings.base_url + path
         attempt = 0
         while True:
             remaining = deadline - _monotonic()
@@ -124,7 +132,11 @@ class Transport:
                 url,
                 data=data,
                 method=method,
-                headers=self._headers(data is not None, headers, content_type),
+                headers=(
+                    _presigned_headers()
+                    if presigned
+                    else self._headers(data is not None, headers, content_type)
+                ),
             )
             try:
                 response = self._attempt(request, deadline)
@@ -138,6 +150,8 @@ class Transport:
                 attempt += 1
                 continue
             if 200 <= response.status < 300:
+                return response
+            if redirects and response.status in REDIRECT_STATUSES and response.headers["Location"]:
                 return response
             error = _problem(response)
             if response.status in RETRY_STATUSES and attempt < settings.max_retries:
@@ -230,6 +244,10 @@ class Transport:
         if seconds > 0:
             _sleep(seconds)
         return True
+
+
+def _presigned_headers() -> dict[str, str]:
+    return {"User-Agent": USER_AGENT, "Accept": "application/pdf", "X-Request-Id": uuid.uuid4().hex}
 
 
 def _latin1(value: str) -> bool:

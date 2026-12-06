@@ -46,7 +46,11 @@ export interface HttpRequest {
   /** JSON text sent exactly as given, such as the body a render ticket pinned. */
   raw?: string;
   form?: FormData;
+  /** Answer a redirect (301, 302, 303, 307, 308) with a `Location` instead of failing on it. */
+  redirects?: boolean;
 }
+
+const REDIRECT_STATUSES = new Set([301, 302, 303, 307, 308]);
 
 /** A successful answer. */
 export interface HttpAnswer {
@@ -258,7 +262,11 @@ export async function send(
         });
       } else {
         const { response, requestId } = outcome;
-        if (response.ok) {
+        const redirected =
+          request.redirects === true &&
+          REDIRECT_STATUSES.has(response.status) &&
+          response.headers.has("location");
+        if (response.ok || redirected) {
           return { status: response.status, headers: response.headers, body: outcome.body, requestId };
         }
         const problem = problemFromAnswer(

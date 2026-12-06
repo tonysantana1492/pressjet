@@ -188,6 +188,13 @@ export class Pressjet {
     );
     this.documents = new Documents({
       send: (request, call) => send(this.#config, request, call),
+      // A presigned URL carries its own authorization: neither the key nor custom headers go there.
+      download: (url, call) =>
+        send(
+          { ...this.#config, baseUrl: "", apiKey: undefined, headers: {} },
+          { method: "GET", path: url, accept: PDF },
+          call,
+        ),
       documentBody,
       htmlBody,
     });

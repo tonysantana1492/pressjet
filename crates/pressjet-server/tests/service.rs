@@ -5148,6 +5148,7 @@ fn a_stored_render_returns_a_document_and_serves_the_same_bytes() {
         (stored_body("x", json!({ "k": "v".repeat(257) })), "256"),
         (stored_body("x", json!({ "k".repeat(65): "v" })), "64"),
         (stored_body("x", json!([])), "object"),
+        (stored_body("x", json!({ "k": "a\u{0}b" })), "U+0000"),
         (json!({ "version": 1, "layout": layout("x"), "store": "yes" }), "store"),
         (json!({ "version": 1, "layout": layout("x"), "store": false, "metadata": {} }), "store"),
     ] {
@@ -5239,6 +5240,114 @@ fn a_deleted_document_is_gone_from_the_store() {
     assert_eq!(server.get_as(key, &format!("/v1/documents/{id}/pdf")).status, 404);
     assert_eq!(server.delete_as(key, &format!("/v1/documents/{id}")).status, 404);
     assert_eq!(server.get_as(key, "/v1/documents").json()["documents"], json!([]));
+
+    // A PDF the store no longer holds counts as deleted, so the document still goes.
+    let stored = server.post_as(key, "/v1/generate", &stored_body("Lost", json!({})), &[]);
+    let id = stored.json()["id"].as_str().expect("an id").to_owned();
+    for file in files_named(&directory, &format!("{id}.pdf")) {
+        std::fs::remove_file(file).expect("the PDF removed behind the server's back");
+    }
+    assert_eq!(server.delete_as(key, &format!("/v1/documents/{id}")).status, 204);
+    assert_eq!(server.get_as(key, &format!("/v1/documents/{id}")).status, 404);
+}
+
+#[test]
+fn stored_renders_with_the_same_idempotency_key_make_one_document() {
+    let Some((server, keys)) = documents_server(2, &[]) else { return };
+    let (key, other) = (&keys[0], &keys[1]);
+    let body = stored_body("Once", json!({ "order": "A-1" }));
+    let once = [("idempotency-key", "order-A-1")];
+
+    let first = server.post_as(key, "/v1/generate", &body, &once);
+    assert_eq!(first.status, 201, "{}", String::from_utf8_lossy(&first.body));
+    let id = first.json()["id"].as_str().expect("an id").to_owned();
+
+    // A retry gets the same document, not a second one.
+    let retry = server.post_as(key, "/v1/generate", &body, &once);
+    assert_eq!(retry.status, 200);
+    assert_eq!(retry.json(), first.json());
+    assert_eq!(retry.header("location"), format!("/v1/documents/{id}"));
+    assert_eq!(
+        server.get_as(key, "/v1/documents").json()["documents"].as_array().map(Vec::len),
+        Some(1)
+    );
+
+    // The same key for another request is a conflict; another project has keys of its own.
+    let changed = server.post_as(key, "/v1/generate", &stored_body("Twice", json!({})), &once);
+    assert_eq!(changed.status, 409);
+    assert_eq!(changed.json()["code"], "idempotency_conflict");
+    let elsewhere = server.post_as(other, "/v1/generate", &body, &once);
+    assert_eq!(elsewhere.status, 201);
+    assert_ne!(elsewhere.json()["id"], json!(id));
+
+    let refused = server.post_as(key, "/v1/generate", &body, &[("idempotency-key", "not a key")]);
+    assert_eq!(
+        (refused.status, refused.json()["code"].clone()),
+        (400, json!("invalid_idempotency_key"))
+    );
+}
+
+#[test]
+fn only_a_secret_key_stores_and_reads_documents() {
+    let directory =
+        std::env::temp_dir().join(format!("pressjet-documents-keys-{}", std::process::id()));
+    std::fs::create_dir_all(&directory).expect("a directory");
+    let file = directory.join("keys.json");
+    let (backend, backend_entry) = new_key(&["--id", "backend"]);
+    let (browser, mut browser_entry) = new_key(&["--id", "browser", "--publishable"]);
+    browser_entry["allowedOrigins"] = json!(["https://app.example.com"]);
+    std::fs::write(&file, json!({ "keys": [backend_entry, browser_entry] }).to_string())
+        .expect("the key file");
+    let server = Server::start(&[
+        ("PRESSJET_API_KEYS_FILE", file.to_str().expect("a path")),
+        ("PRESSJET_TICKET_KEYS", &ticket_key()),
+    ]);
+    let origin = [("origin", "https://app.example.com")];
+    let code =
+        |reply: &Reply| (reply.status, reply.json()["code"].as_str().unwrap_or("").to_owned());
+    let stored = stored_body("Browser", json!({}));
+    let document = format!("/v1/documents/doc_{}", "0".repeat(32));
+
+    // A publishable key may render, but neither store nor read documents.
+    assert_eq!(
+        server.post_as(&browser, "/v1/generate", &generate_body("Browser"), &origin).status,
+        200
+    );
+    assert_eq!(
+        code(&server.post_as(&browser, "/v1/generate", &stored, &origin)),
+        (403, "forbidden".into())
+    );
+    for path in ["/v1/documents", document.as_str()] {
+        let reply = server.request(
+            "GET",
+            path,
+            None,
+            &[("authorization", &format!("Bearer {browser}")), origin[0]],
+        );
+        assert_eq!(code(&reply), (403, "forbidden".into()), "{path}");
+    }
+
+    // A render ticket opens one render, never a stored one, and no documents route.
+    let issued = server.post_as(
+        &backend,
+        "/v1/tickets",
+        &json!({ "version": 1, "operation": "generate" }),
+        &[],
+    );
+    assert_eq!(issued.status, 201, "{}", String::from_utf8_lossy(&issued.body));
+    let ticket = issued.json()["ticket"].as_str().expect("a ticket").to_owned();
+    assert_eq!(
+        code(&server.post_as(&ticket, "/v1/generate", &stored, &[])),
+        (403, "ticket_mismatch".into())
+    );
+    assert_eq!(server.post_as(&ticket, "/v1/generate", &generate_body("Ticket"), &[]).status, 200);
+    for (method, path) in
+        [("GET", "/v1/documents"), ("GET", document.as_str()), ("DELETE", document.as_str())]
+    {
+        let reply =
+            server.request(method, path, None, &[("authorization", &format!("Bearer {ticket}"))]);
+        assert_eq!(code(&reply), (401, "unauthorized".into()), "{method} {path}");
+    }
 }
 
 #[test]

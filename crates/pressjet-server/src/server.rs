@@ -800,6 +800,7 @@ impl App {
         }
 
         // `store` keeps the PDF as a document of the key's project instead of answering it.
+        let sent = payload.body.clone();
         let storage = if matches!(
             operation,
             Operation::Generate | Operation::Html | Operation::TemplateRender
@@ -812,6 +813,19 @@ impl App {
             Some(_) => Some(self.documents_for(&key, exchange)?),
             None => None,
         };
+        let idempotency = match documents {
+            Some(_) => documents::idempotency(headers, path, &sent)?,
+            None => None,
+        };
+        drop(sent);
+        // A repeated request answers the document its first attempt made, without rendering.
+        if let (Some(documents), Some(idempotency)) = (documents, &idempotency)
+            && let Some(saved) = documents.replay(&key.id, idempotency).await?
+        {
+            let deadline = tokio::time::Instant::now() + config.timeout;
+            let body = self.admitted_answer(&key, admission, saved.json(), deadline).await?;
+            return Ok(saved.response(body));
+        }
 
         if let Some(template) = template {
             payload.body = template.job(&payload.body);
@@ -879,22 +893,23 @@ impl App {
 
         // A signing answer is the worker's JSON unwrapped, or a problem document; either way it
         // counts against the byte budget and keeps the request admitted until it is written.
-        let mut location = None;
-        let (status, content_type, bytes) = if signing.is_some() {
-            signing_answer(&bytes, &exchange.request_id)
-        } else if let (Some(documents), Some(storage)) = (documents, storage) {
-            let (id, document) = self.store_render(documents, &key.id, bytes, storage).await?;
-            exchange.bytes_out = Some(document.len());
-            location = Some(format!("/v1/documents/{id}"));
-            (StatusCode::CREATED, JSON, document)
+        let deadline = queued + config.timeout;
+        let mut response = if let (Some(documents), Some(storage)) = (documents, storage) {
+            // Room for the answer first: once the document is recorded, nothing refuses it.
+            let reserved = self.reserve_answer(&key, documents::MAX_ANSWER_BYTES, deadline).await?;
+            let saved =
+                self.store_render(documents, &key, bytes, storage, idempotency.as_ref()).await?;
+            exchange.bytes_out = Some(saved.json().len());
+            saved.response(Body::new(Admitted::new(Slices::new(saved.json()), admission, reserved)))
         } else {
-            (StatusCode::OK, operation.content_type(), bytes)
+            let (status, content_type, bytes) = if signing.is_some() {
+                signing_answer(&bytes, &exchange.request_id)
+            } else {
+                (StatusCode::OK, operation.content_type(), bytes)
+            };
+            let body = self.admitted_answer(&key, admission, bytes, deadline).await?;
+            with_body(status, content_type, body)
         };
-        let body = self.admitted_answer(&key, admission, bytes, queued + config.timeout).await?;
-        let mut response = with_body(status, content_type, body);
-        if let Some(location) = location.and_then(|path| HeaderValue::from_str(&path).ok()) {
-            response.headers_mut().insert(axum::http::header::LOCATION, location);
-        }
         if let Some(template) = template {
             response.headers_mut().insert("pressjet-template-digest", template.digest.clone());
         }
@@ -934,10 +949,20 @@ impl App {
         bytes: axum::body::Bytes,
         deadline: tokio::time::Instant,
     ) -> Result<Body, Failure> {
-        let share = self.config.response_byte_share(self.key_ring().len());
-        let reserved = self.response_bytes.reserve(&key.id, share, bytes.len(), deadline).await?;
+        let reserved = self.reserve_answer(key, bytes.len(), deadline).await?;
 
         Ok(Body::new(Admitted::new(Slices::new(bytes), admission, reserved)))
+    }
+
+    /// Room for `size` bytes of the key's answer in the in-flight byte budget.
+    async fn reserve_answer(
+        &self,
+        key: &Key,
+        size: usize,
+        deadline: tokio::time::Instant,
+    ) -> Result<admitted::ByteBudgetGuard, Failure> {
+        let share = self.config.response_byte_share(self.key_ring().len());
+        self.response_bytes.reserve(&key.id, share, size, deadline).await
     }
 
     /// Wraps a client's signing request as a worker job: the operation, the server's clock and,

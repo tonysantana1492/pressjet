@@ -9,8 +9,13 @@ CREATE TABLE IF NOT EXISTS pressjet_documents (
     pages integer NOT NULL,
     metadata jsonb NOT NULL DEFAULT '{}'::jsonb,
     created_at timestamptz NOT NULL DEFAULT clock_timestamp(),
-    expires_at timestamptz
+    expires_at timestamptz,
+    -- The `Idempotency-Key` a stored render sent, and the SHA-256 of its path and body.
+    idempotency_key text,
+    request_hash bytea CHECK (request_hash IS NULL OR length(request_hash) = 32)
 );
 CREATE INDEX IF NOT EXISTS pressjet_documents_project ON pressjet_documents (project, id);
 CREATE INDEX IF NOT EXISTS pressjet_documents_expiry ON pressjet_documents (expires_at)
     WHERE expires_at IS NOT NULL;
+CREATE UNIQUE INDEX IF NOT EXISTS pressjet_documents_idempotency
+    ON pressjet_documents (project, idempotency_key) WHERE idempotency_key IS NOT NULL;

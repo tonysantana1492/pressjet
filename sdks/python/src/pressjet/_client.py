@@ -614,6 +614,8 @@ class Client:
             timeout=timeout,
             headers=headers,
             content_type=call.content_type,
+            redirects=call.redirects,
+            presigned=call.presigned,
         )
         return call.parse(response)
 
@@ -976,6 +978,8 @@ class AsyncClient:
             timeout=timeout,
             headers=headers,
             content_type=call.content_type,
+            redirects=call.redirects,
+            presigned=call.presigned,
         )
         return call.parse(response)
 

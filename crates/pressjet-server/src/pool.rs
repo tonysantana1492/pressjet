@@ -36,7 +36,7 @@ use pressjet_engine::{Operation, Signer};
 use crate::config::Config;
 use crate::protocol::{
     STATUS_DOCUMENT, STATUS_DONE, STATUS_LIMIT, STATUS_REQUEST, encode_job_header,
-    encode_job_trailer,
+    encode_job_trailer, encode_page_count_header,
 };
 
 /// Why a job did not produce output: the HTTP status, a stable code and, when the engine refused
@@ -279,6 +279,8 @@ pub enum Format {
     Json,
     Multipart,
     Mcp,
+    /// The body is a rendered PDF; the answer is its page count as a little-endian `u32`.
+    PageCount,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -1252,7 +1254,7 @@ impl Pool {
                         scopes,
                         &layout,
                         &BTreeMap::new(),
-                        false,
+                        Format::Json,
                         false,
                         deadline,
                     )
@@ -1267,7 +1269,7 @@ impl Pool {
                 scopes,
                 &payload.body,
                 &payload.images,
-                payload.format == Format::Mcp,
+                payload.format,
                 payload.certify,
                 deadline,
             )
@@ -1296,7 +1298,7 @@ impl Pool {
         (cache_scope, verification): Scopes,
         body: &Bytes,
         images: &BTreeMap<String, Bytes>,
-        mcp: bool,
+        format: Format,
         certify: bool,
         deadline: tokio::time::Instant,
     ) -> Outcome {
@@ -1313,14 +1315,18 @@ impl Pool {
         let mut worker =
             shared.take_worker(after == AfterJob::KeepForKeyRing).map_err(|_| WORKER_FAILED)?;
 
-        let header = encode_job_header(
-            operation,
-            &config.limits,
-            verification,
-            cache_scope,
-            body.len(),
-            mcp,
-        );
+        let header = if format == Format::PageCount {
+            encode_page_count_header(&config.limits, body.len())
+        } else {
+            encode_job_header(
+                operation,
+                &config.limits,
+                verification,
+                cache_scope,
+                body.len(),
+                format == Format::Mcp,
+            )
+        };
         let trailer = encode_job_trailer(signer, keys);
 
         // An expired or broken worker is dropped, which kills its process; the next job starts one.

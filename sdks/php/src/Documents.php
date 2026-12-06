@@ -41,6 +41,8 @@ final class Documents
      *        Posts a request body with `"store": true` and answers the decoded JSON.
      * @param \Closure(string, string, ?RequestOptions): string $send
      *        Sends a request without a body and answers the answer's body.
+     * @param \Closure(string, ?RequestOptions): string $download
+     *        Gets a PDF, following a redirect to a presigned URL without the API key.
      * @param \Closure(Document, list<Font>): array<string, mixed> $documentPayload
      * @param \Closure(string, HtmlSettings): array<string, mixed> $htmlPayload
      *
@@ -49,6 +51,7 @@ final class Documents
     public function __construct(
         private readonly \Closure $store,
         private readonly \Closure $send,
+        private readonly \Closure $download,
         private readonly \Closure $documentPayload,
         private readonly \Closure $htmlPayload,
     ) {
@@ -123,7 +126,9 @@ final class Documents
     }
 
     /**
-     * The document's PDF (`GET /v1/documents/{id}/pdf`).
+     * The document's PDF (`GET /v1/documents/{id}/pdf`). A server that keeps PDFs in a bucket may
+     * answer with a redirect to a presigned URL; it is followed without the API key or the
+     * client's headers.
      *
      * @return string The PDF file contents.
      *
@@ -131,7 +136,7 @@ final class Documents
      */
     public function pdf(string $id, ?RequestOptions $options = null): string
     {
-        return ($this->send)('GET', '/v1/documents/' . self::id($id) . '/pdf', $options);
+        return ($this->download)('/v1/documents/' . self::id($id) . '/pdf', $options);
     }
 
     /**
@@ -192,6 +197,18 @@ final class Documents
         if ($metadata !== []) {
             $payload['metadata'] = (object) $metadata;
         }
+
+        // One key for the call, kept across its retries: a retry gets the same document. A key
+        // in the call's headers is used instead.
+        $headers = $options === null ? [] : $options->headers;
+        $named = array_filter(
+            array_keys($headers),
+            static fn(string $name): bool => strcasecmp($name, 'Idempotency-Key') === 0,
+        );
+        if ($named === []) {
+            $headers = ['Idempotency-Key' => bin2hex(random_bytes(16))] + $headers;
+        }
+        $options = new RequestOptions(timeout: $options?->timeout, headers: $headers);
 
         return self::document(($this->store)($path, $payload, $options));
     }

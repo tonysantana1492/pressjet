@@ -225,6 +225,14 @@ fn refusal(kind: ErrorKind, message: &str) -> Error {
     Error { kind, message: message.to_owned() }
 }
 
+/// The page count of a rendered PDF, as a little-endian `u32`.
+fn count_pages(pdf: &[u8], limits: &Limits) -> Result<Vec<u8>, Error> {
+    let (pages, _) = pressjet_engine::merge_input_info(pdf, limits)
+        .map_err(|reason| refusal(ErrorKind::Document, &reason))?;
+    let pages = u32::try_from(pages).map_err(|_| refusal(ErrorKind::Limit, "Too many pages"))?;
+    Ok(pages.to_le_bytes().to_vec())
+}
+
 pub fn run(heap_mb: Option<usize>) -> io::Result<()> {
     if let Some(megabytes) = heap_mb {
         limit(Limit::Memory(megabytes))?;
@@ -241,7 +249,9 @@ pub fn run(heap_mb: Option<usize>) -> io::Result<()> {
         // the fonts and images it caches are found again only by jobs of the same key.
         let (cache_scope, verification) = (job.cache_scope, job.verification);
         let render = || {
-            if job.mcp {
+            if job.page_count {
+                count_pages(&job.body, &job.limits)
+            } else if job.mcp {
                 crate::mcp::remote::run(
                     job.operation,
                     &job.body,

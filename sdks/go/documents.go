@@ -74,6 +74,16 @@ func stored(body map[string]any, metadata map[string]string) map[string]any {
 }
 
 func (d *Documents) store(ctx context.Context, path string, body any) (*StoredDocument, error) {
+	// One key for the call, kept across its retries, so a retry gets the same document. A key
+	// already in the context's headers is used instead.
+	headers := http.Header{}
+	if previous, ok := ctx.Value(headersKey{}).(http.Header); ok {
+		headers = previous.Clone()
+	}
+	if headers.Get("Idempotency-Key") == "" {
+		headers.Set("Idempotency-Key", newRequestID())
+	}
+	ctx = context.WithValue(ctx, headersKey{}, headers)
 	var document StoredDocument
 	if err := d.client.sendJSON(ctx, http.MethodPost, path, body, &document); err != nil {
 		return nil, err
@@ -123,12 +133,24 @@ func (d *Documents) Get(ctx context.Context, id string) (*StoredDocument, error)
 	return &document, nil
 }
 
-// PDF returns the document's PDF.
+// PDF returns the document's PDF. A server that keeps PDFs in a bucket may answer with a redirect
+// to a presigned URL; it is followed without the API key or the client's headers.
 func (d *Documents) PDF(ctx context.Context, id string) ([]byte, error) {
 	if err := checkDocumentID(id); err != nil {
 		return nil, err
 	}
-	return d.client.send(ctx, http.MethodGet, "/v1/documents/"+id+"/pdf", nil)
+	asking := context.WithValue(ctx, redirectsKey{}, true)
+	pdf, err := d.client.send(asking, http.MethodGet, "/v1/documents/"+id+"/pdf", nil)
+	var moved *redirected
+	if !errors.As(err, &moved) {
+		return pdf, err
+	}
+	target, err := url.Parse(moved.location)
+	if err != nil || !target.IsAbs() || (target.Scheme != "https" && target.Scheme != "http") {
+		return nil, errors.New("pressjet: the server redirected the PDF to no http or https URL")
+	}
+	following := context.WithValue(ctx, presignedKey{}, true)
+	return d.client.send(following, http.MethodGet, target.String(), nil)
 }
 
 // Delete removes the document and its PDF.

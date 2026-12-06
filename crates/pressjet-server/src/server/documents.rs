@@ -7,19 +7,20 @@ use std::fmt;
 use std::sync::Arc;
 use std::time::Duration;
 
-use axum::body::Bytes;
+use axum::body::{Body, Bytes};
 use axum::extract::Request;
-use axum::http::{HeaderValue, Method, StatusCode, header};
+use axum::http::{HeaderMap, HeaderValue, Method, StatusCode, header};
 use axum::response::Response;
 use deadpool_postgres::Pool as Database;
 use serde::de::{Deserialize, Deserializer, MapAccess, Visitor};
 use serde_json::value::RawValue;
 use serde_json::{Map, Value, json};
+use sha2::{Digest, Sha256};
 use tokio_postgres::Row;
 
 use crate::artifact::{self, ArtifactStore, StoreError};
-use crate::keys::Kind;
-use crate::pool::Failure;
+use crate::keys::{Key, Kind};
+use crate::pool::{Failure, Format, Payload};
 
 use super::jobs::{CLEANUP_BATCH, CLEANUP_BATCHES, redirect, store_unavailable, unavailable};
 use super::{App, Exchange, JSON, with_body};
@@ -33,6 +34,12 @@ const MAX_METADATA_KEY_CHARACTERS: usize = 64;
 const MAX_METADATA_VALUE_CHARACTERS: usize = 256;
 const DEFAULT_LIMIT: i64 = 20;
 const MAX_LIMIT: i64 = 100;
+/// The most a document's JSON takes: its fixed members, and 16 metadata keys and values of 64 and
+/// 256 characters, each character at most 6 bytes once escaped. A stored render reserves this much
+/// of the response budget before it saves, so no refusal can follow a document it recorded.
+pub(super) const MAX_ANSWER_BYTES: usize = 32 * 1024;
+/// The longest `Idempotency-Key`, as for durable jobs.
+const MAX_IDEMPOTENCY_KEY: usize = 128;
 /// The columns a document's JSON is made of.
 const COLUMNS: &str = "id, bytes, sha256, pages, metadata,
     to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') AS created,
@@ -55,6 +62,67 @@ pub(super) struct Documents {
 /// What a render asked to keep with its document.
 pub(super) struct Storage {
     metadata: Map<String, Value>,
+}
+
+/// A stored render's `Idempotency-Key` and the hash of the request it names: its path and body as
+/// sent, `store` and `metadata` included.
+pub(super) struct Idempotency {
+    key: String,
+    hash: [u8; 32],
+}
+
+/// The document a stored render answers, and whether this request made it.
+pub(super) struct Saved {
+    created: bool,
+    id: String,
+    json: Bytes,
+}
+
+impl Saved {
+    fn read(row: &Row, created: bool) -> Saved {
+        let document = document(row);
+        let id = document["id"].as_str().unwrap_or_default().to_owned();
+        Saved { created, id, json: document.to_string().into() }
+    }
+
+    /// The answer: `201` with the new document, or `200` with the one a repeated request made,
+    /// either way with its `Location`.
+    pub(super) fn response(&self, body: Body) -> Response {
+        let status = if self.created { StatusCode::CREATED } else { StatusCode::OK };
+        let mut response = with_body(status, JSON, body);
+        if let Ok(location) = HeaderValue::from_str(&format!("{ROOT}/{}", self.id)) {
+            response.headers_mut().insert(header::LOCATION, location);
+        }
+        response
+    }
+
+    pub(super) fn json(&self) -> Bytes {
+        self.json.clone()
+    }
+}
+
+/// The `Idempotency-Key` of a stored render, if it sent one, with the hash of the request: the
+/// same key and hash answer the document already made, the same key with another request `409`.
+pub(super) fn idempotency(
+    headers: &HeaderMap,
+    path: &str,
+    body: &[u8],
+) -> Result<Option<Idempotency>, Failure> {
+    let Some(value) = headers.get("idempotency-key") else { return Ok(None) };
+    let key = value
+        .to_str()
+        .ok()
+        .filter(|key| {
+            (1..=MAX_IDEMPOTENCY_KEY).contains(&key.len())
+                && key.bytes().all(|c| c.is_ascii_alphanumeric() || b"._-".contains(&c))
+        })
+        .ok_or(Failure::new(400, "invalid_idempotency_key"))?;
+    let hash = Sha256::new().chain_update(path).chain_update([0]).chain_update(body).finalize();
+    Ok(Some(Idempotency { key: key.to_owned(), hash: hash.into() }))
+}
+
+fn idempotency_conflict(detail: &str) -> Failure {
+    Failure { detail: Some(detail.into()), ..Failure::new(409, "idempotency_conflict") }
 }
 
 enum Endpoint<'a> {
@@ -200,6 +268,10 @@ fn read_metadata(value: &RawValue) -> Result<Map<String, Value>, Failure> {
                 "Each `metadata` value must be a string of at most 256 characters",
             ));
         }
+        // PostgreSQL cannot keep U+0000 in JSON, so it is refused before anything is rendered.
+        if name.contains('\0') || value.as_str().is_some_and(|text| text.contains('\0')) {
+            return Err(invalid("`metadata` keys and values cannot contain U+0000"));
+        }
     }
     Ok(members)
 }
@@ -267,17 +339,53 @@ impl Documents {
         Documents { database, store, redirect, retention_days }
     }
 
-    /// Stores a rendered PDF for `project` and records it, answering the document. The PDF is
-    /// stored first and recorded only once the store kept it; a record that cannot be written
-    /// takes its PDF back out of the store.
+    /// The document an earlier request with the same `Idempotency-Key` made, if any. A key that
+    /// named another request, or a document that has since expired, is refused with `409`.
+    pub(super) async fn replay(
+        &self,
+        project: &str,
+        idempotency: &Idempotency,
+    ) -> Result<Option<Saved>, Failure> {
+        let client = self.database.get().await.map_err(unavailable)?;
+        let Some(row) = client
+            .query_opt(
+                format!(
+                    "SELECT {COLUMNS}, request_hash, {LIVE} AS live FROM pressjet_documents
+                     WHERE project = $1 AND idempotency_key = $2"
+                )
+                .as_str(),
+                &[&project, &idempotency.key],
+            )
+            .await
+            .map_err(unavailable)?
+        else {
+            return Ok(None);
+        };
+        if row.get::<_, Option<&[u8]>>("request_hash") != Some(idempotency.hash.as_slice()) {
+            return Err(idempotency_conflict(
+                "This idempotency key already identifies a different request",
+            ));
+        }
+        if !row.get::<_, bool>("live") {
+            return Err(idempotency_conflict(
+                "This idempotency key identifies a document that has expired",
+            ));
+        }
+        Ok(Some(Saved::read(&row, false)))
+    }
+
+    /// Stores a rendered PDF for `project` and records it. The PDF is stored first and recorded
+    /// only once the store kept it; a record that cannot be written, or that a concurrent request
+    /// with the same `Idempotency-Key` wrote first, takes its PDF back out of the store.
     async fn save(
         &self,
         project: &str,
         pdf: &[u8],
         pages: i32,
         storage: Storage,
+        idempotency: Option<&Idempotency>,
         allowance: Duration,
-    ) -> Result<Value, Failure> {
+    ) -> Result<Saved, Failure> {
         let id = new_id()?;
         let key = artifact::job_key(project, &this_month(), &id);
         let upload = self.store.put(&key, pdf);
@@ -294,15 +402,20 @@ impl Documents {
         };
         let retention = i32::try_from(self.retention_days).unwrap_or(i32::MAX);
         let metadata = Value::Object(storage.metadata);
+        let idempotency_key = idempotency.map(|idempotency| idempotency.key.as_str());
+        let request_hash = idempotency.map(|idempotency| idempotency.hash.as_slice());
         let recorded = async {
             let client = self.database.get().await.map_err(unavailable)?;
             client
-                .query_one(
+                .query_opt(
                     format!(
                         "INSERT INTO pressjet_documents
-                         (id, project, artifact_key, bytes, sha256, pages, metadata, expires_at)
+                         (id, project, artifact_key, bytes, sha256, pages, metadata, expires_at,
+                          idempotency_key, request_hash)
                          VALUES ($1, $2, $3, $4, $5, $6, $7, CASE WHEN $8::int4 > 0
-                             THEN clock_timestamp() + make_interval(days => $8) END)
+                             THEN clock_timestamp() + make_interval(days => $8) END, $9, $10)
+                         ON CONFLICT (project, idempotency_key) WHERE idempotency_key IS NOT NULL
+                         DO NOTHING
                          RETURNING {COLUMNS}"
                     )
                     .as_str(),
@@ -315,22 +428,29 @@ impl Documents {
                         &pages,
                         &metadata,
                         &retention,
+                        &idempotency_key,
+                        &request_hash,
                     ],
                 )
                 .await
                 .map_err(unavailable)
         }
         .await;
-        match recorded {
-            Ok(row) => Ok(document(&row)),
-            Err(failure) => {
-                if let Err(error) = self.store.delete(&key).await {
-                    eprintln!(
-                        "PressJet artifact store: unrecorded document key {key} kept: {error}"
-                    );
-                }
-                Err(failure)
+        let failure = match recorded {
+            Ok(Some(row)) => return Ok(Saved::read(&row, true)),
+            // Another request with the same key recorded its document first: answer that one.
+            Ok(None) => None,
+            Err(failure) => Some(failure),
+        };
+        if let Err(error) = self.store.delete(&key).await {
+            eprintln!("PressJet artifact store: unrecorded document key {key} kept: {error}");
+        }
+        match (failure, idempotency) {
+            (Some(failure), _) => Err(failure),
+            (None, Some(idempotency)) => {
+                self.replay(project, idempotency).await?.ok_or(Failure::new(503, "server_busy"))
             }
+            (None, None) => Err(Failure::new(500, "internal_error")),
         }
     }
 
@@ -398,8 +518,10 @@ impl Documents {
             .ok_or(Failure::new(404, "not_found"))
     }
 
-    /// Removes the PDF, then the record. A store that cannot delete keeps both, so the client can
-    /// ask again; a record is never left pointing at nothing it claims to hold.
+    /// Removes the PDF, then the record. When the store cannot delete, the record stays and the
+    /// answer is `503`, so the client can ask again. A PDF the store no longer holds counts as
+    /// deleted (every store succeeds in deleting a missing key), so a repeated request whose first
+    /// attempt removed the PDF but not the record finishes the job.
     async fn delete(&self, project: &str, id: &str) -> Result<Response, Failure> {
         let key = self.key(project, id).await?;
         self.store.delete(&key).await.map_err(store_unavailable)?;
@@ -475,27 +597,40 @@ impl App {
         self.documents.as_ref().ok_or(Failure::new(409, "storage_unavailable"))
     }
 
-    /// Keeps a rendered PDF as a document of the key's project and answers `201` with it.
+    /// Keeps a rendered PDF as a document of the key's project. Its pages are counted by a
+    /// worker, so this process never parses the PDF.
     pub(super) async fn store_render(
         &self,
         documents: &Documents,
-        project: &str,
+        key: &Key,
         pdf: Bytes,
         storage: Storage,
-    ) -> Result<(String, Bytes), Failure> {
-        let limits = self.config.limits;
-        let counted = pdf.clone();
-        let pages = tokio::task::spawn_blocking(move || {
-            pressjet_engine::merge_input_info(&counted, &limits).map(|(pages, _)| pages)
-        })
-        .await
-        .ok()
-        .and_then(|counted| counted.map_err(|error| eprintln!("PressJet documents: {error}")).ok())
-        .and_then(|pages| i32::try_from(pages).ok())
-        .ok_or(Failure::new(500, "internal_error"))?;
-        let document = documents.save(project, &pdf, pages, storage, self.config.timeout).await?;
-        let id = document["id"].as_str().unwrap_or_default().to_owned();
-        Ok((id, document.to_string().into()))
+        idempotency: Option<&Idempotency>,
+    ) -> Result<Saved, Failure> {
+        let payload = Payload {
+            body: pdf.clone(),
+            images: Default::default(),
+            format: Format::PageCount,
+            certify: false,
+            engine: None,
+        };
+        let tenant = crate::pool::Tenant::new(&key.id, self.running_share());
+        let (count, _) = self
+            .pool
+            .submit_served(
+                pressjet_engine::Operation::Generate,
+                &key.cache_scope,
+                None,
+                tenant,
+                payload,
+                (),
+            )
+            .await?;
+        let pages = <[u8; 4]>::try_from(count.as_ref())
+            .ok()
+            .and_then(|count| i32::try_from(u32::from_le_bytes(count)).ok())
+            .ok_or(Failure::new(500, "internal_error"))?;
+        documents.save(&key.id, &pdf, pages, storage, idempotency, self.config.timeout).await
     }
 
     pub(super) async fn documents_response(
@@ -615,6 +750,8 @@ mod tests {
             json!({"store": true, "metadata": {"k": "x".repeat(257)}}),
             json!({"store": true, "metadata": {"k".repeat(65): "v"}}),
             json!({"store": true, "metadata": {"": "v"}}),
+            json!({"store": true, "metadata": {"k": "a\u{0}b"}}),
+            json!({"store": true, "metadata": {"k\u{0}": "v"}}),
             json!({"store": true, "metadata": null}),
             json!({"store": "yes"}),
             json!({"store": false, "metadata": {}}),

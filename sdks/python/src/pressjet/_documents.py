@@ -6,10 +6,11 @@ refuses with ``storage_unavailable``. Another project's document answers ``not_f
 """
 
 import re
+import uuid
 from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass, field
 from typing import Any, Protocol, TypeVar
-from urllib.parse import urlencode
+from urllib.parse import urlencode, urlsplit
 
 from ._errors import PressjetError
 from ._transport import Call, Response
@@ -124,6 +125,26 @@ def _bytes(response: Response) -> bytes:
     return response.body
 
 
+def _pdf_or_location(response: Response) -> tuple[bytes, str | None]:
+    """The PDF, or the absolute URL a redirect sends it to."""
+    if response.status < 300:
+        return response.body, None
+    location = response.headers["Location"] or ""
+    parts = urlsplit(location)
+    if parts.scheme not in ("http", "https") or not parts.netloc:
+        raise PressjetError("the server redirected the PDF to no http or https URL")
+    return b"", location
+
+
+def _with_idempotency_key(headers: Mapping[str, str] | None) -> dict[str, str]:
+    """The call's headers with one ``Idempotency-Key`` for the call, kept across its retries, so
+    a retry gets the same document; a key the call already names is used instead."""
+    merged = dict(headers or {})
+    if not any(name.lower() == "idempotency-key" for name in merged):
+        merged = {"Idempotency-Key": uuid.uuid4().hex, **merged}
+    return merged
+
+
 def _nothing(response: Response) -> None:
     return None
 
@@ -171,8 +192,13 @@ class _Calls:
         return Call("GET", f"/v1/documents/{_document_id(id)}", None, _document)
 
     @staticmethod
-    def pdf(id: str) -> Call[bytes]:
-        return Call("GET", f"/v1/documents/{_document_id(id)}/pdf", None, _bytes)
+    def pdf(id: str) -> Call[tuple[bytes, str | None]]:
+        path = f"/v1/documents/{_document_id(id)}/pdf"
+        return Call("GET", path, None, _pdf_or_location, redirects=True)
+
+    @staticmethod
+    def presigned(url: str) -> Call[bytes]:
+        return Call("GET", url, None, _bytes, presigned=True)
 
     @staticmethod
     def delete(id: str) -> Call[None]:
@@ -212,7 +238,8 @@ class Documents:
         headers: Mapping[str, str] | None = None,
     ) -> StoredDocument:
         """Renders a document and keeps the PDF (``POST /v1/generate`` with ``"store": true``)."""
-        return self._run(self._calls.generate(document, fonts, metadata), timeout, headers)
+        call = self._calls.generate(document, fonts, metadata)
+        return self._run(call, timeout, _with_idempotency_key(headers))
 
     def html(
         self,
@@ -224,7 +251,8 @@ class Documents:
         headers: Mapping[str, str] | None = None,
     ) -> StoredDocument:
         """Prints HTML and keeps the PDF (``POST /v1/html`` with ``"store": true``)."""
-        return self._run(self._calls.html(html, settings, metadata), timeout, headers)
+        call = self._calls.html(html, settings, metadata)
+        return self._run(call, timeout, _with_idempotency_key(headers))
 
     def render_template(
         self,
@@ -236,7 +264,8 @@ class Documents:
         headers: Mapping[str, str] | None = None,
     ) -> StoredDocument:
         """Renders a server template and keeps the PDF."""
-        return self._run(self._calls.render_template(id, data, metadata), timeout, headers)
+        call = self._calls.render_template(id, data, metadata)
+        return self._run(call, timeout, _with_idempotency_key(headers))
 
     def get(
         self, id: str, *, timeout: float | None = None, headers: Mapping[str, str] | None = None
@@ -247,8 +276,13 @@ class Documents:
     def pdf(
         self, id: str, *, timeout: float | None = None, headers: Mapping[str, str] | None = None
     ) -> bytes:
-        """The document's PDF (``GET /v1/documents/{id}/pdf``)."""
-        return self._run(_Calls.pdf(id), timeout, headers)
+        """The document's PDF (``GET /v1/documents/{id}/pdf``). A server that keeps PDFs in a
+        bucket may answer with a redirect to a presigned URL; it is followed without the API key
+        or any header of the client or the call."""
+        pdf, location = self._run(_Calls.pdf(id), timeout, headers)
+        if location is None:
+            return pdf
+        return self._run(_Calls.presigned(location), timeout, None)
 
     def delete(
         self, id: str, *, timeout: float | None = None, headers: Mapping[str, str] | None = None
@@ -285,7 +319,8 @@ class AsyncDocuments:
         headers: Mapping[str, str] | None = None,
     ) -> StoredDocument:
         """Renders a document and keeps the PDF."""
-        return await self._run(self._calls.generate(document, fonts, metadata), timeout, headers)
+        call = self._calls.generate(document, fonts, metadata)
+        return await self._run(call, timeout, _with_idempotency_key(headers))
 
     async def html(
         self,
@@ -297,7 +332,8 @@ class AsyncDocuments:
         headers: Mapping[str, str] | None = None,
     ) -> StoredDocument:
         """Prints HTML and keeps the PDF."""
-        return await self._run(self._calls.html(html, settings, metadata), timeout, headers)
+        call = self._calls.html(html, settings, metadata)
+        return await self._run(call, timeout, _with_idempotency_key(headers))
 
     async def render_template(
         self,
@@ -310,7 +346,7 @@ class AsyncDocuments:
     ) -> StoredDocument:
         """Renders a server template and keeps the PDF."""
         call = self._calls.render_template(id, data, metadata)
-        return await self._run(call, timeout, headers)
+        return await self._run(call, timeout, _with_idempotency_key(headers))
 
     async def get(
         self, id: str, *, timeout: float | None = None, headers: Mapping[str, str] | None = None
@@ -321,8 +357,11 @@ class AsyncDocuments:
     async def pdf(
         self, id: str, *, timeout: float | None = None, headers: Mapping[str, str] | None = None
     ) -> bytes:
-        """The document's PDF."""
-        return await self._run(_Calls.pdf(id), timeout, headers)
+        """The document's PDF, following a redirect as ``Documents.pdf`` does."""
+        pdf, location = await self._run(_Calls.pdf(id), timeout, headers)
+        if location is None:
+            return pdf
+        return await self._run(_Calls.presigned(location), timeout, None)
 
     async def delete(
         self, id: str, *, timeout: float | None = None, headers: Mapping[str, str] | None = None

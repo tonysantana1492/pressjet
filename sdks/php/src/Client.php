@@ -601,6 +601,7 @@ class Client
         return new Documents(
             fn(string $path, array $payload, ?RequestOptions $options): array => $this->json($this->post($path, $payload, $options)),
             fn(string $method, string $path, ?RequestOptions $options): string => $this->send($method, $path, null, $options)->body,
+            fn(string $path, ?RequestOptions $options): string => $this->download($path, $options),
             fn(Document $document, array $fonts): array => ['layout' => $document] + self::fonts($fonts),
             fn(string $html, array $settings): array => self::htmlPayload($html, $settings),
         );
@@ -757,12 +758,37 @@ class Client
 
     }
 
+    /**
+     * A PDF from the server. A redirect to an absolute http or https URL, as a server that keeps
+     * PDFs in a bucket answers, is followed once without the API key or any custom header: the
+     * presigned URL carries its own authorization.
+     */
+    private function download(string $path, ?RequestOptions $options): string
+    {
+        $answer = $this->send('GET', $path, null, $options, redirects: true);
+
+        if ($answer->status < 300) {
+            return $answer->body;
+        }
+
+        $location = $answer->header('location') ?? '';
+        $scheme = strtolower((string) parse_url($location, PHP_URL_SCHEME));
+
+        if (!in_array($scheme, ['http', 'https'], true) || parse_url($location, PHP_URL_HOST) === null) {
+            throw new UnexpectedResponseException('The server redirected the PDF to no http or https URL');
+        }
+
+        return $this->send('GET', $location, null, new RequestOptions(timeout: $options?->timeout), presigned: true)->body;
+    }
+
     private function send(
         string $method,
         string $path,
         ?string $body,
         ?RequestOptions $options,
         ?string $contentType = null,
+        bool $redirects = false,
+        bool $presigned = false,
     ): Response
     {
         $timeout = $options->timeout ?? $this->timeout;
@@ -785,11 +811,18 @@ class Client
                 );
             }
 
-            $headers = $this->requestHeaders($body !== null, $options);
+            $headers = $presigned
+                ? [
+                    'User-Agent' => 'pressjet-php/' . self::VERSION,
+                    'Accept' => 'application/pdf',
+                    'X-Request-Id' => self::requestId(),
+                ]
+                : $this->requestHeaders($body !== null, $options);
             if ($contentType !== null) {
                 $headers = self::mergeHeaders($headers, ['Content-Type' => $contentType]);
             }
-            $request = new Request($method, $this->baseUrl . $path, $headers, $body, $remaining, $this->maxResponseBytes);
+            $url = $presigned ? $path : $this->baseUrl . $path;
+            $request = new Request($method, $url, $headers, $body, $remaining, $this->maxResponseBytes);
 
             try {
                 $response = $this->transport->send($request);
@@ -814,6 +847,14 @@ class Client
             }
 
             if ($response->status >= 200 && $response->status < 300) {
+                return $response;
+            }
+
+            if (
+                $redirects
+                && in_array($response->status, [301, 302, 303, 307, 308], true)
+                && $response->header('location') !== null
+            ) {
                 return $response;
             }
 

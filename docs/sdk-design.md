@@ -134,9 +134,13 @@ with the optional `metadata` (at most 16 labels, keys of 1 to 64 characters and 
 | `list({ after?, limit? })` | `GET /v1/documents` | `{ documents, next }`; pass `next` as `after` |
 
 Document ids are checked against `doc_` and 32 hexadecimal digits before a request is sent.
-Storing is not idempotent: a retry after a lost answer may keep a second document. A server
-without the durable jobs database refuses with `storage_unavailable`, which the integration case
-treats as a skip.
+Each storing call sends a new random `Idempotency-Key` and keeps it across its retries, so a retry
+after a lost answer gets the same document instead of a second one; a key passed in the call's
+headers is used instead. `pdf` follows a `302` to an absolute `http` or `https` URL (a server with
+`PRESSJET_ARTIFACT_REDIRECT=true` answers one): it asks that URL once more, without the API key or
+the client's headers, with the same timeout and size limit. Any other redirect is still an error.
+A server without the durable jobs database refuses with `storage_unavailable`, which the
+integration case treats as a skip.
 
 ## Errors
 

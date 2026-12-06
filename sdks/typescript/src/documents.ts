@@ -7,6 +7,7 @@
 
 import { parseJson } from "./answers.js";
 import type { HttpAnswer, HttpRequest, RequestOptions } from "./http.js";
+import { newRequestId } from "./runtime.js";
 import type { FontFile, HtmlOptions } from "./types.js";
 
 const JSON_TYPE = "application/json";
@@ -57,6 +58,8 @@ export interface ListDocumentsOptions extends RequestOptions {
 /** What the client lends the group: its transport and request bodies. */
 export interface DocumentsTransport {
   send(request: HttpRequest, options?: RequestOptions): Promise<HttpAnswer>;
+  /** Fetches an absolute URL without the API key or the client's headers. */
+  download(url: string, options?: RequestOptions): Promise<HttpAnswer>;
   documentBody(document: unknown, fonts: readonly FontFile[] | undefined): Record<string, unknown>;
   htmlBody(html: string, settings: HtmlOptions): Record<string, unknown>;
 }
@@ -106,7 +109,9 @@ export class Documents {
     const { metadata, ...request } = options;
     const stored: Record<string, unknown> = { ...body, store: true };
     if (metadata !== undefined) stored.metadata = { ...metadata };
-    return this.#read({ method: "POST", path, accept: JSON_TYPE, body: stored }, request);
+    // One key for the call, kept across its retries: a retry gets the same document.
+    const headers = { "idempotency-key": newRequestId(), ...request.headers };
+    return this.#read({ method: "POST", path, accept: JSON_TYPE, body: stored }, { ...request, headers });
   }
 
   async #read(request: HttpRequest, options?: RequestOptions): Promise<StoredDocument> {
@@ -143,11 +148,34 @@ export class Documents {
     return this.#read({ method: "GET", path: `/v1/documents/${documentId(id)}`, accept: JSON_TYPE }, options);
   }
 
-  /** The document's PDF (`GET /v1/documents/{id}/pdf`). */
+  /**
+   * The document's PDF (`GET /v1/documents/{id}/pdf`). A server that keeps PDFs in a bucket may
+   * answer with a redirect to a presigned URL; it is followed without the API key or the client's
+   * headers.
+   */
   async pdf(id: string, options?: RequestOptions): Promise<Uint8Array> {
     const path = `/v1/documents/${documentId(id)}/pdf`;
-    const answer = await this.#transport.send({ method: "GET", path, accept: PDF }, options);
-    return answer.body;
+    const answer = await this.#transport.send({ method: "GET", path, accept: PDF, redirects: true }, options);
+    if (answer.status < 300) return answer.body;
+    const location = answer.headers.get("location") ?? "";
+    let url: URL;
+    try {
+      url = new URL(location);
+    } catch {
+      throw new TypeError(
+        `Unexpected answer from Pressjet: a redirect to no URL (request ${answer.requestId})`,
+      );
+    }
+    if (url.protocol !== "https:" && url.protocol !== "http:") {
+      throw new TypeError(
+        `Unexpected answer from Pressjet: a redirect to ${url.protocol} (request ${answer.requestId})`,
+      );
+    }
+    const download = await this.#transport.download(url.href, {
+      timeoutMs: options?.timeoutMs,
+      signal: options?.signal,
+    });
+    return download.body;
   }
 
   /** Deletes the document and its PDF (`DELETE /v1/documents/{id}`). */

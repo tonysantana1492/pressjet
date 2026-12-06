@@ -90,6 +90,8 @@ paths:
     post:
       operationId: generate
       summary: Render a document to PDF
+      parameters:
+        - $ref: "#/components/parameters/StoreIdempotency"
       requestBody:
         required: true
         content:
@@ -106,18 +108,22 @@ paths:
                 metadata: { $ref: "#/components/schemas/DocumentMetadata" }
       responses:
         "200":
-          description: The PDF.
+          description: The PDF; or, for a stored render repeated with its `Idempotency-Key`, the document it made.
           headers:
             x-request-id: { $ref: "#/components/headers/RequestId" }
           content:
             application/pdf:
               schema: { type: string, format: binary }
+            application/json:
+              schema: { $ref: "#/components/schemas/Document" }
         "201": { $ref: "#/components/responses/StoredDocument" }
         default: { $ref: "#/components/responses/Problem" }
   /v1/html:
     post:
       operationId: html
       summary: Print populated HTML and CSS
+      parameters:
+        - $ref: "#/components/parameters/StoreIdempotency"
       description: |
         The HTML and its print CSS are compiled into the native document tree in the isolated
         workers and rendered by the same engine as /v1/generate: the cascade with the browser
@@ -185,6 +191,8 @@ paths:
           content:
             application/pdf:
               schema: { type: string, format: binary }
+            application/json:
+              schema: { $ref: "#/components/schemas/Document" }
         "201": { $ref: "#/components/responses/StoredDocument" }
         default: { $ref: "#/components/responses/Problem" }
   /v1/preview:
@@ -888,6 +896,7 @@ paths:
           schema:
             type: string
             pattern: '^[a-z0-9][a-z0-9-]{0,63}$'
+        - $ref: "#/components/parameters/StoreIdempotency"
       requestBody:
         required: true
         content:
@@ -911,6 +920,8 @@ paths:
           content:
             application/pdf:
               schema: { type: string, format: binary }
+            application/json:
+              schema: { $ref: "#/components/schemas/Document" }
         '201': { $ref: "#/components/responses/StoredDocument" }
         default:
           description: Request refused by the renderer
@@ -1189,6 +1200,17 @@ paths:
         default: { $ref: "#/components/responses/Problem" }
 components:
   parameters:
+    StoreIdempotency:
+      name: Idempotency-Key
+      in: header
+      required: false
+      description: |
+        With `"store": true` only. The first request with a key saves its document; a repeated
+        request with the same key and the same path and body answers `200` with that document
+        without rendering again, so a retry never keeps two. The same key with another request,
+        or naming a document that has expired, is 409 `idempotency_conflict`. Keys belong to the
+        API key's project. Requests without `store` ignore it.
+      schema: { type: string, pattern: '^[A-Za-z0-9._-]{1,128}$' }
     JobIdempotency:
       name: Idempotency-Key
       in: header
