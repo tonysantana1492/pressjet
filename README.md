@@ -56,7 +56,8 @@ Use the [JSON quickstart](docs/quickstart.md#render-a-native-json-document) for 
 | Any HTTP client | [OpenAPI 3.1](spec/openapi.yaml) and [self-hosted Docker or Kubernetes](docs/self-hosting.md) |
 | Local tools and agents | [CLI, Agent Skill and MCP](docs/agents/README.md) |
 
-GitHub Releases, npm, PyPI and crates.io are at **Beta 9**. Check the [release notes](docs/release-notes.md) and
+GitHub Releases, the server image, PyPI and the Go module are at **Beta 9**; npm is at Beta 7 and
+crates.io at Beta 8, and their Beta 9 packages are attached to the GitHub release. Check the [release notes](docs/release-notes.md) and
 [capability matrix](docs/capabilities.md) before choosing an install path.
 
 ## Evaluate Pressjet

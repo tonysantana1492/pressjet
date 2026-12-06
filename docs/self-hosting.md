@@ -44,12 +44,13 @@ it as a new Vercel project and keep the root directory at the repository root.
 [Open the Vercel deploy instructions](https://pressjet.dev/beta.html#vercel){ .pj-action .pj-action--primary }
 
 Vercel builds the existing `Dockerfile` with its Container Runtime, available in beta on all plans.
-Vercel Hobby is free within its included quotas for personal, non-commercial projects. On Hobby, copy
-the repository to a personal Git account. Commercial deployments on Vercel require Pro or Enterprise.
+Vercel Hobby is free within its included quotas, and Vercel's terms limit it to personal or
+non-commercial use, so a commercial deployment needs a paid plan. On Hobby, copy the repository to a
+personal Git account.
 [Container Runtime](https://vercel.com/docs/functions/runtimes/container) ·
 [Hobby plan](https://vercel.com/docs/plans/hobby) ·
 [Git repository limits](https://vercel.com/docs/limits#connecting-a-project-to-a-git-repository) ·
-[Commercial use](https://vercel.com/docs/limits/fair-use-guidelines#commercial-usage)
+[Terms, section 4](https://vercel.com/legal/terms)
 
 1. Generate a secret with `openssl rand -hex 32` and save it in Vercel as `PRESSJET_API_KEY`.
 2. Keep `PORT` at `8080` so Vercel sends requests to the port exposed by the container. The button

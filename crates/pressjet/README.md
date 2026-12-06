@@ -4,10 +4,13 @@ Use one renderer in-process for print HTML and CSS, tagged PDFs, forms, signing,
 and reviewed redaction. The caller provides all document data, images, fonts, and certificates.
 No server or browser runtime is required.
 
-Published on [crates.io](https://crates.io/crates/pressjet) (`0.1.0-beta.9`):
+Published on [crates.io](https://crates.io/crates/pressjet) up to `0.1.0-beta.8`. Beta 9 is attached to
+the [GitHub release](https://github.com/tonysantana1492/pressjet/releases/tag/v0.1.0-beta.9) and can be
+used from its tag:
 
-```sh
-cargo add pressjet@0.1.0-beta.9
+```toml
+[dependencies]
+pressjet = { git = "https://github.com/tonysantana1492/pressjet", tag = "v0.1.0-beta.9" }
 ```
 
 ```toml

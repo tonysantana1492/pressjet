@@ -3,7 +3,7 @@
 > Native Rust infrastructure for rendering JSON and print HTML, inspecting layout, processing
 > PDFs, and integrating electronic agreements and certificate-based digital signatures.
 
-Current prerelease: Beta 9 (0.1.0-beta.9), published as a GitHub release and server image and as npm, PyPI and crates.io packages.
+Current prerelease: Beta 9 (0.1.0-beta.9), published as a GitHub release, server image, PyPI package and Go module. npm has Beta 7 and crates.io Beta 8; their Beta 9 packages are attached to the GitHub release.
 
 ## Start here
 

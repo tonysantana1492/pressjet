@@ -22,10 +22,13 @@ let pdf = run(Operation::Generate, body, &Limits::default(), None)?;
 output bytes or an `Error` whose `kind` tells a malformed request from an unrenderable document or
 an exceeded limit.
 
-The engine is published on [crates.io](https://crates.io/crates/pressjet-engine) (`0.1.0-beta.9`):
+The engine is published on [crates.io](https://crates.io/crates/pressjet-engine) up to `0.1.0-beta.8`.
+Beta 9 is attached to the [GitHub release](https://github.com/tonysantana1492/pressjet/releases/tag/v0.1.0-beta.9)
+and can be used from its tag:
 
-```sh
-cargo add pressjet-engine@0.1.0-beta.9
+```toml
+[dependencies]
+pressjet-engine = { git = "https://github.com/tonysantana1492/pressjet", tag = "v0.1.0-beta.9" }
 ```
 
 To track `main` instead of a release, depend on the Git repository:
