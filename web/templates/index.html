@@ -11,11 +11,11 @@
     <link rel="stylesheet" href="../assets/press.css" />
     <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Caveat:wght@500;600;700&amp;family=Permanent+Marker&amp;display=swap" />
     <link rel="canonical" href="https://pressjet.dev/templates/" />
-    <meta name="description" content="Reusable PDF templates for invoices, statements, labels and reports: bind JSON data, store versioned templates on your server, render by ID from any SDK or in batches of 10,000, and design them in a visual builder." />
+    <meta name="description" content="Reusable PDF templates for invoices, reports, and labels. Adapt a catalog layout with your AI agent, then render it with your own data." />
     <meta property="og:type" content="website" />
     <meta property="og:url" content="https://pressjet.dev/templates/" />
     <meta property="og:title" content="PressJet templates · Design a PDF once, render it with data" />
-    <meta property="og:description" content="Reusable PDF templates for invoices, statements, labels and reports: bind JSON data, store versioned templates on your server, render by ID from any SDK or in batches of 10,000, and design them in a visual builder." />
+    <meta property="og:description" content="Reusable PDF templates for invoices, reports, and labels. Adapt a catalog layout with your AI agent, then render it with your own data." />
     <meta property="og:site_name" content="PressJet" />
     <meta property="og:image" content="https://pressjet.dev/assets/pressjet-social-invoice-batch.jpg" />
     <meta name="twitter:card" content="summary_large_image" />
@@ -49,28 +49,20 @@
             <div class="press-hero-copy">
               <span class="pj-eyebrow">Templates · Beta 9</span>
               <h1 class="pj-h1" id="templates-title">Design it once, <em>render it with data</em><span class="pj-dot">.</span></h1>
-              <p class="pj-lede">Write an invoice, a statement or a label as a template, store it on your server, and send only the data. Text, images, barcodes and charts bind to fields; lists repeat across as many pages as the data needs.</p>
+              <p class="pj-lede">Start with a catalog template and let your AI agent adapt it to your needs. Reuse the layout to render invoices, reports, labels, and more with your own data.</p>
               <div class="quick-actions">
-                <a class="btn accent lg" href="../docs/templates/">Read the templates guide</a>
-                <a class="btn cream lg" href="../template-builder/">Open the template builder</a>
+                <button class="btn accent lg" type="button" data-copy="#templates-ai-prompt" data-copy-status="templates-ai-status" data-copied="Prompt copied. Paste it into your agent." aria-describedby="templates-ai-status">Try with AI</button>
+                <a class="btn cream lg" href="#catalog">Browse the catalog</a>
               </div>
+              <p class="templates-ai-feedback muted" id="templates-ai-status" role="status">Copies a prompt for Claude Code, Codex, or Cursor.</p>
+              <p class="templates-ai-feedback muted" id="templates-ai-prompt" hidden>Help me create a reusable PDF template with PressJet. Ask me what document I need and what data it should use. Pick a starting template from https://pressjet.dev/docs/catalog/, adapt it to my brief, and render a sample PDF with fictional data. If PressJet needs setup, follow https://pressjet.dev/get-started.md first.</p>
             </div>
           </div>
         </div>
       </section>
 
-      <section class="wrap stack" id="gallery" style="padding-block: 32px; gap: 18px">
-        <div class="group-head"><svg class="icon s34 tone-sky" aria-hidden="true"><use href="../assets/icons.svg#template" /></svg><h2>Start from a template</h2><p>Rendered by PressJet from sample data</p></div>
-        <div class="grid-cards feature-grid-pairs">
-          <a class="card feature-card" id="invoice" href="../docs/examples/"><div class="art"><img src="../assets/templates/invoice.png" alt="Invoice INV-1042 rendered from a template, with line items and amounts" loading="lazy" /></div><div class="body"><span class="kicker" style="font-size: 12px">Template · A5 · 2 pages</span><b class="title">Invoice</b><span class="muted">24 line items flow onto a second page, the invoice number repeats on each page and the total follows the last item.</span><code>["each", "items", ["text", ["field", "name"]]]</code><span class="card-action">Open the gallery →</span></div></a>
-          <a class="card feature-card" id="statement" href="../docs/examples/statement/"><div class="art"><img src="../assets/templates/statement.png" alt="Account statement rendered from HTML, with a repeating header and a table of orders" loading="lazy" /></div><div class="body"><span class="kicker" style="font-size: 12px">HTML and print CSS · A5</span><b class="title">Account statement</b><span class="muted">A repeating account header, a table header on every page and page numbers in the footer, from plain HTML.</span><code>@page { size: A5 }</code><span class="card-action">Render the statement →</span></div></a>
-          <a class="card feature-card" id="labels" href="../docs/examples/shipping-labels/"><div class="art"><img src="../assets/templates/shipping-labels.png" alt="Dispatch label for box 41 with a delivery address" loading="lazy" /></div><div class="body"><span class="kicker" style="font-size: 12px">Template · 105 × 148 mm</span><b class="title">Shipping labels</b><span class="muted">One label per record with an explicit page break, ready for a label printer.</span><code>["each", "labels", ["page", …]]</code><span class="card-action">Print labels →</span></div></a>
-          <a class="card feature-card" id="report" href="../docs/agents/templates/#long-original-documents"><div class="art"><img src="../assets/templates/section-report.png" alt="Quarterly status report with section headings and paragraphs" loading="lazy" /></div><div class="body"><span class="kicker" style="font-size: 12px">Starter in the npm package</span><b class="title">Section report</b><span class="muted">A title, sections and paragraphs from nested lists, for reports of any length.</span><code>npx pressjet-template render section-report data.json</code><span class="card-action">Use the starter →</span></div></a>
-        </div>
-      </section>
-
       <section class="wrap stack" id="catalog" style="padding-block: 32px; gap: 18px">
-        <div class="split"><h2 class="h2">The whole <em>catalog</em>.</h2><p class="muted" style="margin: 0; max-width: 380px">Every template in neutral grays, with red only where something needs attention, and with its data, fields and render commands. <a href="../docs/catalog/">Browse the catalog →</a></p></div>
+        <div class="split"><h2 class="h2">The whole <em>catalog</em>.</h2><p class="muted" style="margin: 0; max-width: 380px">Explore ready-to-use layouts for everyday documents. Each template comes with a preview, sample data, and render commands. <a href="../docs/catalog/">View catalog docs →</a></p></div>
         <!-- BEGIN GENERATED CATALOG -->
 
         <div class="catalog-group">
@@ -131,6 +123,16 @@
         </div>
 
 <!-- END GENERATED CATALOG -->
+      </section>
+
+      <section class="wrap stack" id="gallery" style="padding-block: 32px; gap: 18px">
+        <div class="group-head"><svg class="icon s34 tone-sky" aria-hidden="true"><use href="../assets/icons.svg#template" /></svg><h2>Start from a template</h2><p>Rendered by PressJet from sample data</p></div>
+        <div class="grid-cards feature-grid-pairs">
+          <a class="card feature-card" id="invoice" href="../docs/examples/"><div class="art"><img src="../assets/templates/invoice.png" alt="Invoice INV-1042 rendered from a template, with line items and amounts" loading="lazy" /></div><div class="body"><span class="kicker" style="font-size: 12px">Template · A5 · 2 pages</span><b class="title">Invoice</b><span class="muted">24 line items flow onto a second page, the invoice number repeats on each page and the total follows the last item.</span><code>["each", "items", ["text", ["field", "name"]]]</code><span class="card-action">Open the gallery →</span></div></a>
+          <a class="card feature-card" id="statement" href="../docs/examples/statement/"><div class="art"><img src="../assets/templates/statement.png" alt="Account statement rendered from HTML, with a repeating header and a table of orders" loading="lazy" /></div><div class="body"><span class="kicker" style="font-size: 12px">HTML and print CSS · A5</span><b class="title">Account statement</b><span class="muted">A repeating account header, a table header on every page and page numbers in the footer, from plain HTML.</span><code>@page { size: A5 }</code><span class="card-action">Render the statement →</span></div></a>
+          <a class="card feature-card" id="labels" href="../docs/examples/shipping-labels/"><div class="art"><img src="../assets/templates/shipping-labels.png" alt="Dispatch label for box 41 with a delivery address" loading="lazy" /></div><div class="body"><span class="kicker" style="font-size: 12px">Template · 105 × 148 mm</span><b class="title">Shipping labels</b><span class="muted">One label per record with an explicit page break, ready for a label printer.</span><code>["each", "labels", ["page", …]]</code><span class="card-action">Print labels →</span></div></a>
+          <a class="card feature-card" id="report" href="../docs/agents/templates/#long-original-documents"><div class="art"><img src="../assets/templates/section-report.png" alt="Quarterly status report with section headings and paragraphs" loading="lazy" /></div><div class="body"><span class="kicker" style="font-size: 12px">Starter in the npm package</span><b class="title">Section report</b><span class="muted">A title, sections and paragraphs from nested lists, for reports of any length.</span><code>npx pressjet-template render section-report data.json</code><span class="card-action">Use the starter →</span></div></a>
+        </div>
       </section>
 
       <section class="wrap stack" id="render" style="padding-block: 32px; gap: 18px">
