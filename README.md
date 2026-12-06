@@ -64,15 +64,15 @@
 
 <table align="center">
   <tr>
-    <td align="center" width="25%"><h3>52.73 ms</h3><sub>17-page, 500-item invoice<br>over HTTP from JSON</sub></td>
-    <td align="center" width="25%"><h3>~10×</h3><sub>faster than Gotenberg<br>on the same invoice</sub></td>
-    <td align="center" width="25%"><h3>26 MiB</h3><sub>peak memory for that render,<br>against 573 MiB for Gotenberg</sub></td>
-    <td align="center" width="25%"><h3>&lt; 7 ms</h3><sub>from start to the<br>first health response</sub></td>
+    <td align="center" valign="top" width="25%"><h3>52.73 ms</h3><sub>17-page invoice over HTTP</sub></td>
+    <td align="center" valign="top" width="25%"><h3>~10×</h3><sub>faster than Gotenberg</sub></td>
+    <td align="center" valign="top" width="25%"><h3>26 MiB</h3><sub>peak memory per render</sub></td>
+    <td align="center" valign="top" width="25%"><h3>&lt; 7 ms</h3><sub>from start to first response</sub></td>
   </tr>
 </table>
 
 <p align="center">
-  <sub>Median of 21 warm requests on one pinned logical CPU, November 30, 2026. <a href="docs/performance.md">Method, raw data and reproduction</a></sub>
+  <sub>500-item invoice from JSON, median of 21 warm requests on one pinned logical CPU, November 30, 2026. <a href="docs/performance.md">Method, raw data and reproduction</a></sub>
 </p>
 
 ## What you can build
