@@ -116,6 +116,9 @@ SVG(SVGProps{Src, Href, Style, Fixed, Wrap, Break, KeepWithNext, Role, Alt, ID})
 Table(TableProps{Columns, Rows, Style, HeaderStyle, RowStyle, RepeatHeader, KeepWithNext,
                  Break, ID})
                                                   header row repeats on every page; rows never split
+Chart(ChartProps{Kind, Alt, Categories, Series, Points, Stacked, Horizontal, Legend, ValueLabels,
+                 Grid, DataTable, Axis, Style, KeepWithNext, Break, ID})
+                                                  bar, line, area, pie, donut or scatter chart
 PageNumber(template, PageNumberProps{Style, Fixed, HideOnFirstPage})
                                                   "" means "{pageNumber} / {totalPages}"; fixed by default
 ```
@@ -126,6 +129,8 @@ PageNumber(template, PageNumberProps{Style, Fixed, HideOnFirstPage})
   Unset properties are omitted.
 - `HideOnFirstPage` (with `Fixed`) leaves a repeating node off its first page, for a running
   header that starts on page 2.
+- `Chart` takes `Series` (`ChartSeries{Name, Values, Color}`) for every kind but `ChartScatter`, which
+  takes `Points`; `Axis.Minimum` and `Maximum` are `*float64`, so `new(0.0)` pins a zero.
 - `Table` columns are `TableColumn{Header, Width, Align, Style}`; each row lists one cell per
   column: a string, a number, `nil` for an empty cell, or a block node.
 - `Fixed`, `Wrap`, `Break`, `KeepTogether` and `KeepWithNext` are `*bool`, so

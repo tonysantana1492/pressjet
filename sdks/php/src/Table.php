@@ -24,7 +24,7 @@ final class Table extends Node
 
     public const COLUMN_PROPERTIES = ['header', 'width', 'align', 'style'];
 
-    private const CELL_NODES = [View::class, Text::class, Image::class, Barcode::class, Svg::class, Table::class];
+    private const CELL_NODES = [View::class, Text::class, Image::class, Barcode::class, Svg::class, Table::class, Chart::class];
 
     /**
      * @param array<mixed> $columns 1 to 50 columns, left to right: a header string, or an array

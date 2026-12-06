@@ -33,14 +33,14 @@ final class View extends Node
     /**
      * @param array<mixed> $properties
      * @param iterable<mixed> $children {@see View}, {@see Text}, {@see Image},
-     *                                  {@see Barcode}, {@see Svg} and {@see Table} nodes.
+     *                                  {@see Barcode}, {@see Svg}, {@see Table} and {@see Chart} nodes.
      */
     public function __construct(array $properties = [], iterable $children = [])
     {
         parent::__construct(
             'view',
             self::properties('view', $properties, self::PROPERTIES),
-            self::children('view', $children, [View::class, Text::class, Image::class, Barcode::class, Svg::class, Table::class], false),
+            self::children('view', $children, [View::class, Text::class, Image::class, Barcode::class, Svg::class, Table::class, Chart::class], false),
         );
     }
 }

@@ -53,7 +53,7 @@
     "block": {
       "anyOf": [
         { "$ref": "#/$defs/view" }, { "$ref": "#/$defs/text" }, { "$ref": "#/$defs/image" },
-        { "$ref": "#/$defs/barcode" },
+        { "$ref": "#/$defs/barcode" }, { "$ref": "#/$defs/chart" },
         { "$ref": "#/$defs/each", "prefixItems": [true, true, { "$ref": "#/$defs/block" }] }
       ]
     },
@@ -117,6 +117,53 @@
             "errorCorrection": { "$ref": "document.schema.json#/$defs/barcode/properties/properties/properties/errorCorrection" },
             "columns": { "$ref": "document.schema.json#/$defs/barcode/properties/properties/properties/columns" },
             "value": { "anyOf": [{ "$ref": "#/$defs/field" }, { "$ref": "document.schema.json#/$defs/barcode/properties/properties/properties/value" }] }
+          }
+        }
+      ]
+    },
+    "chart": {
+      "type": "array", "minItems": 2, "maxItems": 2,
+      "description": "A chart. Its categories and the values of each series (or the points of each scatter series) may be a field of the current record: an array of strings, or of numbers (of [x, y] pairs for points).",
+      "prefixItems": [
+        { "const": "chart" },
+        {
+          "type": "object", "required": ["kind"], "additionalProperties": false,
+          "properties": {
+            "kind": { "$ref": "document.schema.json#/$defs/chart/properties/properties/properties/kind" },
+            "alt": { "$ref": "document.schema.json#/$defs/chart/properties/properties/properties/alt" },
+            "categories": { "anyOf": [{ "$ref": "#/$defs/field" }, { "$ref": "document.schema.json#/$defs/chart/properties/properties/properties/categories" }] },
+            "series": {
+              "type": "array", "minItems": 1, "maxItems": 12,
+              "items": {
+                "type": "object", "required": ["values"], "additionalProperties": false,
+                "properties": {
+                  "name": { "$ref": "document.schema.json#/$defs/chart/properties/properties/properties/series/items/properties/name" },
+                  "color": { "$ref": "document.schema.json#/$defs/chart/properties/properties/properties/series/items/properties/color" },
+                  "values": { "anyOf": [{ "$ref": "#/$defs/field" }, { "$ref": "document.schema.json#/$defs/chart/properties/properties/properties/series/items/properties/values" }] }
+                }
+              }
+            },
+            "points": {
+              "type": "array", "minItems": 1, "maxItems": 12,
+              "items": {
+                "type": "object", "required": ["values"], "additionalProperties": false,
+                "properties": {
+                  "name": { "$ref": "document.schema.json#/$defs/chart/properties/properties/properties/points/items/properties/name" },
+                  "color": { "$ref": "document.schema.json#/$defs/chart/properties/properties/properties/points/items/properties/color" },
+                  "values": { "anyOf": [{ "$ref": "#/$defs/field" }, { "$ref": "document.schema.json#/$defs/chart/properties/properties/properties/points/items/properties/values" }] }
+                }
+              }
+            },
+            "stacked": { "$ref": "document.schema.json#/$defs/chart/properties/properties/properties/stacked" },
+            "horizontal": { "$ref": "document.schema.json#/$defs/chart/properties/properties/properties/horizontal" },
+            "legend": { "$ref": "document.schema.json#/$defs/chart/properties/properties/properties/legend" },
+            "valueLabels": { "$ref": "document.schema.json#/$defs/chart/properties/properties/properties/valueLabels" },
+            "grid": { "$ref": "document.schema.json#/$defs/chart/properties/properties/properties/grid" },
+            "dataTable": { "$ref": "document.schema.json#/$defs/chart/properties/properties/properties/dataTable" },
+            "axis": { "$ref": "document.schema.json#/$defs/chart/properties/properties/properties/axis" },
+            "style": { "$ref": "document.schema.json#/$defs/style" },
+            "keepWithNext": { "type": "boolean" }, "break": { "type": "boolean" },
+            "id": { "$ref": "document.schema.json#/$defs/chart/properties/properties/properties/id" }
           }
         }
       ]

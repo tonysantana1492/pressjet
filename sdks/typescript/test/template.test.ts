@@ -347,4 +347,96 @@ describe("document templates", () => {
       "size limit",
     );
   });
+
+  it("binds a chart's categories and series values to fields", () => {
+    const template = page([
+      "chart",
+      {
+        kind: "bar",
+        categories: field("months"),
+        series: [
+          { name: "Fixed", values: [1, 2] },
+          { name: "Sales", values: field("monthly"), color: "#2563eb" },
+        ],
+        axis: { minimum: 0, title: "USD" },
+        dataTable: true,
+      },
+    ]);
+    const data = { months: ["Jan", "Feb", "Mar"], monthly: [1, 2.5, 3] };
+    const expanded = expandTemplate(template, data);
+    expect(expanded.children[0]?.children[0]).toStrictEqual({
+      type: "chart",
+      properties: {
+        kind: "bar",
+        categories: ["Jan", "Feb", "Mar"],
+        series: [
+          { name: "Fixed", values: [1, 2] },
+          { name: "Sales", values: [1, 2.5, 3], color: "#2563eb" },
+        ],
+        axis: { minimum: 0, title: "USD" },
+        dataTable: true,
+      },
+      children: [],
+    });
+    // Expanding again with other data leaves the first result and the template alone.
+    expandTemplate(template, { months: ["a"], monthly: [9] });
+    expect(JSON.stringify(expanded)).toContain('"values":[1,2.5,3]');
+    const scatter = page(["chart", { kind: "scatter", points: [{ values: field("xy") }] }]);
+    expect(
+      expandTemplate(scatter, {
+        xy: [
+          [1, 2],
+          [3.5, 4],
+        ],
+      }).children[0]?.children[0]?.properties,
+    ).toStrictEqual({
+      kind: "scatter",
+      points: [
+        {
+          values: [
+            [1, 2],
+            [3.5, 4],
+          ],
+        },
+      ],
+    });
+  });
+
+  it("names the field path when a bound chart value has the wrong shape", () => {
+    const template = page([
+      "chart",
+      { kind: "line", categories: field("months"), series: [{ values: field("monthly") }] },
+    ]);
+    const values = "/root/1/1/1/series/0/values";
+    for (const [data, path] of [
+      [{ months: ["a"] }, values],
+      [{ months: ["a"], monthly: 5 }, values],
+      [{ months: ["a"], monthly: [1, "2"] }, values],
+      [{ months: ["a"], monthly: [1, null] }, values],
+      [{ months: "abc", monthly: [1] }, "/root/1/1/1/categories"],
+      [{ months: ["a", 1], monthly: [1] }, "/root/1/1/1/categories"],
+    ] as const) {
+      expect(() => expandTemplate(template, data)).toThrow(path);
+    }
+    const scatter = page(["chart", { kind: "scatter", points: [{ values: field("xy") }] }]);
+    expect(() => expandTemplate(scatter, { xy: [[1, 2, 3]] })).toThrow("/points/0/values");
+  });
+
+  it("checks a chart in a template before expanding", () => {
+    for (const child of [
+      ["chart", {}],
+      ["chart", { kind: "bar", series: [{ values: [1, "2"] }] }],
+      ["chart", { kind: "bar", series: [{ values: [1], extra: 1 }] }],
+      ["chart", { kind: "scatter", points: [{ values: [[1]] }] }],
+      ["chart", { kind: "bar", categories: [1] }],
+      ["chart", { kind: "bar", axis: { unknown: 1 } }],
+      ["chart", { kind: "bar", stacked: "yes" }],
+      ["chart", { kind: "bar", extra: 1 }],
+      ["chart", { kind: "bar" }, "child"],
+    ]) {
+      expect(() => expandTemplate(page(child))).toThrow(/Pressjet template at/);
+    }
+    expect(() => expandTemplate(page(["text", ["chart", { kind: "bar" }]]))).toThrow(/Pressjet template at/);
+    expect(expandTemplate(page(["chart", { kind: "pie" }])).children[0]?.children[0]?.type).toBe("chart");
+  });
 });

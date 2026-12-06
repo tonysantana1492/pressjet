@@ -52,12 +52,13 @@ empty. Unknown keys are refused, never ignored.
 | Node | Properties | Children |
 | --- | --- | --- |
 | `document` | `title`, `author`, `lang`, `hyphenationExceptions`, `created`, `conformance`, `verification` | `page` |
-| `page` | `size` (`LETTER` default, `A4`, `LEGAL`, `A5`, `A4 landscape`, `"210mm 297mm"`), `style` | `view`, `text`, `image`, `barcode`, `table` |
-| `view` | `style`, `fixed`, `hideOnFirstPage`, `wrap`, `break`, `keepTogether`, `keepWithNext`, `role`, `id` | `view`, `text`, `image`, `barcode`, `table` |
+| `page` | `size` (`LETTER` default, `A4`, `LEGAL`, `A5`, `A4 landscape`, `"210mm 297mm"`), `style` | `view`, `text`, `image`, `barcode`, `table`, `chart` |
+| `view` | `style`, `fixed`, `hideOnFirstPage`, `wrap`, `break`, `keepTogether`, `keepWithNext`, `role`, `id` | `view`, `text`, `image`, `barcode`, `table`, `chart` |
 | `text` | `style`, `fixed`, `hideOnFirstPage`, `wrap`, `break`, `keepTogether`, `keepWithNext`, `pageNumberText`, `role`, `level`, `id` | strings and nested `text` (spans) |
 | `image` | `src` (a PNG or JPEG file path, or base64), `style`, `fixed`, `break`, `alt`, `id` | none |
 | `barcode` | `format` (`qr`, `pdf417`, `datamatrix`, `code128`), `value`, `errorCorrection`, `columns`, `style`, `alt`, `id` | none |
 | `table` | `columns` (header strings or `{ header, width, align, style }`), `rows` (lists of cells: strings, numbers, `null` or nodes), `style`, `headerStyle`, `rowStyle`, `repeatHeader`, `keepWithNext`, `break`, `id` | none |
+| `chart` | `kind` (`bar`, `line`, `area`, `pie`, `donut`, `scatter`), `categories`, `series` (`{ name, values, color }`; `points` for scatter), `stacked`, `horizontal`, `legend`, `valueLabels`, `grid`, `dataTable`, `axis`, `style` (`width`, `height`), `alt`, `id` | none |
 
 A `page` is a template: content that does not fit flows onto more pages of the same size and
 padding. Use the page's `padding` as the margins.
@@ -111,6 +112,9 @@ padding. Use the page's `padding` as the margins.
   a header that repeats. A fixed node with `position: "absolute"` is a page header or footer;
   `"hideOnFirstPage": true` leaves it off the first page, for a header that starts on page 2.
 - A `table` node repeats its header row on every page it reaches and never splits a row.
+- A `chart` node draws one figure that never splits across pages: at most 12 series, 2,000
+  values and 366 categories. Give it `alt`, and `"dataTable": true` so tagged output carries
+  every number.
 - `"pageNumberText": "Page {pageNumber} of {totalPages}"` on a `text` node prints page numbers.
 
 Footer on every page (leave room for it with the page's `paddingBottom`):

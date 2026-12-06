@@ -336,6 +336,84 @@ func TestConformancePaintDocument(t *testing.T) {
 	assertSameJSON(t, decodeNode(t, fixture), fixture)
 }
 
+// chartsDocument builds spec/fixtures/charts.document.json with the builders.
+func chartsDocument() *pressjet.Node {
+	return pressjet.Document(pressjet.DocumentProps{Title: "Charts fixture", Lang: "en-US"},
+		pressjet.Page(pressjet.PageProps{Size: pressjet.Letter, Style: &pressjet.Style{
+			Padding: pressjet.Pt(54), FontFamily: pressjet.FontArchivo, FontSize: pressjet.Pt(10.5),
+			LineHeight: pressjet.Num(1.4), Color: "#0f172a", Gap: pressjet.Pt(14),
+		}},
+			pressjet.Text(pressjet.TextProps{Role: pressjet.RoleHeading, Level: 1, Style: &pressjet.Style{
+				FontSize: pressjet.Pt(20), FontWeight: pressjet.FontWeightBold,
+			}}, "Quarterly report"),
+			pressjet.Chart(pressjet.ChartProps{
+				Kind:       pressjet.ChartBar,
+				Alt:        "Revenue and costs by quarter in thousands of dollars: revenue grows from 120 to 210, costs from 90 to 130.",
+				Categories: []string{"Q1", "Q2", "Q3", "Q4"},
+				Series: []pressjet.ChartSeries{
+					{Name: "Revenue", Values: []float64{120, 150, 180, 210}, Color: "#2563eb"},
+					{Name: "Costs", Values: []float64{90, 100, 115, 130}},
+				},
+				Legend:    pressjet.LegendTop,
+				DataTable: pressjet.Bool(true),
+				Axis:      &pressjet.ChartAxis{Minimum: new(0.0), Title: "USD thousands"},
+				Style:     &pressjet.Style{Width: pressjet.Pt(460), Height: pressjet.Pt(220)},
+				ID:        "revenue",
+			}),
+			pressjet.Chart(pressjet.ChartProps{
+				Kind:       pressjet.ChartBar,
+				Alt:        "Orders by region and channel, stacked: the north leads with 70 orders.",
+				Categories: []string{"North", "South", "West"},
+				Series: []pressjet.ChartSeries{
+					{Name: "Web", Values: []float64{40, 25, 30}},
+					{Name: "Store", Values: []float64{20, 30, 15}},
+					{Name: "Phone", Values: []float64{10, 5, 12}},
+				},
+				Stacked: pressjet.Bool(true), Horizontal: pressjet.Bool(true),
+				Legend: pressjet.LegendBottom, ValueLabels: pressjet.Bool(true),
+				Style: &pressjet.Style{Width: pressjet.Pt(460), Height: pressjet.Pt(200)},
+			}),
+			pressjet.Chart(pressjet.ChartProps{
+				Kind:       pressjet.ChartLine,
+				Alt:        "Visits per month rise from 12 thousand in January to 31 thousand in June.",
+				Categories: []string{"Jan", "Feb", "Mar", "Apr", "May", "Jun"},
+				Series: []pressjet.ChartSeries{
+					{Name: "Visits", Values: []float64{12, 15, 14, 22, 27, 31}, Color: "#10b981"},
+				},
+				ValueLabels: pressjet.Bool(true), Grid: pressjet.Bool(false),
+				Style: &pressjet.Style{Width: pressjet.Pt(460), Height: pressjet.Pt(180)},
+			}),
+			pressjet.Chart(pressjet.ChartProps{
+				Kind:       pressjet.ChartPie,
+				Alt:        "Share of sales by product: hardware 55 percent, software 30 percent, services 15 percent.",
+				Categories: []string{"Hardware", "Software", "Services"},
+				Series:     []pressjet.ChartSeries{{Name: "Share", Values: []float64{55, 30, 15}}},
+				Legend:     pressjet.LegendRight, ValueLabels: pressjet.Bool(true),
+				Style: &pressjet.Style{Width: pressjet.Pt(300), Height: pressjet.Pt(180)},
+			}),
+			pressjet.Chart(pressjet.ChartProps{
+				Kind: pressjet.ChartScatter,
+				Alt:  "Weight against height for two groups; both rise together.",
+				Points: []pressjet.ChartPoints{
+					{Name: "Group A", Values: [][2]float64{{150, 52}, {160, 58}, {170, 66}, {180, 77}}},
+					{Name: "Group B", Values: [][2]float64{{155, 50}, {165, 59}, {175, 64}, {185, 80}}},
+				},
+				Legend: pressjet.LegendBottom,
+				Axis:   &pressjet.ChartAxis{Title: "Weight (kg)"},
+				Style:  &pressjet.Style{Width: pressjet.Pt(360), Height: pressjet.Pt(220)},
+			}),
+		),
+	)
+}
+
+// TestConformanceChartsDocument builds spec/fixtures/charts.document.json, which uses a bar, a
+// stacked bar, a line, a pie and a scatter chart, and reads it into typed nodes and back.
+func TestConformanceChartsDocument(t *testing.T) {
+	fixture := readFixture(t, "charts.document.json")
+	assertSameJSON(t, chartsDocument(), fixture)
+	assertSameJSON(t, decodeNode(t, fixture), fixture)
+}
+
 // TestStyleFieldsMatchTheSchema keeps Style in step with the style properties of
 // spec/document.schema.json: every schema key has a field, and every field a schema key.
 func TestStyleFieldsMatchTheSchema(t *testing.T) {

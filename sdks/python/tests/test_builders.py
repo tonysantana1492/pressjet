@@ -1,7 +1,7 @@
 import pytest
 
 import pressjet
-from pressjet import barcode, document, image, page, page_number, table, text, view
+from pressjet import barcode, chart, document, image, page, page_number, table, text, view
 
 
 def test_unset_properties_are_omitted() -> None:
@@ -215,6 +215,52 @@ def test_table_uses_the_schema_keys_and_holds_no_children() -> None:
     assert page(node)["children"] == [node]
     with pytest.raises(TypeError, match="a table cell holds"):
         table(["Paid"], [[True]])
+
+
+def test_chart_uses_the_schema_keys_and_holds_no_children() -> None:
+    assert chart("pie") == {"type": "chart", "properties": {"kind": "pie"}, "children": []}
+    values = [1, 2.5]
+    node = chart(
+        "bar",
+        alt="Sales",
+        categories=("A", "B"),
+        series=[{"name": "Units", "values": values, "color": "#2563eb"}],
+        stacked=True,
+        horizontal=False,
+        legend="top",
+        value_labels=True,
+        grid=False,
+        data_table=True,
+        axis={"minimum": 0, "title": "Units"},
+        style={"width": 300},
+        keep_with_next=True,
+        break_=True,
+        id="sales",
+    )
+    assert node["properties"] == {
+        "kind": "bar",
+        "alt": "Sales",
+        "categories": ["A", "B"],
+        "series": [{"name": "Units", "values": [1, 2.5], "color": "#2563eb"}],
+        "stacked": True,
+        "horizontal": False,
+        "legend": "top",
+        "valueLabels": True,
+        "grid": False,
+        "dataTable": True,
+        "axis": {"minimum": 0, "title": "Units"},
+        "style": {"width": 300},
+        "keepWithNext": True,
+        "break": True,
+        "id": "sales",
+    }
+    values.append(9)
+    assert node["properties"]["series"][0]["values"] == [1, 2.5]
+    scatter = chart("scatter", points=[{"values": [(1, 2), (3, 4)]}])
+    assert scatter["properties"]["points"] == [{"values": [[1, 2], [3, 4]]}]
+    assert node["children"] == []
+    assert page(node)["children"] == [node]
+    assert view(node)["children"] == [node]
 
 
 def test_hide_on_first_page_uses_the_schema_key() -> None:

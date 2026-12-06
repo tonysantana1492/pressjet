@@ -57,19 +57,20 @@ python examples/signatures.py --style box --watermark diagonal "Ana López" "Jor
 ## Builders
 
 ```python
-from pressjet import document, page, view, text, image, barcode, svg, table, page_number
+from pressjet import document, page, view, text, image, barcode, svg, table, chart, page_number
 ```
 
 | Builder | Children | Keyword properties |
 | --- | --- | --- |
 | `document(*pages, title=None, author=None, lang=None, created=None, conformance=None, verification=None)` | pages | `lang`: a language tag such as `"es-MX"`; `created`: ISO 8601; `conformance`: `"pdf-a-2b"`, `"pdf-ua-1"` or a sequence of them; `verification`: a `VerificationSettings` dict |
-| `page(*children, size=None, style=None)` | views, text, images, barcodes | `size`: `"LETTER"`, `"A4"`, `"LEGAL"`, `"A5"`, optionally with `landscape` or `portrait` (`"A4 landscape"`), or a width and height (`"210mm 297mm"`) |
+| `page(*children, size=None, style=None)` | views, text, images, barcodes, svg, tables, charts | `size`: `"LETTER"`, `"A4"`, `"LEGAL"`, `"A5"`, optionally with `landscape` or `portrait` (`"A4 landscape"`), or a width and height (`"210mm 297mm"`) |
 | `view(*children, style=None, fixed=None, hide_on_first_page=None, wrap=None, break_=None, keep_together=None, keep_with_next=None, role=None, level=None, alt=None, id=None)` | views, text, images, barcodes | |
 | `text(*children, style=None, fixed=None, hide_on_first_page=None, wrap=None, break_=None, keep_together=None, keep_with_next=None, role=None, level=None, alt=None, id=None)` | strings, numbers, text, images | |
 | `image(src, style=None, fixed=None, hide_on_first_page=None, wrap=None, break_=None, keep_with_next=None, role=None, alt=None, id=None)` | none | `src`: bytes, base64 or a `data:` URL |
 | `barcode(format, value, error_correction=None, columns=None, style=None, fixed=None, hide_on_first_page=None, wrap=None, break_=None, keep_with_next=None, role=None, alt=None, id=None)` | none | `format`: `"qr"`, `"pdf417"`, `"datamatrix"` or `"code128"` |
 | `svg(src, style=None, fixed=None, hide_on_first_page=None, wrap=None, break_=None, keep_with_next=None, role=None, alt=None, id=None, href=None)` | none | `src`: SVG markup, up to 128 KB |
 | `table(columns, rows=None, style=None, header_style=None, row_style=None, repeat_header=None, keep_with_next=None, break_=None, id=None)` | none | `columns`: header strings or `{"header", "width", "align", "style"}`; each row holds one cell per column: a string, a number, `None` or a node |
+| `chart(kind, alt=None, categories=None, series=None, points=None, stacked=None, horizontal=None, legend=None, value_labels=None, grid=None, data_table=None, axis=None, style=None, keep_with_next=None, break_=None, id=None)` | none | `kind`: `"bar"`, `"line"`, `"area"`, `"pie"`, `"donut"` or `"scatter"`; `series`: dicts of `values` with optional `name` and `color`; `points` for scatter |
 | `page_number(template="{pageNumber} / {totalPages}", style=None, fixed=True, hide_on_first_page=None)` | none | |
 
 - Positional arguments are children; properties are keyword-only.

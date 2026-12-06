@@ -8,6 +8,12 @@ All notable changes are listed here. The format follows
 
 ### Added
 
+- Charts. A native `chart` node draws bar, line, area, pie, donut and scatter charts as vectors and
+  selectable text, with a legend, value labels, a value axis, stacked and horizontal bars, `alt`
+  text and an optional invisible data table for tagged output. The TypeScript (`chart`, `<Chart>`),
+  Go (`Chart`), PHP (`chart`) and Python (`chart`) SDKs build it, and an authoring template can
+  bind a chart's `categories` and each series' `values` to fields of the data. See
+  `docs/guides/charts.md`.
 - Single-use render tickets and links. `"singleUse": true` spends a ticket on its first successful
   answer (`409 ticket_used` afterwards). The durable jobs database remembers spent tickets for every
   replica; `PRESSJET_TICKET_SINGLE_USE=memory` remembers them in a single replica. `"link": true`

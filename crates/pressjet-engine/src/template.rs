@@ -174,7 +174,9 @@ fn property_units(key: &str, value: &Value, path: &str) -> Result<usize, String>
             Ok(size)
         }
         "fixed" | "hideOnFirstPage" | "wrap" | "break" | "keepTogether" | "keepWithNext"
-        | "inlineBaseline" => value.is_boolean().then_some(0).ok_or_else(invalid),
+        | "inlineBaseline" | "stacked" | "horizontal" | "valueLabels" | "grid" | "dataTable" => {
+            value.is_boolean().then_some(0).ok_or_else(invalid)
+        }
         "level" => integer_in(value, 1.0, 6.0).then_some(1).ok_or_else(invalid),
         "columnSpan" | "rowSpan" => integer_in(value, 1.0, 64.0).then_some(2).ok_or_else(invalid),
         "tableColumns" => table_column_units(value).ok_or_else(invalid),
@@ -256,10 +258,128 @@ enum Op<'a> {
     Node { kind: &'a str, props: Properties<'a>, children: Vec<Instruction<'a>> },
 }
 
+/// Where a bound field's value goes in the node's properties.
+enum Slot<'a> {
+    /// The whole property: an image's `src` or a barcode's `value`.
+    Scalar,
+    /// A chart's `categories`: an array of strings.
+    Categories,
+    /// The `values` of series `index` of a chart's `series` (numbers) or `points` (`[x, y]`
+    /// pairs), named by `property`.
+    Values(&'a str, usize),
+}
+
 struct Binding<'a> {
     property: &'a str,
     field: &'a str,
     path: String,
+    slot: Slot<'a>,
+}
+
+/// The field of a `["field", name]` tuple, or `None` when the value is anything else.
+fn field_tuple(value: &Value) -> Option<&Value> {
+    match value.as_array()?.as_slice() {
+        [directive, field] if directive == "field" => Some(field),
+        _ => None,
+    }
+}
+
+fn normalize_deep(value: &mut Value) {
+    match value {
+        Value::Array(items) => items.iter_mut().for_each(normalize_deep),
+        Value::Object(fields) => fields.values_mut().for_each(normalize_deep),
+        other => normalize_integer(other),
+    }
+}
+
+/// The units a chart's `categories`, `series`, `points` or `axis` cost; fields bound in place of
+/// the categories or of a series' values are added to `bindings` instead.
+fn chart_property<'a>(
+    key: &'a str,
+    value: &'a Value,
+    path: &str,
+    budget: &mut Budget,
+    bindings: &mut Vec<Binding<'a>>,
+) -> Result<usize, String> {
+    let invalid = |reason: &str| at(path, &format!("invalid {key} property: {reason}"));
+    let mut bind = |bound: &'a Value, slot: Slot<'a>, place: String| -> Result<(), String> {
+        let place = format!("{path}/1/{place}");
+        let field = field_name(bound, &place)?;
+        budget.step(&place)?;
+        budget.charge(units(field), &place)?;
+        bindings.push(Binding { property: key, field, path: place, slot });
+        Ok(())
+    };
+    let label = |value: &Value| value.as_str().filter(|s| bounded(s, 200)).map(units);
+    let number = |value: &Value| value.as_number().map(|n| number_text(n).len());
+    let mut size = 0;
+    match key {
+        "categories" => {
+            if let Some(field) = field_tuple(value) {
+                bind(field, Slot::Categories, key.into())?;
+            } else {
+                let names = value.as_array().ok_or_else(|| invalid("expected an array"))?;
+                for name in names {
+                    size += label(name).ok_or_else(|| invalid("categories are short strings"))?;
+                }
+            }
+        }
+        "series" | "points" => {
+            let list = value.as_array().ok_or_else(|| invalid("expected an array"))?;
+            for (i, item) in list.iter().enumerate() {
+                let item = item.as_object().ok_or_else(|| invalid("expected objects"))?;
+                for (name, entry) in item {
+                    size += name.len();
+                    size += match name.as_str() {
+                        "name" => {
+                            label(entry).ok_or_else(|| invalid("a name is a short string"))?
+                        }
+                        "color" => entry
+                            .as_str()
+                            .filter(|s| bounded(s, 160))
+                            .map(units)
+                            .ok_or_else(|| invalid("a color is a string"))?,
+                        "values" => {
+                            if let Some(field) = field_tuple(entry) {
+                                bind(field, Slot::Values(key, i), format!("{key}/{i}/values"))?;
+                                continue;
+                            }
+                            let entries =
+                                entry.as_array().ok_or_else(|| invalid("values are an array"))?;
+                            let mut sum = 0;
+                            for entry in entries {
+                                sum += if key == "series" {
+                                    number(entry).ok_or_else(|| invalid("values are numbers"))?
+                                } else {
+                                    let pair = entry.as_array().filter(|pair| pair.len() == 2);
+                                    pair.and_then(|pair| {
+                                        Some(number(&pair[0])? + number(&pair[1])?)
+                                    })
+                                    .ok_or_else(|| invalid("points are [x, y] numbers"))?
+                                };
+                            }
+                            sum
+                        }
+                        _ => return Err(invalid("unknown series property")),
+                    };
+                }
+            }
+        }
+        _ => {
+            let fields = value.as_object().ok_or_else(|| invalid("expected an object"))?;
+            for (name, entry) in fields {
+                size += name.len();
+                size += match name.as_str() {
+                    "minimum" | "maximum" => {
+                        number(entry).ok_or_else(|| invalid("a limit is a number"))?
+                    }
+                    "title" => label(entry).ok_or_else(|| invalid("a title is a short string"))?,
+                    _ => return Err(invalid("unknown axis property")),
+                };
+            }
+        }
+    }
+    Ok(size)
 }
 
 fn normalize_integer(value: &mut Value) {
@@ -274,7 +394,7 @@ fn normalize_integer(value: &mut Value) {
 
 struct Properties<'a> {
     literals: Object,
-    binding: Option<Binding<'a>>,
+    bindings: Vec<Binding<'a>>,
     cost: usize,
 }
 
@@ -286,7 +406,7 @@ impl<'a> Properties<'a> {
         budget: &mut Budget,
     ) -> Result<Self, String> {
         let allowed = properties_of(kind).expect("validated node kind");
-        let mut binding = None;
+        let mut bindings = Vec::new();
         let mut cost = 0;
         for (key, value) in props.into_iter().flatten() {
             if key == "associatedFiles" || !allowed.contains(&key.as_str()) {
@@ -299,7 +419,11 @@ impl<'a> Properties<'a> {
                 ));
             }
             cost += key.len();
-            if matches!(key.as_str(), "src" | "value")
+            if kind == "chart"
+                && matches!(key.as_str(), "categories" | "series" | "points" | "axis")
+            {
+                cost += chart_property(key, value, path, budget, &mut bindings)?;
+            } else if matches!(key.as_str(), "src" | "value")
                 && let Some(tuple) = value.as_array()
             {
                 let path = format!("{path}/1/{key}");
@@ -312,7 +436,7 @@ impl<'a> Properties<'a> {
                 let field = field_name(field, &path)?;
                 budget.step(&path)?;
                 budget.charge(units(field), &path)?;
-                binding = Some(Binding { property: key, field, path });
+                bindings.push(Binding { property: key, field, path, slot: Slot::Scalar });
             } else {
                 cost += property_units(key, value, path)?;
             }
@@ -320,8 +444,9 @@ impl<'a> Properties<'a> {
         let has = |key| props.is_some_and(|p| p.contains_key(key));
         if (kind == "image" && !has("src"))
             || (kind == "barcode" && !(has("format") && has("value")))
+            || (kind == "chart" && !has("kind"))
         {
-            return Err(at(path, "missing required image or barcode property"));
+            return Err(at(path, "missing required image, barcode or chart property"));
         }
         budget.charge(cost, path)?;
         let mut literals = props.cloned().unwrap_or_default();
@@ -333,36 +458,109 @@ impl<'a> Properties<'a> {
                 other => normalize_integer(other),
             }
         }
-        if let Some(field) = &binding {
-            literals.insert(field.property.into(), Value::Null);
+        if kind == "chart" {
+            literals.values_mut().for_each(normalize_deep);
         }
-        Ok(Self { literals, binding, cost })
+        for binding in &bindings {
+            // What a binding replaces, so the node is complete until the field is read.
+            match binding.slot {
+                Slot::Scalar => {
+                    literals.insert(binding.property.into(), Value::Null);
+                }
+                Slot::Categories => {
+                    literals.insert("categories".into(), Value::Array(Vec::new()));
+                }
+                Slot::Values(list, index) => {
+                    if let Some(series) = literals
+                        .get_mut(list)
+                        .and_then(Value::as_array_mut)
+                        .and_then(|series| series.get_mut(index))
+                        .and_then(Value::as_object_mut)
+                    {
+                        series.insert("values".into(), Value::Array(Vec::new()));
+                    }
+                }
+            }
+        }
+        Ok(Self { literals, bindings, cost })
     }
 
     fn bind(&self, row: &Object, path: &str, budget: &mut Budget) -> Result<Object, String> {
         budget.charge(self.cost, path)?;
         let mut properties = self.literals.clone();
-        if let Some(Binding { property, field, path }) = &self.binding {
+        for Binding { property, field, path, slot } in &self.bindings {
             budget.step(path)?;
             let value = lookup(row, field, path)?;
-            let text = if *property == "src" {
-                let image =
-                    value.as_str().ok_or_else(|| at(path, "image field must be a string"))?;
-                // Accepted base64 is ASCII, so its byte length is its unit cost.
-                budget.charge(image.len(), path)?;
-                if !embedded_image(image) {
-                    return Err(at(path, "expected embedded PNG or JPEG base64"));
+            match slot {
+                Slot::Scalar => {
+                    let text = if *property == "src" {
+                        let image = value
+                            .as_str()
+                            .ok_or_else(|| at(path, "image field must be a string"))?;
+                        // Accepted base64 is ASCII, so its byte length is its unit cost.
+                        budget.charge(image.len(), path)?;
+                        if !embedded_image(image) {
+                            return Err(at(path, "expected embedded PNG or JPEG base64"));
+                        }
+                        Cow::Borrowed(image)
+                    } else {
+                        let value = scalar(value, path)?;
+                        if value.is_empty() || !bounded(&value, 4000) {
+                            return Err(at(path, "barcode value must be 1 to 4000 UTF-16 units"));
+                        }
+                        budget.charge(units(&value), path)?;
+                        value
+                    };
+                    properties.insert((*property).into(), Value::String(text.into_owned()));
                 }
-                Cow::Borrowed(image)
-            } else {
-                let value = scalar(value, path)?;
-                if value.is_empty() || !bounded(&value, 4000) {
-                    return Err(at(path, "barcode value must be 1 to 4000 UTF-16 units"));
+                Slot::Categories => {
+                    let names = value.as_array().ok_or_else(|| {
+                        at(path, &format!("field {field:?} must be an array of strings"))
+                    })?;
+                    let mut bound = Vec::with_capacity(names.len());
+                    for (i, name) in names.iter().enumerate() {
+                        let name = name.as_str().ok_or_else(|| {
+                            at(path, &format!("field {field:?} item {i} must be a string"))
+                        })?;
+                        budget.charge(units(name), path)?;
+                        bound.push(Value::from(name));
+                    }
+                    properties.insert("categories".into(), Value::Array(bound));
                 }
-                budget.charge(units(&value), path)?;
-                value
-            };
-            properties.insert((*property).into(), Value::String(text.into_owned()));
+                Slot::Values(list, index) => {
+                    let entries = value.as_array().ok_or_else(|| {
+                        at(path, &format!("field {field:?} must be an array of numbers"))
+                    })?;
+                    let mut bound = Vec::with_capacity(entries.len());
+                    for (i, entry) in entries.iter().enumerate() {
+                        let mut number = |entry: &Value| -> Result<Value, String> {
+                            let number = entry.as_number().ok_or_else(|| {
+                                at(path, &format!("field {field:?} item {i} must be a number"))
+                            })?;
+                            budget.charge(number_text(number).len(), path)?;
+                            let mut number = Value::Number(number.clone());
+                            normalize_integer(&mut number);
+                            Ok(number)
+                        };
+                        bound.push(if *list == "series" {
+                            number(entry)?
+                        } else {
+                            let pair = entry.as_array().filter(|pair| pair.len() == 2).ok_or_else(
+                                || at(path, &format!("field {field:?} item {i} must be [x, y]")),
+                            )?;
+                            Value::Array(vec![number(&pair[0])?, number(&pair[1])?])
+                        });
+                    }
+                    if let Some(series) = properties
+                        .get_mut(*list)
+                        .and_then(Value::as_array_mut)
+                        .and_then(|series| series.get_mut(*index))
+                        .and_then(Value::as_object_mut)
+                    {
+                        series.insert("values".into(), Value::Array(bound));
+                    }
+                }
+            }
         }
         Ok(properties)
     }
@@ -409,7 +607,10 @@ impl<'a> Instruction<'a> {
                 let valid = match parent {
                     "" => tag == "document",
                     "document" => tag == "page",
-                    "page" | "view" => matches!(tag, "view" | "text" | "image" | "barcode"),
+                    "page" | "view" => {
+                        matches!(tag, "view" | "text" | "image" | "barcode")
+                            || (cfg!(feature = "charts") && tag == "chart")
+                    }
                     "text" => matches!(tag, "text" | "image"),
                     _ => false,
                 };
@@ -511,7 +712,7 @@ pub fn template_text_fields(template: &Value) -> Result<Option<Vec<String>>, Str
             }
             Op::Each(..) => false,
             Op::Node { props, children, .. } => {
-                props.binding.is_none() && children.iter().all(|child| collect(child, fields))
+                props.bindings.is_empty() && children.iter().all(|child| collect(child, fields))
             }
         }
     }
@@ -601,6 +802,87 @@ mod tests {
         assert!(
             expand_template(&empty, &json!({"rows":[]})).unwrap_err().contains("at least one page")
         );
+    }
+
+    #[test]
+    fn a_chart_binds_its_categories_and_values_to_fields() {
+        let template = page(json!(["chart", {
+            "kind": "bar",
+            "categories": ["field", "months"],
+            "series": [
+                {"name": "Fixed", "values": [1.0, 2]},
+                {"name": "Sales", "values": ["field", "monthly"], "color": "#2563eb"}
+            ],
+            "axis": {"minimum": 0, "title": "USD"},
+            "dataTable": true
+        }]));
+        let data = json!({"months": ["Jan", "Feb", "Mar"], "monthly": [1, 2.5, 3.0]});
+        let layout = expand_template(&template, &data).unwrap();
+        let chart = &layout["children"][0]["children"][0];
+        assert_eq!(chart["type"], "chart");
+        assert_eq!(chart["children"], json!([]));
+        assert_eq!(chart["properties"]["categories"], json!(["Jan", "Feb", "Mar"]));
+        assert_eq!(chart["properties"]["series"][0]["values"], json!([1, 2]));
+        assert_eq!(chart["properties"]["series"][1]["values"], json!([1, 2.5, 3]));
+        assert_eq!(chart["properties"]["series"][1]["color"], "#2563eb");
+        assert_eq!(chart["properties"]["dataTable"], true);
+
+        let scatter = page(json!(["chart", {"kind": "scatter",
+            "points": [{"values": ["field", "xy"]}]}]));
+        let layout = expand_template(&scatter, &json!({"xy": [[1, 2], [3.5, 4]]})).unwrap();
+        let points = &layout["children"][0]["children"][0]["properties"]["points"];
+        assert_eq!(points[0]["values"], json!([[1, 2], [3.5, 4]]));
+    }
+
+    #[test]
+    fn a_chart_field_must_hold_the_right_array_and_names_its_path() {
+        let template = page(json!(["chart", {"kind": "line",
+            "categories": ["field", "months"],
+            "series": [{"values": ["field", "monthly"]}]}]));
+        let good = json!({"months": ["a"], "monthly": [1]});
+        assert!(expand_template(&template, &good).is_ok());
+        for (data, path) in [
+            (json!({"months": ["a"]}), "/root/1/1/1/series/0/values"),
+            (json!({"months": ["a"], "monthly": 5}), "/root/1/1/1/series/0/values"),
+            (json!({"months": ["a"], "monthly": [1, "2"]}), "/root/1/1/1/series/0/values"),
+            (json!({"months": ["a"], "monthly": [1, null]}), "/root/1/1/1/series/0/values"),
+            (json!({"months": "abc", "monthly": [1]}), "/root/1/1/1/categories"),
+            (json!({"months": ["a", 1], "monthly": [1]}), "/root/1/1/1/categories"),
+        ] {
+            let error = expand_template(&template, &data).unwrap_err();
+            assert!(error.contains(path), "{error}");
+        }
+        let scatter = page(json!(["chart", {"kind": "scatter",
+            "points": [{"values": ["field", "xy"]}]}]));
+        assert!(
+            expand_template(&scatter, &json!({"xy": [[1, 2, 3]]}))
+                .unwrap_err()
+                .contains("/points/0/values")
+        );
+        let mut budget = Budget { steps: MAX_STEPS, units: 4 };
+        let compiled = compile_template(&template).unwrap();
+        let mut out = Vec::new();
+        let data = good.as_object().unwrap();
+        assert!(compiled.emit(data, &mut out, &mut budget).unwrap_err().contains("size limit"));
+    }
+
+    #[test]
+    fn a_chart_in_a_template_is_checked_before_expanding() {
+        for child in [
+            json!(["chart", {}]),
+            json!(["chart", {"kind": "bar", "series": [{"values": [1, "2"]}]}]),
+            json!(["chart", {"kind": "bar", "series": [{"values": [1], "extra": 1}]}]),
+            json!(["chart", {"kind": "scatter", "points": [{"values": [[1]]}]}]),
+            json!(["chart", {"kind": "bar", "categories": [1]}]),
+            json!(["chart", {"kind": "bar", "axis": {"unknown": 1}}]),
+            json!(["chart", {"kind": "bar", "stacked": "yes"}]),
+            json!(["chart", {"kind": "bar", "extra": 1}]),
+            json!(["chart", {"kind": "bar"}, "child"]),
+        ] {
+            assert!(validate_template(&page(child.clone())).is_err(), "{child}");
+        }
+        assert!(validate_template(&page(json!(["text", ["chart", {"kind": "bar"}]]))).is_err());
+        assert!(validate_template(&page(json!(["chart", {"kind": "pie"}]))).is_ok());
     }
 
     #[test]

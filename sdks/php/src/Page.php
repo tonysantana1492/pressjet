@@ -22,7 +22,7 @@ final class Page extends Node
         parent::__construct(
             'page',
             self::properties('page', $properties, self::PROPERTIES),
-            self::children('page', $children, [View::class, Text::class, Image::class, Barcode::class, Svg::class, Table::class, Field::class], false),
+            self::children('page', $children, [View::class, Text::class, Image::class, Barcode::class, Svg::class, Table::class, Chart::class, Field::class], false),
         );
     }
 }
