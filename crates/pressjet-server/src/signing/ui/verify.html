@@ -3,20 +3,38 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#f6f3ec">
 <title>Verify a signed PDF · PressJet</title>
+<link rel="icon" href="/pressjet-icon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="/signing.css">
 <script src="/cloud-verification.js" defer></script>
 </head>
 <body>
-<main class="app-main panel">
-<p><a href="/">PressJet Sign</a></p>
-<div class="page-title"><h1>Verify a signed PDF</h1></div>
+<main class="verify-page">
+<header><a class="brand" href="/"><img src="/pressjet-icon.svg" alt="" width="44" height="44"><span>PressJet Sign</span></a></header>
+<div class="verify-body">
+<div class="verify-title">
+<h1>Is this PDF <em>genuine?</em></h1>
 <p>PressJet compares your file's fingerprint with the signed agreements whose owners enabled public verification. Your file stays on this device.</p>
-<form id="verify-document" class="card form-fields">
-<label>Signed PDF <input name="pdf" required type="file" accept=".pdf,application/pdf"></label>
+</div>
+<form id="verify-document" class="verify-form">
+<label class="verify-drop">
+<svg class="pdf-lens" width="150" height="118" viewBox="0 0 150 118" aria-hidden="true" fill="none" stroke="#152722" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><g transform="rotate(-6 60 60)"><path d="M30 10h46l16 16v78H30z" fill="#efece3"/></g><path d="M40 6h46l16 16v84H40z" fill="#fffefa"/><path d="M86 6v16h16" fill="#efece3"/><rect x="48" y="16" width="26" height="11" rx="2" fill="#ff6038" stroke="none"/><text x="61" y="24.5" text-anchor="middle" font-family="Geist Mono, ui-monospace, monospace" font-size="8" font-weight="600" fill="#0b0b0b" stroke="none">PDF</text><path d="M48 38h44M48 46h44M48 54h36M48 62h44" stroke-width="1.2" opacity=".5"/><path d="M50 86c5-8 9-9 11-4s5 7 9-1 6-5 8 1" stroke-width="1.8"/><path d="M48 94h44" stroke-width="1.2" opacity=".5"/><circle cx="110" cy="74" r="20" fill="#fffefa" stroke-width="2.2"/><path d="M124.5 88.5l14 14" stroke-width="5"/><path d="M124.5 88.5l14 14" stroke="#ff6038" stroke-width="2.4"/><path d="M101 70c3-5 13-5 16 1M99 76c1-8 21-10 22 1M104 80c1-5 10-5 11 1M106 84c1-2 5-2 6 0" stroke="#1f4fc9" stroke-width="1.5"/></svg>
+<span class="kicker">Signed PDF</span>
+<b>Drop the signed PDF here</b>
+<span class="verify-hint">or <u>choose a file</u> · we only read its fingerprint</span>
+<span id="verify-file" class="verify-file" hidden><span class="tile">PDF</span><span class="name"></span><span class="size"></span></span>
+<input name="pdf" required type="file" accept=".pdf,application/pdf">
+</label>
+<p class="verify-ink" aria-hidden="true"><svg width="60" height="40" viewBox="0 0 60 40"><path d="M56 12c-14-6-30-4-46 8M10 20l2-9M10 20l9 0" fill="none" stroke="#1f4fc9" stroke-width="2.2" stroke-linecap="round"/></svg>nothing leaves<br>your device</p>
 <div class="actions"><button class="primary" type="submit">Verify PDF</button></div>
 </form>
+<div class="verify-result">
+<div class="round-stamp verify-stamp" aria-hidden="true"><span>PressJet</span><b>Match</b><small>unchanged</small></div>
 <p id="verify-status" class="notice-bar" role="status"></p>
+</div>
+<p class="verify-foot">A match confirms the file wasn't changed. It never shows the agreement or who signed it.</p>
+</div>
 </main>
 </body>
 </html>

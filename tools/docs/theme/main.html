@@ -1,6 +1,4 @@
-{%- import "partials/icons.html" as icons -%}
-{%- set groups = config.extra.groups or {} -%}
-{%- set ns = namespace(section=none) -%}
+{%- set ns = namespace(section=none, group=0) -%}
 {%- if page and page.file -%}
   {%- for link in config.extra.sections -%}
     {%- if link.match and page.file.src_uri in link.match -%}{%- set ns.section = link.title -%}{%- endif -%}
@@ -73,12 +71,11 @@
       <nav class="pj-nav" aria-label="Pages">
         {%- for item in nav %}
           {%- if item.is_section %}
-            {%- set group = groups[item.title] or {} %}
+            {%- set ns.group = ns.group + 1 %}
         <div class="pj-group" data-group="{{ item.title }}">
           <button type="button" class="pj-group__toggle" aria-expanded="true" aria-controls="pj-group-{{ loop.index }}"{% if item.active %} data-active{% endif %}>
-            {%- if group.icon %}{{ icons.icon(group.icon, group.tone, group.tint) }}{% endif %}
+            <span class="pj-group__number" aria-hidden="true">{{ "%02d" % ns.group }}</span>
             <span class="pj-group__name">{{ item.title }}</span>
-            <span class="pj-group__chevron" aria-hidden="true">›</span>
           </button>
           <ul class="pj-group__items" id="pj-group-{{ loop.index }}">
             {%- for child in item.children if child.is_page %}

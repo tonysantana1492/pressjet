@@ -3,14 +3,21 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#f6f3ec">
 <title>Agreement form · PressJet Cloud</title>
+<link rel="icon" href="/pressjet-icon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="/signing.css">
 <script src="/cloud-public-form.js" defer></script>
 </head>
 <body>
-<main class="app-main">
-<div class="page-title"><h1 id="form-title">Agreement form</h1></div>
-<form id="public-form" class="card form-fields" hidden>
+<main class="form-page">
+<header class="form-top"><span class="brand"><img src="/pressjet-icon.svg" alt="" width="44" height="44"><span>PressJet Cloud</span></span><span class="kicker">Agreement form</span></header>
+<div class="form-intro">
+<div class="round-stamp form-stamp" aria-hidden="true"><span>PressJet</span><b>Ready</b><small>check your email</small></div>
+<h1 id="form-title">Agreement <em>form.</em></h1>
+<p class="form-lede">Fill this in to prepare your agreement. We email you the next step.</p>
+</div>
+<form id="public-form" class="form-fields" hidden>
 <div id="form-fields" class="form-fields"></div>
 <div class="actions"><button class="primary" type="submit">Create agreement</button></div>
 </form>

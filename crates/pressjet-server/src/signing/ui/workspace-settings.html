@@ -2,43 +2,75 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#f7f5ee">
 <title>Workspace settings · PressJet Cloud</title>
+<link rel="icon" href="/pressjet-icon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="/signing.css">
 <script src="/cloud-workspace-settings.js" defer></script>
 </head>
 <body>
-<main class="app-main panel">
-<p><a href="/workspace">Workspace</a></p>
-<div class="page-title"><h1>Workspace settings</h1></div>
-<form id="workspace-settings" class="panel">
+<div class="cloud">
+<aside class="side" aria-label="PressJet Cloud">
+<a class="brand" href="/workspace"><img src="/pressjet-icon.svg" alt="" width="36" height="36"><span>PressJet</span><span class="kick">Cloud</span></a>
+<div class="workspace-chip"><span class="mark" aria-hidden="true">WS</span><span><b>Workspace</b><span>PressJet Cloud</span></span></div>
+<nav aria-label="Workspace">
+<ol>
+<li><a href="/workspace"><span>01</span>Home</a></li>
+<li><a href="/workspace/signing"><span>02</span>Agreements</a></li>
+<li><a href="/workspace/templates"><span>03</span>Templates and forms</a></li>
+<li><a href="/workspace/workflows"><span>04</span>Workflows</a></li>
+<li><a href="/workspace/reports"><span>05</span>Reports</a></li>
+</ol>
+<p class="side-label">Workspace</p>
+<ol>
+<li><a href="/workspace/team"><span>06</span>Team</a></li>
+<li><a href="/workspace/settings" aria-current="page"><span>07</span>Settings</a></li>
+<li><a href="/workspace/security"><span>08</span>Account security</a></li>
+<li><a href="/workspace/privacy"><span>09</span>Recipient privacy</a></li>
+<li><a href="/workspace/administration"><span>10</span>Administration</a></li>
+</ol>
+<p class="side-label">Organization</p>
+<ol>
+<li><a href="/workspace/organization"><span>11</span>Organization and billing</a></li>
+</ol>
+</nav>
+<div class="side-foot"><button type="button" class="secondary" id="cloud-sign-out">Sign out</button></div>
+</aside>
+<main class="cloud-main">
+<p class="masthead"><b>PressJet Cloud</b><i aria-hidden="true">✦</i><span>Settings</span><a class="push" href="/workspace/signing">Agreements →</a></p>
+<header class="page-head">
+<div class="page-title"><span class="crumb">Workspace</span><h1>Settings<span class="dot"></span></h1><p>How your signing pages look and behave. Changes apply to new agreements.</p></div>
+</header>
+<form id="workspace-settings" class="settings-grid">
 <fieldset class="card form-fields">
-<legend>Signing page</legend>
+<legend><span class="numbered">01</span>Signing page</legend>
 <label>Brand name <input name="brandName" maxlength="80" placeholder="PressJet Sign"></label>
-<label>Logo (PNG, up to 128 KB) <input name="logo" type="file" accept="image/png"></label>
+<label>Logo <small>PNG, up to 128 KB</small> <input name="logo" type="file" accept="image/png"></label>
+<div class="logo-row">
 <img id="workspace-logo-preview" width="64" height="64" alt="Current logo" hidden>
-<label id="remove-logo-label" class="check" hidden><input type="checkbox" name="removeLogo"> Remove the current logo</label>
+<label id="remove-logo-label" class="check switch" hidden><input type="checkbox" name="removeLogo"> <span><b>Remove the current logo</b></span></label>
+</div>
 <label>Accent color <select name="accent"><option value="orange">Orange</option><option value="blue">Blue</option><option value="green">Green</option><option value="violet">Violet</option></select></label>
 </fieldset>
 <fieldset class="card form-fields">
-<legend>Embedded signing</legend>
-<label>Allowed application origins, one per line <textarea name="embedOrigins" rows="4" maxlength="8160" placeholder="https://portal.example.com"></textarea></label>
-<p id="managed-origins" hidden></p>
+<legend><span class="numbered">02</span>Embedded signing</legend>
+<label>Allowed application origins <small>One per line</small> <textarea class="code" name="embedOrigins" rows="4" maxlength="8160" placeholder="https://portal.example.com"></textarea></label>
+<p id="managed-origins" class="fine mono" hidden></p>
 </fieldset>
 <fieldset class="card form-fields">
-<legend>Public document verification</legend>
-<label class="check"><input type="checkbox" name="publicVerification"> Allow people with a signed PDF to verify new agreements</label>
-<p>The verification page compares a fingerprint. It displays a match without showing the agreement or the signers.</p>
-<a href="/verify">Open document verification</a>
+<legend><span class="numbered">03</span>Public document verification</legend>
+<label class="check switch"><input type="checkbox" name="publicVerification"> <span><b>Allow people with a signed PDF to verify new agreements</b><small>The verification page compares a fingerprint. It displays a match without showing the agreement or the signers.</small></span></label>
+<div class="actions"><a class="button secondary" href="/verify">Open document verification</a></div>
 </fieldset>
 <fieldset class="card form-fields">
-<legend>Signed file retention</legend>
-<label>Days to keep final PDFs and evidence <input name="artifactRetentionDays" type="number" min="7" max="3650" placeholder="Keep indefinitely"></label>
-<p>This setting applies to new agreements. Download files you need to retain before the deadline.</p>
+<legend><span class="numbered">04</span>Signed file retention</legend>
+<label>Days to keep final PDFs and evidence <small>7 to 3650 days · leave empty to keep them indefinitely</small> <input name="artifactRetentionDays" type="number" min="7" max="3650" placeholder="Keep indefinitely"></label>
+<p class="fine">This setting applies to new agreements. Download files you need to retain before the deadline.</p>
 </fieldset>
-<div class="actions"><button type="submit" class="primary" disabled>Save settings</button></div>
-<p id="settings-status" class="notice-bar" role="status"></p>
+<div class="form-foot"><button type="submit" class="primary" disabled>Save settings</button><p id="settings-status" class="notice-bar" role="status"></p></div>
 </form>
 </main>
+</div>
 </body>
 </html>

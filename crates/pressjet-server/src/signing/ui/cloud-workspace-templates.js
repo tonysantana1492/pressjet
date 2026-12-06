@@ -108,7 +108,9 @@ function addField(name = "", type = "text", required = true) {
   kind.value = type;
   const checked = input("field-required", "checkbox");
   checked.checked = required;
-  row(formFields, [labelled("Variable name", key), labelled("What visitors see", label), labelled("Type", kind), labelled("Required", checked)]);
+  const requiredSwitch = labelled("Required", checked);
+  requiredSwitch.className = "check switch";
+  row(formFields, [labelled("Variable name", key), labelled("What visitors see", label), labelled("Type", kind), requiredSwitch]);
 }
 
 function rows(container) {
@@ -162,6 +164,7 @@ function fillRecipients(container, omitted) {
     code.autocomplete = "off";
     const generate = document.createElement("button");
     generate.type = "button";
+    generate.className = "secondary";
     generate.textContent = "Generate code";
     generate.addEventListener("click", () => {
       const bytes = crypto.getRandomValues(new Uint8Array(24));
@@ -380,3 +383,16 @@ el("send-batch").addEventListener("click", async event => {
 
 loadTemplates().catch(error => status("published-status", error.message));
 loadForms().catch(error => status("form-list-status", error.message));
+
+// The sidebar's sign-out key ends the panel session for this browser.
+document.getElementById("cloud-sign-out").addEventListener("click", async event => {
+  const button = event.currentTarget;
+  button.disabled = true;
+  const response = await fetch("/v1/signing/panel-session", {method: "DELETE", headers: {"X-PressJet-Panel": "1"}}).catch(() => null);
+  if (response?.ok) {
+    location.replace("/?next=workspace");
+    return;
+  }
+  button.disabled = false;
+  button.textContent = "Sign-out failed. Try again";
+});

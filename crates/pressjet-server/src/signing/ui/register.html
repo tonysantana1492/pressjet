@@ -10,14 +10,40 @@
 <script src="/cloud-registration.js" defer></script>
 </head>
 <body>
-<main class="signin">
+<main class="signin access register">
 <aside class="signin-art">
 <div class="brand"><img src="/pressjet-icon.svg" alt="" width="44" height="44"><span>PressJet Cloud</span></div>
+<div class="reg-stage art-extra" aria-hidden="true">
+<div class="reg-json"><p class="bar"><i></i><i></i><i></i>agreement.json</p><p class="code"><span class="p">{</span><br>&nbsp;&nbsp;<span class="k">"customer"</span>: <span class="s">"Corsa S.L."</span>,<br>&nbsp;&nbsp;<span class="k">"start"</span>: <span class="s">"2027-01-02"</span>,<br>&nbsp;&nbsp;<span class="k">"accepts"</span>: <span class="b">true</span>,<br>&nbsp;&nbsp;<span class="k">"signers"</span>: <span class="p">[2]</span><br><span class="p">}</span></p></div>
+<p class="reg-terms"><span class="t">&lt;section</span> class="terms"<span class="t">&gt;</span><br>&nbsp;&nbsp;&lt;p&gt;Fees are due in 15 days…&lt;/p&gt;<br><span class="t">&lt;/section&gt;</span></p>
+<div class="reg-sheet reg-back"></div>
+<div class="reg-sheet reg-schedule"><b>Schedule A · Pricing</b><i></i><i></i></div>
+<div class="reg-doc">
+<p class="reg-doc-head"><b>Service agreement</b><span>No. 2026-0412</span></p>
+<i></i><i class="w86"></i>
+<p class="reg-fields"><span>Client</span><span class="fill">Corsa Logistics S.L.</span><span>Start</span><span class="fill short">Jan 2, 2027</span></p>
+<p class="reg-accept"><span class="box">✓</span>I accept the terms in Schedule A</p>
+<i></i><i class="w72"></i><i class="w90"></i>
+<div class="reg-signs"><p><span class="sig">Laura Gómez</span><span class="by">Client · 14:02 UTC</span></p><p><span class="sig">Ana Ruiz</span><span class="by">Acme · 16:38 UTC</span></p></div>
+</div>
+<p class="reg-seal"><span>PAdES</span><b>B-LTA</b><span>sealed</span></p>
+<p class="reg-plate"><span class="tile">KEY</span><span>AES-256<br><em>encrypted</em></span></p>
+<p class="reg-ink reg-ink-json">fields filled<br>from your JSON</p>
+<svg class="reg-arrow" width="70" height="40" viewBox="0 0 70 40"><path d="M2 6c18 4 34 14 54 28M56 34l-10 0M56 34l-3-9" fill="none" stroke="#ffb199" stroke-width="2.2" stroke-linecap="round"/></svg>
+<p class="reg-ink reg-ink-merge">+ Schedule A,<br>merged in</p>
+<p class="reg-ink reg-ink-seal">verifiable<br>for decades</p>
+</div>
+<div class="access-pitch art-extra">
 <h2>Send and track agreements<em>from one workspace.</em></h2>
+<p class="access-specs"><span>JSON or HTML</span><i>✦</i><span>Fields</span><i>✦</i><span>Merge</span><i>✦</i><span>32 signers</span><i>✦</i><span>PAdES B-LTA</span><i>✦</i><span>AES-256</span></p>
+<p class="access-note">Your documents stay in your workspace. Signers never need an account.</p>
+</div>
 </aside>
 <section class="signin-main" aria-labelledby="registration-title">
-<h1 id="registration-title">Create a company workspace</h1>
+<div class="access-head">
+<h1 id="registration-title">Create a company <em>workspace.</em></h1>
 <p>Enter your company name and verify your account to start sending documents for signature.</p>
+</div>
 <form id="registration">
 <label>Company name <input name="companyName" autocomplete="organization" maxlength="120" required></label>
 <label>Your name <input name="displayName" autocomplete="name" maxlength="120" required></label>
@@ -26,7 +52,7 @@
 </form>
 <p id="registration-status" class="notice-bar" role="status" hidden></p>
 <p id="registration-error" class="feedback" role="alert" hidden></p>
-<p>Already have a workspace? <a href="/">Sign in</a></p>
+<p class="access-back">Already have a workspace? <a href="/">Sign in</a></p>
 </section>
 </main>
 </body>

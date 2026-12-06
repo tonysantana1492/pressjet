@@ -19,6 +19,7 @@ async function waitForAgreement(location) {
       status.textContent = progress === "available"
         ? "Your agreement is ready. Check your email for the next step."
         : "The agreement could not be prepared. Contact the form owner.";
+      status.dataset.state = progress === "available" ? "ready" : "failed";
       return;
     }
     await new Promise(resolve => setTimeout(resolve, 1500));
@@ -33,7 +34,15 @@ async function load() {
   if (!response.ok) throw new Error("This agreement form is closed or unavailable.");
   const definition = await response.json();
   fields = definition.fields;
-  document.getElementById("form-title").textContent = definition.title;
+  const words = definition.title.trim().split(/\s+/);
+  const tail = words.splice(words.length <= 3 ? 1 : Math.ceil(words.length / 2));
+  const title = document.getElementById("form-title");
+  title.textContent = words.join(" ");
+  if (tail.length) {
+    const em = document.createElement("em");
+    em.textContent = tail.join(" ");
+    title.append(" ", em);
+  }
   document.getElementById("form-fields").replaceChildren(...fields.map(field => {
     const label = document.createElement("label");
     const input = document.createElement("input");
@@ -44,7 +53,7 @@ async function load() {
     if (field.kind === "number") input.step = "any";
     if (field.kind === "text") input.maxLength = 4096;
     if (field.kind === "email") input.maxLength = 254;
-    if (field.kind === "checkbox") label.className = "check";
+    if (field.kind === "checkbox") label.className = "check switch";
     label.append(input);
     return label;
   }));

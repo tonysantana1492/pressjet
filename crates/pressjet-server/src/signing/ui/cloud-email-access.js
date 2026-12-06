@@ -5,8 +5,14 @@ const confirm = document.getElementById("email-confirm");
 const status = document.getElementById("email-access-status");
 const error = document.getElementById("email-access-error");
 const token = location.hash.slice(1);
+const title = document.getElementById("email-title");
+function retitle(lead, emphasis) {
+  const em = document.createElement("em");
+  em.textContent = emphasis;
+  title.replaceChildren(lead + " ", em);
+}
 if (new URLSearchParams(location.search).get("verify") === "1") {
-  document.getElementById("email-title").textContent = "Verify your email";
+  retitle("Verify", "your email.");
   status.textContent = "Open the verification link in this browser to create your workspace.";
   status.hidden = false;
   form.hidden = true;
@@ -16,6 +22,7 @@ if (token) {
   form.hidden = true;
   confirm.hidden = false;
   status.hidden = true;
+  retitle("Finish", "signing in.");
 }
 
 async function submit(button, path, data) {
@@ -35,6 +42,8 @@ async function submit(button, path, data) {
     if (response.status === 202) {
       status.textContent = "If this email can access PressJet Cloud, you’ll receive a link. Open it in this browser.";
       status.hidden = false;
+      retitle("Check", "your inbox.");
+      form.querySelector("button").textContent = "Resend link";
       return;
     }
     const payload = await response.json();

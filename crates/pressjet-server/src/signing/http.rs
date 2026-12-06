@@ -693,10 +693,7 @@ pub(super) fn router(app: Arc<App>) -> Router {
         .route("/cloud/v1/registration", post(oidc::register))
         .route("/workspace", get(workspace))
         .route("/workspace/privacy", get(workspace_privacy))
-        .route(
-            "/workspace/security",
-            get(|| async { page(include_str!("ui/workspace-security.html")) }),
-        )
+        .route("/workspace/security", get(workspace_security))
         .route("/cloud/v1/security/authenticator", get(mfa::status).post(mfa::start))
         .route("/cloud/v1/security/authenticator/verify", post(mfa::verify))
         .route("/workspace/signing", get(workspace_signing))
@@ -868,7 +865,7 @@ async fn workspace(State(app): State<Arc<App>>, headers: HeaderMap) -> Response 
         } else {
             ""
         };
-        Html(include_str!("ui/workspace.html")
+        let html = include_str!("ui/workspace.html")
             .replacen("{{organization_link}}", organization, 1)
             .replacen("{{team_link}}", team, 1)
             .replacen("{{signing_label}}", label, 1)
@@ -877,7 +874,8 @@ async fn workspace(State(app): State<Arc<App>>, headers: HeaderMap) -> Response 
             .replacen("{{account_security}}", if actor.member.is_some() {
                 r#"<a class="button secondary" href="/workspace/security">Account security</a>"#
             } else { "" }, 1)
-            .replacen("{{project}}", &name, 1)).into_response()
+            .replacen("{{project}}", &name, 1);
+        Html(workspace_nav(&html, Some(actor))).into_response()
     })
     .await
 }
@@ -889,7 +887,7 @@ async fn workspace_signing(State(app): State<Arc<App>>, headers: HeaderMap) -> R
 async fn workspace_workflows(State(app): State<Arc<App>>, headers: HeaderMap) -> Response {
     workspace_page(&app, &headers, "/?next=workspace", |actor| {
         if actor.member.is_none() || actor.team_admin() {
-            page(include_str!("ui/workflows.html"))
+            workspace_html(include_str!("ui/workflows.html"), Some(actor))
         } else {
             StatusCode::FORBIDDEN.into_response()
         }
@@ -900,7 +898,7 @@ async fn workspace_workflows(State(app): State<Arc<App>>, headers: HeaderMap) ->
 async fn workspace_templates(State(app): State<Arc<App>>, headers: HeaderMap) -> Response {
     workspace_page(&app, &headers, "/?next=workspace", |actor| {
         if actor.member.is_none() || actor.team_admin() {
-            page(include_str!("ui/workspace-templates.html"))
+            workspace_html(include_str!("ui/workspace-templates.html"), Some(actor))
         } else {
             StatusCode::FORBIDDEN.into_response()
         }
@@ -911,7 +909,7 @@ async fn workspace_templates(State(app): State<Arc<App>>, headers: HeaderMap) ->
 async fn workspace_settings_page(State(app): State<Arc<App>>, headers: HeaderMap) -> Response {
     workspace_page(&app, &headers, "/?next=workspace", |actor| {
         if actor.member.is_none() || actor.team_admin() {
-            page(include_str!("ui/workspace-settings.html"))
+            workspace_html(include_str!("ui/workspace-settings.html"), Some(actor))
         } else {
             StatusCode::FORBIDDEN.into_response()
         }
@@ -922,7 +920,7 @@ async fn workspace_settings_page(State(app): State<Arc<App>>, headers: HeaderMap
 async fn workspace_administration(State(app): State<Arc<App>>, headers: HeaderMap) -> Response {
     workspace_page(&app, &headers, "/?next=workspace", |actor| {
         if actor.team_admin() {
-            page(include_str!("ui/workspace-administration.html"))
+            workspace_html(include_str!("ui/workspace-administration.html"), Some(actor))
         } else {
             StatusCode::FORBIDDEN.into_response()
         }
@@ -933,7 +931,7 @@ async fn workspace_administration(State(app): State<Arc<App>>, headers: HeaderMa
 async fn workspace_privacy(State(app): State<Arc<App>>, headers: HeaderMap) -> Response {
     workspace_page(&app, &headers, "/?next=workspace", |actor| {
         if actor.team_admin() {
-            page(include_str!("ui/workspace-privacy.html"))
+            workspace_html(include_str!("ui/workspace-privacy.html"), Some(actor))
         } else {
             StatusCode::FORBIDDEN.into_response()
         }
@@ -944,7 +942,7 @@ async fn workspace_privacy(State(app): State<Arc<App>>, headers: HeaderMap) -> R
 async fn workspace_organization(State(app): State<Arc<App>>, headers: HeaderMap) -> Response {
     workspace_page(&app, &headers, "/?next=workspace", |actor| {
         if actor.organization_admin() {
-            page(include_str!("ui/organization.html"))
+            workspace_html(include_str!("ui/organization.html"), Some(actor))
         } else {
             StatusCode::FORBIDDEN.into_response()
         }
@@ -959,8 +957,11 @@ async fn workspace_reports(State(app): State<Arc<App>>, headers: HeaderMap) -> R
         } else {
             ""
         };
-        Html(include_str!("ui/reports.html").replace("{{organization_scope}}", scope))
-            .into_response()
+        Html(workspace_nav(
+            &include_str!("ui/reports.html").replace("{{organization_scope}}", scope),
+            Some(actor),
+        ))
+        .into_response()
     })
     .await
 }
@@ -981,18 +982,58 @@ async fn workspace_team(State(app): State<Arc<App>>, headers: HeaderMap) -> Resp
             let public = actor.organization_name.is_some();
             let invite = if public && app.email_access.enabled() { "" } else { " hidden" };
             let manual = if public { " hidden" } else { "" };
-            Html(
-                include_str!("ui/team.html")
+            Html(workspace_nav(
+                &include_str!("ui/team.html")
                     .replace("{{invite_visibility}}", invite)
                     .replace("{{manual_visibility}}", manual)
                     .replace("{{oidc_choices}}", &choices),
-            )
+                Some(actor),
+            ))
             .into_response()
         } else {
             StatusCode::FORBIDDEN.into_response()
         }
     })
     .await
+}
+
+async fn workspace_security(State(app): State<Arc<App>>, headers: HeaderMap) -> Response {
+    // This page also opens before a session exists (to finish two-factor setup), so the
+    // sidebar keeps only the links every signed-in person can open when no actor is known.
+    let actor = sessions::current_actor(&app, &headers).await.ok();
+    workspace_html(include_str!("ui/workspace-security.html"), actor.as_ref())
+}
+
+fn workspace_html(html: &str, actor: Option<&Actor<'_>>) -> Response {
+    Html(workspace_nav(html, actor)).into_response()
+}
+
+/// Removes sidebar links the actor cannot open, using the same rules as the page routes.
+fn workspace_nav(html: &str, actor: Option<&Actor<'_>>) -> String {
+    let team_admin = actor.is_some_and(|actor| actor.team_admin());
+    let editor = actor.is_some_and(|actor| actor.member.is_none() || actor.team_admin());
+    let organization = actor.is_some_and(|actor| actor.organization_admin());
+    let member = actor.is_none_or(|actor| actor.member.is_some());
+    let allowed = |path: &str| match path {
+        "/workspace/templates" | "/workspace/workflows" | "/workspace/settings" => editor,
+        "/workspace/team" | "/workspace/administration" | "/workspace/privacy" => team_admin,
+        "/workspace/security" => member,
+        "/workspace/organization" => organization,
+        _ => true,
+    };
+    let mut kept: Vec<&str> = Vec::new();
+    for line in html.lines() {
+        if let Some(rest) = line.strip_prefix("<li><a href=\"")
+            && !allowed(rest.split('"').next().unwrap_or_default())
+        {
+            continue;
+        }
+        if line == "<p class=\"side-label\">Organization</p>" && !organization {
+            continue;
+        }
+        kept.push(line);
+    }
+    kept.join("\n")
 }
 
 async fn workspace_page(

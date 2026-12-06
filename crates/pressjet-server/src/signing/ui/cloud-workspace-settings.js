@@ -63,3 +63,16 @@ form.addEventListener("submit", async event => {
   finally { button.disabled = false; }
 });
 load().catch(error => { notice.textContent = error.message; });
+
+// The sidebar's sign-out key ends the panel session for this browser.
+document.getElementById("cloud-sign-out").addEventListener("click", async event => {
+  const button = event.currentTarget;
+  button.disabled = true;
+  const response = await fetch("/v1/signing/panel-session", {method: "DELETE", headers: {"X-PressJet-Panel": "1"}}).catch(() => null);
+  if (response?.ok) {
+    location.replace("/?next=workspace");
+    return;
+  }
+  button.disabled = false;
+  button.textContent = "Sign-out failed. Try again";
+});

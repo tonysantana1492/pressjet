@@ -3,41 +3,93 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#f6f3ec">
+<meta name="theme-color" content="#f7f5ee">
 <title>Team · PressJet</title>
 <link rel="icon" href="/pressjet-icon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="/signing.css">
 <script src="/signing.js" defer></script>
 </head>
 <body>
-<main id="workspace">
-<header class="app-top">
-<div class="brand"><img src="/pressjet-icon.svg" alt="" width="36" height="36"><span class="brand-sub"><b>PressJet</b><span>Workspace</span></span></div>
-<span class="spacer"></span>
-<a class="button secondary" href="/workspace">Workspace</a>
-<button type="button" class="secondary" id="workspace-sign-out">Sign out</button>
+<div class="cloud">
+<aside class="side" aria-label="PressJet Cloud">
+<a class="brand" href="/workspace"><img src="/pressjet-icon.svg" alt="" width="36" height="36"><span>PressJet</span><span class="kick">Cloud</span></a>
+<div class="workspace-chip"><span class="mark" aria-hidden="true">WS</span><span><b>Workspace</b><span>PressJet Cloud</span></span></div>
+<nav aria-label="Workspace">
+<ol>
+<li><a href="/workspace"><span>01</span>Home</a></li>
+<li><a href="/workspace/signing"><span>02</span>Agreements</a></li>
+<li><a href="/workspace/templates"><span>03</span>Templates and forms</a></li>
+<li><a href="/workspace/workflows"><span>04</span>Workflows</a></li>
+<li><a href="/workspace/reports"><span>05</span>Reports</a></li>
+</ol>
+<p class="side-label">Workspace</p>
+<ol>
+<li><a href="/workspace/team" aria-current="page"><span>06</span>Team</a></li>
+<li><a href="/workspace/settings"><span>07</span>Settings</a></li>
+<li><a href="/workspace/security"><span>08</span>Account security</a></li>
+<li><a href="/workspace/privacy"><span>09</span>Recipient privacy</a></li>
+<li><a href="/workspace/administration"><span>10</span>Administration</a></li>
+</ol>
+<p class="side-label">Organization</p>
+<ol>
+<li><a href="/workspace/organization"><span>11</span>Organization and billing</a></li>
+</ol>
+</nav>
+<div class="side-foot"><button type="button" class="secondary" id="workspace-sign-out">Sign out</button></div>
+</aside>
+<main id="workspace" class="cloud-main">
+<p class="masthead"><b>PressJet Cloud</b><i aria-hidden="true">✦</i><span>Team</span><a class="push" href="/workspace/signing">Agreements →</a></p>
+<header class="page-head">
+<div class="page-title"><span class="crumb">Workspace</span><h1>Team<span class="dot"></span></h1><p>Manage who can read or send agreements in this workspace. Viewers read agreements, senders send them, administrators manage the workspace.</p></div>
 </header>
-<div class="app-main">
-<div class="page-title"><h1>Manage team</h1><p>Manage who can read or send agreements in this workspace.</p></div>
 <p id="notice" class="notice-bar" role="status"></p>
-<section id="team" class="panel" aria-labelledby="members-title">
+<section id="team" class="team-layout" aria-labelledby="members-title">
+<div class="team-col">
+<section class="card members-card">
 <h2 id="members-title">Members</h2>
 <ul id="member-list" class="people"></ul>
+<p class="empty-hint">No members to show yet.</p>
 <div class="actions">
 <button id="more-members" class="secondary" type="button" hidden>Load more members</button>
 </div>
-<form id="edit-member" class="card panel" hidden>
+<details class="more history" id="team-audit">
+<summary>Access history</summary>
+<ul class="people" id="team-events"></ul>
+<button class="secondary" type="button" id="more-team-events" hidden>Load more events</button>
+</details>
+</section>
+<form id="edit-member" class="card form-fields" hidden>
 <h3 id="member-form-title">Edit member</h3>
 <label>Display name <input id="edit-member-name" maxlength="120" required></label>
 <label>Role <select id="edit-member-role"><option value="viewer">Viewer</option><option value="sender">Sender</option><option value="admin">Administrator</option></select></label>
-<label class="check"><input id="edit-member-active" type="checkbox"> Active member</label>
+<label class="check switch"><input id="edit-member-active" type="checkbox"> <span><b>Active member</b></span></label>
 <label id="edit-oidc-choice" hidden>Single sign-on <select id="edit-oidc-provider"><option value="">Keep current setting</option><option value="_">Remove linked account</option>{{oidc_choices}}</select></label>
 <label id="edit-oidc-subject-row" hidden>Account subject <input id="edit-oidc-subject" maxlength="255" autocomplete="off"></label>
 <div class="actions"><button type="button" class="secondary" id="close-member-editor">Cancel</button><button>Save permissions</button></div>
 </form>
-<details class="more" id="new-member"{{manual_visibility}}>
-<summary>Add a team member</summary>
-<form id="create-member" class="card panel">
+</div>
+<div class="team-col">
+<section id="team-invitation-panel" class="team-col" aria-labelledby="invite-title"{{invite_visibility}}>
+<div class="card">
+<span class="numbered">01</span>
+<h3 id="invite-title">Invite a teammate</h3>
+<form id="invite-member" class="form-fields">
+<label>Display name <input id="invite-name" maxlength="120" autocomplete="off" required></label>
+<label>Work email <input type="email" id="invite-email" maxlength="254" autocomplete="off" required></label>
+<label>Role <select id="invite-role"><option value="viewer">Viewer</option><option value="sender">Sender</option><option value="admin">Administrator</option></select></label>
+<button class="primary wide" type="submit">Send invitation</button>
+</form>
+</div>
+<div class="card">
+<h3>Pending invitations</h3>
+<p id="no-team-invites" class="fine" hidden>No pending invitations.</p>
+<ul id="team-invites" class="people"></ul>
+<button class="secondary" type="button" id="more-team-invites" hidden>Load more invitations</button>
+</div>
+</section>
+<details class="card fold" id="new-member"{{manual_visibility}}>
+<summary><span class="fold-title">Add a team member</span></summary>
+<form id="create-member" class="form-fields">
 <label>Display name <input id="new-member-name" maxlength="120" required></label>
 <label>External account ID <input id="new-member-external" maxlength="255" required autocomplete="off"></label>
 <label>Role <select id="new-member-role"><option value="viewer">Viewer</option><option value="sender">Sender</option><option value="admin">Administrator</option></select></label>
@@ -46,26 +98,9 @@
 <button>Add member</button>
 </form>
 </details>
-<section id="team-invitation-panel" class="card panel" aria-labelledby="invite-title"{{invite_visibility}}>
-<h3 id="invite-title">Invite a teammate</h3>
-<form id="invite-member" class="form-fields">
-<label>Display name <input id="invite-name" maxlength="120" autocomplete="off" required></label>
-<label>Work email <input type="email" id="invite-email" maxlength="254" autocomplete="off" required></label>
-<label>Role <select id="invite-role"><option value="viewer">Viewer</option><option value="sender">Sender</option><option value="admin">Administrator</option></select></label>
-<div class="actions"><button class="primary" type="submit">Send invitation</button></div>
-</form>
-<h3>Pending invitations</h3>
-<p id="no-team-invites" hidden>No pending invitations.</p>
-<ul id="team-invites" class="people"></ul>
-<button class="secondary" type="button" id="more-team-invites" hidden>Load more invitations</button>
-</section>
-<details class="more" id="team-audit">
-<summary>Access history</summary>
-<ul class="people" id="team-events"></ul>
-<button class="secondary" type="button" id="more-team-events" hidden>Load more events</button>
-</details>
-</section>
 </div>
+</section>
 </main>
+</div>
 </body>
 </html>
