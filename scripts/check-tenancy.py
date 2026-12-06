@@ -215,6 +215,26 @@ def main():
         status, body, _ = admin("GET", f"/projects/{alpha['id']}/templates/invoice")
         assert [r["revision"] for r in body["revisions"]] == [2, 1], body
 
+        # A draft previews to PNG pages without being stored or metered, and only with the admin token.
+        preview_path = f"/projects/{alpha['id']}/templates/preview"
+        listed_before = admin("GET", f"/projects/{alpha['id']}/templates")[1]
+        usage_before = usage(alpha["id"])
+        draft = {"template": json.loads(template), "data": invoice(1)["data"], "options": {"scale": 0.5, "maximumPages": 1}}
+        status, shown, _ = admin("POST", preview_path, draft)
+        assert status == 200 and len(shown["pages"]) == 1 and shown["totalPages"] == PAGES_PER_INVOICE, (status, shown)
+        prefix = "data:image/png;base64,"
+        assert shown["pages"][0]["dataUrl"].startswith(prefix), "a page is a PNG"
+        assert base64.b64decode(shown["pages"][0]["dataUrl"][len(prefix):]).startswith(b"\x89PNG")
+        assert base64.b64decode(shown["pdfBase64"]).startswith(b"%PDF-")
+        status, body, _ = admin("POST", preview_path, {**draft, "template": {"v": 1, "root": ["bogus"]}})
+        assert status == 422 and body["code"] == "invalid_template" and body["detail"], (status, body)
+        assert admin("POST", preview_path, {**draft, "data": []})[0] == 400
+        assert admin("POST", preview_path, draft, token="wrong-" + admin_token)[0] == 401
+        assert admin("POST", preview_path, draft, token=secret)[0] == 401, "an API key does not preview drafts"
+        assert admin("POST", f"/projects/prj_none/templates/preview", draft)[0] == 404
+        assert admin("GET", f"/projects/{alpha['id']}/templates")[1] == listed_before, "a preview stores nothing"
+        assert usage(alpha["id"]) == usage_before, "a preview is not metered"
+
         # Failed renders are not counted: one document that cannot be rendered, then the count.
         status, body, _ = call(first, "POST", "/v1/generate", secret, {"version": 1, "layout": {"type": "nope"}})
         assert status in (400, 422), (status, body)

@@ -672,3 +672,50 @@ async fn a_pending_job_is_held_against_the_month_until_it_settles() {
     assert!(tenancy.check_room(&key, 1, 0).is_err(), "all three are used");
     assert!(tenancy.check_room(&key, 0, 0).is_ok());
 }
+
+#[test]
+fn only_a_post_to_templates_preview_is_a_preview() {
+    use super::admin::preview_route;
+
+    let path = "/admin/v1/projects/prj_1/templates/preview";
+
+    assert_eq!(preview_route(&Method::POST, path), Some("prj_1"));
+    // The same path with another method reads or stores a template whose id is `preview`.
+    assert_eq!(preview_route(&Method::GET, path), None);
+    assert_eq!(preview_route(&Method::PUT, path), None);
+    assert_eq!(preview_route(&Method::POST, "/admin/v1/projects/prj_1/templates/other"), None);
+    assert_eq!(preview_route(&Method::POST, "/admin/v1/projects//templates/preview"), None);
+    assert_eq!(preview_route(&Method::POST, "/admin/v1/projects/a/b/templates/preview"), None);
+    assert_eq!(preview_route(&Method::POST, "/admin/v1/projects/prj_1/templates/preview/x"), None);
+}
+
+#[tokio::test]
+async fn a_preview_reads_the_plans_request_size_and_needs_a_project() {
+    let Some(tenancy) = open().await else { return };
+    let tenant = tenant(&tenancy, json!({ "maxRequestBytes": 4096 })).await;
+
+    assert_eq!(tenancy.preview_limit(&tenant.project).await.unwrap(), 4096);
+    assert_eq!(tenancy.preview_limit("prj_none").await.unwrap_err().status, 404);
+
+    // A preview is not an admin route of the tenancy itself: it stores nothing and counts nothing.
+    let (status, _) = send(
+        &tenancy,
+        Method::POST,
+        &format!("/projects/{}/templates/preview", tenant.project),
+        "{}",
+    )
+    .await;
+
+    assert_eq!(status, 405);
+    assert_eq!(
+        admin(
+            &tenancy,
+            Method::GET,
+            &format!("/projects/{}/templates", tenant.project),
+            Value::Null
+        )
+        .await
+        .1["templates"],
+        json!([])
+    );
+}

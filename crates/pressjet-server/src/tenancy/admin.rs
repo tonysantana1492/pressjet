@@ -213,7 +213,33 @@ struct Activation {
     revision: Option<i32>,
 }
 
+/// The project a `POST /admin/v1/projects/{project}/templates/preview` names. Only that method
+/// previews: a GET or PUT of the same path reads or stores a template whose id is `preview`.
+pub fn preview_route<'a>(method: &Method, path: &'a str) -> Option<&'a str> {
+    let rest = path.strip_prefix("/admin/v1/projects/")?;
+    let project = rest.strip_suffix("/templates/preview")?;
+
+    (*method == Method::POST && valid_identifier(project)).then_some(project)
+}
+
 impl Tenancy {
+    /// The most bytes a request of this project may have, by its plan. The project must exist.
+    pub async fn preview_limit(&self, project: &str) -> Result<usize, Failure> {
+        let client = self.database.get().await.map_err(mapped)?;
+
+        client
+            .query_opt(
+                "SELECT pl.max_request_bytes FROM pressjet_projects p
+                 JOIN pressjet_orgs o ON o.id = p.org JOIN pressjet_plans pl ON pl.id = o.plan
+                 WHERE p.id = $1",
+                &[&project],
+            )
+            .await
+            .map_err(mapped)?
+            .map(|row| row.get::<_, i32>(0).max(1) as usize)
+            .ok_or_else(|| refusal(404, "not_found", "No such project"))
+    }
+
     /// Answers one admin request: the status, the JSON body (none for 204) and the bytes of the
     /// request body that were read.
     pub async fn admin(&self, request: Request, limits: &Limits) -> Result<Answer, Failure> {
@@ -1081,7 +1107,7 @@ fn bounded(value: u32, low: u32, high: u32, what: &str) -> Result<i32, Failure> 
 
 /// A template's source checked as the renderer reads it: UTF-8 JSON that compiles. The reason is
 /// the engine's and names the failing place, not the content.
-fn checked(source: Vec<u8>) -> Result<Entry, Failure> {
+pub(crate) fn checked(source: Vec<u8>) -> Result<Entry, Failure> {
     Entry::from_bytes(source).map_err(|reason| {
         refusal(
             422,

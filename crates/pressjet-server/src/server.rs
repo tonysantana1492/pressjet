@@ -4,6 +4,7 @@
 //! human `title`, and for refused documents a `detail` that names the failing place. Details come
 //! from the engine and never quote document content.
 
+mod admin_preview;
 mod admitted;
 mod artifacts;
 mod batches;
@@ -626,6 +627,12 @@ impl App {
                 detail: Some("The admin token is missing or wrong".into()),
                 ..Failure::new(401, "unauthorized")
             });
+        }
+
+        if let Some(project) = Self::admin_preview_project(&request) {
+            let project = project.to_owned();
+
+            return self.admin_preview(tenancy, request, &project, exchange).await;
         }
 
         let limits = crate::tenancy::admin::Limits {

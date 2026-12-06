@@ -1600,6 +1600,42 @@ paths:
                   revision: { type: integer }
                   active: { const: true }
         default: { $ref: "#/components/responses/Problem" }
+  /admin/v1/projects/{id}/templates/preview:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string } }
+    post:
+      operationId: previewProjectTemplateDraft
+      tags: [admin]
+      security: [{ adminToken: [] }]
+      summary: Preview a template draft without storing it
+      description: |
+        Checks the draft as a stored revision is checked (422 `invalid_template` with the same
+        diagnostic), expands it with `data` and answers as `POST /v1/preview` does. Nothing is
+        stored: no revision, no cache change, no row of usage, and the project's quota is not
+        used. It is bounded by the template size limit, the plan's request size, the preview
+        page and pixel limits, and the same worker isolation as `/v1/preview`; the admin shares
+        one slot of the render concurrency with every other preview, so previews cannot starve
+        renders. Only POST previews: a GET or PUT of `.../templates/preview` reads or stores a
+        template whose id is `preview`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [template, data]
+              properties:
+                template: { type: object, description: "The template JSON, up to 1 MiB." }
+                data: { type: object }
+                options: { $ref: "#/components/schemas/RasterOptions" }
+      responses:
+        "200":
+          description: The PDF as base64 and the PNG pages, as for `/v1/preview`.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Preview" }
+        default: { $ref: "#/components/responses/Problem" }
   /admin/v1/projects/{id}/usage:
     parameters:
       - { name: id, in: path, required: true, schema: { type: string } }
