@@ -36,8 +36,8 @@ eight single jobs are waiting. A run ends when the batch and every single job ha
   key, every key has an object, and no object is without a key. `lost` counts jobs and records
   without a PDF, `duplicated` counts a record or job with two, repeated ids and objects no row names.
 * **Worker loss.** In the `4k` run, `docker kill -s KILL` stops one worker once 30 % of
-  the documents are done and every worker is busy (it waits for the second condition, so it can be
-  later than 30 %). The other three must finish its work once its
+  the documents are done and the victim is rendering (its CPU use over the last second, from its cgroup, is above a third of a core), so
+  the kill lands just after 30 %; the result records the actual percentage. The other three must finish its work once its
   claim runs out (the render timeout plus five seconds), so that run also reports how many jobs were
   run a second time (`jobsRunMoreThanOnce`).
 

@@ -115,6 +115,10 @@ BEGIN
     IF to_regclass('pressjet_jobs_running') IS NULL THEN
         CREATE INDEX pressjet_jobs_running ON pressjet_jobs (project) WHERE state = 'running';
     END IF;
+    IF to_regclass('pressjet_jobs_batch_pending') IS NULL THEN
+        CREATE INDEX pressjet_jobs_batch_pending ON pressjet_jobs (batch_id)
+            WHERE batch_id IS NOT NULL AND state IN ('queued', 'running');
+    END IF;
     IF to_regclass('pressjet_jobs_ready_operation') IS NULL THEN
         CREATE INDEX pressjet_jobs_ready_operation ON pressjet_jobs (operation, ready_at)
             WHERE state IN ('queued', 'running');

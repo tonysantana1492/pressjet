@@ -215,11 +215,23 @@ def run_one(binary, workers, kill_one, args, temp):
                             "hostLoad1": float(open("/proc/loadavg").read().split()[0])})
             if "mid" not in snapshot and succeeded >= total * 0.5:
                 snapshot["mid"] = cluster_stats()
-            if kill["requested"] and kill["at"] is None and succeeded >= total * 0.3 and running >= workers:
-                victim = f"{PROJECT}-worker-1"
-                kill["at"] = {"t": samples[-1]["t"], "succeeded": succeeded, "running": running, "container": victim}
+            victim = f"{PROJECT}-worker-1"
+            victim_busy = victim_cpu_busy(victim) if kill["requested"] and kill["at"] is None else False
+            if kill["requested"] and kill["at"] is None and succeeded >= total * 0.3 and running >= 1 and victim_busy:
+                kill["at"] = {"t": samples[-1]["t"], "succeeded": succeeded, "running": running, "container": victim,
+                              "progressPercent": round(100 * succeeded / total, 1), "victimWasRendering": True}
                 subprocess.run(["docker", "kill", "-s", "KILL", victim], check=True, capture_output=True)
-                print(f"   killed {victim} at {succeeded}/{total} documents ({running} running)", flush=True)
+                print(f"   killed {victim} at {succeeded}/{total} documents ({100 * succeeded / total:.1f} %, {running} running)", flush=True)
+
+    cpu_seen = {}
+
+    def victim_cpu_busy(name):
+        """True when the container used more than a third of its CPU since the last sample: it is rendering a job."""
+        out = subprocess.run(["docker", "exec", name, "cat", "/sys/fs/cgroup/cpu.stat"],
+                             capture_output=True, text=True, timeout=30).stdout
+        used = next((int(line.split()[1]) for line in out.splitlines() if line.startswith("usage_usec")), None)
+        before, cpu_seen[name] = cpu_seen.get(name), (used, monotonic())
+        return bool(before and used is not None and (used - before[0]) / 1e6 / max(0.1, monotonic() - before[1]) > 0.33)
 
     def cluster_stats():
         out = subprocess.run(["docker", "stats", "--no-stream", "--format", "{{.Name}} {{.CPUPerc}} {{.MemUsage}}"],

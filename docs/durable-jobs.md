@@ -61,7 +61,7 @@ curl --fail-with-body http://127.0.0.1:8092/v1/templates/invoice/batch \
 
 The answer is `202` with `{"id":"bat_…","state":"running","total":2,"output":"files","url":"/v1/batches/bat_…"}`.
 `records` holds 1 to 10,000 objects, each the `data` of a template render, and the request is
-limited by the usual request size. The same `idempotencyKey` with the same request returns `200`
+limited to 4 MiB (`html::MAX_REQUEST_BYTES`, applied with `min()`, so `PRESSJET_MAX_REQUEST_BYTES` cannot raise it). The same `idempotencyKey` with the same request returns `200`
 and the batch already queued, and with another request `409 idempotency_conflict`; the key may also
 come in the `Idempotency-Key` header.
 
@@ -100,6 +100,8 @@ CREATE INDEX CONCURRENTLY IF NOT EXISTS pressjet_jobs_running ON pressjet_jobs (
     WHERE state = 'running';
 CREATE INDEX CONCURRENTLY IF NOT EXISTS pressjet_jobs_ready_operation ON pressjet_jobs (operation, ready_at)
     WHERE state IN ('queued', 'running');
+CREATE INDEX CONCURRENTLY IF NOT EXISTS pressjet_jobs_batch_pending ON pressjet_jobs (batch_id)
+    WHERE batch_id IS NOT NULL AND state IN ('queued', 'running');
 CREATE INDEX CONCURRENTLY IF NOT EXISTS pressjet_jobs_active_plain ON pressjet_jobs (project)
     WHERE state IN ('queued', 'running') AND batch_id IS NULL;
 CREATE INDEX CONCURRENTLY IF NOT EXISTS pressjet_jobs_active_batch ON pressjet_jobs (project)

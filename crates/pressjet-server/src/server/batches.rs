@@ -582,6 +582,25 @@ pub(super) struct Wake {
 /// finishes last is the one that sees all of them finished.
 pub(super) async fn settle(database: &Database, id: &str) -> Result<Wake, Error> {
     let mut client = database.get().await?;
+    // Every finished record calls this, so while records are still queued or running it must cost
+    // one index probe, not a lock and a count of all the batch's jobs (quadratic over a batch).
+    // This is safe because each job settles after its own state commit: the last record to commit
+    // always sees no pending sibling and takes the locked path below. Two final records racing
+    // both take it, and the second finds the batch no longer 'running' or the merge job already
+    // queued (`ON CONFLICT DO NOTHING`). `settle_stalled` remains the safety net. The merge job has
+    // `batch_index IS NULL`, so it is not counted here and settles through the locked path.
+    let pending = client
+        .query_one(
+            "SELECT EXISTS (SELECT 1 FROM pressjet_jobs
+                            WHERE batch_id = $1 AND batch_index IS NOT NULL
+                              AND state IN ('queued', 'running'))",
+            &[&id],
+        )
+        .await?
+        .get::<_, bool>(0);
+    if pending {
+        return Ok(Wake::default());
+    }
     let tx = client.transaction().await?;
     let Some(batch) = tx
         .query_opt(

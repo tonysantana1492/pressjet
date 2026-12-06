@@ -2523,6 +2523,109 @@ mod tests {
         }
 
         #[tokio::test]
+        async fn many_records_finishing_at_once_settle_a_merged_batch_with_one_merge() {
+            let Some(database) = alone().await else { return };
+            let project = format!("test-{}", random());
+            let (_, queued) = queue_batch(&database, &project, batches::Output::Merged, 50).await;
+            let id = queued["id"].as_str().expect("id").to_owned();
+            let client = database.get().await.expect("client");
+            client
+                .execute(
+                    "UPDATE pressjet_jobs SET state = 'succeeded', finished_at = now()
+                     WHERE batch_id = $1 AND batch_index IS NOT NULL AND batch_index > 0",
+                    &[&id],
+                )
+                .await
+                .expect("records finished");
+            // One record is still pending: no call settles anything.
+            let mut tasks = Vec::new();
+            for _ in 0..8 {
+                let (database, id) = (database.clone(), id.clone());
+                tasks.push(tokio::spawn(async move { batches::settle(&database, &id).await }));
+            }
+            for task in tasks {
+                let wake = task.await.expect("task").expect("settled");
+                assert!(!wake.queue && !wake.outbox);
+            }
+            let merges =
+                "SELECT count(*) FROM pressjet_jobs WHERE batch_id = $1 AND operation = 'merge'";
+            assert_eq!(count(&database, merges, &id).await, 0);
+            client
+                .execute(
+                    "UPDATE pressjet_jobs SET state = 'succeeded', finished_at = now()
+                     WHERE batch_id = $1 AND batch_index = 0",
+                    &[&id],
+                )
+                .await
+                .expect("last record finished");
+            let mut tasks = Vec::new();
+            for _ in 0..8 {
+                let (database, id) = (database.clone(), id.clone());
+                tasks.push(tokio::spawn(async move { batches::settle(&database, &id).await }));
+            }
+            let mut woken = 0;
+            for task in tasks {
+                woken += usize::from(task.await.expect("task").expect("settled").queue);
+            }
+            assert!(woken >= 1);
+            assert_eq!(count(&database, merges, &id).await, 1);
+            assert_eq!(batch_row(&database, &id).await.get::<_, &str>("state"), "running");
+        }
+
+        #[tokio::test]
+        async fn the_pending_check_of_a_batch_reads_the_partial_index() {
+            let Some(database) = alone().await else { return };
+            let project = format!("test-{}", random());
+            let (_, queued) = queue_batch(&database, &project, batches::Output::Files, 500).await;
+            let id = queued["id"].as_str().expect("id").to_owned();
+            let mut client = database.get().await.expect("client");
+            client
+                .execute(
+                    "INSERT INTO pressjet_jobs
+                     (id, project, idempotency_key, request_hash, operation, state, finished_at)
+                     SELECT 'done' || n, 'p' || (n % 50), 'done' || n, '\\x00', 'html',
+                         'succeeded', now()
+                     FROM generate_series(1, 100000) AS n",
+                    &[],
+                )
+                .await
+                .expect("finished jobs");
+            client
+                .execute(
+                    "UPDATE pressjet_jobs SET state = 'succeeded', finished_at = now()
+                     WHERE batch_id = $1 AND batch_index < 499",
+                    &[&id],
+                )
+                .await
+                .expect("most records finished");
+            client.batch_execute("VACUUM (ANALYZE) pressjet_jobs").await.expect("vacuum");
+            let transaction = client.transaction().await.expect("transaction");
+            transaction
+                .batch_execute("SET LOCAL max_parallel_workers_per_gather = 0; SET LOCAL jit = off")
+                .await
+                .expect("settings");
+            let rows = transaction
+                .query(
+                    "EXPLAIN (ANALYZE, COSTS OFF) SELECT EXISTS (SELECT 1 FROM pressjet_jobs
+                         WHERE batch_id = $1 AND batch_index IS NOT NULL
+                           AND state IN ('queued', 'running'))",
+                    &[&id],
+                )
+                .await
+                .expect("plan");
+            transaction.rollback().await.expect("rollback");
+            let plan =
+                rows.iter().map(|row| row.get::<_, String>(0)).collect::<Vec<_>>().join("\n");
+            let nodes = scan_nodes(&plan);
+            assert!(!nodes.is_empty(), "{plan}");
+            for node in &nodes {
+                assert!(node.kind.contains("Index"), "{node:?}\n{plan}");
+                assert_eq!(node.index.as_deref(), Some("pressjet_jobs_batch_pending"), "{plan}");
+                assert!(node.rows < 100, "{node:?}\n{plan}");
+            }
+        }
+
+        #[tokio::test]
         async fn a_claim_among_a_hundred_thousand_queued_jobs_reads_an_index() {
             let Some(database) = alone().await else { return };
             queue_plain(&database, "alpha", 90_000, 0).await;
