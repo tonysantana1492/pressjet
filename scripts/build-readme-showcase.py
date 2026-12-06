@@ -58,18 +58,38 @@ ROUTE_MAP = (
 )
 
 
-SEAL = (
-    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120">'
-    + "".join(f'<circle cx="{60 + 52 * __import__("math").cos(i * 0.2618):.2f}" '
-              f'cy="{60 + 52 * __import__("math").sin(i * 0.2618):.2f}" r="9" fill="#1f2328"/>'
-              for i in range(24))
-    + '<circle cx="60" cy="60" r="50" fill="#1f2328"/>'
-    '<circle cx="60" cy="60" r="42" fill="none" stroke="#ffffff" stroke-width="1.5" stroke-dasharray="3 3"/>'
-    '<circle cx="60" cy="60" r="34" fill="#ffffff"/>'
-    '<path d="M44 61 L55 72 L77 49" stroke="#1f2328" stroke-width="7" fill="none" '
-    'stroke-linecap="round" stroke-linejoin="round"/>'
-    "</svg>"
-)
+def stamp_svg(ring_text, top, middle, bottom, color="#3d4650"):
+    """A round rubber-stamp: double outer ring, text set around the ring, inner ring, centre lines."""
+    c, r_text = 80, 57
+    parts = [f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 160 160">',
+             f'<g transform="rotate(-10 80 80)" fill="none" stroke="{color}">',
+             '<circle cx="80" cy="80" r="76" stroke-width="3.2"/>',
+             '<circle cx="80" cy="80" r="70.5" stroke-width="1"/>',
+             '<circle cx="80" cy="80" r="44" stroke-width="1.4"/>',
+             '</g>',
+             f'<g transform="rotate(-10 80 80)" fill="{color}" font-family="Archivo" font-weight="700">']
+    n = len(ring_text)
+    step = 360 / n
+    for i, ch in enumerate(ring_text):
+        if ch == " ":
+            continue
+        a = -90 + i * step
+        x = c + r_text * math.cos(math.radians(a))
+        y = c + r_text * math.sin(math.radians(a))
+        parts.append(f'<g transform="rotate({a + 90:.2f} {x:.2f} {y:.2f})">'
+                     f'<text x="{x:.2f}" y="{y + 3.7:.2f}" font-size="10.5" text-anchor="middle">{ch}</text></g>')
+    parts += [
+        f'<text x="80" y="64" font-size="8" text-anchor="middle">{top}</text>',
+        f'<line x1="50" y1="70" x2="110" y2="70" stroke="{color}" stroke-width="1"/>',
+        f'<text x="80" y="89" font-size="17" text-anchor="middle">{middle}</text>',
+        f'<line x1="50" y1="96" x2="110" y2="96" stroke="{color}" stroke-width="1"/>',
+        f'<text x="80" y="108" font-size="7.5" text-anchor="middle">{bottom}</text>',
+        '</g></svg>']
+    return "".join(parts)
+
+
+
+SEAL = stamp_svg("QUAYSIDE FREIGHT B.V. ★ ROTTERDAM ★ ", "CERTIFIED", "SEALED", "PAdES · 2026")
 
 
 def node(kind, props=None, *children):
@@ -401,7 +421,7 @@ def contract():
         *[signature_row(i, signer) for i, signer in enumerate(SIGNERS, 1)],
         view({"flexDirection": "row", "gap": 16, "alignItems": "center", "marginTop": 22,
               "padding": 14, "backgroundColor": CREAM, "borderRadius": 8},
-             node("svg", {"src": SEAL, "alt": "Certification seal", "style": {"width": 64, "height": 64}}),
+             node("svg", {"src": SEAL, "alt": "Certification stamp of Quayside Freight B.V.", "style": {"width": 92, "height": 92}}),
              view({"flex": 1},
                   text("CERTIFIED BY QUAYSIDE FREIGHT B.V.", fontSize=7, letterSpacing=1,
                        color=MUTED, fontWeight=700),
