@@ -86,9 +86,22 @@
             <span class="pj-group__name">{{ item.title }}</span>
           </button>
           <ul class="pj-group__items" id="pj-group-{{ loop.index }}">
-            {%- for child in item.children if child.is_page %}
+            {%- for child in item.children %}
+              {%- if child.is_page %}
             <li><a href="{{ child.url|url }}"{% if child.active %} aria-current="page"{% endif %}><span>{{ child.title }}</span>
               {%- if child.meta and child.meta.badge %}<span class="pj-badge">{{ child.meta.badge }}</span>{% endif %}</a></li>
+              {%- elif child.is_section %}
+            <li class="pj-sub">
+              <details{% if child.active %} open{% endif %}>
+                <summary><span>{{ child.title }}</span><span class="pj-sub__count">{{ child.children|length }}</span></summary>
+                <ul>
+                  {%- for leaf in child.children if leaf.is_page %}
+                  <li><a href="{{ leaf.url|url }}"{% if leaf.active %} aria-current="page"{% endif %}><span>{{ leaf.title }}</span></a></li>
+                  {%- endfor %}
+                </ul>
+              </details>
+            </li>
+              {%- endif %}
             {%- endfor %}
           </ul>
         </div>

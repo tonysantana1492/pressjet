@@ -39,8 +39,8 @@
               ["barcode", {"format": "qr", "value": ["field", "attendeeId"], "alt": "QR code with the attendee ID for check-in and lead capture", "style": {"width": 52, "height": 52}}]
             ],
 
-            ["each", "roleSolid", ["view", {"style": {"height": 26, "backgroundColor": "#111111", "alignItems": "center", "justifyContent": "center"}},
-              ["text", {"style": {"fontFamily": "Archivo", "fontSize": 10, "fontWeight": "bold", "letterSpacing": 4, "color": "#ffffff"}}, ["field", "role"]]
+            ["each", "roleSolid", ["view", {"style": {"height": 26, "backgroundColor": "#f2f2f2", "alignItems": "center", "justifyContent": "center"}},
+              ["text", {"style": {"fontFamily": "Archivo", "fontSize": 10, "fontWeight": "bold", "letterSpacing": 4, "color": "#111111"}}, ["field", "role"]]
             ]],
             ["each", "roleOutline", ["view", {"style": {"height": 26, "borderTop": "1.5 solid #111111", "alignItems": "center", "justifyContent": "center"}},
               ["text", {"style": {"fontFamily": "Archivo", "fontSize": 10, "fontWeight": "bold", "letterSpacing": 4, "color": "#111111"}}, ["field", "role"]]

@@ -5,14 +5,14 @@
       ["page", {"size": "210mm 99mm", "style": {"fontFamily": "Helvetica", "fontSize": 8.5, "lineHeight": 1.4, "color": "#262626"}},
         ["view", {"wrap": false, "style": {"height": 280, "flexDirection": "row"}},
 
-          ["view", {"style": {"width": 196, "padding": "22 22 20", "backgroundColor": "#111111", "color": "#ffffff", "justifyContent": "space-between"}},
+          ["view", {"style": {"width": 196, "padding": "22 22 20", "backgroundColor": "#f2f2f2", "color": "#111111", "justifyContent": "space-between"}},
             ["view", {},
-              ["text", {"style": {"fontSize": 7, "letterSpacing": 2, "color": "#cfcfcf"}}, "GIFT VOUCHER"],
-              ["view", {"style": {"width": 18, "borderTop": "1 solid #ffffff", "marginTop": 8}}]
+              ["text", {"style": {"fontSize": 7, "letterSpacing": 2, "color": "#5c5c5c"}}, "GIFT VOUCHER"],
+              ["view", {"style": {"width": 18, "borderTop": "1 solid #111111", "marginTop": 8}}]
             ],
             ["view", {},
               ["text", {"style": {"fontFamily": "Archivo", "fontSize": 58, "fontWeight": "bold", "lineHeight": 1, "letterSpacing": -2, "fontVariantNumeric": "tabular-nums"}}, ["field", "amount"]],
-              ["text", {"style": {"fontSize": 8, "color": "#cfcfcf", "marginTop": 6}}, ["field", "amountNote"]]
+              ["text", {"style": {"fontSize": 8, "color": "#5c5c5c", "marginTop": 6}}, ["field", "amountNote"]]
             ],
             ["view", {"style": {"flexDirection": "row", "alignItems": "flex-end", "justifyContent": "space-between", "height": 30}},
                 ["view", {"style": {"width": 0.75, "height": 30.0, "backgroundColor": "#8c8c8c"}}],

@@ -90,7 +90,7 @@
             ["text", {"style": {"color": "#5c5c5c"}}, ["field", "label"]],
             ["text", {"style": {"color": "#111111", "fontVariantNumeric": "tabular-nums"}}, ["field", "value"]]
           ]],
-          ["view", {"style": {"flexDirection": "row", "justifyContent": "space-between", "alignItems": "center", "marginTop": 8, "padding": "10 14", "backgroundColor": "#111111", "color": "#ffffff"}},
+          ["view", {"style": {"flexDirection": "row", "justifyContent": "space-between", "alignItems": "center", "marginTop": 8, "padding": "10 14", "backgroundColor": "#f2f2f2", "color": "#111111"}},
             ["text", {"style": {"fontSize": 7.5, "letterSpacing": 0.8}}, "ORDER TOTAL"],
             ["text", {"style": {"fontSize": 15, "fontWeight": "bold", "fontVariantNumeric": "tabular-nums"}}, ["field", "total"]]
           ]

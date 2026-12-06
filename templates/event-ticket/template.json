@@ -5,11 +5,11 @@
       ["page", {"size": "8in 3.2in", "style": {"fontFamily": "Helvetica", "fontSize": 8.5, "lineHeight": 1.35, "color": "#262626"}},
         ["view", {"wrap": false, "style": {"height": 230, "flexDirection": "row"}},
 
-          ["view", {"style": {"width": 124, "height": 230, "backgroundColor": "#111111"}},
+          ["view", {"style": {"width": 124, "height": 230, "backgroundColor": "#f2f2f2"}},
             ["image", {"src": ["field", "image"], "alt": "Event venue", "style": {"width": 124, "height": 176, "objectFit": "cover"}}],
             ["view", {"style": {"flex": 1, "padding": "0 14", "justifyContent": "center"}},
               ["text", {"style": {"fontSize": 6.5, "letterSpacing": 1, "color": "#8c8c8c"}}, "PRESENTED BY"],
-              ["text", {"style": {"fontSize": 9, "fontWeight": "bold", "color": "#ffffff"}}, ["field", "organizer"]]
+              ["text", {"style": {"fontSize": 9, "fontWeight": "bold", "color": "#111111"}}, ["field", "organizer"]]
             ]
           ],
 
@@ -56,8 +56,8 @@
                   ["text", {"style": {"fontSize": 6, "letterSpacing": 0.8, "color": "#8c8c8c"}}, "ROW"],
                   ["text", {"style": {"fontSize": 14, "fontWeight": "bold", "color": "#111111"}}, ["field", "row"]]
                 ],
-                ["view", {"style": {"flex": 1, "paddingVertical": 4, "alignItems": "center", "backgroundColor": "#111111", "color": "#ffffff"}},
-                  ["text", {"style": {"fontSize": 6, "letterSpacing": 0.8, "color": "#cfcfcf"}}, "SEAT"],
+                ["view", {"style": {"flex": 1, "paddingVertical": 4, "alignItems": "center", "backgroundColor": "#f2f2f2", "color": "#111111", "borderLeft": "1.5 solid #111111"}},
+                  ["text", {"style": {"fontSize": 6, "letterSpacing": 0.8, "color": "#5c5c5c"}}, "SEAT"],
                   ["text", {"style": {"fontSize": 14, "fontWeight": "bold"}}, ["field", "seat"]]
                 ]
               ]

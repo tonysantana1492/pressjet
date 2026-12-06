@@ -31,18 +31,18 @@
       ],
 
       ["view", {"keepTogether": true, "style": {"flexDirection": "row", "gap": 24, "marginBottom": 20}},
-        ["view", {"style": {"width": 158, "padding": "14 16", "backgroundColor": "#111111", "color": "#ffffff"}},
-          ["text", {"style": {"fontSize": 7, "letterSpacing": 0.8, "color": "#cfcfcf"}}, "OVERALL RATING"],
+        ["view", {"style": {"width": 158, "padding": "14 16", "backgroundColor": "#f2f2f2", "color": "#111111"}},
+          ["text", {"style": {"fontSize": 7, "letterSpacing": 0.8, "color": "#5c5c5c"}}, "OVERALL RATING"],
           ["view", {"style": {"flexDirection": "row", "alignItems": "baseline", "gap": 4, "marginTop": 2}},
             ["text", {"style": {"fontSize": 40, "fontWeight": "bold", "letterSpacing": -1.5, "lineHeight": 1.05, "fontVariantNumeric": "tabular-nums"}}, ["field", "score"]],
-            ["text", {"style": {"fontSize": 10, "color": "#cfcfcf"}}, "/ 100"]
+            ["text", {"style": {"fontSize": 10, "color": "#5c5c5c"}}, "/ 100"]
           ],
           ["text", {"style": {"fontSize": 11, "fontWeight": "bold", "marginTop": 2}}, ["field", "rating"]],
           ["view", {"style": {"flexDirection": "row", "gap": 3, "marginTop": 10}},
-            ["each", "ratingFilled", ["view", {"style": {"flex": 1, "height": 5, "backgroundColor": "#ffffff"}}]],
-            ["each", "ratingEmpty", ["view", {"style": {"flex": 1, "height": 5, "backgroundColor": "#5c5c5c"}}]]
+            ["each", "ratingFilled", ["view", {"style": {"flex": 1, "height": 5, "backgroundColor": "#111111"}}]],
+            ["each", "ratingEmpty", ["view", {"style": {"flex": 1, "height": 5, "backgroundColor": "#cfcfcf"}}]]
           ],
-          ["text", {"style": {"fontSize": 7, "color": "#cfcfcf", "marginTop": 4}}, ["field", "ratingScale"]]
+          ["text", {"style": {"fontSize": 7, "color": "#5c5c5c", "marginTop": 4}}, ["field", "ratingScale"]]
         ],
         ["view", {"style": {"flex": 1}},
           ["text", {"style": {"fontSize": 7, "letterSpacing": 0.8, "color": "#8c8c8c", "marginBottom": 5}}, "SUMMARY"],
@@ -85,7 +85,7 @@
           ["text", {"role": "cell", "style": {"width": 62, "fontSize": 8}}, ["field", "condition"]],
           ["view", {"role": "cell", "style": {"width": 42}},
             ["each", "pass", ["text", {"style": {"width": 32, "paddingVertical": 1.5, "textAlign": "center", "fontSize": 6, "fontWeight": "bold", "letterSpacing": 0.5, "color": "#111111", "borderWidth": "0.75 solid #111111", "borderRadius": 2}}, "PASS"]],
-            ["each", "fail", ["text", {"style": {"width": 32, "paddingVertical": 1.5, "textAlign": "center", "fontSize": 6, "fontWeight": "bold", "letterSpacing": 0.5, "color": "#ffffff", "backgroundColor": "#111111", "borderWidth": "0.75 solid #111111", "borderRadius": 2}}, "FAIL"]],
+            ["each", "fail", ["text", {"style": {"width": 32, "paddingVertical": 1.5, "textAlign": "center", "fontSize": 6, "fontWeight": "bold", "letterSpacing": 0.5, "color": "#111111", "backgroundColor": "#dcdcdc", "borderWidth": "0.75 solid #111111", "borderRadius": 2}}, "FAIL"]],
             ["each", "na", ["text", {"style": {"width": 32, "paddingVertical": 1.5, "textAlign": "center", "fontSize": 6, "fontWeight": "bold", "letterSpacing": 0.5, "color": "#8c8c8c", "borderWidth": "0.75 dashed #cfcfcf", "borderRadius": 2}}, "N.A."]]
           ],
           ["text", {"role": "cell", "style": {"width": 168, "fontSize": 7.5, "color": "#5c5c5c"}}, ["field", "notes"]]

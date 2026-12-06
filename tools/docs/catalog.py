@@ -167,7 +167,7 @@ def index(items):
         "",
         "# Template catalog",
         "",
-        f"{len(items)} ready-to-use PDF templates in a neutral black, white and gray design, with images,",
+        f"{len(items)} ready-to-use PDF templates in a neutral gray design, with red kept for what needs attention, images,",
         "QR codes and barcodes, tables and charts. Each one has a preview, the template and sample data",
         "to download, a description of its fields, and the commands to render it from the CLI, your",
         "server or any SDK. Render them as they are, or change the logo, fonts and accents to fit your",
@@ -178,11 +178,11 @@ def index(items):
         group = [(folder, meta) for folder, meta in items if meta["category"] == category]
         if not group:
             continue
-        lines += [f"## {category}", "", '<div class="pj-cards" markdown>']
+        lines += [f"## {category}", "", '<div class="pj-cards pj-cards--sheets" markdown>']
         for folder, meta in group:
             preview = f"{folder.name}/preview-1.png"
             lines.append(
-                f'<a class="pj-card" href="{folder.name}/"><img src="{preview}" alt="{meta["title"]} preview" loading="lazy">'
+                f'<a class="pj-card pj-card--sheet" href="{folder.name}/"><img src="{preview}" alt="{meta["title"]} preview" loading="lazy">'
                 f'<small>{meta["size"]}</small><b>{meta["title"]}</b><span>{meta["description"]}</span></a>'
             )
         lines += ["</div>", ""]
@@ -191,6 +191,23 @@ def index(items):
         "data is fictional.",
     ]
     return "\n".join(lines) + "\n"
+
+
+def on_config(config, **kwargs):
+    """Under Templates, list the catalog by category in the sidebar, each template by name."""
+    items = list(entries())
+    for section in config["nav"]:
+        pages = section.get("Templates") if isinstance(section, dict) else None
+        if not isinstance(pages, list):
+            continue
+        at = next(i for i, page in enumerate(pages) if page == {"Template catalog": "catalog/index.md"})
+        groups = []
+        for category in CATEGORIES:
+            group = [{meta["title"]: f"catalog/{folder.name}.md"} for folder, meta in items if meta["category"] == category]
+            if group:
+                groups.append({category: group})
+        pages[at + 1:at + 1] = groups
+    return config
 
 
 def on_files(files, *, config, **kwargs):

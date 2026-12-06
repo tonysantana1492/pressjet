@@ -30,6 +30,8 @@ ROOT = Path(__file__).resolve().parents[1]
 ASSETS = ROOT / "_assets"
 CATEGORIES = ["Billing and finance", "Business documents", "Reports", "Logistics", "Certificates and events"]
 PREVIEW_PAGES = 2
+# 120 dpi keeps text sharp on phone screens (an A4 page is 992 px wide).
+PREVIEW_DPI = 120
 
 
 def templates(names):
@@ -81,10 +83,22 @@ def build(binary, folder):
     for old in folder.glob("preview-*.png"):
         old.unlink()
     with tempfile.TemporaryDirectory() as tmp:
-        subprocess.run(["pdftoppm", "-png", "-r", "60", "-f", "1", "-l", str(PREVIEW_PAGES), pdf, f"{tmp}/p"],
-                       check=True, timeout=120)
+        subprocess.run(["pdftoppm", "-png", "-r", str(PREVIEW_DPI), "-f", "1", "-l", str(PREVIEW_PAGES), pdf,
+                        f"{tmp}/p"], check=True, timeout=120)
         for index, page in enumerate(sorted(Path(tmp).glob("p*.png")), 1):
-            shutil.move(page, folder / f"preview-{index}.png")
+            target = folder / f"preview-{index}.png"
+            shutil.move(page, target)
+            shrink(target)
+
+
+def shrink(png):
+    """Keep previews sharp but small: the templates use grays and one red, so 128 colors suffice."""
+    try:
+        from PIL import Image
+    except ImportError:
+        return
+    image = Image.open(png).convert("RGB")
+    image.quantize(colors=128, method=Image.Quantize.MEDIANCUT, dither=Image.Dither.NONE).save(png, optimize=True)
 
 
 def main():
