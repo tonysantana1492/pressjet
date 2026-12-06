@@ -179,7 +179,7 @@ impl App {
     ) -> Result<Response, Failure> {
         let path = request.uri().path().to_owned();
         let target = endpoint(&path).ok_or(Failure::new(404, "not_found"))?;
-        let key = self.authenticate(request.headers(), exchange)?;
+        let key = self.authenticate(request.headers(), exchange).await?;
         if key.kind != Kind::Secret {
             return Err(Failure::new(403, "forbidden"));
         }
@@ -213,16 +213,18 @@ impl App {
                     return Err(Failure::new(415, "unsupported_media_type"));
                 }
                 let template = self
-                    .templates
-                    .as_ref()
-                    .and_then(|registry| registry.get(template_id))
+                    .template_for(&key, template_id)
+                    .await?
                     .ok_or(Failure::new(404, "not_found"))?;
                 let header_key = request
                     .headers()
                     .get("idempotency-key")
                     .map(|value| value.to_str().ok().map(str::to_owned));
                 let admission = self.admit(&key)?;
-                let limit = self.config.maximum_request_bytes.min(crate::html::MAX_REQUEST_BYTES);
+                let limit = self.plan_request_bytes(
+                    &key,
+                    self.config.maximum_request_bytes.min(crate::html::MAX_REQUEST_BYTES),
+                );
                 let body = tokio::time::timeout(
                     self.config.body_timeout,
                     to_bytes(request.into_body(), limit),
@@ -244,6 +246,11 @@ impl App {
                 }
                 if submission.records.0.is_empty() {
                     return Err(invalid("A batch holds at least one record"));
+                }
+                // Each record counts when it succeeds; a batch that cannot fit in what is left
+                // of the month is refused before it is queued.
+                if let Some(tenancy) = &self.tenancy {
+                    tenancy.check_room(&key, submission.records.0.len() as u64)?;
                 }
                 // Each record makes at least a page, and the merge may not make more than a
                 // document may have: a batch that cannot be merged is refused before it renders.

@@ -17,7 +17,9 @@ reports the variable name.
 | `PRESSJET_PORT` | `8080` | Port; `0` picks a free one and prints it. |
 | `PRESSJET_API_KEY` | | One secret key (32+ characters). |
 | `PRESSJET_API_KEYS_FILE` | | Path of the key file. |
-| `PRESSJET_AUTH` | | `disabled` to run without keys. |
+| `PRESSJET_AUTH` | | `disabled` to run without keys; `postgres` to keep organizations, projects, keys, plans, usage and templates in PostgreSQL (see [Tenancy](tenancy.md)). With `postgres`, `PRESSJET_API_KEY`, `PRESSJET_API_KEYS_FILE` and `PRESSJET_TEMPLATE_DIR` stop the start. |
+| `PRESSJET_TENANCY_DATABASE_URL` | | With `PRESSJET_AUTH=postgres`, the tenancy database as a connection string over a Unix socket or loopback, like `PRESSJET_JOBS_DATABASE_URL` (it may name the same database). Tables are created at start under an advisory lock. Never logged. |
+| `PRESSJET_ADMIN_TOKEN_FILE` | | With `PRESSJET_AUTH=postgres`, the file holding the token that opens `/admin/v1`: one line of 32 to 1024 visible characters, read once at start (at most 1 KiB is read). Not needed by a `PRESSJET_ROLE=worker` process. The token is never read from the environment and never logged. |
 | `PRESSJET_ALLOW_UNAUTHENTICATED_SIGNING` | `false` | `true` (or `1`) lets a server with `PRESSJET_AUTH=disabled` start with a signing certificate, so every caller may sign. Without it, that combination stops the start. |
 | `PRESSJET_TICKET_KEYS` | | Base64 keys of 32 bytes, comma-separated, that sign and check [render tickets](render-tickets.md): the first signs, every one is accepted. `pressjet keys ticket` makes one. Every replica needs the same list. Needs API keys. |
 | `PRESSJET_TICKET_SINGLE_USE` | | `memory` remembers spent single-use tickets in the process, which is right for one replica only. With the durable jobs database configured, the database remembers them for every replica, and this setting is not needed. |

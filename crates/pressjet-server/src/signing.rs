@@ -287,7 +287,9 @@ fn load_keys(config: &Config) -> Result<KeyRing, String> {
     match &config.authentication {
         Authentication::Single { key, rate_limit } => Ok(KeyRing::single(key, *rate_limit)),
         Authentication::File(path) => KeyRing::read(path),
-        Authentication::Disabled { .. } => Err("The signing pilot requires API keys".into()),
+        Authentication::Disabled { .. } | Authentication::Tenancy { .. } => {
+            Err("The signing pilot requires API keys from PRESSJET_API_KEY or a key file".into())
+        }
     }
 }
 

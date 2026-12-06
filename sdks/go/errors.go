@@ -28,6 +28,7 @@ const (
 	CodePayloadTooLarge      ErrorCode = "payload_too_large"
 	CodeRequestTimeout       ErrorCode = "request_timeout"
 	CodeRateLimited          ErrorCode = "rate_limited"
+	CodeQuotaExceeded        ErrorCode = "quota_exceeded"
 	CodeServerBusy           ErrorCode = "server_busy"
 	CodeStorageUnavailable   ErrorCode = "storage_unavailable"
 	CodeShuttingDown         ErrorCode = "shutting_down"

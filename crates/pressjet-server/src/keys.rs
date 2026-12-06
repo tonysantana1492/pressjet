@@ -68,9 +68,19 @@ pub struct Key {
     /// The `verification:sign` capability: whether the verification codes of this key's
     /// documents are signed, for its own key scope.
     pub sign_verification_codes: bool,
+    /// What this key's rate limit is counted under, when that is not `id`: a key of the database
+    /// shares its project's `id` with the project's other keys but has a limit of its own.
+    pub rate_scope: Option<String>,
+    /// The organization and plan of a key of the database; `None` for key files.
+    pub tenant: Option<Arc<crate::tenancy::Tenant>>,
 }
 
 impl Key {
+    /// The name this key's rate limit is counted under.
+    pub fn rate_bucket(&self) -> &str {
+        self.rate_scope.as_deref().unwrap_or(&self.id)
+    }
+
     pub fn allows(&self, operation: Operation) -> bool {
         self.operations.contains(&operation)
     }
@@ -143,7 +153,7 @@ pub(crate) fn operation_from_name(name: &str) -> Option<Operation> {
 /// the server's signing certificate (`signing` certifies sealed envelopes and voided copies).
 const OPT_IN_OPERATIONS: [Operation; 2] = [Operation::Sign, Operation::Signing];
 
-fn default_operations(kind: Kind) -> Vec<Operation> {
+pub(crate) fn default_operations(kind: Kind) -> Vec<Operation> {
     match kind {
         Kind::Secret => Operation::ALL
             .into_iter()
@@ -317,6 +327,8 @@ fn read_key(entry: &Map<String, Value>, index: usize) -> Result<(Digest32, Key),
             rate_limit,
             maximum_concurrent,
             sign_verification_codes,
+            rate_scope: None,
+            tenant: None,
         },
     ))
 }
@@ -339,6 +351,8 @@ impl KeyRing {
             rate_limit,
             maximum_concurrent: None,
             sign_verification_codes: true,
+            rate_scope: None,
+            tenant: None,
         };
 
         KeyRing { keys: HashMap::from([(digest(secret), Arc::new(key))]), require_prefix: false }
@@ -416,6 +430,10 @@ impl KeyRing {
         self.keys.get(digest).map(Arc::as_ref)
     }
 
+    fn find_digest_shared(&self, digest: &Digest32) -> Option<Arc<Key>> {
+        self.keys.get(digest).cloned()
+    }
+
     pub(crate) fn find_id(&self, id: &str) -> Option<&Key> {
         self.keys.values().find(|key| key.id == id).map(Arc::as_ref)
     }
@@ -425,8 +443,73 @@ impl KeyRing {
     }
 }
 
-/// A new random key and the line the key file needs for it.
-pub fn generate(kind: Kind, id: &str) -> Result<(String, String), String> {
+/// Where the server looks up the keys it accepts: a key file (or the one key), re-read when it
+/// changes, or the tenancy database, cached for five seconds.
+pub enum KeySource {
+    File(std::sync::RwLock<Arc<KeyRing>>),
+    Database(Arc<crate::tenancy::Tenancy>),
+}
+
+impl KeySource {
+    pub fn file(ring: KeyRing) -> KeySource {
+        KeySource::File(std::sync::RwLock::new(Arc::new(ring)))
+    }
+
+    /// Installs a re-read key file; the database needs no such call.
+    pub fn replace(&self, ring: KeyRing) {
+        if let KeySource::File(current) = self {
+            *current.write().expect("key ring") = Arc::new(ring);
+        }
+    }
+
+    /// The key whose secret this is. `Err` when the database cannot be asked.
+    pub async fn find(&self, secret: &str) -> Result<Option<Arc<Key>>, crate::pool::Failure> {
+        match self {
+            KeySource::File(ring) => Ok(ring.read().expect("key ring").find(secret)),
+            KeySource::Database(tenancy) => {
+                let Some(key) = tenancy.key(&digest(secret)).await? else { return Ok(None) };
+                let expected = match key.kind {
+                    Kind::Secret => SECRET_PREFIX,
+                    Kind::Publishable => PUBLISHABLE_PREFIX,
+                };
+
+                Ok(secret.starts_with(expected).then_some(key))
+            }
+        }
+    }
+
+    /// The key a render ticket names as its issuer, by the digest of its secret.
+    pub async fn find_digest(
+        &self,
+        digest: &Digest32,
+    ) -> Result<Option<Arc<Key>>, crate::pool::Failure> {
+        match self {
+            KeySource::File(ring) => Ok(ring.read().expect("key ring").find_digest_shared(digest)),
+            KeySource::Database(tenancy) => tenancy.key(digest).await,
+        }
+    }
+
+    /// Whether a browser origin may be served at all. Keys of the database list their own
+    /// origins, and the request is refused once its key is known not to allow it.
+    pub fn allows_origin(&self, origin: &str) -> bool {
+        match self {
+            KeySource::File(ring) => ring.read().expect("key ring").allows_origin(origin),
+            KeySource::Database(_) => true,
+        }
+    }
+
+    /// How many keys share the server, for the fair shares of workers and memory. Keys of the
+    /// database belong to many projects, so they always share.
+    pub fn count(&self) -> usize {
+        match self {
+            KeySource::File(ring) => ring.read().expect("key ring").len(),
+            KeySource::Database(_) => 2,
+        }
+    }
+}
+
+/// A new random secret of the given kind.
+pub fn new_secret(kind: Kind) -> Result<String, String> {
     let mut random = [0u8; 32];
 
     getrandom::fill(&mut random).map_err(|_| "The system random source failed".to_string())?;
@@ -435,8 +518,13 @@ pub fn generate(kind: Kind, id: &str) -> Result<(String, String), String> {
         Kind::Secret => SECRET_PREFIX,
         Kind::Publishable => PUBLISHABLE_PREFIX,
     };
-    let secret =
-        format!("{prefix}{}", base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(random));
+
+    Ok(format!("{prefix}{}", base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(random)))
+}
+
+/// A new random key and the line the key file needs for it.
+pub fn generate(kind: Kind, id: &str) -> Result<(String, String), String> {
+    let secret = new_secret(kind)?;
     let mut entry =
         serde_json::json!({ "id": id, "hash": format!("{HASH_PREFIX}{}", hex(&digest(&secret))) });
 

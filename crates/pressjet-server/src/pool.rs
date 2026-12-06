@@ -46,11 +46,13 @@ pub struct Failure {
     pub status: u16,
     pub code: &'static str,
     pub detail: Option<Arc<str>>,
+    /// The month's limit, what was used and when it resets, for a `quota_exceeded` refusal.
+    pub quota: Option<Arc<crate::tenancy::quota::Refusal>>,
 }
 
 impl Failure {
     pub const fn new(status: u16, code: &'static str) -> Failure {
-        Failure { status, code, detail: None }
+        Failure { status, code, detail: None, quota: None }
     }
 }
 
@@ -1373,7 +1375,7 @@ impl Pool {
                     _ => (422, "invalid_document", reason),
                 };
 
-                Err(Failure { status, code, detail: Some(reason) })
+                Err(Failure { status, code, detail: Some(reason), quota: None })
             }
         }
     }
@@ -1595,6 +1597,8 @@ mod frame_tests {
             rate_limit: None,
             maximum_concurrent: None,
             sign_verification_codes: false,
+            rate_scope: None,
+            tenant: None,
         };
 
         let unsigned = frame_sent_for("scope-unsigned", &key).await;

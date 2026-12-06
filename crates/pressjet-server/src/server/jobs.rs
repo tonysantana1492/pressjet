@@ -66,6 +66,7 @@ pub(super) async fn migrate(database: &Database) -> std::io::Result<()> {
     tx.commit().await.map_err(std::io::Error::other)
 }
 
+#[allow(clippy::too_many_arguments)]
 pub(crate) async fn configure(
     auth: &Authentication,
     pool: Pool,
@@ -74,6 +75,7 @@ pub(crate) async fn configure(
     role: Role,
     stats: Arc<crate::metrics::Queue>,
     watch_queue: bool,
+    usage: Option<Arc<crate::tenancy::Tenancy>>,
 ) -> std::io::Result<Option<Jobs>> {
     let Some(dsn) = std::env::var_os("PRESSJET_JOBS_DATABASE_URL") else {
         if role == Role::Worker {
@@ -131,6 +133,7 @@ pub(crate) async fn configure(
         outbox: outbox.clone(),
         queue_stats: stats.clone(),
         fair: Fair::default(),
+        usage,
     };
     // The queue's size is read by every process that serves `/metrics`, so it stays visible
     // while no worker runs. An `api` process only queues and reads jobs: claiming, cleanup and
@@ -237,7 +240,7 @@ impl App {
         };
         let key = match (&ticket, &target) {
             (Some(ticket), Endpoint::Job(id, _)) => {
-                let key = self.authenticate_ticket(ticket, request.headers(), exchange)?;
+                let key = self.authenticate_ticket(ticket, request.headers(), exchange).await?;
                 let opens = exchange.ticket.as_ref().is_some_and(|claims| {
                     claims.op == crate::tickets::JOB_PDF && claims.job.as_deref() == Some(*id)
                 });
@@ -246,7 +249,7 @@ impl App {
                 }
                 key
             }
-            _ => self.authenticate(request.headers(), exchange)?,
+            _ => self.authenticate(request.headers(), exchange).await?,
         };
         if key.kind != Kind::Secret {
             return Err(Failure::new(403, "forbidden"));
@@ -281,11 +284,20 @@ impl App {
                     .filter(|value| valid_token(value, 128))
                     .ok_or(Failure::new(400, "invalid_idempotency_key"))?
                     .to_owned();
-                let template = template_id
-                    .and_then(|id| self.templates.as_ref().and_then(|registry| registry.get(id)));
+                let template = match template_id {
+                    Some(id) => self.template_for(&key, id).await?,
+                    None => None,
+                };
                 exchange.operation = Some(operation);
+                // A job counts when it succeeds; one is refused while the month is used up.
+                if let Some(tenancy) = &self.tenancy {
+                    tenancy.check_room(&key, 1)?;
+                }
                 let admission = self.admit(&key)?;
-                let limit = self.config.maximum_request_bytes.min(crate::html::MAX_REQUEST_BYTES);
+                let limit = self.plan_request_bytes(
+                    &key,
+                    self.config.maximum_request_bytes.min(crate::html::MAX_REQUEST_BYTES),
+                );
                 let body = tokio::time::timeout(
                     self.config.body_timeout,
                     to_bytes(request.into_body(), limit),
@@ -307,8 +319,10 @@ impl App {
                 hash.update([0]);
                 hash.update(&body);
                 let hash: [u8; 32] = hash.finalize().into();
-                let template_digest = template.and_then(|entry| entry.digest.to_str().ok());
-                let payload = template.map_or_else(|| body.clone(), |entry| entry.job(&body));
+                let template_digest =
+                    template.as_ref().and_then(|entry| entry.digest.to_str().ok());
+                let payload =
+                    template.as_ref().map_or_else(|| body.clone(), |entry| entry.job(&body));
                 let spec = Submission {
                     project: &key.id,
                     verification: key.verification_scope(),
@@ -633,6 +647,10 @@ struct Worker {
     queue_stats: Arc<crate::metrics::Queue>,
     /// The projects to claim from, in turn, refreshed at most once a second.
     fair: Fair,
+    /// Where a job that succeeds is counted against its project, under `PRESSJET_AUTH=postgres`.
+    /// A job is counted once, by the replica that finished it, whether it was queued singly or as
+    /// a record of a batch; the job that merges a batch's records is not counted.
+    usage: Option<Arc<crate::tenancy::Tenancy>>,
 }
 
 /// Settles a batch after one of its jobs finished, and wakes what that queued.
@@ -808,6 +826,8 @@ struct Claimed {
     pages: Option<i32>,
     /// Whether this is the job that merges a batch.
     merge: bool,
+    /// What the job renders, once known.
+    operation: Option<Operation>,
 }
 
 impl Claimed {
@@ -823,6 +843,7 @@ impl Claimed {
             document: None,
             pages: None,
             merge: false,
+            operation: None,
         }
     }
 
@@ -1108,6 +1129,7 @@ async fn render_one(worker: &Worker, pool: &Pool, outbox: &Notify) -> Result<boo
     let mut claimed = Claimed::read(&job).in_batch(&job);
     let kind: &str = job.get("operation");
     let operation = if kind == "template" { Operation::TemplateRender } else { Operation::Html };
+    claimed.operation = Some(operation);
     let mut body: Vec<u8> = job.get::<_, Option<Vec<u8>>>("request").unwrap_or_default();
     // A record of a batch holds its data only; the template is the batch's, kept once.
     if let Some(template) = job.get::<_, Option<Vec<u8>>>("template") {
@@ -1143,8 +1165,8 @@ async fn render_one(worker: &Worker, pool: &Pool, outbox: &Notify) -> Result<boo
             if pdf.len() <= MAX_PDF { Ok(pdf) } else { Err(Failure::new(422, "limit_exceeded")) }
         })
     };
-    // A PDF that is kept as a document is recorded with its pages.
-    if claimed.document.is_some()
+    // A PDF that is kept as a document, or counted as usage, is recorded with its pages.
+    if (claimed.document.is_some() || worker.usage.is_some())
         && let Ok(pdf) = &result
     {
         match count_pages(pool, &claimed.project, pdf).await {
@@ -1267,6 +1289,12 @@ async fn finish(
         .await?;
     drop(client);
     if finished == 1
+        && let (Ok(stored), Some(usage), Some(operation)) = (&result, &worker.usage, job.operation)
+        && !job.merge
+    {
+        usage.record_job(&job.project, operation, job.pages.unwrap_or(0) as u64, stored.bytes);
+    }
+    if finished == 1
         && let Some(batch) = &job.batch
     {
         settle(worker, batch).await?;
@@ -1332,6 +1360,11 @@ async fn keep_document(
         .await?;
     }
     tx.commit().await?;
+    if let (Some(usage), Some(operation)) = (&worker.usage, job.operation)
+        && !job.merge
+    {
+        usage.record_job(&job.project, operation, job.pages.unwrap_or(0) as u64, stored.bytes);
+    }
     if let Some(batch) = &job.batch {
         settle(worker, batch).await?;
     }
@@ -1427,6 +1460,7 @@ mod tests {
                 outbox: Arc::new(Notify::new()),
                 queue_stats: Arc::default(),
                 fair: Fair::default(),
+                usage: None,
             }
         }
 

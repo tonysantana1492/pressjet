@@ -557,6 +557,38 @@
       ]
     },
     {
+      "id": "tenancy",
+      "name": "PostgreSQL tenancy, quotas and usage",
+      "surfaces": [
+        "HTTP"
+      ],
+      "published": {},
+      "source": [
+        "crates/pressjet-server/src/tenancy/mod.rs",
+        "crates/pressjet-server/src/tenancy/admin.rs",
+        "crates/pressjet-server/src/tenancy/quota.rs",
+        "crates/pressjet-server/src/tenancy/schema.sql"
+      ],
+      "checks": [
+        "scripts/check-tenancy.py",
+        "crates/pressjet-server/src/tenancy/tests.rs"
+      ],
+      "notes": "Optional mode, PRESSJET_AUTH=postgres. Organizations, projects, hashed API keys, plans, monthly quotas, daily usage and stored template revisions in PostgreSQL, managed by an admin API opened only by an admin token file. Key-file authentication is unchanged.",
+      "openapi": [
+        "/admin/v1/plans",
+        "/admin/v1/plans/{id}",
+        "/admin/v1/orgs",
+        "/admin/v1/orgs/{id}/plan",
+        "/admin/v1/projects",
+        "/admin/v1/keys",
+        "/admin/v1/keys/{id}",
+        "/admin/v1/projects/{id}/templates",
+        "/admin/v1/projects/{id}/templates/{template}",
+        "/admin/v1/projects/{id}/templates/{template}/activate",
+        "/admin/v1/projects/{id}/usage"
+      ]
+    },
+    {
       "id": "render-tickets",
       "name": "Render tickets for browsers",
       "surfaces": [

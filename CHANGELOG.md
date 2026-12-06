@@ -8,6 +8,17 @@ All notable changes are listed here. The format follows
 
 ### Added
 
+- PostgreSQL tenancy. `PRESSJET_AUTH=postgres` with `PRESSJET_TENANCY_DATABASE_URL` and
+  `PRESSJET_ADMIN_TOKEN_FILE` keeps organizations, projects, API keys (stored as SHA-256 hashes),
+  plans, daily usage and stored template revisions in PostgreSQL, managed through the admin API
+  under `/admin/v1` (token-only, never reachable with an API key). A project is the unit of
+  isolation: a key sees only its project's templates, jobs, batches, documents and usage. Keys are
+  cached for 5 seconds, so a revoked key and its render tickets stop on every replica within 5
+  seconds. A plan limits an organization's monthly operations (`429 quota_exceeded` with `limit`,
+  `used` and `resetsAt`), request size and number of templates; usage is counted in memory and
+  written every second. Jobs and the records of batches count once, when they succeed. A template
+  revision is validated when it is stored and is inactive until activated. Key-file and
+  single-key authentication are unchanged. See `docs/guides/tenancy.md`.
 - An artifact store for durable-job PDFs. `PRESSJET_ARTIFACT_STORE` chooses the table
   `pressjet_artifacts` in the jobs database (`postgres`, the default) or files under
   `PRESSJET_ARTIFACT_DIR` (`file`), one key per job, `<project>/<yyyy>/<mm>/<job id>.pdf`. A job

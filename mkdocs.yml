@@ -78,6 +78,7 @@ nav:
       - Troubleshoot a deployment: guides/troubleshooting.md
       - Durable render jobs: durable-jobs.md
       - Scale the API and the workers: guides/scaling.md
+      - Tenancy, quotas and usage: guides/tenancy.md
   - Reference:
       - Document format: document-format.md
       - Layout diagnostics: layout-report.md

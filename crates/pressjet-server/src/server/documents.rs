@@ -597,16 +597,9 @@ impl App {
         self.documents.as_ref().ok_or(Failure::new(409, "storage_unavailable"))
     }
 
-    /// Keeps a rendered PDF as a document of the key's project. Its pages are counted by a
-    /// worker, so this process never parses the PDF.
-    pub(super) async fn store_render(
-        &self,
-        documents: &Documents,
-        key: &Key,
-        pdf: Bytes,
-        storage: Storage,
-        idempotency: Option<&Idempotency>,
-    ) -> Result<Saved, Failure> {
+    /// The pages of a PDF this server rendered, counted by a worker, so this process never parses
+    /// the PDF.
+    pub(super) async fn pages_of(&self, key: &Key, pdf: &Bytes) -> Result<i32, Failure> {
         let payload = Payload {
             body: pdf.clone(),
             images: Default::default(),
@@ -626,10 +619,25 @@ impl App {
                 (),
             )
             .await?;
-        let pages = <[u8; 4]>::try_from(count.as_ref())
+
+        <[u8; 4]>::try_from(count.as_ref())
             .ok()
             .and_then(|count| i32::try_from(u32::from_le_bytes(count)).ok())
-            .ok_or(Failure::new(500, "internal_error"))?;
+            .ok_or(Failure::new(500, "internal_error"))
+    }
+
+    /// Keeps a rendered PDF as a document of the key's project. Its pages are counted by a
+    /// worker, so this process never parses the PDF.
+    pub(super) async fn store_render(
+        &self,
+        documents: &Documents,
+        key: &Key,
+        pdf: Bytes,
+        storage: Storage,
+        idempotency: Option<&Idempotency>,
+    ) -> Result<Saved, Failure> {
+        let pages = self.pages_of(key, &pdf).await?;
+
         documents.save(&key.id, &pdf, pages, storage, idempotency, self.config.timeout).await
     }
 
@@ -639,7 +647,7 @@ impl App {
         exchange: &mut Exchange,
     ) -> Result<Response, Failure> {
         let target = endpoint(request.uri().path()).ok_or(Failure::new(404, "not_found"))?;
-        let key = self.authenticate(request.headers(), exchange)?;
+        let key = self.authenticate(request.headers(), exchange).await?;
         if key.kind != Kind::Secret {
             return Err(Failure::new(403, "forbidden"));
         }

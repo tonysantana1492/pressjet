@@ -24,6 +24,10 @@ pub enum Authentication {
     File(PathBuf),
     /// No keys at all: only for a server that nothing untrusted can reach.
     Disabled { rate_limit: Option<RateLimit> },
+    /// Organizations, projects, keys, plans and templates in PostgreSQL
+    /// (`PRESSJET_AUTH=postgres`). The admin API needs the token from
+    /// `PRESSJET_ADMIN_TOKEN_FILE`; a `worker` process, which serves no requests, needs none.
+    Tenancy { admin_token: Option<Arc<Zeroizing<String>>> },
 }
 
 /// What this process does: `all` serves requests and claims durable jobs, `api` serves requests
@@ -268,6 +272,16 @@ fn authentication() -> Result<Authentication, String> {
     let file = env::var("PRESSJET_API_KEYS_FILE").ok().filter(|path| !path.is_empty());
     let disabled = env::var("PRESSJET_AUTH").is_ok_and(|value| value == "disabled");
 
+    if env::var("PRESSJET_AUTH").is_ok_and(|value| value == "postgres") {
+        if key.is_some() || file.is_some() {
+            return Err("PRESSJET_AUTH=postgres keeps its keys in the database: remove \
+                        PRESSJET_API_KEY and PRESSJET_API_KEYS_FILE"
+                .into());
+        }
+
+        return tenancy();
+    }
+
     match (key, file, disabled) {
         (Some(_), Some(_), _) => {
             Err("Set either PRESSJET_API_KEY or PRESSJET_API_KEYS_FILE, not both".into())
@@ -293,6 +307,66 @@ fn authentication() -> Result<Authentication, String> {
              PRESSJET_API_KEYS_FILE (or PRESSJET_AUTH=disabled for a private network only)"
             .into()),
     }
+}
+
+/// `PRESSJET_AUTH=postgres`: the tenancy database and the admin token file, both checked at start.
+fn tenancy() -> Result<Authentication, String> {
+    let url = env::var("PRESSJET_TENANCY_DATABASE_URL").ok().filter(|url| !url.is_empty());
+    let Some(url) = url else {
+        return Err("PRESSJET_AUTH=postgres needs PRESSJET_TENANCY_DATABASE_URL".into());
+    };
+
+    crate::tenancy::database_config(&url)?;
+
+    // A worker only claims jobs and counts their usage; it has no admin API to protect.
+    let admin_token = match Role::read()? {
+        Role::Worker => None,
+        _ => Some(Arc::new(admin_token()?)),
+    };
+
+    Ok(Authentication::Tenancy { admin_token })
+}
+
+/// The admin token, read from the file named by `PRESSJET_ADMIN_TOKEN_FILE` so it is never in the
+/// environment; no message names it.
+fn admin_token() -> Result<Zeroizing<String>, String> {
+    if env::var_os("PRESSJET_ADMIN_TOKEN").is_some_and(|value| !value.is_empty()) {
+        return Err(
+            "Put the admin token in a file and set PRESSJET_ADMIN_TOKEN_FILE to its path, \
+                    not PRESSJET_ADMIN_TOKEN"
+                .into(),
+        );
+    }
+
+    let path = env::var("PRESSJET_ADMIN_TOKEN_FILE")
+        .ok()
+        .filter(|path| !path.is_empty())
+        .ok_or("PRESSJET_AUTH=postgres needs PRESSJET_ADMIN_TOKEN_FILE")?;
+    // At most one byte more than a valid token and its line ending, so a wrong path such as a
+    // device or a large file is not read whole.
+    let mut bytes = Zeroizing::new(Vec::new());
+
+    std::fs::File::open(&path)
+        .and_then(|file| {
+            std::io::Read::read_to_end(&mut std::io::Read::take(file, 1027), &mut bytes)
+        })
+        .map_err(|error| format!("{} ({})", invalid("PRESSJET_ADMIN_TOKEN_FILE"), error.kind()))?;
+
+    std::str::from_utf8(&bytes)
+        .ok()
+        .map(|text| text.trim_end_matches(['\n', '\r']))
+        .filter(|text| {
+            (MINIMUM_SECRET_LENGTH..=1024).contains(&text.len())
+                && text.bytes().all(|c| c.is_ascii_graphic())
+        })
+        .map(|text| Zeroizing::new(text.to_owned()))
+        .ok_or_else(|| {
+            format!(
+                "{} (expected one line of {MINIMUM_SECRET_LENGTH} to 1024 visible ASCII \
+                 characters)",
+                invalid("PRESSJET_ADMIN_TOKEN_FILE")
+            )
+        })
 }
 
 /// The certificate is read once at start, so a wrong file or passphrase fails the boot. The

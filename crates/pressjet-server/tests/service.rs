@@ -5426,3 +5426,101 @@ fn refused_start(variables: &[(&str, &str)]) -> String {
     assert!(!output.status.success());
     String::from_utf8_lossy(&output.stderr).into_owned()
 }
+
+/// What the binary writes when it exits at start under `PRESSJET_AUTH=postgres`, with no API key.
+fn refused_tenancy_start(variables: &[(&str, &str)]) -> String {
+    let output = Command::new(BINARY)
+        .env_clear()
+        .env("PRESSJET_HOST", "127.0.0.1")
+        .env("PRESSJET_PORT", "0")
+        .env("PRESSJET_AUTH", "postgres")
+        .envs(variables.iter().copied())
+        .stdin(Stdio::null())
+        .output()
+        .expect("the binary runs");
+
+    assert!(!output.status.success());
+    String::from_utf8_lossy(&output.stderr).into_owned()
+}
+
+#[test]
+fn tenancy_refuses_to_start_without_a_local_database_and_a_sound_admin_token() {
+    let directory =
+        std::env::temp_dir().join(format!("pressjet-admin-token-{}", std::process::id()));
+    std::fs::create_dir_all(&directory).expect("a directory");
+    let token = |name: &str, contents: &str| {
+        let path = directory.join(name);
+        std::fs::write(&path, contents).expect("a token file");
+        path.to_string_lossy().into_owned()
+    };
+    let database = "host=127.0.0.1 port=1 user=pressjet dbname=x";
+    let secret = "a-secret-admin-token-of-more-than-32-characters";
+    let good = token("good", &format!("{secret}\n"));
+
+    let refused = refused_tenancy_start(&[]);
+    assert!(refused.contains("PRESSJET_TENANCY_DATABASE_URL"), "{refused}");
+
+    // A key file or key beside the database is a mistake, not a fallback.
+    let refused = refused_tenancy_start(&[
+        ("PRESSJET_API_KEY", KEY),
+        ("PRESSJET_TENANCY_DATABASE_URL", database),
+        ("PRESSJET_ADMIN_TOKEN_FILE", &good),
+    ]);
+    assert!(refused.contains("PRESSJET_API_KEY"), "{refused}");
+
+    // Only a local database.
+    let refused = refused_tenancy_start(&[
+        ("PRESSJET_TENANCY_DATABASE_URL", "host=db.example.com user=p dbname=x"),
+        ("PRESSJET_ADMIN_TOKEN_FILE", &good),
+    ]);
+    assert!(refused.contains("Unix socket or loopback"), "{refused}");
+
+    let refused = refused_tenancy_start(&[("PRESSJET_TENANCY_DATABASE_URL", database)]);
+    assert!(refused.contains("PRESSJET_ADMIN_TOKEN_FILE"), "{refused}");
+
+    // The token is read from a file, bounded, and never repeated in a message.
+    let refused = refused_tenancy_start(&[
+        ("PRESSJET_TENANCY_DATABASE_URL", database),
+        ("PRESSJET_ADMIN_TOKEN", secret),
+        ("PRESSJET_ADMIN_TOKEN_FILE", &good),
+    ]);
+    assert!(
+        refused.contains("PRESSJET_ADMIN_TOKEN_FILE") && !refused.contains(secret),
+        "{refused}"
+    );
+
+    for (name, contents) in [
+        ("short", "too-short\n".to_owned()),
+        ("long", "x".repeat(5000)),
+        ("blank", "\n".into()),
+        ("spaces", format!("{secret} {secret}")),
+    ] {
+        let path = token(name, &contents);
+        let refused = refused_tenancy_start(&[
+            ("PRESSJET_TENANCY_DATABASE_URL", database),
+            ("PRESSJET_ADMIN_TOKEN_FILE", &path),
+        ]);
+
+        assert!(refused.contains("PRESSJET_ADMIN_TOKEN_FILE"), "{name}: {refused}");
+        assert!(!refused.contains(secret) && !refused.contains("too-short"), "{name}: {refused}");
+    }
+
+    let missing = directory.join("missing").to_string_lossy().into_owned();
+    let refused = refused_tenancy_start(&[
+        ("PRESSJET_TENANCY_DATABASE_URL", database),
+        ("PRESSJET_ADMIN_TOKEN_FILE", &missing),
+    ]);
+    assert!(refused.contains("PRESSJET_ADMIN_TOKEN_FILE"), "{refused}");
+
+    // A good file and a database that is not there fails at the connection, still without the token.
+    let refused = refused_tenancy_start(&[
+        ("PRESSJET_TENANCY_DATABASE_URL", database),
+        ("PRESSJET_ADMIN_TOKEN_FILE", &good),
+    ]);
+    assert!(
+        !refused.contains(secret) && !refused.contains("PRESSJET_ADMIN_TOKEN_FILE"),
+        "{refused}"
+    );
+
+    std::fs::remove_dir_all(&directory).ok();
+}
