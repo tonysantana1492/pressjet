@@ -72,7 +72,7 @@ def footer(prefix):
             <a class="brand" href="{prefix or './'}"><img src="{prefix}pressjet-icon.svg" alt="" width="30" height="30" />PressJet</a>
             <span>Self-hosted PDF infrastructure: render JSON and HTML, fill templates, edit and sign PDFs, and run e-signature workflows.</span>
           </div>
-          {group("Product", [("Features", "features/"), ("Templates", "templates/"), ("Signing", "signing/"), ("Benchmarks", "benchmarks/"), ("Playground", "playground/"), ("Template builder", "template-builder/"), ("All tools", "tools/"), ("Pricing", "pricing/")])}
+          {group("Product", [("Features", "features/"), ("Templates", "templates/"), ("Signing", "signing/"), ("Benchmarks", "benchmarks/"), ("Playground", "playground/"), ("All tools", "tools/"), ("Pricing", "pricing/")])}
           {group("Developers", [("Get started", "get-started/"), ("Install beta", "beta.html"), ("Docs", docs), ("Changelog", docs + "changelog/"), ("HTML to PDF", "html-to-pdf/"), ("GitHub", github)])}
           {group("Learn", [("Use cases", "use-cases/"), ("FAQ", "faq/"), ("Compare", "compare/"), ("Digital signatures", "digital-signatures/"), ("Blog", "blog/"), ("Discussions", github + "/discussions"), ("Sponsor", "https://github.com/sponsors/tonysantana1492")])}
         </div>
