@@ -117,11 +117,14 @@ the platform pull request, which starts from `main` and runs in parallel.
 |---|---|---|---|
 | 1 | Typography (plan 01), merged | `feat/typography` | `main` |
 | 2 | Gradients, shadows, SVG (plan 02) | `feat/document-platform` | `main` |
-| 3 | Charts (plan 03) | `feat/charts` | `main` |
+| 3a | Chart node with scales (plan 03, Tasks 1–2) | `feat/charts` | PR 2 |
+| 3b | `<pressjet-chart>` in HTML (plan 03, Task 3) | `feat/charts-html` | PR 3a |
+| 3c | Chart builders in the SDKs, template binding, docs (plan 03, Task 4) | `feat/charts-sdks` | PR 3a |
 | 4 | Templates and gallery (plan 04) | `feat/templates` | `main` |
-| 5 | Engine features and Tailwind (plan 05, Tasks 1 and 6) | `feat/engine-features` | `main` |
+| 5 | Engine features (plan 05, Task 1) | `feat/engine-features` | `main` |
 | 6 | Platform: storage, batches, tenancy (plan 06) | `feat/platform` | `main`, in parallel |
 | 7 | Short documents, capability matrix, conformance page (plan 07) | `feat/proof` | `main` |
+| Last | Tailwind `tw()` (plan 05, Task 6) | `feat/tailwind` | after PR 7 |
 | Phase 2 | `core` WASM module, Workers, in-process Python and Go, cross-runtime byte identity (plan 05, Tasks 2–5 and 7) | later | |
 
 Pull requests merge with merge commits, never squashed or rebased: the fidelity goldens
