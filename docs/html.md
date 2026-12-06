@@ -240,10 +240,15 @@ Its content is not read, so it can hold a fallback for browsers.
 A chart the native node would refuse never stops the document: malformed JSON, an unknown
 attribute or `data` member, a value outside the chart's rules (a negative slice of a pie, an axis
 whose minimum is not below its maximum, more than 2,000 values) or a size out of range is reported
-as `ignored_html`, naming the reason, and the chart is not drawn. Only a chart too small for its
-labels and legend, which takes the labels measured in their font to find, is refused by the
-renderer at its node as in a JSON document. Under `pdf-ua-1` and `pdf-ua-2` a chart needs `alt`, as
-an image does.
+as `ignored_html`, naming the reason, and the chart is not drawn. A chart too small for its
+labels is left out the same way: the finding says "make it at least W × H pt", the size at which
+its plot, ticks, categories, legend and axis title fit. The size is a generous estimate, not a
+measurement, so a chart a little above it may still have room to spare. A chart with
+`visibility: hidden` is not drawn and not reported, as a form control is not.
+
+Under `pdf-ua-1` and `pdf-ua-2` a chart without `alt` is refused and fails the document, exactly
+as an image without `alt` does. This is the one deliberate exception to "a chart never stops the
+document": the profile requires alternative text, and a chart cannot supply it for the author.
 
 ## Fillable controls
 

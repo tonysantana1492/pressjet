@@ -3367,6 +3367,74 @@ mod tests {
         }
     }
 
+    /// The size an `ignored_html` finding asks for: "make it at least W × H pt".
+    fn asked_for(finding: &str) -> (u32, u32) {
+        let (_, size) = finding.split_once("make it at least ").expect(finding);
+        let size = size.strip_suffix(" pt").expect(finding);
+        let (width, height) = size.split_once(" \u{d7} ").expect(finding);
+
+        (width.parse().expect(finding), height.parse().expect(finding))
+    }
+
+    #[test]
+    fn a_chart_too_small_for_its_labels_is_left_out_and_asked_to_grow() {
+        let series = "{\"categories\":[\"Q1\",\"Q2\"],\"series\":[{\"name\":\"A\",\"values\":[3,5]},\
+                      {\"name\":\"B\",\"values\":[2,4]}]}";
+        let slices = "{\"categories\":[\"A\",\"B\"],\"series\":[{\"values\":[3,5]}]}";
+        let huge = "{\"points\":[{\"values\":[[0,1],[1e300,2]]}]}";
+
+        for (attributes, data, size) in [
+            (
+                "kind=\"bar\" legend=\"top\" axis-title=\"EUR\" value-labels",
+                series,
+                "80pt;height:50pt",
+            ),
+            ("kind=\"line\"", series, "200pt;height:40pt"),
+            ("kind=\"bar\" horizontal value-labels", series, "60pt;height:120pt"),
+            ("kind=\"pie\"", slices, "70pt;height:70pt"),
+            ("kind=\"donut\" legend=\"bottom\"", slices, "100pt;height:36pt"),
+            ("kind=\"scatter\"", huge, "300pt;height:200pt"),
+        ] {
+            let html = |size: &str| {
+                format!(
+                    "<p>Before</p><pressjet-chart {attributes} data='{data}' \
+                     style=\"width:{size}\"></pressjet-chart>"
+                )
+            };
+            let (body, codes) = compiled(&html(size));
+            let findings = ignored_html(&codes);
+
+            assert!(charts(&body).is_empty(), "{attributes}: {body}");
+            assert_eq!(findings.len(), 1, "{attributes}: {codes:?}");
+            assert!(findings[0].contains("too small for its labels"), "{findings:?}");
+
+            // The size the finding asks for draws the chart.
+            let (width, height) = asked_for(findings[0]);
+            let (body, codes) = compiled(&html(&format!("{width}pt;height:{height}pt")));
+
+            if width <= 1440 && height <= 1440 {
+                assert_eq!(charts(&body).len(), 1, "{attributes}: {codes:?}");
+                assert!(ignored_html(&codes).is_empty(), "{attributes}: {codes:?}");
+            } else {
+                // No size a chart may have is enough for its labels.
+                assert!(charts(&body).is_empty(), "{attributes}: {codes:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_chart_with_visibility_hidden_is_not_drawn_and_not_reported() {
+        let (body, codes) = compiled(
+            "<p>Before</p><pressjet-chart kind=\"bar\" alt=\"Hidden\" \
+             data='{\"series\":[{\"values\":[1,2]}]}' style=\"visibility:hidden\">\
+             </pressjet-chart><p>After</p>",
+        );
+
+        assert!(charts(&body).is_empty(), "{body}");
+        assert!(ignored_html(&codes).is_empty(), "{codes:?}");
+        assert_eq!(all(&body, &|node| node["type"] == "text").len(), 2, "{body}");
+    }
+
     #[test]
     fn chart_data_past_its_size_bound_is_not_parsed() {
         // Valid JSON, but longer than the bound: refused before it is read.

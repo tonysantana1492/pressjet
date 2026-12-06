@@ -3,9 +3,10 @@
 //!
 //! An element the native node would refuse is not drawn and is reported instead, so a chart never
 //! stops an HTML document. The compiler does not depend on the engine, so the engine's rules for
-//! a chart's data are repeated here; a test in the engine checks that the two agree. The one rule
-//! not repeated is the engine's refusal of a chart too small for its labels, which needs the
-//! labels measured in their font.
+//! a chart's data are repeated here; a test in the engine checks that the two agree. The engine's
+//! refusal of a chart too small for its labels needs the labels measured in their font, which the
+//! compiler cannot do: it asks instead for a size generous enough that the refusal cannot happen
+//! (see [`smallest`]).
 
 use std::ops::RangeInclusive;
 
@@ -58,6 +59,32 @@ const MAXIMUM_CATEGORIES: usize = 366;
 const MAXIMUM_LABEL: usize = 200;
 const MAXIMUM_ALT: usize = 2_000;
 const SIDE: RangeInclusive<f64> = 36.0..=1_440.0;
+/// A chart's size when its style names none, in points.
+const DEFAULT_WIDTH: f64 = 360.0;
+const DEFAULT_HEIGHT: f64 = 200.0;
+/// What the engine's layout takes from a chart's box, mirrored by [`smallest`]. The labels' font
+/// size, line height as a multiple of it, and the room added to a measured text width, in points.
+const DEFAULT_FONT_SIZE: f64 = 8.0;
+const LINE_HEIGHT: f64 = 1.2;
+const TEXT_SLACK: f64 = 1.0;
+/// The space between a label and what it labels, in points.
+const GAP: f64 = 3.0;
+/// The narrowest and shortest plot the engine draws, in points.
+const MINIMUM_PLOT: f64 = 16.0;
+/// The most of the chart's height a top or bottom legend takes, and of its width a right one, and
+/// the least a legend cell is, as a multiple of the font size.
+const BAND_SHARE: f64 = 0.3;
+const COLUMN_SHARE: f64 = 0.35;
+const MINIMUM_CELL: f64 = 4.0;
+/// The most of the width the tick labels take, and the narrowest the categories' column of a
+/// horizontal bar chart is, as a multiple of the font size.
+const TICK_SHARE: f64 = 0.4;
+const MINIMUM_CATEGORY_WIDTH: f64 = 3.0;
+/// The width of the widest character of a number's label, as a multiple of the font size: wider
+/// than the digits of any font a document is likely to set the labels in.
+const GLYPH_WIDTH: f64 = 0.7;
+/// Points added to every size asked for, so that rounding never makes a chart refused.
+const SAFETY: f64 = 2.0;
 
 /// The properties of the native chart an element stands for, or why it draws nothing.
 pub(crate) fn properties(
@@ -158,7 +185,177 @@ pub(crate) fn properties(
     }
 
     check(&properties)?;
+    too_small(&properties)?;
     Ok(properties)
+}
+
+/// Refuses a chart whose box is under [`smallest`]: the engine would refuse it while laying the
+/// document out, and a chart never fails a document.
+fn too_small(properties: &Map<String, Value>) -> Result<(), String> {
+    let (width, height) = smallest(properties);
+    let side = |name: &str, default: f64| {
+        properties
+            .get("style")
+            .and_then(|style| style.get(name))
+            .and_then(Value::as_f64)
+            .unwrap_or(default)
+    };
+
+    if side("width", DEFAULT_WIDTH) < width || side("height", DEFAULT_HEIGHT) < height {
+        return Err(format!(
+            "it is too small for its labels; make it at least {width} \u{d7} {height} pt"
+        ));
+    }
+
+    Ok(())
+}
+
+/// The smallest width and height, in whole points, at which the engine's plot is at least
+/// [`MINIMUM_PLOT`] on each side, for the features the chart asks for. The engine's layout is
+/// mirrored from its most generous reading, not from measured text: tick labels are held to their
+/// widest possible digits and decimals, a legend takes the most of the box the engine lets it, and
+/// [`SAFETY`] points more are added, so a chart this size is never refused. A chart whose tick
+/// labels are wider than any size allows (`1e300`) asks for more than the sides may be, and is
+/// never drawn.
+fn smallest(properties: &Map<String, Value>) -> (f64, f64) {
+    let text = |name: &str| properties.get(name).and_then(Value::as_str);
+    let flag = |name: &str| properties.get(name).and_then(Value::as_bool) == Some(true);
+    let kind = text("kind").unwrap_or_default();
+    let round = matches!(kind, "pie" | "donut");
+    let list =
+        |name: &str| properties.get(name).and_then(Value::as_array).map_or(&[][..], Vec::as_slice);
+    let entries = list("series").len() + list("points").len();
+    let legend = match text("legend") {
+        Some(place) => place,
+        None if round => "right",
+        None if entries > 1 => "bottom",
+        None => "none",
+    };
+    let axis = properties.get("axis").and_then(Value::as_object);
+    let line = DEFAULT_FONT_SIZE * LINE_HEIGHT;
+    let title = if axis.is_some_and(|axis| axis.contains_key("title")) { line + GAP } else { 0.0 };
+    let categorised = !list("categories").is_empty();
+    // The numbers the value labels and the axis' tick labels are made of.
+    let mut along = Vec::new();
+    let mut across = Vec::new();
+
+    if kind == "scatter" {
+        for series in list("points") {
+            for pair in series.get("values").and_then(Value::as_array).into_iter().flatten() {
+                let pair = pair.as_array().map_or(&[][..], Vec::as_slice);
+
+                across.extend(pair.first().and_then(Value::as_f64));
+                along.extend(pair.get(1).and_then(Value::as_f64));
+            }
+        }
+    } else {
+        for series in list("series") {
+            along.extend(
+                series
+                    .get("values")
+                    .and_then(Value::as_array)
+                    .into_iter()
+                    .flatten()
+                    .filter_map(Value::as_f64),
+            );
+        }
+    }
+    along.extend(axis.into_iter().flat_map(|axis| {
+        ["minimum", "maximum"].into_iter().filter_map(|key| axis.get(key)?.as_f64())
+    }));
+
+    // Stacked values add up, which can take a digit more.
+    let reach = if flag("stacked") { list("series").len().max(1) as f64 } else { 1.0 };
+    let (width, height) = if round {
+        // A circle of at least the plot's size, a gap round it.
+        let side = MINIMUM_PLOT + 2.0 * GAP;
+
+        (side, side)
+    } else if flag("horizontal") {
+        let overhang = label_width(&along, reach) / 2.0;
+        let sides = usize::from(along.iter().any(|value| *value > 0.0))
+            + usize::from(along.iter().any(|value| *value < 0.0));
+        let labels = if flag("valueLabels") {
+            sides as f64 * (label_width(&along, reach) + GAP)
+        } else {
+            0.0
+        };
+        let wanted = MINIMUM_PLOT + overhang + labels;
+        // The categories' column takes at most its share of the width, and at least its minimum.
+        let width = if categorised {
+            (wanted / (1.0 - COLUMN_SHARE))
+                .max(MINIMUM_CATEGORY_WIDTH * DEFAULT_FONT_SIZE / COLUMN_SHARE)
+        } else {
+            wanted
+        };
+
+        (width, GAP + line + GAP + title + MINIMUM_PLOT)
+    } else {
+        // Room right of a scatter chart's plot for the half of its last label.
+        let overhang = if kind == "scatter" { label_width(&across, 1.0) / 2.0 } else { 0.0 };
+        let below = if kind == "scatter" {
+            line + GAP
+        } else if categorised {
+            2.5 * line
+        } else {
+            GAP
+        };
+        let labelled = match kind {
+            _ if !flag("valueLabels") => 0.0,
+            "bar" => 2.0 * line,
+            _ => line + GAP,
+        };
+
+        (
+            (MINIMUM_PLOT + GAP + overhang) / (1.0 - TICK_SHARE),
+            title + line / 2.0 + labelled + below + MINIMUM_PLOT,
+        )
+    };
+    let (width, height) = match legend {
+        "right" => (
+            ((width + GAP) / (1.0 - COLUMN_SHARE))
+                .max(MINIMUM_CELL * DEFAULT_FONT_SIZE / COLUMN_SHARE),
+            height,
+        ),
+        "top" | "bottom" => (width, ((height + GAP) / (1.0 - BAND_SHARE)).max(height + line + GAP)),
+        _ => (width, height),
+    };
+
+    let side = |points: f64| (points + SAFETY).ceil().max(*SIDE.start());
+
+    (side(width), side(height))
+}
+
+/// The width in points of the longest label `numbers` can give an axis or a value label, at the
+/// engine's default size: the most digits, grouping commas and decimals the numbers, summed
+/// `reach` times over, can need.
+fn label_width(numbers: &[f64], reach: f64) -> f64 {
+    let largest = numbers.iter().fold(0.0_f64, |largest, number| largest.max(number.abs())) * reach;
+    let smallest = numbers
+        .iter()
+        .map(|number| number.abs())
+        .filter(|number| *number > 0.0)
+        .fold(f64::INFINITY, f64::min);
+    let (low, high) =
+        numbers.iter().fold((f64::INFINITY, f64::NEG_INFINITY), |(low, high), number| {
+            (low.min(*number), high.max(*number))
+        });
+    let span = high - low;
+    // Ticks round up to a step: one digit more than the data.
+    let digits = if largest < 1.0 { 1 } else { largest.log10().floor() as usize + 2 };
+    let whole = numbers.iter().all(|number| number.fract() == 0.0);
+    // Ticks of whole numbers spanning ten or more are whole; others may take decimals.
+    let decimals = if whole && span >= 10.0 {
+        0
+    } else {
+        let fine = if span > 0.0 { smallest.min(span) } else { smallest };
+        let places = if fine.is_finite() { 2.0 - fine.log10().floor() } else { 3.0 };
+
+        places.clamp(3.0, 15.0) as usize
+    };
+    let characters = 1 + digits + (digits - 1) / 3 + if decimals > 0 { 1 + decimals } else { 0 };
+
+    characters as f64 * GLYPH_WIDTH * DEFAULT_FONT_SIZE + TEXT_SLACK
 }
 
 /// The members of a `data` attribute, bounded before it is parsed.

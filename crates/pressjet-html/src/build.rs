@@ -2479,6 +2479,13 @@ impl<'a> Context<'a> {
             return self.image(index).map(|image| (image, break_after));
         }
 
+        // Like a form field, a chart that is not visible takes no space and is not checked.
+        if self.elements[index].is_chart()
+            && self.style_of(index).get("visibility") == Some("hidden")
+        {
+            return None;
+        }
+
         self.check_family(index);
 
         let (mut value, trailing_break) = match display.as_str() {

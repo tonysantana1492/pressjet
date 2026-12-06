@@ -2376,7 +2376,7 @@ mod tests {
             json!({ "style": { "width": 30 } }),
             json!({ "style": { "height": 1_500 } }),
         ];
-        let (mut drawn, mut refused, mut too_small) = (0, 0, 0);
+        let (mut drawn, mut refused, mut too_small, mut careful) = (0, 0, 0, 0);
 
         for kind in ["bar", "line", "area", "pie", "donut", "scatter"] {
             for data in &data {
@@ -2391,6 +2391,14 @@ mod tests {
                     let case = || format!("{}", Value::Object(chart.clone()));
 
                     match lower(&chart, "") {
+                        // A chart the engine draws but the compiler finds too small for its
+                        // labels is the margin the compiler keeps.
+                        Ok(_)
+                            if charts.is_empty()
+                                && ignored.iter().any(|entry| entry.contains("too small")) =>
+                        {
+                            careful += 1;
+                        }
                         Ok(native) => {
                             assert_eq!(charts.len(), 1, "drawn natively, not in HTML: {}", case());
                             assert!(ignored.is_empty(), "{}: {ignored:?}", case());
@@ -2399,11 +2407,15 @@ mod tests {
                             assert_eq!(lower(&from_html, ""), Ok(native), "{}", case());
                             drawn += 1;
                         }
-                        // Only measuring the labels in their font finds this; the compiler
-                        // draws the chart, and the engine refuses it at its pointer.
+                        // The compiler asks for more room than the labels can take, and
+                        // never draws what the engine would refuse.
                         Err(reason) if reason.contains("too small for its labels") => {
-                            assert_eq!(charts.len(), 1, "{}", case());
-                            too_small += 1;
+                            if charts.is_empty() {
+                                assert_eq!(ignored.len(), 1, "{}: {ignored:?}", case());
+                                assert!(ignored[0].contains("too small"), "{ignored:?}");
+                            } else {
+                                too_small += 1;
+                            }
                         }
                         Err(reason) => {
                             assert!(
@@ -2420,8 +2432,76 @@ mod tests {
             }
         }
 
-        // Both outcomes are well represented, and the one rule the compiler cannot repeat is rare.
+        // Both outcomes are well represented, and the compiler's margin costs few charts.
         assert!(drawn > 300 && refused > 2_000, "{drawn} drawn, {refused} refused");
-        assert!(too_small < 20, "{too_small} too small");
+        assert_eq!(too_small, 0, "{too_small} drawn in HTML and too small for the engine");
+        assert!(careful < drawn / 10, "{careful} left out for their size, {drawn} drawn");
+    }
+    /// A chart the compiler draws is never one the engine refuses for its size, whatever its
+    /// features and numbers, from the smallest sizes up.
+    #[test]
+    fn html_charts_the_compiler_draws_are_never_too_small_for_the_engine() {
+        let data = [
+            json!({ "categories": ["A", "B", "C"], "series": [
+                { "name": "first", "values": [1, 2, 3] }, { "name": "second", "values": [3, -2, 1] }] }),
+            json!({ "categories": ["Q1", "Q2"], "series": [
+                { "name": "small", "values": [0.00012, 0.5] }, { "values": [-0.3, 1234.5678] }] }),
+            json!({ "categories": ["A", "B"], "series": [{ "values": [123456789012.0, -987654321098.0] }] }),
+            json!({ "points": [{ "name": "p", "values": [[0.001, 5], [1e15, -3]] }] }),
+            json!({ "points": [{ "values": [[-1e30, 1], [1e30, 2]] }, { "values": [[0, 0]] }] }),
+        ];
+        let options = [
+            json!({}),
+            json!({ "legend": "top", "axis": { "title": "EUR" } }),
+            json!({ "legend": "bottom", "valueLabels": true }),
+            json!({ "legend": "right", "valueLabels": true, "axis": { "title": "EUR" } }),
+            json!({ "horizontal": true, "valueLabels": true }),
+            json!({ "horizontal": true, "legend": "right", "axis": { "title": "EUR" } }),
+            json!({ "stacked": true, "legend": "top", "valueLabels": true }),
+            json!({ "dataTable": true, "legend": "none" }),
+        ];
+        let sizes: Vec<f64> = [36.0, 48.0, 60.0, 80.0, 110.0, 150.0, 220.0, 360.0].to_vec();
+        let (mut drawn, mut left_out) = (0, 0);
+
+        for kind in ["bar", "line", "area", "pie", "donut", "scatter"] {
+            for data in &data {
+                for options in &options {
+                    for width in &sizes {
+                        for height in &sizes {
+                            let mut chart = properties(json!({ "kind": kind }));
+
+                            chart.extend(properties(data.clone()));
+                            chart.extend(properties(options.clone()));
+                            chart.insert(
+                                "style".into(),
+                                json!({ "width": width, "height": height }),
+                            );
+
+                            let (charts, ignored) = compiled(&element(&chart));
+
+                            if charts.is_empty() {
+                                left_out += usize::from(
+                                    ignored.iter().any(|entry| entry.contains("too small")),
+                                );
+                                continue;
+                            }
+
+                            let from_html = properties(charts[0]["properties"].clone());
+
+                            if let Err(reason) = lower(&from_html, "") {
+                                assert!(
+                                    !reason.contains("too small"),
+                                    "{reason}: {}",
+                                    Value::Object(chart.clone())
+                                );
+                            }
+                            drawn += 1;
+                        }
+                    }
+                }
+            }
+        }
+
+        assert!(drawn > 500 && left_out > 500, "{drawn} drawn, {left_out} left out for their size");
     }
 }
