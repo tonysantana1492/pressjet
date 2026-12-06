@@ -705,7 +705,7 @@ fn rounded(points: f64) -> f64 {
 }
 
 /// How a label is set in its box.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 enum Align {
     Left,
     Center,
@@ -1113,21 +1113,137 @@ fn bottom_categories(chart: &Chart, drawing: &mut Drawing, area: Rect, plot: Rec
     let height = 2.0 * drawing.line_height();
     let top = top + drawing.line_height() / 2.0;
 
-    for index in (0..categories.len()).step_by(every) {
-        let middle = 2 * index as isize + 1;
-        let left = edge(middle - every as isize).max(area.x);
-        let right = edge(middle + every as isize).min(area.right());
-        let rect = Rect { x: left + GAP / 2.0, y: top, width: right - left - GAP, height };
+    // Each label's box, centered on its band and spanning its group of bands less a gap.
+    let mut boxes: Vec<(usize, Rect, Align)> = (0..categories.len())
+        .step_by(every)
+        .map(|index| {
+            let middle = 2 * index as isize + 1;
+            let left = edge(middle - every as isize).max(area.x);
+            let right = edge(middle + every as isize).min(area.right());
+
+            (
+                index,
+                Rect { x: left + GAP / 2.0, y: top, width: right - left - GAP, height },
+                Align::Center,
+            )
+        })
+        .collect();
+
+    if every > 1 {
+        edge_labels(drawing, categories, &mut boxes, plot, band, every as f64 * band - GAP);
+    }
+
+    for (index, rect, align) in boxes {
         let name = &categories[index];
 
         drawing.label(Label {
             text: name.clone(),
             rect,
-            align: Align::Center,
+            align,
             lines: if drawing.word_width(name) <= rect.width { 2 } else { 1 },
             middle: false,
             color: None,
         });
+    }
+}
+
+/// Narrows a centered box about its middle so it lies between `left` and `right`. A neighbour
+/// is only moved up to the edge of this box's text, so the text still fits.
+fn narrow(rect: &mut Rect, left: f64, right: f64) {
+    let middle = rect.x + rect.width / 2.0;
+    let half = (rect.width / 2.0).min(middle - left).min(right - middle);
+
+    *rect = Rect { x: middle - half, width: 2.0 * half, ..*rect };
+}
+
+/// Whether `text` sets whole, without an ellipsis, in at most two lines `width` wide: each word
+/// fits, and the words filled greedily take two lines at most.
+fn sets_whole(drawing: &Drawing, text: &str, width: f64) -> bool {
+    let space = drawing.text_width(" ") - TEXT_SLACK;
+    let mut lines = 1;
+    let mut used = 0.0;
+
+    for word in text.split_whitespace() {
+        let word = drawing.text_width(word);
+
+        if word > width {
+            return false;
+        }
+
+        if used > 0.0 && used + space + word > width {
+            lines += 1;
+            used = word;
+        } else {
+            used += if used > 0.0 { space + word } else { word };
+        }
+    }
+
+    lines <= 2
+}
+
+/// The first and last of thinned category labels, whose centered boxes the chart's edges cut.
+/// The first category starts at the plot's left edge, so its label is set from there; the last
+/// category ends at the right edge, so a label of the last category is set up to there. Each is
+/// as wide as its neighbour's text leaves room for, up to a whole group (`group` wide). A last
+/// label of an earlier category stays centered on its band (`band` wide), in a box narrowed to
+/// the chart. One that still does not set whole is left out, so no label shown is cut short.
+fn edge_labels(
+    drawing: &Drawing,
+    categories: &[String],
+    boxes: &mut Vec<(usize, Rect, Align)>,
+    plot: Rect,
+    band: f64,
+    group: f64,
+) {
+    // Where a centered label's text reaches, from its box's middle.
+    let reach = |(index, rect, _): &(usize, Rect, Align)| {
+        let half = drawing.text_width(&categories[*index]).min(rect.width) / 2.0;
+        let middle = rect.x + rect.width / 2.0;
+
+        (middle - half, middle + half)
+    };
+
+    if let Some(first) = boxes.first().copied() {
+        let limit = boxes.get(1).map_or(plot.right(), |next| reach(next).0 - GAP);
+        let width = (limit - plot.x).min(group);
+
+        if sets_whole(drawing, &categories[first.0], width) {
+            boxes[0] = (first.0, Rect { x: plot.x, width, ..first.1 }, Align::Left);
+
+            if let Some(next) = boxes.get_mut(1) {
+                narrow(&mut next.1, plot.x + width + GAP, f64::INFINITY);
+            }
+        } else {
+            boxes.remove(0);
+        }
+    }
+
+    if boxes.len() > 1
+        && let Some(last) = boxes.last().copied()
+    {
+        let at = boxes.len() - 1;
+        let before = &boxes[at - 1];
+        let limit = if before.2 == Align::Left { before.1.right() } else { reach(before).1 } + GAP;
+        let (rect, align) = if last.0 + 1 == categories.len() {
+            let width = (plot.right() - limit).min(group);
+
+            (Rect { x: plot.right() - width, width, ..last.1 }, Align::Right)
+        } else {
+            let middle = plot.x + (last.0 as f64 + 0.5) * band;
+            let half = (group / 2.0).min(middle - limit).min(plot.right() - middle);
+
+            (Rect { x: middle - half, width: 2.0 * half, ..last.1 }, Align::Center)
+        };
+
+        if rect.width > 0.0 && sets_whole(drawing, &categories[last.0], rect.width) {
+            boxes[at] = (last.0, rect, align);
+
+            if boxes[at - 1].2 == Align::Center {
+                narrow(&mut boxes[at - 1].1, f64::NEG_INFINITY, rect.x - GAP);
+            }
+        } else {
+            boxes.pop();
+        }
     }
 }
 
@@ -1826,6 +1942,51 @@ mod tests {
         assert_eq!(super::every_category(10, 50.0, 25.0), 3);
         assert_eq!(super::every_category(366, 60.0, 1.0), 73);
         assert_eq!(super::every_category(366, 90.0, 1.0), 90);
+    }
+
+    #[test]
+    fn edge_labels_stay_whole() {
+        let width = |text: &str| f64::from(measure(text, default_face(), 8.0));
+
+        for days in [30_u32, 90] {
+            let dates: Vec<String> = (0..days)
+                .map(|day| format!("2026-{:02}-{:02}", 1 + day / 30, 1 + day % 30))
+                .collect();
+            let values: Vec<f64> = (0..days).map(f64::from).collect();
+
+            for chart_width in [240.0, 360.0, 480.0] {
+                let lowered = lower(&properties(json!({ "kind": "line", "alt": "Days", "categories": dates,
+                    "series": [{ "values": values }], "style": { "width": chart_width, "height": 160 } })), "/c")
+                .unwrap();
+                let labels = category_labels(&lowered, &dates);
+                let case = format!("{days} days at {chart_width}");
+
+                assert!(labels.len() >= 2, "{case}: {labels:?}");
+                // Every label shown is whole: the date fits its box, so no ellipsis is drawn.
+                for (left, right, text, _) in &labels {
+                    assert!(width(text) <= right - left, "{case}: {text} in {}", right - left);
+                }
+                // The first label shown is one of the first dates, and boxes never touch.
+                let first = dates.iter().position(|date| *date == labels[0].2).expect("a date");
+                assert!(first <= (days as usize) / labels.len(), "{case}: {labels:?}");
+                assert!(
+                    labels.windows(2).all(|pair| pair[1].0 >= pair[0].1 + GAP - 0.02),
+                    "{case}: {labels:?}"
+                );
+                // Only the final date is set up to the right edge; an earlier last label stays on
+                // its own band.
+                for node in nodes(&lowered) {
+                    let style = &node["properties"]["style"];
+
+                    if node["type"] == "text"
+                        && style["maxLines"] == 2
+                        && style["textAlign"] == "right"
+                    {
+                        assert_eq!(node["children"][0], json!(dates.last()), "{case}");
+                    }
+                }
+            }
+        }
     }
 
     #[test]
