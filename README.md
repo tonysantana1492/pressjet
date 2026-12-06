@@ -1,46 +1,112 @@
-# PressJet
+<p align="center">
+  <a href="https://pressjet.dev">
+    <img src="web/pressjet-icon.svg" width="112" height="112" alt="PressJet">
+  </a>
+</p>
 
-**Native Rust infrastructure for generating, inspecting, processing and signing PDFs.**
-Render a declarative JSON document or print-ready HTML on your server, from a local CLI,
-in a Rust process, or in a browser or edge worker through WebAssembly.
+<h1 align="center">PressJet</h1>
 
-[Documentation](docs/index.md) · [Install Beta 9](docs/beta.md) · [Playground](https://pressjet.dev/playground/) · [Release availability](docs/release-notes.md)
+<p align="center">
+  <strong>Native Rust infrastructure for generating, inspecting, processing and signing PDFs.</strong><br>
+  Render declarative JSON or print-ready HTML on your server, from the CLI,<br>
+  inside a Rust process, or in the browser and edge workers through WebAssembly.
+</p>
+
+<p align="center">
+  <a href="https://pressjet.dev/playground/"><img src="https://img.shields.io/badge/Playground-Try_it_in_your_browser-ff6038?style=for-the-badge&labelColor=172822" alt="Try PressJet in the browser playground"></a>
+  <a href="https://pressjet.dev/docs/"><img src="https://img.shields.io/badge/Docs-pressjet.dev-ff6038?style=for-the-badge&labelColor=172822" alt="Read the documentation"></a>
+  <a href="docs/beta.md"><img src="https://img.shields.io/badge/Install-Beta_9-ff6038?style=for-the-badge&labelColor=172822" alt="Install PressJet Beta 9"></a>
+</p>
+
+<p align="center">
+  <a href="#generate-a-pdf"><b>Quick start</b></a> ·
+  <a href="https://pressjet.dev"><b>Website</b></a> ·
+  <a href="https://pressjet.dev/docs/"><b>Documentation</b></a> ·
+  <a href="https://pressjet.dev/playground/"><b>Playground</b></a> ·
+  <a href="https://pressjet.dev/#benchmarks"><b>Benchmarks</b></a> ·
+  <a href="https://pressjet.dev/blog/"><b>Blog</b></a> ·
+  <a href="docs/release-notes.md"><b>Release notes</b></a>
+</p>
+
+<p align="center">
+  <a href="https://github.com/tonysantana1492/pressjet/actions/workflows/ci.yml"><img src="https://github.com/tonysantana1492/pressjet/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI status on main"></a>
+  <a href="https://github.com/tonysantana1492/pressjet/releases"><img src="https://img.shields.io/github/v/release/tonysantana1492/pressjet?include_prereleases&label=release&color=ff6038" alt="Latest release"></a>
+  <a href="https://github.com/tonysantana1492/pressjet/pkgs/container/pressjet"><img src="https://img.shields.io/badge/docker-ghcr.io-2496ed?logo=docker&logoColor=white" alt="Docker image on GitHub Container Registry"></a>
+  <a href="https://github.com/tonysantana1492/pressjet/stargazers"><img src="https://img.shields.io/github/stars/tonysantana1492/pressjet?style=flat&color=172822" alt="GitHub stars"></a>
+  <br>
+  <a href="https://www.npmjs.com/package/pressjet"><img src="https://img.shields.io/npm/v/pressjet?logo=npm&label=npm&color=cb3837" alt="pressjet on npm"></a>
+  <a href="https://www.npmjs.com/package/@pressjet/wasm"><img src="https://img.shields.io/npm/v/@pressjet/wasm?logo=webassembly&logoColor=white&label=%40pressjet%2Fwasm&color=654ff0" alt="@pressjet/wasm on npm"></a>
+  <a href="https://crates.io/crates/pressjet"><img src="https://img.shields.io/crates/v/pressjet?logo=rust&color=dea584" alt="pressjet on crates.io"></a>
+  <a href="https://pypi.org/project/pressjet/"><img src="https://img.shields.io/pypi/v/pressjet?logo=python&logoColor=white&color=3776ab" alt="pressjet on PyPI"></a>
+  <a href="https://pkg.go.dev/github.com/tonysantana1492/pressjet/sdks/go"><img src="https://pkg.go.dev/badge/github.com/tonysantana1492/pressjet/sdks/go.svg" alt="Go reference"></a>
+  <br>
+  <a href="LICENSE.md"><img src="https://img.shields.io/badge/engine_%26_server-FSL--1.1--ALv2-245741" alt="Engine and server license: FSL-1.1-ALv2"></a>
+  <a href="LICENSES/Apache-2.0.txt"><img src="https://img.shields.io/badge/SDKs_%26_spec-Apache_2.0-254960" alt="SDK and specification license: Apache 2.0"></a>
+  <a href="https://github.com/sponsors/tonysantana1492"><img src="https://img.shields.io/badge/sponsor-%E2%9D%A4-db61a2?logo=githubsponsors&logoColor=white" alt="Sponsor PressJet"></a>
+</p>
+
+<table align="center">
+  <tr>
+    <td align="center" valign="top" width="25%">
+      <a href="web/assets/showcase/report.pdf"><img src="web/assets/showcase/report-1.png" width="190" alt="Page 1 of a quarterly report with KPI cards, bar, donut and area charts, a raster heat map and an SVG route map"></a><br>
+      <b>Charts, SVG and images</b><br>
+      <sub>Bar, donut and area charts · SVG logo and map · PNG heat map · running header and footer</sub>
+    </td>
+    <td align="center" valign="top" width="25%">
+      <a href="web/assets/showcase/report.pdf"><img src="web/assets/showcase/report-3.png" width="190" alt="Page 3 of the same report: the shipment table continues with its header row repeated"></a><br>
+      <b>Automatic pagination</b><br>
+      <sub>64-row table over 3 pages · repeated header row · Page X of Y · verification QR on every page</sub>
+    </td>
+    <td align="center" valign="top" width="25%">
+      <a href="web/assets/showcase/label.pdf"><img src="web/assets/showcase/label.png" width="179" alt="4×6 inch shipping label with QR, Data Matrix, Code 128 and PDF417 barcodes"></a><br>
+      <b>Barcodes</b><br>
+      <sub>QR · Data Matrix · Code 128 · PDF417, all vector, on a 4×6 in label</sub>
+    </td>
+    <td align="center" valign="top" width="25%">
+      <a href="web/assets/showcase/contract-signed.pdf"><img src="web/assets/showcase/contract-signed.png" width="190" alt="Freight services agreement signed by two parties with visible PAdES signatures"></a><br>
+      <b>Digital signatures</b><br>
+      <sub>Two signature fields · two PAdES signatures with visible stamps · verification QR</sub>
+    </td>
+  </tr>
+</table>
+
+<p align="center">
+  <sub>Real PDFs rendered by PressJet Beta 9. Click a page to open its PDF; the JSON source of each is in
+  <a href="web/assets/showcase">web/assets/showcase</a>. The contract is signed with a throwaway test certificate.</sub>
+</p>
+
+<br>
+
+<table align="center">
+  <tr>
+    <td align="center" valign="top" width="25%"><h3>52.73 ms</h3><sub>17-page invoice over HTTP</sub></td>
+    <td align="center" valign="top" width="25%"><h3>~10×</h3><sub>faster than Gotenberg</sub></td>
+    <td align="center" valign="top" width="25%"><h3>26 MiB</h3><sub>peak memory per render</sub></td>
+    <td align="center" valign="top" width="25%"><h3>&lt; 7 ms</h3><sub>from start to first response</sub></td>
+  </tr>
+</table>
+
+<p align="center">
+  <sub>500-item invoice from JSON, median of 21 warm requests on one pinned logical CPU, November 30, 2026. <a href="docs/performance.md">Method, raw data and reproduction</a></sub>
+</p>
 
 ## What you can build
 
-- **Paginated documents.** Generate invoices, contracts, statements and reports with reusable
+- 📄 **Paginated documents.** Generate invoices, contracts, statements and reports with reusable
   templates, Flexbox and a print CSS Grid subset, repeated table headers, embedded fonts and vector graphics.
   The native HTML compiler handles a defined print CSS subset and uses the same layout engine
   as JSON. [Rendering engine](docs/rendering.md) · [Typography](docs/typography.md) · [HTML and CSS](docs/html.md)
-- **Document workflows for AI agents.** Give an agent a schema, a reusable template and a render
+- 🤖 **Document workflows for AI agents.** Give an agent a schema, a reusable template and a render
   loop. It can validate the input, locate layout problems by JSON Pointer and inspect the output
   with the CLI or MCP. [AI and agents](docs/agents/README.md)
-- **PDF processing and compliance workflows.** Merge and rasterize PDFs and request archival
+- 🗂️ **PDF processing and compliance workflows.** Merge and rasterize PDFs and request archival
   or accessibility profiles. Beta 9 includes form and redaction tools, PDF overlays,
   expanded signing and encryption. [PDF operations](docs/pdf-operations.md) · [Standards](docs/standards.md)
-- **Signing in your application.** Send agreements for signature with **PressJet Sign**
+- ✍️ **Signing in your application.** Send agreements for signature with **PressJet Sign**
   (sender and signer pages, sequential or parallel signers, sealed PDF and evidence) and
   **PressJet Cloud** (multi-document envelopes, roles, reminders, embedded signing, webhooks,
   envelope templates, bulk send, SSO). The **Signing API** keeps agreements in your own database.
   PAdES B-B to B-LTA signing, timestamping and validation are built in. [Electronic signing](docs/signing-workflows.md) · [Digital signatures](docs/pdf-signatures.md)
-
-## Everything it does
-
-<!-- BEGIN GENERATED FEATURES -->
-
-PressJet has 58 capabilities in 9 areas. [Everything PressJet does](docs/features.md) describes each one.
-
-- **Generate documents:** [Native JSON documents, Flexbox and pagination](docs/document-format.md), [HTML and print CSS to PDF](docs/html.md), [Typography: OpenType shaping, bidi text and hyphenation](docs/typography.md), [Layout inspection and live preview](docs/layout-report.md#inspection-report), [SVG and vector graphics](docs/document-format.md#nodes), [Fixed-page drawing and append](docs/document-format.md), [Custom fonts and fallback](docs/guides/resources.md#choose-a-font-and-fallback), [Tables with repeated headers](docs/document-format.md#nodes), [Barcodes and QR codes](docs/verification.md#barcodes), [Charts](docs/guides/charts.md), [Bookmarks, links and metadata](docs/document-format.md#structure-standards-and-anchors), [Layout check with fix locations](docs/layout-report.md)
-- **Templates:** [Reusable templates with data binding](docs/templates.md), [Versioned template registry](docs/guides/template-registry.md), [Starter templates](docs/examples/index.md), [Visual template builder](docs/guides/visual-templates.md)
-- **PDF operations:** [Merge PDFs](docs/api/operations.md#merge-pdfs), [Stamps, watermarks and overlays on existing PDFs](docs/api/operations.md#paint-marks-over-pdf-pages), [Rasterize PDFs and preview pages](docs/api/operations.md#rasterize-an-existing-pdf), [Fillable PDF forms (AcroForm)](docs/guides/forms.md), [Permanent redaction](docs/guides/redaction.md), [PDF encryption and permissions](docs/pdf-signatures.md#encrypt), [Reorder, rotate, split and extract pages](docs/pdf-operations.md)
-- **Standards and e-invoicing:** [PDF/A and PDF/UA (accessible and archival PDFs)](docs/standards.md), [Factur-X and ZUGFeRD e-invoices](docs/guides/pdf-profiles.md#electronic-invoices), [Signed page verification codes](docs/verification.md#verification-codes)
-- **Digital signatures:** [Sign PDFs over HTTP, SDKs and MCP](docs/pdf-signatures.md#sign-over-http), [PAdES B-T, B-LT, B-LTA, certification and validation](docs/pdf-signatures.md), [Sequential certificate approvals](docs/guides/rust.md#collect-sequential-approvals), [Keys in an HSM or cloud KMS](docs/pdf-signatures.md#algorithms-and-trust)
-- **Electronic signing:** [PressJet Sign: signing server with sender and signer pages](docs/signing.md), [PressJet Cloud: self-hosted e-signature platform](docs/cloud.md), [Multi-document envelopes, roles and field placement](docs/cloud/envelopes.md), [Signer verification codes and identity checks](docs/cloud/envelopes.md), [Embedded signing](docs/cloud/embedded-signing.md), [Agreement webhooks, events and reports](docs/cloud/webhooks-and-reports.md), [Envelope templates, bulk send, public forms and workflows](docs/cloud/templates-and-bulk-send.md), [Personal certificates, remote and qualified signatures](docs/cloud/certificates.md), [Teams, roles, single sign-on and billing](docs/cloud/team-and-sign-in.md), [Audit chain, verification page and regulated records](docs/cloud/security-and-compliance.md), [Signing API: agreements in your own database](docs/signing-library.md), [Signed evidence and audit trail](docs/signing-workflows.md)
-- **Deploy and scale:** [Durable jobs, batches and webhooks](docs/durable-jobs.md), [Saved documents](docs/http-api.md#saved-documents), [Multi-tenancy, quotas and usage](docs/guides/tenancy.md), [Render tickets for browsers](docs/guides/render-tickets.md), [PDF storage on S3, disk or PostgreSQL](docs/durable-jobs.md#where-pdfs-are-kept), [Docker, Kubernetes, Helm and Vercel](docs/self-hosting.md), [Metrics, health checks and limits](docs/self-hosting.md#observability)
-- **SDKs, browser and agents:** [react-pdf compatibility](docs/migrations/react-pdf.md), [MCP server, Agent Skill and Claude Code plugin](docs/agents/README.md), [WebAssembly renderer with React, Preact, Vue and Svelte](docs/guides/browser.md), [Command-line tool](docs/cli.md), [SDKs for TypeScript, Python, Go and PHP](docs/sdks.md), [Rust SDK in your process](docs/guides/rust.md)
-- **Tools:** [Browser playground](docs/quickstart.md), [Local console](docs/guides/local-console.md), [VS Code live preview](docs/guides/vscode.md)
-
-<!-- END GENERATED FEATURES -->
 
 ## Generate a PDF
 
@@ -65,24 +131,78 @@ curl --fail-with-body http://127.0.0.1:8080/v1/html \
 Use the [JSON quickstart](docs/quickstart.md#render-a-native-json-document) for fine-grained layout control or the
 [versioned install guide](docs/beta.md) for CLI and package downloads.
 
+> [!TIP]
+> No install needed to try it: the [playground](https://pressjet.dev/playground/) renders JSON and HTML
+> to PDF in your browser with the WebAssembly build.
+
 ## Choose your runtime
 
 | Runtime | Integration |
 | --- | --- |
-| Rust | [In-process SDK](docs/guides/rust.md) and lower-level crates |
-| JavaScript and TypeScript | [HTTP SDK and local Linux renderer](docs/sdks.md) |
-| Python, Go and PHP | [HTTP SDKs](docs/sdks.md) |
-| Browser, Node.js and edge workers | [WebAssembly SDK](docs/guides/browser.md), including React, Preact, Vue and Svelte adapters |
-| Any HTTP client | [OpenAPI 3.1](spec/openapi.yaml) and [self-hosted Docker or Kubernetes](docs/self-hosting.md) |
-| Local tools and agents | [CLI, Agent Skill and MCP](docs/agents/README.md) |
+| 🦀 Rust | [In-process SDK](docs/guides/rust.md) and lower-level crates |
+| 🟨 JavaScript and TypeScript | [HTTP SDK and local Linux renderer](docs/sdks.md) |
+| 🐍 Python, 🐹 Go and 🐘 PHP | [HTTP SDKs](docs/sdks.md) |
+| 🌐 Browser, Node.js and edge workers | [WebAssembly SDK](docs/guides/browser.md), including React, Preact, Vue and Svelte adapters |
+| 🔌 Any HTTP client | [OpenAPI 3.1](spec/openapi.yaml) and [self-hosted Docker or Kubernetes](docs/self-hosting.md) |
+| 🧰 Local tools and agents | [CLI, Agent Skill and MCP](docs/agents/README.md) |
 
 GitHub Releases, the server image, PyPI, npm, crates.io and the Go module are at **Beta 9**. Check the [release notes](docs/release-notes.md) and
 [capability matrix](docs/capabilities.md) before choosing an install path.
 
-## Evaluate PressJet
+## Benchmarks
+
+The same 500-item invoice (17 pages) rendered by eight PDF services, each in its own container
+with one pinned logical CPU and 1 GiB of memory:
+
+| Renderer | Median HTTP | Peak RAM |
+| --- | ---: | ---: |
+| <img src="web/pressjet-icon.svg" height="14" alt=""> **PressJet JSON** | **52.73 ms** | **25.65 MiB** |
+| <img src="web/pressjet-icon.svg" height="14" alt=""> **PressJet HTML** | **108.21 ms** | **25.65 MiB** |
+| <img src="web/assets/logos/jspdf.svg" height="14" alt=""> jsPDF 4.2.1 | 133.56 ms | 47.01 MiB |
+| <img src="web/assets/logos/gotenberg.png" height="14" alt=""> Gotenberg 9.10.3 | 536.87 ms | 573.20 MiB |
+| <img src="web/assets/logos/browserless.png" height="14" alt=""> Browserless Chromium 2.64.4 | 804.84 ms | 817.73 MiB |
+| <img src="web/assets/logos/dompdf.png" height="14" alt=""> Dompdf 3.1.6 | 902.41 ms | 94.64 MiB |
+| <img src="web/assets/logos/weasyprint.svg" height="14" alt=""> WeasyPrint 70.0 | 2,419.25 ms | 117.82 MiB |
+| <img src="web/assets/logos/react-pdf.png" height="14" alt=""> react-pdf 4.9.2 | 2,524.93 ms | 173.69 MiB |
+
+<p align="center">
+  <img src="bench/results/competitors-2026-11-30.png" width="820" alt="HTTP time, CPU time, CPU use and peak RAM for eight rendering paths at 1, 100 and 500 invoice items">
+</p>
 
 The benchmark corpus records CLI, HTTP and WebAssembly measurements, independent output checks and
 raw samples for its tested workloads. The agent studies cover tokens, wall time and output checks.
-[Performance and reproduction](docs/performance.md) · [Alternatives and trade-offs](docs/comparison.md)
+[Performance and reproduction](docs/performance.md) · [Interactive benchmarks](https://pressjet.dev/#benchmarks) · [Alternatives and trade-offs](docs/comparison.md)
 
-[Architecture](docs/architecture.md) · [Security policy](SECURITY.md) · [Licensing](docs/licensing.md) · [Contributing](CONTRIBUTING.md) · [Sponsor](https://github.com/sponsors/tonysantana1492)
+## Everything it does
+
+<!-- BEGIN GENERATED FEATURES -->
+
+PressJet has 58 capabilities in 9 areas. [Everything PressJet does](docs/features.md) describes each one.
+
+- **Generate documents:** [Native JSON documents, Flexbox and pagination](docs/document-format.md), [HTML and print CSS to PDF](docs/html.md), [Typography: OpenType shaping, bidi text and hyphenation](docs/typography.md), [Layout inspection and live preview](docs/layout-report.md#inspection-report), [SVG and vector graphics](docs/document-format.md#nodes), [Fixed-page drawing and append](docs/document-format.md), [Custom fonts and fallback](docs/guides/resources.md#choose-a-font-and-fallback), [Tables with repeated headers](docs/document-format.md#nodes), [Barcodes and QR codes](docs/verification.md#barcodes), [Charts](docs/guides/charts.md), [Bookmarks, links and metadata](docs/document-format.md#structure-standards-and-anchors), [Layout check with fix locations](docs/layout-report.md)
+- **Templates:** [Reusable templates with data binding](docs/templates.md), [Versioned template registry](docs/guides/template-registry.md), [Starter templates](docs/examples/index.md), [Visual template builder](docs/guides/visual-templates.md)
+- **PDF operations:** [Merge PDFs](docs/api/operations.md#merge-pdfs), [Stamps, watermarks and overlays on existing PDFs](docs/api/operations.md#paint-marks-over-pdf-pages), [Rasterize PDFs and preview pages](docs/api/operations.md#rasterize-an-existing-pdf), [Fillable PDF forms (AcroForm)](docs/guides/forms.md), [Permanent redaction](docs/guides/redaction.md), [PDF encryption and permissions](docs/pdf-signatures.md#encrypt), [Reorder, rotate, split and extract pages](docs/pdf-operations.md)
+- **Standards and e-invoicing:** [PDF/A and PDF/UA (accessible and archival PDFs)](docs/standards.md), [Factur-X and ZUGFeRD e-invoices](docs/guides/pdf-profiles.md#electronic-invoices), [Signed page verification codes](docs/verification.md#verification-codes)
+- **Digital signatures:** [Sign PDFs over HTTP, SDKs and MCP](docs/pdf-signatures.md#sign-over-http), [PAdES B-T, B-LT, B-LTA, certification and validation](docs/pdf-signatures.md), [Sequential certificate approvals](docs/guides/rust.md#collect-sequential-approvals), [Keys in an HSM or cloud KMS](docs/pdf-signatures.md#algorithms-and-trust)
+- **Electronic signing:** [PressJet Sign: signing server with sender and signer pages](docs/signing.md), [PressJet Cloud: self-hosted e-signature platform](docs/cloud.md), [Multi-document envelopes, roles and field placement](docs/cloud/envelopes.md), [Signer verification codes and identity checks](docs/cloud/envelopes.md), [Embedded signing](docs/cloud/embedded-signing.md), [Agreement webhooks, events and reports](docs/cloud/webhooks-and-reports.md), [Envelope templates, bulk send, public forms and workflows](docs/cloud/templates-and-bulk-send.md), [Personal certificates, remote and qualified signatures](docs/cloud/certificates.md), [Teams, roles, single sign-on and billing](docs/cloud/team-and-sign-in.md), [Audit chain, verification page and regulated records](docs/cloud/security-and-compliance.md), [Signing API: agreements in your own database](docs/signing-library.md), [Signed evidence and audit trail](docs/signing-workflows.md)
+- **Deploy and scale:** [Durable jobs, batches and webhooks](docs/durable-jobs.md), [Saved documents](docs/http-api.md#saved-documents), [Multi-tenancy, quotas and usage](docs/guides/tenancy.md), [Render tickets for browsers](docs/guides/render-tickets.md), [PDF storage on S3, disk or PostgreSQL](docs/durable-jobs.md#where-pdfs-are-kept), [Docker, Kubernetes, Helm and Vercel](docs/self-hosting.md), [Metrics, health checks and limits](docs/self-hosting.md#observability)
+- **SDKs, browser and agents:** [react-pdf compatibility](docs/migrations/react-pdf.md), [MCP server, Agent Skill and Claude Code plugin](docs/agents/README.md), [WebAssembly renderer with React, Preact, Vue and Svelte](docs/guides/browser.md), [Command-line tool](docs/cli.md), [SDKs for TypeScript, Python, Go and PHP](docs/sdks.md), [Rust SDK in your process](docs/guides/rust.md)
+- **Tools:** [Browser playground](docs/quickstart.md), [Local console](docs/guides/local-console.md), [VS Code live preview](docs/guides/vscode.md)
+
+<!-- END GENERATED FEATURES -->
+
+## Contributing and support
+
+Issues and pull requests are welcome; read [CONTRIBUTING.md](CONTRIBUTING.md) first. Report security
+issues privately as described in [SECURITY.md](SECURITY.md).
+
+- [Architecture](docs/architecture.md)
+- [Security policy](SECURITY.md)
+- [Licensing](docs/licensing.md): the engine and server are under the [Functional Source License 1.1](LICENSE.md)
+  (FSL-1.1-ALv2); the SDKs and specification are under [Apache 2.0](LICENSES/Apache-2.0.txt)
+- [Sponsor PressJet on GitHub](https://github.com/sponsors/tonysantana1492)
+
+<p align="center">
+  <a href="https://pressjet.dev"><img src="web/pressjet-icon.svg" width="40" height="40" alt="PressJet"></a><br>
+  <sub>Made with Rust · <a href="https://pressjet.dev">pressjet.dev</a></sub>
+</p>

@@ -1,0 +1,416 @@
+{
+ "type": "document",
+ "properties": {
+  "title": "Shipping label QF1Z 4470 9182 6604"
+ },
+ "children": [
+  {
+   "type": "page",
+   "properties": {
+    "size": "4in 6in",
+    "style": {
+     "padding": 16,
+     "fontFamily": "Archivo",
+     "fontSize": 9,
+     "color": "#172822"
+    }
+   },
+   "children": [
+    {
+     "type": "view",
+     "properties": {
+      "style": {
+       "flexDirection": "row",
+       "alignItems": "center",
+       "gap": 8,
+       "paddingBottom": 8,
+       "borderBottomWidth": 2,
+       "borderBottomColor": "#172822"
+      }
+     },
+     "children": [
+      {
+       "type": "svg",
+       "properties": {
+        "src": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 64 64\"><rect width=\"64\" height=\"64\" rx=\"14\" fill=\"#172822\"/><path d=\"M12 40 L52 40 L46 50 L18 50 Z\" fill=\"#ff6038\"/><rect x=\"18\" y=\"26\" width=\"10\" height=\"12\" fill=\"#ffefe0\"/><rect x=\"30\" y=\"20\" width=\"10\" height=\"18\" fill=\"#ffefe0\"/><rect x=\"42\" y=\"30\" width=\"6\" height=\"8\" fill=\"#ff6038\"/><path d=\"M8 54 Q18 50 28 54 T48 54 T60 54\" stroke=\"#ffefe0\" stroke-width=\"2\" fill=\"none\"/></svg>",
+        "style": {
+         "width": 30,
+         "height": 30
+        }
+       },
+       "children": []
+      },
+      {
+       "type": "view",
+       "properties": {
+        "style": {
+         "flex": 1
+        }
+       },
+       "children": [
+        {
+         "type": "text",
+         "properties": {
+          "style": {
+           "fontWeight": 700,
+           "fontSize": 13
+          }
+         },
+         "children": [
+          "Quayside Freight"
+         ]
+        },
+        {
+         "type": "text",
+         "properties": {
+          "style": {
+           "fontSize": 7,
+           "letterSpacing": 1.2,
+           "color": "#ff6038",
+           "fontWeight": 700
+          }
+         },
+         "children": [
+          "EXPRESS · PRIORITY 1"
+         ]
+        }
+       ]
+      },
+      {
+       "type": "view",
+       "properties": {
+        "style": {
+         "backgroundColor": "#172822",
+         "paddingVertical": 6,
+         "paddingHorizontal": 10,
+         "borderRadius": 4
+        }
+       },
+       "children": [
+        {
+         "type": "text",
+         "properties": {
+          "style": {
+           "color": "#ffffff",
+           "fontWeight": 700,
+           "fontSize": 18
+          }
+         },
+         "children": [
+          "P1"
+         ]
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "type": "view",
+     "properties": {
+      "style": {
+       "flexDirection": "row",
+       "gap": 10,
+       "paddingVertical": 10,
+       "borderBottomWidth": 0.75,
+       "borderBottomColor": "#e3e7e5"
+      }
+     },
+     "children": [
+      {
+       "type": "view",
+       "properties": {
+        "style": {
+         "flex": 1
+        }
+       },
+       "children": [
+        {
+         "type": "text",
+         "properties": {
+          "style": {
+           "fontSize": 6.5,
+           "letterSpacing": 1,
+           "color": "#5b6b66",
+           "fontWeight": 700
+          }
+         },
+         "children": [
+          "FROM"
+         ]
+        },
+        {
+         "type": "text",
+         "properties": {
+          "style": {
+           "fontSize": 11,
+           "fontWeight": 700,
+           "marginTop": 1
+          }
+         },
+         "children": [
+          "Harbor Supply B.V."
+         ]
+        },
+        {
+         "type": "text",
+         "properties": {
+          "style": {
+           "fontSize": 9.5,
+           "fontWeight": 400,
+           "marginTop": 1
+          }
+         },
+         "children": [
+          "Waalhaven Z.z. 19"
+         ]
+        },
+        {
+         "type": "text",
+         "properties": {
+          "style": {
+           "fontSize": 9.5,
+           "fontWeight": 400,
+           "marginTop": 1
+          }
+         },
+         "children": [
+          "3089 JH Rotterdam, NL"
+         ]
+        }
+       ]
+      },
+      {
+       "type": "view",
+       "properties": {
+        "style": {
+         "flex": 1
+        }
+       },
+       "children": [
+        {
+         "type": "text",
+         "properties": {
+          "style": {
+           "fontSize": 6.5,
+           "letterSpacing": 1,
+           "color": "#5b6b66",
+           "fontWeight": 700
+          }
+         },
+         "children": [
+          "SHIP TO"
+         ]
+        },
+        {
+         "type": "text",
+         "properties": {
+          "style": {
+           "fontSize": 11,
+           "fontWeight": 700,
+           "marginTop": 1
+          }
+         },
+         "children": [
+          "Baltic Tools Sp. z o.o."
+         ]
+        },
+        {
+         "type": "text",
+         "properties": {
+          "style": {
+           "fontSize": 9.5,
+           "fontWeight": 400,
+           "marginTop": 1
+          }
+         },
+         "children": [
+          "ul. Elbląska 135"
+         ]
+        },
+        {
+         "type": "text",
+         "properties": {
+          "style": {
+           "fontSize": 9.5,
+           "fontWeight": 400,
+           "marginTop": 1
+          }
+         },
+         "children": [
+          "80-718 Gdańsk, PL"
+         ]
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "type": "view",
+     "properties": {
+      "style": {
+       "flexDirection": "row",
+       "gap": 10,
+       "paddingVertical": 10,
+       "alignItems": "center",
+       "borderBottomWidth": 0.75,
+       "borderBottomColor": "#e3e7e5"
+      }
+     },
+     "children": [
+      {
+       "type": "barcode",
+       "properties": {
+        "format": "qr",
+        "value": "https://track.example/QF1Z447091826604",
+        "errorCorrection": "M",
+        "style": {
+         "width": 92
+        }
+       },
+       "children": []
+      },
+      {
+       "type": "view",
+       "properties": {
+        "style": {
+         "flex": 1,
+         "gap": 4
+        }
+       },
+       "children": [
+        {
+         "type": "text",
+         "properties": {
+          "style": {
+           "fontSize": 8.5
+          }
+         },
+         "children": [
+          "WEIGHT  18.4 kg"
+         ]
+        },
+        {
+         "type": "text",
+         "properties": {
+          "style": {
+           "fontSize": 8.5
+          }
+         },
+         "children": [
+          "PIECES  1 of 2"
+         ]
+        },
+        {
+         "type": "text",
+         "properties": {
+          "style": {
+           "fontSize": 8.5
+          }
+         },
+         "children": [
+          "SERVICE  Next day"
+         ]
+        },
+        {
+         "type": "text",
+         "properties": {
+          "style": {
+           "fontSize": 8.5
+          }
+         },
+         "children": [
+          "REF  PO-77812"
+         ]
+        }
+       ]
+      },
+      {
+       "type": "barcode",
+       "properties": {
+        "format": "datamatrix",
+        "value": "QF1Z447091826604|PL80718|P1",
+        "style": {
+         "width": 58
+        }
+       },
+       "children": []
+      }
+     ]
+    },
+    {
+     "type": "text",
+     "properties": {
+      "style": {
+       "fontSize": 6.5,
+       "letterSpacing": 1,
+       "color": "#5b6b66",
+       "fontWeight": 700,
+       "marginTop": 10
+      }
+     },
+     "children": [
+      "TRACKING"
+     ]
+    },
+    {
+     "type": "barcode",
+     "properties": {
+      "format": "code128",
+      "value": "QF1Z447091826604",
+      "style": {
+       "width": 256,
+       "height": 62,
+       "marginTop": 4
+      }
+     },
+     "children": []
+    },
+    {
+     "type": "text",
+     "properties": {
+      "style": {
+       "fontSize": 12,
+       "fontWeight": 700,
+       "letterSpacing": 1.5,
+       "textAlign": "center",
+       "marginTop": 4
+      }
+     },
+     "children": [
+      "QF1Z 4470 9182 6604"
+     ]
+    },
+    {
+     "type": "text",
+     "properties": {
+      "style": {
+       "fontSize": 6.5,
+       "letterSpacing": 1,
+       "color": "#5b6b66",
+       "fontWeight": 700,
+       "marginTop": 12
+      }
+     },
+     "children": [
+      "CUSTOMS · PDF417"
+     ]
+    },
+    {
+     "type": "barcode",
+     "properties": {
+      "format": "pdf417",
+      "value": "QF1Z447091826604|NL|PL|HS8205.59|18.4KG|EUR 1240.00|DDP",
+      "columns": 5,
+      "errorCorrection": 3,
+      "style": {
+       "width": 256,
+       "height": 56,
+       "marginTop": 4
+      }
+     },
+     "children": []
+    }
+   ]
+  }
+ ]
+}

@@ -1,0 +1,580 @@
+{
+ "type": "document",
+ "properties": {
+  "title": "Freight services agreement QF-MSA-2026-118",
+  "lang": "en",
+  "verification": {
+   "id": "QF-MSA-2026-118",
+   "url": "https://verify.example/check",
+   "position": "bottom-right",
+   "size": 54,
+   "caption": true
+  }
+ },
+ "children": [
+  {
+   "type": "page",
+   "properties": {
+    "size": "A4",
+    "style": {
+     "paddingTop": 56,
+     "paddingBottom": 56,
+     "paddingHorizontal": 56,
+     "fontFamily": "Archivo",
+     "fontSize": 9.5,
+     "lineHeight": 1.45,
+     "color": "#172822"
+    }
+   },
+   "children": [
+    {
+     "type": "view",
+     "properties": {
+      "style": {
+       "flexDirection": "row",
+       "alignItems": "center",
+       "gap": 8
+      }
+     },
+     "children": [
+      {
+       "type": "svg",
+       "properties": {
+        "src": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 64 64\"><rect width=\"64\" height=\"64\" rx=\"14\" fill=\"#172822\"/><path d=\"M12 40 L52 40 L46 50 L18 50 Z\" fill=\"#ff6038\"/><rect x=\"18\" y=\"26\" width=\"10\" height=\"12\" fill=\"#ffefe0\"/><rect x=\"30\" y=\"20\" width=\"10\" height=\"18\" fill=\"#ffefe0\"/><rect x=\"42\" y=\"30\" width=\"6\" height=\"8\" fill=\"#ff6038\"/><path d=\"M8 54 Q18 50 28 54 T48 54 T60 54\" stroke=\"#ffefe0\" stroke-width=\"2\" fill=\"none\"/></svg>",
+        "style": {
+         "width": 22,
+         "height": 22
+        }
+       },
+       "children": []
+      },
+      {
+       "type": "text",
+       "properties": {
+        "style": {
+         "fontWeight": 700,
+         "fontSize": 11
+        }
+       },
+       "children": [
+        "Quayside Freight"
+       ]
+      },
+      {
+       "type": "view",
+       "properties": {
+        "style": {
+         "flex": 1
+        }
+       },
+       "children": []
+      },
+      {
+       "type": "text",
+       "properties": {
+        "style": {
+         "fontSize": 8.5,
+         "color": "#5b6b66"
+        }
+       },
+       "children": [
+        "Agreement QF-MSA-2026-118"
+       ]
+      }
+     ]
+    },
+    {
+     "type": "text",
+     "properties": {
+      "style": {
+       "fontSize": 24,
+       "fontWeight": 700,
+       "letterSpacing": -0.5,
+       "marginTop": 24
+      }
+     },
+     "children": [
+      "Freight services agreement"
+     ]
+    },
+    {
+     "type": "text",
+     "properties": {
+      "style": {
+       "color": "#5b6b66",
+       "fontSize": 10.5,
+       "marginTop": 4,
+       "marginBottom": 10
+      }
+     },
+     "children": [
+      "Between Quayside Freight B.V. (the Carrier) and Harbor Supply B.V. (the Customer), effective 1 November 2026."
+     ]
+    },
+    {
+     "type": "view",
+     "properties": {
+      "style": {
+       "flexDirection": "row",
+       "gap": 10,
+       "marginTop": 8
+      }
+     },
+     "children": [
+      {
+       "type": "text",
+       "properties": {
+        "style": {
+         "fontWeight": 700,
+         "color": "#ff6038",
+         "width": 14
+        }
+       },
+       "children": [
+        "1."
+       ]
+      },
+      {
+       "type": "view",
+       "properties": {
+        "style": {
+         "flex": 1
+        }
+       },
+       "children": [
+        {
+         "type": "text",
+         "properties": {
+          "style": {
+           "fontWeight": 700
+          }
+         },
+         "children": [
+          "Services"
+         ]
+        },
+        {
+         "type": "text",
+         "properties": {
+          "style": {
+           "marginTop": 2
+          }
+         },
+         "children": [
+          "The Carrier shall transport the Customer's consignments between the lanes listed in Schedule A, collecting each consignment within the agreed pickup window and delivering it to the named consignee."
+         ]
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "type": "view",
+     "properties": {
+      "style": {
+       "flexDirection": "row",
+       "gap": 10,
+       "marginTop": 8
+      }
+     },
+     "children": [
+      {
+       "type": "text",
+       "properties": {
+        "style": {
+         "fontWeight": 700,
+         "color": "#ff6038",
+         "width": 14
+        }
+       },
+       "children": [
+        "2."
+       ]
+      },
+      {
+       "type": "view",
+       "properties": {
+        "style": {
+         "flex": 1
+        }
+       },
+       "children": [
+        {
+         "type": "text",
+         "properties": {
+          "style": {
+           "fontWeight": 700
+          }
+         },
+         "children": [
+          "Rates and invoicing"
+         ]
+        },
+        {
+         "type": "text",
+         "properties": {
+          "style": {
+           "marginTop": 2
+          }
+         },
+         "children": [
+          "Rates are those in Schedule B. The Carrier invoices weekly; the Customer pays each invoice within thirty days of its date. Late payments accrue interest at the statutory rate."
+         ]
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "type": "view",
+     "properties": {
+      "style": {
+       "flexDirection": "row",
+       "gap": 10,
+       "marginTop": 8
+      }
+     },
+     "children": [
+      {
+       "type": "text",
+       "properties": {
+        "style": {
+         "fontWeight": 700,
+         "color": "#ff6038",
+         "width": 14
+        }
+       },
+       "children": [
+        "3."
+       ]
+      },
+      {
+       "type": "view",
+       "properties": {
+        "style": {
+         "flex": 1
+        }
+       },
+       "children": [
+        {
+         "type": "text",
+         "properties": {
+          "style": {
+           "fontWeight": 700
+          }
+         },
+         "children": [
+          "Liability"
+         ]
+        },
+        {
+         "type": "text",
+         "properties": {
+          "style": {
+           "marginTop": 2
+          }
+         },
+         "children": [
+          "The Carrier's liability for loss or damage is governed by the CMR Convention and limited to 8.33 SDR per kilogram of gross weight, unless a higher value is declared in writing before collection."
+         ]
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "type": "view",
+     "properties": {
+      "style": {
+       "flexDirection": "row",
+       "gap": 10,
+       "marginTop": 8
+      }
+     },
+     "children": [
+      {
+       "type": "text",
+       "properties": {
+        "style": {
+         "fontWeight": 700,
+         "color": "#ff6038",
+         "width": 14
+        }
+       },
+       "children": [
+        "4."
+       ]
+      },
+      {
+       "type": "view",
+       "properties": {
+        "style": {
+         "flex": 1
+        }
+       },
+       "children": [
+        {
+         "type": "text",
+         "properties": {
+          "style": {
+           "fontWeight": 700
+          }
+         },
+         "children": [
+          "Term and termination"
+         ]
+        },
+        {
+         "type": "text",
+         "properties": {
+          "style": {
+           "marginTop": 2
+          }
+         },
+         "children": [
+          "This agreement runs for twelve months from the effective date and renews for successive twelve-month terms unless either party gives sixty days' written notice."
+         ]
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "type": "view",
+     "properties": {
+      "style": {
+       "flexDirection": "row",
+       "gap": 10,
+       "marginTop": 8
+      }
+     },
+     "children": [
+      {
+       "type": "text",
+       "properties": {
+        "style": {
+         "fontWeight": 700,
+         "color": "#ff6038",
+         "width": 14
+        }
+       },
+       "children": [
+        "5."
+       ]
+      },
+      {
+       "type": "view",
+       "properties": {
+        "style": {
+         "flex": 1
+        }
+       },
+       "children": [
+        {
+         "type": "text",
+         "properties": {
+          "style": {
+           "fontWeight": 700
+          }
+         },
+         "children": [
+          "Governing law"
+         ]
+        },
+        {
+         "type": "text",
+         "properties": {
+          "style": {
+           "marginTop": 2
+          }
+         },
+         "children": [
+          "This agreement is governed by the laws of the Netherlands. The courts of Rotterdam have exclusive jurisdiction."
+         ]
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "type": "view",
+     "properties": {
+      "style": {
+       "marginTop": 18,
+       "padding": 10,
+       "backgroundColor": "#ffefe0",
+       "borderRadius": 6
+      }
+     },
+     "children": [
+      {
+       "type": "text",
+       "properties": {
+        "style": {
+         "fontSize": 8.5
+        }
+       },
+       "children": [
+        "Signed electronically with PAdES signatures. Each signature covers the whole document; any later change invalidates it."
+       ]
+      }
+     ]
+    },
+    {
+     "type": "view",
+     "properties": {
+      "style": {
+       "flexDirection": "row",
+       "gap": 28,
+       "marginTop": 22
+      }
+     },
+     "children": [
+      {
+       "type": "view",
+       "properties": {
+        "style": {
+         "flex": 1
+        }
+       },
+       "children": [
+        {
+         "type": "text",
+         "properties": {
+          "style": {
+           "fontSize": 7,
+           "letterSpacing": 1,
+           "color": "#5b6b66",
+           "fontWeight": 700
+          }
+         },
+         "children": [
+          "CARRIER"
+         ]
+        },
+        {
+         "type": "field",
+         "properties": {
+          "kind": "signature",
+          "name": "carrier",
+          "label": "Carrier signature",
+          "style": {
+           "width": 215,
+           "height": 70,
+           "marginTop": 6
+          }
+         },
+         "children": []
+        },
+        {
+         "type": "view",
+         "properties": {
+          "style": {
+           "marginTop": 6
+          }
+         },
+         "children": [
+          {
+           "type": "text",
+           "properties": {
+            "style": {
+             "fontWeight": 700
+            }
+           },
+           "children": [
+            "Marta de Vries"
+           ]
+          },
+          {
+           "type": "text",
+           "properties": {
+            "style": {
+             "color": "#5b6b66",
+             "fontSize": 8.5
+            }
+           },
+           "children": [
+            "Carrier"
+           ]
+          }
+         ]
+        }
+       ]
+      },
+      {
+       "type": "view",
+       "properties": {
+        "style": {
+         "flex": 1
+        }
+       },
+       "children": [
+        {
+         "type": "text",
+         "properties": {
+          "style": {
+           "fontSize": 7,
+           "letterSpacing": 1,
+           "color": "#5b6b66",
+           "fontWeight": 700
+          }
+         },
+         "children": [
+          "CUSTOMER"
+         ]
+        },
+        {
+         "type": "field",
+         "properties": {
+          "kind": "signature",
+          "name": "customer",
+          "label": "Customer signature",
+          "style": {
+           "width": 215,
+           "height": 70,
+           "marginTop": 6
+          }
+         },
+         "children": []
+        },
+        {
+         "type": "view",
+         "properties": {
+          "style": {
+           "marginTop": 6
+          }
+         },
+         "children": [
+          {
+           "type": "text",
+           "properties": {
+            "style": {
+             "fontWeight": 700
+            }
+           },
+           "children": [
+            "Jonas Peeters"
+           ]
+          },
+          {
+           "type": "text",
+           "properties": {
+            "style": {
+             "color": "#5b6b66",
+             "fontSize": 8.5
+            }
+           },
+           "children": [
+            "Customer"
+           ]
+          }
+         ]
+        }
+       ]
+      }
+     ]
+    }
+   ]
+  }
+ ]
+}
