@@ -25,7 +25,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         format!("-----BEGIN CERTIFICATE-----\n{}\n-----END CERTIFICATE-----\n", lines.join("\n"))
     };
     use der::Encode;
-    fs::write(directory.join("root.pem"), pem(pki.root.certificate.to_der()?))?;
+    let root_der = pki.root.certificate.to_der()?;
+    fs::write(directory.join("root.cer"), &root_der)?;
+    fs::write(directory.join("root.pem"), pem(root_der))?;
     fs::write(directory.join("issuing.pem"), pem(pki.issuing.certificate.to_der()?))?;
 
     let options = |name: &str| SignatureOptions {
@@ -35,6 +37,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         ..Default::default()
     };
     let rsa = pki.signer(KeySpec::Rsa(2048));
+    let rsa_sha384 = pki.signer(KeySpec::Rsa(2048)).with_algorithm(SignatureAlgorithm::new(
+        SignatureScheme::RsaPkcs1v15,
+        DigestAlgorithm::Sha384,
+    ))?;
     let pss = pki.signer(KeySpec::Rsa(3072)).with_algorithm(SignatureAlgorithm::new(
         SignatureScheme::RsaPss,
         DigestAlgorithm::Sha256,
@@ -76,6 +82,17 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     write(
         "b-b-p384.pdf",
         &sign(&sample_pdf(1), &options("P-384"), Level::BB, &p384, Services::default(), &policy)?,
+    )?;
+    write(
+        "b-t-sha384.pdf",
+        &sign(
+            &sample_pdf(1),
+            &options("RSA SHA-384 B-T"),
+            Level::BT,
+            &rsa_sha384,
+            services,
+            &policy,
+        )?,
     )?;
     write("b-t.pdf", &sign(&sample_pdf(1), &options("B-T"), Level::BT, &p256, services, &policy)?)?;
     write(
