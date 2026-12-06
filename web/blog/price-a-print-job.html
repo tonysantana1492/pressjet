@@ -7,7 +7,7 @@
       name="description"
       content="Read wall time, CPU, memory and PDF size together before you choose a renderer."
     />
-    <title>What does a 17-page invoice cost to print? · Pressjet Blog</title>
+    <title>What does a 17-page invoice cost to print? · PressJet Blog</title>
     <link rel="icon" href="../pressjet-icon.svg" />
     <link rel="preload" href="../assets/fonts/Geist-Variable.woff2" as="font" type="font/woff2" crossorigin />
     <link rel="stylesheet" href="../assets/site.css" />
@@ -27,13 +27,13 @@
     />
     <meta
       property="og:title"
-      content="What does a 17-page invoice cost to print? · Pressjet Blog"
+      content="What does a 17-page invoice cost to print? · PressJet Blog"
     />
     <meta
       property="og:description"
       content="Read wall time, CPU, memory and PDF size together before you choose a renderer."
     />
-    <meta property="og:site_name" content="Pressjet" />
+    <meta property="og:site_name" content="PressJet" />
     <meta property="og:locale" content="en_US" />
     <meta
       property="og:image"
@@ -49,7 +49,7 @@
     <meta name="twitter:card" content="summary_large_image" />
     <meta
       name="twitter:title"
-      content="What does a 17-page invoice cost to print? · Pressjet Blog"
+      content="What does a 17-page invoice cost to print? · PressJet Blog"
     />
     <meta
       name="twitter:description"
@@ -75,19 +75,19 @@
         "datePublished": "2026-11-28",
         "author": {
           "@type": "Organization",
-          "name": "Pressjet",
+          "name": "PressJet",
           "url": "https://pressjet.dev/",
           "sameAs": ["https://github.com/tonysantana1492/pressjet"]
         },
         "publisher": {
           "@type": "Organization",
-          "name": "Pressjet",
+          "name": "PressJet",
           "url": "https://pressjet.dev/",
           "sameAs": ["https://github.com/tonysantana1492/pressjet"]
         },
         "isPartOf": {
           "@type": "Blog",
-          "name": "Pressjet Blog",
+          "name": "PressJet Blog",
           "url": "https://pressjet.dev/blog/"
         }
       }
@@ -150,7 +150,7 @@
             The 500-item benchmark timed a warm HTTP request through receipt of
             the final PDF. All renderers handled the same items and amounts on
             one logical CPU, with a 1 GiB budget per deployment. Each
-            configuration ran 21 measured requests in rotating order. Pressjet
+            configuration ran 21 measured requests in rotating order. PressJet
             served JSON and HTML from one API container with one worker; HTML
             was compiled by the native engine. Here are the published medians
             for the 17-page invoice.
@@ -175,13 +175,13 @@
               </thead>
               <tbody>
                 <tr>
-                  <th>Pressjet JSON</th>
+                  <th>PressJet JSON</th>
                   <td>52.73</td>
                   <td>51.97</td>
                   <td>25.65</td>
                 </tr>
                 <tr>
-                  <th>Pressjet HTML</th>
+                  <th>PressJet HTML</th>
                   <td>108.21</td>
                   <td>107.26</td>
                   <td>25.65</td>
@@ -239,7 +239,7 @@
             structured data and AutoTable, and the react-pdf adapter builds
             React components. The resulting files also differed. jsPDF produced
             a 357.4 KiB invoice, dompdf 32.9 KiB and react-pdf 48.7 KiB.
-            Pressjet JSON produced 63.3 KiB and Pressjet HTML 63.5 KiB. Font
+            PressJet JSON produced 63.3 KiB and PressJet HTML 63.5 KiB. Font
             embedding and tagging choices affect the bytes customers download.
           </p>
           <p>
@@ -259,7 +259,7 @@
             >
             ·
             <a
-              href="https://github.com/tonysantana1492/pressjet/blob/main/bench/competitors/README.md"
+              href="../docs/performance/#reproduce-and-interpret-a-change"
               >Reproduction procedure</a
             >
           </p>

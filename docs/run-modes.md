@@ -4,7 +4,7 @@ Start with the place that already owns the document data. An export button in an
 
 | Mode | Use it when | What runs where |
 | --- | --- | --- |
-| CLI | A script or person exports files from a Linux machine | The `pressjet` executable reads local files and writes the PDF |
+| CLI | A script or person exports files from a Linux or macOS machine | The `pressjet` executable reads local files and writes the PDF |
 | Local Node.js renderer | One Linux app generates its own PDFs | Node launches the native renderer on demand |
 | HTTP API | Multiple apps need a shared service or a language-independent contract | A Docker container or native binary runs in your infrastructure |
 | Native Rust | A Rust process owns documents and resource policy | The in-process renderer returns bytes and typed errors |

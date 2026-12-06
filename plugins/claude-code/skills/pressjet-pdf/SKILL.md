@@ -1,12 +1,12 @@
 ---
 name: pressjet-pdf
-description: Make PDF files (invoices, reports, contracts, data sheets, letters, any paginated document) with Pressjet MCP tools or the `pressjet` command. Use it when a task asks for a PDF and Pressjet is available.
+description: Make PDF files (invoices, reports, contracts, data sheets, letters, any paginated document) with PressJet MCP tools or the `pressjet` command. Use it when a task asks for a PDF and PressJet is available.
 license: Apache-2.0
 ---
 
-# PDFs with Pressjet
+# PDFs with PressJet
 
-If Pressjet MCP tools are available, call `check_document` with either a native document path or
+If PressJet MCP tools are available, call `check_document` with either a native document path or
 both `template` and `data` paths in the workspace. Fix diagnostics, then call `render_document`
 with the same inputs and return the PDF path. Call `authoring_guide` for format help.
 

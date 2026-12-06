@@ -1,6 +1,6 @@
 # Security policy
 
-Pressjet renders documents from untrusted callers, so security reports are taken seriously.
+PressJet renders documents from untrusted callers, so security reports are taken seriously.
 
 ## Reporting a vulnerability
 

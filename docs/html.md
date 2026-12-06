@@ -1,6 +1,6 @@
 # HTML
 
-Pressjet prints HTML with the same engine as JSON documents. The HTML and its print CSS are
+PressJet prints HTML with the same engine as JSON documents. The HTML and its print CSS are
 compiled into the [native document format](document-format.md), then laid out, paginated and
 written like any document: the same rendering pipeline, font resources, diagnostics and supported PDF profiles.
 
@@ -168,7 +168,7 @@ starting at the same word, in all five documents. Over HTTP (median of 7 request
 lease took 53.22 ms from the same HTML against 284.11 ms in Gotenberg, and the 47-page lease
 116.16 ms against 405.55 ms, with a peak of 22.44 MiB against 569.25 MiB.
 
-For automatic table columns, Pressjet estimates a shared width from text and declared
+For automatic table columns, PressJet estimates a shared width from text and declared
 inline image widths or width limits. Chromium measures intrinsic content, so column widths
 and table page breaks can differ.
 
@@ -177,7 +177,7 @@ containing font and line height. This covers the line spacing of thumbnails next
 text. Mixed-font baselines, short images, and other vertical alignment modes can still
 produce different line geometry.
 
-In quirks mode, Pressjet drops adjoining browser-default top margins at the start of
+In quirks mode, PressJet drops adjoining browser-default top margins at the start of
 the body, as Chromium does. Author-supplied top margins and padding still apply.
 
 ## The reference engine

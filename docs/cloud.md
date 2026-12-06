@@ -1,7 +1,16 @@
-# PressJet Cloud development API
+# PressJet Cloud
 
-Start the [PostgreSQL signing service](signing.md#start-the-pilot), the sealing worker and, for
-email delivery, the mail worker. The Cloud API is served alongside the pilot at `/cloud/v1`. On this
+PressJet Cloud is a self-hosted electronic signature platform. It runs on the PressJet Sign server
+and adds multi-document envelopes (up to 16 PDFs and 128 recipients), signer, approver, witness,
+reader and copy roles, eleven field types placed visually on the page, reminders, deadlines,
+delegation, email codes and private access codes, embedded signing, signed webhooks, envelope
+templates, CSV bulk send, public forms, conditional workflows, teams with OIDC single sign-on and
+MFA, a tamper-evident audit chain, a public verification page, remote and qualified signatures
+through CSC and eID Easy, and Stripe billing. You deploy it on your own infrastructure; PressJet
+does not offer a hosted service yet.
+
+Start [PressJet Sign](signing.md#start-pressjet-sign), the sealing worker and, for
+email delivery, the mail worker. The Cloud API is served by the same server at `/cloud/v1`. On this
 service, the project in each configured signing grant scopes the sender's workspace. Recipient
 requests use the invitation token rather than a project credential.
 
@@ -184,7 +193,7 @@ in the local test flow. Upgrade both the server and worker before enabling SMTP.
 Open **Find another agreement** in the signing panel to search by envelope ID or by the
 start of a recipient's email address. Filter by status and open a result to see the
 signing progress, invitations and downloads. The original lookup by envelope ID also
-opens agreements created through the pilot API.
+opens agreements created through the PressJet Sign API.
 
 `GET /cloud/v1/envelopes` accepts the same filters as `q` and `status`. Results are
 scoped to the caller's workspace and ordered newest first. Continue with `before` using

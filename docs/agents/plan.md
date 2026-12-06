@@ -1,14 +1,14 @@
-# Pressjet for AI agents: plan
+# PressJet for AI agents: plan
 
 The initial 16-session study established a baseline for the agent workflow. The follow-up
-compares the default and Pressjet configurations across 72 sessions. The native CLI ships
+compares the default and PressJet configurations across 72 sessions. The native CLI ships
 through npm and PyPI, with clean installs verified on both supported Linux architectures. The
 TypeScript SDK includes local templates with data and bounded expansion.
 [Agent benchmark](../../reports/pdf-agent-benchmark.md) · [Template authoring and scaling](../../reports/pdf-generation-tokens.md)
 
 ## Goal
 
-An AI agent should reach a correct PDF in fewer rounds and fewer tokens with Pressjet than by
+An AI agent should reach a correct PDF in fewer rounds and fewer tokens with PressJet than by
 writing and running a program (ReportLab, HTML with a browser, Typst). "Correct" is measured, not
 claimed: every number published about this comes from the harness in
 [bench/agents](../../bench/agents/README.md), with its raw runs committed.
@@ -48,14 +48,14 @@ trial and error. The parts that reduce those are:
 The run of 2026-11-28 ([results](../../bench/agents/results/2026-11-28/README.md)) had one
 repetition per cell, so it indicates and does not prove.
 
-- Current models produce a correct PDF with ReportLab on all four tasks. The claim "Pressjet makes
+- Current models produce a correct PDF with ReportLab on all four tasks. The claim "PressJet makes
   agents correct" is not supported; the supported claim is narrower: about 28% fewer output tokens
   and less time, with the same correctness.
-- Every Pressjet run wrote a script that builds the JSON tree. For documents built from data the
+- Every PressJet run wrote a script that builds the JSON tree. For documents built from data the
   agent still writes code; the gain is that the code describes a layout instead of drawing one.
   Templates with data (phase 3), with loops in the format, would remove the script and are now
   the item with the largest expected effect on tokens.
-- The authoring format gate: some Pressjet runs were refused once and rendered on the second try. The refusals were two mistakes: `marginVertical` (which
+- The authoring format gate: some PressJet runs were refused once and rendered on the second try. The refusals were two mistakes: `marginVertical` (which
   the format lacks although it has `paddingVertical`) and `fixed` written inside `style`. Both
   point at the format, not at the model: add `marginVertical` and `marginHorizontal` to the
   specification, and the report now says where `fixed` belongs. The JSON tree stays; no new markup
@@ -74,7 +74,7 @@ repetition per cell, so it indicates and does not prove.
   tool calls, wall time and the produced file.
 - Checks of the produced PDF that do not use Pressjet (poppler only), so the comparison is not
   judged by its own contestant.
-- Exit: a results table for Claude Code and Codex, with and without Pressjet, in the README.
+- Exit: a results table for Claude Code and Codex, with and without PressJet, in the README.
 
 ### Phase 1: the sandbox channel
 
@@ -111,9 +111,9 @@ not, keep the tree and publish provider-safe schema profiles for structured outp
 - Beta 4 is published on npm and PyPI. Clean installs on Linux x86-64 and ARM64 passed both
   transport checks with both MCP revisions.
   [Registry verification](https://github.com/tonysantana1492/pressjet/actions/runs/46321908666)
-- List Pressjet in the official MCP Registry. Package the local integration for Codex,
+- List PressJet in the official MCP Registry. Package the local integration for Codex,
   Claude Code and Gemini CLI. For Codex, document the stdio setup and evaluate a desktop plugin
-  that bundles the Pressjet Agent Skill and MCP configuration. Verify tool discovery and
+  that bundles the PressJet Agent Skill and MCP configuration. Verify tool discovery and
   multipage invoice rendering in each client.
   [Codex MCP setup](https://learn.chatgpt.com/docs/extend/mcp?surface=cli)
 - Evaluate public listings for a hosted integration in phase 4, alongside production remote MCP.
@@ -139,7 +139,7 @@ Remote MCP with OAuth (Client ID Metadata Documents first), agent-scoped keys wi
 
 ## Open specification
 
-The ambition is a format other tools can implement, not only a Pressjet feature. It becomes a
+The ambition is a format other tools can implement, not only a PressJet feature. It becomes a
 standard by use, so it is offered after the numbers exist, in the same article that publishes them.
 
 What is specified, apart from the engine and under Apache-2.0:
@@ -152,7 +152,7 @@ What is specified, apart from the engine and under Apache-2.0:
 
 What it still needs before it is proposed as a standard:
 
-1. A name and repository separate from Pressjet, with Pressjet as the reference implementation.
+1. A name and repository separate from Pressjet, with PressJet as the reference implementation.
 2. A second implementation of the report. The cheapest is an adapter that reads the same document
    format and lays it out with react-pdf.
 3. Conformance fixtures for every diagnostic code: a document, and the report it must produce.

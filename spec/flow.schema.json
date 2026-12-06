@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://github.com/tonysantana1492/pressjet/spec/flow.schema.json",
-  "title": "Pressjet flow",
+  "title": "PressJet flow",
   "description": "Commands drawn top to bottom on fixed pages: long plain text such as terms or logs, without a layout tree. Text wraps and pages break automatically.",
   "type": "object",
   "additionalProperties": false,

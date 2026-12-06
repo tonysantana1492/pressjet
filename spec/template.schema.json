@@ -1,8 +1,8 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://github.com/tonysantana1492/pressjet/spec/template.schema.json",
-  "title": "Pressjet authoring template v1",
-  "description": "Expand a layout against JSON records to produce a native Pressjet document. Data-dependent fields, resource limits and pagination are checked during expansion and rendering.",
+  "title": "PressJet authoring template v1",
+  "description": "Expand a layout against JSON records to produce a native PressJet document. Data-dependent fields, resource limits and pagination are checked during expansion and rendering.",
   "type": "object",
   "required": ["v", "root"],
   "additionalProperties": false,

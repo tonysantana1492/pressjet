@@ -2,7 +2,7 @@
 
 The latest tagged GitHub release is **v0.1.0-beta.9**. The documentation site builds from
 `main`. Pin deployments and SDKs to an artifact version.
-[GitHub releases](https://github.com/tonysantana1492/pressjet/releases) · [Workspace manifest](../Cargo.toml) · [Changelog](../CHANGELOG.md)
+[GitHub releases](https://github.com/tonysantana1492/pressjet/releases) · [Workspace manifest](../Cargo.toml) · [Changelog](changelog.md)
 
 | Channel | Availability | Installation or evidence |
 | --- | --- | --- |
@@ -18,19 +18,23 @@ The latest tagged GitHub release is **v0.1.0-beta.9**. The documentation site bu
 
 ## Published release · Beta 9 { #pressjet-beta-9 }
 
-Beta 9 adds HarfRust typography, programmatic layout inspection, overlays, storage-neutral
-signing, ordered signing with up to 32 participants, advanced PAdES and AES-256 encryption, a
-react-pdf WASM adapter, form and redaction tooling, and worker memory and queue changes. It also
-adds glibc and static Linux binaries and macOS binaries. Check the
+Beta 9 adds HarfRust typography with bidi text and hyphenation, layout inspection, the overlay
+API, a versioned template registry with PostgreSQL tenancy, quotas and usage, and the three
+signing modes: **PressJet Sign** (sender and signer pages, sequential and parallel stages),
+the **Signing API** (agreements stored in your own database) and **PressJet Cloud** (multi-document
+envelopes, roles, reminders, embedded signing, webhooks, envelope templates, bulk send, SSO and
+qualified signatures). It also adds PAdES B-T, B-LT and B-LTA with validation, AES-256
+encryption, AcroForm and redaction tooling, a react-pdf WASM adapter, glibc and static Linux
+binaries and macOS binaries. Check the
 [capability matrix](capabilities.md) for the interfaces that expose each feature.
 
 The release workflow builds binary, OCI, SDK and WASM artifacts from tags. Registry publishing
 and verification have separate workflow inputs. [Release workflow](../.github/workflows/release.yml) ·
-[Beta 9 changelog](https://github.com/tonysantana1492/pressjet/blob/v0.1.0-beta.9/CHANGELOG.md) · [Beta 9 OpenAPI contract](https://github.com/tonysantana1492/pressjet/blob/v0.1.0-beta.9/spec/openapi.yaml)
+[Beta 9 changelog](changelog.md#010-beta9) · [Beta 9 OpenAPI contract](https://github.com/tonysantana1492/pressjet/blob/v0.1.0-beta.9/spec/openapi.yaml)
 
 ## Earlier release · Beta 7 { #pressjet-beta-7 }
 
 Beta 7 includes native JSON and print HTML, a WASM SDK with SVG image support, PDF/UA-2 with
 PDF/A-4 or PDF/A-4f, Factur-X packaging, PostgreSQL-backed durable render jobs, MCP and basic
-PAdES B-B signing. Its signing pilot supports two ordered recipients.
-[Beta 7 changelog](https://github.com/tonysantana1492/pressjet/blob/v0.1.0-beta.7/CHANGELOG.md) · [Beta 7 OpenAPI contract](https://github.com/tonysantana1492/pressjet/blob/v0.1.0-beta.7/spec/openapi.yaml)
+PAdES B-B signing. PressJet Sign supported two ordered recipients.
+[Beta 7 changelog](changelog.md#010-beta7) · [Beta 7 OpenAPI contract](https://github.com/tonysantana1492/pressjet/blob/v0.1.0-beta.7/spec/openapi.yaml)

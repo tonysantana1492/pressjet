@@ -13,7 +13,7 @@ versions.
 | PDF profiles | Structural and external fixture checks cover selected output profiles. Validate each finished PDF and review accessibility with target readers. [Standards matrix](standards.md) |
 | WebAssembly | Renderer and JS SDK version, runtime support for the module, worker execution, and host budgets. Rendering adapters operate on documented subsets of framework output. [Browser and edge](guides/browser.md) |
 | Signatures | Certificate algorithm and trust policy, vendor-specific inputs, timestamp and revocation services, and acceptable PDF changes. [Digital signatures](pdf-signatures.md) |
-| Signing UX | The signing pilot and storage-neutral state machine have different ownership and feature boundaries. Deploy with your own authentication and governance requirements. [Electronic signing](signing-workflows.md) |
+| Signing UX | PressJet Sign, PressJet Cloud and the Signing API have different ownership and feature boundaries. Deploy with your own authentication and governance requirements. [Electronic signing](signing-workflows.md) |
 | Delivery | Linux and macOS binaries and matching SDK runtime versions are the packaged surface. Service isolation, deployed limits, load mix and large document memory determine achievable throughput. [Deployment](self-hosting.md) · [Performance](performance.md) |
 
 Check output beyond byte comparison when upgrading. Extract text, compare page and box geometry,

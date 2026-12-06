@@ -1,12 +1,12 @@
 # Render from the browser with tickets
 
-A render ticket lets a web page get a PDF straight from Pressjet without holding a key. Your
-backend, which knows the signed-in user, asks Pressjet for a ticket with its secret key and passes
+A render ticket lets a web page get a PDF straight from PressJet without holding a key. Your
+backend, which knows the signed-in user, asks PressJet for a ticket with its secret key and passes
 it to the page. The ticket opens one rendering operation for a few minutes. It can also be limited
 to one template, one exact request body and one browser origin. The PDF never passes through your
 backend, and a ticket copied from the page opens nothing else.
 
-DocuSign's embedded signing and Pressjet's own [signing panel links](../signing-pages.md#open-the-panel-from-your-application)
+DocuSign's embedded signing and PressJet's own [signing panel links](../signing-pages.md#open-the-panel-from-your-application)
 work the same way.
 
 ```text

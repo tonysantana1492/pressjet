@@ -24,7 +24,7 @@ widget references to that same structure. Test keyboard navigation, labels, valu
 with a PDF reader and assistive technology.
 
 For radio groups in HTML, place the inputs in a `fieldset` with a `legend` and give each input
-its own associated label. Pressjet carries the group name and option names into the PDF. In
+its own associated label. PressJet carries the group name and option names into the PDF. In
 native layouts, use `label` for the group and `optionLabel` for each option. Some reader and
 screen reader combinations announce a control's role and state without its label, so include
 these controls in keyboard checks.

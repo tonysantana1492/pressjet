@@ -1,6 +1,6 @@
-# Pressjet Helm chart
+# PressJet Helm chart
 
-Deploys the Pressjet server on Kubernetes 1.29 or later. The optional parts are switched on in the
+Deploys the PressJet server on Kubernetes 1.29 or later. The optional parts are switched on in the
 values:
 
 | Part | Values | What it adds |

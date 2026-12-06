@@ -1,10 +1,10 @@
-# Pressjet for Python
+# PressJet for Python
 
 <!-- mcp-name: dev.pressjet/pressjet -->
 
 **Beta 9** · [Install this SDK from the versioned GitHub release](https://github.com/tonysantana1492/pressjet/blob/main/docs/beta.md#choose-an-sdk).
 
-The official Python SDK for [Pressjet](https://github.com/tonysantana1492/pressjet), an open PDF
+The official Python SDK for [PressJet](https://github.com/tonysantana1492/pressjet), an open PDF
 rendering service. Build a document tree with plain functions and render it to PDF, preview it as
 images, draw flows, merge, rasterize and sign PDFs.
 

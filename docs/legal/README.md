@@ -1,8 +1,8 @@
-# Legal documents for Hosted Pressjet
+# Legal documents for a hosted PressJet service
 
-**Status: draft, not in force.** These documents are for the hosted Pressjet API
-([Pressjet Cloud](../cloud.md)), which does not exist yet. Self-hosted Pressjet is
-covered only by the licenses in [licensing.md](../licensing.md). A lawyer admitted in the United
+**Status: draft, not in force.** These documents are for a hosted PressJet API, which is not
+offered yet. Self-hosted PressJet, including the self-hosted [PressJet Cloud](../cloud.md) signing
+platform, is covered only by the licenses in [licensing.md](../licensing.md). A lawyer admitted in the United
 States, with GDPR experience, should review these drafts before the hosted service takes payment or
 customer documents. Then publish them on the site and link them from the footer.
 

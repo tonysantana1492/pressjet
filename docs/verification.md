@@ -1,6 +1,6 @@
 # Barcodes and verification codes
 
-Pressjet draws barcodes as vectors, and can stamp every page of a document with a code that
+PressJet draws barcodes as vectors, and can stamp every page of a document with a code that
 says where the document came from. A person who holds a printed or forwarded copy scans the code
 and learns which document it is, which page they hold, and whether the copy still matches the
 source the issuer keeps.

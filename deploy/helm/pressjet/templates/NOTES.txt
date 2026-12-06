@@ -1,4 +1,4 @@
-Pressjet {{ .Chart.AppVersion }} is deployed as {{ include "pressjet.fullname" . }} in {{ .Release.Namespace }}.
+PressJet {{ .Chart.AppVersion }} is deployed as {{ include "pressjet.fullname" . }} in {{ .Release.Namespace }}.
 
 Check it from your machine:
 

@@ -1,4 +1,4 @@
-# Pressjet Helm chart values. Every setting the server reads is documented in
+# PressJet Helm chart values. Every setting the server reads is documented in
 # docs/guides/server-configuration.md; this file only decides how they reach the pod.
 #
 # Secrets follow one pattern: give `existingSecret` (and optionally `key`) to use a Secret you
@@ -201,7 +201,7 @@ service:
   port: 80
   annotations: {}
 
-# Pressjet speaks plain HTTP: terminate TLS here or at your load balancer.
+# PressJet speaks plain HTTP: terminate TLS here or at your load balancer.
 ingress:
   enabled: false
   className: ""

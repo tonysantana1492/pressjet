@@ -1,5 +1,5 @@
 site_name: PressJet Docs
-site_description: Generate, inspect, process and sign PDFs with Pressjet.
+site_description: Generate, inspect, process and sign PDFs with PressJet.
 site_url: https://pressjet.dev/docs/
 repo_url: https://github.com/tonysantana1492/pressjet
 repo_name: PressJet
@@ -49,13 +49,12 @@ nav:
       - Forme: migrations/forme.md
       - Verify before switching: migrations/verify.md
   - Signing:
-      - Electronic signing workflows: signing-workflows.md
-      - Native signing: signing.md
+      - Electronic signing overview: signing-workflows.md
+      - PressJet Sign: signing.md
       - PressJet Cloud: cloud.md
-      - Cloud deployment validation: cloud-validation.md
-      - Signing with your own database: signing-library.md
+      - Signing API (your own database): signing-library.md
       - Sender and signer pages: signing-pages.md
-      - Signing API: signing-api.md
+      - PressJet Sign API reference: signing-api.md
       - PDF signatures, validation and encryption: pdf-signatures.md
   - Integrate:
       - SDKs and frameworks: sdks.md
@@ -71,7 +70,7 @@ nav:
       - AI agents and MCP: agents/README.md
   - Deploy and operate:
       - Architecture: architecture.md
-      - Self-host Pressjet: self-hosting.md
+      - Self-host PressJet: self-hosting.md
       - Security: security.md
       - Performance and benchmarks: performance.md
       - Server configuration: guides/server-configuration.md
@@ -79,14 +78,15 @@ nav:
       - Durable render jobs: durable-jobs.md
       - Scale the API and the workers: guides/scaling.md
       - Tenancy, quotas and usage: guides/tenancy.md
+      - Cloud deployment validation: cloud-validation.md
   - Reference:
       - Document format: document-format.md
       - Layout diagnostics: layout-report.md
       - Error codes: errors.md
       - Compatibility and limitations: compatibility.md
+      - Changelog: changelog.md
       - Release notes: release-notes.md
       - Licensing: licensing.md
-      - Documentation audit: documentation-audit.md
       - Contribution guide: https://github.com/tonysantana1492/pressjet/blob/main/CONTRIBUTING.md
 not_in_nav: |
   /agents/examples/README.md
@@ -94,11 +94,13 @@ not_in_nav: |
   /roadmap.md
   /product-delivery/reader-acceptance.md
 exclude_docs: |
+  /documentation-audit.md
   /legal/**
   /agents/plan.md
   /product-delivery/*.md
   !/product-delivery/reader-acceptance.md
 hooks:
+  - tools/docs/changelog.py
   - tools/docs/repository_links.py
   - tools/docs/site_meta.py
 plugins:
@@ -125,8 +127,8 @@ extra:
       page: http-api.md
       match: [http-api.md, api/render.md, api/check.md, api/operations.md, signing-api.md, errors.md, document-format.md, layout-report.md]
     - title: Changelog
-      page: release-notes.md
-      match: [release-notes.md]
+      page: changelog.md
+      match: [changelog.md, release-notes.md]
   # Sidebar group icons from the PressJet dual-tone library. `tint` is the tone mixed 60% toward white.
   groups:
     Get started: {icon: play, tone: "#ff6038", tint: "rgb(255,191,175)"}

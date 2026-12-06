@@ -1,6 +1,6 @@
-# Pressjet for browsers and edge workers
+# PressJet for browsers and edge workers
 
-This ESM package runs the Pressjet Rust renderer inside the application. It accepts a native document tree or HTML with print CSS. Compile the module once and reuse the renderer. Each renderer reuses its WASI instance and font catalog, with separate in-memory input, output and diagnostics for each call. Failed renders and guests exceeding 32 MiB of linear memory are retired. Create separate renderers for separate trust boundaries. Use a Web Worker for interactive pages. Inputs are limited to 4 MiB. Supply remote images and styles as attachments or inline data.
+This ESM package runs the PressJet Rust renderer inside the application. It accepts a native document tree or HTML with print CSS. Compile the module once and reuse the renderer. Each renderer reuses its WASI instance and font catalog, with separate in-memory input, output and diagnostics for each call. Failed renders and guests exceeding 32 MiB of linear memory are retired. Create separate renderers for separate trust boundaries. Use a Web Worker for interactive pages. Inputs are limited to 4 MiB. Supply remote images and styles as attachments or inline data.
 
 Install it from npm with `npm install @pressjet/wasm@0.1.0-beta.9`. Each [GitHub release](https://github.com/tonysantana1492/pressjet/releases) also attaches the `pressjet-wasm-*.tgz` package and its checksum.
 
@@ -100,7 +100,7 @@ accessibility tags, layers, attachments or declared output intents.
 
 ## Framework entry points
 
-Install the corresponding framework in the consuming application. The adapters use its server renderer to convert components to static HTML, then pass that HTML to the in-process Pressjet compiler. For scoped or external CSS, pass the compiled print stylesheet using `{ stylesheets: [css] }`. JavaScript event handlers and browser lifecycle hooks do not run during printing.
+Install the corresponding framework in the consuming application. The adapters use its server renderer to convert components to static HTML, then pass that HTML to the in-process PressJet compiler. For scoped or external CSS, pass the compiled print stylesheet using `{ stylesheets: [css] }`. JavaScript event handlers and browser lifecycle hooks do not run during printing.
 
 | Import renderPdf from | Arguments following renderer | Framework dependencies |
 | --- | --- | --- |

@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://github.com/tonysantana1492/pressjet/spec/document.schema.json",
-  "title": "Pressjet document",
+  "title": "PressJet document",
   "description": "A document: pages holding views, text and images, laid out with flexbox and paginated. Every object is closed: unknown keys are refused. Version 1.",
   "$ref": "#/$defs/document",
   "$defs": {

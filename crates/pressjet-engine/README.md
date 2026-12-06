@@ -1,6 +1,6 @@
 # pressjet-engine
 
-The rendering engine behind [Pressjet](https://github.com/tonysantana1492/pressjet): documents
+The rendering engine behind [PressJet](https://github.com/tonysantana1492/pressjet): documents
 described as a tree of pages, views, text and images, laid out with flexbox, paginated and written as
 PDF. It also draws flowing text, rasterizes, merges and signs PDFs.
 

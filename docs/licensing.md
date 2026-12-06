@@ -1,10 +1,10 @@
 # Licensing
 
-Pressjet uses two licenses.
+PressJet uses two licenses.
 
 | Part | License | Why |
 | --- | --- | --- |
-| `crates/` (engine, HTML compiler and server), `services/` (except the four Apache-licensed HTML modules below), the Docker images and release binaries | [FSL-1.1-ALv2](../LICENSE.md) | Lets anyone use and self-host Pressjet while keeping others from reselling it as a competing service. |
+| `crates/` (engine, HTML compiler and server), `services/` (except the four Apache-licensed HTML modules below), the Docker images and release binaries | [FSL-1.1-ALv2](../LICENSE.md) | Lets anyone use and self-host PressJet while keeping others from reselling it as a competing service. |
 | `services/html/{import_invoice,invoice_css,print_input,print_html}.py`, `sdks/`, `spec/`, `docs/`, `skills/`, `bench/`, `experiments/`, `scripts/`, `tools/`, `web/`, examples | [Apache-2.0](../LICENSES/Apache-2.0.txt) | Client code, the specification and the measurements end up in other people's work; they must be free of conditions. |
 
 This table states which license applies to the folders it lists, and `CONTRIBUTING.md` points
@@ -14,21 +14,21 @@ here.
 
 The FSL lets you use, copy, modify and redistribute the software for any **Permitted Purpose**,
 which is any purpose except a **Competing Use**: making the software available to others in a
-commercial product or service that substitutes for Pressjet or for a Pressjet product or service
+commercial product or service that substitutes for PressJet or for a PressJet product or service
 that exists when that version is released.
 
 So you may, without asking or paying:
 
-- Run Pressjet on your own servers to generate your own documents, at any scale, in a commercial
-  product. For example, a SaaS that sends its customers invoices rendered by its own Pressjet.
+- Run PressJet on your own servers to generate your own documents, at any scale, in a commercial
+  product. For example, a SaaS that sends its customers invoices rendered by its own PressJet.
 - Modify it and keep the changes private, or share them.
 - Embed the engine crate in your application.
 - Use it for research, education and evaluation.
-- Offer professional services (setup, support) to people using Pressjet.
+- Offer professional services (setup, support) to people using PressJet.
 
 You may not, before the version's change date:
 
-- Offer a PDF rendering API, hosted Pressjet or similar product to third parties built on this
+- Offer a PDF rendering API, hosted PressJet or similar product to third parties built on this
   code.
 
 ## Two-year conversion
@@ -38,8 +38,8 @@ into fully open source software on a fixed schedule, whatever happens to the pro
 
 ## Why not MIT, Apache or AGPL for everything
 
-- **MIT or Apache** for the server would let any cloud provider offer Pressjet as a service with no
-  contribution back, which would make a sustainable hosted Pressjet impossible.
+- **MIT or Apache** for the server would let any cloud provider offer PressJet as a service with no
+  contribution back, which would make a sustainable hosted PressJet impossible.
 - **AGPL** does not stop a competing service (it only requires publishing changes) and many
   companies forbid AGPL software outright, which would hurt adoption more than the FSL does.
 - The FSL is used by Sentry, Codecov, GitButler, Keygen and others, and is recognized under the
@@ -83,7 +83,7 @@ INCORPORATED.
 ## Names of other products
 
 The benchmarks and guides name other products (Gotenberg, Browserless, react-pdf, WeasyPrint,
-Chromium) only to describe and measure them. Those names belong to their owners, and Pressjet is
+Chromium) only to describe and measure them. Those names belong to their owners, and PressJet is
 not affiliated with or endorsed by them. Every comparison states the versions, the method and the
 data it used, and can be rerun from `bench/`.
 

@@ -1,6 +1,6 @@
 # PDF standards and accessibility
 
-The table distinguishes generation or validation support in Pressjet, its automated checks, and
+The table distinguishes generation or validation support in PressJet, its automated checks, and
 checks performed with independently maintained tools. The external tools are run on selected
 fixtures by the project. No formal product certification or independent security assessment was
 found in the audited release and repository records. Profile success applies to a specific
@@ -15,7 +15,7 @@ output and does not establish legal compliance or guarantee accessibility for us
 | PDF/UA-1 | Tagged structures, language, figures, reading order, semantics for supported links, tables, lists and forms | Layout and tag tests, HTML compilation and accessible form cases | veraPDF 1 and reader fixtures | None documented |
 | PDF/UA-2 | PDF 2.0 namespaces, structure destinations, tagged forms and links in supported profiles | JSON/HTML render, structure, form/flatten and rejection cases | veraPDF 2, MuPDF and PDFium navigation checks | None documented |
 | Factur-X / ZUGFeRD | Package supplied CrossIndustryInvoice XML in PDF/A-3b with metadata. Recognized profiles include MINIMUM, BASIC WL, BASIC, EN 16931 and EXTENDED | Engine checks shape and guideline identifier, CI renders paired carrier fixture | Mustang checks the selected PDF/XML fixture, veraPDF checks the carrier and its UA-1 profile | None documented |
-| CMS and CAdES; ETSI PAdES baseline | B-B on Beta 7. Beta 9 supports B-B, B-T, B-LT and B-LTA, including renewal and DocMDP/FieldMDP in supported revisions | Rust fixture PKI, per-level, algorithm and modification coverage plus mutation tests | pyHanko checks all levels including offline LTA. Poppler verifies covered CMS signatures | None documented |
+| CMS and CAdES; ETSI PAdES baseline | B-B, B-T, B-LT and B-LTA, including renewal and DocMDP/FieldMDP in supported revisions | Rust fixture PKI, per-level, algorithm and modification coverage plus mutation tests | pyHanko checks all levels including offline LTA. Poppler verifies covered CMS signatures | None documented |
 | RFC 5280, RFC 3161 and RFC 6960 | Bounded X.509 path, TSA, OCSP and CRL validation, with the subset and exclusions in the standards evaluation | Local CA, timestamp and revocation fixtures | pyHanko on selected fixtures integrated into CI | None documented |
 | PDF Standard Security Handler V5/R6 | Beta 9 encrypts supported unsigned PDFs using AES-256 | Handler fields and decrypt round-trip with lopdf | No independent fixture suite documented | None documented |
 
@@ -38,7 +38,7 @@ assistive technology to check navigation, reading order and meaningful labels.
 
 For invoices, your billing application owns invoice calculations, the XML payload and profile
 rules for its recipient. Validate the XML and visible totals together. Packaging XML does not
-imply that Pressjet implements electronic invoice interchange or a government submission network.
+imply that PressJet implements electronic invoice interchange or a government submission network.
 [Factur-X request](html.md#factur-x-and-zugferd-invoices)
 
 For signatures, see [Cryptography and digital signatures](pdf-signatures.md) for trust-anchor

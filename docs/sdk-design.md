@@ -1,9 +1,9 @@
 # SDK design
 
-Every Pressjet SDK offers the same two things, written the way its language expects:
+Every PressJet SDK offers the same two things, written the way its language expects:
 
 1. **Builders** that make a document tree (`spec/document.schema.json`) without writing JSON.
-2. **A client** that sends requests to a Pressjet server (`spec/openapi.yaml`) and turns answers and
+2. **A client** that sends requests to a PressJet server (`spec/openapi.yaml`) and turns answers and
    refusals into values and typed errors.
 
 The HTTP API and the document format are the contract. SDKs add no behavior the server lacks and

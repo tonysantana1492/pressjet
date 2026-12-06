@@ -2,7 +2,7 @@
   "name": "pressjet",
   "version": "0.1.0-beta.9",
   "description": "Validate and generate local PDFs from native documents or reusable templates.",
-  "author": { "name": "Pressjet", "url": "https://pressjet.dev/" },
+  "author": { "name": "PressJet", "url": "https://pressjet.dev/" },
   "homepage": "https://pressjet.dev/beta.html#mcp",
   "repository": "https://github.com/tonysantana1492/pressjet",
   "license": "SEE LICENSE IN LICENSE.md",

@@ -32,8 +32,6 @@ This example is for small files. Use an SDK for production uploads and check the
 
 ## Paint marks over PDF pages
 
-**Requires Beta 9 or a newer server.** The Beta 7 image does not include this endpoint.
-
 `POST /v1/overlay` draws marks over the pages of an existing unsigned PDF, such as a signature
 image in its box, a stamp, or a "VOIDED" or "DRAFT" watermark. The pages keep their own content;
 each mark is drawn over it as an artifact, so a tagged PDF keeps its structure. Like `/v1/merge`,
@@ -80,7 +78,7 @@ Send `{"version":1,"bytes":"<base64>","options":{"scale":1,"maximumPages":1}}` t
 
 ## Sign the final packet
 
-Configure a [server-side signing certificate](../self-hosting.md#signing) before calling `POST /v1/sign`. Send the PDF and a `signature` object with `name`, `reason`, and optionally an RFC 3339 `signingTime`. The signature records the server's clock; a `signingTime` more than 300 seconds from it is refused. A key from a key file needs `sign` in its `operations`. Attach or merge any supporting pages before signing the final bytes. An encrypted PDF is refused with HTTP 422 `invalid_document` and the detail `Encrypted PDFs are not supported; decrypt the file first`, even when its user password is empty; decrypt it first, for example with `qpdf --decrypt in.pdf out.pdf`. For a multi-party approval flow, read the [native signing pilot](../signing.md), or
+Configure a [server-side signing certificate](../self-hosting.md#signing) before calling `POST /v1/sign`. Send the PDF and a `signature` object with `name`, `reason`, and optionally an RFC 3339 `signingTime`. The signature records the server's clock; a `signingTime` more than 300 seconds from it is refused. A key from a key file needs `sign` in its `operations`. Attach or merge any supporting pages before signing the final bytes. An encrypted PDF is refused with HTTP 422 `invalid_document` and the detail `Encrypted PDFs are not supported; decrypt the file first`, even when its user password is empty; decrypt it first, for example with `qpdf --decrypt in.pdf out.pdf`. For a multi-party approval flow, read [PressJet Sign](../signing.md), or
 [sign with your own database](../signing-library.md) to keep every record in your own storage.
 
 The [OpenAPI contract](../../spec/openapi.yaml) describes exact fields, options, and response types.

@@ -1,4 +1,4 @@
-# Pressjet for Rust
+# PressJet for Rust
 
 Use one renderer in-process for print HTML and CSS, tagged PDFs, forms, signing, merging,
 and reviewed redaction. The caller provides all document data, images, fonts, and certificates.

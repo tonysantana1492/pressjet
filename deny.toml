@@ -28,7 +28,7 @@ allow = [
 name = "webpki-roots"
 allow = ["CDLA-Permissive-2.0"]
 
-# Pressjet's own crates are under FSL-1.1-ALv2 (LICENSE.md), which the SPDX list cargo-deny uses
+# PressJet's own crates are under FSL-1.1-ALv2 (LICENSE.md), which the SPDX list cargo-deny uses
 # does not name; they are not published to a registry, so the check skips them.
 [licenses.private]
 ignore = true

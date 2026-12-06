@@ -1,4 +1,4 @@
-# Pressjet
+# PressJet
 
 **Native Rust infrastructure for generating, inspecting, processing and signing PDFs.**
 Render a declarative JSON document or print-ready HTML on your server, from a local CLI,
@@ -18,9 +18,11 @@ in a Rust process, or in a browser or edge worker through WebAssembly.
 - **PDF processing and compliance workflows.** Merge and rasterize PDFs and request archival
   or accessibility profiles. Beta 9 includes form and redaction tools, PDF overlays,
   expanded signing and encryption. [PDF operations](docs/pdf-operations.md) · [Standards](docs/standards.md)
-- **Signing in your application.** Collect electronic acceptances with the self-hosted signing
-  pilot. Beta 9 also provides a storage-neutral signing workflow and
-  PAdES signing, timestamping and validation APIs. [Electronic signing](docs/signing-workflows.md) · [Digital signatures](docs/pdf-signatures.md)
+- **Signing in your application.** Send agreements for signature with **PressJet Sign**
+  (sender and signer pages, sequential or parallel signers, sealed PDF and evidence) and
+  **PressJet Cloud** (multi-document envelopes, roles, reminders, embedded signing, webhooks,
+  envelope templates, bulk send, SSO). The **Signing API** keeps agreements in your own database.
+  PAdES B-B to B-LTA signing, timestamping and validation are built in. [Electronic signing](docs/signing-workflows.md) · [Digital signatures](docs/pdf-signatures.md)
 
 ## Generate a PDF
 
@@ -59,7 +61,7 @@ Use the [JSON quickstart](docs/quickstart.md#render-a-native-json-document) for 
 GitHub Releases, the server image, PyPI, npm, crates.io and the Go module are at **Beta 9**. Check the [release notes](docs/release-notes.md) and
 [capability matrix](docs/capabilities.md) before choosing an install path.
 
-## Evaluate Pressjet
+## Evaluate PressJet
 
 The benchmark corpus records CLI, HTTP and WebAssembly measurements, independent output checks and
 raw samples for its tested workloads. The agent studies cover tokens, wall time and output checks.

@@ -1,8 +1,9 @@
 # PDF signatures: PAdES, validation and encryption
 
-Beta 9 supports the four PAdES baseline levels in the `pressjet-pades` Rust crate,
-signature validation for supported detached CMS/CAdES PDFs, and an AES-256 encryption
-operation. Beta 7 supported PAdES B-B with a PKCS#12 RSA key, PKCS#1 v1.5 and SHA-256. [Release availability](release-notes.md)
+PressJet signs PDFs at all four PAdES baseline levels (B-B, B-T, B-LT and B-LTA), validates
+detached CMS/CAdES signatures, certifies documents with DocMDP, and encrypts PDFs with AES-256.
+Keys can come from a PKCS#12 file, a PKCS#11 HSM, AWS KMS, Azure Key Vault or Google Cloud KMS.
+[Release availability](release-notes.md)
 
 | Level | What it adds | Needs |
 | --- | --- | --- |
@@ -133,9 +134,9 @@ allows the document to open without an entry prompt. Readers interpret permissio
 Metadata encryption is the default. Signing and the documented mutation paths require
 unencrypted input. [Implementation and tests](../crates/pressjet-engine/src/encrypt.rs)
 
-The [local signature pilot](../tools/document-workspace/README.md#protect-and-sign)
+The [local document workspace](../tools/document-workspace/README.md#protect-and-sign)
 can sign a password-protected copy incrementally. It also produces offline HTML and JSON reports
-with the file digest, byte integrity, certificate trust and coverage. The pilot runs separately
+with the file digest, byte integrity, certificate trust and coverage. The workspace runs separately
 from the signing endpoints and requires a supplied PKCS#12 identity and trust roots.
 
 ## SDKs
@@ -204,7 +205,7 @@ checks on selected test-PKI outputs. The PKCS#11 integration uses SoftHSM. The c
 tests use simulated transports. Acrobat and production cloud or HSM deployments remain
 separate interoperability checks. The evaluation against ISO 32000-2,
 ETSI EN 319 142-1 and 319 102-1, RFC 5280, 3161 and 6960 is in
-[`plans/digital-signatures/compliance.md`](../plans/digital-signatures/compliance.md). Pressjet
+[`plans/digital-signatures/compliance.md`](../plans/digital-signatures/compliance.md). PressJet
 documents the scope of profile evidence in the [standards matrix](standards.md).
 
 ### Verify the SHA-384 fixture in Acrobat

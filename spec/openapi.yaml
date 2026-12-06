@@ -1,10 +1,10 @@
 openapi: 3.1.0
 info:
-  title: Pressjet API
+  title: PressJet API
   version: "1"
   summary: Fast PDF rendering from a document tree.
   description: |
-    Pressjet renders documents described as a tree of pages, views, text and images into PDF,
+    PressJet renders documents described as a tree of pages, views, text and images into PDF,
     and previews, rasterizes, merges and signs PDFs.
 
     For /v1 JSON operations, the request body is JSON with `"version": 1`; the `/v1/signing/*` operations are the exception and take no `version`. Binary content (images, PDFs) travels as
@@ -1945,7 +1945,7 @@ components:
       additionalProperties: false
       required: [valid]
       properties:
-        valid: { type: boolean, description: "False when the code is not a Pressjet code, names an impossible page, carries no signature while a public key is known, or the signature, the key scope or the document contradicts it." }
+        valid: { type: boolean, description: "False when the code is not a PressJet code, names an impossible page, carries no signature while a public key is known, or the signature, the key scope or the document contradicts it." }
         reason: { type: string, description: "Why valid is false: a sentence when the text is not a verification code, or one of page, unsigned, signature, scope, unchecked and document." }
         id: { type: string }
         digest: { type: string, description: "The first 16 bytes of the SHA-256 of the canonical source, base64url." }

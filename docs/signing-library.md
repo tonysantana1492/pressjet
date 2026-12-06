@@ -1,26 +1,25 @@
-# Signing with your own database
+# Signing API: keep agreements in your own database
 
 See [release availability](release-notes.md) and [electronic signing responsibilities](signing-workflows.md).
 
-**Requires Beta 9 or a newer server.** If you installed Beta 7, start with the [PostgreSQL signing pilot](signing.md).
-
-PressJet can run a multi-signer agreement without keeping any of it. Your application stores each
-agreement, called an *envelope*, in its own database: PostgreSQL, MySQL, MongoDB or any store that
-can save a JSON value under a key with a version check. It calls the stateless `/v1/signing/*` routes
+PressJet can run a multi-signer agreement without keeping any of it. PressJet processes each step of the
+agreement, called an *envelope*, and returns its new state; your application stores that state
+however it likes, in any database that can save a JSON value under a key with a version check. We
+test the flow with PostgreSQL, MySQL, MongoDB and SQLite. It calls the stateless `/v1/signing/*` routes
 of an ordinary `pressjet serve` through an SDK, or runs the same steps in-process with the
 [Rust SDK](guides/rust.md#signing-with-your-own-database). Every envelope PressJet returns is sealed
 with a key that only the PressJet server holds, so a copy changed in your database is refused.
 
-The other way to sign is the [native signing pilot](signing.md), `pressjet signing serve`. It keeps
+The other way to sign is [PressJet Sign](signing.md), `pressjet signing serve`. It keeps
 the agreements in its own PostgreSQL, sends the emails and serves the sender and signer pages.
 Choose your own database when you already have users, email and storage, want the signing records
 next to your own data, or want to sign your own PDFs with drawn signatures.
 
-| | Pilot: `pressjet signing serve` | Your own database |
+| | PressJet Sign: `pressjet signing serve` | Signing API: your own database |
 | --- | --- | --- |
 | Where agreements live | PressJet's PostgreSQL | Your database, any engine |
-| What runs | The pilot server, its mail worker and its closing worker | An ordinary `pressjet serve`, or nothing extra with the Rust SDK |
-| Sender and signer pages | Built in, or yours on the pilot's API | Yours |
+| What runs | The signing server, its mail worker and its closing worker | An ordinary `pressjet serve`, or nothing extra with the Rust SDK |
+| Sender and signer pages | Built in, or yours on its API | Yours |
 | Emails | Sent by the mail worker | Sent by you, from the effects PressJet returns |
 | Documents | Templates from the registry | Templates, or your own PDF with signature boxes |
 | Signatures | Typed name and initials | Typed, or a drawn PNG |
@@ -478,8 +477,8 @@ files.put(sha256(png).hexdigest(), png)
 **Declining.** Send `"action": "decline"` with `"consent": False`, the same `revisionId`, `pdfSha256`
 and `priorAcceptanceId`, and no name, initials, consent version or image.
 
-[`examples/signing/custom-ui`](../examples/signing/custom-ui) is a signer page written for the
-pilot. Its review, consent and name steps carry over. In this mode, point its requests at your own
+[`examples/signing/custom-ui`](../examples/signing/custom-ui) is a signer page written for
+PressJet Sign. Its review, consent and name steps carry over. In this mode, point its requests at your own
 backend, which loads the envelope and calls `view` and `decide`.
 [`examples/signing/own-database`](../examples/signing/own-database) is a complete runnable app: a
 signer page, SQLite storage that follows the contract, and the effects, on the Python SDK.

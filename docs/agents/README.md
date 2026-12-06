@@ -1,6 +1,6 @@
-# Pressjet for AI agents
+# PressJet for AI agents
 
-An agent that can run a command can make a PDF with Pressjet: it writes the document as JSON,
+An agent that can run a command can make a PDF with PressJet: it writes the document as JSON,
 runs the native CLI, and reads diagnostics it can use for a targeted correction. The
 [document schema](../../spec/document.schema.json) constrains the tree and helps a model emit
 structured output. The [layout checker](../layout-report.md) measures the same layout the renderer
@@ -25,8 +25,9 @@ three starter layouts. [Workflow, prompt and limits](templates.md)
 
 ## Connect an MCP client over stdio
 
-Build the current source with `cargo build --release --locked -p pressjet-server`. Configure the
-client to launch that binary and point it at the directory containing the documents. For clients
+Install the `pressjet` binary with `curl -fsSL https://pressjet.dev/install.sh | sh`, which also
+connects it to Claude Code, Codex and Cursor, or from the [install guide](../beta.md). To configure
+another client by hand, launch that binary and point it at the directory containing the documents. For clients
 that use an `mcpServers` setting, replace the two absolute paths in this example.
 
 ```json
@@ -70,7 +71,7 @@ initialize handshake (2025-11-25). Closing stdin ends the process.
 
 Start the source-built server with its usual authentication settings. Set the MCP client's
 Streamable HTTP URL to `http://127.0.0.1:8080/mcp` for a local server and configure its Bearer
-header with your Pressjet API key. Use the deployment's HTTPS URL when connecting remotely.
+header with your PressJet API key. Use the deployment's HTTPS URL when connecting remotely.
 The server responds to each POST with a single JSON reply. Both the 2026-07-28 revision and
 the sessionless 2025-11-25 initialize flow are supported.
 [Server configuration](../self-hosting.md) · [Streamable HTTP specification](https://modelcontextprotocol.io/specification/2026-07-28/basic/transports/streamable-http)
@@ -122,7 +123,7 @@ edit the node the pointer names, render again
 
 Use the finding's code and JSON Pointer to edit a small part of the layout, then check again.
 Preview important pages and validate the final PDF against independent assertions for its
-content, geometry or profile. On main, `pressjet inspect input.json --json-report`
+content, geometry or profile. `pressjet inspect input.json --json-report`
 or WASM `inspect: true` gives box trees, font use, page-break reasons and phase timings.
 The application can implement its own correction loop using these reports.
 [Diagnostic and inspection contracts](../layout-report.md)
@@ -138,17 +139,17 @@ cannot be rendered answers 200 with a report that lists everything refused.
 The [agent benchmark](../../bench/agents/README.md) supplies tasks, reproduction scripts,
 provider usage counters, generated PDFs and independent Poppler checks. It tests correct
 document generation as well as token usage and time. The conditions give the same agent,
-model, prompts and tool environment to each lane, with Pressjet and its skill added to the
-Pressjet lane. Dispatch and guided reuse experiments have their own conditions.
+model, prompts and tool environment to each lane, with PressJet and its skill added to the
+PressJet lane. Dispatch and guided reuse experiments have their own conditions.
 
 | Run | Observed outcomes |
 | --- | --- |
-| Matched replication | Claude Code passed 12/12 by default and 11/12 with Pressjet, with higher mean total input in the Pressjet condition. Codex passed 12/12 in each condition with lower total input and wall time in the Pressjet lane. [Matched results](../../bench/agents/results/2026-11-28-matched/README.md) |
-| Short skill plus tables and running headers | Claude Code passed 20/20 in each condition. Codex passed 19/20 by default and 20/20 with Pressjet. Measured mean total input and output tokens fell for both agents. Codex mean fresh input was higher in the Pressjet lane. [Phase 2 results](../../bench/agents/results/2026-11-29-phase2/README.md) |
+| Matched replication | Claude Code passed 12/12 by default and 11/12 with PressJet, with higher mean total input in the PressJet condition. Codex passed 12/12 in each condition with lower total input and wall time in the PressJet lane. [Matched results](../../bench/agents/results/2026-11-28-matched/README.md) |
+| Short skill plus tables and running headers | Claude Code passed 20/20 in each condition. Codex passed 19/20 by default and 20/20 with PressJet. Measured mean total input and output tokens fell for both agents. Codex mean fresh input was higher in the PressJet lane. [Phase 2 results](../../bench/agents/results/2026-11-29-phase2/README.md) |
 | Reusable layouts and data binding | Separate studies compare literal JSON, template authoring, SDK code and template selection, including tasks with original prose. [Template trials](../../bench/agents/template-trials/README.md) · [Scaling and payload counts](../../bench/agents/tokens/README.md) |
 
 The Phase 2 report pins Claude Code 2.1.310 with `claude-sonnet-5-5`, Codex 0.164.0 with
-`gpt-6.1-terra`, and the Pressjet build used for that run. The checks cover text, page counts,
+`gpt-6.1-terra`, and the PressJet build used for that run. The checks cover text, page counts,
 geometry and task constraints and leave subjective design quality and exhaustive language
 coverage open. Cache order affects provider-reported costs. Compare matched lanes and distinguish
 total input from fresh input. Re-read only the current diagnostic or guide topic to limit

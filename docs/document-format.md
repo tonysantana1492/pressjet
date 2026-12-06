@@ -1,6 +1,6 @@
 # Document format
 
-A Pressjet document is JSON: a tree of nodes, each `{ "type", "properties", "children" }`. The
+A PressJet document is JSON: a tree of nodes, each `{ "type", "properties", "children" }`. The
 SDKs build it for you; this page describes what they build. The authoritative definition is
 [spec/document.schema.json](../spec/document.schema.json).
 
@@ -439,7 +439,7 @@ requested changes pass validation. Use qualified names such as `applicant.addres
 for hierarchical forms. A checkbox is a boolean, a radio value is an option identifier
 or `null`, and a multiple-selection list returns an array of export strings.
 The import uses each button's existing on/off appearances. Text and choice editing
-supports Pressjet's WinAnsi default appearances and compatible external forms. Pressjet
+supports PressJet's WinAnsi default appearances and compatible external forms. PressJet
 embeds a WinAnsi font and includes its Unicode mapping for PDF/UA appearances. Unsupported appearances, XFA and changes to read-only values return typed errors.
 
 `flatten_form` paints saved widget appearances into an unsigned PDF and removes the
