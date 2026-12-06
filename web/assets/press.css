@@ -530,6 +530,7 @@
 .press .stack-row:hover .stack-tiles span{background:#e5e0d3}
 @media (max-width:640px){.press .stack-row{grid-template-columns:1fr;gap:8px}}
 
+.templates-ai-feedback{margin:0;font-size:14px;overflow-wrap:anywhere}
 .press .catalog-group{display:flex;flex-direction:column;gap:14px;margin-top:18px}
 .press .catalog-group__title{margin:0;font-size:20px;letter-spacing:-.03em;display:flex;align-items:baseline;gap:8px;padding-bottom:8px;border-bottom:1.5px solid var(--ink)}
 .press .catalog-group__title span{font:500 12px/1 var(--mono);color:var(--muted)}
