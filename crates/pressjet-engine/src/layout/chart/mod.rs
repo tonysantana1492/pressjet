@@ -905,7 +905,9 @@ struct ValueAxis {
 
 impl ValueAxis {
     /// The axis for data from `low` to `high`, with zero when `include_zero`, held to the
-    /// chart's `axis.minimum` and `axis.maximum` where set.
+    /// chart's `axis.minimum` and `axis.maximum` where set. Zero is added only to a side no
+    /// bound holds, so a minimum above zero keeps its ticks; bars and areas, which grow from
+    /// zero, then grow from the axis' start.
     fn new(chart: &Chart, low: f64, high: f64, include_zero: bool) -> Result<Self, Refusal> {
         let (pinned_low, pinned_high) = (chart.axis.minimum, chart.axis.maximum);
         let low = match pinned_low {
@@ -926,7 +928,8 @@ impl ValueAxis {
             );
         }
 
-        let nice = Scale::nice(low, high, include_zero);
+        // `low` and `high` already reach zero where no bound holds them.
+        let nice = Scale::nice(low, high, false);
         let minimum = pinned_low.unwrap_or(nice.minimum);
         let maximum = pinned_high.unwrap_or(nice.maximum);
         let ticks =
@@ -1040,11 +1043,12 @@ fn left_ticks(chart: &Chart, drawing: &mut Drawing, area: Rect, plot: Rect, axis
     }
 }
 
-/// Tick labels under `plot`, centered on their ticks, in boxes that meet halfway between the
-/// ticks labelled. Ticks closer than a label's width are labelled one in two, one in three...
+/// Tick labels under `plot`, centered on their ticks, in boxes no wider than halfway to the
+/// neighbouring ticks labelled. Ticks closer than a label's width are labelled one in two, one in three...
 fn bottom_ticks(drawing: &mut Drawing, area: Rect, plot: Rect, axis: &ValueAxis) {
     let texts = axis.tick_texts();
-    let every = every_tick(plot.width, axis, drawing.widest(&texts));
+    // Room for the widest label and a gap, so an end label moved inward still clears the next.
+    let every = every_tick(plot.width, axis, drawing.widest(&texts) + GAP);
     let shown: Vec<(f64, String)> = axis
         .ticks
         .iter()
@@ -1058,14 +1062,25 @@ fn bottom_ticks(drawing: &mut Drawing, area: Rect, plot: Rect, axis: &ValueAxis)
     for (index, (x, text)) in shown.iter().enumerate() {
         let before = index.checked_sub(1).and_then(|before| shown.get(before)).map(|tick| tick.0);
         let after = shown.get(index + 1).map(|tick| tick.0);
-        // Halfway to the neighbours; at an end, as far out as to the one neighbour.
-        let half = match (before, after) {
-            (_, Some(after)) => (after - x) / 2.0,
-            (Some(before), None) => (x - before) / 2.0,
-            (None, None) => plot.width / 2.0,
+        // Halfway to the nearer neighbour, and no further than the chart's edges: the box stays
+        // centered on its tick, so the label reads under it.
+        let spacing = match (before, after) {
+            (Some(before), Some(after)) => (x - before).min(after - x),
+            (Some(before), None) => x - before,
+            (None, Some(after)) => after - x,
+            (None, None) => plot.width,
         };
-        let left = before.map_or(x - half, |before| (before + x) / 2.0).max(area.x);
-        let right = after.map_or(x + half, |after| (x + after) / 2.0).min(area.right());
+        let half = (spacing / 2.0).min(x - area.x).min(area.right() - x);
+        let width = drawing.text_width(text);
+        // A label wider than that room at an edge moves inward only as far as it must, so its
+        // tick stays under it.
+        let (left, right) = if 2.0 * half >= width {
+            (x - half, x + half)
+        } else {
+            let left = (x - width / 2.0).max(area.x).min(area.right() - width).max(area.x);
+
+            (left, (left + width).min(area.right()))
+        };
         let rect = Rect { x: left, y: plot.bottom() + GAP, width: right - left, height: line };
 
         drawing.label(Label::line(text.clone(), rect, Align::Center));
@@ -1987,6 +2002,98 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn bottom_value_ticks_are_labelled_under_their_ticks() {
+        let scatter = json!({ "kind": "scatter", "alt": "x", "style": { "width": 520, "height": 200 },
+            "points": [{ "name": "a", "values": [[0.4, 3], [6.9, 8], [3.2, 5]] },
+                       { "name": "b", "values": [[1.1, 2], [5.5, 9]] }] });
+        let bars = json!({ "kind": "bar", "alt": "x", "horizontal": true, "style": { "width": 360 },
+            "categories": ["Administration and finance", "Engineering", "Sales"],
+            "series": [{ "values": [420, 310, 960] }] });
+
+        for chart in [scatter, bars] {
+            let lowered = lower(&properties(chart.clone()), "/c").unwrap();
+            let source = svg_of(&lowered);
+            // The x of every vertical grid line: the value ticks.
+            let ticks: Vec<f64> = source
+                .split("<path")
+                .filter(|path| path.contains("#e2e8f0"))
+                .flat_map(|path| path.split('M').skip(1).map(str::to_owned).collect::<Vec<_>>())
+                .filter_map(|line| {
+                    let numbers: Vec<f64> = line
+                        .split(['L', ' ', '"'])
+                        .filter_map(|number| number.parse::<f64>().ok())
+                        .collect();
+
+                    (numbers.len() >= 4 && numbers[0] == numbers[2]).then(|| numbers[0] / 100.0)
+                })
+                .collect();
+            let labels: Vec<(f64, String)> = nodes(&lowered)
+                .into_iter()
+                .filter(|node| {
+                    node["type"] == "text" && node["properties"]["style"]["maxLines"] == 1
+                })
+                .filter_map(|node| {
+                    let text = node["children"][0].as_str()?;
+                    let style = &node["properties"]["style"];
+
+                    text.replace(',', "").parse::<f64>().ok()?;
+                    let middle = style["left"].as_f64()? + style["width"].as_f64()? / 2.0;
+
+                    ticks
+                        .iter()
+                        .any(|tick| (tick - middle).abs() < 3.0)
+                        .then(|| (middle, text.to_owned()))
+                })
+                .collect();
+
+            assert!(labels.len() >= 4, "{chart}: {labels:?} on {ticks:?}");
+            for (middle, text) in &labels {
+                assert!(
+                    ticks.iter().any(|tick| (tick - middle).abs() <= 0.02),
+                    "{text} at {middle}, ticks {ticks:?}"
+                );
+            }
+            // The first and last ticks are labelled.
+            for tick in [
+                ticks.iter().copied().fold(f64::INFINITY, f64::min),
+                ticks.iter().copied().fold(0.0, f64::max),
+            ] {
+                assert!(
+                    labels.iter().any(|(middle, _)| (middle - tick).abs() <= 0.02),
+                    "{tick}: {labels:?}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn a_minimum_above_zero_keeps_its_ticks() {
+        for kind in ["bar", "area", "line"] {
+            let lowered = lower(&properties(json!({ "kind": kind, "alt": "x", "categories": ["A", "B", "C", "D"],
+                "series": [{ "values": [96, 97.5, 99.2, 98] }], "axis": { "minimum": 95, "maximum": 100 } })), "/c")
+            .unwrap();
+            let ticks: Vec<String> =
+                text_of(&lowered).into_iter().filter(|text| text.parse::<f64>().is_ok()).collect();
+
+            assert_eq!(ticks, ["95", "96", "97", "98", "99", "100"], "{kind}");
+        }
+
+        // Bars grow from the axis' start: the first bar's bottom is the plot's bottom.
+        let lowered = lower(
+            &properties(json!({ "kind": "bar", "alt": "x", "categories": ["A", "B"],
+            "series": [{ "values": [96, 99] }], "axis": { "minimum": 95 } })),
+            "/c",
+        )
+        .unwrap();
+        let bars = rectangles(&lowered);
+
+        assert!(
+            (bars[0].bottom - bars[1].bottom).abs() < 0.01 && bars[0].top > bars[1].top,
+            "{bars:?}"
+        );
     }
 
     #[test]
