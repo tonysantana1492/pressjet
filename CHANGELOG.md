@@ -12,7 +12,7 @@ All notable changes are listed here. The format follows
   Changelog links open it instead of GitHub.
 - The signing modes have one name each: **PressJet Sign** (the signing server with sender and
   signer pages), the **Signing API** (agreements stored in your own database) and **PressJet
-  Cloud** (the self-hosted e-signature platform). Shipped features are no longer labelled "pilot".
+  Cloud** (the self-hosted e-signature platform). Every shipped feature is labelled Beta, like the rest of the product.
 - The product name is written PressJet everywhere.
 
 ## 0.1.0-beta.9
@@ -390,7 +390,7 @@ All notable changes are listed here. The format follows
   `400 invalid_request`; one within that window is replaced by the server's time, and the field
   may now be left out (the HTTP MCP `sign_pdf` schema no longer requires it). Signed answers are
   not kept in the result cache, so each request gets a new signature. A worker process that
-  receives the signing certificate, for `/v1/sign`, MCP signing, a signing pilot seal or an
+  receives the signing certificate, for `/v1/sign`, MCP signing, a PressJet Sign seal or an
   envelope `seal` or `void-copy`, is ended after that job and a fresh one takes its place; jobs
   waiting for it run on the fresh worker. A worker that receives only the envelope key ring may
   instead be kept apart for envelope operations, as the key-ring worker entry above describes. The
@@ -399,7 +399,7 @@ All notable changes are listed here. The format follows
   64 MiB). Going over it removes that key's own oldest files first, and one artifact or group over
   the quota is refused with 422 `limit_exceeded`.
 - Signing and overlay share the code that paints marks over existing pages.
-- The signing pilot applies the same rules as the envelope library; that change alone leaves its
+- PressJet Sign applies the same rules as the envelope library; that change alone leaves its
   answers and evidence unchanged.
 - GitHub releases queue verified npm publication of the WebAssembly SDK through a trusted publisher.
 - One client address may hold at most 64 open connections

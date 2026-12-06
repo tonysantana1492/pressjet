@@ -124,6 +124,43 @@ if docs_built:
         check_target(doc_sitemap, entry.text)
     assert not (docs_site / "legal").exists(), "Draft legal documents must stay out of the public build"
 
+# Readers stay on pressjet.dev: GitHub links only for the repository itself, releases, issues,
+# discussions, sponsorship and raw benchmark data. Pages that still need a docs page are listed.
+GITHUB = re.compile(r"https://(?:github\.com|raw\.githubusercontent\.com)/")
+ALLOWED_GITHUB = re.compile(
+    r"https://github\.com/(?:sponsors/tonysantana1492"
+    r"|tonysantana1492/pressjet(?:/?$|/(?:releases|issues|discussions)(?:/|$)"
+    r"|/(?:blob|tree)/[^/]+/(?:bench|services/html|tools/vscode|sdks/typescript)(?:/|$)))"
+)
+for path, page in pages.items():
+    if path.is_relative_to(docs_site):
+        continue
+    for link in page.links:
+        if GITHUB.match(link):
+            assert ALLOWED_GITHUB.match(link), f"{path}: link to a pressjet.dev page instead of {link}"
+
+# Shipped features are Beta, never "pilot" (environment variables and script names excepted).
+PILOT = re.compile(r"(?<![\w/-])pilot(?![\w-])", re.I)
+for path in [*pages, Path("llms.txt"), Path("README.md")]:
+    text = path.read_text()
+    if path.is_relative_to(docs_site):
+        text = re.sub(r"<pre.*?</pre>|<code.*?</code>", "", text, flags=re.S)
+    assert not PILOT.search(text), f"{path}: describe shipped features as Beta, not pilot"
+
+if docs_built:
+    nav_pages = [page for page in re.findall(r"^      - .+: (\S+\.md)$", Path("mkdocs.yml").read_text(), re.M) if "://" not in page]
+    index = Path("llms.txt").read_text()
+    for source in nav_pages:
+        stem = source.removesuffix(".md").removesuffix("/index").removesuffix("/README")
+        route = "" if stem in ("index", "README") else stem + "/"
+        assert f"{public_url}docs/{route})" in index, f"llms.txt is missing docs/{source}"
+        assert (docs_site / source).is_file(), f"Missing Markdown mirror: docs/{source}"
+    full = (docs_site / "llms-full.txt").read_text()
+    assert full.count("<!-- https://pressjet.dev/docs/") >= len(nav_pages), "llms-full.txt is missing pages"
+    for contract in Path("spec").glob("*.*"):
+        if contract.suffix in (".json", ".yaml"):
+            assert (docs_site / "spec" / contract.name).read_bytes() == contract.read_bytes(), f"Missing served contract: {contract}"
+
 benchmark_data = site / "assets/service-benchmark-summary.csv"
 with benchmark_data.open(newline="") as source:
     fallback = sorted(
@@ -131,4 +168,4 @@ with benchmark_data.open(newline="") as source:
         key=lambda row: float(row["median_latency_ms"]),
     )
 assert pages[site / "index.html"].engines == [row["engine"] for row in fallback], "The static ranking must match the published 500-item benchmark"
-print(f"Checked links and metadata for {len(pages)} pages, robots.txt, the sitemap, RSS and benchmark CSV.")
+print(f"Checked links, GitHub exits and wording for {len(pages)} pages, llms.txt, the Markdown mirrors, robots.txt, the sitemap, RSS and benchmark CSV.")
