@@ -516,6 +516,78 @@ export interface TableProperties {
   id?: string;
 }
 
+/** The kinds of {@link ChartProperties.kind}. */
+export type ChartKind = "bar" | "line" | "area" | "pie" | "donut" | "scatter";
+
+/** Where a chart's legend goes. */
+export type ChartLegend = "none" | "top" | "bottom" | "right";
+
+/** A series of a bar, line, area, pie or donut chart. */
+export interface ChartSeries {
+  /** The series' name, shown in the legend and heading its row of the data table (up to 200 characters). */
+  name?: string;
+  /** The values, one per category; every value is finite. */
+  values: number[];
+  /** The series' color, `#rgb` or `#rrggbb`; by default one of the palette's twelve, in order. */
+  color?: string;
+}
+
+/** A series of a scatter chart. */
+export interface ChartPointSeries {
+  /** The series' name, shown in the legend and heading its row of the data table (up to 200 characters). */
+  name?: string;
+  /** The `[x, y]` points. */
+  values: [number, number][];
+  /** The series' color, `#rgb` or `#rrggbb`. */
+  color?: string;
+}
+
+/** The value axis of a chart (the vertical one of a scatter chart). */
+export interface ChartAxis {
+  /** The value at the axis' start. */
+  minimum?: number;
+  /** The value at the axis' end. */
+  maximum?: number;
+  /** The axis title, such as a unit (up to 200 characters). */
+  title?: string;
+}
+
+/** Properties of a {@link ChartNode}. */
+export interface ChartProperties {
+  /** The kind of chart. */
+  kind: ChartKind;
+  /** What the chart shows, for assistive technology (up to 2,000 characters). Required under PDF/UA. */
+  alt?: string;
+  /** The category of each value, or each slice's name for a pie or donut (up to 366). */
+  categories?: string[];
+  /** For bar, line, area, pie and donut charts: 1 to 12 series. A pie or donut takes exactly one. */
+  series?: ChartSeries[];
+  /** For scatter charts: 1 to 12 series of `[x, y]` points. */
+  points?: ChartPointSeries[];
+  /** Each series sits on the ones before it (bar, line and area). */
+  stacked?: boolean;
+  /** Bars grow from the left and categories run down the side (bar). */
+  horizontal?: boolean;
+  /** Where the legend goes. */
+  legend?: ChartLegend;
+  /** Write each value at its bar, point or slice, where the room allows. */
+  valueLabels?: boolean;
+  /** Grid lines at the axis ticks. Defaults to `true`. */
+  grid?: boolean;
+  /** Add an invisible table beside the plot so tagged output carries every number. */
+  dataTable?: boolean;
+  /** The value axis. */
+  axis?: ChartAxis;
+  /** Styles of the figure: `width` and `height` in points (by default 360 by 200), `fontSize`. */
+  style?: Style;
+  /** No page break between the chart and the start of the next node. */
+  keepWithNext?: boolean;
+  /** Start the chart on a new page. */
+  break?: boolean;
+  /** A unique name of 1 to 64 letters, digits, `_`, `.`, `:` or `-`. */
+  id?: string;
+}
+
 /** The root of a document: one or more pages. */
 export interface DocumentNode {
   /** The node kind. */
@@ -626,8 +698,21 @@ export interface TableNode {
   children: [];
 }
 
+/**
+ * A bar, line, area, pie, donut or scatter chart. The engine draws it as one figure, with a data
+ * table for assistive technology when `dataTable` is set; it never splits across pages.
+ */
+export interface ChartNode {
+  /** The node kind. */
+  type: "chart";
+  /** The kind, the data and the look. */
+  properties: ChartProperties;
+  /** Always empty: the data is in `series` or `points`. */
+  children: [];
+}
+
 /** A node that can sit inside a page or a view. */
-export type BlockNode = ViewNode | TextNode | ImageNode | BarcodeNode | SvgNode | TableNode;
+export type BlockNode = ViewNode | TextNode | ImageNode | BarcodeNode | SvgNode | TableNode | ChartNode;
 
 /** A mark for `overlay`: content in a box, painted over the chosen pages of a PDF. */
 export interface OverlayMark {
@@ -652,7 +737,16 @@ export type InlineNode = string | TextNode | ImageNode;
 
 /** Any node of the document tree. */
 export type PressjetNode =
-  DocumentNode | PageNode | ViewNode | TextNode | ImageNode | BarcodeNode | SvgNode | TableNode | FieldNode;
+  | DocumentNode
+  | PageNode
+  | ViewNode
+  | TextNode
+  | ImageNode
+  | BarcodeNode
+  | SvgNode
+  | TableNode
+  | ChartNode
+  | FieldNode;
 
 /** Binary input: bytes, or a string that is already base64 or a `data:` URL (sent unchanged). */
 export type BinaryInput = Uint8Array | ArrayBuffer | string;

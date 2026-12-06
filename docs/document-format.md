@@ -29,13 +29,14 @@ names it and its place (`invalid_document`, see [errors](errors.md)). Nothing is
 | Node | Properties | Children |
 | --- | --- | --- |
 | `document` | `title`, `author`, `lang`, `hyphenationExceptions`, `created`, `conformance`, `verification` | one or more `page` |
-| `page` | `size`, `style` | `view`, `text`, `image`, `svg`, `barcode`, `table` |
-| `view` | `style`, `fixed`, `hideOnFirstPage`, `wrap`, `break`, `keepTogether`, `keepWithNext`, `role`, `level`, `alt`, `id` | `view`, `text`, `image`, `svg`, `barcode`, `table` |
+| `page` | `size`, `style` | `view`, `text`, `image`, `svg`, `barcode`, `table`, `chart` |
+| `view` | `style`, `fixed`, `hideOnFirstPage`, `wrap`, `break`, `keepTogether`, `keepWithNext`, `role`, `level`, `alt`, `id` | `view`, `text`, `image`, `svg`, `barcode`, `table`, `chart` |
 | `text` | `style`, `fixed`, `hideOnFirstPage`, `wrap`, `break`, `keepTogether`, `keepWithNext`, `pageNumberText`, `role`, `level`, `alt`, `id` | strings, `text`, `image` |
 | `image` | `src` (required), `style`, `fixed`, `hideOnFirstPage`, `wrap`, `break`, `keepWithNext`, `role`, `alt`, `id`, `href` | none |
 | `svg` | `src` (required), `style`, `fixed`, `hideOnFirstPage`, `break`, `keepWithNext`, `role`, `alt`, `id`, `href` | none |
 | `barcode` | `format` and `value` (required), `errorCorrection`, `columns`, `style`, `fixed`, `hideOnFirstPage`, `wrap`, `break`, `keepWithNext`, `role`, `alt`, `id` | none |
 | `table` | `columns` (required), `rows`, `style`, `headerStyle`, `rowStyle`, `repeatHeader`, `keepWithNext`, `break`, `id` | none |
+| `chart` | `kind` (required), `alt`, `categories`, `series`, `points`, `stacked`, `horizontal`, `legend`, `valueLabels`, `grid`, `dataTable`, `axis`, `style`, `keepWithNext`, `break`, `id` | none |
 
 - **`page`** is a template, not a single sheet: its content flows onto as many pages of the same size
   and style as it needs. `size` is `LETTER` (default, 612 × 792 pt), `A4`, `LEGAL` or `A5`,
@@ -140,6 +141,16 @@ names it and its place (`invalid_document`, see [errors](errors.md)). Nothing is
   reaches (`repeatHeader: false` prints it once), and a row view with `wrap: false` per row, so
   no row is split. `headerStyle` and `rowStyle` are written over the defaults (bold header with a
   1 pt rule; rows with 2 pt vertical padding and a 0.5 pt `#dddddd` rule).
+- **`chart`** draws a bar, line, area, pie, donut or scatter chart from `categories` and `series`
+  (`points` for scatter). It becomes a view holding one `svg` node with role `figure` and the
+  chart's `alt`, which draws the plot (shapes only), and `text` nodes with role `artifact` for its
+  labels, so the chart reads as one figure and never splits across pages. It takes at most 12
+  series, 2,000 values across them and 366 categories, and every value is a finite number. Tick
+  and value labels use a fixed number of decimals and grouped thousands, the same on every
+  platform. `alt` is required under `pdf-ua-1` and `pdf-ua-2`, and `dataTable` adds an invisible
+  table so tagged output carries every number. Findings about the nodes it becomes name the
+  chart. In a template, `categories` and each series' `values` may be a `["field", name]`. See
+  [Charts](guides/charts.md).
 - **`hideOnFirstPage`** on a node with `fixed: true` leaves it off the first page it would repeat
   on: a running header that starts on page 2.
 

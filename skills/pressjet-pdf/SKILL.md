@@ -61,6 +61,8 @@ Every node is `{"type", "properties", "children"}`; strings go only inside `text
 repeats its header row on every page and never splits a row. A column is a header string or
 `{"header", "width", "align", "style"}`; a cell is a string, a number, `None` or a node.
 `headerStyle` and `rowStyle` restyle the rows.
+A `chart` node (`kind`, `categories`, `series`, `alt`; `pressjet guide` lists the rest) draws a
+bar, line, area, pie, donut or scatter chart and never splits across pages.
 
 ## Rules
 

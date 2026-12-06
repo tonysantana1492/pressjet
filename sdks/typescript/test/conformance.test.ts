@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { readFixtureJson } from "./fixtures.js";
 import { buildInvoice } from "./invoice.js";
+import { buildCharts } from "./charts.js";
 import { buildPaint } from "./paint.js";
 import { buildTypography } from "./typography.js";
 import { buildVerified } from "./verified.js";
@@ -32,5 +33,11 @@ describe("conformance", () => {
     const paint = readFixtureJson("paint.document.json");
     expect(buildPaint()).toStrictEqual(paint);
     expect(JSON.stringify(buildPaint())).toBe(JSON.stringify(paint));
+  });
+
+  it("builds the charts fixture, with a bar, a stacked bar, a line, a pie and a scatter chart, with the builders", () => {
+    const charts = readFixtureJson("charts.document.json");
+    expect(buildCharts()).toStrictEqual(charts);
+    expect(JSON.stringify(buildCharts())).toBe(JSON.stringify(charts));
   });
 });

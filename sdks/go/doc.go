@@ -2,7 +2,7 @@
 //
 // It offers two things:
 //
-//   - Builders ([Document], [Page], [View], [Text], [Image], [Barcode], [Table], [PageNumber])
+//   - Builders ([Document], [Page], [View], [Text], [Image], [Barcode], [Table], [Chart], [PageNumber])
 //     that make a document tree without writing JSON, plus [Flow] for the draw operation.
 //   - A [Client] that sends requests to a Pressjet server and turns answers into values and
 //     refusals into a typed [*Error].

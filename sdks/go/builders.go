@@ -22,6 +22,7 @@ const (
 	NodeBarcode  NodeType = "barcode"
 	NodeSVG      NodeType = "svg"
 	NodeTable    NodeType = "table"
+	NodeChart    NodeType = "chart"
 )
 
 // PageSize is a named paper size, optionally followed by landscape or portrait
@@ -277,6 +278,18 @@ type Properties struct {
 	RowStyle    *Style `json:"rowStyle,omitempty"`
 	// RepeatHeader false prints a table's header row only on the first page of the table.
 	RepeatHeader *bool `json:"repeatHeader,omitempty"`
+	// Categories are a chart's categories, or a pie or donut's slice names. Series are the
+	// series of a bar, line, area, pie or donut chart, and Points those of a scatter chart.
+	Categories  []string      `json:"categories,omitempty"`
+	Series      []ChartSeries `json:"series,omitempty"`
+	Points      []ChartPoints `json:"points,omitempty"`
+	Stacked     *bool         `json:"stacked,omitempty"`
+	Horizontal  *bool         `json:"horizontal,omitempty"`
+	Legend      ChartLegend   `json:"legend,omitempty"`
+	ValueLabels *bool         `json:"valueLabels,omitempty"`
+	Grid        *bool         `json:"grid,omitempty"`
+	DataTable   *bool         `json:"dataTable,omitempty"`
+	Axis        *ChartAxis    `json:"axis,omitempty"`
 	// KeepWithNext allows no page break between the node and the start of the next one (CSS
 	// break-after: avoid).
 	KeepWithNext *bool `json:"keepWithNext,omitempty"`
@@ -337,6 +350,60 @@ type TableColumn struct {
 	Align TextAlign `json:"align,omitempty"`
 	// Style applies to every cell of the column, header included.
 	Style *Style `json:"style,omitempty"`
+}
+
+// ChartKind is the kind of a [Chart].
+type ChartKind string
+
+// The kinds of chart.
+const (
+	ChartBar     ChartKind = "bar"
+	ChartLine    ChartKind = "line"
+	ChartArea    ChartKind = "area"
+	ChartPie     ChartKind = "pie"
+	ChartDonut   ChartKind = "donut"
+	ChartScatter ChartKind = "scatter"
+)
+
+// ChartLegend is where a chart's legend goes.
+type ChartLegend string
+
+// The places of a legend.
+const (
+	LegendNone   ChartLegend = "none"
+	LegendTop    ChartLegend = "top"
+	LegendBottom ChartLegend = "bottom"
+	LegendRight  ChartLegend = "right"
+)
+
+// ChartSeries is a series of a bar, line, area, pie or donut chart.
+type ChartSeries struct {
+	// Name is shown in the legend and heads the series' row of the data table.
+	Name string `json:"name,omitempty"`
+	// Values are the series' values, one per category; every value is finite.
+	Values []float64 `json:"values"`
+	// Color is #rgb or #rrggbb; by default one of the palette's twelve, in order.
+	Color string `json:"color,omitempty"`
+}
+
+// ChartPoints is a series of a scatter chart.
+type ChartPoints struct {
+	// Name is shown in the legend and heads the series' row of the data table.
+	Name string `json:"name,omitempty"`
+	// Values are the [x, y] points.
+	Values [][2]float64 `json:"values"`
+	// Color is #rgb or #rrggbb; by default one of the palette's twelve, in order.
+	Color string `json:"color,omitempty"`
+}
+
+// ChartAxis is the value axis of a chart (the vertical one of a scatter chart).
+type ChartAxis struct {
+	// Minimum and Maximum are the values at the axis' start and end; use a pointer such as
+	// new(0.0) to pin one, zero included.
+	Minimum *float64 `json:"minimum,omitempty"`
+	Maximum *float64 `json:"maximum,omitempty"`
+	// Title is the axis title, such as a unit.
+	Title string `json:"title,omitempty"`
 }
 
 // MarshalJSON always writes children as an array, never null.
@@ -493,6 +560,38 @@ type SVGProps struct {
 	KeepWithNext *bool
 	Role         Role
 	Alt          string
+	ID           string
+}
+
+// ChartProps are the properties of [Chart]. Kind is required. Use [Bool] for Stacked,
+// Horizontal, ValueLabels, Grid (true unless set), DataTable and the other flags.
+type ChartProps struct {
+	Kind ChartKind
+	// Alt is what the chart shows, for assistive technology; PDF/UA needs it.
+	Alt string
+	// Categories are the category of each value, or each slice's name for a pie or donut.
+	Categories []string
+	// Series are for bar, line, area, pie and donut charts (a pie or donut takes one); Points
+	// are for scatter charts. Each takes 1 to 12.
+	Series []ChartSeries
+	Points []ChartPoints
+	// Stacked sits each series on the ones before it; Horizontal grows bars from the left.
+	Stacked    *bool
+	Horizontal *bool
+	// Legend defaults to the right of a pie or donut, the bottom of a chart with several
+	// series, and none otherwise.
+	Legend      ChartLegend
+	ValueLabels *bool
+	Grid        *bool
+	// DataTable adds an invisible table so tagged output carries every number.
+	DataTable *bool
+	Axis      *ChartAxis
+	// Style's Width and Height are the chart's size in points (by default 360 by 200); its
+	// FontSize sizes the labels.
+	Style *Style
+	// KeepWithNext, Break and ID are described at [Properties].
+	KeepWithNext *bool
+	Break        *bool
 	ID           string
 }
 
@@ -684,6 +783,44 @@ func Table(props TableProps) *Node {
 		},
 		Children: []any{},
 	}
+}
+
+// Chart makes a bar, line, area, pie, donut or scatter chart, a block that stands wherever a
+// view may. The engine draws it as one figure that never splits across pages.
+func Chart(props ChartProps) *Node {
+	series := make([]ChartSeries, len(props.Series))
+	for i, item := range props.Series {
+		if item.Values == nil {
+			item.Values = []float64{}
+		}
+		series[i] = item
+	}
+	points := make([]ChartPoints, len(props.Points))
+	for i, item := range props.Points {
+		if item.Values == nil {
+			item.Values = [][2]float64{}
+		}
+		points[i] = item
+	}
+	return &Node{
+		Type: NodeChart,
+		Properties: Properties{
+			Kind: string(props.Kind), Alt: props.Alt, Categories: props.Categories,
+			Series: nilIfEmpty(series), Points: nilIfEmpty(points),
+			Stacked: props.Stacked, Horizontal: props.Horizontal, Legend: props.Legend,
+			ValueLabels: props.ValueLabels, Grid: props.Grid, DataTable: props.DataTable,
+			Axis: props.Axis, Style: props.Style, KeepWithNext: props.KeepWithNext,
+			Break: props.Break, ID: props.ID,
+		},
+		Children: []any{},
+	}
+}
+
+func nilIfEmpty[T any](items []T) []T {
+	if len(items) == 0 {
+		return nil
+	}
+	return items
 }
 
 func cell(value any) any {

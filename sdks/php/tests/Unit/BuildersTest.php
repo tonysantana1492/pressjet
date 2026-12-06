@@ -8,6 +8,7 @@ use PHPUnit\Framework\TestCase;
 use Pressjet\Node;
 
 use function Pressjet\barcode;
+use function Pressjet\chart;
 use function Pressjet\document;
 use function Pressjet\image;
 use function Pressjet\page;
@@ -289,6 +290,49 @@ final class BuildersTest extends TestCase
 
         // @phpstan-ignore argument.type (a refused cell is the point of the test)
         table(['Paid'], [[true]]);
+    }
+
+    public function testChartBuildsFromAKindAndData(): void
+    {
+        self::assertSame('{"type":"chart","properties":{"kind":"pie"},"children":[]}', chart('pie')->toJson());
+
+        $chart = chart(
+            'bar',
+            alt: 'Sales',
+            categories: ['A', 'B'],
+            series: [['name' => 'Units', 'values' => [1, 2.5], 'color' => '#2563eb']],
+            stacked: true,
+            grid: false,
+            legend: 'top',
+            axis: ['minimum' => 0, 'title' => 'Units'],
+            style: ['width' => 300],
+            id: 'sales',
+        );
+
+        self::assertSame(
+            '{"type":"chart","properties":{"kind":"bar","alt":"Sales","categories":["A","B"],'
+            . '"series":[{"name":"Units","values":[1,2.5],"color":"#2563eb"}],"stacked":true,"legend":"top",'
+            . '"grid":false,"axis":{"minimum":0,"title":"Units"},"style":{"width":300},"id":"sales"},"children":[]}',
+            $chart->toJson(),
+        );
+        self::assertSame([$chart], page([], $chart)->children);
+        self::assertSame([$chart], view([], $chart)->children);
+    }
+
+    public function testChartRefusesAnUnknownKeyAndAnUnlistedSeries(): void
+    {
+        try {
+            chart('bar', series: [['values' => [1], 'label' => 'x']]);
+            self::fail('an unknown series key was accepted');
+        } catch (\InvalidArgumentException $error) {
+            self::assertStringContainsString('Unknown chart series property "label"', $error->getMessage());
+        }
+
+        $this->expectException(\InvalidArgumentException::class);
+        $this->expectExceptionMessage('A chart series needs `values`, a list');
+
+        // @phpstan-ignore argument.type (a series without values is the point of the test)
+        chart('bar', series: [['name' => 'x']]);
     }
 
     public function testHideOnFirstPageIsAcceptedWhereFixedIs(): void

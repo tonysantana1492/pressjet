@@ -171,6 +171,12 @@ style }`, and each row holds one cell per column (a string, a number, `null` or 
 row repeats on every page and rows never split; `headerStyle`, `rowStyle`, `repeatHeader`,
 `keepWithNext`, `break` and `id` are optional. Tables are not part of the JSON template grammar.
 
+`chart({ kind, ... })` (or `<Chart kind="bar" ... />`) draws a bar, line, area, pie, donut or
+scatter chart: `categories` and `series` (`{ name, values, color }`, or `points` for scatter),
+`stacked`, `horizontal`, `legend`, `valueLabels`, `grid`, `dataTable`, `axis` and `alt`, sized by
+`style.width` and `style.height`. In a JSON template, `chart` is a node whose `categories` and
+each series' `values` may be `["field", name]`. See `docs/guides/charts.md`.
+
 `document()` also takes `lang` (such as `"en"`, needed for PDF/UA-1), `created` (a `Date`, sent as
 RFC 3339 in UTC, or an ISO 8601 string; needed for PDF/A-2b), `conformance` (`"pdf-a-2b"`,
 `"pdf-ua-1"` or both in an array) and `verification`, a code on every page that

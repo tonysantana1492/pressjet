@@ -254,6 +254,27 @@ func TestTableProperties(t *testing.T) {
 	})
 }
 
+func TestChartProperties(t *testing.T) {
+	assertJSONString(t, pressjet.Chart(pressjet.ChartProps{Kind: pressjet.ChartPie}),
+		`{"type":"chart","properties":{"kind":"pie"},"children":[]}`)
+	node := pressjet.Chart(pressjet.ChartProps{
+		Kind: pressjet.ChartBar, Alt: "Sales", Categories: []string{"A", "B"},
+		Series:  []pressjet.ChartSeries{{Name: "Units", Values: []float64{1, 2.5}, Color: "#2563eb"}, {}},
+		Stacked: new(true), Grid: new(false), Legend: pressjet.LegendTop,
+		Axis:  &pressjet.ChartAxis{Minimum: new(0.0), Title: "Units"},
+		Style: &pressjet.Style{Width: pressjet.Pt(300)}, ID: "sales",
+	})
+	assertJSONString(t, node, `{"type":"chart","properties":{"kind":"bar","style":{"width":300},`+
+		`"categories":["A","B"],"series":[{"name":"Units","values":[1,2.5],"color":"#2563eb"},`+
+		`{"values":[]}],"stacked":true,"legend":"top","grid":false,"axis":{"minimum":0,"title":"Units"},`+
+		`"alt":"Sales","id":"sales"},"children":[]}`)
+	scatter := pressjet.Chart(pressjet.ChartProps{
+		Kind: pressjet.ChartScatter, Points: []pressjet.ChartPoints{{Values: [][2]float64{{1, 2}}}},
+	})
+	assertJSONString(t, scatter,
+		`{"type":"chart","properties":{"kind":"scatter","points":[{"values":[[1,2]]}]},"children":[]}`)
+}
+
 func TestHideOnFirstPage(t *testing.T) {
 	assertJSONString(t, pressjet.View(pressjet.ViewProps{Fixed: new(true), HideOnFirstPage: new(true)}),
 		`{"type":"view","properties":{"fixed":true,"hideOnFirstPage":true},"children":[]}`)

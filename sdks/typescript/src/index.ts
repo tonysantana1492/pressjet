@@ -8,6 +8,7 @@
 export {
   DEFAULT_PAGE_NUMBER_TEMPLATE,
   barcode,
+  chart,
   document,
   field,
   image,
@@ -19,6 +20,7 @@ export {
   view,
   type BarcodeOptions,
   type BoxOptions,
+  type ChartOptions,
   type Children,
   type DocumentOptions,
   type ImageOptions,
@@ -46,6 +48,7 @@ export {
 export { type RenderTicket, type TicketOperation, type TicketRequest } from "./tickets.js";
 export {
   Barcode,
+  Chart,
   Document,
   Image,
   Page,
@@ -55,6 +58,7 @@ export {
   Text,
   View,
   type BarcodeProps,
+  type ChartProps,
   type ChildrenProps,
   type DocumentProps,
   type ImageProps,

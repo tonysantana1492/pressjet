@@ -6,7 +6,7 @@ declare(strict_types=1);
  * Builders for Pressjet document trees.
  *
  * ```php
- * use function Pressjet\{document, page, view, text, image, barcode, table, pageNumber};
+ * use function Pressjet\{document, page, view, text, image, barcode, table, chart, pageNumber};
  * ```
  *
  * Children may be strings, numbers (inside text), nodes, or arrays of them, which are flattened;
@@ -154,7 +154,7 @@ function document(array $properties, mixed ...$pages): Document
  * } $properties `size` is LETTER (the default), A4, LEGAL or A5, optionally followed by
  *              `landscape` or `portrait` (`'A4 landscape'`), or a width and a height with
  *              units (`'210mm 297mm'`).
- * @param View|Text|Image|Barcode|Svg|Table|Field|iterable<mixed>|null|false ...$children
+ * @param View|Text|Image|Barcode|Svg|Table|Chart|Field|iterable<mixed>|null|false ...$children
  */
 function page(array $properties, mixed ...$children): Page
 {
@@ -305,7 +305,7 @@ function field(array $properties): Field
  *              tagged (PDF/UA) document (`artifact` leaves decoration out), with `level` (1 to
  *              6) for a heading and `alt` for a figure. `id` (`^[A-Za-z0-9_.:-]{1,64}$`) is a
  *              unique name the layout report lists in its anchors.
- * @param View|Text|Image|Barcode|Svg|Table|iterable<mixed>|null|false ...$children
+ * @param View|Text|Image|Barcode|Svg|Table|Chart|iterable<mixed>|null|false ...$children
  */
 function view(array $properties, mixed ...$children): View
 {
@@ -843,7 +843,7 @@ function svg(
  * }> $columns 1 to 50 columns, left to right: a header string, or an array whose `width` is in
  *             points or a length such as `'25mm'` or `'20%'` and whose `style` applies to every
  *             cell of the column, header included.
- * @param iterable<iterable<string|int|float|View|Text|Image|Barcode|Svg|Table|null>>|null $rows
+ * @param iterable<iterable<string|int|float|View|Text|Image|Barcode|Svg|Table|Chart|null>>|null $rows
  *        One cell per column: a string, a number, null for an empty cell, or a node.
  * @param array{
  *     display?: 'flex'|'block',
@@ -1120,6 +1120,73 @@ function table(
         headerStyle: $headerStyle,
         rowStyle: $rowStyle,
         repeatHeader: $repeatHeader,
+        keepWithNext: $keepWithNext,
+        break: $break,
+        id: $id,
+    );
+}
+
+/**
+ * A bar, line, area, pie, donut or scatter chart, drawn as one figure that never splits across
+ * pages. Give `series` for every kind but scatter, and `points` for scatter; add `alt` (and
+ * `dataTable`) so the chart is accessible.
+ *
+ * @param string $kind `bar`, `line`, `area`, `pie`, `donut` or `scatter`.
+ * @param string|null $alt What the chart shows, for assistive technology. PDF/UA needs it.
+ * @param list<string>|null $categories The category of each value, or each slice's name for a pie
+ *                                      or donut (up to 366).
+ * @param list<array{name?: string, values: list<int|float>, color?: string}>|null $series
+ *        For bar, line, area, pie and donut charts: 1 to 12 series, each with its `values`, one
+ *        per category. A pie or donut takes exactly one.
+ * @param list<array{name?: string, values: list<array{int|float, int|float}>, color?: string}>|null $points
+ *        For scatter charts: 1 to 12 series of `[x, y]` points.
+ * @param bool|null $stacked Each series sits on the ones before it.
+ * @param bool|null $horizontal Bars grow from the left, categories run down the side.
+ * @param 'none'|'top'|'bottom'|'right'|null $legend Where the legend goes.
+ * @param bool|null $valueLabels Write each value at its bar, point or slice.
+ * @param bool|null $grid Grid lines at the axis ticks; `true` when absent.
+ * @param bool|null $dataTable Add an invisible table so tagged output carries every number.
+ * @param array{minimum?: int|float, maximum?: int|float, title?: string}|null $axis The value
+ *        axis.
+ * @param array<mixed>|null $style `width` and `height` are the chart's size in points (by default
+ *                                 360 by 200), `fontSize` the size of its labels.
+ * @param bool|null $keepWithNext No page break between the chart and the next node.
+ * @param bool|null $break Start the chart on a new page.
+ * @param string|null $id A unique name (`^[A-Za-z0-9_.:-]{1,64}$`) the layout report lists in
+ *                        its anchors.
+ */
+function chart(
+    string $kind,
+    ?string $alt = null,
+    ?array $categories = null,
+    ?array $series = null,
+    ?array $points = null,
+    ?bool $stacked = null,
+    ?bool $horizontal = null,
+    ?string $legend = null,
+    ?bool $valueLabels = null,
+    ?bool $grid = null,
+    ?bool $dataTable = null,
+    ?array $axis = null,
+    ?array $style = null,
+    ?bool $keepWithNext = null,
+    ?bool $break = null,
+    ?string $id = null,
+): Chart {
+    return new Chart(
+        kind: $kind,
+        alt: $alt,
+        categories: $categories,
+        series: $series,
+        points: $points,
+        stacked: $stacked,
+        horizontal: $horizontal,
+        legend: $legend,
+        valueLabels: $valueLabels,
+        grid: $grid,
+        dataTable: $dataTable,
+        axis: $axis,
+        style: $style,
         keepWithNext: $keepWithNext,
         break: $break,
         id: $id,

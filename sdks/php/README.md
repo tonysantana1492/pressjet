@@ -53,6 +53,7 @@ use function Pressjet\{document, page, view, text, image, barcode, svg, pageNumb
 | `barcode(string $format, string $value, errorCorrection: ..., columns: ..., style: ..., fixed: ..., hideOnFirstPage: ..., wrap: ..., break: ..., keepWithNext: ..., role: ..., alt: ..., id: ...)` | named arguments | none |
 | `svg(string $src, style: ..., fixed: ..., hideOnFirstPage: ..., wrap: ..., break: ..., keepWithNext: ..., role: ..., alt: ..., id: ..., href: ...)` | named arguments | none |
 | `table(array $columns, ?iterable $rows, style: ..., headerStyle: ..., rowStyle: ..., repeatHeader: ..., keepWithNext: ..., break: ..., id: ...)` | named arguments | none; cells are strings, numbers, null or nodes |
+| `chart(string $kind, alt: ..., categories: ..., series: ..., points: ..., stacked: ..., horizontal: ..., legend: ..., valueLabels: ..., grid: ..., dataTable: ..., axis: ..., style: ..., keepWithNext: ..., break: ..., id: ...)` | named arguments | none; `series` are arrays of `values` with optional `name` and `color`, `points` for scatter |
 | `pageNumber(string $template = '{pageNumber} / {totalPages}', style: ..., fixed: true, hideOnFirstPage: ...)` | named arguments | none |
 
 - `fixed` repeats a node on every page its parent spans (headers, footers), `wrap: false` keeps it

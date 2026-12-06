@@ -8,12 +8,14 @@ from conftest import SPEC, load_fixture
 
 from pressjet import (
     BarcodeProperties,
+    ChartProperties,
     DiagnosticCode,
     DocumentNode,
     Style,
     SvgProperties,
     VerificationSettings,
     barcode,
+    chart,
     document,
     image,
     page,
@@ -322,6 +324,107 @@ def build_paint() -> DocumentNode:
 
 def test_paint_matches_the_fixture_as_json() -> None:
     assert json.loads(json.dumps(build_paint())) == load_fixture("paint.document.json")
+
+
+def build_charts() -> DocumentNode:
+    return document(
+        page(
+            text(
+                "Quarterly report",
+                role="heading",
+                level=1,
+                style={"fontSize": 20, "fontWeight": "bold"},
+            ),
+            chart(
+                "bar",
+                alt=(
+                    "Revenue and costs by quarter in thousands of dollars: "
+                    "revenue grows from 120 to 210, costs from 90 to 130."
+                ),
+                categories=["Q1", "Q2", "Q3", "Q4"],
+                series=[
+                    {"name": "Revenue", "values": [120, 150, 180, 210], "color": "#2563eb"},
+                    {"name": "Costs", "values": [90, 100, 115, 130]},
+                ],
+                legend="top",
+                data_table=True,
+                axis={"minimum": 0, "title": "USD thousands"},
+                style={"width": 460, "height": 220},
+                id="revenue",
+            ),
+            chart(
+                "bar",
+                alt="Orders by region and channel, stacked: the north leads with 70 orders.",
+                categories=["North", "South", "West"],
+                series=[
+                    {"name": "Web", "values": [40, 25, 30]},
+                    {"name": "Store", "values": [20, 30, 15]},
+                    {"name": "Phone", "values": [10, 5, 12]},
+                ],
+                stacked=True,
+                horizontal=True,
+                legend="bottom",
+                value_labels=True,
+                style={"width": 460, "height": 200},
+            ),
+            chart(
+                "line",
+                alt="Visits per month rise from 12 thousand in January to 31 thousand in June.",
+                categories=["Jan", "Feb", "Mar", "Apr", "May", "Jun"],
+                series=[{"name": "Visits", "values": [12, 15, 14, 22, 27, 31], "color": "#10b981"}],
+                value_labels=True,
+                grid=False,
+                style={"width": 460, "height": 180},
+            ),
+            chart(
+                "pie",
+                alt=(
+                    "Share of sales by product: hardware 55 percent, software 30 percent, "
+                    "services 15 percent."
+                ),
+                categories=["Hardware", "Software", "Services"],
+                series=[{"name": "Share", "values": [55, 30, 15]}],
+                legend="right",
+                value_labels=True,
+                style={"width": 300, "height": 180},
+            ),
+            chart(
+                "scatter",
+                alt="Weight against height for two groups; both rise together.",
+                points=[
+                    {"name": "Group A", "values": [(150, 52), (160, 58), (170, 66), (180, 77)]},
+                    {"name": "Group B", "values": [(155, 50), (165, 59), (175, 64), (185, 80)]},
+                ],
+                legend="bottom",
+                axis={"title": "Weight (kg)"},
+                style={"width": 360, "height": 220},
+            ),
+            size="LETTER",
+            style={
+                "padding": 54,
+                "fontFamily": "Archivo",
+                "fontSize": 10.5,
+                "lineHeight": 1.4,
+                "color": "#0f172a",
+                "gap": 14,
+            },
+        ),
+        title="Charts fixture",
+        lang="en-US",
+    )
+
+
+def test_charts_match_the_fixture_as_json() -> None:
+    assert json.loads(json.dumps(build_charts())) == load_fixture("charts.document.json")
+
+
+def test_chart_keys_match_the_document_schema() -> None:
+    schema = json.loads((SPEC / "document.schema.json").read_text(encoding="utf-8"))
+    chart_schema = schema["$defs"]["chart"]["properties"]["properties"]
+    assert ChartProperties.__required_keys__ == frozenset(chart_schema["required"])
+    assert ChartProperties.__required_keys__ | ChartProperties.__optional_keys__ == frozenset(
+        chart_schema["properties"]
+    )
 
 
 def test_svg_and_style_keys_match_the_document_schema() -> None:
