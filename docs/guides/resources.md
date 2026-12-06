@@ -1,5 +1,7 @@
 # Fonts and images
 
+PressJet embeds the fonts and images you supply in each PDF. It includes Helvetica, Times, Courier and Archivo with real bold and italic, accepts your own TrueType and OpenType fonts per request or per server, and falls back automatically for characters a face lacks. Images can be PNG, JPEG or SVG.
+
 Keep the input and assets together. PressJet's HTML renderer reads resources supplied by the caller. It uses the exact name in an image's `src` to look up a request attachment.
 
 ## Attach an image

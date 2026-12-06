@@ -1,5 +1,7 @@
 # Choose where to run PressJet
 
+PressJet runs in five places: the `pressjet` CLI on Linux and macOS, an HTTP server you deploy with Docker, Kubernetes or Vercel, the Node.js SDK's local renderer, the Rust crate inside your process, and WebAssembly in browsers and edge workers. All of them use the same engine and produce the same PDFs.
+
 Start with the place that already owns the document data. An export button in an offline web app and a billing service that runs every night have different requirements.
 
 | Mode | Use it when | What runs where |

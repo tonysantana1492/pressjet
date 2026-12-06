@@ -1,5 +1,7 @@
 # Migrate from Gotenberg
 
+PressJet replaces Gotenberg's Chromium HTML route with a native engine: on a 500-item invoice it took a median 52.73 ms against 536.87 ms, with 26 MiB of memory against 573 MiB. You send the same populated HTML to `POST /v1/html`. [PressJet vs Gotenberg](../vs/gotenberg.md)
+
 For a Chromium HTML workflow in Gotenberg, keep the populated HTML and replace the API request. If the existing pipeline converts URLs or uses LibreOffice to convert office documents, plan a separate step for fetching HTML or converting those files. This guide covers print-ready HTML and PDF post-processing.
 
 ## Replace the HTML request

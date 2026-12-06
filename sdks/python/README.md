@@ -2,16 +2,18 @@
 
 <!-- mcp-name: dev.pressjet/pressjet -->
 
-**Beta 9** · [Install this SDK from the versioned GitHub release](https://github.com/tonysantana1492/pressjet/blob/main/docs/beta.md#choose-an-sdk).
+**Beta 9** · [Documentation](https://pressjet.dev/docs/sdks/python/) · [What PressJet does](https://pressjet.dev/docs/features/)
 
-The official Python SDK for [PressJet](https://github.com/tonysantana1492/pressjet), an open PDF
-rendering service. Build a document tree with plain functions and render it to PDF, preview it as
-images, draw flows, merge, rasterize and sign PDFs.
+The official Python SDK for [PressJet](https://pressjet.dev/), self-hosted PDF infrastructure.
+Render PDFs from HTML or a document tree built with plain functions, render stored templates one at
+a time or in batches, preview, merge, overlay, rasterize, encrypt and sign PDFs (PAdES), and run
+e-signature agreements stored in your own database. The Linux and macOS wheels also install the
+`pressjet` CLI and its MCP server.
 
 - Python 3.11+, fully typed (`py.typed`), no dependencies beyond the standard library.
 - A synchronous `Client` and an `asyncio` `AsyncClient` with the same methods.
 - Retries, timeouts and typed errors as described in the
-  [SDK design](https://github.com/tonysantana1492/pressjet/blob/main/docs/sdk-design.md).
+  [SDK design](https://pressjet.dev/docs/sdk-design/).
 
 ## Install
 
@@ -235,6 +237,31 @@ It runs the standard-library HTTP transport in a worker thread with `asyncio.to_
 never block the event loop and the package keeps zero dependencies. Cancelling a call stops
 waiting at once; the worker thread finishes the HTTP exchange in the background, bounded by the
 timeout.
+
+## Templates, saved documents and batches
+
+Render a template stored on your server by its ID, keep the PDF on the server, or render many
+records in the background. [Templates](https://pressjet.dev/docs/templates/) · [Template registry](https://pressjet.dev/docs/guides/template-registry/)
+
+```python
+pdf = client.render_template("invoice", {"number": "INV-1042", "items": items})
+
+saved = client.documents.render_template("invoice", data, metadata={"customer": "42"})
+pdf = client.documents.pdf(saved.id)
+
+queued = client.batches.render("invoice", records, output="merged")
+batch = client.batches.get(queued.id)  # poll until batch.state is not "running"
+```
+
+| Method | Returns |
+| --- | --- |
+| `render_template(id, data)` | The PDF from `POST /v1/templates/{id}/render` |
+| `documents.render_template(id, data, metadata=None)` | A saved document; also `documents.generate`, `documents.html`, `get`, `pdf`, `list`, `delete` |
+| `batches.render(id, records, output=None, idempotency_key=None, webhook=False)` | A queued batch of up to 10,000 records, `"files"` or `"merged"` |
+| `batches.get(id)` | The batch state, counts, errors and document IDs |
+
+`AsyncClient` has the same methods. Saved documents and batches need the server's durable jobs
+database.
 
 ## PAdES signatures, validation and encryption
 

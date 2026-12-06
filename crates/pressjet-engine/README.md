@@ -2,7 +2,9 @@
 
 The rendering engine behind [PressJet](https://github.com/tonysantana1492/pressjet): documents
 described as a tree of pages, views, text and images, laid out with flexbox, paginated and written as
-PDF. It also draws flowing text, rasterizes, merges and signs PDFs.
+PDF. It also produces PDF/A, PDF/UA and Factur-X files, fillable forms, barcodes and charts, and
+draws flowing text, rasterizes, merges, overlays, redacts, encrypts and signs PDFs.
+[Documentation](https://pressjet.dev/docs/)
 
 The engine is pure computation: no files, no network, no threads. Fonts are compiled in, and every
 input is validated against closed sets and bounded by `Limits`, so it can render documents from
@@ -35,5 +37,5 @@ To track `main` instead of a release, depend on the Git repository:
 pressjet-engine = { git = "https://github.com/tonysantana1492/pressjet" }
 ```
 
-Licensed under the [Functional Source License 1.1](../../LICENSE.md) (FSL-1.1-ALv2); see
-[docs/licensing.md](../../docs/licensing.md).
+Licensed under the [Functional Source License 1.1](https://github.com/tonysantana1492/pressjet/blob/main/LICENSE.md) (FSL-1.1-ALv2); see
+[docs/licensing.md](https://pressjet.dev/docs/licensing/).

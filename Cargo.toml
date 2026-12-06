@@ -10,7 +10,9 @@ license-file = "LICENSE.md"
 publish = false
 repository = "https://github.com/tonysantana1492/pressjet"
 authors = ["Tony Santana"]
-keywords = ["pdf", "layout", "flexbox", "render", "document"]
+homepage = "https://pressjet.dev/"
+documentation = "https://pressjet.dev/docs/"
+keywords = ["pdf", "pdf-generation", "html-to-pdf", "layout", "document"]
 categories = ["rendering", "text-processing"]
 
 [workspace.dependencies]

@@ -1,0 +1,246 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <meta name="theme-color" content="#f7f5ee" />
+    <title>PressJet FAQ · Templates, signing, standards and licensing</title>
+    <link rel="icon" href="../pressjet-icon.svg" />
+    <link rel="preload" href="../assets/fonts/Geist-Variable.woff2" as="font" type="font/woff2" crossorigin />
+    <link rel="stylesheet" href="../assets/site.css" />
+    <link rel="stylesheet" href="../assets/press.css" />
+    <link rel="canonical" href="https://pressjet.dev/faq/" />
+    <meta name="description" content="Answers about PressJet: templates, Docusign-style e-signature workflows, your own database, HTML without a browser, licensing, hosting, SDKs, PDF/A and PDF/UA, PDF editing, PAdES signatures, AI agents and performance." />
+    <meta property="og:type" content="website" />
+    <meta property="og:url" content="https://pressjet.dev/faq/" />
+    <meta property="og:title" content="PressJet FAQ · Templates, signing, standards and licensing" />
+    <meta property="og:description" content="Answers about PressJet: templates, Docusign-style e-signature workflows, your own database, HTML without a browser, licensing, hosting, SDKs, PDF/A and PDF/UA, PDF editing, PAdES signatures, AI agents and performance." />
+    <meta property="og:site_name" content="PressJet" />
+    <meta property="og:image" content="https://pressjet.dev/assets/pressjet-social-invoice-batch.jpg" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:image" content="https://pressjet.dev/assets/pressjet-social-invoice-batch.jpg" />
+    <!-- BEGIN GENERATED FAQ-JSONLD -->
+
+    <script type="application/ld+json">
+    {
+      "@context": "https://schema.org",
+      "@type": "FAQPage",
+      "mainEntity": [
+        {
+          "@type": "Question",
+          "name": "What is PressJet?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "PressJet is self-hosted PDF infrastructure written in Rust. It renders PDFs from JSON or HTML with print CSS without a browser, fills reusable templates with data, merges, stamps, redacts, encrypts and fills forms in existing PDFs, produces PDF/A, PDF/UA and Factur-X files, signs PDFs with PAdES certificates, and runs multi-signer electronic signature workflows. It runs as a CLI, an HTTP server, a Rust library or WebAssembly, with SDKs for TypeScript, Python, Go, PHP and Rust and an MCP server for AI agents."
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "Does PressJet have templates?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "Yes. A template is a JSON layout whose text, images, barcodes and charts bind to data fields and whose lists repeat across pages. Render templates with the CLI, every SDK, MCP or POST /v1/templates/{id}/render; store them on the server in a directory or a versioned registry with preview, activation and rollback; render up to 10,000 records in one batch; and design them in the visual template builder in the browser."
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "Can PressJet replace Docusign for electronic signatures?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "For many teams, yes, on their own infrastructure. PressJet Cloud sends envelopes of up to 16 PDFs to up to 128 recipients with signer, approver, witness, reader and copy roles, with reminders, deadlines, delegation, email and access codes, embedded signing, signed webhooks, envelope templates, CSV bulk send, public forms, teams with OIDC single sign-on and MFA, an audit chain, PAdES B-LTA seals, and advanced and qualified signatures through eID Easy and CSC. It does not send SMS or offer mobile apps, and it is self-hosted rather than managed."
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "Can I keep signing data in my own database?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "Yes, with the Signing API. PressJet processes each step of an agreement and returns its sealed state and the effects to perform; your application stores the state in its own database and sends the notifications. No adapter is needed: any database that saves a JSON value under a key with a version check works. The flow is tested in CI with PostgreSQL, MySQL and MongoDB, and a runnable example uses SQLite."
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "Does PressJet need a headless browser or run JavaScript?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "No. PressJet compiles HTML and print CSS into its own layout engine, the same one that renders JSON documents. It does not start a browser, run page JavaScript or fetch URLs, which keeps renders fast, predictable and safe for untrusted input. To print live web pages that need JavaScript, use a browser-based tool."
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "Is PressJet free? What is the license?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "PressJet is free to self-host, including for commercial products that render their own documents. The engine and server use the Functional Source License (FSL-1.1-ALv2), which forbids offering PressJet as a competing hosted service and turns each release into Apache 2.0 two years after it is published. The SDKs, specifications and documentation are Apache 2.0."
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "Is there a hosted PressJet service?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "Not yet. PressJet runs on your infrastructure: Docker, Docker Compose, Kubernetes with a Helm chart, Vercel, or the Linux and macOS binaries. Despite its name, PressJet Cloud is a signing platform you deploy yourself, not a hosted service."
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "Which languages and runtimes does PressJet support?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "SDKs for TypeScript and JavaScript (with JSX components and a local renderer), Python (sync and async), Go and PHP call the HTTP API; the Rust crate runs in your process; and the WebAssembly renderer runs in browsers, Node.js and edge workers, with adapters for React, Preact, Vue, Svelte and react-pdf components. The CLI runs on Linux and macOS, and on Windows through WSL 2."
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "Which PDF standards does PressJet produce?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "PDF/A-2b, PDF/A-3b, PDF/A-4 and PDF/A-4f for archiving, PDF/UA-1 and PDF/UA-2 for accessibility, alone or combined, and Factur-X and ZUGFeRD e-invoices. Outputs are validated with veraPDF in CI. PressJet does not produce PDF/X and does not convert existing PDFs to PDF/A."
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "Can PressJet edit existing PDFs?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "Yes. Over HTTP, the SDKs and the CLI it merges PDFs, paints stamps, signature images and watermarks over pages, rasterizes pages to images, encrypts with AES-256 and permissions, and signs. The CLI and Rust also redact content permanently and flatten forms, and Rust fills form fields. Reordering, rotating, splitting and extracting pages run in the browser packet builder, Rust and WebAssembly."
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "What digital signatures does PressJet support?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "PAdES B-B, B-T, B-LT and B-LTA with RSA, RSA-PSS and ECDSA, DocMDP certification, sequential approvals, archive renewal and offline validation, with RFC 3161 timestamps and OCSP or CRL data embedded for long-term validation. The server signs with a PKCS#12 certificate; the Rust SDK can also use keys in a PKCS#11 HSM, AWS KMS, Azure Key Vault or Google Cloud KMS, or a remote signer."
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "Can AI agents use PressJet?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "Yes. The MCP server (stdio or HTTP) lets an agent check, render, preview, merge and sign documents, the layout check returns each problem with a JSON Pointer to the node to fix, and an Agent Skill and Claude Code plugin teach the format. One command installs the CLI and connects it to Claude Code, Codex and Cursor: curl -fsSL https://pressjet.dev/install.sh | sh."
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "How fast is PressJet?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "On a 500-item invoice over HTTP, PressJet took a median 52.73 ms from JSON and 108.21 ms from HTML, with about 26 MiB of memory. In the same run Gotenberg took 536.87 ms, Browserless Chromium 804.84 ms, WeasyPrint 2,419.25 ms and react-pdf 2,524.93 ms. The method, versions and raw data are published so you can reproduce them."
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "How does PressJet compare with Gotenberg, Forme, WeasyPrint or react-pdf?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "PressJet renders without a browser like Forme and WeasyPrint, and adds templates with a versioned registry, PDF operations, Factur-X, PAdES B-LTA and electronic signature workflows. Gotenberg converts Office files and live web pages, which PressJet does not; Forme offers a managed API and an MIT license. Each comparison page says where the alternative is the better choice."
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "What does PressJet not do?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "It does not run JavaScript or load web pages by URL, convert Office or Markdown files, convert existing PDFs to PDF/A or PDF/UA, produce PDF/X, send SMS, offer SAML sign-in or a hosted service, or show its signing pages in languages other than English."
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "Is PressJet ready for production?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "PressJet is in public beta (Beta 9). Every feature in the documentation ships in the release image and packages, with automated tests and published benchmarks. APIs can still change between betas, so pin a version and read the changelog before upgrading."
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "Where can I ask questions or report a bug?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "Ask questions and share ideas in GitHub Discussions at https://github.com/tonysantana1492/pressjet/discussions, and report bugs in GitHub Issues at https://github.com/tonysantana1492/pressjet/issues."
+          }
+        }
+      ]
+    }
+    </script>
+
+<!-- END GENERATED FAQ-JSONLD -->
+  </head>
+  <body class="press" data-nav="">
+    <!-- site-header -->
+    <a class="skip" href="#main">Skip to content</a>
+    <header class="site-header">
+      <div class="bar">
+        <a class="brand" href="../"><img src="../pressjet-icon.svg" alt="" width="34" height="34" />PressJet</a>
+        <nav class="site-nav" aria-label="Main"><a href="../benchmarks/">Benchmarks</a><a href="../use-cases/">Use cases</a><a href="../features/">Features</a><a href="../templates/">Templates</a><a href="../signing/">Signing</a><a href="../playground/">Playground</a><a href="../docs/">Docs</a><a href="../blog/">Blog</a></nav>
+        <div class="header-actions">
+          <a class="gh" href="https://github.com/tonysantana1492/pressjet">GitHub<span class="ext" aria-hidden="true"></span></a>
+          <a class="btn ink sm" href="../get-started/">Get started</a>
+          <button class="menu-toggle" type="button" aria-expanded="false" aria-controls="mobile-menu" aria-label="Open menu"><svg class="open" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg><svg class="close" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+        </div>
+      </div>
+      <nav class="mobile-menu" id="mobile-menu" aria-label="Main menu" hidden><a class="item" href="../benchmarks/">Benchmarks</a><a class="item" href="../use-cases/">Use cases</a><a class="item" href="../features/">Features</a><a class="item" href="../templates/">Templates</a><a class="item" href="../signing/">Signing</a><a class="item" href="../playground/">Playground</a><a class="item" href="../docs/">Docs</a><a class="item" href="../blog/">Blog</a><div class="row"><a class="btn sm" href="https://github.com/tonysantana1492/pressjet">GitHub<span class="ext" aria-hidden="true"></span></a><a class="btn sm" href="../beta.html">Install beta</a></div></nav>
+    </header>
+    <!-- /site-header -->
+    <main id="main">
+      <section class="press-head" aria-labelledby="faq-title">
+        <div class="wrap">
+          <nav class="masthead" aria-label="Breadcrumb">
+            <span class="crumbs"><a href="../">PressJet</a><i aria-hidden="true">/</i><b aria-current="page">FAQ</b></span>
+            <span class="news"><span>templates</span><span class="star" aria-hidden="true">✦</span><span>signing</span><span class="star" aria-hidden="true">✦</span><span>licensing</span></span>
+            <a class="log" href="../docs/comparison/">Compare alternatives →</a>
+          </nav>
+          <div class="press-hero features-hero">
+            <div class="press-hero-copy">
+              <span class="pj-eyebrow">Questions and answers</span>
+              <h1 class="pj-h1" id="faq-title">Frequently asked <em>questions</em><span class="pj-dot">.</span></h1>
+              <p class="pj-lede">What PressJet does, what it does not do, and how it compares. Each answer links to the guide with the details.</p>
+            </div>
+          </div>
+        </div>
+      </section>
+      <section class="wrap stack faq-list" style="padding-block: 32px 80px; gap: 28px; max-width: 860px">
+        <!-- BEGIN GENERATED FAQ -->
+
+        <article class="faq-item"><h2 class="h3">What is PressJet?</h2><p>PressJet is self-hosted PDF infrastructure written in Rust. It renders PDFs from JSON or HTML with print CSS without a browser, fills reusable templates with data, merges, stamps, redacts, encrypts and fills forms in existing PDFs, produces PDF/A, PDF/UA and Factur-X files, signs PDFs with PAdES certificates, and runs multi-signer electronic signature workflows. It runs as a CLI, an HTTP server, a Rust library or WebAssembly, with SDKs for TypeScript, Python, Go, PHP and Rust and an MCP server for AI agents.</p><a class="card-action" href="../docs/features/">Read more →</a></article>
+        <article class="faq-item"><h2 class="h3">Does PressJet have templates?</h2><p>Yes. A template is a JSON layout whose text, images, barcodes and charts bind to data fields and whose lists repeat across pages. Render templates with the CLI, every SDK, MCP or POST /v1/templates/{id}/render; store them on the server in a directory or a versioned registry with preview, activation and rollback; render up to 10,000 records in one batch; and design them in the visual template builder in the browser.</p><a class="card-action" href="../docs/templates/">Read more →</a></article>
+        <article class="faq-item"><h2 class="h3">Can PressJet replace Docusign for electronic signatures?</h2><p>For many teams, yes, on their own infrastructure. PressJet Cloud sends envelopes of up to 16 PDFs to up to 128 recipients with signer, approver, witness, reader and copy roles, with reminders, deadlines, delegation, email and access codes, embedded signing, signed webhooks, envelope templates, CSV bulk send, public forms, teams with OIDC single sign-on and MFA, an audit chain, PAdES B-LTA seals, and advanced and qualified signatures through eID Easy and CSC. It does not send SMS or offer mobile apps, and it is self-hosted rather than managed.</p><a class="card-action" href="../docs/signing-workflows/">Read more →</a></article>
+        <article class="faq-item"><h2 class="h3">Can I keep signing data in my own database?</h2><p>Yes, with the Signing API. PressJet processes each step of an agreement and returns its sealed state and the effects to perform; your application stores the state in its own database and sends the notifications. No adapter is needed: any database that saves a JSON value under a key with a version check works. The flow is tested in CI with PostgreSQL, MySQL and MongoDB, and a runnable example uses SQLite.</p><a class="card-action" href="../docs/integrations/databases/">Read more →</a></article>
+        <article class="faq-item"><h2 class="h3">Does PressJet need a headless browser or run JavaScript?</h2><p>No. PressJet compiles HTML and print CSS into its own layout engine, the same one that renders JSON documents. It does not start a browser, run page JavaScript or fetch URLs, which keeps renders fast, predictable and safe for untrusted input. To print live web pages that need JavaScript, use a browser-based tool.</p><a class="card-action" href="../docs/html/">Read more →</a></article>
+        <article class="faq-item"><h2 class="h3">Is PressJet free? What is the license?</h2><p>PressJet is free to self-host, including for commercial products that render their own documents. The engine and server use the Functional Source License (FSL-1.1-ALv2), which forbids offering PressJet as a competing hosted service and turns each release into Apache 2.0 two years after it is published. The SDKs, specifications and documentation are Apache 2.0.</p><a class="card-action" href="../docs/licensing/">Read more →</a></article>
+        <article class="faq-item"><h2 class="h3">Is there a hosted PressJet service?</h2><p>Not yet. PressJet runs on your infrastructure: Docker, Docker Compose, Kubernetes with a Helm chart, Vercel, or the Linux and macOS binaries. Despite its name, PressJet Cloud is a signing platform you deploy yourself, not a hosted service.</p><a class="card-action" href="../docs/self-hosting/">Read more →</a></article>
+        <article class="faq-item"><h2 class="h3">Which languages and runtimes does PressJet support?</h2><p>SDKs for TypeScript and JavaScript (with JSX components and a local renderer), Python (sync and async), Go and PHP call the HTTP API; the Rust crate runs in your process; and the WebAssembly renderer runs in browsers, Node.js and edge workers, with adapters for React, Preact, Vue, Svelte and react-pdf components. The CLI runs on Linux and macOS, and on Windows through WSL 2.</p><a class="card-action" href="../docs/sdks/">Read more →</a></article>
+        <article class="faq-item"><h2 class="h3">Which PDF standards does PressJet produce?</h2><p>PDF/A-2b, PDF/A-3b, PDF/A-4 and PDF/A-4f for archiving, PDF/UA-1 and PDF/UA-2 for accessibility, alone or combined, and Factur-X and ZUGFeRD e-invoices. Outputs are validated with veraPDF in CI. PressJet does not produce PDF/X and does not convert existing PDFs to PDF/A.</p><a class="card-action" href="../docs/standards/">Read more →</a></article>
+        <article class="faq-item"><h2 class="h3">Can PressJet edit existing PDFs?</h2><p>Yes. Over HTTP, the SDKs and the CLI it merges PDFs, paints stamps, signature images and watermarks over pages, rasterizes pages to images, encrypts with AES-256 and permissions, and signs. The CLI and Rust also redact content permanently and flatten forms, and Rust fills form fields. Reordering, rotating, splitting and extracting pages run in the browser packet builder, Rust and WebAssembly.</p><a class="card-action" href="../docs/pdf-operations/">Read more →</a></article>
+        <article class="faq-item"><h2 class="h3">What digital signatures does PressJet support?</h2><p>PAdES B-B, B-T, B-LT and B-LTA with RSA, RSA-PSS and ECDSA, DocMDP certification, sequential approvals, archive renewal and offline validation, with RFC 3161 timestamps and OCSP or CRL data embedded for long-term validation. The server signs with a PKCS#12 certificate; the Rust SDK can also use keys in a PKCS#11 HSM, AWS KMS, Azure Key Vault or Google Cloud KMS, or a remote signer.</p><a class="card-action" href="../docs/pdf-signatures/">Read more →</a></article>
+        <article class="faq-item"><h2 class="h3">Can AI agents use PressJet?</h2><p>Yes. The MCP server (stdio or HTTP) lets an agent check, render, preview, merge and sign documents, the layout check returns each problem with a JSON Pointer to the node to fix, and an Agent Skill and Claude Code plugin teach the format. One command installs the CLI and connects it to Claude Code, Codex and Cursor: curl -fsSL https://pressjet.dev/install.sh | sh.</p><a class="card-action" href="../docs/agents/">Read more →</a></article>
+        <article class="faq-item"><h2 class="h3">How fast is PressJet?</h2><p>On a 500-item invoice over HTTP, PressJet took a median 52.73 ms from JSON and 108.21 ms from HTML, with about 26 MiB of memory. In the same run Gotenberg took 536.87 ms, Browserless Chromium 804.84 ms, WeasyPrint 2,419.25 ms and react-pdf 2,524.93 ms. The method, versions and raw data are published so you can reproduce them.</p><a class="card-action" href="../docs/performance/">Read more →</a></article>
+        <article class="faq-item"><h2 class="h3">How does PressJet compare with Gotenberg, Forme, WeasyPrint or react-pdf?</h2><p>PressJet renders without a browser like Forme and WeasyPrint, and adds templates with a versioned registry, PDF operations, Factur-X, PAdES B-LTA and electronic signature workflows. Gotenberg converts Office files and live web pages, which PressJet does not; Forme offers a managed API and an MIT license. Each comparison page says where the alternative is the better choice.</p><a class="card-action" href="../docs/comparison/">Read more →</a></article>
+        <article class="faq-item"><h2 class="h3">What does PressJet not do?</h2><p>It does not run JavaScript or load web pages by URL, convert Office or Markdown files, convert existing PDFs to PDF/A or PDF/UA, produce PDF/X, send SMS, offer SAML sign-in or a hosted service, or show its signing pages in languages other than English.</p><a class="card-action" href="../docs/features/#what-pressjet-does-not-do">Read more →</a></article>
+        <article class="faq-item"><h2 class="h3">Is PressJet ready for production?</h2><p>PressJet is in public beta (Beta 9). Every feature in the documentation ships in the release image and packages, with automated tests and published benchmarks. APIs can still change between betas, so pin a version and read the changelog before upgrading.</p><a class="card-action" href="../docs/changelog/">Read more →</a></article>
+        <article class="faq-item"><h2 class="h3">Where can I ask questions or report a bug?</h2><p>Ask questions and share ideas in GitHub Discussions at https://github.com/tonysantana1492/pressjet/discussions, and report bugs in GitHub Issues at https://github.com/tonysantana1492/pressjet/issues.</p><a class="card-action" href="../docs/">Read more →</a></article>
+
+<!-- END GENERATED FAQ -->
+      </section>
+    </main>
+    <!-- site-footer -->
+    <footer class="site-footer">
+      <div class="wrap">
+        <div class="footer-cols">
+          <div class="footer-about">
+            <a class="brand" href="../"><img src="../pressjet-icon.svg" alt="" width="30" height="30" />PressJet</a>
+            <span>Self-hosted PDF infrastructure: render JSON and HTML, fill templates, edit and sign PDFs, and run e-signature workflows.</span>
+          </div>
+          <nav aria-label="Product"><b>Product</b><a href="../features/">Features</a><a href="../templates/">Templates</a><a href="../signing/">Signing</a><a href="../benchmarks/">Benchmarks</a><a href="../playground/">Playground</a><a href="../template-builder/">Template builder</a><a href="../tools/">All tools</a><a href="../pricing/">Pricing</a></nav>
+          <nav aria-label="Developers"><b>Developers</b><a href="../get-started/">Get started</a><a href="../beta.html">Install beta</a><a href="../docs/">Docs</a><a href="../docs/changelog/">Changelog</a><a href="../html-to-pdf/">HTML to PDF</a><a href="https://github.com/tonysantana1492/pressjet">GitHub</a></nav>
+          <nav aria-label="Learn"><b>Learn</b><a href="../use-cases/">Use cases</a><a href="../faq/">FAQ</a><a href="../compare/">Compare</a><a href="../digital-signatures/">Digital signatures</a><a href="../blog/">Blog</a><a href="https://github.com/tonysantana1492/pressjet/discussions">Discussions</a><a href="https://github.com/sponsors/tonysantana1492">Sponsor</a></nav>
+        </div>
+        <div class="footer-base"><span>© 2026 Tony Santana. PressJet is a project by <a href="https://tonysantana.dev" rel="author">Tony Santana</a>.</span><a href="../assets/NOTICES.txt">Logo and font notices</a></div>
+      </div>
+    </footer>
+    <!-- /site-footer -->
+    <script type="module" src="../assets/common.js"></script>
+  </body>
+</html>

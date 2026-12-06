@@ -1,5 +1,7 @@
 # Render and preview PDFs
 
+Render a JSON document with `POST /v1/generate`, HTML with `POST /v1/html` or a stored template with `POST /v1/templates/{id}/render`, and preview any of them as PNG pages with `POST /v1/preview`.
+
 Use the server from the [quickstart](../quickstart.md). These shell examples use curl, jq, and the same `PRESSJET_API_KEY` that the server has configured.
 
 ## Print HTML

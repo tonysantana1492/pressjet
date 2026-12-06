@@ -1,5 +1,7 @@
 # Release notes and availability
 
+What each PressJet release contains and which version each package registry carries. Beta 9 is on GitHub Releases, the server image, npm, PyPI, crates.io and the Go module; the [changelog](changelog.md) lists every change.
+
 The latest tagged GitHub release is **v0.1.0-beta.9**. The documentation site builds from
 `main`. Pin deployments and SDKs to an artifact version.
 [GitHub releases](https://github.com/tonysantana1492/pressjet/releases) · [Workspace manifest](../Cargo.toml) · [Changelog](changelog.md)

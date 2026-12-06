@@ -5,13 +5,13 @@ build-backend = "hatchling.build"
 [project]
 name = "pressjet"
 dynamic = ["version"]
-description = "Official Python SDK for PressJet, an open PDF rendering service."
+description = "Generate PDFs from HTML or JSON in Python with sync and asyncio clients: templates, merge, overlay, rasterize, PDF/A and PDF/UA, Factur-X, PAdES signing and e-signature workflows. Platform wheels include the pressjet CLI and MCP server."
 readme = "README.md"
 license = "Apache-2.0"
 license-files = ["LICENSE"]
 requires-python = ">=3.11"
 authors = [{ name = "Tony Santana" }]
-keywords = ["pdf", "pdf-generation", "rendering", "pressjet"]
+keywords = ["pdf", "pdf-generation", "html-to-pdf", "pdf-templates", "invoice", "report", "pdf-merge", "pdf-a", "pdf-ua", "factur-x", "zugferd", "pades", "digital-signature", "esignature", "asyncio", "mcp", "mcp-server", "cli", "pressjet"]
 classifiers = [
   "Development Status :: 4 - Beta",
   "Intended Audience :: Developers",
@@ -23,7 +23,14 @@ classifiers = [
   "Programming Language :: Python :: 3.13",
   "Programming Language :: Python :: 3.14",
   "Programming Language :: Python :: 3.15",
+  "Environment :: Console",
+  "Framework :: AsyncIO",
+  "Topic :: Office/Business",
   "Topic :: Printing",
+  "Topic :: Multimedia :: Graphics :: Graphics Conversion",
+  "Topic :: Security :: Cryptography",
+  "Topic :: Software Development :: Libraries :: Python Modules",
+  "Topic :: Text Processing :: Markup :: HTML",
   "Typing :: Typed",
 ]
 dependencies = []
@@ -37,9 +44,11 @@ dev = [
 ]
 
 [project.urls]
-Homepage = "https://github.com/tonysantana1492/pressjet"
+Homepage = "https://pressjet.dev/"
+Documentation = "https://pressjet.dev/docs/sdks/python/"
+Changelog = "https://pressjet.dev/docs/changelog/"
 Source = "https://github.com/tonysantana1492/pressjet/tree/main/sdks/python"
-Documentation = "https://github.com/tonysantana1492/pressjet/blob/main/docs/sdk-design.md"
+Issues = "https://github.com/tonysantana1492/pressjet/issues"
 
 [tool.hatch.version]
 path = "src/pressjet/_version.py"

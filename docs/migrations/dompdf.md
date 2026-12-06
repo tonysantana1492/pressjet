@@ -1,5 +1,7 @@
 # Migrate from Dompdf
 
+PressJet replaces Dompdf with a server your PHP code calls through the PHP SDK. It supports Flexbox, a CSS Grid subset and tables that break across pages, rendered a 500-item invoice in 52.73 ms against 902.41 ms in our benchmark, and adds PDF/A, PDF/UA, templates and signatures. [PHP SDK](../sdks/php.md)
+
 Keep PHP in charge of the view, including totals and row generation. Send the completed HTML to PressJet and return the PDF bytes through the response you already use for downloads.
 
 ## Replace the PDF step

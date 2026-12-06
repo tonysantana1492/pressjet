@@ -1,10 +1,12 @@
 # PressJet Go SDK
 
-**Beta 9** · [Install this SDK from the versioned GitHub release](https://github.com/tonysantana1492/pressjet/blob/main/docs/beta.md#choose-an-sdk).
+**Beta 9** · [Documentation](https://pressjet.dev/docs/sdks/go/) · [What PressJet does](https://pressjet.dev/docs/features/)
 
-The official Go client for [PressJet](https://github.com/tonysantana1492/pressjet), an open PDF
-rendering service. Build a document tree with typed builders, send it to a PressJet server, and get
-PDF bytes back. Standard library only; Go 1.26 or newer.
+The official Go client for [PressJet](https://pressjet.dev/), self-hosted PDF infrastructure. Render
+PDFs from HTML or a document tree built with typed builders, render stored templates one at a time
+or in batches, merge, overlay, rasterize, encrypt and sign PDFs (PAdES), and run e-signature
+agreements stored in your own database, all through a PressJet server. Standard library only;
+Go 1.26 or newer.
 
 ## Install
 
@@ -187,6 +189,30 @@ flow := pressjet.Flow{
 }
 pdf, err := client.Draw(ctx, flow)
 ```
+
+## Templates, saved documents and batches
+
+Render a template stored on your server by its ID, keep the PDF on the server, or render many
+records in the background. [Templates](https://pressjet.dev/docs/templates/) · [Template registry](https://pressjet.dev/docs/guides/template-registry/)
+
+```go
+pdf, err := client.RenderTemplate(ctx, "invoice", map[string]any{"number": "INV-1042", "items": items})
+
+saved, err := client.Documents().RenderTemplate(ctx, "invoice", data, map[string]string{"customer": "42"})
+bytes, err := client.Documents().PDF(ctx, saved.ID)
+
+queued, err := client.Batches().Render(ctx, "invoice", records, &pressjet.BatchOptions{Output: "merged"})
+batch, err := client.Batches().Get(ctx, queued.ID) // poll until batch.State is not "running"
+```
+
+| Method | Returns |
+| --- | --- |
+| `RenderTemplate(ctx, id, data)` | The PDF from `POST /v1/templates/{id}/render` |
+| `Documents().RenderTemplate(ctx, id, data, metadata)` | A saved document; also `Generate`, `HTML`, `Get`, `PDF`, `List`, `Delete` |
+| `Batches().Render(ctx, id, records, opts)` | A queued batch of up to 10,000 records, `"files"` or `"merged"` |
+| `Batches().Get(ctx, id)` | The batch state, counts, errors and document IDs |
+
+Saved documents and batches need the server's durable jobs database.
 
 ## PAdES signatures, validation and encryption
 

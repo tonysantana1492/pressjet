@@ -1,10 +1,12 @@
 # pressjet
 
-**Beta 9** · [Install this SDK from the versioned GitHub release](https://github.com/tonysantana1492/pressjet/blob/main/docs/beta.md#choose-an-sdk).
+**Beta 9** · [Documentation](https://pressjet.dev/docs/sdks/typescript/) · [What PressJet does](https://pressjet.dev/docs/features/)
 
-The official TypeScript and JavaScript SDK for [PressJet](https://github.com/tonysantana1492/pressjet),
-the open PDF rendering service. Build documents with plain functions or JSX, and render, preview,
-merge, rasterize and sign PDFs on a PressJet server.
+The official TypeScript and JavaScript SDK for [PressJet](https://pressjet.dev/), self-hosted PDF
+infrastructure. Build documents with plain functions, JSX or HTML and render them locally in Node.js
+or on a PressJet server. Render stored templates one at a time or in batches; preview, merge,
+overlay, rasterize, encrypt and sign PDFs (PAdES); and run e-signature agreements stored in your
+own database. The package also installs the `pressjet` CLI and its MCP server.
 
 - The HTTP client uses the runtime’s built-in fetch.
 - Runs on Node 22+, Deno, Bun, browsers and edge runtimes: it only needs `fetch`.
@@ -387,6 +389,31 @@ if (result.valid && result.signature === "valid" && result.documentMatches) {
 `valid` is false when the text is not a PressJet code (`reason` says why), names an impossible page,
 or the signature or the document contradicts it. A `signature` of `absent` or `unchecked` (signed,
 but no key to check it with) proves only what `documentMatches` says.
+
+## Templates, saved documents and batches
+
+Render a template stored on your server by its ID, keep the PDF on the server, or render many
+records in the background. [Templates](https://pressjet.dev/docs/templates/) · [Template registry](https://pressjet.dev/docs/guides/template-registry/)
+
+```ts
+const pdf = await pressjet.renderTemplate("invoice", { number: "INV-1042", items });
+
+const saved = await pressjet.documents.renderTemplate("invoice", data, { metadata: { customer: "42" } });
+const bytes = await pressjet.documents.pdf(saved.id);
+
+const queued = await pressjet.batches.render("invoice", records, { output: "merged" });
+const batch = await pressjet.batches.get(queued.id); // poll until batch.state is not "running"
+```
+
+| Method                                                              | Returns                                                                                       |
+| ------------------------------------------------------------------- | --------------------------------------------------------------------------------------------- |
+| `renderTemplate(id, data)`                                          | The PDF from `POST /v1/templates/{id}/render`                                                 |
+| `documents.renderTemplate(id, data, { metadata }?)`                 | A saved document; also `documents.generate`, `documents.html`, `get`, `pdf`, `list`, `delete` |
+| `batches.render(id, records, { output, idempotencyKey, webhook }?)` | A queued batch of up to 10,000 records, `"files"` or `"merged"`                               |
+| `batches.get(id)`                                                   | The batch state, counts, errors and document IDs                                              |
+
+Saved documents and batches need the server's durable jobs database. `expandTemplate` from
+`pressjet/template` expands a template in your process without a server.
 
 ## PAdES signatures, validation and encryption
 

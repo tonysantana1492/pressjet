@@ -1,3 +1,7 @@
+---
+description: "PressJet documentation: render PDFs from JSON or HTML, templates, PDF operations, PDF/A and PDF/UA, PAdES signatures, e-signature workflows, SDKs, CLI, MCP and self-hosting."
+---
+
 # PressJet documentation
 
 Generate paginated PDFs from native JSON or print HTML, inspect their layout, process existing
@@ -16,9 +20,14 @@ library and the WebAssembly renderer. [Release availability](release-notes.md) �
 
 | I want to… | Start here |
 | --- | --- |
+| See everything PressJet does | [Everything PressJet does](features.md) · [FAQ](faq.md) · [Compare alternatives](comparison.md) |
+| Render documents from data with reusable layouts | [Templates](templates.md) · [Template syntax](template-syntax.md) · [Template registry](guides/template-registry.md) |
+| Send agreements for signature | [Electronic signing](signing-workflows.md) · [PressJet Cloud](cloud.md) · [Signing API](signing-library.md) |
+| Look up a command, route, tool or SDK method | [CLI](cli.md) · [HTTP API reference](api/reference.md) · [Cloud API reference](cloud/api-reference.md) · [MCP tools](agents/mcp-tools.md) · [SDKs](sdks.md) |
+| Connect a database, mail, identity or key service | [Integrations](integrations.md) |
 | Understand native rendering and typography | [Architecture](architecture.md) · [Rendering](rendering.md) · [Typography](typography.md) |
 | Print HTML or port an existing template | [HTML and CSS](html.md) · [Migration guides](migrate-to-pressjet.md) |
-| Build reusable layouts | [Template gallery](examples/index.md) · [Templates](templates.md) |
+| Start from an example | [Template gallery](examples/index.md) |
 | Merge, overlay, redact or fill a PDF | [PDF operations](pdf-operations.md) |
 | Build accessible, archival or hybrid invoices | [Standards matrix](standards.md) · [Profiles guide](guides/pdf-profiles.md) |
 | Sign a PDF and validate its certificate | [Digital signatures and cryptography](pdf-signatures.md) |

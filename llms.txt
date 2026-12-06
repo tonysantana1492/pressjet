@@ -1,47 +1,247 @@
 # PressJet
 
-> Native Rust infrastructure for rendering JSON and print HTML, inspecting layout, processing
-> PDFs, and integrating electronic agreements and certificate-based digital signatures.
+> PressJet is self-hosted PDF infrastructure written in Rust. It renders PDFs from JSON or HTML with
+> print CSS, fills reusable templates with data, merges, stamps, redacts, encrypts and fills forms
+> in existing PDFs, produces PDF/A, PDF/UA and Factur-X files, signs PDFs with PAdES B-B to B-LTA,
+> and runs multi-signer electronic signature workflows (PressJet Sign, PressJet Cloud and the
+> Signing API). It runs as a CLI, an HTTP server, a Rust library or WebAssembly, with SDKs for
+> TypeScript, Python, Go, PHP and Rust and an MCP server for AI agents. Free to self-host.
 
-Current prerelease: Beta 9 (0.1.0-beta.9), published as a GitHub release, server image, npm, PyPI and crates.io packages and Go module.
+Current release: Beta 9, on GitHub Releases, the server image, npm, PyPI, crates.io and the
+Go module. Install with `curl -fsSL https://pressjet.dev/install.sh | sh`, which also connects the
+CLI to Claude Code, Codex and Cursor. An AI agent asked to make a PDF should read the
+[Agent Skill](https://raw.githubusercontent.com/tonysantana1492/pressjet/main/skills/pressjet-pdf/SKILL.md)
+or run `pressjet guide`, write the document as JSON, run `pressjet render doc.json -o out.pdf` and
+act on the report it prints.
 
-## Start here
+## Capabilities
 
-- [Documentation overview](https://pressjet.dev/docs/): Guides by workflow and runtime
-- [Release notes and availability](https://pressjet.dev/docs/release-notes/): Packages, versions and deployment boundaries
-- [Changelog](https://pressjet.dev/docs/changelog/): Every change, newest first
-- [Capability matrix](https://pressjet.dev/docs/capabilities/): Interfaces, release availability, source and check links
-- [Capability catalog JSON](https://pressjet.dev/docs/capabilities.json): Structured capability IDs, availability, OpenAPI paths and repository evidence
+- [Native JSON documents, Flexbox and pagination](https://pressjet.dev/docs/document-format/): Describe a document as a typed JSON tree of pages, views, text, images and tables, laid out with Flexbox and absolute positioning and paginated with repeated headers, footers, page numbers and keep-together rules.
+- [HTML and print CSS to PDF](https://pressjet.dev/docs/html/): Render HTML with print CSS (paged media, @page, running headers, CSS Grid, Flexbox, tables with colspan and rowspan, custom properties and SVG) through a native compiler, without a headless browser.
+- [Typography: OpenType shaping, bidi text and hyphenation](https://pressjet.dev/docs/typography/): Shape text with OpenType features, lay out right-to-left and mixed-direction paragraphs, hyphenate by language and choose greedy, balanced or total-fit line breaking.
+- [Layout inspection and live preview](https://pressjet.dev/docs/layout-report/#inspection-report): Inspect the laid-out box tree, source map, resolved fonts, page-break decisions and timings as JSON, and preview a document or template live while you edit it.
+- [SVG and vector graphics](https://pressjet.dev/docs/document-format/#nodes): Draw inline SVG, vector paths, gradients and shadows as resolution-independent PDF graphics.
+- [Fixed-page drawing and append](https://pressjet.dev/docs/document-format/): Place text, images and shapes at exact coordinates on fixed pages, or append drawn pages to an existing layout, through POST /v1/draw.
+- [Custom fonts and fallback](https://pressjet.dev/docs/guides/resources/#choose-a-font-and-fallback): Embed and subset your own TrueType and OpenType fonts, register them per request or per server, and fall back automatically for characters a face lacks.
+- [Tables with repeated headers](https://pressjet.dev/docs/document-format/#nodes): Lay out native or HTML tables whose header rows repeat on every page, with column widths, colspan and rowspan, and tagged structure for screen readers.
+- [Barcodes and QR codes](https://pressjet.dev/docs/verification/#barcodes): Draw QR, PDF417, Data Matrix and Code 128 codes as sharp vectors, with values bound to template data.
+- [Charts](https://pressjet.dev/docs/guides/charts/): Draw bar, line, area, pie, donut and scatter charts from numbers in the document or template data, as vectors with selectable text.
+- [Bookmarks, links and metadata](https://pressjet.dev/docs/document-format/#structure-standards-and-anchors): Generate PDF bookmarks from headings, internal links and named destinations, external links, and document title, author, language and dates.
+- [Layout check with fix locations](https://pressjet.dev/docs/layout-report/): Check a document before writing it and get findings (content past the page, missing glyphs, cramped lines, stranded headings, low-resolution images, barcodes too small to scan) located by JSON Pointer, so a program or an AI agent can fix the right node.
+- [Reusable templates with data binding](https://pressjet.dev/docs/templates/): Save a layout once as a versioned template and render it with JSON data from the CLI, the SDKs, MCP or POST /v1/templates/{id}/render; text, images, barcodes and charts bind to data fields and lists repeat per record.
+- [Versioned template registry](https://pressjet.dev/docs/guides/template-registry/): Store templates on the server from a directory or, with tenancy, as per-project revisions that are validated on upload, previewed, activated and rolled back; callers render the active revision by ID.
+- [Starter templates](https://pressjet.dev/docs/examples/): Start from bundled dispatch-slip, dispatch-list and section-report templates in the npm package, and from the invoice, statement and shipping-label examples in the template gallery.
+- [Visual template builder](https://pressjet.dev/docs/guides/visual-templates/): Compose a template from pages and blocks in the browser, bind blocks to sample data, add tables and conditional blocks, and download the PDF or save the template.
+- [Merge PDFs](https://pressjet.dev/docs/api/operations/#merge-pdfs): Combine PDFs in order into one document, keeping tagged structure for accessible inputs and adding one bookmark per input.
+- [Stamps, watermarks and overlays on existing PDFs](https://pressjet.dev/docs/api/operations/#paint-marks-over-pdf-pages): Paint text, images, vector marks and barcodes over selected pages of an existing PDF (paid stamps, signature images, watermarks) without re-rendering it.
+- [Rasterize PDFs and preview pages](https://pressjet.dev/docs/api/operations/#rasterize-an-existing-pdf): Render pages of any PDF, or of a document before it is written, to PNG images at a chosen scale.
+- [Fillable PDF forms (AcroForm)](https://pressjet.dev/docs/guides/forms/): Create text fields, checkboxes, radio buttons, dropdowns and signature fields from JSON or HTML; in Rust, fill, export and flatten an existing form's values.
+- [Permanent redaction](https://pressjet.dev/docs/guides/redaction/): Plan, preview and apply redaction of selected regions or text so the removed content is gone from the file, with batch runs and review reasons.
+- [PDF encryption and permissions](https://pressjet.dev/docs/pdf-signatures/#encrypt): Protect a finished PDF with AES-256 user and owner passwords and set printing, copying and editing permissions.
+- [Reorder, rotate, split and extract pages](https://pressjet.dev/docs/pdf-operations/): Reorder, duplicate, rotate, insert, extract and split pages of existing PDFs, in the browser packet builder or with the Rust and WebAssembly APIs.
+- [PDF/A and PDF/UA (accessible and archival PDFs)](https://pressjet.dev/docs/standards/): Generate tagged, accessible PDF/UA-1 and PDF/UA-2 and archival PDF/A-2b, 3b, 4 and 4f, alone or combined, with embedded attachments; outputs are checked with veraPDF in CI.
+- [Factur-X and ZUGFeRD e-invoices](https://pressjet.dev/docs/guides/pdf-profiles/#electronic-invoices): Embed CrossIndustryInvoice XML in a PDF/A-3b invoice for the MINIMUM, BASIC WL, BASIC, EN 16931 and EXTENDED profiles.
+- [Signed page verification codes](https://pressjet.dev/docs/verification/#verification-codes): Stamp every page with a signed code that identifies the document and its source, and check any code later with POST /v1/verify.
+- [Sign PDFs over HTTP, SDKs and MCP](https://pressjet.dev/docs/pdf-signatures/#sign-over-http): Apply a PAdES signature with the server's certificate through POST /v1/sign, every SDK and the MCP sign_pdf tool, with an optional visible signature.
+- [PAdES B-T, B-LT, B-LTA, certification and validation](https://pressjet.dev/docs/pdf-signatures/): Add RFC 3161 timestamps, OCSP and CRL revocation data and archive timestamps (B-T, B-LT, B-LTA), certify documents with DocMDP, renew archives, and validate signed PDFs offline.
+- [Sequential certificate approvals](https://pressjet.dev/docs/guides/rust/#collect-sequential-approvals): Collect several certificate signatures on one PDF in order, each in its own declared approval field and incremental revision.
+- [Keys in an HSM or cloud KMS](https://pressjet.dev/docs/pdf-signatures/#algorithms-and-trust): Sign with keys held in a PKCS#11 HSM, AWS KMS, Azure Key Vault or Google Cloud KMS, or hand the digest to a remote signer and finish the signature later.
+- [PressJet Sign: signing server with sender and signer pages](https://pressjet.dev/docs/signing/): Send an agreement to up to 32 signers in sequential or parallel stages from your own server, with a sender dashboard, signer pages, email invitations, recorded consent, and a sealed PDF with signed evidence.
+- [PressJet Cloud: self-hosted e-signature platform](https://pressjet.dev/docs/cloud/): Run a full electronic signature platform on your own infrastructure (it is self-hosted, not a hosted service): multi-document envelopes, signer, approver, witness, reader and copy roles, visual field placement, reminders, delegation, access codes, embedded signing, webhooks, envelope templates, bulk send, public forms, teams with SSO and MFA, an audit chain, and qualified signatures through CSC and eID Easy.
+- [Multi-document envelopes, roles and field placement](https://pressjet.dev/docs/cloud/envelopes/): Send up to 16 PDFs to up to 128 recipients as signers, approvers, witnesses, readers or copies, place eleven field types on the pages in the sender panel, and add reminders, deadlines, delegation and reassignment.
+- [Signer verification codes and identity checks](https://pressjet.dev/docs/cloud/envelopes/): Require an emailed one-time code or a private access code before a recipient opens an agreement, verify legal names with eID Easy, and ask for MFA again at the point of signing.
+- [Embedded signing](https://pressjet.dev/docs/cloud/embedded-signing/): Show the PressJet Cloud signing page inside your application in an iframe, restricted to your origins, and react to its postMessage events.
+- [Agreement webhooks, events and reports](https://pressjet.dev/docs/cloud/webhooks-and-reports/): Receive HMAC-signed webhooks when agreements change, with a delivery log and retries, follow a server-sent event stream, and export agreement reports.
+- [Envelope templates, bulk send, public forms and workflows](https://pressjet.dev/docs/cloud/templates-and-bulk-send/): Reuse documents, recipients and fields as versioned envelope templates, send one agreement per CSV row, publish forms anyone can sign, schedule sends and chain agreements with conditional workflows.
+- [Personal certificates, remote and qualified signatures](https://pressjet.dev/docs/cloud/certificates/): Let signers sign with their own certificate, a remote certificate through the Cloud Signature Consortium API, or advanced and qualified electronic signatures and ID cards through eID Easy.
+- [Teams, roles, single sign-on and billing](https://pressjet.dev/docs/cloud/team-and-sign-in/): Run workspaces for teams with roles and invitations, OIDC single sign-on, Google and Microsoft sign-in, MFA, scoped integration keys, monthly plan limits and Stripe billing.
+- [Audit chain, verification page and regulated records](https://pressjet.dev/docs/cloud/security-and-compliance/): Keep a tamper-evident audit chain with SIEM export, issue a completion certificate, offer a public page that verifies a completed PDF by its hash, set retention and legal hold, and turn on 21 CFR Part 11-style regulated records.
+- [Signing API: agreements in your own database](https://pressjet.dev/docs/signing-library/): Run multi-signer agreements without PressJet storing them: each call returns the sealed envelope state and the effects to perform, and your application keeps them in its own database (tested with PostgreSQL, MySQL, MongoDB and SQLite).
+- [Signed evidence and audit trail](https://pressjet.dev/docs/signing-workflows/): Seal each completed agreement with CMS-signed evidence of who reviewed, consented and decided, verifiable offline with the bundled verifier.
+- [Durable jobs, batches and webhooks](https://pressjet.dev/docs/durable-jobs/): Render asynchronously with jobs that survive restarts, batches of up to 10,000 records merged or one file each, idempotency keys and signed completion webhooks.
+- [Saved documents](https://pressjet.dev/docs/http-api/#saved-documents): Keep a rendered PDF on the server with "store": true and fetch it later by ID, scoped to the caller's project.
+- [Multi-tenancy, quotas and usage](https://pressjet.dev/docs/guides/tenancy/): Serve many organizations from one deployment: projects, hashed API keys, plans with monthly quotas, daily usage, and stored template revisions managed through an admin API.
+- [Render tickets for browsers](https://pressjet.dev/docs/guides/render-tickets/): Let a web page render or download a PDF directly from your server with a short-lived, single-use ticket instead of an API key.
+- [PDF storage on S3, disk or PostgreSQL](https://pressjet.dev/docs/durable-jobs/#where-pdfs-are-kept): Keep job, batch and saved-document PDFs in any S3-compatible bucket (AWS S3, MinIO), on the filesystem or in PostgreSQL, with presigned downloads.
+- [Docker, Kubernetes, Helm and Vercel](https://pressjet.dev/docs/self-hosting/): Deploy one container image with Docker or Compose, on Kubernetes with a Helm chart (ingress, autoscaling, metrics, network policy), or on Vercel; scale API and worker processes separately.
+- [Metrics, health checks and limits](https://pressjet.dev/docs/self-hosting/#observability): Expose Prometheus metrics, health and readiness probes, request IDs and Server-Timing, and bound every request by size, time, concurrency and per-key rate limits.
+- [react-pdf compatibility](https://pressjet.dev/docs/migrations/react-pdf/): Render existing react-pdf components with @pressjet/wasm/react-pdf, in the browser or Node, without rewriting them.
+- [MCP server, Agent Skill and Claude Code plugin](https://pressjet.dev/docs/agents/): Give coding agents PressJet tools over MCP (stdio or HTTP) to check, render, preview, merge and sign documents, plus an Agent Skill and a Claude Code plugin; one installer connects Claude Code, Codex and Cursor.
+- [WebAssembly renderer with React, Preact, Vue and Svelte](https://pressjet.dev/docs/guides/browser/): Render PDFs in the browser, Node and edge workers with @pressjet/wasm, including components from React, Preact, Vue and Svelte.
+- [Command-line tool](https://pressjet.dev/docs/cli/): Render, check, inspect, merge, redact, flatten forms, validate signatures, issue keys and run the server or MCP from one pressjet binary for Linux and macOS.
+- [SDKs for TypeScript, Python, Go and PHP](https://pressjet.dev/docs/sdks/): Call the HTTP API from TypeScript (with JSX components and a local renderer), Python (sync and async), Go and PHP with typed builders, typed errors, timeouts and retries.
+- [Rust SDK in your process](https://pressjet.dev/docs/guides/rust/): Render, sign, redact and fill forms inside a Rust process with the pressjet crate, without a server.
+- [Browser playground](https://pressjet.dev/docs/quickstart/): Render JSON or HTML to PDF in the browser and compare both authoring paths, with no install.
+- [Local console](https://pressjet.dev/docs/guides/local-console/): Manage keys, organizations, projects, template revisions with a preview, usage, saved documents and batches from a local web console.
+- [VS Code live preview](https://pressjet.dev/docs/guides/vscode/): Preview a document or template live in VS Code as you save, and jump from a page to the source that produced it.
 
-## Generate and inspect documents
+## Documentation
 
-- [Installer](https://pressjet.dev/install.sh): `curl -fsSL https://pressjet.dev/install.sh | sh` installs pressjet on Linux and connects it to Claude Code, Codex and Cursor
-- [Agent setup playbook](https://pressjet.dev/get-started.md): Steps a coding agent follows to install the CLI, add the skill or plugin, connect MCP and render a first PDF
-- [AI agents and MCP](https://pressjet.dev/docs/agents/): CLI, stdio/HTTP tools, templates and the correction loop
-- [Agent Skill](https://raw.githubusercontent.com/tonysantana1492/pressjet/main/skills/pressjet-pdf/SKILL.md): Portable project skill for Claude Code, Codex and other skill-enabled runners
-- [Document format](https://pressjet.dev/docs/document-format/): Closed native JSON tree, styles and pagination
-- [HTML and CSS](https://pressjet.dev/docs/html/): Supported print CSS and resource rules
-- [Typography](https://pressjet.dev/docs/typography/): OpenType shaping, bidi, First Fit and fonts
-- [Layout diagnostics](https://pressjet.dev/docs/layout-report/): JSON Pointer findings and guidance
+- [Everything PressJet does](https://pressjet.dev/docs/features/): Every capability in one page
+- [Full documentation as one text file](https://pressjet.dev/docs/llms-full.txt): Every page below, in Markdown
+
+### Get started
+
+- [Overview](https://pressjet.dev/docs/)
+- [Frequently asked questions](https://pressjet.dev/docs/faq/)
+- [Generate your first PDF](https://pressjet.dev/docs/quickstart/)
+- [Choose where to run](https://pressjet.dev/docs/run-modes/)
+- [Install PressJet](https://pressjet.dev/docs/beta/)
+- [Capability matrix](https://pressjet.dev/docs/capabilities/)
+
+### Build documents
+
+- [Rendering engine](https://pressjet.dev/docs/rendering/)
+- [Advanced typography](https://pressjet.dev/docs/typography/)
+- [HTML and print CSS](https://pressjet.dev/docs/html/)
+- [Pagination and headers](https://pressjet.dev/docs/guides/pagination/)
+- [Fonts and images](https://pressjet.dev/docs/guides/resources/)
+- [PDF standards and accessibility](https://pressjet.dev/docs/standards/)
+- [Accessible and archival PDFs](https://pressjet.dev/docs/guides/pdf-profiles/)
+- [Barcodes and verification](https://pressjet.dev/docs/verification/)
+- [Charts](https://pressjet.dev/docs/guides/charts/)
+- [Fillable PDF forms](https://pressjet.dev/docs/guides/forms/)
+
+### Templates
+
+- [Templates overview](https://pressjet.dev/docs/templates/)
+- [Template syntax reference](https://pressjet.dev/docs/template-syntax/)
+- [Template registry and versions](https://pressjet.dev/docs/guides/template-registry/)
+- [Visual template builder](https://pressjet.dev/docs/guides/visual-templates/)
+- [Template gallery](https://pressjet.dev/docs/examples/)
+- [Paginated statement](https://pressjet.dev/docs/examples/statement/)
+- [Shipping labels](https://pressjet.dev/docs/examples/shipping-labels/)
+- [Design templates with an AI agent](https://pressjet.dev/docs/agents/templates/)
+
+### Compare and migrate
+
+- [Compare alternatives](https://pressjet.dev/docs/comparison/)
+- [PressJet vs Forme](https://pressjet.dev/docs/vs/forme/)
+- [PressJet vs Gotenberg](https://pressjet.dev/docs/vs/gotenberg/)
+- [PressJet vs headless Chrome](https://pressjet.dev/docs/vs/chromium/)
+- [PressJet vs WeasyPrint](https://pressjet.dev/docs/vs/weasyprint/)
+- [PressJet vs react-pdf](https://pressjet.dev/docs/vs/react-pdf/)
+- [PressJet vs DocRaptor](https://pressjet.dev/docs/vs/docraptor/)
+- [PressJet vs Docusign](https://pressjet.dev/docs/vs/docusign/)
+- [PressJet vs SignuDoc](https://pressjet.dev/docs/vs/signudoc/)
+- [Plan a migration](https://pressjet.dev/docs/migrate-to-pressjet/)
+- [Puppeteer and Playwright](https://pressjet.dev/docs/migrations/chromium/)
+- [Gotenberg](https://pressjet.dev/docs/migrations/gotenberg/)
+- [WeasyPrint](https://pressjet.dev/docs/migrations/weasyprint/)
+- [wkhtmltopdf](https://pressjet.dev/docs/migrations/wkhtmltopdf/)
+- [Dompdf](https://pressjet.dev/docs/migrations/dompdf/)
+- [react-pdf](https://pressjet.dev/docs/migrations/react-pdf/)
+- [Forme](https://pressjet.dev/docs/migrations/forme/)
+- [Verify before switching](https://pressjet.dev/docs/migrations/verify/)
+
+### Signing
+
+- [Electronic signing overview](https://pressjet.dev/docs/signing-workflows/)
+- [PressJet Sign](https://pressjet.dev/docs/signing/)
+- [Sender and signer pages](https://pressjet.dev/docs/signing-pages/)
+- [PressJet Sign API reference](https://pressjet.dev/docs/signing-api/)
+- [PressJet Cloud](https://pressjet.dev/docs/cloud/)
+- [Cloud: envelopes](https://pressjet.dev/docs/cloud/envelopes/)
+- [Cloud: templates, bulk send and forms](https://pressjet.dev/docs/cloud/templates-and-bulk-send/)
+- [Cloud: embedded signing](https://pressjet.dev/docs/cloud/embedded-signing/)
+- [Cloud: webhooks and reports](https://pressjet.dev/docs/cloud/webhooks-and-reports/)
+- [Cloud: email delivery](https://pressjet.dev/docs/cloud/email/)
+- [Cloud: team and sign-in](https://pressjet.dev/docs/cloud/team-and-sign-in/)
+- [Cloud: certificates and qualified signatures](https://pressjet.dev/docs/cloud/certificates/)
+- [Cloud: organizations and billing](https://pressjet.dev/docs/cloud/billing/)
+- [Cloud: security and compliance](https://pressjet.dev/docs/cloud/security-and-compliance/)
+- [Cloud: deploy, verify and recover](https://pressjet.dev/docs/cloud/operations/)
+- [Cloud: API reference](https://pressjet.dev/docs/cloud/api-reference/)
+- [Signing API (your own database)](https://pressjet.dev/docs/signing-library/)
+- [Signing API recipes for your database](https://pressjet.dev/docs/integrations/databases/)
+- [PDF signatures, validation and encryption](https://pressjet.dev/docs/pdf-signatures/)
+
+### Integrate
+
+- [Integrations](https://pressjet.dev/docs/integrations/)
+- [SDKs and frameworks](https://pressjet.dev/docs/sdks/)
+- [TypeScript SDK](https://pressjet.dev/docs/sdks/typescript/)
+- [Python SDK](https://pressjet.dev/docs/sdks/python/)
+- [Go SDK](https://pressjet.dev/docs/sdks/go/)
+- [PHP SDK](https://pressjet.dev/docs/sdks/php/)
+- [WebAssembly renderer](https://pressjet.dev/docs/sdks/wasm/)
+- [SDK design contract](https://pressjet.dev/docs/sdk-design/)
+- [PDF operations](https://pressjet.dev/docs/pdf-operations/)
+- [HTTP API overview](https://pressjet.dev/docs/http-api/)
+- [HTTP API reference](https://pressjet.dev/docs/api/reference/)
+- [Render and preview](https://pressjet.dev/docs/api/render/)
+- [Check a document](https://pressjet.dev/docs/api/check/)
+- [Merge, rasterize and sign](https://pressjet.dev/docs/api/operations/)
+- [Permanently redact a PDF](https://pressjet.dev/docs/guides/redaction/)
+- [Native Rust SDK](https://pressjet.dev/docs/guides/rust/)
+- [Browser and edge](https://pressjet.dev/docs/guides/browser/)
+- [Render from the browser with tickets](https://pressjet.dev/docs/guides/render-tickets/)
+- [AI agents and MCP](https://pressjet.dev/docs/agents/)
+- [MCP tools](https://pressjet.dev/docs/agents/mcp-tools/)
+- [Claude Code plugin](https://pressjet.dev/docs/guides/claude-code-plugin/)
+- [VS Code live preview](https://pressjet.dev/docs/guides/vscode/)
+
+### Deploy and operate
+
+- [Architecture](https://pressjet.dev/docs/architecture/)
+- [Self-host PressJet](https://pressjet.dev/docs/self-hosting/)
+- [Security](https://pressjet.dev/docs/security/)
+- [Performance and benchmarks](https://pressjet.dev/docs/performance/)
+- [Server configuration](https://pressjet.dev/docs/guides/server-configuration/)
+- [Troubleshoot a deployment](https://pressjet.dev/docs/guides/troubleshooting/)
+- [Durable render jobs](https://pressjet.dev/docs/durable-jobs/)
+- [Scale the API and the workers](https://pressjet.dev/docs/guides/scaling/)
+- [Helm chart for Kubernetes](https://pressjet.dev/docs/guides/helm/)
+- [Local console](https://pressjet.dev/docs/guides/local-console/)
+- [Tenancy, quotas and usage](https://pressjet.dev/docs/guides/tenancy/)
+- [Cloud deployment validation](https://pressjet.dev/docs/cloud-validation/)
+
+### Reference
+
+- [CLI reference](https://pressjet.dev/docs/cli/)
+- [Document format](https://pressjet.dev/docs/document-format/)
+- [Layout diagnostics](https://pressjet.dev/docs/layout-report/)
+- [Error codes](https://pressjet.dev/docs/errors/)
+- [Compatibility and limitations](https://pressjet.dev/docs/compatibility/)
+- [Glossary](https://pressjet.dev/docs/glossary/)
+- [Changelog](https://pressjet.dev/docs/changelog/)
+- [Release notes](https://pressjet.dev/docs/release-notes/)
+- [Upgrade from Beta 7 to Beta 9](https://pressjet.dev/docs/upgrade/)
+- [Licensing](https://pressjet.dev/docs/licensing/)
 
 ## Machine-readable contracts
 
-- [Document schema](https://raw.githubusercontent.com/tonysantana1492/pressjet/main/spec/document.schema.json)
-- [Template schema](https://raw.githubusercontent.com/tonysantana1492/pressjet/main/spec/template.schema.json)
-- [Layout report schema](https://raw.githubusercontent.com/tonysantana1492/pressjet/main/spec/check.schema.json)
-- [Inspection schema](https://raw.githubusercontent.com/tonysantana1492/pressjet/main/spec/inspection.schema.json)
-- [OpenAPI 3.1, Beta 9](https://raw.githubusercontent.com/tonysantana1492/pressjet/v0.1.0-beta.9/spec/openapi.yaml)
+- [Capability catalog](https://pressjet.dev/docs/capabilities.json): Every capability with interfaces, guides, source files, checks and OpenAPI paths
+- [Document schema](https://pressjet.dev/docs/spec/document.schema.json): JSON Schema 2020-12 for native documents
+- [Template schema](https://pressjet.dev/docs/spec/template.schema.json): JSON Schema for reusable templates
+- [Flow schema](https://pressjet.dev/docs/spec/flow.schema.json): JSON Schema for fixed-page drawing
+- [Layout report schema](https://pressjet.dev/docs/spec/check.schema.json): Findings from /v1/check and pressjet check
+- [Inspection schema](https://pressjet.dev/docs/spec/inspection.schema.json): Box tree, fonts and page breaks
+- [HTTP API](https://pressjet.dev/docs/spec/openapi.yaml): OpenAPI 3.1 for the rendering, PDF and Signing API routes
+- [PressJet Cloud API](https://pressjet.dev/docs/spec/cloud.openapi.yaml): OpenAPI 3.1 for /cloud/v1
 
-## Deploy or evaluate
+## Website and browser tools
 
-- [SDKs and runtimes](https://pressjet.dev/docs/sdks/): Language clients, Rust, CLI and WASM
-- [PDF operations](https://pressjet.dev/docs/pdf-operations/): PDF creation, manipulation and provenance
-- [PDF standards](https://pressjet.dev/docs/standards/): Profiles, fixture validation and limitations
-- [Digital signatures](https://pressjet.dev/docs/pdf-signatures/): PAdES, trust and encryption
-- [Electronic signing overview](https://pressjet.dev/docs/signing-workflows/): The three signing modes compared
-- [PressJet Sign](https://pressjet.dev/docs/signing/): Signing server with sender and signer pages, sequential or parallel signers
-- [PressJet Cloud](https://pressjet.dev/docs/cloud/): Self-hosted e-signature platform: multi-document envelopes, roles, reminders, embedded signing, webhooks, envelope templates, bulk send, SSO
-- [Signing API](https://pressjet.dev/docs/signing-library/): Keep agreements in your own database; tested with PostgreSQL, MySQL, MongoDB and SQLite
-- [Templates](https://pressjet.dev/docs/templates/): Render a saved layout with JSON data from the CLI, SDKs or `POST /v1/templates/{id}/render`
-- [Architecture](https://pressjet.dev/docs/architecture/): Renderer, workers and isolation
-- [Performance](https://pressjet.dev/docs/performance/): Pinned methods, results and raw data
+- [Home](https://pressjet.dev/): What PressJet is, benchmarks and how to start
+- [Features](https://pressjet.dev/features/): Feature cards with examples
+- [Use cases](https://pressjet.dev/use-cases/): Invoices, contracts, labels, statements and forms
+- [Signing](https://pressjet.dev/signing/): Electronic signature workflows
+- [Digital signatures](https://pressjet.dev/digital-signatures/): PAdES signing, validation and encryption
+- [HTML to PDF](https://pressjet.dev/html-to-pdf/): Print HTML and CSS without a browser
+- [Benchmarks](https://pressjet.dev/benchmarks/): Measured against Gotenberg, Browserless, WeasyPrint, Dompdf, jsPDF and react-pdf
+- [Get started](https://pressjet.dev/get-started/): Install the CLI, server or an SDK
+- [Agent setup playbook](https://pressjet.dev/get-started.md): Steps a coding agent follows to install and connect PressJet
+- [Blog](https://pressjet.dev/blog/): Integration guides and case studies
+- [Pricing and license](https://pressjet.dev/pricing/): Free to self-host; FSL-1.1-ALv2 converting to Apache 2.0, SDKs Apache 2.0
+- [Compare](https://pressjet.dev/compare/): PressJet against Forme, Gotenberg, headless Chrome, WeasyPrint, react-pdf, DocRaptor, Docusign and SignuDoc
+- [Browser tools](https://pressjet.dev/tools/): Playground, template builder, packet builder, redaction and benchmarks
+- [FAQ](https://pressjet.dev/faq/): Short answers about templates, signing, standards, licensing and hosting
+- [Templates](https://pressjet.dev/templates/): Reusable PDF templates, the template registry and the visual builder
+- [Browser playground](https://pressjet.dev/playground/): Render JSON or HTML to PDF in the browser and compare both authoring paths, with no install.
+
+## Optional
+
+- [Changelog](https://pressjet.dev/docs/changelog/): Every change, newest first
+- [Source code](https://github.com/tonysantana1492/pressjet): Rust workspace, SDKs and site
+- [Discussions](https://github.com/tonysantana1492/pressjet/discussions): Questions and ideas
+- [Issues](https://github.com/tonysantana1492/pressjet/issues): Bug reports

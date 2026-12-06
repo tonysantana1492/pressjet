@@ -54,7 +54,7 @@ What you supply:
   `Envelope::parse`. Store each transition's `events` too if you want `signing::verify` to check
   the whole chain. Save a new envelope only if the stored `version` is still the one you loaded,
   and on `open` insert it only if no envelope with that `envelope_id` exists; see
-  [the storage contract](../../docs/signing-library.md#the-storage-contract).
+  [the storage contract](https://pressjet.dev/docs/signing-library/#the-storage-contract).
 
 ```rust
 use pressjet::signing::{self, Instant, KeyRing};

@@ -1,6 +1,6 @@
 [package]
 name = "pressjet-engine"
-description = "PressJet's PDF engine: flexbox layout, pagination, flow drawing, rasterization, merging and PAdES signing."
+description = "PressJet's PDF engine: flexbox and grid layout, pagination, PDF/A and PDF/UA, Factur-X, fillable forms, barcodes, charts, merge, overlay, rasterization, redaction, AES-256 encryption and PAdES signing."
 readme = "README.md"
 version.workspace = true
 edition.workspace = true
@@ -9,8 +9,10 @@ license-file.workspace = true
 publish.workspace = true
 repository.workspace = true
 authors.workspace = true
-keywords.workspace = true
-categories.workspace = true
+homepage.workspace = true
+documentation = "https://pressjet.dev/docs/document-format/"
+keywords = ["pdf", "pdf-generation", "layout", "pdf-a", "acroform"]
+categories = ["rendering", "rendering::engine"]
 include = ["src/**/*.rs", "fonts/*", "README.md", "../../LICENSE.md"]
 
 [dependencies]

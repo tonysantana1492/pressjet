@@ -1,5 +1,7 @@
 # Migrate from WeasyPrint
 
+PressJet prints the same kind of HTML and paged-media CSS as WeasyPrint, from an HTTP server, an SDK or the CLI, and adds templates, PDF operations and PAdES signatures. [PressJet vs WeasyPrint](../vs/weasyprint.md)
+
 Keep your HTML and CSS generation in the application. Start with a sample that exercises your paged-media rules, including running headers, page counters, breaks, custom fonts, and a table that flows across pages.
 
 ## Check the native renderer first

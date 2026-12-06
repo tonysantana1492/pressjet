@@ -1,10 +1,14 @@
+---
+description: "PDF/A-2b, 3b, 4 and 4f, PDF/UA-1 and UA-2, Factur-X and PAdES in PressJet: what is generated and how each profile is validated."
+---
+
 # PDF standards and accessibility
 
-The table distinguishes generation or validation support in PressJet, its automated checks, and
-checks performed with independently maintained tools. The external tools are run on selected
-fixtures by the project. No formal product certification or independent security assessment was
-found in the audited release and repository records. Profile success applies to a specific
-output and does not establish legal compliance or guarantee accessibility for users.
+PressJet generates archival PDF/A-2b, PDF/A-3b, PDF/A-4 and PDF/A-4f, accessible PDF/UA-1 and
+PDF/UA-2 with a full structure tree, both kinds combined, and Factur-X and ZUGFeRD e-invoices. It
+signs at PAdES B-B, B-T, B-LT and B-LTA and validates signatures. CI checks the generated fixtures
+with veraPDF, Mustang, pyHanko and Poppler, and the table lists each standard with its checks.
+[Request a profile](guides/pdf-profiles.md)
 
 | Standard or profile | Implemented scope | Automated project checks | External validation evidence | Formal certification |
 | --- | --- | --- | --- | --- |
@@ -44,3 +48,11 @@ imply that PressJet implements electronic invoice interchange or a government su
 For signatures, see [Cryptography and digital signatures](pdf-signatures.md) for trust-anchor
 selection and validation outcomes, and [Electronic signing workflows](signing-workflows.md)
 for consent and evidence.
+
+## Scope of these checks
+
+The external tools run on selected fixtures in the project's CI. A passing profile applies to a
+specific output: validate the PDFs your own templates produce. PressJet has no formal product
+certification or independent security assessment, and a valid profile does not by itself establish
+legal compliance or guarantee accessibility for every user; review accessibility with the readers
+and assistive technology your users have.

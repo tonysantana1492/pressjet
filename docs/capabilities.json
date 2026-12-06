@@ -6,12 +6,12 @@
   "githubTag": "v0.1.0-beta.9",
   "checkedOn": "2026-12-06",
   "channels": {
-    "Beta 9": "GitHub v0.1.0-beta.9 and matching server or client artifacts, PyPI 0.1.0b9 and the Go module; npm and crates.io Beta 9 packages are on the GitHub release"
+    "Beta 9": "GitHub v0.1.0-beta.9 and matching server image, npm, PyPI 0.1.0b9, crates.io and the Go module"
   },
   "features": [
     {
       "id": "native-layout",
-      "name": "Native JSON, Flexbox and pagination",
+      "name": "Native JSON documents, Flexbox and pagination",
       "surfaces": [
         "HTTP",
         "HTTP SDKs",
@@ -38,11 +38,14 @@
         "/v1/generate",
         "/v1/check",
         "/v1/preview"
-      ]
+      ],
+      "group": "Generate documents",
+      "description": "Describe a document as a typed JSON tree of pages, views, text, images and tables, laid out with Flexbox and absolute positioning and paginated with repeated headers, footers, page numbers and keep-together rules.",
+      "docs": "document-format.md"
     },
     {
       "id": "html",
-      "name": "Native print HTML and CSS",
+      "name": "HTML and print CSS to PDF",
       "surfaces": [
         "HTTP",
         "HTTP SDKs",
@@ -65,11 +68,14 @@
       "notes": "The MCP tools accept native documents and templates. The optional WeasyPrint reference sidecar is HTTP-only.",
       "openapi": [
         "/v1/html"
-      ]
+      ],
+      "group": "Generate documents",
+      "description": "Render HTML with print CSS (paged media, @page, running headers, CSS Grid, Flexbox, tables with colspan and rowspan, custom properties and SVG) through a native compiler, without a headless browser.",
+      "docs": "html.md"
     },
     {
       "id": "typography",
-      "name": "HarfRust typography",
+      "name": "Typography: OpenType shaping, bidi text and hyphenation",
       "surfaces": [
         "HTTP",
         "HTTP SDKs",
@@ -89,39 +95,15 @@
         "crates/pressjet-engine/src/layout/text.rs",
         "crates/pressjet-engine/src/fonts.rs"
       ],
-      "notes": "Beta 7 already had First Fit, bidi and OpenType shaping via rustybuzz. Beta 9 uses HarfRust.",
-      "openapi": []
-    },
-    {
-      "id": "templates",
-      "name": "Versioned templates and native binding",
-      "surfaces": [
-        "HTTP",
-        "HTTP SDKs",
-        "CLI",
-        "Rust",
-        "MCP"
-      ],
-      "published": {
-        "Beta 9": "HTTP, HTTP SDKs, CLI, Rust, MCP"
-      },
-      "source": [
-        "crates/pressjet-engine/src/template.rs",
-        "crates/pressjet-server/src/template_registry.rs",
-        "spec/template.schema.json"
-      ],
-      "checks": [
-        "crates/pressjet-engine/src/template.rs",
-        "scripts/check-local-delivery.py"
-      ],
-      "notes": "The hosted registry is configured separately. Node has local template tooling; WASM callers can expand templates before rendering.",
-      "openapi": [
-        "/v1/templates/{id}/render"
-      ]
+      "notes": "HarfRust 0.16 shaping. No Arabic-specific justification.",
+      "openapi": [],
+      "group": "Generate documents",
+      "description": "Shape text with OpenType features, lay out right-to-left and mixed-direction paragraphs, hyphenate by language and choose greedy, balanced or total-fit line breaking.",
+      "docs": "typography.md"
     },
     {
       "id": "inspection",
-      "name": "Box, font and page-break inspection",
+      "name": "Layout inspection and live preview",
       "surfaces": [
         "CLI",
         "Rust",
@@ -141,11 +123,14 @@
         "scripts/check-spec.py"
       ],
       "notes": "CLI inspect, local dev, lower-level Rust engine and WASM inspection. The HTTP service has check, not the full inspection endpoint.",
-      "openapi": []
+      "openapi": [],
+      "group": "Generate documents",
+      "description": "Inspect the laid-out box tree, source map, resolved fonts, page-break decisions and timings as JSON, and preview a document or template live while you edit it.",
+      "docs": "layout-report.md#inspection-report"
     },
     {
       "id": "vector",
-      "name": "SVG and vector barcodes",
+      "name": "SVG and vector graphics",
       "surfaces": [
         "HTTP",
         "HTTP SDKs",
@@ -166,6 +151,277 @@
         "tools/site/check-render.mjs"
       ],
       "notes": "Beta 9 also has an explicit vector node and bounded basic inline SVG support. Verification keys are separate from ordinary barcode generation.",
+      "openapi": [],
+      "group": "Generate documents",
+      "description": "Draw inline SVG, vector paths, gradients and shadows as resolution-independent PDF graphics.",
+      "docs": "document-format.md#nodes"
+    },
+    {
+      "id": "flow-drawing",
+      "name": "Fixed-page drawing and append",
+      "surfaces": [
+        "HTTP",
+        "HTTP SDKs",
+        "CLI",
+        "Rust"
+      ],
+      "published": {
+        "Beta 9": "HTTP, HTTP SDKs, CLI, Rust"
+      },
+      "source": [
+        "crates/pressjet-engine/src/flow.rs",
+        "spec/flow.schema.json"
+      ],
+      "checks": [
+        "crates/pressjet-engine/src/flow.rs",
+        "scripts/check-spec.py"
+      ],
+      "notes": "Separate text and image flow uses a simpler paragraph wrapper.",
+      "openapi": [
+        "/v1/draw"
+      ],
+      "group": "Generate documents",
+      "description": "Place text, images and shapes at exact coordinates on fixed pages, or append drawn pages to an existing layout, through POST /v1/draw.",
+      "docs": "document-format.md"
+    },
+    {
+      "id": "font-registration",
+      "name": "Custom fonts and fallback",
+      "surfaces": [
+        "HTTP",
+        "HTTP SDKs",
+        "CLI",
+        "Rust",
+        "WASM"
+      ],
+      "published": {
+        "Beta 9": "HTTP, HTTP SDKs, CLI, Rust, WASM"
+      },
+      "source": [
+        "crates/pressjet-engine/src/fonts.rs",
+        "crates/pressjet-server/src/fonts.rs",
+        "crates/pressjet-html/src/lib.rs"
+      ],
+      "checks": [
+        "crates/pressjet-engine/src/fonts.rs",
+        "crates/pressjet-engine/src/layout/mod.rs"
+      ],
+      "notes": "WASM accepts supported HTML request resources. The JavaScript renderDocument method accepts a layout without a separate fonts argument.",
+      "openapi": [],
+      "group": "Generate documents",
+      "description": "Embed and subset your own TrueType and OpenType fonts, register them per request or per server, and fall back automatically for characters a face lacks.",
+      "docs": "guides/resources.md#choose-a-font-and-fallback"
+    },
+    {
+      "id": "tables",
+      "name": "Tables with repeated headers",
+      "group": "Generate documents",
+      "description": "Lay out native or HTML tables whose header rows repeat on every page, with column widths, colspan and rowspan, and tagged structure for screen readers.",
+      "docs": "document-format.md#nodes",
+      "surfaces": [
+        "HTTP",
+        "HTTP SDKs",
+        "CLI",
+        "Rust",
+        "WASM"
+      ],
+      "published": {
+        "Beta 9": "HTTP, HTTP SDKs, CLI, Rust, WASM"
+      },
+      "source": [
+        "crates/pressjet-engine/src/layout/table.rs",
+        "crates/pressjet-engine/src/layout/table_grid.rs"
+      ],
+      "checks": [
+        "crates/pressjet-engine/src/layout/table.rs"
+      ],
+      "notes": "Native table and tableColumns nodes; HTML tables compile to the same grid.",
+      "openapi": []
+    },
+    {
+      "id": "barcodes",
+      "name": "Barcodes and QR codes",
+      "group": "Generate documents",
+      "description": "Draw QR, PDF417, Data Matrix and Code 128 codes as sharp vectors, with values bound to template data.",
+      "docs": "verification.md#barcodes",
+      "surfaces": [
+        "HTTP",
+        "HTTP SDKs",
+        "CLI",
+        "Rust",
+        "WASM"
+      ],
+      "published": {
+        "Beta 9": "HTTP, HTTP SDKs, CLI, Rust, WASM"
+      },
+      "source": [
+        "crates/pressjet-engine/src/barcode/mod.rs",
+        "crates/pressjet-engine/src/barcode/pdf417.rs"
+      ],
+      "checks": [
+        "crates/pressjet-engine/src/barcode/mod.rs"
+      ],
+      "notes": "Vector output; values validated per symbology.",
+      "openapi": []
+    },
+    {
+      "id": "charts",
+      "name": "Charts",
+      "group": "Generate documents",
+      "description": "Draw bar, line, area, pie, donut and scatter charts from numbers in the document or template data, as vectors with selectable text.",
+      "docs": "guides/charts.md",
+      "surfaces": [
+        "HTTP",
+        "HTTP SDKs",
+        "CLI",
+        "Rust",
+        "WASM"
+      ],
+      "published": {
+        "Beta 9": "HTTP, HTTP SDKs, CLI, Rust, WASM"
+      },
+      "source": [
+        "crates/pressjet-engine/src/layout/chart/mod.rs",
+        "crates/pressjet-engine/src/layout/chart/bar.rs"
+      ],
+      "checks": [
+        "crates/pressjet-engine/src/layout/chart/mod.rs"
+      ],
+      "notes": "Chart builders exist in the TypeScript, Python and PHP SDKs; HTML has a chart element.",
+      "openapi": []
+    },
+    {
+      "id": "navigation",
+      "name": "Bookmarks, links and metadata",
+      "group": "Generate documents",
+      "description": "Generate PDF bookmarks from headings, internal links and named destinations, external links, and document title, author, language and dates.",
+      "docs": "document-format.md#structure-standards-and-anchors",
+      "surfaces": [
+        "HTTP",
+        "HTTP SDKs",
+        "CLI",
+        "Rust",
+        "WASM"
+      ],
+      "published": {
+        "Beta 9": "HTTP, HTTP SDKs, CLI, Rust, WASM"
+      },
+      "source": [
+        "crates/pressjet-engine/src/layout/paint.rs"
+      ],
+      "checks": [
+        "bench/pdf-profiles/check-native.py"
+      ],
+      "notes": "Links are profile-compatible in PDF/UA output.",
+      "openapi": []
+    },
+    {
+      "id": "layout-report",
+      "name": "Layout check with fix locations",
+      "group": "Generate documents",
+      "description": "Check a document before writing it and get findings (content past the page, missing glyphs, cramped lines, stranded headings, low-resolution images, barcodes too small to scan) located by JSON Pointer, so a program or an AI agent can fix the right node.",
+      "docs": "layout-report.md",
+      "surfaces": [
+        "HTTP",
+        "HTTP SDKs",
+        "CLI",
+        "Rust",
+        "WASM",
+        "MCP"
+      ],
+      "published": {
+        "Beta 9": "HTTP, HTTP SDKs, CLI, Rust, WASM, MCP"
+      },
+      "source": [
+        "crates/pressjet-engine/src/layout/check.rs",
+        "spec/check.schema.json"
+      ],
+      "checks": [
+        "scripts/check-spec.py"
+      ],
+      "notes": "POST /v1/check, pressjet check and the MCP check_document tool return the same report.",
+      "openapi": [
+        "/v1/check"
+      ]
+    },
+    {
+      "id": "templates",
+      "name": "Reusable templates with data binding",
+      "surfaces": [
+        "HTTP",
+        "HTTP SDKs",
+        "CLI",
+        "Rust",
+        "MCP",
+        "Web"
+      ],
+      "published": {
+        "Beta 9": "HTTP, HTTP SDKs, CLI, Rust, MCP"
+      },
+      "source": [
+        "crates/pressjet-engine/src/template.rs",
+        "crates/pressjet-server/src/template_registry.rs",
+        "spec/template.schema.json"
+      ],
+      "checks": [
+        "crates/pressjet-engine/src/template.rs",
+        "scripts/check-local-delivery.py"
+      ],
+      "notes": "The hosted registry is configured separately. Node has local template tooling; WASM callers can expand templates before rendering.",
+      "openapi": [
+        "/v1/templates/{id}/render"
+      ],
+      "group": "Templates",
+      "description": "Save a layout once as a versioned template and render it with JSON data from the CLI, the SDKs, MCP or POST /v1/templates/{id}/render; text, images, barcodes and charts bind to data fields and lists repeat per record.",
+      "docs": "templates.md",
+      "site": "/templates/"
+    },
+    {
+      "id": "template-registry",
+      "name": "Versioned template registry",
+      "group": "Templates",
+      "description": "Store templates on the server from a directory or, with tenancy, as per-project revisions that are validated on upload, previewed, activated and rolled back; callers render the active revision by ID.",
+      "docs": "guides/template-registry.md",
+      "surfaces": [
+        "HTTP"
+      ],
+      "published": {
+        "Beta 9": "HTTP"
+      },
+      "source": [
+        "crates/pressjet-server/src/template_registry.rs",
+        "crates/pressjet-server/src/tenancy/admin.rs"
+      ],
+      "checks": [
+        "scripts/check-tenancy.py",
+        "crates/pressjet-server/src/tenancy/tests.rs"
+      ],
+      "notes": "A directory registry needs no database; revisions need PRESSJET_AUTH=postgres. Responses carry PressJet-Template-Digest.",
+      "openapi": [
+        "/v1/templates/{id}/render"
+      ]
+    },
+    {
+      "id": "template-starters",
+      "name": "Starter templates",
+      "group": "Templates",
+      "description": "Start from bundled dispatch-slip, dispatch-list and section-report templates in the npm package, and from the invoice, statement and shipping-label examples in the template gallery.",
+      "docs": "examples/index.md",
+      "surfaces": [
+        "CLI",
+        "HTTP SDKs"
+      ],
+      "published": {
+        "Beta 9": "CLI, HTTP SDKs"
+      },
+      "source": [
+        "sdks/typescript/templates/dispatch-slips.json",
+        "sdks/typescript/templates/section-report.json"
+      ],
+      "checks": [
+        "sdks/typescript/test/native-template.test.ts"
+      ],
+      "notes": "The bundled starters ship with the TypeScript package; gallery examples are files in the docs.",
       "openapi": []
     },
     {
@@ -195,11 +451,14 @@
       "notes": "Assemble unsigned PDFs. Tagged merge and signed-input refusals are behavior of Beta 9; check the deployed version. The current WASM module supports local packet preflight and merge.",
       "openapi": [
         "/v1/merge"
-      ]
+      ],
+      "group": "PDF operations",
+      "description": "Combine PDFs in order into one document, keeping tagged structure for accessible inputs and adding one bookmark per input.",
+      "docs": "api/operations.md#merge-pdfs"
     },
     {
       "id": "overlay",
-      "name": "Overlay stamps and watermarks",
+      "name": "Stamps, watermarks and overlays on existing PDFs",
       "surfaces": [
         "HTTP",
         "HTTP SDKs",
@@ -220,11 +479,14 @@
       "notes": "Unsigned, unencrypted, unrestricted PDFs. The shared render dispatcher also accepts the overlay operation.",
       "openapi": [
         "/v1/overlay"
-      ]
+      ],
+      "group": "PDF operations",
+      "description": "Paint text, images, vector marks and barcodes over selected pages of an existing PDF (paid stamps, signature images, watermarks) without re-rendering it.",
+      "docs": "api/operations.md#paint-marks-over-pdf-pages"
     },
     {
       "id": "rasterize",
-      "name": "Rasterize existing PDFs and preview layouts",
+      "name": "Rasterize PDFs and preview pages",
       "surfaces": [
         "HTTP",
         "HTTP SDKs",
@@ -247,11 +509,14 @@
       "openapi": [
         "/v1/rasterize",
         "/v1/preview"
-      ]
+      ],
+      "group": "PDF operations",
+      "description": "Render pages of any PDF, or of a document before it is written, to PNG images at a chosen scale.",
+      "docs": "api/operations.md#rasterize-an-existing-pdf"
     },
     {
       "id": "forms",
-      "name": "AcroForm creation, fill and flatten",
+      "name": "Fillable PDF forms (AcroForm)",
       "surfaces": [
         "HTTP",
         "HTTP SDKs",
@@ -271,18 +536,22 @@
         "crates/pressjet/tests/pipeline.rs",
         "scripts/check-pdf-readers.py"
       ],
-      "notes": "HTTP, SDK and WASM rendering can create supported fields from document input. Fill and extract are Rust operations; flatten also has a CLI command.",
+      "notes": "HTTP, SDK and WASM rendering create fields from document input. Fill and extract are Rust operations; flatten is Rust and CLI.",
       "openapi": [
         "/v1/generate",
         "/v1/html"
-      ]
+      ],
+      "group": "PDF operations",
+      "description": "Create text fields, checkboxes, radio buttons, dropdowns and signature fields from JSON or HTML; in Rust, fill, export and flatten an existing form's values.",
+      "docs": "guides/forms.md"
     },
     {
       "id": "redaction",
-      "name": "Redaction plan, preview and apply",
+      "name": "Permanent redaction",
       "surfaces": [
         "CLI",
-        "Rust"
+        "Rust",
+        "Web"
       ],
       "published": {
         "Beta 9": "CLI, Rust"
@@ -296,11 +565,68 @@
         "scripts/check-redaction.py"
       ],
       "notes": "Beta 9 adds authenticated plans, review reasons, batch CLI and scoped budgets. Output is flattened into pixels.",
-      "openapi": []
+      "openapi": [],
+      "group": "PDF operations",
+      "description": "Plan, preview and apply redaction of selected regions or text so the removed content is gone from the file, with batch runs and review reasons.",
+      "docs": "guides/redaction.md",
+      "site": "/redact-pdf/"
+    },
+    {
+      "id": "encrypt",
+      "name": "PDF encryption and permissions",
+      "surfaces": [
+        "HTTP",
+        "HTTP SDKs",
+        "CLI",
+        "Rust"
+      ],
+      "published": {
+        "Beta 9": "HTTP, HTTP SDKs, CLI, Rust"
+      },
+      "source": [
+        "crates/pressjet-engine/src/encrypt.rs",
+        "crates/pressjet-engine/src/job.rs"
+      ],
+      "checks": [
+        "crates/pressjet-engine/src/encrypt.rs",
+        "crates/pressjet-server/tests/service.rs"
+      ],
+      "notes": "Engine operation, CLI render operation and server route. Supported unsigned inputs only.",
+      "openapi": [
+        "/v1/encrypt"
+      ],
+      "group": "PDF operations",
+      "description": "Protect a finished PDF with AES-256 user and owner passwords and set printing, copying and editing permissions.",
+      "docs": "pdf-signatures.md#encrypt"
+    },
+    {
+      "id": "page-assembly",
+      "name": "Reorder, rotate, split and extract pages",
+      "group": "PDF operations",
+      "description": "Reorder, duplicate, rotate, insert, extract and split pages of existing PDFs, in the browser packet builder or with the Rust and WebAssembly APIs.",
+      "docs": "pdf-operations.md",
+      "surfaces": [
+        "Rust",
+        "WASM",
+        "Web"
+      ],
+      "published": {
+        "Beta 9": "Rust, WASM, Web"
+      },
+      "source": [
+        "crates/pressjet-engine/src/merge/pages.rs",
+        "web/packet-builder/organizer.js"
+      ],
+      "checks": [
+        "crates/pressjet-engine/src/merge/pages.rs"
+      ],
+      "notes": "Refuses signed or encrypted files and inputs with tags, forms, layers or embedded files.",
+      "openapi": [],
+      "site": "/packet-builder/"
     },
     {
       "id": "profiles",
-      "name": "PDF/A, PDF/UA and associated files",
+      "name": "PDF/A and PDF/UA (accessible and archival PDFs)",
       "surfaces": [
         "HTTP",
         "HTTP SDKs",
@@ -324,11 +650,14 @@
       "openapi": [
         "/v1/generate",
         "/v1/html"
-      ]
+      ],
+      "group": "Standards and e-invoicing",
+      "description": "Generate tagged, accessible PDF/UA-1 and PDF/UA-2 and archival PDF/A-2b, 3b, 4 and 4f, alone or combined, with embedded attachments; outputs are checked with veraPDF in CI.",
+      "docs": "standards.md"
     },
     {
       "id": "factur-x",
-      "name": "Factur-X and ZUGFeRD packaging",
+      "name": "Factur-X and ZUGFeRD e-invoices",
       "surfaces": [
         "HTTP",
         "HTTP SDKs",
@@ -350,7 +679,10 @@
       "openapi": [
         "/v1/generate",
         "/v1/html"
-      ]
+      ],
+      "group": "Standards and e-invoicing",
+      "description": "Embed CrossIndustryInvoice XML in a PDF/A-3b invoice for the MINIMUM, BASIC WL, BASIC, EN 16931 and EXTENDED profiles.",
+      "docs": "guides/pdf-profiles.md#electronic-invoices"
     },
     {
       "id": "verification-codes",
@@ -375,11 +707,14 @@
       "notes": "Beta 9 adds scope restrictions and legacy indicators. A page code authenticates its payload, not arbitrary PDF bytes.",
       "openapi": [
         "/v1/verify"
-      ]
+      ],
+      "group": "Standards and e-invoicing",
+      "description": "Stamp every page with a signed code that identifies the document and its source, and check any code later with POST /v1/verify.",
+      "docs": "verification.md#verification-codes"
     },
     {
       "id": "sign-basic",
-      "name": "Basic PAdES B-B signing",
+      "name": "Sign PDFs over HTTP, SDKs and MCP",
       "surfaces": [
         "HTTP",
         "HTTP SDKs",
@@ -400,11 +735,14 @@
       "notes": "Deployment identity for HTTP and hosted MCP; local MCP requires an authorized identity before signing. Rust can use caller-supplied identities.",
       "openapi": [
         "/v1/sign"
-      ]
+      ],
+      "group": "Digital signatures",
+      "description": "Apply a PAdES signature with the server's certificate through POST /v1/sign, every SDK and the MCP sign_pdf tool, with an optional visible signature.",
+      "docs": "pdf-signatures.md#sign-over-http"
     },
     {
       "id": "sign-advanced",
-      "name": "PAdES B-T, B-LT, B-LTA and validation",
+      "name": "PAdES B-T, B-LT, B-LTA, certification and validation",
       "surfaces": [
         "HTTP",
         "HTTP SDKs",
@@ -427,32 +765,56 @@
       "openapi": [
         "/v1/sign",
         "/v1/validate-signatures"
-      ]
+      ],
+      "group": "Digital signatures",
+      "description": "Add RFC 3161 timestamps, OCSP and CRL revocation data and archive timestamps (B-T, B-LT, B-LTA), certify documents with DocMDP, renew archives, and validate signed PDFs offline.",
+      "docs": "pdf-signatures.md"
     },
     {
-      "id": "encrypt",
-      "name": "AES-256 PDF encryption",
+      "id": "native-approvals",
+      "name": "Sequential certificate approvals",
       "surfaces": [
-        "HTTP",
-        "HTTP SDKs",
-        "CLI",
         "Rust"
       ],
       "published": {
-        "Beta 9": "HTTP, HTTP SDKs, CLI, Rust"
+        "Beta 9": "Rust"
       },
       "source": [
-        "crates/pressjet-engine/src/encrypt.rs",
-        "crates/pressjet-engine/src/job.rs"
+        "crates/pressjet-engine/src/sign.rs",
+        "crates/pressjet/src/lib.rs"
       ],
       "checks": [
-        "crates/pressjet-engine/src/encrypt.rs",
-        "crates/pressjet-server/tests/service.rs"
+        "crates/pressjet/tests/pipeline.rs"
       ],
-      "notes": "Engine operation, CLI render operation and server route. Supported unsigned inputs only.",
-      "openapi": [
-        "/v1/encrypt"
-      ]
+      "notes": "Separate approval fields must be declared on the original document. Each approval appends a revision.",
+      "openapi": [],
+      "group": "Digital signatures",
+      "description": "Collect several certificate signatures on one PDF in order, each in its own declared approval field and incremental revision.",
+      "docs": "guides/rust.md#collect-sequential-approvals"
+    },
+    {
+      "id": "external-signing",
+      "name": "Keys in an HSM or cloud KMS",
+      "surfaces": [
+        "Rust"
+      ],
+      "published": {
+        "Beta 9": "Rust"
+      },
+      "source": [
+        "crates/pressjet-pades/src/provider.rs",
+        "crates/pressjet-pades/src/provider/remote.rs",
+        "crates/pressjet-pades/src/provider/pkcs11.rs"
+      ],
+      "checks": [
+        "crates/pressjet-pades/tests/kms.rs",
+        "scripts/check-pkcs11.sh"
+      ],
+      "notes": "Rust only. Cloud KMS tests use stand-ins and token tests use SoftHSM.",
+      "openapi": [],
+      "group": "Digital signatures",
+      "description": "Sign with keys held in a PKCS#11 HSM, AWS KMS, Azure Key Vault or Google Cloud KMS, or hand the digest to a remote signer and finish the signature later.",
+      "docs": "pdf-signatures.md#algorithms-and-trust"
     },
     {
       "id": "pressjet-sign",
@@ -474,7 +836,10 @@
         "scripts/check-pilot-scenarios.py"
       ],
       "notes": "Up to 32 signers in sequential or parallel stages; PostgreSQL storage; SMTP invitations; sealed PDF and CMS evidence. Routes are documented in the PressJet Sign API guide.",
-      "openapi": []
+      "openapi": [],
+      "group": "Electronic signing",
+      "description": "Send an agreement to up to 32 signers in sequential or parallel stages from your own server, with a sender dashboard, signer pages, email invitations, recorded consent, and a sealed PDF with signed evidence.",
+      "docs": "signing.md"
     },
     {
       "id": "pressjet-cloud",
@@ -499,11 +864,206 @@
         "scripts/check-cloud-oidc.py"
       ],
       "notes": "Runs on the PressJet Sign server at /cloud/v1: multi-document envelopes, signer/approver/witness/reader/cc roles, visual field placement, reminders, delegation, email and access codes, embedded signing, signed webhooks, envelope templates, bulk send, public forms, workflows, teams, OIDC SSO, MFA, audit chain, CSC and eID Easy signatures, Stripe billing. Contract in spec/cloud.openapi.yaml.",
+      "openapi": [],
+      "group": "Electronic signing",
+      "description": "Run a full electronic signature platform on your own infrastructure (it is self-hosted, not a hosted service): multi-document envelopes, signer, approver, witness, reader and copy roles, visual field placement, reminders, delegation, access codes, embedded signing, webhooks, envelope templates, bulk send, public forms, teams with SSO and MFA, an audit chain, and qualified signatures through CSC and eID Easy.",
+      "docs": "cloud.md"
+    },
+    {
+      "id": "cloud-envelopes",
+      "name": "Multi-document envelopes, roles and field placement",
+      "group": "Electronic signing",
+      "description": "Send up to 16 PDFs to up to 128 recipients as signers, approvers, witnesses, readers or copies, place eleven field types on the pages in the sender panel, and add reminders, deadlines, delegation and reassignment.",
+      "docs": "cloud/envelopes.md",
+      "surfaces": [
+        "HTTP"
+      ],
+      "published": {
+        "Beta 9": "HTTP"
+      },
+      "source": [
+        "crates/pressjet-server/src/signing/http/cloud.rs",
+        "crates/pressjet-server/src/signing/http/envelopes.rs"
+      ],
+      "checks": [
+        "scripts/check-cloud-roles.py",
+        "scripts/check-cloud-fields.py",
+        "scripts/check-cloud-reminders.py"
+      ],
+      "notes": "PressJet Cloud API at /cloud/v1.",
+      "openapi": []
+    },
+    {
+      "id": "signer-authentication",
+      "name": "Signer verification codes and identity checks",
+      "group": "Electronic signing",
+      "description": "Require an emailed one-time code or a private access code before a recipient opens an agreement, verify legal names with eID Easy, and ask for MFA again at the point of signing.",
+      "docs": "cloud/envelopes.md",
+      "surfaces": [
+        "HTTP"
+      ],
+      "published": {
+        "Beta 9": "HTTP"
+      },
+      "source": [
+        "crates/pressjet-server/src/signing/http/cloud_access.rs",
+        "crates/pressjet-server/src/signing/otp.rs",
+        "crates/pressjet-server/src/signing/http/eid_identity.rs"
+      ],
+      "checks": [
+        "scripts/check-cloud-email-access.py",
+        "scripts/check-cloud-eid.py"
+      ],
+      "notes": "Delivery is email; SMS is not available.",
+      "openapi": []
+    },
+    {
+      "id": "embedded-signing",
+      "name": "Embedded signing",
+      "group": "Electronic signing",
+      "description": "Show the PressJet Cloud signing page inside your application in an iframe, restricted to your origins, and react to its postMessage events.",
+      "docs": "cloud/embedded-signing.md",
+      "surfaces": [
+        "HTTP"
+      ],
+      "published": {
+        "Beta 9": "HTTP"
+      },
+      "source": [
+        "crates/pressjet-server/src/signing/http/embed.rs",
+        "crates/pressjet-server/src/signing/http/sessions.rs"
+      ],
+      "checks": [
+        "scripts/check-cloud-signing.py"
+      ],
+      "notes": "Origins are allow-listed per workspace.",
+      "openapi": []
+    },
+    {
+      "id": "signing-webhooks",
+      "name": "Agreement webhooks, events and reports",
+      "group": "Electronic signing",
+      "description": "Receive HMAC-signed webhooks when agreements change, with a delivery log and retries, follow a server-sent event stream, and export agreement reports.",
+      "docs": "cloud/webhooks-and-reports.md",
+      "surfaces": [
+        "HTTP"
+      ],
+      "published": {
+        "Beta 9": "HTTP"
+      },
+      "source": [
+        "crates/pressjet-server/src/signing/webhooks.rs",
+        "crates/pressjet-server/src/signing/http/cloud_webhooks.rs"
+      ],
+      "checks": [
+        "scripts/check-cloud-webhooks.py"
+      ],
+      "notes": "Separate from render job webhooks.",
+      "openapi": []
+    },
+    {
+      "id": "envelope-templates",
+      "name": "Envelope templates, bulk send, public forms and workflows",
+      "group": "Electronic signing",
+      "description": "Reuse documents, recipients and fields as versioned envelope templates, send one agreement per CSV row, publish forms anyone can sign, schedule sends and chain agreements with conditional workflows.",
+      "docs": "cloud/templates-and-bulk-send.md",
+      "surfaces": [
+        "HTTP"
+      ],
+      "published": {
+        "Beta 9": "HTTP"
+      },
+      "source": [
+        "crates/pressjet-server/src/signing/http/cloud_templates.rs",
+        "crates/pressjet-server/src/signing/http/cloud_commands.rs",
+        "crates/pressjet-server/src/signing/http/public_forms.rs",
+        "crates/pressjet-server/src/signing/http/cloud_workflows.rs"
+      ],
+      "checks": [
+        "scripts/check-cloud-product.py"
+      ],
+      "notes": "Bulk sends and forms run through the same envelope rules.",
+      "openapi": []
+    },
+    {
+      "id": "qualified-signatures",
+      "name": "Personal certificates, remote and qualified signatures",
+      "group": "Electronic signing",
+      "description": "Let signers sign with their own certificate, a remote certificate through the Cloud Signature Consortium API, or advanced and qualified electronic signatures and ID cards through eID Easy.",
+      "docs": "cloud/certificates.md",
+      "surfaces": [
+        "HTTP"
+      ],
+      "published": {
+        "Beta 9": "HTTP"
+      },
+      "source": [
+        "crates/pressjet-server/src/signing/http/personal.rs",
+        "crates/pressjet-server/src/signing/http/csc_authorization.rs",
+        "crates/pressjet-server/src/signing/http/hosted_signature.rs",
+        "crates/pressjet-server/src/signing/certificate_providers.rs"
+      ],
+      "checks": [
+        "scripts/check-cloud-certificates.py",
+        "scripts/check-cloud-eid.py"
+      ],
+      "notes": "Provider accounts are configured by the operator.",
+      "openapi": []
+    },
+    {
+      "id": "cloud-teams",
+      "name": "Teams, roles, single sign-on and billing",
+      "group": "Electronic signing",
+      "description": "Run workspaces for teams with roles and invitations, OIDC single sign-on, Google and Microsoft sign-in, MFA, scoped integration keys, monthly plan limits and Stripe billing.",
+      "docs": "cloud/team-and-sign-in.md",
+      "surfaces": [
+        "HTTP"
+      ],
+      "published": {
+        "Beta 9": "HTTP"
+      },
+      "source": [
+        "crates/pressjet-server/src/signing/http/cloud_team.rs",
+        "crates/pressjet-server/src/signing/oidc.rs",
+        "crates/pressjet-server/src/signing/http/mfa.rs",
+        "crates/pressjet-server/src/signing/billing.rs"
+      ],
+      "checks": [
+        "scripts/check-cloud-team.py",
+        "scripts/check-cloud-oidc.py",
+        "scripts/check-cloud-plans.py"
+      ],
+      "notes": "SAML is not available.",
+      "openapi": []
+    },
+    {
+      "id": "audit-compliance",
+      "name": "Audit chain, verification page and regulated records",
+      "group": "Electronic signing",
+      "description": "Keep a tamper-evident audit chain with SIEM export, issue a completion certificate, offer a public page that verifies a completed PDF by its hash, set retention and legal hold, and turn on 21 CFR Part 11-style regulated records.",
+      "docs": "cloud/security-and-compliance.md",
+      "surfaces": [
+        "HTTP"
+      ],
+      "published": {
+        "Beta 9": "HTTP"
+      },
+      "source": [
+        "crates/pressjet-server/src/signing/http/audit.rs",
+        "crates/pressjet-server/src/signing/http/workspace_settings.rs",
+        "crates/pressjet-server/src/signing/http/regulated.rs",
+        "crates/pressjet-server/src/signing/http/privacy.rs"
+      ],
+      "checks": [
+        "scripts/check-cloud-governance.py",
+        "scripts/check-cloud-enterprise.py"
+      ],
+      "notes": "Operators validate their own deployment; see the validation record.",
       "openapi": []
     },
     {
       "id": "signing-stateless",
-      "name": "Signing API: agreements stored in your own database",
+      "name": "Signing API: agreements in your own database",
       "surfaces": [
         "HTTP",
         "HTTP SDKs",
@@ -534,11 +1094,42 @@
         "/v1/signing/void-copy",
         "/v1/signing/effects",
         "/v1/signing/verify"
-      ]
+      ],
+      "group": "Electronic signing",
+      "description": "Run multi-signer agreements without PressJet storing them: each call returns the sealed envelope state and the effects to perform, and your application keeps them in its own database (tested with PostgreSQL, MySQL, MongoDB and SQLite).",
+      "docs": "signing-library.md"
+    },
+    {
+      "id": "signed-evidence",
+      "name": "Signed evidence and audit trail",
+      "surfaces": [
+        "HTTP",
+        "HTTP SDKs",
+        "Rust"
+      ],
+      "published": {
+        "Beta 9": "HTTP, HTTP SDKs, Rust"
+      },
+      "source": [
+        "crates/pressjet-pades/src/evidence.rs",
+        "crates/pressjet-engine/src/envelope/documents.rs"
+      ],
+      "checks": [
+        "crates/pressjet-pades/tests/evidence.rs",
+        "scripts/tests/test_verify_signing_agreement.py"
+      ],
+      "notes": "The PAdES crate exposes optional timestamped independent primitives. The agreement flows issue versioned CMS evidence.",
+      "openapi": [
+        "/v1/signing/seal",
+        "/v1/signing/verify"
+      ],
+      "group": "Electronic signing",
+      "description": "Seal each completed agreement with CMS-signed evidence of who reviewed, consented and decided, verifiable offline with the bundled verifier.",
+      "docs": "signing-workflows.md"
     },
     {
       "id": "durable-jobs",
-      "name": "Durable jobs and signed webhooks",
+      "name": "Durable jobs, batches and webhooks",
       "surfaces": [
         "HTTP"
       ],
@@ -559,7 +1150,10 @@
         "/v1/jobs/{id}",
         "/v1/jobs/{id}/pdf",
         "/v1/jobs/usage"
-      ]
+      ],
+      "group": "Deploy and scale",
+      "description": "Render asynchronously with jobs that survive restarts, batches of up to 10,000 records merged or one file each, idempotency keys and signed completion webhooks.",
+      "docs": "durable-jobs.md"
     },
     {
       "id": "saved-documents",
@@ -583,11 +1177,14 @@
         "/v1/documents",
         "/v1/documents/{id}",
         "/v1/documents/{id}/pdf"
-      ]
+      ],
+      "group": "Deploy and scale",
+      "description": "Keep a rendered PDF on the server with \"store\": true and fetch it later by ID, scoped to the caller's project.",
+      "docs": "http-api.md#saved-documents"
     },
     {
       "id": "tenancy",
-      "name": "PostgreSQL tenancy, quotas and usage",
+      "name": "Multi-tenancy, quotas and usage",
       "surfaces": [
         "HTTP"
       ],
@@ -617,7 +1214,10 @@
         "/admin/v1/projects/{id}/templates/{template}",
         "/admin/v1/projects/{id}/templates/{template}/activate",
         "/admin/v1/projects/{id}/usage"
-      ]
+      ],
+      "group": "Deploy and scale",
+      "description": "Serve many organizations from one deployment: projects, hashed API keys, plans with monthly quotas, daily usage, and stored template revisions managed through an admin API.",
+      "docs": "guides/tenancy.md"
     },
     {
       "id": "render-tickets",
@@ -638,15 +1238,86 @@
         "crates/pressjet-server/tests/service.rs",
         "crates/pressjet-server/src/tickets.rs"
       ],
-      "notes": "Stateless HMAC tickets issued with a secret key; one operation, optionally one template, body and origin; single-use, links and durable job PDFs.",
+      "notes": "Stateless HMAC tickets issued with a secret key; one operation, optionally one template, body and origin; single-use, links and durable job PDFs. The TypeScript SDK issues and redeems tickets; the other SDKs issue them.",
       "openapi": [
         "/v1/tickets",
         "/v1/tickets/{ticket}"
-      ]
+      ],
+      "group": "Deploy and scale",
+      "description": "Let a web page render or download a PDF directly from your server with a short-lived, single-use ticket instead of an API key.",
+      "docs": "guides/render-tickets.md"
+    },
+    {
+      "id": "artifact-store",
+      "name": "PDF storage on S3, disk or PostgreSQL",
+      "group": "Deploy and scale",
+      "description": "Keep job, batch and saved-document PDFs in any S3-compatible bucket (AWS S3, MinIO), on the filesystem or in PostgreSQL, with presigned downloads.",
+      "docs": "durable-jobs.md#where-pdfs-are-kept",
+      "surfaces": [
+        "HTTP"
+      ],
+      "published": {
+        "Beta 9": "HTTP"
+      },
+      "source": [
+        "crates/pressjet-server/src/artifact/s3.rs",
+        "crates/pressjet-server/src/artifact/file.rs",
+        "crates/pressjet-server/src/artifact/postgres.rs"
+      ],
+      "checks": [
+        "scripts/check-artifact-store.py"
+      ],
+      "notes": "Signing PDFs and evidence stay in the signing PostgreSQL database.",
+      "openapi": []
+    },
+    {
+      "id": "deployment",
+      "name": "Docker, Kubernetes, Helm and Vercel",
+      "group": "Deploy and scale",
+      "description": "Deploy one container image with Docker or Compose, on Kubernetes with a Helm chart (ingress, autoscaling, metrics, network policy), or on Vercel; scale API and worker processes separately.",
+      "docs": "self-hosting.md",
+      "surfaces": [
+        "HTTP"
+      ],
+      "published": {
+        "Beta 9": "HTTP"
+      },
+      "source": [
+        "Dockerfile",
+        "deploy/helm/pressjet/Chart.yaml",
+        "deploy/kubernetes-scaled.yaml"
+      ],
+      "checks": [
+        "scripts/check-helm-chart.sh"
+      ],
+      "notes": "Linux x86-64 and ARM64 images; PostgreSQL is needed only for jobs, tenancy and signing.",
+      "openapi": []
+    },
+    {
+      "id": "observability",
+      "name": "Metrics, health checks and limits",
+      "group": "Deploy and scale",
+      "description": "Expose Prometheus metrics, health and readiness probes, request IDs and Server-Timing, and bound every request by size, time, concurrency and per-key rate limits.",
+      "docs": "self-hosting.md#observability",
+      "surfaces": [
+        "HTTP"
+      ],
+      "published": {
+        "Beta 9": "HTTP"
+      },
+      "source": [
+        "crates/pressjet-server/src/metrics.rs",
+        "crates/pressjet-server/src/limiter.rs"
+      ],
+      "checks": [
+        "crates/pressjet-server/tests/service.rs"
+      ],
+      "notes": "Helm adds a ServiceMonitor; the scaled Kubernetes example has a KEDA trigger.",
+      "openapi": []
     },
     {
       "id": "react-pdf",
-      "name": "react-pdf component compatibility",
+      "name": "react-pdf compatibility",
       "surfaces": [
         "WASM"
       ],
@@ -660,11 +1331,14 @@
         "sdks/wasm/tests/consumer.mjs"
       ],
       "notes": "Supported element/style subset and its documented exceptions. React DOM adapter is already published.",
-      "openapi": []
+      "openapi": [],
+      "group": "SDKs, browser and agents",
+      "description": "Render existing react-pdf components with @pressjet/wasm/react-pdf, in the browser or Node, without rewriting them.",
+      "docs": "migrations/react-pdf.md"
     },
     {
       "id": "mcp",
-      "name": "MCP and Agent Skill",
+      "name": "MCP server, Agent Skill and Claude Code plugin",
       "surfaces": [
         "CLI",
         "HTTP",
@@ -686,61 +1360,14 @@
       "openapi": [
         "/mcp",
         "/mcp/artifacts/{id}"
-      ]
-    },
-    {
-      "id": "flow-drawing",
-      "name": "Fixed-page flow drawing and append",
-      "surfaces": [
-        "HTTP",
-        "HTTP SDKs",
-        "CLI",
-        "Rust"
       ],
-      "published": {
-        "Beta 9": "HTTP, HTTP SDKs, CLI, Rust"
-      },
-      "source": [
-        "crates/pressjet-engine/src/flow.rs",
-        "spec/flow.schema.json"
-      ],
-      "checks": [
-        "crates/pressjet-engine/src/flow.rs",
-        "scripts/check-spec.py"
-      ],
-      "notes": "Separate text and image flow uses a simpler paragraph wrapper.",
-      "openapi": [
-        "/v1/draw"
-      ]
-    },
-    {
-      "id": "font-registration",
-      "name": "Custom fonts and fallback",
-      "surfaces": [
-        "HTTP",
-        "HTTP SDKs",
-        "CLI",
-        "Rust",
-        "WASM"
-      ],
-      "published": {
-        "Beta 9": "HTTP, HTTP SDKs, CLI, Rust, WASM"
-      },
-      "source": [
-        "crates/pressjet-engine/src/fonts.rs",
-        "crates/pressjet-server/src/fonts.rs",
-        "crates/pressjet-html/src/lib.rs"
-      ],
-      "checks": [
-        "crates/pressjet-engine/src/fonts.rs",
-        "crates/pressjet-engine/src/layout/mod.rs"
-      ],
-      "notes": "WASM accepts supported HTML request resources. The JavaScript renderDocument method accepts a layout without a separate fonts argument.",
-      "openapi": []
+      "group": "SDKs, browser and agents",
+      "description": "Give coding agents PressJet tools over MCP (stdio or HTTP) to check, render, preview, merge and sign documents, plus an Agent Skill and a Claude Code plugin; one installer connects Claude Code, Codex and Cursor.",
+      "docs": "agents/README.md"
     },
     {
       "id": "wasm-frameworks",
-      "name": "React, Preact, Vue and Svelte",
+      "name": "WebAssembly renderer with React, Preact, Vue and Svelte",
       "surfaces": [
         "WASM"
       ],
@@ -756,11 +1383,64 @@
         "sdks/wasm/tests/browser.mjs"
       ],
       "notes": "Frameworks render to static HTML. Browser/edge execution requires a compatible WASI host.",
+      "openapi": [],
+      "group": "SDKs, browser and agents",
+      "description": "Render PDFs in the browser, Node and edge workers with @pressjet/wasm, including components from React, Preact, Vue and Svelte.",
+      "docs": "guides/browser.md",
+      "site": "/playground/"
+    },
+    {
+      "id": "cli",
+      "name": "Command-line tool",
+      "group": "SDKs, browser and agents",
+      "description": "Render, check, inspect, merge, redact, flatten forms, validate signatures, issue keys and run the server or MCP from one pressjet binary for Linux and macOS.",
+      "docs": "cli.md",
+      "surfaces": [
+        "CLI"
+      ],
+      "published": {
+        "Beta 9": "CLI"
+      },
+      "source": [
+        "crates/pressjet-server/src/main.rs"
+      ],
+      "checks": [
+        "scripts/check-installed-cli.py"
+      ],
+      "notes": "glibc and static musl Linux builds; macOS Apple silicon and Intel.",
       "openapi": []
     },
     {
-      "id": "native-approvals",
-      "name": "Sequential certificate approvals",
+      "id": "sdks",
+      "name": "SDKs for TypeScript, Python, Go and PHP",
+      "group": "SDKs, browser and agents",
+      "description": "Call the HTTP API from TypeScript (with JSX components and a local renderer), Python (sync and async), Go and PHP with typed builders, typed errors, timeouts and retries.",
+      "docs": "sdks.md",
+      "surfaces": [
+        "HTTP SDKs"
+      ],
+      "published": {
+        "Beta 9": "HTTP SDKs"
+      },
+      "source": [
+        "sdks/typescript/src/client.ts",
+        "sdks/python/src/pressjet/__init__.py",
+        "sdks/go/client.go",
+        "sdks/php/src/Client.php"
+      ],
+      "checks": [
+        "sdks/typescript/test/integration.test.ts",
+        "sdks/go/client_test.go"
+      ],
+      "notes": "The TypeScript package can also run the native renderer locally on Linux and macOS.",
+      "openapi": []
+    },
+    {
+      "id": "rust-sdk",
+      "name": "Rust SDK in your process",
+      "group": "SDKs, browser and agents",
+      "description": "Render, sign, redact and fill forms inside a Rust process with the pressjet crate, without a server.",
+      "docs": "guides/rust.md",
       "surfaces": [
         "Rust"
       ],
@@ -768,60 +1448,115 @@
         "Beta 9": "Rust"
       },
       "source": [
-        "crates/pressjet-engine/src/sign.rs",
         "crates/pressjet/src/lib.rs"
       ],
       "checks": [
         "crates/pressjet/tests/pipeline.rs"
       ],
-      "notes": "Separate approval fields must be declared on the original document. Each approval appends a revision.",
+      "notes": "Lower-level crates: pressjet-engine, pressjet-html and pressjet-pades.",
       "openapi": []
     },
     {
-      "id": "external-signing",
-      "name": "External signing providers and detached workflows",
+      "id": "template-builder",
+      "name": "Visual template builder",
+      "group": "Templates",
+      "description": "Compose a template from pages and blocks in the browser, bind blocks to sample data, add tables and conditional blocks, and download the PDF or save the template.",
+      "docs": "guides/visual-templates.md",
       "surfaces": [
-        "Rust"
+        "Web"
       ],
       "published": {
-        "Beta 9": "Rust"
+        "Beta 9": "Web"
       },
       "source": [
-        "crates/pressjet-pades/src/provider.rs",
-        "crates/pressjet-pades/src/provider/remote.rs",
-        "crates/pressjet-pades/src/provider/pkcs11.rs"
+        "web/template-builder/editor.mjs",
+        "web/template-builder/model.mjs"
       ],
       "checks": [
-        "crates/pressjet-pades/tests/kms.rs",
-        "scripts/check-pkcs11.sh"
+        "tools/site/check-builder.mjs"
       ],
-      "notes": "Rust only. Cloud KMS tests use stand-ins and token tests use SoftHSM.",
+      "notes": "Runs entirely in the browser with the WebAssembly renderer.",
+      "openapi": [],
+      "site": "/template-builder/"
+    },
+    {
+      "id": "playground",
+      "name": "Browser playground",
+      "group": "Tools",
+      "description": "Render JSON or HTML to PDF in the browser and compare both authoring paths, with no install.",
+      "docs": "quickstart.md",
+      "surfaces": [
+        "Web"
+      ],
+      "published": {
+        "Beta 9": "Web"
+      },
+      "source": [
+        "web/playground/index.html",
+        "web/assets/render-worker.js"
+      ],
+      "checks": [
+        "tools/site/check-render.mjs"
+      ],
+      "notes": "Uses the WebAssembly renderer.",
+      "openapi": [],
+      "site": "/playground/"
+    },
+    {
+      "id": "local-console",
+      "name": "Local console",
+      "group": "Tools",
+      "description": "Manage keys, organizations, projects, template revisions with a preview, usage, saved documents and batches from a local web console.",
+      "docs": "guides/local-console.md",
+      "surfaces": [
+        "Web"
+      ],
+      "published": {
+        "Beta 9": "Web"
+      },
+      "source": [
+        "services/local-console/app.py",
+        "services/local-console/admin.html"
+      ],
+      "checks": [
+        "services/local-console/test_app.py"
+      ],
+      "notes": "SQLite on its own, or a proxy to a tenancy server's admin API.",
       "openapi": []
     },
     {
-      "id": "signed-evidence",
-      "name": "CMS evidence and audit primitives",
+      "id": "vscode",
+      "name": "VS Code live preview",
+      "group": "Tools",
+      "description": "Preview a document or template live in VS Code as you save, and jump from a page to the source that produced it.",
+      "docs": "guides/vscode.md",
       "surfaces": [
-        "HTTP",
-        "HTTP SDKs",
-        "Rust"
+        "CLI"
       ],
       "published": {
-        "Beta 9": "HTTP, HTTP SDKs, Rust"
+        "Beta 9": "CLI"
       },
       "source": [
-        "crates/pressjet-pades/src/evidence.rs",
-        "crates/pressjet-engine/src/envelope/documents.rs"
+        "tools/vscode/extension.cjs",
+        "tools/vscode/source.cjs"
       ],
       "checks": [
-        "crates/pressjet-pades/tests/evidence.rs",
-        "scripts/tests/test_verify_signing_agreement.py"
+        "tools/vscode/source.test.cjs",
+        "tools/vscode/host.test.cjs"
       ],
-      "notes": "The PAdES crate exposes optional timestamped independent primitives. The agreement flows issue versioned CMS evidence.",
-      "openapi": [
-        "/v1/signing/seal",
-        "/v1/signing/verify"
-      ]
+      "notes": "Runs pressjet dev locally.",
+      "openapi": []
     }
+  ],
+  "groups": [
+    "Generate documents",
+    "Templates",
+    "PDF operations",
+    "Standards and e-invoicing",
+    "Digital signatures",
+    "Electronic signing",
+    "Deploy and scale",
+    "SDKs, browser and agents",
+    "Tools"
   ]
 }

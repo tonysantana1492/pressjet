@@ -1,5 +1,7 @@
 # PressJet Cloud deployment validation and evidence
 
+A record to fill in for each PressJet Cloud environment and release when your organization must qualify and validate its signing system, for example under 21 CFR Part 11 or a SOC 2 audit.
+
 Copy this record for each environment and release under review. Choose the applications, agreement
 types and workspaces in scope. Use synthetic agreements for qualification runs. Store resulting
 records in the access-controlled location agreed with the system owner.

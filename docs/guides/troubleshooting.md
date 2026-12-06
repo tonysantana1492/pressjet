@@ -1,5 +1,7 @@
 # Troubleshoot a render or deployment
 
+Symptoms and fixes for renders that fail, look different than expected or run slowly, and for deployments that refuse requests.
+
 Keep the request ID, renderer version, input type, and a synthetic example small enough to reproduce. The API and the layout report answer different questions.
 
 ## The API returns an error

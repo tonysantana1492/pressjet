@@ -10,7 +10,9 @@ publish.workspace = true
 repository.workspace = true
 authors.workspace = true
 keywords = ["pdf", "pades", "signature", "cms", "x509"]
-categories = ["cryptography", "text-processing"]
+categories = ["cryptography", "authentication"]
+homepage.workspace = true
+documentation = "https://pressjet.dev/docs/pdf-signatures/"
 include = ["src/**/*.rs", "README.md", "../../LICENSE.md"]
 
 [dependencies]

@@ -1,5 +1,5 @@
 site_name: PressJet Docs
-site_description: Generate, inspect, process and sign PDFs with PressJet.
+site_description: PressJet documentation. Render PDFs from JSON or HTML, fill templates, edit and sign PDFs, and run e-signature workflows on your own servers.
 site_url: https://pressjet.dev/docs/
 repo_url: https://github.com/tonysantana1492/pressjet
 repo_name: PressJet
@@ -16,6 +16,8 @@ theme:
 nav:
   - Get started:
       - Overview: index.md
+      - Everything PressJet does: features.md
+      - Frequently asked questions: faq.md
       - Generate your first PDF: quickstart.md
       - Choose where to run: run-modes.md
       - Install PressJet: beta.md
@@ -30,15 +32,26 @@ nav:
       - Accessible and archival PDFs: guides/pdf-profiles.md
       - Barcodes and verification: verification.md
       - Charts: guides/charts.md
+      - Fillable PDF forms: guides/forms.md
   - Templates:
+      - Templates overview: templates.md
+      - Template syntax reference: template-syntax.md
+      - Template registry and versions: guides/template-registry.md
+      - Visual template builder: guides/visual-templates.md
       - Template gallery: examples/index.md
-      - Invoice with JSON data: templates.md
       - Paginated statement: examples/statement.md
       - Shipping labels: examples/shipping-labels.md
-      - Author a template: agents/templates.md
-      - Visual template builder: guides/visual-templates.md
-  - Migrate:
+      - Design templates with an AI agent: agents/templates.md
+  - Compare and migrate:
       - Compare alternatives: comparison.md
+      - PressJet vs Forme: vs/forme.md
+      - PressJet vs Gotenberg: vs/gotenberg.md
+      - PressJet vs headless Chrome: vs/chromium.md
+      - PressJet vs WeasyPrint: vs/weasyprint.md
+      - PressJet vs react-pdf: vs/react-pdf.md
+      - PressJet vs DocRaptor: vs/docraptor.md
+      - PressJet vs Docusign: vs/docusign.md
+      - PressJet vs SignuDoc: vs/signudoc.md
       - Plan a migration: migrate-to-pressjet.md
       - Puppeteer and Playwright: migrations/chromium.md
       - Gotenberg: migrations/gotenberg.md
@@ -51,15 +64,35 @@ nav:
   - Signing:
       - Electronic signing overview: signing-workflows.md
       - PressJet Sign: signing.md
-      - PressJet Cloud: cloud.md
-      - Signing API (your own database): signing-library.md
       - Sender and signer pages: signing-pages.md
       - PressJet Sign API reference: signing-api.md
+      - PressJet Cloud: cloud.md
+      - "Cloud: envelopes": cloud/envelopes.md
+      - "Cloud: templates, bulk send and forms": cloud/templates-and-bulk-send.md
+      - "Cloud: embedded signing": cloud/embedded-signing.md
+      - "Cloud: webhooks and reports": cloud/webhooks-and-reports.md
+      - "Cloud: email delivery": cloud/email.md
+      - "Cloud: team and sign-in": cloud/team-and-sign-in.md
+      - "Cloud: certificates and qualified signatures": cloud/certificates.md
+      - "Cloud: organizations and billing": cloud/billing.md
+      - "Cloud: security and compliance": cloud/security-and-compliance.md
+      - "Cloud: deploy, verify and recover": cloud/operations.md
+      - "Cloud: API reference": cloud/api-reference.md
+      - Signing API (your own database): signing-library.md
+      - Signing API recipes for your database: integrations/databases.md
       - PDF signatures, validation and encryption: pdf-signatures.md
   - Integrate:
+      - Integrations: integrations.md
       - SDKs and frameworks: sdks.md
+      - TypeScript SDK: sdks/typescript.md
+      - Python SDK: sdks/python.md
+      - Go SDK: sdks/go.md
+      - PHP SDK: sdks/php.md
+      - WebAssembly renderer: sdks/wasm.md
+      - SDK design contract: sdk-design.md
       - PDF operations: pdf-operations.md
       - HTTP API overview: http-api.md
+      - HTTP API reference: api/reference.md
       - Render and preview: api/render.md
       - Check a document: api/check.md
       - Merge, rasterize and sign: api/operations.md
@@ -68,6 +101,9 @@ nav:
       - Browser and edge: guides/browser.md
       - Render from the browser with tickets: guides/render-tickets.md
       - AI agents and MCP: agents/README.md
+      - MCP tools: agents/mcp-tools.md
+      - Claude Code plugin: guides/claude-code-plugin.md
+      - VS Code live preview: guides/vscode.md
   - Deploy and operate:
       - Architecture: architecture.md
       - Self-host PressJet: self-hosting.md
@@ -77,20 +113,24 @@ nav:
       - Troubleshoot a deployment: guides/troubleshooting.md
       - Durable render jobs: durable-jobs.md
       - Scale the API and the workers: guides/scaling.md
+      - Helm chart for Kubernetes: guides/helm.md
+      - Local console: guides/local-console.md
       - Tenancy, quotas and usage: guides/tenancy.md
       - Cloud deployment validation: cloud-validation.md
   - Reference:
+      - CLI reference: cli.md
       - Document format: document-format.md
       - Layout diagnostics: layout-report.md
       - Error codes: errors.md
       - Compatibility and limitations: compatibility.md
+      - Glossary: glossary.md
       - Changelog: changelog.md
       - Release notes: release-notes.md
+      - Upgrade from Beta 7 to Beta 9: upgrade.md
       - Licensing: licensing.md
       - Contribution guide: https://github.com/tonysantana1492/pressjet/blob/main/CONTRIBUTING.md
 not_in_nav: |
   /agents/examples/README.md
-  /sdk-design.md
   /roadmap.md
   /product-delivery/reader-acceptance.md
 exclude_docs: |
@@ -101,7 +141,9 @@ exclude_docs: |
   !/product-delivery/reader-acceptance.md
 hooks:
   - tools/docs/changelog.py
+  - tools/docs/references.py
   - tools/docs/repository_links.py
+  - tools/docs/machine_readable.py
   - tools/docs/site_meta.py
 plugins:
   - search
@@ -125,7 +167,7 @@ extra:
       page: index.md
     - title: API reference
       page: http-api.md
-      match: [http-api.md, api/render.md, api/check.md, api/operations.md, signing-api.md, errors.md, document-format.md, layout-report.md]
+      match: [http-api.md, api/reference.md, api/render.md, api/check.md, api/operations.md, signing-api.md, cloud/api-reference.md, cli.md, agents/mcp-tools.md, errors.md, document-format.md, layout-report.md, template-syntax.md]
     - title: Changelog
       page: changelog.md
       match: [changelog.md, release-notes.md]
@@ -134,7 +176,7 @@ extra:
     Get started: {icon: play, tone: "#ff6038", tint: "rgb(255,191,175)"}
     Build documents: {icon: document, tone: "#2f6fd1", tint: "rgb(172,197,237)"}
     Templates: {icon: template, tone: "#7b4bb0", tint: "rgb(202,183,223)"}
-    Migrate: {icon: merge, tone: "#c48a00", tint: "rgb(231,208,153)"}
+    Compare and migrate: {icon: merge, tone: "#c48a00", tint: "rgb(231,208,153)"}
     Signing: {icon: signature, tone: "#1f7a4d", tint: "rgb(165,202,184)"}
     Integrate: {icon: plugin, tone: "#2f6fd1", tint: "rgb(172,197,237)"}
     Deploy and operate: {icon: server, tone: "#4a5a54", tint: "rgb(183,189,187)"}

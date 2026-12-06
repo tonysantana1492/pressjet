@@ -1,9 +1,10 @@
 # Compatibility and limitations
 
-Check the [release notes](release-notes.md) and [feature matrix](capabilities.md) before
-selecting a package. The GitHub prerelease, Cargo release and source workspace can have
-different interfaces. Pin a package and its engine together when you compare output across
-versions.
+What to check when you adopt or upgrade PressJet: the supported print CSS, fonts, PDF inputs,
+profiles, WebAssembly runtimes, signatures and packages. PressJet ships the same Beta 9 on GitHub
+Releases, the server image, npm, PyPI, crates.io and the Go module; pin a package and its engine
+together when you compare output across versions. [Release notes](release-notes.md) ·
+[What PressJet does not do](features.md#what-pressjet-does-not-do)
 
 | Area | What to verify |
 | --- | --- |

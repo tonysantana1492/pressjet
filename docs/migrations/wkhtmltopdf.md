@@ -1,5 +1,7 @@
 # Migrate from wkhtmltopdf
 
+PressJet replaces wkhtmltopdf with a native engine that prints your HTML and print CSS without a browser, and adds PDF/A, PDF/UA, templates and signatures.
+
 Keep the HTML that contains the final invoice or report data. Move the print settings from command flags into the document so the layout travels with the template.
 
 ## Map print settings

@@ -1,10 +1,86 @@
-# Compare PDF and signature infrastructure
+# Compare PressJet with alternatives
 
-This comparison uses published upstream product documentation checked on December 4, 2026.
-Capabilities depend on the version, runtime and deployment. The benchmark section identifies
-the separately pinned versions that the repository measured.
+PressJet is self-hosted PDF infrastructure in Rust: it renders JSON or HTML without a browser,
+fills reusable templates, edits, secures and signs PDFs, and runs electronic signature
+workflows. This page compares it with document generators and with electronic signature
+services, feature by feature, and links to a page for each alternative that says where each
+one is the better choice.
 
-## Document generation and processing
+**How to read the tables.** "Yes" for another tool means its own documentation, checked on
+December 4, 2026 and cited in the [sources](#sources-document-generation-and-processing) below,
+describes the capability. "—" means that documentation does not mention it; it does not prove
+the tool cannot do it. Versions and deployment matter, so test your own documents.
+
+| Alternative | Compare |
+| --- | --- |
+| Forme | [PressJet vs Forme](vs/forme.md) |
+| Gotenberg | [PressJet vs Gotenberg](vs/gotenberg.md) |
+| Puppeteer, Playwright and Browserless | [PressJet vs headless Chrome](vs/chromium.md) |
+| WeasyPrint | [PressJet vs WeasyPrint](vs/weasyprint.md) |
+| react-pdf | [PressJet vs react-pdf](vs/react-pdf.md) |
+| DocRaptor | [PressJet vs DocRaptor](vs/docraptor.md) |
+| Docusign eSignature | [PressJet vs Docusign](vs/docusign.md) |
+| SignuDoc | [PressJet vs SignuDoc](vs/signudoc.md) |
+
+## Document generation feature matrix
+
+| Capability | PressJet | Forme | Gotenberg | WeasyPrint | Headless Chrome | react-pdf | DocRaptor |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| Input | JSON document tree, HTML with print CSS | HTML/CSS, JSX, JSON templates | URL, HTML, Markdown, Office files | HTML/CSS | Any web page | React components | HTML/CSS |
+| Needs a browser | No | No | Yes, Chromium | No | Yes | No | No (Prince) |
+| Runs page JavaScript | No, by design | — | Yes | — | Yes | — | Opt-in |
+| [Reusable templates with data](templates.md) | Yes: CLI, SDKs, MCP, stored by ID, versioned registry, batches | Yes: inline or stored compiled templates | — | — | — | Components | — |
+| [Visual template builder](guides/visual-templates.md) | Yes, in the browser | — | — | — | — | — | — |
+| React, Preact, Vue, Svelte components | Yes, through WebAssembly; react-pdf adapter | Yes | — | — | Any web framework | React | — |
+| Runs in the browser or at the edge | Yes, WebAssembly | Yes, WebAssembly | — | — | — | Yes | — |
+| Self-hosted HTTP API | Yes | Yes | Yes | — | Browserless | — | — |
+| Managed hosted service | Not yet | Yes | — | — | Browserless | — | Yes |
+| [Merge PDFs](api/operations.md#merge-pdfs) | Yes | Yes | Yes | — | — | — | — |
+| [Stamps and watermarks on existing PDFs](api/operations.md#paint-marks-over-pdf-pages) | Yes | — | — | — | — | — | — |
+| [Redaction](guides/redaction.md) | Yes | Yes | Yes | — | — | — | — |
+| [Encryption](pdf-signatures.md#encrypt) | Yes, AES-256 | — | Yes | — | — | — | — |
+| [Rasterize to images](api/operations.md#rasterize-an-existing-pdf) | Yes | Yes | — | — | — | — | — |
+| [Fillable forms](document-format.md#fillable-fields) | Yes, create; fill and flatten in Rust | — | — | Yes | — | Yes | — |
+| [PDF/A](standards.md) | 2b, 3b, 4, 4f | 2, 3, 4 | Yes, including conversion | Yes | — | — | Yes |
+| [PDF/UA](standards.md) | UA-1, UA-2 | UA-1, UA-2 | Yes, including remediation | Yes | — | — | Yes |
+| Convert an existing PDF to PDF/A or PDF/UA | No | — | Yes | — | — | — | — |
+| PDF/X | No | — | — | — | — | — | Yes |
+| [Factur-X and ZUGFeRD](guides/pdf-profiles.md#electronic-invoices) | Yes | — | — | — | — | — | — |
+| [PAdES signatures](pdf-signatures.md) | B-B to B-LTA, validation, HSM and cloud KMS keys | X.509 certification | Sign | — | — | — | — |
+| [Barcodes and QR codes](verification.md#barcodes) | Yes | — | — | — | — | — | — |
+| [Charts](guides/charts.md) | Yes | — | — | — | — | — | — |
+| [Layout check with fix locations](layout-report.md) | Yes | — | — | — | — | — | — |
+| [Hyphenation and optimal line breaking](typography.md) | Yes | — | — | — | — | Yes | — |
+| [MCP server for AI agents](agents/README.md) | Yes: check, render, preview, merge, sign | Yes: schema, template render, JSX | — | — | — | Docs search | — |
+| SDKs | TypeScript, Python, Go, PHP, Rust | JavaScript, Python | HTTP | Python | Node.js | JavaScript | HTTP |
+| License | [FSL-1.1-ALv2](licensing.md), Apache 2.0 after two years; SDKs Apache 2.0 | MIT | — | — | — | — | Commercial |
+
+## Electronic signature feature matrix
+
+PressJet offers three [signing modes](signing-workflows.md); the PressJet column describes
+PressJet Cloud unless it says otherwise.
+
+| Capability | PressJet | Docusign eSignature | SignuDoc |
+| --- | --- | --- | --- |
+| Where it runs | Your infrastructure | Managed service | Your Vercel account |
+| Envelope REST API with OpenAPI | Yes | REST API | Yes |
+| [Multiple documents per envelope](cloud/envelopes.md) | Up to 16 PDFs, 128 recipients | Yes | One PDF |
+| Sequential and parallel signing | Yes | — | Yes |
+| Sender and signer pages with field placement | Yes | — | Yes |
+| [Embedded signing](cloud/embedded-signing.md) | Yes | Yes | Yes |
+| [Signed webhooks](cloud/webhooks-and-reports.md) | Yes, with delivery log and retries | Connect webhooks | Yes |
+| Idempotent requests | Yes | — | Yes |
+| [Email codes and access codes](cloud/envelopes.md) | Yes | Signer authentication options | Optional |
+| [eID identity checks, CSC remote and qualified signatures](cloud/certificates.md) | Yes, through eID Easy and CSC | — | Conditional external providers |
+| [Hash-chained audit log](cloud/security-and-compliance.md) | Yes, with SIEM export | — | Yes |
+| Organization PAdES seal | Up to B-LTA | — | Yes, B-LTA depending on services |
+| [Public verification page](cloud/security-and-compliance.md) | Yes | — | Yes |
+| [Envelope templates, bulk send, public forms](cloud/templates-and-bulk-send.md) | Yes | — | — |
+| [Teams, SSO and billing](cloud/team-and-sign-in.md) | Yes: roles, OIDC, Google, Microsoft, MFA, Stripe | — | — |
+| [Keep agreements in your own application database](signing-library.md) | Yes, with the Signing API | No, stored by Docusign | Its own Postgres deployment |
+| SMS delivery, mobile apps, in-person signing | No | — | — |
+
+## Sources: document generation and processing
 
 | Tool | Architecture, authoring and integration | Operational or functional boundary |
 | --- | --- | --- |
@@ -28,17 +104,17 @@ offers a direct Python print API, and react-pdf offers component authoring and c
 Compare your actual templates and required PDF output before changing renderers.
 [PressJet rendering](rendering.md) · [Migration guides](migrate-to-pressjet.md)
 
-## Electronic agreements
+## Sources: electronic agreements
 
 | Tool | Model and integration | Security and evidence scope |
 | --- | --- | --- |
 | SignuDoc (NYLLON SOFTWARE) | Official GitHub upstream documents an MIT-licensed app deployed under the organization's Vercel account, with an upload/field authoring UI, sender and signer pages, Postgres/Neon, Vercel Blob and Resend in its Vercel setup. Its upstream API supports bearer keys, an OpenAPI description, one PDF per envelope, order or parallel groups, signed webhooks, embedded signing, idempotency and optional access/email code checks. [Upstream](https://github.com/NYLLON-SOFTWARE/SignuDoc) · [Current API guide](https://github.com/NYLLON-SOFTWARE/SignuDoc/blob/main/docs/api.md) | Upstream documents a hash-chained audit log, organization PAdES sealing, a verification page, an optional TSA and best-effort long-term validation, conditional external-provider signatures and that operators validate their deployment. B-LTA depends on configured services and evidence availability. [Self-hosting and PAdES](https://github.com/NYLLON-SOFTWARE/SignuDoc/blob/main/docs/self-hosting.md#signed-pdfs-and-the-seal) |
 | Docusign eSignature | Managed agreement service with envelope REST API, SDK examples, multiple documents per envelope, embedded and remote signing and Connect status webhooks. [eSignature API](https://developers.docusign.com/docs/esign-rest-api/esign101/) · [Embedded signing](https://developers.docusign.com/docs/esign-rest-api/esign101/concepts/embedding/embedded-signing) · [Connect](https://developers.docusign.com/platform/webhooks) | Docusign documents signer authentication options, with responsibilities on the integrating app for embedded signing. The service publishes a Trust Center with security/compliance claims under its own scopes; product, configuration and plan matter. [Embedded authentication](https://developers.docusign.com/docs/esign-rest-api/esign101/concepts/embedding/embedded-signing) · [Trust Center](https://www.docusign.com/trust/compliance) |
 
-PressJet Sign and PressJet Cloud include sender and signer pages, multi-document envelopes, roles, embedded signing, webhooks and sealed evidence. The separate
-storage-neutral interface returns authenticated state and effects so an existing application
-can own its database, identity, UI, delivery and retention. A managed platform or packaged
-signing application handles more of that workflow. The SignuDoc row refers to the named
+PressJet Sign and PressJet Cloud include sender and signer pages, multi-document envelopes, roles, embedded signing, webhooks and sealed evidence. The
+Signing API returns authenticated state and effects so an existing application can own its
+database, identity, UI, delivery and retention. PressJet is self-hosted; a managed service such
+as Docusign also operates the infrastructure for you. The SignuDoc row refers to the named
 open-source repository. [PressJet signing workflows](signing-workflows.md)
 
 ## Compare the measurements by workload

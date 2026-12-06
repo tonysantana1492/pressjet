@@ -1,5 +1,7 @@
 # Verify PDFs before switching
 
+Before switching renderers, render the same records with both engines and compare text, pages, layout and standards, so you know exactly what changes.
+
 Choose a normal record, the largest expected input, a sparse record, and one with long names or multilingual text. Use the same data, fonts, images, time zone, and date formatting in both engines.
 
 ## Compare content and pagination

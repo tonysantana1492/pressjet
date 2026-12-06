@@ -1,5 +1,7 @@
 # PDF operations
 
+PressJet works with PDFs you already have: it merges them, reorders, rotates, splits and extracts pages, paints stamps and watermarks, rasterizes pages to images, redacts content permanently, fills and flattens forms, and encrypts with AES-256.
+
 Create or assemble a PDF, apply edits and review the output before certifying or signing it.
 The [capability matrix](capabilities.md) identifies interfaces and release versions.
 

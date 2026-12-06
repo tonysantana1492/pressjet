@@ -81,6 +81,16 @@ bar, line, area, pie, donut or scatter chart and never splits across pages.
   Cyrillic, Arabic, Hebrew, arrows, math and technical symbols are covered (Arabic and Hebrew by
   the bundled DejaVu Sans fallback); emoji and CJK are not.
 
+## Other PDF tasks
+
+- HTML with print CSS: `pressjet render page.html -o page.pdf` (same report as JSON).
+- A saved template with data: `pressjet template check t.json data.json`, then
+  `pressjet template render t.json data.json out.pdf`.
+- Preview, merge or sign: the `preview_pages`, `merge_pdfs` and `sign_pdf` MCP tools.
+- Flatten a filled form: `pressjet form flatten in.pdf out.pdf`. Redact: `pressjet redact plan`,
+  `preview`, then `apply`. Check signatures: `pressjet signatures validate in.pdf --trust ca.pem`.
+- Everything else: `pressjet --help` and https://pressjet.dev/docs/.
+
 ## More, only when needed
 
 `pressjet guide styles` (every style), `pressjet guide pagination`, `pressjet guide document`

@@ -41,7 +41,7 @@ that use an `mcpServers` setting, replace the two absolute paths in this example
 }
 ```
 
-The workspace defaults to the launch directory. Copy the [invoice template and data](examples/README.md)
+The workspace defaults to the launch directory. Copy the [invoice template and data](../examples/index.md)
 into it. Call `check_document` with the arguments below to get the page count, up to three
 diagnostics, and the number omitted. Pass the same arguments to `render_document` for a new PDF.
 

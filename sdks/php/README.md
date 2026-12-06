@@ -1,9 +1,12 @@
 # PressJet for PHP
 
-**Beta 9** · [Install this SDK from the versioned GitHub release](https://github.com/tonysantana1492/pressjet/blob/main/docs/beta.md#choose-an-sdk).
+**Beta 9** · [Documentation](https://pressjet.dev/docs/sdks/php/) · [What PressJet does](https://pressjet.dev/docs/features/)
 
-The official PHP SDK for [PressJet](https://github.com/tonysantana1492/pressjet), the open PDF
-rendering service. It gives you builders for document trees and a client for the PressJet HTTP API.
+The official PHP SDK for [PressJet](https://pressjet.dev/), self-hosted PDF infrastructure and an
+alternative to Dompdf and wkhtmltopdf. Render PDFs from HTML or a document tree built with
+builders, render stored templates one at a time or in batches, merge, overlay, rasterize, encrypt
+and sign PDFs (PAdES), and run e-signature agreements stored in your own database, all through a
+PressJet server.
 
 - PHP 8.3 or newer, with `ext-curl` and `ext-json`. No other runtime dependencies.
 - Typed for PHPStan and editors: style keys and values are documented array shapes.
@@ -335,6 +338,30 @@ stack, such as a PSR-18 client, implement the interface and pass it as
 `new Client(transport: $yourTransport)`. The client keeps retries, errors and decoding; a transport
 only moves bytes and throws `ConnectionException`, `TimeoutException` or
 `ResponseTooLargeException`.
+
+## Templates, saved documents and batches
+
+Render a template stored on your server by its ID, keep the PDF on the server, or render many
+records in the background. [Templates](https://pressjet.dev/docs/templates/) · [Template registry](https://pressjet.dev/docs/guides/template-registry/)
+
+```php
+$pdf = $pressjet->renderTemplate('invoice', ['number' => 'INV-1042', 'items' => $items]);
+
+$saved = $pressjet->documents()->renderTemplate('invoice', $data, ['customer' => '42']);
+$bytes = $pressjet->documents()->pdf($saved['id']);
+
+$queued = $pressjet->batches()->render('invoice', $records, output: 'merged');
+$batch = $pressjet->batches()->get($queued['id']); // poll until $batch['state'] is not 'running'
+```
+
+| Method | Returns |
+| --- | --- |
+| `renderTemplate($id, $data)` | The PDF from `POST /v1/templates/{id}/render` |
+| `documents()->renderTemplate($id, $data, $metadata)` | A saved document; also `generate`, `html`, `get`, `pdf`, `list`, `delete` |
+| `batches()->render($templateId, $records, output:, idempotencyKey:, webhook:)` | A queued batch of up to 10,000 records, `'files'` or `'merged'` |
+| `batches()->get($id)` | The batch state, counts, errors and document IDs |
+
+Saved documents and batches need the server's durable jobs database.
 
 ## PAdES signatures, validation and encryption
 

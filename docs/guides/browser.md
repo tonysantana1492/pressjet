@@ -1,5 +1,7 @@
 # Render in the browser or on the edge
 
+`@pressjet/wasm` renders PDFs from HTML or a JSON document in the browser, Node.js and edge workers with WebAssembly, with no server and no headless browser. It renders React, Preact, Vue, Svelte and react-pdf components, merges and reorders PDFs, and produces PDF/A, PDF/UA and Factur-X.
+
 Use `@pressjet/wasm` when the caller already has the document HTML or native tree and needs to produce PDF bytes in-process. [Install the WebAssembly package](../beta.md#render-in-the-browser-or-on-an-edge-worker).
 
 ## Load the module and render HTML

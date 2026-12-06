@@ -1,5 +1,7 @@
 # Render and edit PDFs in Rust
 
+The `pressjet` crate renders HTML and JSON to PDF inside your Rust process, with no server or browser, and fills forms, overlays, redacts, merges and signs PDFs, including sequential approvals and Signing API agreements.
+
 The in-process SDK is distributed separately from the HTTP server. It is published on crates.io
 ([API reference](https://docs.rs/pressjet/0.1.0-beta.9/pressjet/)):
 
@@ -29,7 +31,7 @@ Register a compressed image with `add_image` and a font with `add_font`. The ren
 resolves named image sources against its resources. HTML can also carry embedded images and
 inline CSS. Resource access belongs to the caller, so the SDK never fetches a URL or reads a path.
 
-The Rust facade supports basic forms, a redaction plan lifecycle, sequential approvals, overlays, additional redaction options and storage-neutral signing.
+The Rust facade supports basic forms, a redaction plan lifecycle, sequential approvals, overlays, additional redaction options and the [Signing API](../signing-library.md) (agreements stored in your own database).
 
 For interactive forms, render the native tree or HTML controls and call `form_values` or
 `fill_form`. `flatten_form` accepts supported unsigned forms and preserves field reading order in tagged documents. `merge` borrows PDF

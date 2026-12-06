@@ -1,5 +1,7 @@
 # HTTP API
 
+The PressJet HTTP API renders JSON documents, HTML and stored templates to PDF, checks layouts, works with existing PDFs, signs and validates signatures, runs durable jobs and batches, keeps saved documents and runs Signing API agreements. The [API reference](api/reference.md) lists every route.
+
 The PressJet API runs on your own deployment. For the examples below, use the local server from the [quickstart](quickstart.md) at `http://127.0.0.1:8080`.
 
 For the Beta 9 image, use the [Beta 9 OpenAPI contract](https://github.com/tonysantana1492/pressjet/blob/v0.1.0-beta.9/spec/openapi.yaml). The table below describes the current source tree.
@@ -25,6 +27,11 @@ Pass `Authorization: Bearer <key>` with requests to protected routes. Use `Conte
 | `POST /v1/html` | Print populated [HTML and CSS](html.md) |
 | `POST /v1/generate` | Render a [native document tree](document-format.md) |
 | `POST /v1/check` | Inspect [layout diagnostics](layout-report.md) |
+| `POST /v1/templates/{id}/render` | Render a [stored template](guides/template-registry.md) with data, optionally keeping the PDF |
+| `POST /v1/templates/{id}/jobs` | Render a stored template in the background ([durable jobs](durable-jobs.md)) |
+| `POST /v1/templates/{id}/batch`, `GET /v1/batches/{id}` | Render a stored template for up to 10,000 records ([batches](durable-jobs.md#batches)) |
+| `POST /v1/jobs`, `GET /v1/jobs/{id}`, `GET /v1/jobs/{id}/pdf` | Render a document or HTML in the background ([durable jobs](durable-jobs.md)) |
+| `POST /v1/tickets` | Issue a [render ticket](guides/render-tickets.md) a browser can use without an API key |
 | `POST /v1/preview` | Preview document pages as PNG |
 | `POST /v1/draw` | Render text that flows across pages |
 | `POST /v1/merge` | Combine PDFs |
@@ -33,13 +40,13 @@ Pass `Authorization: Bearer <key>` with requests to protected routes. Use `Conte
 | `POST /v1/sign` | Sign a PDF with a deployment certificate |
 | `POST /v1/validate-signatures` | Validate supported PDF signatures with explicit trust anchors |
 | `POST /v1/encrypt` | Encrypt an unsigned PDF with AES-256 |
-| `POST /v1/signing/*` | Prepare and advance a storage-neutral agreement. See the exact routes in [OpenAPI](../spec/openapi.yaml). |
+| `POST /v1/signing/*` | Run an agreement with the [Signing API](signing-library.md), stored in your own database. Routes in [OpenAPI](../spec/openapi.yaml). |
 | `POST /mcp` | Discover and invoke the authenticated tool routes. [Agent guide](agents/README.md) |
 | `POST /v1/verify` | Verify a [PressJet page code](verification.md) |
 | `GET /v1/documents`, `GET`/`DELETE /v1/documents/{id}`, `GET /v1/documents/{id}/pdf` | List, read, delete and download [saved documents](#saved-documents) |
 
 PressJet Sign has its own [route reference](signing-api.md), and PressJet Cloud has the [Cloud API reference](cloud.md).
-See [stored templates](self-hosting.md#render-a-stored-template) and [durable jobs](durable-jobs.md) for deployment-specific routes.
+Stored templates, jobs and batches need their [server options](guides/server-configuration.md). The [admin API](guides/tenancy.md#the-admin-api) manages organizations, keys and template revisions in multi-tenancy mode.
 
 ## Handle responses
 
