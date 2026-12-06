@@ -500,11 +500,13 @@ impl Lint<'_> {
     #[cfg(feature = "charts")]
     fn chart(&mut self, value: &Value) {
         if let Err(refusal) = super::chart::node(value) {
-            self.report.refuse(
-                &self.at(&refusal.suffix),
-                refusal.reason,
-                "A chart has a kind, categories and series (points for scatter), within 12 series, 2,000 values and 366 categories.",
-            );
+            let fix = if refusal.suffix == "/properties/alt" {
+                "Shorten the alt to at most 2,000 characters: say what the chart shows, such as its trend and its extremes, and leave the numbers to dataTable."
+            } else {
+                "A chart has a kind, categories and series (points for scatter), within 12 series, 2,000 values and 366 categories."
+            };
+
+            self.report.refuse(&self.at(&refusal.suffix), refusal.reason, fix);
 
             return;
         }
@@ -1184,10 +1186,10 @@ impl Inspector<'_> {
         let whole = whole || (node.kind != Kind::Page && !node.wrap);
         // A label, plot or data table a chart was lowered to: the engine placed it inside the
         // chart's box, so only the box passing the page is the request's to fix, at the chart.
-        // The invisible data table is never reported.
+        // The invisible data table, and everything in it, is never reported.
         let generated = self.pointers.generated(node.id);
         let chart = self.pointers.chart(node.id).is_some();
-        let hidden = generated && node.role == Some(tree::Role::Table);
+        let hidden = self.pointers.hidden(node.id);
 
         if node.kind != Kind::Page && !hidden {
             let over = rect.beyond(&self.sheet);

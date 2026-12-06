@@ -1846,11 +1846,20 @@ impl<'a> Builder<'a> {
 
         self.chart = outer;
 
+        let node = node?;
+        let last = (self.nodes as u32).saturating_sub(1);
+        // The data table is built last, so its nodes end the chart's range.
+        let table = node
+            .children
+            .iter()
+            .find(|child| child.role == Some(Role::Table))
+            .map_or(last + 1, |table| table.id);
+
         if let Some(paths) = &mut self.paths {
-            paths.charts.push((first, (self.nodes as u32).saturating_sub(1)));
+            paths.charts.push((first, last, table));
         }
 
-        node
+        Ok(node)
     }
 
     /// Reads and encodes a barcode node's properties.
@@ -2246,9 +2255,10 @@ pub struct NodePaths {
     open: Vec<u32>,
     /// The pointers of nodes whose parent is not a node, which the links cannot spell.
     detached: Vec<(u32, String)>,
-    /// The nodes each chart was lowered to, by id: the first (the chart's own place) and the
-    /// last. The request does not have them, so they are named by the chart.
-    charts: Vec<(u32, u32)>,
+    /// The nodes each chart was lowered to, by id: the first (the chart's own place), the last,
+    /// and the first of its invisible data table (past the last when it has none). The request
+    /// does not have them, so they are named by the chart.
+    charts: Vec<(u32, u32, u32)>,
 }
 
 impl NodePaths {
@@ -2306,7 +2316,15 @@ impl NodePaths {
 
     /// The first node of the chart node `id` was lowered to, if it was.
     pub fn chart(&self, id: u32) -> Option<u32> {
-        self.charts.iter().find(|(first, last)| (*first..=*last).contains(&id)).map(|range| range.0)
+        self.charts
+            .iter()
+            .find(|(first, last, _)| (*first..=*last).contains(&id))
+            .map(|range| range.0)
+    }
+
+    /// Whether node `id` belongs to a chart's invisible data table, the table or anything in it.
+    pub fn hidden(&self, id: u32) -> bool {
+        self.charts.iter().any(|(_, last, table)| (*table..=*last).contains(&id))
     }
 
     /// Whether node `id` is one a chart was lowered to, other than the chart's own view: a

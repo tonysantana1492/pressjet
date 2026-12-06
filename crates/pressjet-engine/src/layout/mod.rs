@@ -2354,6 +2354,62 @@ mod tests {
 
     #[cfg(feature = "charts")]
     #[test]
+    fn a_data_table_stays_in_its_chart_at_the_bottom_of_a_page() {
+        use crate::layout::tree::{Node, Role};
+
+        /// The bottom of every text in node's data tables, and of the charts' boxes (plain views
+        /// without a role holding the svg plot), from the page's top.
+        fn reach(node: &Node, y: f32, inside: bool, tables: &mut f32, boxes: &mut f32) {
+            let top = y + node.frame.top;
+            let inside = inside || node.role == Some(Role::Table);
+
+            if inside && node.text.is_some() {
+                *tables = tables.max(top + node.frame.height);
+            }
+            if node.children.iter().any(|child| child.vector.is_some()) {
+                *boxes = boxes.max(top + node.frame.height);
+            }
+            for child in &node.children {
+                reach(child, top, inside, tables, boxes);
+            }
+        }
+
+        let values: Vec<f64> = (0..2_000).map(|index| 955.25 + f64::from(index) * 1.5).collect();
+        let filler = node("view", json!({ "style": { "height": 640 } }), vec![]);
+        let chart = node(
+            "chart",
+            json!({ "kind": "line", "alt": "Load", "dataTable": true,
+            "series": [{ "name": "Load", "values": values }], "style": { "width": 360, "height": 60 } }),
+            vec![],
+        );
+        let layout = document(vec![filler, chart]);
+        let limits = Limits { maximum_nodes: 5_000, ..LIMITS };
+        let built = super::tree::build(Some(&layout), &limits, None).expect("a valid layout");
+        let pages = super::lay_out(built.pages, &limits).expect("pages").pages;
+        let (mut tables, mut boxes) = (0.0_f32, 0.0_f32);
+
+        assert_eq!(pages.len(), 1);
+        reach(&pages[0].node, 0.0, false, &mut tables, &mut boxes);
+        // The table's text ends inside the chart's box, so the page's crop keeps every value.
+        assert!(tables > 0.0 && tables <= boxes + 0.01, "table to {tables}, chart box to {boxes}");
+
+        let report: Value =
+            serde_json::from_slice(&super::check::check(Some(&layout), None, &limits))
+                .expect("a report");
+
+        assert_eq!(report["diagnostics"], json!([]), "{report}");
+
+        let pdf = generate(Some(&layout), None, &limits).expect("a PDF");
+        let text =
+            lopdf::Document::load_mem(&pdf).expect("a PDF").extract_text(&[1]).expect("text");
+
+        for value in &values {
+            assert!(text.contains(&super::chart::value_text(*value)), "{value} missing");
+        }
+    }
+
+    #[cfg(feature = "charts")]
+    #[test]
     fn a_data_table_holds_every_value_of_the_largest_chart() {
         let values: Vec<f64> = (0..2_000).map(|index| f64::from((index % 61) - 30) * 1.5).collect();
         let chart = node(

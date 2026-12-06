@@ -23,7 +23,7 @@ use std::ops::RangeInclusive;
 use serde_json::{Map, Value, json};
 
 use crate::fonts::{FaceId, Family, fonts};
-use scale::{Scale, label};
+use scale::{Scale, label, places_label};
 
 /// The most series a chart draws.
 pub(crate) const MAXIMUM_SERIES: usize = 12;
@@ -81,8 +81,10 @@ const MINIMUM_PLOT: f64 = 16.0;
 /// longest word of a category may ask for: narrower bands label one category in two, three...
 const MINIMUM_CATEGORY_WIDTH: f64 = 3.0;
 const MAXIMUM_CATEGORY_WIDTH: f64 = 10.0;
-/// The data table's font size, in points: small, so the invisible table stays near the chart.
+/// The data table's largest and smallest font size, in points. The invisible table takes the
+/// largest size, at most this, at which its wrapped rows fit the chart's box.
 const TABLE_FONT_SIZE: f64 = 2.0;
+const MINIMUM_TABLE_FONT_SIZE: f64 = 0.1;
 const TEXT_COLOR: &str = "#475569";
 const GRID_COLOR: &str = "#e2e8f0";
 const AXIS_COLOR: &str = "#94a3b8";
@@ -850,22 +852,49 @@ impl Drawing {
     }
 }
 
+/// The most decimals a data value shows; smaller values are written with a power of ten.
+const MAXIMUM_VALUE_DECIMALS: i32 = 15;
+
 /// The text of a data value: the fewest decimals, up to three, that show it exactly. A value
 /// that three decimals do not show keeps two significant digits instead, so `0.00012` reads
-/// "0.00012", never "0.000".
+/// "0.00012", never "0.000"; one that would need more than 15 decimals for them is written with
+/// a power of ten, `7e-16`.
 pub(crate) fn value_text(value: f64) -> String {
-    let exact = |places: i32| {
+    // Exact within binary noise relative to the value itself, so a tiny value is never zero.
+    let exact = |value: f64, places: i32| {
         let scaled = value.abs() * 10f64.powi(places);
 
-        !scaled.is_finite() || (scaled - scaled.round()).abs() <= 1e-9 * scaled.max(1.0)
+        !scaled.is_finite() || (scaled - scaled.round()).abs() <= 1e-9 * scaled
     };
-    let places = (0..=3).find(|places| exact(*places)).unwrap_or_else(|| {
-        let significant = (1 - value.abs().log10().floor() as i32).clamp(3, 15);
 
-        (4..=significant).find(|places| exact(*places)).unwrap_or(significant)
-    });
+    if let Some(places) = (0..=3).find(|places| exact(value, *places)) {
+        return places_label(value, places);
+    }
 
-    label(value, 10f64.powi(-places))
+    let magnitude = value.abs().log10().floor() as i32;
+    // Two significant digits after the zeros the magnitude puts behind the point.
+    let places = (1 - magnitude).max(3);
+
+    if places <= MAXIMUM_VALUE_DECIMALS {
+        let places = (4..=places).find(|places| exact(value, *places)).unwrap_or(places);
+
+        return places_label(value, places);
+    }
+
+    let mut exponent = magnitude;
+    let mut mantissa = value / 10f64.powi(exponent);
+
+    if places_label(mantissa.abs(), 1).len() > 3 {
+        // 9.96 shows as 10.0: one more power of ten.
+        exponent += 1;
+        mantissa /= 10.0;
+    }
+
+    // Two significant digits: the mantissa to one decimal, which a whole number does not show.
+    let mantissa = (mantissa * 10.0).round() / 10.0;
+    let places = if exact(mantissa, 0) { 0 } else { 1 };
+
+    format!("{}e{exponent}", places_label(mantissa, places))
 }
 
 /// A value axis: positions on its scale, and the ticks it labels and grids.
@@ -920,8 +949,15 @@ impl ValueAxis {
         f64::from(self.scale.position(value)).clamp(0.0, 1.0)
     }
 
+    /// The ticks' labels, with the decimals of the step; a step finer than 15 decimals labels
+    /// each tick as a data value, with a power of ten.
     fn tick_texts(&self) -> Vec<String> {
-        self.ticks.iter().map(|tick| label(*tick, self.scale.step)).collect()
+        let tiny = self.scale.step < 1e-15;
+
+        self.ticks
+            .iter()
+            .map(|tick| if tiny { value_text(*tick) } else { label(*tick, self.scale.step) })
+            .collect()
     }
 }
 
@@ -1045,10 +1081,23 @@ fn category_room(chart: &Chart, drawing: &Drawing) -> f64 {
     }
 }
 
+/// One category in how many is labelled: the fewest that gives each label `wanted` room in
+/// bands `band` wide, raised by up to half when a larger step lands on the last category too.
+fn every_category(count: usize, wanted: f64, band: f64) -> usize {
+    let every = (wanted / band).ceil().max(1.0) as usize;
+
+    if every == 1 || count < 2 {
+        return 1.max(every);
+    }
+
+    (every..=every + every / 2).find(|step| (count - 1).is_multiple_of(*step)).unwrap_or(every)
+}
+
 /// Category labels under `plot`, one per band, at most two lines each and never broken inside
 /// a word. Bands narrower than the longest word (within a few to ten characters) label one
-/// category in two, one in three...: the middle one of each group, its box spanning the group's
-/// bands less a gap, so boxes never touch and none is cut by the chart's edge. A label whose own longest word is wider than its box keeps one line and
+/// category in two, one in three..., from the first: each label's box is centered on its band and
+/// spans its share of the bands less a gap, so boxes never touch; the first and last boxes stop
+/// at the chart's edges. A label whose own longest word is wider than its box keeps one line and
 /// ends in an ellipsis. They start half a line under `top`, below the lowest tick label.
 fn bottom_categories(chart: &Chart, drawing: &mut Drawing, area: Rect, plot: Rect, top: f64) {
     let Some(categories) = chart.categories.as_ref().filter(|names| !names.is_empty()) else {
@@ -1058,22 +1107,16 @@ fn bottom_categories(chart: &Chart, drawing: &mut Drawing, area: Rect, plot: Rec
     let band = plot.width / categories.len() as f64;
     let longest = categories.iter().map(|name| drawing.word_width(name)).fold(0.0, f64::max);
     let wanted = longest.clamp(MINIMUM_CATEGORY_WIDTH * size, MAXIMUM_CATEGORY_WIDTH * size) + GAP;
-    let every = (wanted / band).ceil().max(1.0) as usize;
+    let every = every_category(categories.len(), wanted, band);
     // Edges in half bands from the plot's left: neighbouring labels compute a shared edge alike.
-    let edge = |half_bands: usize| plot.x + half_bands as f64 * band / 2.0;
+    let edge = |half_bands: isize| plot.x + half_bands as f64 * band / 2.0;
     let height = 2.0 * drawing.line_height();
     let top = top + drawing.line_height() / 2.0;
 
-    for index in (every / 2..categories.len()).step_by(every) {
-        let middle = 2 * index + 1;
-        let (left, right) = (edge(middle - every), edge(middle + every));
-
-        // A box past the chart's edge would be narrower than its neighbours: left out.
-        if every > 1 && right > area.right() + 0.005 {
-            continue;
-        }
-
-        let right = right.min(area.right());
+    for index in (0..categories.len()).step_by(every) {
+        let middle = 2 * index as isize + 1;
+        let left = edge(middle - every as isize).max(area.x);
+        let right = edge(middle + every as isize).min(area.right());
         let rect = Rect { x: left + GAP / 2.0, y: top, width: right - left - GAP, height };
         let name = &categories[index];
 
@@ -1099,27 +1142,21 @@ fn category_column(chart: &Chart, drawing: &Drawing, area: Rect) -> f64 {
 
 /// Category labels left of `plot`, in a column `width` wide from the left of `area`, right
 /// aligned and centered on their bands. Bands shorter than a line are labelled one in two, one
-/// in three..., and a label's box spans its share of the bands, never below the plot, where the
-/// tick labels are. A label takes two lines only where its box is tall enough and its words fit.
+/// in three..., from the first, and a label's box spans its share of the bands, never above the
+/// chart nor below the plot, where the tick labels are. A label takes two lines only where its box is tall enough and its words fit.
 fn left_categories(chart: &Chart, drawing: &mut Drawing, area: Rect, plot: Rect, width: f64) {
     let Some(categories) = chart.categories.as_ref().filter(|names| !names.is_empty()) else {
         return;
     };
     let line = drawing.line_height();
     let band = plot.height / categories.len() as f64;
-    let every = (line / band).ceil().max(1.0) as usize;
-    let edge = |half_bands: usize| plot.y + half_bands as f64 * band / 2.0;
+    let every = every_category(categories.len(), line, band);
+    let edge = |half_bands: isize| plot.y + half_bands as f64 * band / 2.0;
 
-    for index in (every / 2..categories.len()).step_by(every) {
-        let middle = 2 * index + 1;
-        let (top, bottom) = (edge(middle - every), edge(middle + every));
-
-        // A box past the plot's end would be shorter than its neighbours: left out.
-        if every > 1 && bottom > plot.bottom() + 0.005 {
-            continue;
-        }
-
-        let bottom = bottom.min(plot.bottom());
+    for index in (0..categories.len()).step_by(every) {
+        let middle = 2 * index as isize + 1;
+        let top = edge(middle - every as isize).max(area.y);
+        let bottom = edge(middle + every as isize).min(plot.bottom());
         let height = bottom - top;
         let name = &categories[index];
         let fits = height >= 2.0 * line && drawing.word_width(name) <= width - GAP;
@@ -1162,77 +1199,146 @@ fn grid(chart: &Chart, drawing: &mut Drawing, plot: Rect, axis: &ValueAxis, acro
     drawing.lines(&lines, GRID_COLOR, 0.5);
 }
 
+/// One cell of the data table: its text, role and header scope.
+struct Cell {
+    text: String,
+    role: &'static str,
+    scope: Option<&'static str>,
+}
+
 /// The table assistive technology reads beside the plot: the categories as header cells, then
-/// one row per series headed by its name. It sits invisibly over the chart and takes no room;
-/// its cells are set small and wrap within the chart's width, never clipped, so every number is
-/// in the tagged text (and in what text extraction and search find).
-fn data_table(chart: &Chart) -> Value {
-    let cell = |text: String, role: &str, scope: Option<&str>| {
-        let mut properties = json!({ "role": role, "style": { "marginRight": TABLE_FONT_SIZE } });
-
-        if let Some(scope) = scope {
-            properties["headerScope"] = json!(scope);
-        }
-
-        if text.is_empty() {
-            // An empty cell keeps its place in the table's structure.
-            properties["rowSpan"] = json!(1);
-
-            return json!({ "type": "text", "properties": properties, "children": [] });
-        }
-
-        json!({ "type": "text", "properties": properties, "children": [text] })
-    };
-    let row = |cells: Vec<Value>| {
-        json!({ "type": "view", "properties": { "role": "row", "style": {
-            "flexDirection": "row", "flexWrap": "wrap",
-        } }, "children": cells })
-    };
-    let mut rows = Vec::new();
+/// one row per series headed by its name. It sits invisibly over the chart and takes no room.
+/// Its cells are never clipped: they wrap within the chart's width, set in the largest size up
+/// to 2 pt (and down to 0.1 pt) at which every row fits the chart's height, so every number is
+/// in the tagged text and, inside the chart's box, in what text extraction and search find.
+fn data_table(chart: &Chart, face: FaceId) -> Value {
+    let header = |text: String, scope| Cell { text, role: "headerCell", scope: Some(scope) };
+    let value = |text: String| Cell { text, role: "cell", scope: None };
+    let mut rows: Vec<Vec<Cell>> = Vec::new();
 
     if let Some(categories) = chart.categories.as_ref().filter(|names| !names.is_empty()) {
         let corner = chart.axis.title.clone().unwrap_or_default();
-        let mut cells = vec![cell(corner, "headerCell", Some("column"))];
 
-        cells
-            .extend(categories.iter().map(|name| cell(name.clone(), "headerCell", Some("column"))));
-        rows.push(row(cells));
+        rows.push(
+            std::iter::once(header(corner, "column"))
+                .chain(categories.iter().map(|name| header(name.clone(), "column")))
+                .collect(),
+        );
     }
 
     for series in &chart.series {
-        let mut cells = vec![cell(series.name.clone(), "headerCell", Some("row"))];
-
-        cells.extend(series.values.iter().map(|value| cell(value_text(*value), "cell", None)));
-        rows.push(row(cells));
+        rows.push(
+            std::iter::once(header(series.name.clone(), "row"))
+                .chain(series.values.iter().map(|number| value(value_text(*number))))
+                .collect(),
+        );
     }
 
     let columns = chart.points.iter().map(|series| series.values.len()).max().unwrap_or(0);
 
     for series in &chart.points {
-        let mut cells = vec![cell(series.name.clone(), "headerCell", Some("row"))];
-
-        cells.extend((0..columns).map(|index| {
-            let text = series
-                .values
-                .get(index)
-                .map(|(x, y)| format!("{}, {}", value_text(*x), value_text(*y)))
-                .unwrap_or_default();
-
-            cell(text, "cell", None)
-        }));
-        rows.push(row(cells));
+        rows.push(
+            std::iter::once(header(series.name.clone(), "row"))
+                .chain((0..columns).map(|index| {
+                    value(
+                        series
+                            .values
+                            .get(index)
+                            .map(|(x, y)| format!("{}, {}", value_text(*x), value_text(*y)))
+                            .unwrap_or_default(),
+                    )
+                }))
+                .collect(),
+        );
     }
+
+    let size = table_font_size(&rows, face, chart.width, chart.height);
+    let rows: Vec<Value> = rows
+        .into_iter()
+        .map(|cells| {
+            let cells: Vec<Value> = cells
+                .into_iter()
+                .map(|cell| {
+                    let mut properties =
+                        json!({ "role": cell.role, "style": { "marginRight": size } });
+
+                    if let Some(scope) = cell.scope {
+                        properties["headerScope"] = json!(scope);
+                    }
+
+                    if cell.text.is_empty() {
+                        // An empty cell keeps its place in the table's structure.
+                        properties["rowSpan"] = json!(1);
+
+                        return json!({ "type": "text", "properties": properties, "children": [] });
+                    }
+
+                    json!({ "type": "text", "properties": properties, "children": [cell.text] })
+                })
+                .collect();
+
+            json!({ "type": "view", "properties": { "role": "row", "style": {
+                "flexDirection": "row", "flexWrap": "wrap",
+            } }, "children": cells })
+        })
+        .collect();
 
     json!({ "type": "view", "properties": { "role": "table", "style": {
         "position": "absolute", "left": 0, "top": 0, "width": chart.width, "opacity": 0,
-        "fontSize": TABLE_FONT_SIZE, "lineHeight": LINE_HEIGHT,
+        "fontSize": size, "lineHeight": LINE_HEIGHT,
     } }, "children": rows })
+}
+
+/// The data table's font size: the largest, from [`TABLE_FONT_SIZE`] down by steps of 15 % to
+/// [`MINIMUM_TABLE_FONT_SIZE`], at which its rows, each wrapped like a flex row of cells followed
+/// by a one-em margin within 95 % of `width`, take at most 95 % of `height`. Hundredths of a
+/// point, rounded down.
+fn table_font_size(rows: &[Vec<Cell>], face: FaceId, width: f64, height: f64) -> f64 {
+    let widths: Vec<Vec<f64>> = rows
+        .iter()
+        .map(|cells| {
+            cells
+                .iter()
+                .map(|cell| f64::from(super::text::measure(&cell.text, face, 1.0)))
+                .collect()
+        })
+        .collect();
+    let lines = |size: f64| -> usize {
+        widths
+            .iter()
+            .map(|cells| {
+                let (mut lines, mut used) = (1, 0.0);
+
+                for cell in cells {
+                    let item = (cell + 1.0) * size;
+
+                    if used > 0.0 && used + item > width * 0.95 {
+                        lines += 1;
+                        used = 0.0;
+                    }
+
+                    used += item;
+                }
+
+                lines
+            })
+            .sum()
+    };
+    let mut size = TABLE_FONT_SIZE;
+
+    while size > MINIMUM_TABLE_FONT_SIZE && lines(size) as f64 * size * LINE_HEIGHT > height * 0.95
+    {
+        size = (size * 0.85).max(MINIMUM_TABLE_FONT_SIZE);
+    }
+
+    (size * 100.0).floor() / 100.0
 }
 
 /// The chart's view: a plain group with the chart's own style around a box of the chart's size
 /// holding the plot and its labels, and the data table when asked for. The plot is the one
 /// figure, so the table is its sibling in the structure, not hidden under its description.
 fn figure(chart: &Chart, properties: &Map<String, Value>, drawing: Drawing) -> Value {
+    let table = chart.data_table.then(|| data_table(chart, drawing.face));
     let mut style = Map::new();
 
     style.insert("color".into(), json!(TEXT_COLOR));
@@ -1267,8 +1373,8 @@ fn figure(chart: &Chart, properties: &Map<String, Value>, drawing: Drawing) -> V
     } }, "children": content });
     let mut children = vec![body];
 
-    if chart.data_table {
-        children.push(data_table(chart));
+    if let Some(table) = table {
+        children.push(table);
     }
 
     let mut view = Map::new();
@@ -1583,7 +1689,9 @@ mod tests {
             let labels = category_labels(&lowered, &categories);
 
             assert!(!labels.is_empty());
-            assert!(labels.iter().all(|label| label.3 == 2), "{labels:?}");
+            // Inside the chart every label keeps two lines; the first and last stop at its edges.
+            let inner = &labels[1..labels.len().saturating_sub(1).max(1)];
+            assert!(inner.iter().all(|label| label.3 == 2), "{labels:?}");
             // Labels never touch: a gap separates their boxes.
             assert!(
                 labels.windows(2).all(|pair| pair[1].0 >= pair[0].1 + GAP - 0.02),
@@ -1625,9 +1733,12 @@ mod tests {
                     right - left
                 );
             }
-            // Names whose words fit are thinned by the longest word, so they keep two lines.
+            // Names whose words fit are thinned by the longest word, so they keep two lines, but
+            // for the first and last, whose boxes stop at the chart's edges.
             if name == "Administration" {
-                assert!(labels.iter().all(|label| label.3 == 2), "{labels:?}");
+                let inner = &labels[1..labels.len() - 1];
+
+                assert!(inner.iter().all(|label| label.3 == 2), "{labels:?}");
             }
         }
     }
@@ -1671,6 +1782,53 @@ mod tests {
     }
 
     #[test]
+    fn thinned_categories_start_with_the_first() {
+        let months: Vec<String> = [
+            "January",
+            "February",
+            "March",
+            "April",
+            "May",
+            "June",
+            "July",
+            "August",
+            "September",
+            "October",
+            "November",
+            "December",
+        ]
+        .map(str::to_owned)
+        .to_vec();
+        let labelled = |width: f64| {
+            let lowered = lower(
+                &properties(json!({ "kind": "bar", "alt": "Months", "categories": months,
+                "series": [{ "values": [3, 5, 2, 8, 6, 4, 7, 9, 5, 6, 8, 4] }],
+                "style": { "width": width, "height": 160 } })),
+                "/c",
+            )
+            .unwrap();
+
+            category_labels(&lowered, &months).into_iter().map(|label| label.2).collect::<Vec<_>>()
+        };
+
+        for width in [160.0, 360.0] {
+            let shown = labelled(width);
+
+            assert_eq!(shown.first().map(String::as_str), Some("January"), "{width}: {shown:?}");
+            assert!(shown.len() < 12, "{width}: {shown:?}");
+        }
+        // Wide enough for every month: December too.
+        assert_eq!(labelled(900.0), months);
+
+        // A step that lands on the last category is preferred when it is close.
+        assert_eq!(super::every_category(13, 50.0, 25.0), 2);
+        assert_eq!(super::every_category(12, 50.0, 25.0), 2);
+        assert_eq!(super::every_category(10, 50.0, 25.0), 3);
+        assert_eq!(super::every_category(366, 60.0, 1.0), 73);
+        assert_eq!(super::every_category(366, 90.0, 1.0), 90);
+    }
+
+    #[test]
     fn small_values_keep_their_significant_digits() {
         assert_eq!(value_text(0.00012), "0.00012");
         assert_eq!(value_text(0.0001234), "0.00012");
@@ -1678,6 +1836,23 @@ mod tests {
         assert_eq!(value_text(120.0), "120");
         assert_eq!(value_text(-1_250_000.5), "-1,250,000.5");
         assert_eq!(value_text(0.0), "0");
+        assert_eq!(value_text(-2.5e-9), "-0.0000000025");
+        assert_eq!(value_text(1e-20), "1e-20");
+        assert_eq!(value_text(7e-16), "7e-16");
+        assert_eq!(value_text(-9.96e-17), "-1e-16");
+        // Ticks of such small data are never all "0".
+        for (low, high) in [(-2.5e-9, 7e-16), (1e-20, 3e-20)] {
+            let lowered = lower(
+                &properties(json!({ "kind": "line", "alt": "Tiny",
+                "categories": ["a", "b"], "series": [{ "values": [low, high] }] })),
+                "/c",
+            )
+            .unwrap();
+            let ticks: Vec<String> =
+                text_of(&lowered).into_iter().filter(|text| text != "a" && text != "b").collect();
+
+            assert!(ticks.iter().filter(|tick| *tick != "0").count() >= 2, "{ticks:?}");
+        }
     }
 
     #[test]

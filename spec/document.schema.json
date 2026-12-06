@@ -1965,7 +1965,7 @@
                 "type": "string",
                 "maxLength": 200
               },
-              "description": "The category of each value, along the axis or, for a pie or donut, each slice's name. Labels narrower than their band are kept to two lines with an ellipsis, and crowded bands label one category in two, three..."
+              "description": "The category of each value, along the axis or, for a pie or donut, each slice's name. Labels are kept to two lines with an ellipsis and never break inside a word, and crowded bands label one category in two, three..., starting with the first."
             },
             "series": {
               "type": "array",
@@ -2073,7 +2073,7 @@
             "dataTable": {
               "type": "boolean",
               "default": false,
-              "description": "Add an invisible table beside the plot, categories as header cells and one row per series, so tagged output carries every number. Its text is also found by text extraction and search."
+              "description": "Add an invisible table beside the plot, categories as header cells and one row per series, so tagged output carries every number. The table is set across the chart's box in the largest font size up to 2 pt (down to 0.1 pt) at which it fits there, so text extraction and search inside the chart's box find every number as well."
             },
             "axis": {
               "type": "object",

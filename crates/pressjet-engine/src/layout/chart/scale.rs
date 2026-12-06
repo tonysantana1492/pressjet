@@ -178,7 +178,8 @@ fn decimals(step: f64) -> i32 {
     (0..=MAX_DECIMALS)
         .find(|&places| {
             let scaled = step * 10f64.powi(places);
-            (scaled - scaled.round()).abs() <= NOISE * scaled.abs().max(1.0)
+            // Relative to the scaled step, so a step under the noise never counts as a whole one.
+            (scaled - scaled.round()).abs() <= NOISE * scaled
         })
         .unwrap_or(MAX_DECIMALS)
 }
@@ -191,7 +192,12 @@ fn decimals(step: f64) -> i32 {
 /// formatter, so noise such as `0.30000000000000004` never shows. A value too large to scale (`inf` after the
 /// multiplication) is shown without decimals.
 pub(crate) fn label(value: f64, step: f64) -> String {
-    let mut places = decimals(step);
+    places_label(value, decimals(step))
+}
+
+/// [`label`] with the decimals given rather than read from a step: `places` from 0 to 15.
+pub(crate) fn places_label(value: f64, places: i32) -> String {
+    let mut places = places.clamp(0, MAX_DECIMALS);
     let mut scaled = value.abs() * 10f64.powi(places);
     if !scaled.is_finite() {
         places = 0;
