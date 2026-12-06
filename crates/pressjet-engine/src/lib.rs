@@ -58,7 +58,7 @@ pub use error::{Error, ErrorKind};
 pub use form_flatten::flatten_form;
 pub use images::ImageAssets;
 pub use inspect::{FontSource, FontUse, HtmlNode, HtmlSources, InspectOptions, Inspected};
-pub use job::{check_and_generate, generate_request, inspect, run};
+pub use job::{check_and_generate, generate_request, inspect, render_parsed_template, run};
 pub use layout::{
     check_layout, generate, generate_with_images, generate_with_images_owned,
     generate_with_resources,
@@ -66,6 +66,7 @@ pub use layout::{
 pub use limits::Limits;
 pub use merge::{
     PacketPage, assemble_pdf_pages, merge_documents, merge_input_info, merge_pdf_slices,
+    merge_pdf_slices_with_bookmarks,
 };
 pub use operation::Operation;
 pub use overlay::overlay_pdf;

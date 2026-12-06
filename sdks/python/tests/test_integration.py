@@ -273,3 +273,22 @@ def test_signing_prepare_open_and_view(client: Client, invoice_pdf: bytes) -> No
     view = signing.view(opened.envelope, tokens[0])
     assert view["status"] == "open"
     assert view["role"] == "cliente"
+
+
+def test_stored_document_round_trip(client: Client, invoice: Any) -> None:
+    try:
+        stored = client.documents.generate(invoice, metadata={"customer": "acme"})
+    except APIError as error:
+        if error.code == ErrorCode.STORAGE_UNAVAILABLE:
+            pytest.skip("the server has no database for documents")
+        raise
+    assert re.fullmatch(r"doc_[0-9a-f]{32}", stored.id)
+    assert stored.metadata == {"customer": "acme"}
+    assert client.documents.get(stored.id) == stored
+    pdf = client.documents.pdf(stored.id)
+    assert len(pdf) == stored.bytes
+    assert hashlib.sha256(pdf).hexdigest() == stored.sha256
+    client.documents.delete(stored.id)
+    with pytest.raises(APIError) as gone:
+        client.documents.get(stored.id)
+    assert (gone.value.status, gone.value.code) == (404, ErrorCode.NOT_FOUND)

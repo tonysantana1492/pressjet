@@ -332,6 +332,38 @@ final class ServerTest extends TestCase
         }
     }
 
+    public function testStoredDocument(): void
+    {
+        $documents = self::client()->documents();
+
+        try {
+            $stored = $documents->generate(Fixtures::invoice(), ['customer' => 'acme']);
+        } catch (ApiException $error) {
+            if ($error->is(ErrorCode::StorageUnavailable)) {
+                self::markTestSkipped('The server has no database for documents');
+            }
+            throw $error;
+        }
+
+        self::assertMatchesRegularExpression('/\Adoc_[0-9a-f]{32}\z/', $stored['id']);
+        self::assertSame(['customer' => 'acme'], $stored['metadata']);
+        self::assertSame($stored, $documents->get($stored['id']));
+
+        $pdf = $documents->pdf($stored['id']);
+        self::assertSame($stored['bytes'], strlen($pdf));
+        self::assertSame($stored['sha256'], hash('sha256', $pdf));
+
+        $documents->delete($stored['id']);
+
+        try {
+            $documents->get($stored['id']);
+            self::fail('Expected the deleted document to be gone');
+        } catch (ApiException $error) {
+            self::assertSame(404, $error->status);
+            self::assertTrue($error->is(ErrorCode::NotFound), $error->getMessage());
+        }
+    }
+
     public function testMaxResponseBytes(): void
     {
         $client = new Client(apiKey: self::$apiKey, baseUrl: self::$url, maxResponseBytes: 256);

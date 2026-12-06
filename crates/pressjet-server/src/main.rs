@@ -20,6 +20,7 @@
 #[global_allocator]
 static ALLOCATOR: dlmalloc::GlobalDlmalloc = dlmalloc::GlobalDlmalloc;
 
+mod artifact;
 mod config;
 mod dev;
 mod fonts;
@@ -39,6 +40,9 @@ mod signatures;
 mod signing;
 mod template;
 mod template_registry;
+mod tenancy;
+#[cfg(test)]
+mod test_schema;
 mod tickets;
 mod webhook_transport;
 mod worker;
@@ -973,7 +977,7 @@ fn serve_from_environment() -> i32 {
                 return 1;
             }
         },
-        Authentication::Disabled { .. } => KeyRing::default(),
+        Authentication::Disabled { .. } | Authentication::Tenancy { .. } => KeyRing::default(),
     };
 
     let runtime = tokio::runtime::Builder::new_multi_thread()
@@ -1015,7 +1019,7 @@ async fn watch_keys(app: Arc<server::App>, path: std::path::PathBuf) {
             Ok(None) => continue,
             Ok(Some(ring)) => {
                 eprintln!("pressjet: reloaded {} key(s)", ring.len());
-                *app.keys.write().expect("key ring") = Arc::new(ring);
+                app.keys.replace(ring);
             }
             Err(reason) => eprintln!("pressjet: kept the previous keys: {reason}"),
         }
@@ -1023,7 +1027,14 @@ async fn watch_keys(app: Arc<server::App>, path: std::path::PathBuf) {
 }
 
 async fn serve(config: Arc<Config>, keys: KeyRing) -> std::io::Result<()> {
+    let tenancy = matches!(config.authentication, Authentication::Tenancy { .. });
     let templates = match std::env::var_os("PRESSJET_TEMPLATE_DIR") {
+        Some(_) if tenancy => {
+            return Err(std::io::Error::other(
+                "PRESSJET_TEMPLATE_DIR cannot be combined with PRESSJET_AUTH=postgres: \
+                 templates are stored per project through the admin API",
+            ));
+        }
         Some(directory) => Some(template_registry::load(Path::new(&directory))?),
         None => None,
     };
@@ -1053,6 +1064,15 @@ async fn serve(config: Arc<Config>, keys: KeyRing) -> std::io::Result<()> {
     };
     let mut app = server::App::new(config.clone(), pool.clone(), keys, templates, cuts.clone());
     app.set_tickets(tickets, memory_uses);
+    let tenancy = if tenancy {
+        let url = std::env::var("PRESSJET_TENANCY_DATABASE_URL").unwrap_or_default();
+        let opened = tenancy::Tenancy::open(&url).await?;
+
+        app.use_tenancy(opened.clone());
+        Some(opened)
+    } else {
+        None
+    };
     app.start_jobs().await?;
     let app = Arc::new(app);
 
@@ -1083,8 +1103,14 @@ async fn serve(config: Arc<Config>, keys: KeyRing) -> std::io::Result<()> {
     listener::warn_about_broad_proxy_ranges(&config.proxy_addresses);
 
     // With port 0 the system picks a free port; this line is how a test harness learns it.
+    let keys = if tenancy.is_some() {
+        "keys from the tenancy database".to_owned()
+    } else {
+        format!("{key_count} key(s)")
+    };
+
     eprintln!(
-        "pressjet {VERSION} listening on {} with {} worker(s) and {key_count} key(s)",
+        "pressjet {VERSION} listening on {} with {} worker(s) and {keys}",
         listener.local_addr()?,
         config.workers
     );
@@ -1104,6 +1130,13 @@ async fn serve(config: Arc<Config>, keys: KeyRing) -> std::io::Result<()> {
     let router = server::router(app);
     listener::serve(listener, |_| router.clone(), limits, stop_signal()).await?;
     pool.close();
+
+    // The usage counted in the last second is written before the process ends.
+    if let Some(tenancy) = tenancy
+        && let Err(error) = tenancy.flush().await
+    {
+        eprintln!("pressjet: usage not written at exit ({error})");
+    }
 
     Ok(())
 }

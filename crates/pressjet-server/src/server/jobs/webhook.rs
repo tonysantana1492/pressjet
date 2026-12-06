@@ -75,10 +75,41 @@ impl Targets {
     }
 }
 
-fn send(agent: &ureq::Agent, target: &Target, id: &str, state: &str) -> bool {
+/// What a notice is about: a job, or a batch of them.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Source {
+    Job,
+    Batch,
+}
+
+impl Source {
+    /// The table that holds the notices of this kind in its rows; both have the same columns.
+    fn table(self) -> &'static str {
+        match self {
+            Source::Job => "pressjet_jobs",
+            Source::Batch => "pressjet_batches",
+        }
+    }
+
+    fn name(self) -> &'static str {
+        match self {
+            Source::Job => "job",
+            Source::Batch => "batch",
+        }
+    }
+
+    fn path(self) -> &'static str {
+        match self {
+            Source::Job => "/v1/jobs",
+            Source::Batch => "/v1/batches",
+        }
+    }
+}
+
+fn send(agent: &ureq::Agent, target: &Target, source: Source, id: &str, state: &str) -> bool {
     let body = serde_json::json!({
-        "type": format!("job.{state}"), "id": id,
-        "status": state, "url": format!("/v1/jobs/{id}"),
+        "type": format!("{}.{state}", source.name()), "id": id,
+        "status": state, "url": format!("{}/{id}", source.path()),
     })
     .to_string();
     webhook_transport::send(agent, &target.url, &target.key, body.as_bytes())
@@ -169,6 +200,7 @@ impl Dispatcher {
         project: &str,
         id: String,
         state: String,
+        source: Source,
     ) -> Started {
         let Some(target) = self.targets.0.get(project) else { return Started::NotSent };
         let receiver = target.receiver.clone();
@@ -190,7 +222,7 @@ impl Dispatcher {
         Started::Sending(tokio::spawn(async move {
             let dispatcher = sending.dispatcher.clone();
             let delivered = tokio::task::spawn_blocking(move || {
-                send(&dispatcher.agent, &dispatcher.targets.0[&project], &id, &state)
+                send(&dispatcher.agent, &dispatcher.targets.0[&project], source, &id, &state)
             })
             .await
             .unwrap_or(false);
@@ -222,6 +254,7 @@ impl Dispatcher {
 
 /// A notice claimed from the outbox.
 struct Claimed {
+    source: Source,
     id: String,
     project: String,
     state: String,
@@ -253,7 +286,13 @@ where
     let slot = dispatcher.slot().await;
     let Some(claimed) = claim(dispatcher.waiting(Instant::now())).await? else { return Ok(None) };
     let started = if claimed.attempts <= MAX_ATTEMPTS {
-        dispatcher.start(slot, &claimed.project, claimed.id.clone(), claimed.state.clone())
+        dispatcher.start(
+            slot,
+            &claimed.project,
+            claimed.id.clone(),
+            claimed.state.clone(),
+            claimed.source,
+        )
     } else {
         Started::NotSent
     };
@@ -284,31 +323,51 @@ pub(super) async fn deliver(database: Pool, targets: Targets, outbox: Arc<Notify
     }
 }
 
-/// Claims the next notice whose project is not in `waiting`.
+/// Claims the next notice whose project is not in `waiting`: a job's, or else a batch's.
 async fn claim(
     database: &Pool,
     waiting: Vec<String>,
 ) -> Result<Option<Claimed>, Box<dyn std::error::Error + Send + Sync>> {
     let client = database.get().await?;
     let lease = REQUEST_TIMEOUT.as_secs_f64() + 5.0;
-    let row = client.query_opt(
-        "WITH next AS (
-             SELECT id FROM pressjet_jobs WHERE webhook_state IN ('queued','sending')
-               AND webhook_ready_at <= clock_timestamp() AND project <> ALL($2::text[])
-             ORDER BY webhook_ready_at, id LIMIT 1 FOR UPDATE SKIP LOCKED
-         ) UPDATE pressjet_jobs j SET webhook_state = 'sending', webhook_attempts = webhook_attempts + 1,
-             webhook_ready_at = clock_timestamp() + make_interval(secs => $1)
-         FROM next WHERE j.id = next.id
-         RETURNING j.id, j.project, j.state, j.webhook_attempts",
-        &[&lease, &waiting],
-    ).await?;
 
-    Ok(row.map(|row| Claimed {
-        id: row.get("id"),
-        project: row.get("project"),
-        state: row.get("state"),
-        attempts: row.get("webhook_attempts"),
-    }))
+    // The source tried first alternates, so a long run of one kind of notice does not keep the
+    // other waiting; the other is tried whenever the first has none ready.
+    static TURN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+    let sources = if TURN.fetch_xor(true, std::sync::atomic::Ordering::Relaxed) {
+        [Source::Batch, Source::Job]
+    } else {
+        [Source::Job, Source::Batch]
+    };
+
+    for source in sources {
+        let table = source.table();
+        let row = client.query_opt(
+            format!(
+                "WITH next AS (
+                     SELECT id FROM {table} WHERE webhook_state IN ('queued','sending')
+                       AND webhook_ready_at <= clock_timestamp() AND project <> ALL($2::text[])
+                     ORDER BY webhook_ready_at, id LIMIT 1 FOR UPDATE SKIP LOCKED
+                 ) UPDATE {table} j SET webhook_state = 'sending', webhook_attempts = webhook_attempts + 1,
+                     webhook_ready_at = clock_timestamp() + make_interval(secs => $1)
+                 FROM next WHERE j.id = next.id
+                 RETURNING j.id, j.project, j.state, j.webhook_attempts"
+            ).as_str(),
+            &[&lease, &waiting],
+        ).await?;
+
+        if let Some(row) = row {
+            return Ok(Some(Claimed {
+                source,
+                id: row.get("id"),
+                project: row.get("project"),
+                state: row.get("state"),
+                attempts: row.get("webhook_attempts"),
+            }));
+        }
+    }
+
+    Ok(None)
 }
 
 /// Returns a notice whose receiver was busy to the outbox with `update`, then wakes the delivery
@@ -325,7 +384,8 @@ async fn put_back<E>(
 
 /// Waits for a taken notice and records the outcome on its row.
 async fn settle(database: Pool, dispatcher: Arc<Dispatcher>, claimed: Claimed, started: Started) {
-    let Claimed { id, project, attempts, .. } = claimed;
+    let Claimed { source, id, project, attempts, .. } = claimed;
+    let table = source.table();
     let delivered = match started {
         Started::Sending(handle) => handle.await.unwrap_or(false),
         Started::NotSent => false,
@@ -336,9 +396,12 @@ async fn settle(database: Pool, dispatcher: Arc<Dispatcher>, claimed: Claimed, s
                     .get()
                     .await?
                     .execute(
-                        "UPDATE pressjet_jobs SET webhook_state = 'queued',
-                         webhook_attempts = webhook_attempts - 1, webhook_ready_at = clock_timestamp()
-                     WHERE id = $1 AND webhook_attempts = $2 AND webhook_state = 'sending'",
+                        format!(
+                            "UPDATE {table} SET webhook_state = 'queued',
+                             webhook_attempts = webhook_attempts - 1, webhook_ready_at = clock_timestamp()
+                         WHERE id = $1 AND webhook_attempts = $2 AND webhook_state = 'sending'"
+                        )
+                        .as_str(),
                         &[&id, &attempts],
                     )
                     .await?;
@@ -366,9 +429,12 @@ async fn settle(database: Pool, dispatcher: Arc<Dispatcher>, claimed: Claimed, s
             .get()
             .await?
             .execute(
-                "UPDATE pressjet_jobs SET webhook_state = $3,
-                 webhook_ready_at = clock_timestamp() + make_interval(secs => $4)
-             WHERE id = $1 AND webhook_attempts = $2 AND webhook_state = 'sending'",
+                format!(
+                    "UPDATE {table} SET webhook_state = $3,
+                     webhook_ready_at = clock_timestamp() + make_interval(secs => $4)
+                 WHERE id = $1 AND webhook_attempts = $2 AND webhook_state = 'sending'"
+                )
+                .as_str(),
                 &[&id, &attempts, &state, &delay],
             )
             .await?;
@@ -460,11 +526,23 @@ mod tests {
         let wait = Duration::from_secs(2);
 
         let slot = dispatcher.slot().await;
-        let held = sending(dispatcher.start(slot, "stalled", "first".into(), "succeeded".into()));
+        let held = sending(dispatcher.start(
+            slot,
+            "stalled",
+            "first".into(),
+            "succeeded".into(),
+            Source::Job,
+        ));
 
         // The other project's notice goes out at once and is accepted.
         let slot = tokio::time::timeout(wait, dispatcher.slot()).await.expect("a free slot");
-        let other = sending(dispatcher.start(slot, "prompt", "second".into(), "succeeded".into()));
+        let other = sending(dispatcher.start(
+            slot,
+            "prompt",
+            "second".into(),
+            "succeeded".into(),
+            Source::Job,
+        ));
 
         assert!(tokio::time::timeout(wait, other).await.expect("an answer").unwrap());
         assert!(!held.is_finished());
@@ -474,7 +552,8 @@ mod tests {
 
         let slot = dispatcher.slot().await;
 
-        let third = dispatcher.start(slot, "stalled", "third".into(), "succeeded".into());
+        let third =
+            dispatcher.start(slot, "stalled", "third".into(), "succeeded".into(), Source::Job);
 
         assert!(matches!(third, Started::Busy));
     }
@@ -487,7 +566,13 @@ mod tests {
 
         for attempt in 0..FAILURES_BEFORE_REST {
             let slot = dispatcher.slot().await;
-            let sent = dispatcher.start(slot, "failing", format!("job-{attempt}"), "failed".into());
+            let sent = dispatcher.start(
+                slot,
+                "failing",
+                format!("job-{attempt}"),
+                "failed".into(),
+                Source::Job,
+            );
 
             assert!(!sending(sent).await.unwrap());
         }
@@ -497,7 +582,13 @@ mod tests {
         let now = Instant::now();
 
         assert_eq!(dispatcher.waiting(now), ["failing"]);
-        let rested = dispatcher.start(dispatcher.slot().await, "failing", "6".into(), "x".into());
+        let rested = dispatcher.start(
+            dispatcher.slot().await,
+            "failing",
+            "6".into(),
+            "x".into(),
+            Source::Job,
+        );
 
         assert!(matches!(rested, Started::Busy));
         assert_eq!(reached.load(std::sync::atomic::Ordering::SeqCst), 5);
@@ -506,7 +597,7 @@ mod tests {
         // Another receiver is served meanwhile.
         let slot = dispatcher.slot().await;
 
-        let other = dispatcher.start(slot, "prompt", "7".into(), "succeeded".into());
+        let other = dispatcher.start(slot, "prompt", "7".into(), "succeeded".into(), Source::Job);
 
         assert!(sending(other).await.unwrap());
 
@@ -527,7 +618,13 @@ mod tests {
         for (project, _) in &urls[..8] {
             let slot = dispatcher.slot().await;
 
-            held.push(sending(dispatcher.start(slot, project, "job".into(), "succeeded".into())));
+            held.push(sending(dispatcher.start(
+                slot,
+                project,
+                "job".into(),
+                "succeeded".into(),
+                Source::Job,
+            )));
         }
 
         assert!(
@@ -541,6 +638,7 @@ mod tests {
         let (stalled, reached) = receiver(None);
         let dispatcher = dispatcher(&[("burst", &stalled)]);
         let notice = |id: &str| Claimed {
+            source: Source::Job,
             id: id.into(),
             project: "burst".into(),
             state: "succeeded".into(),
@@ -595,7 +693,8 @@ mod tests {
         // A notice is claimed while its receiver is busy with another one.
         set_sending(true);
         let slot = dispatcher.slot().await;
-        let started = dispatcher.start(slot, "busy", "first".into(), "succeeded".into());
+        let started =
+            dispatcher.start(slot, "busy", "first".into(), "succeeded".into(), Source::Job);
 
         assert!(matches!(started, Started::Busy));
 
@@ -607,6 +706,7 @@ mod tests {
 
         put_back(&dispatcher, async {
             outbox.lock().unwrap().push(Claimed {
+                source: Source::Job,
                 id: "first".into(),
                 project: "busy".into(),
                 state: "succeeded".into(),

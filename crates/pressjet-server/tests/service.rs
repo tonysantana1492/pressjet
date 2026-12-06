@@ -19,12 +19,73 @@ const BINARY: &str = env!("CARGO_BIN_EXE_pressjet");
 struct Server {
     child: Child,
     origin: String,
+    /// The database schema this server's tests use, dropped after the server has stopped.
+    _schema: Option<TestSchema>,
 }
 
 impl Drop for Server {
     fn drop(&mut self) {
         let _ = self.child.kill();
         let _ = self.child.wait();
+    }
+}
+
+/// A PostgreSQL schema of its own for one server, so its workers claim only its own jobs and the
+/// tests that run at the same time never see one another's rows. Dropped with the server, even
+/// when the test fails.
+struct TestSchema {
+    name: String,
+    base: String,
+    url: String,
+}
+
+impl TestSchema {
+    fn new(base: &str) -> TestSchema {
+        let mut random = [0_u8; 8];
+        getrandom::fill(&mut random).expect("random");
+        let name =
+            format!("t_{}", random.iter().map(|byte| format!("{byte:02x}")).collect::<String>());
+
+        Self::run(base, &format!("CREATE SCHEMA {name}"));
+
+        let url = if base.contains("://") {
+            let joiner = if base.contains('?') { '&' } else { '?' };
+            format!(
+                "{base}{joiner}options=-c%20search_path%3D{name}%20-c%20application_name%3D{name}"
+            )
+        } else {
+            format!("{base} options='-c search_path={name} -c application_name={name}'")
+        };
+
+        TestSchema { name, base: base.to_owned(), url }
+    }
+
+    fn run(base: &str, statement: &str) {
+        let runtime =
+            tokio::runtime::Builder::new_current_thread().enable_all().build().expect("a runtime");
+
+        runtime.block_on(async {
+            let config: tokio_postgres::Config = base.parse().expect("PRESSJET_TEST_DATABASE_URL");
+            let (client, connection) =
+                config.connect(tokio_postgres::NoTls).await.expect("the test database");
+
+            tokio::spawn(connection);
+            client.batch_execute(statement).await.expect("a statement");
+        });
+    }
+}
+
+impl Drop for TestSchema {
+    fn drop(&mut self) {
+        let name = &self.name;
+        let (base, statement) = (
+            self.base.clone(),
+            format!(
+                "SELECT pg_terminate_backend(pid) FROM pg_stat_activity
+                 WHERE application_name = '{name}'; DROP SCHEMA IF EXISTS {name} CASCADE"
+            ),
+        );
+        let _ = std::thread::spawn(move || Self::run(&base, &statement)).join();
     }
 }
 
@@ -96,6 +157,7 @@ impl Server {
         let server = Server {
             child: command.spawn().expect("the server starts"),
             origin: format!("http://{host}:{port}"),
+            _schema: None,
         };
         let deadline = Instant::now() + Duration::from_secs(10);
 
@@ -5015,4 +5077,517 @@ fn single_use_tickets_and_links_open_once_and_as_plain_urls() {
         code(&issue(&server, json!({"version": 1, "operation": "job-pdf", "job": "abc"}))),
         (404, "not_found".into())
     );
+}
+
+/// A server with the durable jobs database from `PRESSJET_TEST_DATABASE_URL`, and one secret key
+/// per project in `projects`, each project named uniquely for this run; `None` when the variable
+/// is unset, so the saved-document tests are skipped.
+fn documents_server(projects: usize, variables: &[(&str, &str)]) -> Option<(Server, Vec<String>)> {
+    static SERVERS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+    let base = std::env::var("PRESSJET_TEST_DATABASE_URL").ok()?;
+    let schema = TestSchema::new(&base);
+    let started = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .expect("a clock after 1970")
+        .as_nanos();
+    let run = format!("{started}-{}", SERVERS.fetch_add(1, std::sync::atomic::Ordering::Relaxed));
+    let directory = std::env::temp_dir().join(format!("pressjet-documents-{run}"));
+    std::fs::create_dir_all(&directory).expect("a directory");
+    let file = directory.join("keys.json");
+    let (secrets, entries): (Vec<String>, Vec<Value>) =
+        (0..projects).map(|index| new_key(&["--id", &format!("docs-{run}-{index}")])).unzip();
+    std::fs::write(&file, json!({ "keys": entries }).to_string()).expect("the key file");
+
+    let mut variables = variables.to_vec();
+    variables.push(("PRESSJET_API_KEYS_FILE", file.to_str().expect("a path")));
+    variables.push(("PRESSJET_JOBS_DATABASE_URL", &schema.url));
+
+    let mut server = Server::start(&variables);
+
+    server._schema = Some(schema);
+
+    Some((server, secrets))
+}
+
+impl Server {
+    fn get_as(&self, key: &str, path: &str) -> Reply {
+        self.request("GET", path, None, &[("authorization", &format!("Bearer {key}"))])
+    }
+
+    fn metrics(&self) -> Reply {
+        let authorization = format!("Bearer {METRICS_TOKEN}");
+        self.request("GET", "/metrics", None, &[("authorization", &authorization)])
+    }
+
+    fn delete_as(&self, key: &str, path: &str) -> Reply {
+        self.request("DELETE", path, None, &[("authorization", &format!("Bearer {key}"))])
+    }
+}
+
+fn sha256_hex(bytes: &[u8]) -> String {
+    use sha2::{Digest, Sha256};
+
+    Sha256::digest(bytes).iter().map(|byte| format!("{byte:02x}")).collect()
+}
+
+fn stored_body(text: &str, metadata: Value) -> Value {
+    json!({ "version": 1, "layout": layout(text), "store": true, "metadata": metadata })
+}
+
+#[test]
+fn a_stored_render_returns_a_document_and_serves_the_same_bytes() {
+    let templates = concat!(env!("CARGO_MANIFEST_DIR"), "/../../docs/agents/examples");
+    let Some((server, keys)) = documents_server(1, &[("PRESSJET_TEMPLATE_DIR", templates)]) else {
+        return;
+    };
+    let key = &keys[0];
+    let pdf = server.post_as(key, "/v1/generate", &generate_body("Stored"), &[]);
+    assert_eq!(pdf.status, 200);
+
+    let stored = server.post_as(
+        key,
+        "/v1/generate",
+        &stored_body("Stored", json!({ "customer": "acme", "order": "A-1" })),
+        &[],
+    );
+    assert_eq!(stored.status, 201, "{}", String::from_utf8_lossy(&stored.body));
+    assert_eq!(stored.header("content-type"), "application/json");
+    let document = stored.json();
+    let id = document["id"].as_str().expect("an id").to_owned();
+    assert!(id.starts_with("doc_") && id.len() == 36, "{id}");
+    assert_eq!(stored.header("location"), format!("/v1/documents/{id}"));
+    assert_eq!(document["bytes"], pdf.body.len());
+    assert_eq!(document["sha256"], sha256_hex(&pdf.body));
+    assert_eq!(document["pages"], 1);
+    assert_eq!(document["url"], format!("/v1/documents/{id}/pdf"));
+    assert_eq!(document["metadata"], json!({ "customer": "acme", "order": "A-1" }));
+    assert!(document["expiresAt"].as_str().is_some_and(|at| at.ends_with('Z')), "{document}");
+
+    // The document, its PDF byte for byte, and the project's list.
+    let read = server.get_as(key, &format!("/v1/documents/{id}"));
+    assert_eq!((read.status, read.json()), (200, document.clone()));
+    let bytes = server.get_as(key, &format!("/v1/documents/{id}/pdf"));
+    assert_eq!(bytes.status, 200);
+    assert_eq!(bytes.header("content-type"), "application/pdf");
+    assert_eq!(bytes.body, pdf.body);
+
+    let second = server.post_as(key, "/v1/generate", &stored_body("Second", json!({})), &[]);
+    assert_eq!(second.status, 201);
+    let second = second.json()["id"].as_str().expect("an id").to_owned();
+    let mut ids = [id.clone(), second.clone()];
+    ids.sort();
+    let first_page = server.get_as(key, "/v1/documents?limit=1").json();
+    assert_eq!(first_page["documents"].as_array().map(Vec::len), Some(1));
+    assert_eq!(first_page["documents"][0]["id"], ids[0]);
+    assert_eq!(first_page["next"], ids[0]);
+    let last_page = server.get_as(key, &format!("/v1/documents?after={}&limit=1", ids[0])).json();
+    assert_eq!(last_page["documents"][0]["id"], ids[1]);
+    assert_eq!(last_page["next"], Value::Null);
+    let all = server.get_as(key, "/v1/documents").json();
+    assert_eq!(all["documents"].as_array().map(Vec::len), Some(2));
+
+    // A template render and an HTML render store the same way.
+    let html = json!({ "version": 1, "html": "<p>Stored HTML</p>", "store": true });
+    let html = server.post_as(key, "/v1/html", &html, &[]);
+    assert_eq!(html.status, 201, "{}", String::from_utf8_lossy(&html.body));
+    assert_eq!(html.json()["metadata"], json!({}));
+    let data: Value = serde_json::from_str(
+        &std::fs::read_to_string(format!("{templates}/invoice.data.json")).expect("data"),
+    )
+    .expect("data JSON");
+    let plain = server.post_as(
+        key,
+        "/v1/templates/invoice/render",
+        &json!({ "version": 1, "data": data.clone() }),
+        &[],
+    );
+    let template = server.post_as(
+        key,
+        "/v1/templates/invoice/render",
+        &json!({ "version": 1, "data": data, "store": true, "metadata": { "kind": "invoice" } }),
+        &[],
+    );
+    assert_eq!(template.status, 201, "{}", String::from_utf8_lossy(&template.body));
+    assert_eq!(template.json()["sha256"], sha256_hex(&plain.body));
+    assert_eq!(template.json()["metadata"], json!({ "kind": "invoice" }));
+
+    // Refused before anything is rendered or stored.
+    let too_many: serde_json::Map<String, Value> =
+        (0..17).map(|index| (format!("k{index}"), json!("v"))).collect();
+    for (body, detail) in [
+        (stored_body("x", Value::Object(too_many)), "at most 16"),
+        (stored_body("x", json!({ "k": 1 })), "string"),
+        (stored_body("x", json!({ "k": "v".repeat(257) })), "256"),
+        (stored_body("x", json!({ "k".repeat(65): "v" })), "64"),
+        (stored_body("x", json!([])), "object"),
+        (stored_body("x", json!({ "k": "a\u{0}b" })), "U+0000"),
+        (json!({ "version": 1, "layout": layout("x"), "store": "yes" }), "store"),
+        (json!({ "version": 1, "layout": layout("x"), "store": false, "metadata": {} }), "store"),
+    ] {
+        let refused = server.post_as(key, "/v1/generate", &body, &[]);
+        assert_eq!(refused.status, 400, "{body}");
+        assert_eq!(refused.json()["code"], "invalid_request");
+        assert!(refused.json()["detail"].as_str().is_some_and(|text| text.contains(detail)));
+    }
+    for query in ["limit=0", "limit=101", "limit=x", "after=nope"] {
+        let refused = server.get_as(key, &format!("/v1/documents?{query}"));
+        assert_eq!(
+            (refused.status, refused.json()["code"].clone()),
+            (400, json!("invalid_request"))
+        );
+    }
+    assert_eq!(
+        server.get_as(key, "/v1/documents").json()["documents"].as_array().map(Vec::len),
+        Some(4)
+    );
+}
+
+#[test]
+fn documents_are_invisible_to_other_projects() {
+    let Some((server, keys)) = documents_server(2, &[]) else { return };
+    let (owner, other) = (&keys[0], &keys[1]);
+    let stored = server.post_as(owner, "/v1/generate", &stored_body("Mine", json!({})), &[]);
+    assert_eq!(stored.status, 201);
+    let id = stored.json()["id"].as_str().expect("an id").to_owned();
+
+    for path in [format!("/v1/documents/{id}"), format!("/v1/documents/{id}/pdf")] {
+        let refused = server.get_as(other, &path);
+        assert_eq!((refused.status, refused.json()["code"].clone()), (404, json!("not_found")));
+    }
+    let refused = server.delete_as(other, &format!("/v1/documents/{id}"));
+    assert_eq!((refused.status, refused.json()["code"].clone()), (404, json!("not_found")));
+    assert_eq!(server.get_as(other, "/v1/documents").json()["documents"], json!([]));
+
+    // Still there for its own project.
+    assert_eq!(server.get_as(owner, &format!("/v1/documents/{id}")).status, 200);
+    assert_eq!(server.get_as(owner, &format!("/v1/documents/{id}/pdf")).status, 200);
+    // An id of the right shape that no project has answers the same way.
+    let unknown = format!("doc_{}", "0".repeat(32));
+    assert_eq!(server.get_as(owner, &format!("/v1/documents/{unknown}")).status, 404);
+}
+
+#[test]
+fn a_deleted_document_is_gone_from_the_store() {
+    let directory =
+        std::env::temp_dir().join(format!("pressjet-documents-store-{}", std::process::id()));
+    std::fs::create_dir_all(&directory).expect("a directory");
+    let directory_text = directory.to_str().expect("a path").to_owned();
+    let Some((server, keys)) = documents_server(
+        1,
+        &[("PRESSJET_ARTIFACT_STORE", "file"), ("PRESSJET_ARTIFACT_DIR", &directory_text)],
+    ) else {
+        return;
+    };
+    let key = &keys[0];
+    let stored = server.post_as(key, "/v1/generate", &stored_body("Gone", json!({})), &[]);
+    assert_eq!(stored.status, 201);
+    let id = stored.json()["id"].as_str().expect("an id").to_owned();
+
+    fn files_named(directory: &std::path::Path, name: &str) -> Vec<PathBuf> {
+        let mut found = Vec::new();
+        for entry in std::fs::read_dir(directory).into_iter().flatten().flatten() {
+            let path = entry.path();
+            if path.is_dir() {
+                found.extend(files_named(&path, name));
+            } else if path.file_name().is_some_and(|file| file == name) {
+                found.push(path);
+            }
+        }
+        found
+    }
+    let files = files_named(&directory, &format!("{id}.pdf"));
+    assert_eq!(files.len(), 1, "the PDF is kept under the project's month");
+    let relative = files[0].strip_prefix(&directory).expect("inside the store");
+    let parts: Vec<&str> =
+        relative.iter().map(|part| part.to_str().expect("a UTF-8 path")).collect();
+    assert_eq!(parts.len(), 4, "<project>/<yyyy>/<mm>/<id>.pdf: {relative:?}");
+    assert!(parts[0].starts_with("docs-") && parts[0].ends_with("-0"), "{relative:?}");
+    assert!(parts[1].len() == 4 && parts[2].len() == 2, "{relative:?}");
+
+    let deleted = server.delete_as(key, &format!("/v1/documents/{id}"));
+    assert_eq!(deleted.status, 204);
+    assert!(deleted.body.is_empty());
+    assert!(!files[0].exists(), "the store no longer holds the PDF");
+    assert_eq!(server.get_as(key, &format!("/v1/documents/{id}")).status, 404);
+    assert_eq!(server.get_as(key, &format!("/v1/documents/{id}/pdf")).status, 404);
+    assert_eq!(server.delete_as(key, &format!("/v1/documents/{id}")).status, 404);
+    assert_eq!(server.get_as(key, "/v1/documents").json()["documents"], json!([]));
+
+    // A PDF the store no longer holds counts as deleted, so the document still goes.
+    let stored = server.post_as(key, "/v1/generate", &stored_body("Lost", json!({})), &[]);
+    let id = stored.json()["id"].as_str().expect("an id").to_owned();
+    for file in files_named(&directory, &format!("{id}.pdf")) {
+        std::fs::remove_file(file).expect("the PDF removed behind the server's back");
+    }
+    assert_eq!(server.delete_as(key, &format!("/v1/documents/{id}")).status, 204);
+    assert_eq!(server.get_as(key, &format!("/v1/documents/{id}")).status, 404);
+}
+
+#[test]
+fn stored_renders_with_the_same_idempotency_key_make_one_document() {
+    let Some((server, keys)) = documents_server(2, &[]) else { return };
+    let (key, other) = (&keys[0], &keys[1]);
+    let body = stored_body("Once", json!({ "order": "A-1" }));
+    let once = [("idempotency-key", "order-A-1")];
+
+    let first = server.post_as(key, "/v1/generate", &body, &once);
+    assert_eq!(first.status, 201, "{}", String::from_utf8_lossy(&first.body));
+    let id = first.json()["id"].as_str().expect("an id").to_owned();
+
+    // A retry gets the same document, not a second one.
+    let retry = server.post_as(key, "/v1/generate", &body, &once);
+    assert_eq!(retry.status, 200);
+    assert_eq!(retry.json(), first.json());
+    assert_eq!(retry.header("location"), format!("/v1/documents/{id}"));
+    assert_eq!(
+        server.get_as(key, "/v1/documents").json()["documents"].as_array().map(Vec::len),
+        Some(1)
+    );
+
+    // The same key for another request is a conflict; another project has keys of its own.
+    let changed = server.post_as(key, "/v1/generate", &stored_body("Twice", json!({})), &once);
+    assert_eq!(changed.status, 409);
+    assert_eq!(changed.json()["code"], "idempotency_conflict");
+    let elsewhere = server.post_as(other, "/v1/generate", &body, &once);
+    assert_eq!(elsewhere.status, 201);
+    assert_ne!(elsewhere.json()["id"], json!(id));
+
+    let refused = server.post_as(key, "/v1/generate", &body, &[("idempotency-key", "not a key")]);
+    assert_eq!(
+        (refused.status, refused.json()["code"].clone()),
+        (400, json!("invalid_idempotency_key"))
+    );
+}
+
+#[test]
+fn only_a_secret_key_stores_and_reads_documents() {
+    let directory =
+        std::env::temp_dir().join(format!("pressjet-documents-keys-{}", std::process::id()));
+    std::fs::create_dir_all(&directory).expect("a directory");
+    let file = directory.join("keys.json");
+    let (backend, backend_entry) = new_key(&["--id", "backend"]);
+    let (browser, mut browser_entry) = new_key(&["--id", "browser", "--publishable"]);
+    browser_entry["allowedOrigins"] = json!(["https://app.example.com"]);
+    std::fs::write(&file, json!({ "keys": [backend_entry, browser_entry] }).to_string())
+        .expect("the key file");
+    let server = Server::start(&[
+        ("PRESSJET_API_KEYS_FILE", file.to_str().expect("a path")),
+        ("PRESSJET_TICKET_KEYS", &ticket_key()),
+    ]);
+    let origin = [("origin", "https://app.example.com")];
+    let code =
+        |reply: &Reply| (reply.status, reply.json()["code"].as_str().unwrap_or("").to_owned());
+    let stored = stored_body("Browser", json!({}));
+    let document = format!("/v1/documents/doc_{}", "0".repeat(32));
+
+    // A publishable key may render, but neither store nor read documents.
+    assert_eq!(
+        server.post_as(&browser, "/v1/generate", &generate_body("Browser"), &origin).status,
+        200
+    );
+    assert_eq!(
+        code(&server.post_as(&browser, "/v1/generate", &stored, &origin)),
+        (403, "forbidden".into())
+    );
+    for path in ["/v1/documents", document.as_str()] {
+        let reply = server.request(
+            "GET",
+            path,
+            None,
+            &[("authorization", &format!("Bearer {browser}")), origin[0]],
+        );
+        assert_eq!(code(&reply), (403, "forbidden".into()), "{path}");
+    }
+
+    // A render ticket opens one render, never a stored one, and no documents route.
+    let issued = server.post_as(
+        &backend,
+        "/v1/tickets",
+        &json!({ "version": 1, "operation": "generate" }),
+        &[],
+    );
+    assert_eq!(issued.status, 201, "{}", String::from_utf8_lossy(&issued.body));
+    let ticket = issued.json()["ticket"].as_str().expect("a ticket").to_owned();
+    assert_eq!(
+        code(&server.post_as(&ticket, "/v1/generate", &stored, &[])),
+        (403, "ticket_mismatch".into())
+    );
+    assert_eq!(server.post_as(&ticket, "/v1/generate", &generate_body("Ticket"), &[]).status, 200);
+    for (method, path) in
+        [("GET", "/v1/documents"), ("GET", document.as_str()), ("DELETE", document.as_str())]
+    {
+        let reply =
+            server.request(method, path, None, &[("authorization", &format!("Bearer {ticket}"))]);
+        assert_eq!(code(&reply), (401, "unauthorized".into()), "{method} {path}");
+    }
+}
+
+#[test]
+fn store_without_a_database_is_a_clear_error() {
+    let server = Server::start(&[]);
+    let refused = server.post("/v1/generate", &stored_body("Nowhere", json!({})));
+    assert_eq!(refused.status, 409);
+    assert_eq!(refused.json()["code"], "storage_unavailable");
+    for path in ["/v1/documents", "/v1/documents/doc_00000000000000000000000000000000"] {
+        let refused =
+            server.request("GET", path, None, &[("authorization", &format!("Bearer {KEY}"))]);
+        assert_eq!(
+            (refused.status, refused.json()["code"].clone()),
+            (409, json!("storage_unavailable"))
+        );
+    }
+    // Requests without `store` render as before, and `store: false` is a plain render.
+    assert_eq!(server.post("/v1/generate", &generate_body("Plain")).status, 200);
+    let plain = json!({ "version": 1, "layout": layout("Plain"), "store": false });
+    let reply = server.post("/v1/generate", &plain);
+    assert_eq!((reply.status, reply.header("content-type")), (200, "application/pdf"));
+}
+
+#[test]
+fn a_worker_answers_health_and_metrics_and_nothing_else() {
+    let Some((server, keys)) = documents_server(1, &[("PRESSJET_ROLE", "worker")]) else { return };
+
+    assert_eq!(server.request("GET", "/health", None, &[]).status, 200);
+    assert_eq!(server.get_as(&keys[0], "/v1/info").status, 404);
+    assert_eq!(server.post_as(&keys[0], "/v1/generate", &json!({}), &[]).status, 404);
+
+    let metrics = server.metrics();
+    assert_eq!(metrics.status, 200);
+    let text = String::from_utf8(metrics.body).expect("text");
+    for series in [
+        "pressjet_queue_depth{operation=\"html\"}",
+        "pressjet_queue_oldest_seconds ",
+        "pressjet_queue_claims_total{project_class=\"small\"}",
+        "pressjet_queue_claims_total{project_class=\"large\"}",
+    ] {
+        assert!(text.contains(series), "{series} in {text}");
+    }
+}
+
+#[test]
+fn an_api_serves_requests_and_other_roles_are_refused() {
+    let Some((server, keys)) = documents_server(1, &[("PRESSJET_ROLE", "api")]) else { return };
+    assert_eq!(server.get_as(&keys[0], "/v1/info").status, 200);
+    // It reports the queue's size, so scaling can see the queue with no worker running.
+    let text = String::from_utf8(server.metrics().body).expect("text");
+    assert!(text.contains("pressjet_queue_depth{operation=\"html\"}"), "{text}");
+
+    let refused = refused_start(&[("PRESSJET_ROLE", "rendering")]);
+    assert!(refused.contains("PRESSJET_ROLE"), "{refused}");
+    let refused = refused_start(&[("PRESSJET_ROLE", "worker")]);
+    assert!(refused.contains("PRESSJET_JOBS_DATABASE_URL"), "{refused}");
+}
+
+/// What the binary writes when it exits at start instead of listening.
+fn refused_start(variables: &[(&str, &str)]) -> String {
+    let output = Command::new(BINARY)
+        .env_clear()
+        .env("PRESSJET_HOST", "127.0.0.1")
+        .env("PRESSJET_PORT", "0")
+        .env("PRESSJET_API_KEY", KEY)
+        .envs(variables.iter().copied())
+        .stdin(Stdio::null())
+        .output()
+        .expect("the binary runs");
+
+    assert!(!output.status.success());
+    String::from_utf8_lossy(&output.stderr).into_owned()
+}
+
+/// What the binary writes when it exits at start under `PRESSJET_AUTH=postgres`, with no API key.
+fn refused_tenancy_start(variables: &[(&str, &str)]) -> String {
+    let output = Command::new(BINARY)
+        .env_clear()
+        .env("PRESSJET_HOST", "127.0.0.1")
+        .env("PRESSJET_PORT", "0")
+        .env("PRESSJET_AUTH", "postgres")
+        .envs(variables.iter().copied())
+        .stdin(Stdio::null())
+        .output()
+        .expect("the binary runs");
+
+    assert!(!output.status.success());
+    String::from_utf8_lossy(&output.stderr).into_owned()
+}
+
+#[test]
+fn tenancy_refuses_to_start_without_a_local_database_and_a_sound_admin_token() {
+    let directory =
+        std::env::temp_dir().join(format!("pressjet-admin-token-{}", std::process::id()));
+    std::fs::create_dir_all(&directory).expect("a directory");
+    let token = |name: &str, contents: &str| {
+        let path = directory.join(name);
+        std::fs::write(&path, contents).expect("a token file");
+        path.to_string_lossy().into_owned()
+    };
+    let database = "host=127.0.0.1 port=1 user=pressjet dbname=x";
+    let secret = "a-secret-admin-token-of-more-than-32-characters";
+    let good = token("good", &format!("{secret}\n"));
+
+    let refused = refused_tenancy_start(&[]);
+    assert!(refused.contains("PRESSJET_TENANCY_DATABASE_URL"), "{refused}");
+
+    // A key file or key beside the database is a mistake, not a fallback.
+    let refused = refused_tenancy_start(&[
+        ("PRESSJET_API_KEY", KEY),
+        ("PRESSJET_TENANCY_DATABASE_URL", database),
+        ("PRESSJET_ADMIN_TOKEN_FILE", &good),
+    ]);
+    assert!(refused.contains("PRESSJET_API_KEY"), "{refused}");
+
+    // Only a local database.
+    let refused = refused_tenancy_start(&[
+        ("PRESSJET_TENANCY_DATABASE_URL", "host=db.example.com user=p dbname=x"),
+        ("PRESSJET_ADMIN_TOKEN_FILE", &good),
+    ]);
+    assert!(refused.contains("Unix socket or loopback"), "{refused}");
+
+    let refused = refused_tenancy_start(&[("PRESSJET_TENANCY_DATABASE_URL", database)]);
+    assert!(refused.contains("PRESSJET_ADMIN_TOKEN_FILE"), "{refused}");
+
+    // The token is read from a file, bounded, and never repeated in a message.
+    let refused = refused_tenancy_start(&[
+        ("PRESSJET_TENANCY_DATABASE_URL", database),
+        ("PRESSJET_ADMIN_TOKEN", secret),
+        ("PRESSJET_ADMIN_TOKEN_FILE", &good),
+    ]);
+    assert!(
+        refused.contains("PRESSJET_ADMIN_TOKEN_FILE") && !refused.contains(secret),
+        "{refused}"
+    );
+
+    for (name, contents) in [
+        ("short", "too-short\n".to_owned()),
+        ("long", "x".repeat(5000)),
+        ("blank", "\n".into()),
+        ("spaces", format!("{secret} {secret}")),
+    ] {
+        let path = token(name, &contents);
+        let refused = refused_tenancy_start(&[
+            ("PRESSJET_TENANCY_DATABASE_URL", database),
+            ("PRESSJET_ADMIN_TOKEN_FILE", &path),
+        ]);
+
+        assert!(refused.contains("PRESSJET_ADMIN_TOKEN_FILE"), "{name}: {refused}");
+        assert!(!refused.contains(secret) && !refused.contains("too-short"), "{name}: {refused}");
+    }
+
+    let missing = directory.join("missing").to_string_lossy().into_owned();
+    let refused = refused_tenancy_start(&[
+        ("PRESSJET_TENANCY_DATABASE_URL", database),
+        ("PRESSJET_ADMIN_TOKEN_FILE", &missing),
+    ]);
+    assert!(refused.contains("PRESSJET_ADMIN_TOKEN_FILE"), "{refused}");
+
+    // A good file and a database that is not there fails at the connection, still without the token.
+    let refused = refused_tenancy_start(&[
+        ("PRESSJET_TENANCY_DATABASE_URL", database),
+        ("PRESSJET_ADMIN_TOKEN_FILE", &good),
+    ]);
+    assert!(
+        !refused.contains(secret) && !refused.contains("PRESSJET_ADMIN_TOKEN_FILE"),
+        "{refused}"
+    );
+
+    std::fs::remove_dir_all(&directory).ok();
 }

@@ -115,6 +115,50 @@ Envelopes, revisions and events are opaque. A method that takes one sends back t
 received; typed access is a view over that value, never a rebuild. The usual retries apply, because
 the routes keep no state. See [Signing with your own database](signing-library.md).
 
+## Saved documents
+
+The documents group wraps `"store": true` and the `/v1/documents` routes: `pressjet.documents` in
+TypeScript, `client.Documents()` in Go, `$client->documents()` in PHP and `client.documents` in
+Python. Its three storing methods take the same input as the plain calls and send `"store": true`
+with the optional `metadata` (at most 16 labels, keys of 1 to 64 characters and values of at most
+256); they return the document instead of the PDF.
+
+| Method | Route | Returns |
+| --- | --- | --- |
+| `generate` | `POST /v1/generate` with `store` | `{ id, bytes, sha256, pages, url, createdAt, expiresAt, metadata }` |
+| `html` | `POST /v1/html` with `store` | the document |
+| `renderTemplate` | `POST /v1/templates/{id}/render` with `store` | the document |
+| `get` | `GET /v1/documents/{id}` | the document |
+| `pdf` | `GET /v1/documents/{id}/pdf` | PDF bytes |
+| `delete` | `DELETE /v1/documents/{id}` | nothing |
+| `list({ after?, limit? })` | `GET /v1/documents` | `{ documents, next }`; pass `next` as `after` |
+
+Document ids are checked against `doc_` and 32 hexadecimal digits before a request is sent.
+Each storing call sends a new random `Idempotency-Key` and keeps it across its retries, so a retry
+after a lost answer gets the same document instead of a second one; a key passed in the call's
+headers is used instead. `pdf` follows a `302` to an absolute `http` or `https` URL (a server with
+`PRESSJET_ARTIFACT_REDIRECT=true` answers one): it asks that URL once more, without the API key or
+the client's headers, with the same timeout and size limit. Any other redirect is still an error.
+A server without the durable jobs database refuses with `storage_unavailable`, which the
+integration case treats as a skip.
+
+## Batches
+
+The batches group wraps batch rendering: `pressjet.batches` in TypeScript, `client.Batches()` in Go,
+`$client->batches()` in PHP and `client.batches` in Python.
+
+| Method | Route | Returns |
+| --- | --- | --- |
+| `render(templateId, records, { output?, idempotencyKey?, webhook? })` | `POST /v1/templates/{id}/batch` | `{ id, state, total, output, url }` |
+| `get(id)` | `GET /v1/batches/{id}` | `{ id, state, output, total, succeeded, failed, errors, documents \| merged, ... }` |
+
+`records` is a list of the `data` objects of a template render, at most 10,000. `output` is
+`files` (the default) or `merged`. A call without an `idempotencyKey` sends a new random one and keeps
+it across its retries, so a retry after a lost answer gets the same batch instead of a second one.
+Batch ids are checked against `bat_` and 32 hexadecimal digits before a request is sent. A batch
+runs in the background: poll `get` until `state` is not `running`; the documents it made are read
+with the documents group.
+
 ## Errors
 
 - `PressjetError` (or the idiomatic equivalent) for every problem answer, with `status`, `code`,

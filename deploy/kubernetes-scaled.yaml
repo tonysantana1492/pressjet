@@ -1,0 +1,255 @@
+# Pressjet on Kubernetes with the API and the workers scaled apart: an API Deployment that serves
+# requests and queues durable jobs, a worker Deployment that claims and renders them, KEDA scaling
+# the workers on the size of the queue, and a PodDisruptionBudget for each.
+#
+# The jobs database must be PostgreSQL. The server connects to PostgreSQL over a Unix socket or
+# 127.0.0.1 only, so each pod carries a small proxy that listens on 127.0.0.1:5432 and forwards to
+# your database with TLS; the example is cloud-sql-proxy, replace it with pgbouncer or the proxy of
+# your provider. Keep PDFs in an S3-compatible bucket (or the database) so that every pod sees them.
+#
+# Create the secrets first:
+#   kubectl create secret generic pressjet-keys --from-file=keys.json=deploy/keys.json
+#   kubectl create secret generic pressjet-jobs \
+#     --from-literal=database-url='host=127.0.0.1 port=5432 user=pressjet dbname=pressjet_jobs password=...' \
+#     --from-literal=metrics-token="$(openssl rand -base64 32)" \
+#     --from-literal=s3-secret-access-key='...'
+#
+# Requirements and placeholders:
+# - Kubernetes 1.29 or later: the database proxy is a native sidecar (an init container with
+#   restartPolicy: Always).
+# - KEDA (https://keda.sh) and a Prometheus that scrapes the pods' /metrics. /metrics needs the
+#   bearer token in the pressjet-jobs secret: the prometheus.io/* annotations below only mark the
+#   pods, and a scrape without the token gets 401, so give the Prometheus job that scrapes them
+#   `authorization: { credentials_file: ... }` with the same token.
+# - Every pod reports the same queue (counted to 10000 per operation), so the trigger takes the
+#   largest value any pod reports. Metrics: pressjet_queue_depth{operation},
+#   pressjet_queue_oldest_seconds, pressjet_queue_read_failures_total and
+#   pressjet_queue_claims_total{project_class="small|large"}.
+# - Replace: PROJECT:REGION:INSTANCE (your database), the image tag, the S3 endpoint, bucket and
+#   access key id, the Prometheus serverAddress in the ScaledObject, and the secret values above.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: pressjet-api
+  labels: { app: pressjet, component: api }
+spec:
+  replicas: 2
+  selector:
+    matchLabels: { app: pressjet, component: api }
+  template:
+    metadata:
+      labels: { app: pressjet, component: api }
+      annotations:
+        prometheus.io/scrape: "true"
+        prometheus.io/port: "8080"
+        prometheus.io/path: /metrics
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile: { type: RuntimeDefault }
+      initContainers:
+        - name: db-proxy
+          image: gcr.io/cloud-sql-connectors/cloud-sql-proxy:2.14.3
+          args: ["--port=5432", "--address=127.0.0.1", "PROJECT:REGION:INSTANCE"]
+          restartPolicy: Always
+          securityContext:
+            runAsNonRoot: true
+            readOnlyRootFilesystem: true
+            allowPrivilegeEscalation: false
+            capabilities: { drop: ["ALL"] }
+      containers:
+        - name: pressjet
+          image: ghcr.io/tonysantana1492/pressjet:0.1.0-beta.7
+          ports:
+            - containerPort: 8080
+          env:
+            - name: PRESSJET_ROLE
+              value: api
+            - name: PRESSJET_API_KEYS_FILE
+              value: /keys/keys.json
+            - name: PRESSJET_WORKERS
+              value: "2"
+            - name: PRESSJET_JOBS_DATABASE_URL
+              valueFrom: { secretKeyRef: { name: pressjet-jobs, key: database-url } }
+            - name: PRESSJET_METRICS_TOKEN
+              valueFrom: { secretKeyRef: { name: pressjet-jobs, key: metrics-token } }
+            - name: PRESSJET_ARTIFACT_STORE
+              value: s3
+            - name: PRESSJET_S3_ENDPOINT
+              value: https://s3.example.com
+            - name: PRESSJET_S3_BUCKET
+              value: pressjet-artifacts
+            - name: PRESSJET_S3_ACCESS_KEY_ID
+              value: pressjet
+            - name: PRESSJET_S3_SECRET_ACCESS_KEY_FILE
+              value: /s3/s3-secret-access-key
+          volumeMounts:
+            - name: keys
+              mountPath: /keys
+              readOnly: true
+            - name: s3
+              mountPath: /s3
+              readOnly: true
+          resources:
+            requests: { cpu: "1", memory: 512Mi }
+            limits: { cpu: "2", memory: 1Gi }
+          readinessProbe:
+            exec: { command: ["/usr/local/bin/pressjet", "healthcheck"] }
+            periodSeconds: 5
+            timeoutSeconds: 5
+          livenessProbe:
+            exec: { command: ["/usr/local/bin/pressjet", "healthcheck"] }
+            periodSeconds: 15
+            timeoutSeconds: 5
+          securityContext:
+            readOnlyRootFilesystem: true
+            allowPrivilegeEscalation: false
+            capabilities: { drop: ["ALL"] }
+      volumes:
+        - name: keys
+          secret:
+            secretName: pressjet-keys
+        - name: s3
+          secret:
+            secretName: pressjet-jobs
+            items: [{ key: s3-secret-access-key, path: s3-secret-access-key }]
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: pressjet
+spec:
+  selector: { app: pressjet, component: api }
+  ports:
+    - port: 80
+      targetPort: 8080
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: pressjet-worker
+  labels: { app: pressjet, component: worker }
+spec:
+  # KEDA owns the replica count once the ScaledObject below exists.
+  replicas: 2
+  selector:
+    matchLabels: { app: pressjet, component: worker }
+  template:
+    metadata:
+      labels: { app: pressjet, component: worker }
+      annotations:
+        # A worker answers only /health and /metrics on this port.
+        prometheus.io/scrape: "true"
+        prometheus.io/port: "8080"
+        prometheus.io/path: /metrics
+    spec:
+      # A render may take up to PRESSJET_TIMEOUT_MS; let the claim in hand finish.
+      terminationGracePeriodSeconds: 60
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile: { type: RuntimeDefault }
+      initContainers:
+        - name: db-proxy
+          image: gcr.io/cloud-sql-connectors/cloud-sql-proxy:2.14.3
+          args: ["--port=5432", "--address=127.0.0.1", "PROJECT:REGION:INSTANCE"]
+          restartPolicy: Always
+          securityContext:
+            runAsNonRoot: true
+            readOnlyRootFilesystem: true
+            allowPrivilegeEscalation: false
+            capabilities: { drop: ["ALL"] }
+      containers:
+        - name: pressjet
+          image: ghcr.io/tonysantana1492/pressjet:0.1.0-beta.7
+          ports:
+            - containerPort: 8080
+          env:
+            - name: PRESSJET_ROLE
+              value: worker
+            - name: PRESSJET_API_KEYS_FILE
+              value: /keys/keys.json
+            - name: PRESSJET_WORKERS
+              value: "2"
+            - name: PRESSJET_JOBS_DATABASE_URL
+              valueFrom: { secretKeyRef: { name: pressjet-jobs, key: database-url } }
+            - name: PRESSJET_METRICS_TOKEN
+              valueFrom: { secretKeyRef: { name: pressjet-jobs, key: metrics-token } }
+            - name: PRESSJET_ARTIFACT_STORE
+              value: s3
+            - name: PRESSJET_S3_ENDPOINT
+              value: https://s3.example.com
+            - name: PRESSJET_S3_BUCKET
+              value: pressjet-artifacts
+            - name: PRESSJET_S3_ACCESS_KEY_ID
+              value: pressjet
+            - name: PRESSJET_S3_SECRET_ACCESS_KEY_FILE
+              value: /s3/s3-secret-access-key
+          volumeMounts:
+            - name: keys
+              mountPath: /keys
+              readOnly: true
+            - name: s3
+              mountPath: /s3
+              readOnly: true
+          resources:
+            requests: { cpu: "2", memory: 1Gi }
+            limits: { cpu: "2", memory: 2Gi }
+          readinessProbe:
+            exec: { command: ["/usr/local/bin/pressjet", "healthcheck"] }
+            periodSeconds: 5
+            timeoutSeconds: 5
+          livenessProbe:
+            exec: { command: ["/usr/local/bin/pressjet", "healthcheck"] }
+            periodSeconds: 15
+            timeoutSeconds: 5
+          securityContext:
+            readOnlyRootFilesystem: true
+            allowPrivilegeEscalation: false
+            capabilities: { drop: ["ALL"] }
+      volumes:
+        - name: keys
+          secret:
+            secretName: pressjet-keys
+        - name: s3
+          secret:
+            secretName: pressjet-jobs
+            items: [{ key: s3-secret-access-key, path: s3-secret-access-key }]
+---
+# Workers follow the queue: one replica for every 20 jobs ready to be claimed. The query takes the
+# largest value any pod reports, since every pod reads the same queue. The API pods report it too,
+# but one worker stays up (minReplicaCount: 1): scaling to zero works only once the Prometheus
+# job reliably scrapes the API pods with the token, so the signal never disappears.
+apiVersion: keda.sh/v1alpha1
+kind: ScaledObject
+metadata:
+  name: pressjet-worker
+spec:
+  scaleTargetRef:
+    name: pressjet-worker
+  minReplicaCount: 1
+  maxReplicaCount: 20
+  cooldownPeriod: 120
+  triggers:
+    - type: prometheus
+      metadata:
+        serverAddress: http://prometheus.monitoring.svc:9090
+        query: max(sum without (operation) (pressjet_queue_depth))
+        threshold: "20"
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: pressjet-api
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels: { app: pressjet, component: api }
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: pressjet-worker
+spec:
+  maxUnavailable: 1
+  selector:
+    matchLabels: { app: pressjet, component: worker }

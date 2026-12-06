@@ -4,14 +4,17 @@
 //! human `title`, and for refused documents a `detail` that names the failing place. Details come
 //! from the engine and never quote document content.
 
+mod admin_preview;
 mod admitted;
 mod artifacts;
+mod batches;
+mod documents;
 mod jobs;
 mod mcp_http;
 mod ticket_http;
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex, RwLock};
+use std::sync::{Arc, Mutex};
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
 use axum::Router;
@@ -32,7 +35,7 @@ use serde_json::Value;
 use serde_json::value::RawValue;
 
 use crate::config::{Authentication, Config};
-use crate::keys::{Key, KeyRing, Kind, RateLimit, operation_name};
+use crate::keys::{Key, KeyRing, KeySource, Kind, RateLimit, operation_name};
 use crate::limiter::{Decision, Limiter};
 use crate::metrics::Metrics;
 use crate::pool::{Failure, Payload, Pool};
@@ -53,14 +56,21 @@ const VERSION: &str = env!("CARGO_PKG_VERSION");
 pub struct App {
     pub config: Arc<Config>,
     pub pool: Pool,
-    pub keys: RwLock<Arc<KeyRing>>,
+    pub keys: KeySource,
     pub limiter: Limiter,
     pub metrics: Metrics,
     /// Answers the listener closed because their clients took them too slowly.
     cuts: Arc<crate::listener::Cuts>,
     artifacts: Mutex<artifacts::Store>,
     templates: Option<crate::template_registry::Registry>,
+    /// The database of keys, plans, usage and stored templates under `PRESSJET_AUTH=postgres`.
+    tenancy: Option<Arc<crate::tenancy::Tenancy>>,
+    /// The token that opens `/admin/v1`.
+    admin_token: Option<Arc<zeroize::Zeroizing<String>>>,
     jobs: Option<jobs::Jobs>,
+    /// Saved documents, in the jobs database; `None` answers `store` with 409.
+    documents: Option<documents::Documents>,
+    batches: Option<batches::Batches>,
     admitted: Arc<AtomicUsize>,
     /// Bytes of rendered answers waiting for their clients.
     response_bytes: ByteBudget,
@@ -123,6 +133,9 @@ struct Exchange {
     bytes_out: Option<usize>,
     /// The methods a 405 answer names.
     allow: &'static str,
+    /// Whether the refusal is one that waiting does not cure (a used-up quota), so a 429 carries
+    /// no default `Retry-After`.
+    final_refusal: bool,
 }
 
 fn title(code: &str) -> &'static str {
@@ -147,6 +160,9 @@ fn title(code: &str) -> &'static str {
         "invalid_idempotency_key" => "Supply an Idempotency-Key header",
         "idempotency_conflict" => "This idempotency key already identifies a different request",
         "job_quota" => "This project has reached its asynchronous rendering quota",
+        "quota_exceeded" => "This organization has used its monthly operations",
+        "invalid_template" => "The template is not valid",
+        "storage_unavailable" => "This server has no database to keep documents in",
         "invalid_request" => "The request is malformed",
         "invalid_document" => "The document cannot be rendered",
         "pdf_already_signed" => "The PDF is already signed",
@@ -300,6 +316,12 @@ fn problem(failure: &Failure, request_id: &str) -> Response {
         body["detail"] = detail.as_ref().into();
     }
 
+    if let Some(quota) = failure.quota.as_deref() {
+        body["limit"] = quota.limit.into();
+        body["used"] = quota.used.into();
+        body["resetsAt"] = quota.resets_at.clone().into();
+    }
+
     with_body(status, PROBLEM, body.to_string())
 }
 
@@ -379,6 +401,8 @@ impl App {
                 rate_limit: *rate_limit,
                 maximum_concurrent: None,
                 sign_verification_codes: true,
+                rate_scope: None,
+                tenant: None,
             })),
             _ => None,
         };
@@ -389,9 +413,13 @@ impl App {
             config,
             artifacts: Mutex::default(),
             templates,
+            tenancy: None,
+            admin_token: None,
             jobs: None,
+            documents: None,
+            batches: None,
             pool,
-            keys: RwLock::new(Arc::new(keys)),
+            keys: KeySource::file(keys),
             limiter: Limiter::default(),
             metrics: Metrics::default(),
             cuts,
@@ -446,21 +474,68 @@ impl App {
     }
 
     pub async fn start_jobs(&mut self) -> std::io::Result<()> {
-        self.jobs =
-            jobs::configure(&self.config.authentication, self.pool.clone(), self.config.timeout)
-                .await?;
+        self.jobs = jobs::configure(
+            &self.config.authentication,
+            self.pool.clone(),
+            self.config.timeout,
+            &self.config.artifacts,
+            self.config.role,
+            self.metrics.queue.clone(),
+            self.config.metrics_token.is_some(),
+            self.tenancy.clone(),
+        )
+        .await?;
+        self.documents = self.jobs.as_ref().map(jobs::Jobs::documents);
+        self.batches = self.jobs.as_ref().map(jobs::Jobs::batches);
         Ok(())
     }
 
-    fn key_ring(&self) -> Arc<KeyRing> {
-        self.keys.read().expect("key ring").clone()
+    /// Serves keys and templates from the tenancy database instead of a key file and a template
+    /// directory.
+    pub fn use_tenancy(&mut self, tenancy: Arc<crate::tenancy::Tenancy>) {
+        self.keys = KeySource::Database(tenancy.clone());
+        self.tenancy = Some(tenancy);
+
+        if let Authentication::Tenancy { admin_token } = &self.config.authentication {
+            self.admin_token = admin_token.clone();
+        }
+    }
+
+    /// The template `id` for the key's project: a stored one under tenancy, a file otherwise.
+    async fn template_for(
+        &self,
+        key: &Key,
+        id: &str,
+    ) -> Result<Option<Arc<crate::template_registry::Entry>>, Failure> {
+        match &self.tenancy {
+            Some(tenancy) => tenancy.template(&key.id, id).await,
+            None => Ok(self.templates.as_ref().and_then(|registry| registry.get(id).cloned())),
+        }
+    }
+
+    /// The most bytes a request body may have: the server's limit, or the smaller one of the plan
+    /// of a key of the database.
+    fn plan_request_bytes(&self, key: &Key, limit: usize) -> usize {
+        key.tenant.as_ref().map_or(limit, |tenant| limit.min(tenant.max_request_bytes))
+    }
+
+    /// Takes one operation of the month's quota, for a request that renders.
+    fn reserve_quota(&self, key: &Key) -> Result<Option<crate::tenancy::Quota>, Failure> {
+        match &self.tenancy {
+            Some(tenancy) => tenancy.reserve(key),
+            None => Ok(None),
+        }
     }
 
     fn operations(&self) -> Vec<&'static str> {
         Operation::ALL
             .into_iter()
             .filter(|operation| *operation != Operation::Sign || self.config.signer.is_some())
-            .filter(|operation| *operation != Operation::TemplateRender || self.templates.is_some())
+            .filter(|operation| {
+                *operation != Operation::TemplateRender
+                    || self.templates.is_some()
+                    || self.tenancy.is_some()
+            })
             .filter(|operation| {
                 *operation != Operation::Signing || self.config.signing_keys.is_some()
             })
@@ -529,17 +604,64 @@ impl App {
         response
     }
 
+    /// The admin API: the tenancy database's organizations, projects, keys, plans, templates and
+    /// usage, opened only by the admin token. A key is not a token, so no API key reaches it.
+    async fn admin_response(
+        &self,
+        request: Request,
+        exchange: &mut Exchange,
+    ) -> Result<Response, Failure> {
+        let (Some(tenancy), Some(token)) = (&self.tenancy, &self.admin_token) else {
+            return Err(Failure::new(404, "not_found"));
+        };
+        let presented = request
+            .headers()
+            .get(AUTHORIZATION)
+            .and_then(|value| value.to_str().ok())
+            .and_then(|value| value.split_once(' '))
+            .filter(|(scheme, _)| scheme.eq_ignore_ascii_case("bearer"))
+            .map_or("", |(_, secret)| secret.trim());
+
+        if !same_bytes(presented.as_bytes(), token.as_bytes()) {
+            return Err(Failure {
+                detail: Some("The admin token is missing or wrong".into()),
+                ..Failure::new(401, "unauthorized")
+            });
+        }
+
+        if let Some(project) = Self::admin_preview_project(&request) {
+            let project = project.to_owned();
+
+            return self.admin_preview(tenancy, request, &project, exchange).await;
+        }
+
+        let limits = crate::tenancy::admin::Limits {
+            body_timeout: self.config.body_timeout,
+            maximum_bytes: self.config.maximum_request_bytes,
+        };
+        let (status, body, bytes_in) = tenancy.admin(request, &limits).await?;
+
+        exchange.bytes_in = bytes_in;
+
+        Ok(match body {
+            Some(body) => with_body(status, JSON, body.to_string()),
+            None => plain(status),
+        })
+    }
+
     /// Finds the key the request presents, and checks what it may do from where.
-    fn authenticate(
+    async fn authenticate(
         &self,
         headers: &HeaderMap,
         exchange: &mut Exchange,
     ) -> Result<Arc<Key>, Failure> {
         let key = match &self.anonymous {
             Some(anonymous) => anonymous.clone(),
-            None => bearer(headers)
-                .and_then(|secret| self.key_ring().find(secret))
-                .ok_or(Failure::new(401, "unauthorized"))?,
+            None => match bearer(headers) {
+                Some(secret) => self.keys.find(secret).await?,
+                None => None,
+            }
+            .ok_or(Failure::new(401, "unauthorized"))?,
         };
 
         exchange.key = Some(key.clone());
@@ -561,20 +683,20 @@ impl App {
 
     /// Like [`App::authenticate`], and also accepts a render ticket: the request then runs as the
     /// ticket's issuer, narrowed to the one operation, template, body and origin it names.
-    fn authenticate_render(
+    async fn authenticate_render(
         &self,
         headers: &HeaderMap,
         exchange: &mut Exchange,
     ) -> Result<Arc<Key>, Failure> {
         match bearer(headers).filter(|secret| secret.starts_with(tickets::PREFIX)) {
             Some(ticket) if self.anonymous.is_none() => {
-                self.authenticate_ticket(ticket, headers, exchange)
+                self.authenticate_ticket(ticket, headers, exchange).await
             }
-            _ => self.authenticate(headers, exchange),
+            _ => self.authenticate(headers, exchange).await,
         }
     }
 
-    fn authenticate_ticket(
+    async fn authenticate_ticket(
         &self,
         ticket: &str,
         headers: &HeaderMap,
@@ -605,12 +727,12 @@ impl App {
         };
         let matches = allow_origin(&claims);
         // The issuer must still be in the key ring: disabling or rotating it revokes its tickets.
-        let ring = self.key_ring();
-        let issuer = claims
-            .issuer()
-            .and_then(|digest| ring.find_digest(&digest))
-            .filter(|issuer| issuer.kind == Kind::Secret)
-            .ok_or_else(unauthorized)?;
+        let issuer = match claims.issuer() {
+            Some(digest) => self.keys.find_digest(&digest).await?,
+            None => None,
+        }
+        .filter(|issuer| issuer.kind == Kind::Secret)
+        .ok_or_else(unauthorized)?;
         // A `job-pdf` ticket runs no operation: it opens one stored job's PDF, which the jobs
         // route checks.
         let operation = if claims.op == tickets::JOB_PDF {
@@ -638,6 +760,8 @@ impl App {
             // Only a pinned body is content the backend approved, so only then are its codes
             // signed for the issuer.
             sign_verification_codes: issuer.sign_verification_codes && claims.sha256.is_some(),
+            rate_scope: issuer.rate_scope.clone(),
+            tenant: issuer.tenant.clone(),
         });
 
         exchange.key = Some(key.clone());
@@ -652,7 +776,7 @@ impl App {
 
     fn rate_limit(&self, key: &Key, exchange: &mut Exchange) -> Result<(), Failure> {
         let Some(limit): Option<RateLimit> = key.rate_limit else { return Ok(()) };
-        let decision = self.limiter.check(&key.id, limit);
+        let decision = self.limiter.check(key.rate_bucket(), limit);
 
         exchange.rate = Some(decision);
 
@@ -689,7 +813,7 @@ impl App {
             return Err(Failure::new(405, "method_not_allowed"));
         }
 
-        let key = self.authenticate_render(headers, exchange)?;
+        let key = self.authenticate_render(headers, exchange).await?;
         if !key.allows(operation) {
             let code = if exchange.ticket.is_some() { "ticket_mismatch" } else { "forbidden" };
             return Err(Failure::new(403, code));
@@ -700,14 +824,16 @@ impl App {
         }
 
         self.rate_limit(&key, exchange)?;
-        let template = template_id
-            .map(|id| {
-                self.templates
-                    .as_ref()
-                    .and_then(|registry| registry.get(id))
-                    .ok_or(Failure::new(404, "not_found"))
-            })
-            .transpose()?;
+        let template = match template_id {
+            Some(id) => {
+                Some(self.template_for(&key, id).await?.ok_or(Failure::new(404, "not_found"))?)
+            }
+            None => None,
+        };
+
+        // One operation of the month's quota is held while the request renders, and counted when
+        // it succeeds.
+        let quota = self.reserve_quota(&key)?;
 
         if signing.is_some() && self.config.signing_keys.is_none() {
             return Err(Failure::new(501, "signing_keys_not_configured"));
@@ -750,6 +876,7 @@ impl App {
         } else {
             config.maximum_request_bytes
         };
+        let body_limit = self.plan_request_bytes(&key, body_limit);
         let mut payload = tokio::time::timeout(config.body_timeout, async {
             if multipart {
                 crate::html::binary_request(body, content_type, body_limit).await
@@ -789,12 +916,40 @@ impl App {
             return Err(Failure::new(403, "ticket_mismatch"));
         }
 
-        if let Some(template) = template {
+        // `store` keeps the PDF as a document of the key's project instead of answering it.
+        let sent = payload.body.clone();
+        let storage = if matches!(
+            operation,
+            Operation::Generate | Operation::Html | Operation::TemplateRender
+        ) {
+            documents::take_storage(&mut payload.body)?
+        } else {
+            None
+        };
+        let documents = match storage {
+            Some(_) => Some(self.documents_for(&key, exchange)?),
+            None => None,
+        };
+        let idempotency = match documents {
+            Some(_) => documents::idempotency(headers, path, &sent)?,
+            None => None,
+        };
+        drop(sent);
+        // A repeated request answers the document its first attempt made, without rendering.
+        if let (Some(documents), Some(idempotency)) = (documents, &idempotency)
+            && let Some(saved) = documents.replay(&key.id, idempotency).await?
+        {
+            let deadline = tokio::time::Instant::now() + config.timeout;
+            let body = self.admitted_answer(&key, admission, saved.json(), deadline).await?;
+            return Ok(saved.response(body));
+        }
+
+        if let Some(template) = &template {
             payload.body = template.job(&payload.body);
         }
 
         if let Some(name) = signing {
-            payload.body = self.signing_job(name, &payload.body)?;
+            payload.body = self.signing_job(&key, name, &payload.body).await?;
         }
 
         // Levels above B-B are finished here, after the worker signed: the worker never reaches
@@ -845,6 +1000,10 @@ impl App {
         }
         let (bytes, served) = submitted?;
 
+        // The render is done and paid for: it counts now, before anything that waits, so a client
+        // that goes away from here on has still used the operation.
+        let counted = quota.map(|quota| quota.commit(operation, 0, bytes.len() as u64));
+
         let bytes = if level > pressjet_pades::Level::BB {
             finish_signature(bytes, level, config.signatures.clone()).await?
         } else {
@@ -853,16 +1012,34 @@ impl App {
 
         exchange.bytes_out = Some(bytes.len());
 
+        if let Some(counted) = counted
+            && signing.is_none()
+            && operation.content_type() == "application/pdf"
+            && let Ok(pages) = self.pages_of(&key, &bytes).await
+        {
+            counted.pages(pages.max(0) as u64);
+        }
+
         // A signing answer is the worker's JSON unwrapped, or a problem document; either way it
         // counts against the byte budget and keeps the request admitted until it is written.
-        let (status, content_type, bytes) = if signing.is_some() {
-            signing_answer(&bytes, &exchange.request_id)
+        let deadline = queued + config.timeout;
+        let mut response = if let (Some(documents), Some(storage)) = (documents, storage) {
+            // Room for the answer first: once the document is recorded, nothing refuses it.
+            let reserved = self.reserve_answer(&key, documents::MAX_ANSWER_BYTES, deadline).await?;
+            let saved =
+                self.store_render(documents, &key, bytes, storage, idempotency.as_ref()).await?;
+            exchange.bytes_out = Some(saved.json().len());
+            saved.response(Body::new(Admitted::new(Slices::new(saved.json()), admission, reserved)))
         } else {
-            (StatusCode::OK, operation.content_type(), bytes)
+            let (status, content_type, bytes) = if signing.is_some() {
+                signing_answer(&bytes, &exchange.request_id)
+            } else {
+                (StatusCode::OK, operation.content_type(), bytes)
+            };
+            let body = self.admitted_answer(&key, admission, bytes, deadline).await?;
+            with_body(status, content_type, body)
         };
-        let body = self.admitted_answer(&key, admission, bytes, queued + config.timeout).await?;
-        let mut response = with_body(status, content_type, body);
-        if let Some(template) = template {
+        if let Some(template) = &template {
             response.headers_mut().insert("pressjet-template-digest", template.digest.clone());
         }
 
@@ -901,15 +1078,30 @@ impl App {
         bytes: axum::body::Bytes,
         deadline: tokio::time::Instant,
     ) -> Result<Body, Failure> {
-        let share = self.config.response_byte_share(self.key_ring().len());
-        let reserved = self.response_bytes.reserve(&key.id, share, bytes.len(), deadline).await?;
+        let reserved = self.reserve_answer(key, bytes.len(), deadline).await?;
 
         Ok(Body::new(Admitted::new(Slices::new(bytes), admission, reserved)))
     }
 
+    /// Room for `size` bytes of the key's answer in the in-flight byte budget.
+    async fn reserve_answer(
+        &self,
+        key: &Key,
+        size: usize,
+        deadline: tokio::time::Instant,
+    ) -> Result<admitted::ByteBudgetGuard, Failure> {
+        let share = self.config.response_byte_share(self.keys.count());
+        self.response_bytes.reserve(&key.id, share, size, deadline).await
+    }
+
     /// Wraps a client's signing request as a worker job: the operation, the server's clock and,
     /// for `prepare`, a fresh revision id and the registry template the input names.
-    fn signing_job(&self, operation: &str, body: &[u8]) -> Result<axum::body::Bytes, Failure> {
+    async fn signing_job(
+        &self,
+        key: &Key,
+        operation: &str,
+        body: &[u8],
+    ) -> Result<axum::body::Bytes, Failure> {
         let internal = || Failure::new(500, "internal_error");
         let input: &RawValue = serde_json::from_slice(body).map_err(|error| Failure {
             detail: Some(format!("The request body is not JSON: {error}").into()),
@@ -924,7 +1116,7 @@ impl App {
             .and_then(pressjet_engine::envelope::Instant::from_unix_millis)
             .ok_or_else(internal)?;
 
-        let (revision_id, template) = if operation == "prepare" {
+        let (revision_id, named) = if operation == "prepare" {
             let mut random = [0u8; 24];
             getrandom::fill(&mut random).map_err(|_| internal())?;
 
@@ -937,12 +1129,9 @@ impl App {
                     .and_then(|members| members.get("templateId")?.as_str().map(str::to_owned));
             let template = match named {
                 Some(id) => {
-                    let (id, entry) = self
-                        .templates
-                        .as_ref()
-                        .and_then(|registry| registry.get_key_value(id.as_str()))
-                        .ok_or(Failure::new(404, "not_found"))?;
-                    Some(SigningTemplate { id, bytes: entry.text() })
+                    let entry =
+                        self.template_for(key, &id).await?.ok_or(Failure::new(404, "not_found"))?;
+                    Some((id, entry))
                 }
                 None => None,
             };
@@ -952,6 +1141,9 @@ impl App {
             (None, None)
         };
 
+        let template = named
+            .as_ref()
+            .map(|(id, entry)| SigningTemplate { id: id.as_str(), bytes: entry.text() });
         let job = SigningJob { operation, now: now.to_string(), revision_id, template, input };
 
         serde_json::to_vec(&job).map(Into::into).map_err(|_| internal())
@@ -969,13 +1161,13 @@ impl App {
 
     /// Jobs one key may have on workers at once.
     fn running_share(&self) -> usize {
-        self.config.running_share(self.key_ring().len())
+        self.config.running_share(self.keys.count())
     }
 
     /// Takes one of the key's admission slots, or refuses when it has all its share in use.
     fn admit_for_key(&self, key: &Key) -> Result<KeyAdmission, Failure> {
         let limit =
-            key.maximum_concurrent.unwrap_or(self.config.admission_share(self.key_ring().len()));
+            key.maximum_concurrent.unwrap_or(self.config.admission_share(self.keys.count()));
         let mut counts = self.admitted_per_key.lock().expect("admissions per key");
         let count = counts.entry(key.id.clone()).or_default();
 
@@ -1018,7 +1210,9 @@ impl App {
             }
         }
 
-        if status == 503 || headers.get(RETRY_AFTER).is_none() && status == 429 {
+        if status == 503
+            || headers.get(RETRY_AFTER).is_none() && status == 429 && !exchange.final_refusal
+        {
             headers.insert(RETRY_AFTER, HeaderValue::from_static("1"));
         }
 
@@ -1132,6 +1326,11 @@ async fn handle(State(app): State<Arc<App>>, request: Request) -> Response {
         return app.metrics_response(request.headers());
     }
 
+    // A worker serves the two probes above and nothing else.
+    if app.config.role == crate::config::Role::Worker {
+        return plain(StatusCode::NOT_FOUND);
+    }
+
     let mut exchange = Exchange {
         request_id: request_id(request.headers()),
         started: Instant::now(),
@@ -1144,6 +1343,7 @@ async fn handle(State(app): State<Arc<App>>, request: Request) -> Response {
         bytes_in: 0,
         bytes_out: None,
         allow: "POST, OPTIONS",
+        final_refusal: false,
     };
 
     if path == "/mcp" || path.starts_with(artifacts::DOWNLOAD) {
@@ -1169,12 +1369,20 @@ async fn handle(State(app): State<Arc<App>>, request: Request) -> Response {
         return app.finish(response, &exchange);
     }
 
-    let result = if path == "/v1/tickets" {
+    let result = if path == "/admin/v1" || path.starts_with("/admin/v1/") {
+        exchange.allow = "GET, POST, PUT, DELETE";
+        app.admin_response(request, &mut exchange).await
+    } else if path == "/v1/tickets" {
         exchange.allow = "POST, OPTIONS";
         app.issue_ticket(request, &mut exchange).await
     } else if path.starts_with(ticket_http::LINKS) {
         exchange.allow = "GET";
         app.open_ticket_link(request, &mut exchange).await
+    } else if documents::matches(path) {
+        app.documents_response(request, &mut exchange).await
+    } else if batches::matches(path) {
+        exchange.allow = "GET, POST";
+        app.batches_response(request, &mut exchange).await
     } else if jobs::matches(path) {
         app.jobs_response(request, &mut exchange).await
     } else {
@@ -1182,7 +1390,10 @@ async fn handle(State(app): State<Arc<App>>, request: Request) -> Response {
     };
     let response = match result {
         Ok(response) => response,
-        Err(failure) => problem(&failure, &exchange.request_id),
+        Err(failure) => {
+            exchange.final_refusal = failure.quota.is_some();
+            problem(&failure, &exchange.request_id)
+        }
     };
 
     app.finish(response, &exchange)

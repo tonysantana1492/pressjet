@@ -3,7 +3,9 @@
 
 use std::collections::BTreeMap;
 use std::fmt::Write;
+use std::sync::Arc;
 use std::sync::Mutex;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::Duration;
 
 use pressjet_engine::Operation;
@@ -20,9 +22,95 @@ struct Totals {
     seconds: BTreeMap<&'static str, (f64, u64)>,
 }
 
+/// What the durable-job queue holds, read from the jobs database every few seconds by the
+/// process that claims jobs, and how many claims that process made. Project class is the only
+/// label on claims: `large` for a project with many jobs waiting, never a project id.
+#[derive(Default)]
+pub struct Queue {
+    /// Set once the queue is being read; until then nothing about it is printed.
+    watched: AtomicBool,
+    state: Mutex<QueueState>,
+    small: AtomicU64,
+    large: AtomicU64,
+    /// Reads of the queue that failed.
+    failures: AtomicU64,
+}
+
+#[derive(Default)]
+struct QueueState {
+    /// Jobs ready to be claimed, by operation.
+    depth: BTreeMap<String, i64>,
+    /// Seconds the oldest ready job has waited.
+    oldest: f64,
+}
+
+impl Queue {
+    pub fn watch(&self) {
+        self.watched.store(true, Ordering::Relaxed);
+    }
+
+    pub fn set(&self, depth: BTreeMap<String, i64>, oldest: f64) {
+        *self.state.lock().expect("queue") = QueueState { depth, oldest };
+    }
+
+    /// A read of the queue failed: what was read before no longer describes it.
+    pub fn failed(&self) {
+        self.failures.fetch_add(1, Ordering::Relaxed);
+        *self.state.lock().expect("queue") = QueueState::default();
+    }
+
+    pub fn claimed(&self, large: bool) {
+        let counter = if large { &self.large } else { &self.small };
+        counter.fetch_add(1, Ordering::Relaxed);
+    }
+
+    fn render(&self, text: &mut String) {
+        if !self.watched.load(Ordering::Relaxed) {
+            return;
+        }
+        let state = self.state.lock().expect("queue");
+
+        let _ = writeln!(
+            text,
+            "# HELP pressjet_queue_depth Durable jobs ready to be claimed, by operation.\n\
+             # TYPE pressjet_queue_depth gauge"
+        );
+        for operation in ["html", "template", "merge"] {
+            let depth = state.depth.get(operation).copied().unwrap_or(0);
+            let _ = writeln!(text, "pressjet_queue_depth{{operation=\"{operation}\"}} {depth}");
+        }
+        let _ = writeln!(
+            text,
+            "# HELP pressjet_queue_oldest_seconds Seconds the oldest ready durable job has \
+             waited.\n# TYPE pressjet_queue_oldest_seconds gauge\npressjet_queue_oldest_seconds {}",
+            state.oldest
+        );
+        let _ = writeln!(
+            text,
+            "# HELP pressjet_queue_read_failures_total Reads of the queue's size that failed; \
+             the gauges are zero after one.\n# TYPE pressjet_queue_read_failures_total counter\n\
+             pressjet_queue_read_failures_total {}",
+            self.failures.load(Ordering::Relaxed)
+        );
+        let _ = writeln!(
+            text,
+            "# HELP pressjet_queue_claims_total Durable jobs claimed, by the size of their \
+             project's queue.\n# TYPE pressjet_queue_claims_total counter"
+        );
+        for (class, counter) in [("small", &self.small), ("large", &self.large)] {
+            let _ = writeln!(
+                text,
+                "pressjet_queue_claims_total{{project_class=\"{class}\"}} {}",
+                counter.load(Ordering::Relaxed)
+            );
+        }
+    }
+}
+
 #[derive(Default)]
 pub struct Metrics {
     totals: Mutex<Totals>,
+    pub queue: Arc<Queue>,
 }
 
 impl Metrics {
@@ -99,6 +187,8 @@ impl Metrics {
         for (reason, count) in cuts.by_reason() {
             let _ = writeln!(text, "pressjet_responses_cut_total{{reason=\"{reason}\"}} {count}");
         }
+
+        self.queue.render(&mut text);
 
         text
     }

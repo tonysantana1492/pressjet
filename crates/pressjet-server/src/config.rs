@@ -12,6 +12,7 @@ use base64::Engine;
 use pressjet_engine::{Identity, Limits, Signer};
 use zeroize::Zeroizing;
 
+use crate::artifact;
 use crate::keys::RateLimit;
 use crate::listener::Network;
 
@@ -23,9 +24,40 @@ pub enum Authentication {
     File(PathBuf),
     /// No keys at all: only for a server that nothing untrusted can reach.
     Disabled { rate_limit: Option<RateLimit> },
+    /// Organizations, projects, keys, plans and templates in PostgreSQL
+    /// (`PRESSJET_AUTH=postgres`). The admin API needs the token from
+    /// `PRESSJET_ADMIN_TOKEN_FILE`; a `worker` process, which serves no requests, needs none.
+    Tenancy { admin_token: Option<Arc<Zeroizing<String>>> },
+}
+
+/// What this process does: `all` serves requests and claims durable jobs, `api` serves requests
+/// and queues jobs for others to claim, `worker` claims jobs and answers only `/health` and
+/// `/metrics`.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub enum Role {
+    #[default]
+    All,
+    Api,
+    Worker,
+}
+
+impl Role {
+    pub fn claims(self) -> bool {
+        self != Role::Api
+    }
+
+    fn read() -> Result<Self, String> {
+        match env::var("PRESSJET_ROLE").as_deref() {
+            Ok("all") | Ok("") | Err(env::VarError::NotPresent) => Ok(Role::All),
+            Ok("api") => Ok(Role::Api),
+            Ok("worker") => Ok(Role::Worker),
+            _ => Err("PRESSJET_ROLE is \"all\", \"api\" or \"worker\"".to_owned()),
+        }
+    }
 }
 
 pub struct Config {
+    pub role: Role,
     pub host: String,
     pub port: u16,
     pub authentication: Authentication,
@@ -87,6 +119,8 @@ pub struct Config {
     pub signing_keys: Option<Arc<Vec<u8>>>,
     pub html_socket: Option<PathBuf>,
     pub signatures: SignatureServices,
+    /// Where durable jobs keep their PDFs, and for how long.
+    pub artifacts: artifact::Settings,
 }
 
 /// What signatures above PAdES B-B and signature validation need from the deployment.
@@ -238,6 +272,16 @@ fn authentication() -> Result<Authentication, String> {
     let file = env::var("PRESSJET_API_KEYS_FILE").ok().filter(|path| !path.is_empty());
     let disabled = env::var("PRESSJET_AUTH").is_ok_and(|value| value == "disabled");
 
+    if env::var("PRESSJET_AUTH").is_ok_and(|value| value == "postgres") {
+        if key.is_some() || file.is_some() {
+            return Err("PRESSJET_AUTH=postgres keeps its keys in the database: remove \
+                        PRESSJET_API_KEY and PRESSJET_API_KEYS_FILE"
+                .into());
+        }
+
+        return tenancy();
+    }
+
     match (key, file, disabled) {
         (Some(_), Some(_), _) => {
             Err("Set either PRESSJET_API_KEY or PRESSJET_API_KEYS_FILE, not both".into())
@@ -263,6 +307,66 @@ fn authentication() -> Result<Authentication, String> {
              PRESSJET_API_KEYS_FILE (or PRESSJET_AUTH=disabled for a private network only)"
             .into()),
     }
+}
+
+/// `PRESSJET_AUTH=postgres`: the tenancy database and the admin token file, both checked at start.
+fn tenancy() -> Result<Authentication, String> {
+    let url = env::var("PRESSJET_TENANCY_DATABASE_URL").ok().filter(|url| !url.is_empty());
+    let Some(url) = url else {
+        return Err("PRESSJET_AUTH=postgres needs PRESSJET_TENANCY_DATABASE_URL".into());
+    };
+
+    crate::tenancy::database_config(&url)?;
+
+    // A worker only claims jobs and counts their usage; it has no admin API to protect.
+    let admin_token = match Role::read()? {
+        Role::Worker => None,
+        _ => Some(Arc::new(admin_token()?)),
+    };
+
+    Ok(Authentication::Tenancy { admin_token })
+}
+
+/// The admin token, read from the file named by `PRESSJET_ADMIN_TOKEN_FILE` so it is never in the
+/// environment; no message names it.
+fn admin_token() -> Result<Zeroizing<String>, String> {
+    if env::var_os("PRESSJET_ADMIN_TOKEN").is_some_and(|value| !value.is_empty()) {
+        return Err(
+            "Put the admin token in a file and set PRESSJET_ADMIN_TOKEN_FILE to its path, \
+                    not PRESSJET_ADMIN_TOKEN"
+                .into(),
+        );
+    }
+
+    let path = env::var("PRESSJET_ADMIN_TOKEN_FILE")
+        .ok()
+        .filter(|path| !path.is_empty())
+        .ok_or("PRESSJET_AUTH=postgres needs PRESSJET_ADMIN_TOKEN_FILE")?;
+    // At most one byte more than a valid token and its line ending, so a wrong path such as a
+    // device or a large file is not read whole.
+    let mut bytes = Zeroizing::new(Vec::new());
+
+    std::fs::File::open(&path)
+        .and_then(|file| {
+            std::io::Read::read_to_end(&mut std::io::Read::take(file, 1027), &mut bytes)
+        })
+        .map_err(|error| format!("{} ({})", invalid("PRESSJET_ADMIN_TOKEN_FILE"), error.kind()))?;
+
+    std::str::from_utf8(&bytes)
+        .ok()
+        .map(|text| text.trim_end_matches(['\n', '\r']))
+        .filter(|text| {
+            (MINIMUM_SECRET_LENGTH..=1024).contains(&text.len())
+                && text.bytes().all(|c| c.is_ascii_graphic())
+        })
+        .map(|text| Zeroizing::new(text.to_owned()))
+        .ok_or_else(|| {
+            format!(
+                "{} (expected one line of {MINIMUM_SECRET_LENGTH} to 1024 visible ASCII \
+                 characters)",
+                invalid("PRESSJET_ADMIN_TOKEN_FILE")
+            )
+        })
 }
 
 /// The certificate is read once at start, so a wrong file or passphrase fails the boot. The
@@ -391,6 +495,7 @@ pub(crate) fn signing_keys() -> Result<Option<Arc<Vec<u8>>>, String> {
 pub fn read() -> Result<Config, String> {
     let mut config = read_modes(true, true)?;
     config.signing_keys = signing_keys()?;
+    config.artifacts = artifacts()?;
     let allowed = flag("PRESSJET_ALLOW_UNAUTHENTICATED_SIGNING", false)?;
 
     if config.unauthenticated_signing() && !allowed {
@@ -410,6 +515,7 @@ pub fn read_signing(serve: bool, worker: bool) -> Result<Config, String> {
 
 fn read_modes(authenticated: bool, signs: bool) -> Result<Config, String> {
     let processors = std::thread::available_parallelism().map_or(1, usize::from);
+    let role = Role::read()?;
     let metrics_token = env::var("PRESSJET_METRICS_TOKEN").ok().filter(|token| !token.is_empty());
 
     if metrics_token.as_ref().is_some_and(|token| token.len() < MINIMUM_SECRET_LENGTH) {
@@ -515,9 +621,176 @@ fn read_modes(authenticated: bool, signs: bool) -> Result<Config, String> {
         access_log: flag("PRESSJET_ACCESS_LOG", true)?,
         server_timing: flag("PRESSJET_SERVER_TIMING", false)?,
         metrics_token,
+        role,
         signer: if signs { signer()? } else { None },
         signing_keys: None,
         html_socket: env::var_os("PRESSJET_HTML_SOCKET").map(PathBuf::from),
         signatures: signature_services()?,
+        artifacts: artifact::Settings::default(),
+    })
+}
+
+/// The durable jobs' artifact store: `PRESSJET_ARTIFACT_STORE` (`postgres`, `file` with
+/// `PRESSJET_ARTIFACT_DIR`, or `s3` with the `PRESSJET_S3_` variables),
+/// `PRESSJET_ARTIFACT_RETENTION_DAYS` and `PRESSJET_ARTIFACT_REDIRECT`.
+fn artifacts() -> Result<artifact::Settings, String> {
+    let directory = env::var_os("PRESSJET_ARTIFACT_DIR").filter(|path| !path.is_empty());
+    let store = env::var("PRESSJET_ARTIFACT_STORE");
+    if directory.is_some() && store.as_deref() != Ok("file") {
+        return Err("PRESSJET_ARTIFACT_DIR needs PRESSJET_ARTIFACT_STORE=file".into());
+    }
+    if store.as_deref() != Ok("s3")
+        && let Some(name) = S3_VARIABLES
+            .iter()
+            .find(|name| env::var_os(name).is_some_and(|value| !value.is_empty()))
+    {
+        return Err(format!("{name} needs PRESSJET_ARTIFACT_STORE=s3"));
+    }
+    let backend = match store.as_deref() {
+        Err(_) | Ok("postgres") => artifact::Backend::Postgres,
+        Ok("file") => artifact::Backend::File(PathBuf::from(
+            directory.ok_or("PRESSJET_ARTIFACT_STORE=file needs PRESSJET_ARTIFACT_DIR")?,
+        )),
+        Ok("s3") => artifact::Backend::S3(s3()?),
+        Ok(_) => {
+            return Err(format!(
+                "{} (expected postgres, file or s3)",
+                invalid("PRESSJET_ARTIFACT_STORE")
+            ));
+        }
+    };
+    let retention_days = integer(
+        "PRESSJET_ARTIFACT_RETENTION_DAYS",
+        artifact::DEFAULT_RETENTION_DAYS as usize,
+        0,
+        36_500,
+    )? as u32;
+    let redirect = flag("PRESSJET_ARTIFACT_REDIRECT", false)?;
+    if redirect && !matches!(backend, artifact::Backend::S3(_)) {
+        return Err("PRESSJET_ARTIFACT_REDIRECT needs PRESSJET_ARTIFACT_STORE=s3".into());
+    }
+
+    Ok(artifact::Settings { backend, retention_days, redirect })
+}
+
+/// Every variable of the `s3` store, so one set for another store stops the start.
+const S3_VARIABLES: [&str; 7] = [
+    "PRESSJET_S3_ENDPOINT",
+    "PRESSJET_S3_BUCKET",
+    "PRESSJET_S3_REGION",
+    "PRESSJET_S3_ACCESS_KEY_ID",
+    "PRESSJET_S3_SECRET_ACCESS_KEY",
+    "PRESSJET_S3_SECRET_ACCESS_KEY_FILE",
+    "PRESSJET_S3_PATH_STYLE",
+];
+
+/// The bucket of the `s3` store. The secret key is read from the file named by
+/// `PRESSJET_S3_SECRET_ACCESS_KEY_FILE`, so it is never in the environment; no message names it.
+fn s3() -> Result<artifact::S3Settings, String> {
+    let required = |name: &str| {
+        env::var(name)
+            .ok()
+            .map(|value| value.trim().to_owned())
+            .filter(|value| !value.is_empty())
+            .ok_or_else(|| format!("PRESSJET_ARTIFACT_STORE=s3 needs {name}"))
+    };
+
+    let endpoint = required("PRESSJET_S3_ENDPOINT")?;
+    let endpoint = url::Url::parse(&endpoint)
+        .ok()
+        .filter(|url| {
+            matches!(url.scheme(), "http" | "https")
+                && url.host_str().is_some()
+                && url.username().is_empty()
+                && url.password().is_none()
+                && url.path() == "/"
+                && url.query().is_none()
+                && url.fragment().is_none()
+        })
+        .ok_or_else(|| {
+            format!(
+                "{} (expected an http or https URL with no path, such as \
+                 https://s3.eu-west-1.amazonaws.com)",
+                invalid("PRESSJET_S3_ENDPOINT")
+            )
+        })?;
+
+    // The bucket names S3 allows: 3 to 63 lowercase letters, digits, '.' and '-', starting and
+    // ending with a letter or digit.
+    let bucket = required("PRESSJET_S3_BUCKET")?;
+    let edges = [bucket.as_bytes()[0], bucket.as_bytes()[bucket.len() - 1]];
+    if !(3..=63).contains(&bucket.len())
+        || !bucket
+            .bytes()
+            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || b".-".contains(&c))
+        || !edges.iter().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit())
+    {
+        return Err(format!(
+            "{} (expected 3 to 63 lowercase letters, digits, '.' or '-')",
+            invalid("PRESSJET_S3_BUCKET")
+        ));
+    }
+
+    let region = env::var("PRESSJET_S3_REGION")
+        .ok()
+        .map(|value| value.trim().to_owned())
+        .filter(|value| !value.is_empty())
+        .unwrap_or_else(|| "us-east-1".to_owned());
+    if region.len() > 32
+        || !region.bytes().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == b'-')
+    {
+        return Err(format!(
+            "{} (expected lowercase letters, digits and '-', such as eu-west-1)",
+            invalid("PRESSJET_S3_REGION")
+        ));
+    }
+
+    let access_key_id = required("PRESSJET_S3_ACCESS_KEY_ID")?;
+    if access_key_id.len() > 128 || !access_key_id.bytes().all(|c| c.is_ascii_graphic()) {
+        return Err(format!(
+            "{} (expected up to 128 visible ASCII characters)",
+            invalid("PRESSJET_S3_ACCESS_KEY_ID")
+        ));
+    }
+
+    if env::var_os("PRESSJET_S3_SECRET_ACCESS_KEY").is_some_and(|value| !value.is_empty()) {
+        return Err("Put the S3 secret access key in a file and set \
+                    PRESSJET_S3_SECRET_ACCESS_KEY_FILE to its path, not \
+                    PRESSJET_S3_SECRET_ACCESS_KEY"
+            .into());
+    }
+    let path = required("PRESSJET_S3_SECRET_ACCESS_KEY_FILE")?;
+    // At most one byte more than a valid secret and its line ending, so a wrong path such as a
+    // device or a large file is not read whole.
+    let mut bytes = Zeroizing::new(Vec::new());
+    std::fs::File::open(&path)
+        .and_then(|file| {
+            std::io::Read::read_to_end(&mut std::io::Read::take(file, 1027), &mut bytes)
+        })
+        .map_err(|error| {
+            format!("{} ({})", invalid("PRESSJET_S3_SECRET_ACCESS_KEY_FILE"), error.kind())
+        })?;
+    let secret = std::str::from_utf8(&bytes)
+        .ok()
+        .map(|text| text.trim_end_matches(['\n', '\r']))
+        .filter(|text| {
+            !text.is_empty() && text.len() <= 1024 && text.bytes().all(|c| c.is_ascii_graphic())
+        })
+        .ok_or_else(|| {
+            format!(
+                "{} (expected one line of up to 1024 visible ASCII characters)",
+                invalid("PRESSJET_S3_SECRET_ACCESS_KEY_FILE")
+            )
+        })?;
+
+    Ok(artifact::S3Settings {
+        endpoint,
+        bucket,
+        region,
+        path_style: flag("PRESSJET_S3_PATH_STYLE", true)?,
+        credentials: artifact::Credentials {
+            access_key_id,
+            secret_access_key: Zeroizing::new(secret.to_owned()),
+        },
     })
 }

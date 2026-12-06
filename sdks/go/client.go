@@ -126,6 +126,18 @@ func NewClient(opts ...Option) *Client {
 
 type headersKey struct{}
 
+// redirectsKey marks a call that answers a redirect with a [redirected] error instead of failing.
+type redirectsKey struct{}
+
+// presignedKey marks a call to an absolute URL that carries its own authorization: it sends
+// neither the API key nor the client's or the context's headers.
+type presignedKey struct{}
+
+// redirected is the redirect a call marked with [redirectsKey] was answered with.
+type redirected struct{ location string }
+
+func (r *redirected) Error() string { return "pressjet: redirected to another location" }
+
 // ContextWithHeaders returns a context whose calls also send these headers, for per-call
 // headers. Per-call timeouts come from the context's deadline.
 func ContextWithHeaders(ctx context.Context, headers http.Header) context.Context {
@@ -949,7 +961,12 @@ func (c *Client) attempt(ctx context.Context, method, path string, payload []byt
 	if payload != nil {
 		reader = bytes.NewReader(payload)
 	}
-	request, err := http.NewRequestWithContext(ctx, method, c.baseURL+path, reader)
+	presigned := ctx.Value(presignedKey{}) != nil
+	target := c.baseURL + path
+	if presigned {
+		target = path
+	}
+	request, err := http.NewRequestWithContext(ctx, method, target, reader)
 	if err != nil {
 		return nil, 0, fmt.Errorf("pressjet: cannot make request: %w", err)
 	}
@@ -959,15 +976,17 @@ func (c *Client) attempt(ctx context.Context, method, path string, payload []byt
 	if payload != nil {
 		request.Header.Set("Content-Type", "application/json")
 	}
-	if c.apiKey != "" {
+	if c.apiKey != "" && !presigned {
 		request.Header.Set("Authorization", "Bearer "+c.apiKey)
 	}
-	for key, values := range c.headers {
-		request.Header[key] = append([]string(nil), values...)
-	}
-	if extra, ok := ctx.Value(headersKey{}).(http.Header); ok {
-		for key, values := range extra {
+	if !presigned {
+		for key, values := range c.headers {
 			request.Header[key] = append([]string(nil), values...)
+		}
+		if extra, ok := ctx.Value(headersKey{}).(http.Header); ok {
+			for key, values := range extra {
+				request.Header[key] = append([]string(nil), values...)
+			}
 		}
 	}
 	if contentType != "" {
@@ -989,6 +1008,10 @@ func (c *Client) attempt(ctx context.Context, method, path string, payload []byt
 	}
 	if response.StatusCode >= 200 && response.StatusCode < 300 {
 		return data, 0, nil
+	}
+	if location := response.Header.Get("Location"); location != "" &&
+		ctx.Value(redirectsKey{}) != nil && isRedirect(response.StatusCode) {
+		return nil, 0, &redirected{location: location}
 	}
 	problem := parseProblem(response, data, request.Header.Get("X-Request-Id"))
 	return nil, problem.RetryAfter, problem
@@ -1104,6 +1127,15 @@ func parseRetryAfter(value string) time.Duration {
 		return max(time.Until(date), 0)
 	}
 	return 0
+}
+
+func isRedirect(status int) bool {
+	switch status {
+	case http.StatusMovedPermanently, http.StatusFound, http.StatusSeeOther,
+		http.StatusTemporaryRedirect, http.StatusPermanentRedirect:
+		return true
+	}
+	return false
 }
 
 func newRequestID() string {

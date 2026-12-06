@@ -17,7 +17,9 @@ reports the variable name.
 | `PRESSJET_PORT` | `8080` | Port; `0` picks a free one and prints it. |
 | `PRESSJET_API_KEY` | | One secret key (32+ characters). |
 | `PRESSJET_API_KEYS_FILE` | | Path of the key file. |
-| `PRESSJET_AUTH` | | `disabled` to run without keys. |
+| `PRESSJET_AUTH` | | `disabled` to run without keys; `postgres` to keep organizations, projects, keys, plans, usage and templates in PostgreSQL (see [Tenancy](tenancy.md)). With `postgres`, `PRESSJET_API_KEY`, `PRESSJET_API_KEYS_FILE` and `PRESSJET_TEMPLATE_DIR` stop the start. |
+| `PRESSJET_TENANCY_DATABASE_URL` | | With `PRESSJET_AUTH=postgres`, the tenancy database as a connection string over a Unix socket or loopback, like `PRESSJET_JOBS_DATABASE_URL` (it may name the same database). Tables are created at start under an advisory lock. Never logged. |
+| `PRESSJET_ADMIN_TOKEN_FILE` | | With `PRESSJET_AUTH=postgres`, the file holding the token that opens `/admin/v1`: one line of 32 to 1024 visible characters, read once at start (at most 1 KiB is read). Not needed by a `PRESSJET_ROLE=worker` process. The token is never read from the environment and never logged. |
 | `PRESSJET_ALLOW_UNAUTHENTICATED_SIGNING` | `false` | `true` (or `1`) lets a server with `PRESSJET_AUTH=disabled` start with a signing certificate, so every caller may sign. Without it, that combination stops the start. |
 | `PRESSJET_TICKET_KEYS` | | Base64 keys of 32 bytes, comma-separated, that sign and check [render tickets](render-tickets.md): the first signs, every one is accepted. `pressjet keys ticket` makes one. Every replica needs the same list. Needs API keys. |
 | `PRESSJET_TICKET_SINGLE_USE` | | `memory` remembers spent single-use tickets in the process, which is right for one replica only. With the durable jobs database configured, the database remembers them for every replica, and this setting is not needed. |
@@ -65,6 +67,24 @@ reports the variable name.
 | `PRESSJET_CACHE_BYTES` | 64 MiB | Result cache size; `0` disables it. Signed answers are never cached. |
 | `PRESSJET_CACHE_TTL_MS` | `60000` | How long a cached result is kept. |
 | `PRESSJET_FONTS_DIR` | | A folder of `.ttf` and `.otf` files (64 at most) installed for every document at startup, in the server, its workers and the CLI. `/v1/info` lists their families. Fonts whose license forbids embedding stop the start. |
+
+## Durable jobs
+
+| Variable | Default | Meaning |
+| --- | --- | --- |
+| `PRESSJET_JOBS_DATABASE_URL` | | PostgreSQL DSN on a Unix socket or loopback that turns on [durable jobs](../durable-jobs.md). Needs API keys. |
+| `PRESSJET_ROLE` | `all` | What this process does with durable jobs: `all` serves requests and claims jobs; `api` serves requests, queues jobs and never claims one; `worker` claims jobs and answers only `/health` and `/metrics` (it needs `PRESSJET_JOBS_DATABASE_URL`). See [scaling](scaling.md). |
+| `PRESSJET_JOBS_WEBHOOKS_FILE` | | Path of the JSON file that maps projects to their completion webhooks. |
+| `PRESSJET_ARTIFACT_STORE` | `postgres` | Where succeeded jobs keep their PDFs: `postgres` (the table `pressjet_artifacts` in the jobs database), `file` (under `PRESSJET_ARTIFACT_DIR`) or `s3` (an S3-compatible bucket, from the `PRESSJET_S3_` variables). Changing it does not move PDFs already stored; they stay readable only from the store that holds them. |
+| `PRESSJET_ARTIFACT_DIR` | | Directory of the `file` store, created at start when missing. Each PDF is `<project>/<yyyy>/<mm>/<job id>.pdf`, written under a temporary name and renamed, so a reader never sees part of one. Every replica needs the same directory. |
+| `PRESSJET_ARTIFACT_RETENTION_DAYS` | `7` | Days a job's PDF is kept after it succeeds (0 to 36,500). A job's row stays at least 30 days after it finishes, and as long as its PDF, so `0` keeps both the PDF and its job for ever. Each job's expiry is fixed when it succeeds: a new value applies to jobs that succeed afterwards, not to those already stored. |
+| `PRESSJET_ARTIFACT_REDIRECT` | `false` | With `true`, `GET /v1/jobs/{id}/pdf` with an API key answers `302` to a presigned URL of the `s3` store, valid for one hour, so the PDF goes from the bucket to the client directly. The URL is signed for `PRESSJET_S3_ENDPOINT`, which clients must therefore reach. A `job-pdf` ticket is still answered with the bytes, so a single-use ticket stays single-use and keeps its filename. Needs `PRESSJET_ARTIFACT_STORE=s3`. |
+| `PRESSJET_S3_ENDPOINT` | | Base URL of the S3-compatible service, `http` or `https` with no path, such as `https://s3.eu-west-1.amazonaws.com` or `http://127.0.0.1:9000`. Required for `s3`. |
+| `PRESSJET_S3_BUCKET` | | The bucket, which must exist. Required for `s3`. Objects use the job keys, `<project>/<yyyy>/<mm>/<job id>.pdf`. |
+| `PRESSJET_S3_REGION` | `us-east-1` | The region requests are signed for. |
+| `PRESSJET_S3_ACCESS_KEY_ID` | | The access key. Required for `s3`; it needs `s3:PutObject`, `s3:GetObject` and `s3:DeleteObject` on the bucket's objects and `s3:ListBucket` on the bucket. Without `s3:ListBucket`, AWS answers `403` instead of `404` for a missing key, and the server treats that as an error rather than as a PDF that is not there. |
+| `PRESSJET_S3_SECRET_ACCESS_KEY_FILE` | | Path of a file holding the secret access key on one line, read once at start. Required for `s3`. The key is never taken from the environment (`PRESSJET_S3_SECRET_ACCESS_KEY` stops the start) and never logged. |
+| `PRESSJET_S3_PATH_STYLE` | `true` | Address objects as `<endpoint>/<bucket>/<key>`, as MinIO and most self-hosted services expect. `false` puts the bucket in the host name, `<bucket>.<endpoint host>/<key>`. |
 
 ## Logs and metrics
 

@@ -84,7 +84,7 @@ impl App {
 
         let (head, body) = request.into_parts();
         // A ticket is not a key, so it cannot issue another ticket.
-        let key = self.authenticate(&head.headers, exchange)?;
+        let key = self.authenticate(&head.headers, exchange).await?;
 
         if key.kind != Kind::Secret {
             return Err(Failure::new(403, "forbidden"));
@@ -127,7 +127,7 @@ impl App {
         let target = if request.operation == tickets::JOB_PDF {
             self.job_target(&request, &key.id).await?
         } else {
-            self.render_target(&request, &key)?
+            self.render_target(&request, &key).await?
         };
 
         if let Some(origin) = request.origin.as_deref().filter(|origin| !valid_origin(origin)) {
@@ -215,7 +215,7 @@ impl App {
     }
 
     /// A ticket for a rendering operation, optionally a template, a pinned body and a link.
-    fn render_target(
+    async fn render_target(
         &self,
         request: &TicketRequest,
         key: &crate::keys::Key,
@@ -235,7 +235,7 @@ impl App {
 
         match (operation, request.template.as_deref()) {
             (Operation::TemplateRender, Some(id)) => {
-                if self.templates.as_ref().is_none_or(|registry| !registry.contains_key(id)) {
+                if self.template_for(key, id).await?.is_none() {
                     return Err(Failure::new(404, "not_found"));
                 }
             }

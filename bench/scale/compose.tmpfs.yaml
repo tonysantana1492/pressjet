@@ -1,0 +1,13 @@
+# Diagnostic overlay for run.py --objects-tmpfs: MinIO keeps its objects in memory, so an upload does
+# not wait for the disk. Not a deployment.
+services:
+  minio:
+    volumes:
+      - objects:/bitnami/minio/data
+volumes:
+  objects:
+    driver: local
+    driver_opts:
+      type: tmpfs
+      device: tmpfs
+      o: size=2g,uid=1001,mode=1777

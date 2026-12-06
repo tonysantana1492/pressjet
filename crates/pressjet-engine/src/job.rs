@@ -218,6 +218,29 @@ fn render(
 fn render_template(body: &[u8], limits: &Limits) -> Result<Vec<u8>, Error> {
     let [template, request]: [Value; 2] = serde_json::from_slice(body)
         .map_err(|_| Error::request("The request body is not valid JSON"))?;
+    let layout = bind_template(&template, &request)?;
+
+    // The template and its data are released before the expanded layout is laid out.
+    drop((template, request));
+    generate_with_images_owned(Some(layout), None, limits, None).map_err(Error::from_reason)
+}
+
+/// Renders a template that is already parsed, as a template job of `[template, request]` does: the
+/// caller keeps the template for the next record of the same template, and `request` is released
+/// before the layout is laid out.
+pub fn render_parsed_template(
+    template: &Value,
+    request: Value,
+    limits: &Limits,
+) -> Result<Vec<u8>, Error> {
+    let layout = bind_template(template, &request)?;
+
+    drop(request);
+    generate_with_images_owned(Some(layout), None, limits, None).map_err(Error::from_reason)
+}
+
+/// The layout a template makes of the data of a `{"version":1,"data":{...}}` request.
+fn bind_template(template: &Value, request: &Value) -> Result<Value, Error> {
     let data = request
         .as_object()
         .filter(|fields| {
@@ -226,11 +249,8 @@ fn render_template(body: &[u8], limits: &Limits) -> Result<Vec<u8>, Error> {
         .and_then(|fields| fields.get("data"))
         .filter(|data| data.is_object())
         .ok_or_else(|| Error::request("Expected exactly version 1 and an object named data"))?;
-    let layout = crate::expand_template(&template, data).map_err(Error::from_reason)?;
 
-    // The template and its data are released before the expanded layout is laid out.
-    drop((template, request));
-    generate_with_images_owned(Some(layout), None, limits, None).map_err(Error::from_reason)
+    crate::expand_template(template, data).map_err(Error::from_reason)
 }
 
 /// Validates every signature of `pdf` offline: against the PDF's own DSS and the trust anchors

@@ -32,8 +32,12 @@ export const ErrorCode = {
   RequestTimeout: "request_timeout",
   /** Too many requests; retried automatically. */
   RateLimited: "rate_limited",
+  /** The organization used its monthly operations; `detail` carries nothing, the problem has `limit`, `used` and `resetsAt`. */
+  QuotaExceeded: "quota_exceeded",
   /** Every worker is busy; retried automatically. */
   ServerBusy: "server_busy",
+  /** The server has no database to keep documents in. */
+  StorageUnavailable: "storage_unavailable",
   /** The server is stopping. */
   ShuttingDown: "shutting_down",
   /** The server has no HTML compiler. */

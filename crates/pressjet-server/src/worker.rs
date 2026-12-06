@@ -1,7 +1,8 @@
 //! Worker mode: reads job frames from standard input and writes result frames to standard output,
 //! one job at a time, until the parent closes the stream.
 
-use std::collections::{BTreeMap, HashMap};
+use std::cell::RefCell;
+use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::io::{self, BufReader};
 use std::sync::Arc;
 use std::time::{Duration, SystemTime};
@@ -13,9 +14,117 @@ use pressjet_engine::{
     run as render,
 };
 use serde_json::Value;
+use serde_json::value::RawValue;
 use sha2::{Digest, Sha256};
 
-use crate::protocol::{read_job, write_result};
+use crate::protocol::{decode_merge_body, read_job, write_result};
+
+/// Parsed templates a worker keeps, keyed by the SHA-256 of their text; the one used least
+/// recently is dropped to make room. A batch renders one template for every record, and the
+/// template is parsed once instead of once for each.
+pub(crate) const MAXIMUM_COMPILED_TEMPLATES: usize = 64;
+/// What the cache holds is parsed JSON, which lives on the worker's heap, under the same
+/// `RLIMIT_DATA` cap as every job. A parsed value takes several times its text (a `Value` node,
+/// its key and its allocations per token), so each entry is weighed at this many bytes for each
+/// byte of its text, a conservative estimate.
+const PARSED_BYTES_PER_TEXT_BYTE: usize = 10;
+/// The most estimated heap the cached templates may take in all (about 1.6 MiB of template text),
+/// so 64 large templates cannot take a worker's memory; a template weighing more than this is
+/// parsed for its job and not kept.
+const MAXIMUM_TEMPLATE_CACHE_BYTES: usize = 16 * 1024 * 1024;
+
+/// The estimated heap of the parsed form of a template with this much text.
+fn parsed_weight(text_bytes: usize) -> usize {
+    text_bytes.saturating_mul(PARSED_BYTES_PER_TEXT_BYTE)
+}
+
+struct CachedTemplate {
+    digest: [u8; 32],
+    bytes: usize,
+    template: Arc<Value>,
+}
+
+/// The cache's entries, the one used least recently first.
+#[derive(Default)]
+struct TemplateCache {
+    entries: VecDeque<CachedTemplate>,
+    bytes: usize,
+}
+
+impl TemplateCache {
+    /// The template with this digest, now the most recently used.
+    fn get(&mut self, digest: &[u8; 32]) -> Option<Arc<Value>> {
+        let position = self.entries.iter().position(|entry| entry.digest == *digest)?;
+        let entry = self.entries.remove(position)?;
+        let template = entry.template.clone();
+
+        self.entries.push_back(entry);
+
+        Some(template)
+    }
+
+    /// Keeps a template parsed from `text_bytes` of text, weighed by [`parsed_weight`].
+    fn insert(&mut self, digest: [u8; 32], text_bytes: usize, template: Arc<Value>) {
+        let bytes = parsed_weight(text_bytes);
+        if bytes > MAXIMUM_TEMPLATE_CACHE_BYTES {
+            return;
+        }
+
+        self.bytes += bytes;
+        self.entries.push_back(CachedTemplate { digest, bytes, template });
+
+        while self.entries.len() > MAXIMUM_COMPILED_TEMPLATES
+            || self.bytes > MAXIMUM_TEMPLATE_CACHE_BYTES
+        {
+            let Some(oldest) = self.entries.pop_front() else { break };
+
+            self.bytes -= oldest.bytes;
+        }
+    }
+}
+
+thread_local! {
+    static TEMPLATES: RefCell<TemplateCache> = RefCell::default();
+}
+
+/// Renders a template job, whose body is `[template, request]`, parsing the template only when
+/// this worker has not seen it. Everything the answer depends on is the same as when the job is
+/// run without the cache: an invalid body is refused with the same reason.
+fn render_template_job(body: &[u8], limits: &Limits) -> Result<Vec<u8>, Error> {
+    let invalid = |_| refusal(ErrorKind::Request, "The request body is not valid JSON");
+    let [template, request]: [&RawValue; 2] = serde_json::from_slice(body).map_err(invalid)?;
+    let digest: [u8; 32] = Sha256::digest(template.get().as_bytes()).into();
+    let cached = TEMPLATES.with(|cache| cache.borrow_mut().get(&digest));
+    let template = match cached {
+        Some(template) => template,
+        None => {
+            let parsed = Arc::new(serde_json::from_str::<Value>(template.get()).map_err(invalid)?);
+
+            TEMPLATES.with(|cache| {
+                cache.borrow_mut().insert(digest, template.get().len(), parsed.clone())
+            });
+
+            parsed
+        }
+    };
+    let request: Value = serde_json::from_str(request.get()).map_err(invalid)?;
+
+    pressjet_engine::render_parsed_template(&template, request, limits)
+}
+
+/// Merges the PDFs of a batch in order, with a bookmark for each.
+fn merge_batch(body: &[u8], limits: &Limits) -> Result<Vec<u8>, Error> {
+    let parts = decode_merge_body(body)
+        .ok_or_else(|| refusal(ErrorKind::Request, "The batch merge body is not valid"))?;
+    let (titles, pdfs): (Vec<String>, Vec<&[u8]>) = parts.into_iter().unzip();
+
+    pressjet_engine::merge_pdf_slices_with_bookmarks(&pdfs, &titles, limits).map_err(|reason| {
+        let kind =
+            if reason.contains("budget exceeded") { ErrorKind::Limit } else { ErrorKind::Document };
+
+        refusal(kind, &reason)
+    })
+}
 
 /// How far a caller's `signingTime` may be from the server's clock. The signature always records
 /// the server's clock; a time farther away than this is refused rather than silently replaced.
@@ -92,6 +201,10 @@ pub fn run_job(
         let stamped = stamped_sign_request(body)?;
 
         return render(operation, stamped.as_deref().unwrap_or(body), limits, signer);
+    }
+
+    if operation == Operation::TemplateRender {
+        return render_template_job(body, limits);
     }
 
     if !matches!(operation, Operation::Html | Operation::Check) {
@@ -225,6 +338,14 @@ fn refusal(kind: ErrorKind, message: &str) -> Error {
     Error { kind, message: message.to_owned() }
 }
 
+/// The page count of a rendered PDF, as a little-endian `u32`.
+fn count_pages(pdf: &[u8], limits: &Limits) -> Result<Vec<u8>, Error> {
+    let (pages, _) = pressjet_engine::merge_input_info(pdf, limits)
+        .map_err(|reason| refusal(ErrorKind::Document, &reason))?;
+    let pages = u32::try_from(pages).map_err(|_| refusal(ErrorKind::Limit, "Too many pages"))?;
+    Ok(pages.to_le_bytes().to_vec())
+}
+
 pub fn run(heap_mb: Option<usize>) -> io::Result<()> {
     if let Some(megabytes) = heap_mb {
         limit(Limit::Memory(megabytes))?;
@@ -241,7 +362,11 @@ pub fn run(heap_mb: Option<usize>) -> io::Result<()> {
         // the fonts and images it caches are found again only by jobs of the same key.
         let (cache_scope, verification) = (job.cache_scope, job.verification);
         let render = || {
-            if job.mcp {
+            if job.page_count {
+                count_pages(&job.body, &job.limits)
+            } else if job.batch_merge {
+                merge_batch(&job.body, &job.limits)
+            } else if job.mcp {
                 crate::mcp::remote::run(
                     job.operation,
                     &job.body,
@@ -279,4 +404,88 @@ pub fn run(heap_mb: Option<usize>) -> io::Result<()> {
     }
 
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn template(text: &str) -> Value {
+        serde_json::json!({"v": 1, "root": ["document", ["page", ["text", text]]]})
+    }
+
+    fn digest(number: usize) -> [u8; 32] {
+        Sha256::digest(number.to_le_bytes()).into()
+    }
+
+    #[test]
+    fn the_cache_keeps_the_most_recently_used_templates_and_drops_the_oldest() {
+        let mut cache = TemplateCache::default();
+
+        for number in 0..MAXIMUM_COMPILED_TEMPLATES {
+            cache.insert(digest(number), 100, Arc::new(template("t")));
+        }
+        // Using the oldest makes it the newest, so the next to go is the one after it.
+        assert!(cache.get(&digest(0)).is_some());
+        cache.insert(digest(MAXIMUM_COMPILED_TEMPLATES), 100, Arc::new(template("t")));
+
+        assert_eq!(cache.entries.len(), MAXIMUM_COMPILED_TEMPLATES);
+        assert!(cache.get(&digest(0)).is_some());
+        assert!(cache.get(&digest(1)).is_none(), "the least recently used was dropped");
+        assert!(cache.get(&digest(MAXIMUM_COMPILED_TEMPLATES)).is_some());
+    }
+
+    #[test]
+    fn the_cache_is_bounded_in_bytes_and_keeps_no_template_larger_than_its_budget() {
+        let mut cache = TemplateCache::default();
+        // Text that weighs a little over a third of the budget once parsed.
+        let third = MAXIMUM_TEMPLATE_CACHE_BYTES / 3 / PARSED_BYTES_PER_TEXT_BYTE + 1;
+
+        for number in 0..3 {
+            cache.insert(digest(number), third, Arc::new(template("t")));
+        }
+        assert_eq!(cache.entries.len(), 2, "the third pushed the first out");
+        assert!(cache.bytes <= MAXIMUM_TEMPLATE_CACHE_BYTES);
+        // Text under the budget as text, but over it once parsed, is not kept either.
+        let heavy = MAXIMUM_TEMPLATE_CACHE_BYTES / PARSED_BYTES_PER_TEXT_BYTE + 1;
+        assert!(heavy < MAXIMUM_TEMPLATE_CACHE_BYTES);
+        cache.insert(digest(9), heavy, Arc::new(template("t")));
+        assert!(cache.get(&digest(9)).is_none());
+        assert_eq!(cache.entries.len(), 2);
+    }
+
+    #[test]
+    fn an_entry_is_weighed_by_its_parsed_size_not_its_text() {
+        let mut cache = TemplateCache::default();
+
+        cache.insert(digest(1), 1000, Arc::new(template("t")));
+
+        assert_eq!(cache.bytes, 1000 * PARSED_BYTES_PER_TEXT_BYTE);
+        assert_eq!(parsed_weight(usize::MAX), usize::MAX);
+    }
+
+    #[test]
+    fn a_template_job_answers_the_same_with_the_cache_as_without_it() {
+        let limits = Limits::default();
+        let body = serde_json::to_vec(&serde_json::json!([
+            template("Cached"), {"version": 1, "data": {}}
+        ]))
+        .expect("body");
+        let direct = render(Operation::TemplateRender, &body, &limits, None).expect("a PDF");
+
+        // The first job parses the template, the second finds it.
+        let first = render_template_job(&body, &limits).expect("a PDF");
+        let cached = TEMPLATES.with(|cache| cache.borrow().entries.len());
+        let second = render_template_job(&body, &limits).expect("a PDF");
+
+        assert_eq!(cached, 1);
+        assert_eq!(TEMPLATES.with(|cache| cache.borrow().entries.len()), 1);
+        assert_eq!((&first, &second), (&direct, &direct));
+        // The request is still refused as before, and a refusal caches nothing.
+        let invalid =
+            render_template_job(br#"[{"v":2,"root":1},{"version":1,"data":{}}]"#, &limits);
+        assert!(invalid.is_err());
+        let wrong = render_template_job(b"[1]", &limits).expect_err("refused");
+        assert_eq!(wrong.message, "The request body is not valid JSON");
+    }
 }

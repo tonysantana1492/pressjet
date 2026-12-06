@@ -21,6 +21,19 @@ jobs:
   rust:
     name: Engine and server
     runs-on: ubuntu-24.04
+    # The durable-job storage tests run against it; without PRESSJET_TEST_DATABASE_URL they skip.
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: pressjet
+          POSTGRES_DB: pressjet_jobs
+          POSTGRES_HOST_AUTH_METHOD: trust
+        ports:
+          - 5432/tcp
+        options: >-
+          --health-cmd "pg_isready -U pressjet -d pressjet_jobs"
+          --health-interval 2s --health-timeout 2s --health-retries 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -37,6 +50,7 @@ jobs:
         env:
           # The engine tests keep every inspection report they render here, for check-spec.py.
           PRESSJET_INSPECTION_REPORTS: ${{ runner.temp }}/inspection-reports
+          PRESSJET_TEST_DATABASE_URL: host=127.0.0.1 port=${{ job.services.postgres.ports['5432'] }} user=pressjet dbname=pressjet_jobs
       - name: Build and verify the Rust SDK packages
         if: hashFiles('crates/pressjet/Cargo.toml') != ''
         run: |
@@ -447,6 +461,7 @@ jobs:
         run: |
           chmod +x pressjet
           python3 scripts/check-durable-jobs.py ./pressjet
+          python3 scripts/check-durable-jobs.py ./pressjet --store file
       - name: Verify legacy and multi-signer envelopes
         env:
           PRESSJET_SIGNING_DATABASE_URL: host=127.0.0.1 port=${{ job.services.postgres.ports['5432'] }} user=pressjet dbname=pressjet_jobs
@@ -481,6 +496,21 @@ jobs:
           python3 scripts/check-cloud-certificates.py --binary ./pressjet
           python3 scripts/check-cloud-certificates.py --binary ./pressjet --archive
           python3 scripts/check-cloud-timestamped.py --binary ./pressjet
+
+  artifact-store:
+    name: S3-compatible artifact store with MinIO
+    runs-on: ubuntu-24.04
+    needs: binary
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: pressjet-binary
+      - run: |
+          chmod +x pressjet
+          python3 scripts/check-artifact-store.py ./pressjet
 
   factur-x:
     name: Factur-X PDF and XML validation

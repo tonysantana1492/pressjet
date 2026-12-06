@@ -194,7 +194,7 @@ impl App {
             exchange.allow = "GET, HEAD, OPTIONS";
         }
         if headers.contains_key(ORIGIN)
-            && !header(headers, "origin").is_some_and(|o| self.key_ring().allows_origin(o))
+            && !header(headers, "origin").is_some_and(|o| self.keys.allows_origin(o))
         {
             return Err(Failure::new(403, "origin_not_allowed"));
         }
@@ -207,7 +207,7 @@ impl App {
                 .insert(ACCESS_CONTROL_ALLOW_METHODS, HeaderValue::from_static(exchange.allow));
             return Ok(response);
         }
-        let key = self.authenticate(headers, exchange)?;
+        let key = self.authenticate(headers, exchange).await?;
         if headers.contains_key(ORIGIN) && exchange.cors_origin.is_none() {
             return Err(Failure::new(403, "origin_not_allowed"));
         }
@@ -267,13 +267,11 @@ impl App {
             ));
         }
         let admission = self.admit(&key)?;
-        let bytes = tokio::time::timeout(
-            self.config.body_timeout,
-            to_bytes(body, self.config.maximum_request_bytes),
-        )
-        .await
-        .map_err(|_| Failure::new(408, "request_timeout"))?
-        .map_err(|_| Failure::new(413, "payload_too_large"))?;
+        let limit = self.plan_request_bytes(&key, self.config.maximum_request_bytes);
+        let bytes = tokio::time::timeout(self.config.body_timeout, to_bytes(body, limit))
+            .await
+            .map_err(|_| Failure::new(408, "request_timeout"))?
+            .map_err(|_| Failure::new(413, "payload_too_large"))?;
         exchange.bytes_in = bytes.len();
         let (parsed, admission) = tokio::task::spawn_blocking(move || (decode(bytes), admission))
             .await
@@ -419,6 +417,7 @@ impl App {
             certify: false,
             engine: None,
         };
+        let quota = self.reserve_quota(key)?;
         let tenant = crate::pool::Tenant::new(&key.id, self.running_share());
         let submitted = self.pool.submit_served(
             op,
@@ -435,10 +434,17 @@ impl App {
             }
             Err(e) => return Err(e),
         };
+        let answered = bytes.len() as u64;
         if op == Operation::Check {
+            if let Some(quota) = quota {
+                quota.commit(op, 0, answered);
+            }
             return Ok(structured(serde_json::from_slice(&bytes).map_err(|_| INTERNAL)?));
         }
         let (parts, total) = artifacts::parts(op, bytes)?;
+        if let Some(quota) = quota {
+            quota.commit(op, total.map_or(0, |total| total as u64), answered);
+        }
         let mut result = self.artifacts.lock().unwrap().publish(key.cache_scope, op, parts)?;
         if let Some(total) = total {
             result["structuredContent"]["pageCount"] = json!(total);

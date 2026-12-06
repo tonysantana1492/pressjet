@@ -8,6 +8,62 @@ All notable changes are listed here. The format follows
 
 ### Added
 
+- A horizontal scaling benchmark, `bench/scale/run.py`, with a Compose stack of PostgreSQL, MinIO,
+  two `api` and N one-CPU `worker` processes. Run on 1, 2 and 4 workers with a 10,000-record batch
+  and 2,000 single jobs, it lost and duplicated no document, including when a worker was killed in
+  the middle, and measured 1.7 to 2.2 times the throughput of one worker at four on its host (2.6 to 2.7 with the
+  object store's disk taken out); what limits it is in `docs/performance.md`.
+- The local console can manage a tenancy server. With `PRESSJET_ADMIN_URL` and
+  `PRESSJET_ADMIN_TOKEN_FILE` it lists and creates organizations and projects, issues and revokes
+  keys (the secret is shown once and never kept), edits template revisions with a preview, reports
+  usage per day, and lists saved documents and batch status, as a server-side proxy: the admin token
+  never reaches the browser. Without them it keeps its SQLite mode unchanged.
+- PostgreSQL tenancy. `PRESSJET_AUTH=postgres` with `PRESSJET_TENANCY_DATABASE_URL` and
+  `PRESSJET_ADMIN_TOKEN_FILE` keeps organizations, projects, API keys (stored as SHA-256 hashes),
+  plans, daily usage and stored template revisions in PostgreSQL, managed through the admin API
+  under `/admin/v1` (token-only, never reachable with an API key). A project is the unit of
+  isolation: a key sees only its project's templates, jobs, batches, documents and usage. Keys are
+  cached for 5 seconds, so a revoked key and its render tickets stop on every replica within 5
+  seconds. A plan limits an organization's monthly operations (`429 quota_exceeded` with `limit`,
+  `used` and `resetsAt`), request size and number of templates; usage is counted in memory and
+  written every second. Jobs and the records of batches count once, when they succeed. A template
+  revision is validated when it is stored and is inactive until activated. Key-file and
+  single-key authentication are unchanged. See `docs/guides/tenancy.md`.
+- An artifact store for durable-job PDFs. `PRESSJET_ARTIFACT_STORE` chooses the table
+  `pressjet_artifacts` in the jobs database (`postgres`, the default) or files under
+  `PRESSJET_ARTIFACT_DIR` (`file`), one key per job, `<project>/<yyyy>/<mm>/<job id>.pdf`. A job
+  is marked succeeded only after its PDF is stored, in the update that records its key, size and
+  SHA-256; while the store is unreachable the job stays queued without spending attempts.
+  `PRESSJET_ARTIFACT_RETENTION_DAYS` keeps PDFs seven days by default, as before; `0` keeps the
+  PDFs and their jobs for ever. Each job's expiry is fixed when it succeeds, so a new value
+  applies to later jobs only. Rows written before keep their PDF in the row for seven days, so no
+  data migration is needed. See `docs/durable-jobs.md`.
+- An S3-compatible artifact store, `PRESSJET_ARTIFACT_STORE=s3`, for AWS S3, MinIO and services
+  with the same API, configured with `PRESSJET_S3_ENDPOINT`, `PRESSJET_S3_BUCKET`,
+  `PRESSJET_S3_REGION`, `PRESSJET_S3_ACCESS_KEY_ID`, `PRESSJET_S3_SECRET_ACCESS_KEY_FILE` and
+  `PRESSJET_S3_PATH_STYLE`. Requests are signed with AWS Signature Version 4 and the secret key is
+  only read from a file. `PRESSJET_ARTIFACT_REDIRECT=true` answers an API-key download of a job's
+  PDF with a `302` to a presigned URL valid for one hour. `deploy/storage.compose.yml` runs
+  Pressjet with PostgreSQL and MinIO.
+- Saved documents. `"store": true` on `/v1/generate`, `/v1/html` and
+  `/v1/templates/{id}/render` keeps the PDF in the artifact store and answers `201` with a
+  document (`id`, `bytes`, `sha256`, `pages`, `url`, `createdAt`, `expiresAt` and the caller's
+  `metadata`, at most 16 string keys of 64 characters with values of 256).
+  `GET /v1/documents`, `GET`/`DELETE /v1/documents/{id}` and `GET /v1/documents/{id}/pdf` list,
+  read, delete and download them, for the key's project only. Documents expire with
+  `PRESSJET_ARTIFACT_RETENTION_DAYS`. Without the durable jobs database `store` answers
+  `409 storage_unavailable`; requests without it are unchanged. The four SDKs add a
+  `documents` group.
+- Batch rendering. `POST /v1/templates/{id}/batch` renders one stored template for 1 to 10,000
+  records and answers `202` with a batch; `GET /v1/batches/{id}` reports its state (`running`,
+  `succeeded`, `partial` or `failed`), counts, the `index` and reason of each failed record, and its
+  documents. Every record is a durable job, queued with the batch in one transaction, so a record
+  that fails fails alone and a stopped server leaves the rest to be claimed again.
+  `"output": "files"` keeps each record's PDF as a saved document; `"merged"` joins them in
+  record order into one document with a bookmark for each record, once the last record has
+  finished. The same `idempotencyKey` answers the same batch. The worker keeps up to 64 parsed
+  templates, so a batch parses its template once per worker. Needs the durable jobs database;
+  requests without it, and every other route, are unchanged. The four SDKs add a `batches` group.
 - Charts. A native `chart` node draws bar, line, area, pie, donut and scatter charts as vectors and
   selectable text, with a legend, value labels, a value axis, stacked and horizontal bars, `alt`
   text and an optional invisible data table for tagged output. The TypeScript (`chart`, `<Chart>`),

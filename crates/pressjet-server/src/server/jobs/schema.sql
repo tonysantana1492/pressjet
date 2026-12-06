@@ -36,6 +36,42 @@ BEGIN
     END IF;
 END
 $jobs_verification_scope_migration$;
+-- Where a succeeded job's PDF is kept (`pdf` holds it only for rows written before the artifact
+-- store), and when the store may drop it; NULL keeps it as long as the row. Added only when
+-- missing, so a restart takes no table lock.
+DO $jobs_artifact_migration$
+BEGIN
+    IF NOT EXISTS (SELECT 1 FROM pg_attribute
+        WHERE attrelid = 'pressjet_jobs'::regclass AND attname = 'artifact_key' AND NOT attisdropped)
+    THEN
+        ALTER TABLE pressjet_jobs ADD COLUMN artifact_key text;
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM pg_attribute
+        WHERE attrelid = 'pressjet_jobs'::regclass AND attname = 'artifact_bytes' AND NOT attisdropped)
+    THEN
+        ALTER TABLE pressjet_jobs ADD COLUMN artifact_bytes bigint;
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM pg_attribute
+        WHERE attrelid = 'pressjet_jobs'::regclass AND attname = 'artifact_sha256' AND NOT attisdropped)
+    THEN
+        ALTER TABLE pressjet_jobs ADD COLUMN artifact_sha256 bytea
+            CHECK (artifact_sha256 IS NULL OR length(artifact_sha256) = 32);
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM pg_attribute
+        WHERE attrelid = 'pressjet_jobs'::regclass AND attname = 'expires_at' AND NOT attisdropped)
+    THEN
+        ALTER TABLE pressjet_jobs ADD COLUMN expires_at timestamptz;
+    END IF;
+END
+$jobs_artifact_migration$;
+CREATE INDEX IF NOT EXISTS pressjet_jobs_artifact_expiry ON pressjet_jobs (expires_at)
+    WHERE artifact_key IS NOT NULL AND expires_at IS NOT NULL;
+-- Job PDFs when PRESSJET_ARTIFACT_STORE is `postgres`, the default.
+CREATE TABLE IF NOT EXISTS pressjet_artifacts (
+    key text PRIMARY KEY,
+    pdf bytea NOT NULL,
+    created_at timestamptz NOT NULL DEFAULT clock_timestamp()
+);
 -- Single-use render tickets already spent, shared by every replica until they expire.
 CREATE TABLE IF NOT EXISTS pressjet_ticket_uses (
     jti text PRIMARY KEY,

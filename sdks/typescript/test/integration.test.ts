@@ -183,4 +183,24 @@ describe.skipIf(!url || !apiKey)("integration", () => {
     expect(view.status).toBe("open");
     expect(view.role).toBe("cliente");
   });
+
+  it("stores a render, reads it back by id and deletes it", async (context) => {
+    let stored;
+    try {
+      stored = await pressjet.documents.generate(buildInvoice(), { metadata: { customer: "acme" } });
+    } catch (error) {
+      // A server without the durable jobs database keeps no documents.
+      if (error instanceof PressjetError && error.code === ErrorCode.StorageUnavailable) context.skip();
+      throw error;
+    }
+    expect(stored.id).toMatch(/^doc_[0-9a-f]{32}$/);
+    expect(stored.metadata).toEqual({ customer: "acme" });
+    expect(await pressjet.documents.get(stored.id)).toEqual(stored);
+    const pdf = await pressjet.documents.pdf(stored.id);
+    expect(pdf.byteLength).toBe(stored.bytes);
+    expect(createHash("sha256").update(pdf).digest("hex")).toBe(stored.sha256);
+    await pressjet.documents.delete(stored.id);
+    const error = await pressjet.documents.get(stored.id).catch((caught: unknown) => caught);
+    expect(error).toMatchObject({ code: ErrorCode.NotFound, status: 404 });
+  });
 });

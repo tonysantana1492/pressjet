@@ -19,6 +19,14 @@ servers:
 security:
   - apiKey: []
 tags:
+  - name: admin
+    description: |
+      The admin API of a server run with `PRESSJET_AUTH=postgres`, under `/admin/v1`: organizations,
+      plans, projects, API keys, stored template revisions and usage. It takes the admin token
+      (`PRESSJET_ADMIN_TOKEN_FILE`), never an API key, and answers 401 `unauthorized` without it; on a
+      server that is not in this mode every route answers 404. Bodies are JSON and unknown fields are
+      refused with 400 `invalid_request`. Lists take `limit` (1 to 200, default 50) and `after` and
+      answer `next`. See `docs/guides/tenancy.md`.
   - name: signing
     description: |
       Stateless signing operations over a sealed JSON envelope that the integrator stores in their own
@@ -90,6 +98,8 @@ paths:
     post:
       operationId: generate
       summary: Render a document to PDF
+      parameters:
+        - $ref: "#/components/parameters/StoreIdempotency"
       requestBody:
         required: true
         content:
@@ -102,19 +112,26 @@ paths:
                 version: { $ref: "#/components/schemas/Version" }
                 layout: { $ref: "./document.schema.json" }
                 fonts: { $ref: "#/components/schemas/Fonts" }
+                store: { $ref: "#/components/schemas/Store" }
+                metadata: { $ref: "#/components/schemas/DocumentMetadata" }
       responses:
         "200":
-          description: The PDF.
+          description: The PDF; or, for a stored render repeated with its `Idempotency-Key`, the document it made.
           headers:
             x-request-id: { $ref: "#/components/headers/RequestId" }
           content:
             application/pdf:
               schema: { type: string, format: binary }
+            application/json:
+              schema: { $ref: "#/components/schemas/Document" }
+        "201": { $ref: "#/components/responses/StoredDocument" }
         default: { $ref: "#/components/responses/Problem" }
   /v1/html:
     post:
       operationId: html
       summary: Print populated HTML and CSS
+      parameters:
+        - $ref: "#/components/parameters/StoreIdempotency"
       description: |
         The HTML and its print CSS are compiled into the native document tree in the isolated
         workers and rendered by the same engine as /v1/generate: the cascade with the browser
@@ -158,6 +175,8 @@ paths:
                 verification:
                   description: Adds a verification code to every page, as the document property of the same name in document.schema.json. The native engine only.
                   type: object
+                store: { $ref: "#/components/schemas/Store" }
+                metadata: { $ref: "#/components/schemas/DocumentMetadata" }
           multipart/form-data:
             schema:
               type: object
@@ -180,6 +199,9 @@ paths:
           content:
             application/pdf:
               schema: { type: string, format: binary }
+            application/json:
+              schema: { $ref: "#/components/schemas/Document" }
+        "201": { $ref: "#/components/responses/StoredDocument" }
         default: { $ref: "#/components/responses/Problem" }
   /v1/preview:
     post:
@@ -882,6 +904,7 @@ paths:
           schema:
             type: string
             pattern: '^[a-z0-9][a-z0-9-]{0,63}$'
+        - $ref: "#/components/parameters/StoreIdempotency"
       requestBody:
         required: true
         content:
@@ -893,6 +916,8 @@ paths:
               properties:
                 version: { const: 1 }
                 data: { type: object }
+                store: { $ref: "#/components/schemas/Store" }
+                metadata: { $ref: "#/components/schemas/DocumentMetadata" }
       responses:
         '200':
           description: Rendered PDF
@@ -903,6 +928,9 @@ paths:
           content:
             application/pdf:
               schema: { type: string, format: binary }
+            application/json:
+              schema: { $ref: "#/components/schemas/Document" }
+        '201': { $ref: "#/components/responses/StoredDocument" }
         default:
           description: Request refused by the renderer
           content:
@@ -1060,7 +1088,10 @@ paths:
       summary: Download a completed project's PDF
       description: |
         With the project's key, or with a `job-pdf` render ticket for this job, as the bearer
-        credential or in the `ticket` query parameter (a plain link).
+        credential or in the `ticket` query parameter (a plain link). A server whose PDFs are in
+        an S3-compatible bucket, with `PRESSJET_ARTIFACT_REDIRECT=true`, answers a request with
+        the project's key with `302` to a presigned URL of the bucket, valid for one hour; follow
+        it without the key. A ticket is always answered with the PDF.
       parameters:
         - name: ticket
           in: query
@@ -1072,6 +1103,11 @@ paths:
           content:
             application/pdf:
               schema: { type: string, format: binary }
+        "302":
+          description: The PDF is at the presigned URL in `Location`, for one hour
+          headers:
+            Location:
+              schema: { type: string, format: uri }
         default: { $ref: "#/components/responses/Problem" }
   /v1/jobs/usage:
     get:
@@ -1093,14 +1129,559 @@ paths:
                   submissionLimit: { type: integer }
                   activeLimit: { type: integer }
         default: { $ref: "#/components/responses/Problem" }
+  /v1/documents:
+    get:
+      operationId: listDocuments
+      summary: List the project's saved documents
+      description: |
+        Documents of the key's project that have not expired, ordered by id. Pass the answer's
+        `next` as `after` for the following page; `next` is null on the last one. Needs a secret
+        key and the durable jobs database; without it 409 `storage_unavailable`.
+      parameters:
+        - name: after
+          in: query
+          required: false
+          schema: { $ref: "#/components/schemas/DocumentId" }
+        - name: limit
+          in: query
+          required: false
+          schema: { type: integer, minimum: 1, maximum: 100, default: 20 }
+      responses:
+        "200":
+          description: One page of documents
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [documents, next]
+                properties:
+                  documents: { type: array, items: { $ref: "#/components/schemas/Document" } }
+                  next:
+                    oneOf:
+                      - { $ref: "#/components/schemas/DocumentId" }
+                      - { type: "null" }
+        default: { $ref: "#/components/responses/Problem" }
+  /v1/documents/{id}:
+    parameters:
+      - { name: id, in: path, required: true, schema: { $ref: "#/components/schemas/DocumentId" } }
+    get:
+      operationId: getDocument
+      summary: Get a saved document
+      description: Another project's document, or one that expired, answers 404 `not_found`.
+      responses:
+        "200":
+          description: The document
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Document" }
+        default: { $ref: "#/components/responses/Problem" }
+    delete:
+      operationId: deleteDocument
+      summary: Delete a saved document and its PDF
+      description: |
+        Removes the PDF from the artifact store, then the document. When the store cannot be
+        reached the document is kept and the answer is 503 `server_busy`; ask again.
+      responses:
+        "204": { description: Deleted }
+        default: { $ref: "#/components/responses/Problem" }
+  /v1/documents/{id}/pdf:
+    parameters:
+      - { name: id, in: path, required: true, schema: { $ref: "#/components/schemas/DocumentId" } }
+    get:
+      operationId: downloadDocument
+      summary: Download a saved document's PDF
+      description: |
+        With `PRESSJET_ARTIFACT_REDIRECT=true` and an S3-compatible store, answered with `302` to a
+        presigned URL of the bucket, valid for one hour, as job PDFs are.
+      responses:
+        "200":
+          description: The PDF, the same bytes the document's `sha256` names
+          content:
+            application/pdf:
+              schema: { type: string, format: binary }
+        "302":
+          description: The PDF is at the presigned URL in `Location`, for one hour
+          headers:
+            Location:
+              schema: { type: string, format: uri }
+        default: { $ref: "#/components/responses/Problem" }
+  /v1/templates/{id}/batch:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string } }
+    post:
+      operationId: enqueueBatch
+      summary: Render one stored template for many records
+      description: |
+        Queues one durable job for each record, all in one transaction, and answers `202` with the
+        batch. A record that fails fails alone: the others complete, and the batch ends `partial`
+        with the failed record's `index` and reason in `errors`. With `"output": "files"` each
+        record's PDF is kept as a saved document (labelled with the batch and the record's index);
+        with `"merged"` the PDFs are joined, in record order, into one document with a bookmark
+        for each record, once the last record has finished. The merged PDF may have at most
+        `PRESSJET_MAX_PAGES` pages and `PRESSJET_MAX_RESPONSE_BYTES` bytes. Needs a secret key and
+        the durable jobs database; without it 409 `storage_unavailable`. A request holds 1 to
+        10,000 records and is limited by the request size limit; a project may have 20,000 records
+        waiting or running and queue 100,000 a day (429 `job_quota`). The same `idempotencyKey`
+        with the same request answers `200` with the batch already queued; with another request,
+        409 `idempotency_conflict`. A batch is kept for 30 days after it finishes.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/BatchRequest" }
+      responses:
+        "202":
+          description: The batch is queued
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/BatchQueued" }
+        "200":
+          description: "A repeated request: the batch it made"
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/BatchQueued" }
+        default: { $ref: "#/components/responses/Problem" }
+  /v1/batches/{id}:
+    parameters:
+      - { name: id, in: path, required: true, schema: { $ref: "#/components/schemas/BatchId" } }
+    get:
+      operationId: getBatch
+      summary: Get a batch's progress and outcome
+      description: |
+        While the batch runs, its counts grow. When it has finished, `state` is `succeeded` (every
+        record), `partial` (some), or `failed` (none, or a merge that did not produce its PDF).
+        `errors` lists up to 1,000 failed records by `index` (their position in `records`, from
+        zero); a merge that failed has the index `null`. `documents` holds the ids of the records
+        that succeeded, in record order, or `merged` the id of the one merged document. Another
+        project's batch answers 404 `not_found`.
+      responses:
+        "200":
+          description: The batch
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Batch" }
+        default: { $ref: "#/components/responses/Problem" }
+  /admin/v1/plans:
+    get:
+      operationId: listPlans
+      tags: [admin]
+      security: [{ adminToken: [] }]
+      summary: List plans
+      parameters: [{ $ref: "#/components/parameters/AdminLimit" }, { $ref: "#/components/parameters/AdminAfter" }]
+      responses:
+        "200":
+          description: One page of plans
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [plans, next]
+                properties:
+                  plans: { type: array, items: { $ref: "#/components/schemas/AdminPlan" } }
+                  next: { type: [string, "null"] }
+        default: { $ref: "#/components/responses/Problem" }
+  /admin/v1/plans/{id}:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string, pattern: '^[a-z0-9][a-z0-9-]{0,63}$' } }
+    put:
+      operationId: putPlan
+      tags: [admin]
+      security: [{ adminToken: [] }]
+      summary: Create or replace a plan
+      description: Changes reach running keys within 5 seconds.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/AdminPlanBody" }
+      responses:
+        "200":
+          description: The plan
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AdminPlan" }
+        default: { $ref: "#/components/responses/Problem" }
+  /admin/v1/orgs:
+    get:
+      operationId: listOrgs
+      tags: [admin]
+      security: [{ adminToken: [] }]
+      summary: List organizations
+      parameters: [{ $ref: "#/components/parameters/AdminLimit" }, { $ref: "#/components/parameters/AdminAfter" }]
+      responses:
+        "200":
+          description: One page of organizations
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [orgs, next]
+                properties:
+                  orgs: { type: array, items: { $ref: "#/components/schemas/AdminOrg" } }
+                  next: { type: [string, "null"] }
+        default: { $ref: "#/components/responses/Problem" }
+    post:
+      operationId: createOrg
+      tags: [admin]
+      security: [{ adminToken: [] }]
+      summary: Create an organization
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [name]
+              properties:
+                name: { type: string, minLength: 1, maxLength: 120 }
+                plan: { type: string, default: default, description: "The id of an existing plan." }
+      responses:
+        "201":
+          description: The organization
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AdminOrg" }
+        default: { $ref: "#/components/responses/Problem" }
+  /admin/v1/orgs/{id}/plan:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string } }
+    put:
+      operationId: setOrgPlan
+      tags: [admin]
+      security: [{ adminToken: [] }]
+      summary: Move an organization to another plan
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [plan]
+              properties:
+                plan: { type: string }
+      responses:
+        "200":
+          description: The organization
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AdminOrg" }
+        default: { $ref: "#/components/responses/Problem" }
+  /admin/v1/projects:
+    get:
+      operationId: listProjects
+      tags: [admin]
+      security: [{ adminToken: [] }]
+      summary: List projects
+      parameters:
+        - { name: org, in: query, required: false, schema: { type: string } }
+        - { $ref: "#/components/parameters/AdminLimit" }
+        - { $ref: "#/components/parameters/AdminAfter" }
+      responses:
+        "200":
+          description: One page of projects
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [projects, next]
+                properties:
+                  projects: { type: array, items: { $ref: "#/components/schemas/AdminProject" } }
+                  next: { type: [string, "null"] }
+        default: { $ref: "#/components/responses/Problem" }
+    post:
+      operationId: createProject
+      tags: [admin]
+      security: [{ adminToken: [] }]
+      summary: Create a project
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [org, name]
+              properties:
+                org: { type: string }
+                name: { type: string, minLength: 1, maxLength: 120 }
+      responses:
+        "201":
+          description: The project
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AdminProject" }
+        default: { $ref: "#/components/responses/Problem" }
+  /admin/v1/keys:
+    get:
+      operationId: listKeys
+      tags: [admin]
+      security: [{ adminToken: [] }]
+      summary: List a project's keys
+      description: Never includes a key's secret.
+      parameters:
+        - { name: project, in: query, required: true, schema: { type: string } }
+        - { $ref: "#/components/parameters/AdminLimit" }
+        - { $ref: "#/components/parameters/AdminAfter" }
+      responses:
+        "200":
+          description: One page of keys
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [keys, next]
+                properties:
+                  keys: { type: array, items: { $ref: "#/components/schemas/AdminKey" } }
+                  next: { type: [string, "null"] }
+        default: { $ref: "#/components/responses/Problem" }
+    post:
+      operationId: createKey
+      tags: [admin]
+      security: [{ adminToken: [] }]
+      summary: Create an API key
+      description: |
+        Answers the key's `secret` once; only its SHA-256 is stored, so it cannot be shown again.
+        A publishable key needs `allowedOrigins` and cannot sign, run `signing` or render stored
+        templates; a secret key lists no origins. A project has at most 1,000 active keys.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [project]
+              properties:
+                project: { type: string }
+                name: { type: string, maxLength: 120 }
+                kind: { enum: [secret, publishable], default: secret }
+                operations: { type: array, items: { type: string }, description: "Defaults to the operations of the kind." }
+                allowedOrigins: { type: array, maxItems: 32, items: { type: string } }
+                ratePerMinute: { type: integer, minimum: 1, maximum: 1000000 }
+      responses:
+        "201":
+          description: The key, with its secret
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - { $ref: "#/components/schemas/AdminKey" }
+                  - type: object
+                    required: [secret]
+                    properties:
+                      secret: { type: string }
+        default: { $ref: "#/components/responses/Problem" }
+  /admin/v1/keys/{id}:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string } }
+    delete:
+      operationId: revokeKey
+      tags: [admin]
+      security: [{ adminToken: [] }]
+      summary: Revoke an API key
+      description: |
+        The key, and the render tickets it issued, stop working on this replica at once and on the
+        others within 5 seconds. Revoking twice answers 204 again.
+      responses:
+        "204": { description: Revoked }
+        default: { $ref: "#/components/responses/Problem" }
+  /admin/v1/projects/{id}/templates:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string } }
+    get:
+      operationId: listProjectTemplates
+      tags: [admin]
+      security: [{ adminToken: [] }]
+      summary: List a project's templates
+      parameters: [{ $ref: "#/components/parameters/AdminLimit" }, { $ref: "#/components/parameters/AdminAfter" }]
+      responses:
+        "200":
+          description: One page of templates
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [templates, next]
+                properties:
+                  templates:
+                    type: array
+                    items:
+                      type: object
+                      required: [id, latestRevision, activeRevision]
+                      properties:
+                        id: { type: string }
+                        latestRevision: { type: integer }
+                        activeRevision: { type: [integer, "null"] }
+                  next: { type: [string, "null"] }
+        default: { $ref: "#/components/responses/Problem" }
+  /admin/v1/projects/{id}/templates/{template}:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string } }
+      - { name: template, in: path, required: true, schema: { type: string, pattern: '^[a-z0-9][a-z0-9-]{0,63}$' } }
+    get:
+      operationId: getProjectTemplate
+      tags: [admin]
+      security: [{ adminToken: [] }]
+      summary: List a template's revisions
+      parameters:
+        - { name: revision, in: query, required: false, description: "Adds that revision's source as `template`.", schema: { type: integer, minimum: 1 } }
+      responses:
+        "200":
+          description: The revisions, newest first
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [project, id, revisions]
+                properties:
+                  project: { type: string }
+                  id: { type: string }
+                  revisions: { type: array, items: { $ref: "#/components/schemas/AdminTemplateRevision" } }
+                  template: { type: object, description: "The source of the revision asked for." }
+        default: { $ref: "#/components/responses/Problem" }
+    put:
+      operationId: putProjectTemplate
+      tags: [admin]
+      security: [{ adminToken: [] }]
+      summary: Store a template revision
+      description: |
+        The body is the template (UTF-8 JSON, at most 1 MiB). It is checked first: one that does not
+        compile is refused with 422 `invalid_template` and nothing is stored, so the active
+        revision keeps rendering. A new revision is inactive until it is activated; `activate=true`
+        does that in the same call. A project has at most its plan's `maxTemplates` templates (422
+        `limit_exceeded`) and a template keeps its 20 newest revisions.
+      parameters:
+        - { name: activate, in: query, required: false, schema: { type: boolean, default: false } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object }
+      responses:
+        "201":
+          description: The revision
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AdminTemplateRevision" }
+        default: { $ref: "#/components/responses/Problem" }
+  /admin/v1/projects/{id}/templates/{template}/activate:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string } }
+      - { name: template, in: path, required: true, schema: { type: string } }
+    post:
+      operationId: activateProjectTemplate
+      tags: [admin]
+      security: [{ adminToken: [] }]
+      summary: Make a revision the active one
+      description: The revision is checked again. Other replicas serve it within 5 seconds.
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                revision: { type: integer, minimum: 1, description: "The newest when omitted." }
+      responses:
+        "200":
+          description: The active revision
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [project, id, revision, active]
+                properties:
+                  project: { type: string }
+                  id: { type: string }
+                  revision: { type: integer }
+                  active: { const: true }
+        default: { $ref: "#/components/responses/Problem" }
+  /admin/v1/projects/{id}/templates/preview:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string } }
+    post:
+      operationId: previewProjectTemplateDraft
+      tags: [admin]
+      security: [{ adminToken: [] }]
+      summary: Preview a template draft without storing it
+      description: |
+        Checks the draft as a stored revision is checked (422 `invalid_template` with the same
+        diagnostic), expands it with `data` and answers as `POST /v1/preview` does. Nothing is
+        stored: no revision, no cache change, no row of usage, and the project's quota is not
+        used. It is bounded by the template size limit, the plan's request size, the preview
+        page and pixel limits, and the same worker isolation as `/v1/preview`; the admin shares
+        one slot of the render concurrency with every other preview, so previews cannot starve
+        renders. Only POST previews: a GET or PUT of `.../templates/preview` reads or stores a
+        template whose id is `preview`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [template, data]
+              properties:
+                template: { type: object, description: "The template JSON, up to 1 MiB." }
+                data: { type: object }
+                options: { $ref: "#/components/schemas/RasterOptions" }
+      responses:
+        "200":
+          description: The PDF as base64 and the PNG pages, as for `/v1/preview`.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Preview" }
+        default: { $ref: "#/components/responses/Problem" }
+  /admin/v1/projects/{id}/usage:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string } }
+    get:
+      operationId: getProjectUsage
+      tags: [admin]
+      security: [{ adminToken: [] }]
+      summary: A project's usage by day
+      description: |
+        Operations, pages and bytes of what the project's keys rendered, plus its durable jobs and
+        batch records that succeeded. The range is at most 366 days.
+      parameters:
+        - { name: from, in: query, required: false, description: "First day, defaults to the first of this month.", schema: { type: string, format: date } }
+        - { name: to, in: query, required: false, description: "Last day, defaults to today (UTC).", schema: { type: string, format: date } }
+      responses:
+        "200":
+          description: Usage
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AdminUsage" }
+        default: { $ref: "#/components/responses/Problem" }
 components:
   parameters:
+    AdminLimit: { name: limit, in: query, required: false, schema: { type: integer, minimum: 1, maximum: 200, default: 50 } }
+    AdminAfter: { name: after, in: query, required: false, description: "The `next` of the previous page.", schema: { type: string } }
+    StoreIdempotency:
+      name: Idempotency-Key
+      in: header
+      required: false
+      description: |
+        With `"store": true` only. The first request with a key saves its document; a repeated
+        request with the same key and the same path and body answers `200` with that document
+        without rendering again, so a retry never keeps two. The same key with another request,
+        or naming a document that has expired, is 409 `idempotency_conflict`. Keys belong to the
+        API key's project. Requests without `store` ignore it.
+      schema: { type: string, pattern: '^[A-Za-z0-9._-]{1,128}$' }
     JobIdempotency:
       name: Idempotency-Key
       in: header
       required: true
       schema: { type: string, pattern: '^[A-Za-z0-9._-]{1,128}$' }
   securitySchemes:
+    adminToken:
+      type: http
+      scheme: bearer
+      description: The token in the file `PRESSJET_ADMIN_TOKEN_FILE`. An API key is not accepted.
     apiKey:
       type: http
       scheme: bearer
@@ -1118,6 +1699,89 @@ components:
       description: Echoes a safe caller-provided id, or a new one. Present on every answer.
       schema: { type: string }
   schemas:
+    AdminPlanBody:
+      type: object
+      additionalProperties: false
+      properties:
+        monthlyOperations: { type: [integer, "null"], minimum: 0, maximum: 10000000000000, description: "Operations an organization may use each month; omitted for no limit." }
+        retentionDays: { type: integer, minimum: 0, maximum: 3650, default: 0 }
+        maxTemplates: { type: integer, minimum: 0, maximum: 10000, default: 100 }
+        maxRequestBytes: { type: integer, minimum: 1024, maximum: 1073741824, default: 16777216, description: "Lowers the server's request size for the plan's keys." }
+    AdminPlan:
+      type: object
+      required: [id, monthlyOperations, retentionDays, maxTemplates, maxRequestBytes]
+      properties:
+        id: { type: string }
+        monthlyOperations: { type: [integer, "null"] }
+        retentionDays: { type: integer }
+        maxTemplates: { type: integer }
+        maxRequestBytes: { type: integer }
+    AdminOrg:
+      type: object
+      required: [id, name, plan, createdAt]
+      properties:
+        id: { type: string }
+        name: { type: string }
+        plan: { type: string }
+        createdAt: { type: string, format: date-time }
+    AdminProject:
+      type: object
+      required: [id, org, name, createdAt]
+      properties:
+        id: { type: string }
+        org: { type: string }
+        name: { type: string }
+        createdAt: { type: string, format: date-time }
+    AdminKey:
+      type: object
+      required: [id, project, name, kind, operations, allowedOrigins, ratePerMinute, createdAt]
+      properties:
+        id: { type: string }
+        project: { type: string }
+        name: { type: string }
+        kind: { enum: [secret, publishable] }
+        operations: { type: array, items: { type: string } }
+        allowedOrigins: { type: array, items: { type: string } }
+        ratePerMinute: { type: [integer, "null"] }
+        createdAt: { type: string, format: date-time }
+        revokedAt: { type: [string, "null"], format: date-time, description: "Present when listing." }
+    AdminTemplateRevision:
+      type: object
+      required: [revision, digest, active, createdAt]
+      properties:
+        project: { type: string }
+        id: { type: string }
+        revision: { type: integer, minimum: 1 }
+        digest: { type: string, description: "The SHA-256 of the source, as `Pressjet-Template-Digest`." }
+        active: { type: boolean }
+        createdAt: { type: string, format: date-time }
+    AdminUsageCounts:
+      type: object
+      required: [operations, pages, bytes]
+      properties:
+        operations: { type: integer }
+        pages: { type: integer }
+        bytes: { type: integer }
+    AdminUsage:
+      type: object
+      required: [project, from, to, totals, days]
+      properties:
+        project: { type: string }
+        from: { type: string, format: date }
+        to: { type: string, format: date }
+        totals: { $ref: "#/components/schemas/AdminUsageCounts" }
+        days:
+          type: array
+          items:
+            allOf:
+              - { $ref: "#/components/schemas/AdminUsageCounts" }
+              - type: object
+                required: [day, byOperation]
+                properties:
+                  day: { type: string, format: date }
+                  byOperation:
+                    type: object
+                    additionalProperties: { $ref: "#/components/schemas/AdminUsageCounts" }
     SignatureValidationReport:
       type: object
       required: [valid, validationTime, signatures]
@@ -1606,6 +2270,108 @@ components:
           type: string
           description: For a link or `job-pdf` ticket, the path to open, ticket included.
         singleUse: { type: boolean }
+    Store:
+      type: boolean
+      default: false
+      description: |
+        `true` keeps the PDF as a saved document of the key's project and answers `201` with the
+        document instead of the PDF. Needs a secret key (not a render ticket) and the durable jobs
+        database (`PRESSJET_JOBS_DATABASE_URL`); without it 409 `storage_unavailable`. The PDF is
+        kept for `PRESSJET_ARTIFACT_RETENTION_DAYS` (7 by default; 0 keeps it until deleted).
+    DocumentMetadata:
+      type: object
+      maxProperties: 16
+      propertyNames: { minLength: 1, maxLength: 64 }
+      additionalProperties: { type: string, maxLength: 256 }
+      description: 'Your own labels for a saved document, kept and answered as given. Only with `"store": true`.'
+    DocumentId:
+      type: string
+      pattern: '^doc_[0-9a-f]{32}$'
+    Document:
+      type: object
+      additionalProperties: false
+      required: [id, bytes, sha256, pages, url, createdAt, expiresAt, metadata]
+      properties:
+        id: { $ref: "#/components/schemas/DocumentId" }
+        bytes: { type: integer, minimum: 0, description: The PDF's length. }
+        sha256: { type: string, pattern: '^[0-9a-f]{64}$', description: The PDF's SHA-256, in lowercase hexadecimal. }
+        pages: { type: integer, minimum: 1 }
+        url: { type: string, description: "The PDF's path: /v1/documents/{id}/pdf." }
+        createdAt: { type: string, format: date-time }
+        expiresAt:
+          type: [string, "null"]
+          format: date-time
+          description: When the document and its PDF are removed; null keeps them until deleted.
+        metadata: { $ref: "#/components/schemas/DocumentMetadata" }
+    BatchId:
+      type: string
+      pattern: '^bat_[0-9a-f]{32}$'
+    BatchRequest:
+      type: object
+      additionalProperties: false
+      required: [records, idempotencyKey]
+      properties:
+        version:
+          { $ref: "#/components/schemas/Version", description: "Optional here; the SDKs of some languages send it." }
+        records:
+          type: array
+          minItems: 1
+          maxItems: 10000
+          items: { type: object, description: "The record's data, as `data` of a template render." }
+        output:
+          enum: [files, merged]
+          default: files
+        idempotencyKey:
+          type: string
+          pattern: '^[A-Za-z0-9._-]{1,128}$'
+          description: The `Idempotency-Key` header is taken instead when this is absent.
+        webhook:
+          type: boolean
+          default: false
+          description: |
+            Sends one `batch.<state>` notice to the project's receiver when the batch finishes, if
+            the operator configured one for the project in `PRESSJET_JOBS_WEBHOOKS_FILE`; without
+            a receiver it is ignored.
+    BatchQueued:
+      type: object
+      additionalProperties: false
+      required: [id, state, total, output, url]
+      properties:
+        id: { $ref: "#/components/schemas/BatchId" }
+        state: { enum: [running, succeeded, partial, failed] }
+        total: { type: integer, minimum: 1, maximum: 10000 }
+        output: { enum: [files, merged] }
+        url: { type: string, description: "The batch's path: /v1/batches/{id}." }
+    BatchError:
+      type: object
+      additionalProperties: false
+      required: [index, code, detail]
+      properties:
+        index: { type: [integer, "null"], minimum: 0 }
+        code: { type: [string, "null"] }
+        detail: { type: [string, "null"] }
+    Batch:
+      type: object
+      additionalProperties: false
+      required: [id, state, output, total, succeeded, failed, errors, url, createdAt, finishedAt]
+      properties:
+        id: { $ref: "#/components/schemas/BatchId" }
+        state: { enum: [running, succeeded, partial, failed] }
+        output: { enum: [files, merged] }
+        total: { type: integer, minimum: 1, maximum: 10000 }
+        succeeded: { type: integer, minimum: 0 }
+        failed: { type: integer, minimum: 0 }
+        errors: { type: array, maxItems: 1000, items: { $ref: "#/components/schemas/BatchError" } }
+        documents:
+          type: array
+          items: { $ref: "#/components/schemas/DocumentId" }
+          description: With `files`, the documents of the records that succeeded, in record order.
+        merged:
+          $ref: "#/components/schemas/DocumentId"
+          description: With `merged`, the joined document once the batch has finished.
+        url: { type: string }
+        createdAt: { type: string, format: date-time }
+        finishedAt: { type: [string, "null"], format: date-time }
     Problem:
       type: object
       required: [type, title, status, code, requestId]
@@ -1639,6 +2405,9 @@ components:
             - invalid_idempotency_key
             - idempotency_conflict
             - job_quota
+            - quota_exceeded
+            - invalid_template
+            - storage_unavailable
             - invalid_document
             - limit_exceeded
             - render_timeout
@@ -1682,8 +2451,20 @@ components:
         maxBytes: { type: integer, description: "`prepared_pdf_too_large`: the largest PDF." }
         seq: { type: integer, minimum: 1, description: "`event_chain_broken`: the first event that does not verify." }
         diagnostics: { type: array, items: { type: object }, description: "`layout_invalid`: the template's layout errors." }
+        limit: { type: integer, description: "`quota_exceeded`: the organization's monthly operations." }
+        used: { type: integer, description: "`quota_exceeded`: the operations it has used this month." }
+        resetsAt: { type: string, format: date-time, description: "`quota_exceeded`: when the month ends and the count starts again (00:00 UTC on the 1st)." }
         requestId: { type: string }
   responses:
+    StoredDocument:
+      description: 'With `"store": true`, the saved document instead of the PDF.'
+      headers:
+        Location:
+          description: The document's path, /v1/documents/{id}.
+          schema: { type: string }
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Document" }
     Transition:
       description: The transition to store and perform.
       headers:

@@ -36,6 +36,7 @@ Pass `Authorization: Bearer <key>` with requests to protected routes. Use `Conte
 | `POST /v1/signing/*` | Prepare and advance a storage-neutral agreement (development). See the exact routes in [OpenAPI](../spec/openapi.yaml). |
 | `POST /mcp` | Discover and invoke the authenticated tool routes. [Agent guide](agents/README.md) |
 | `POST /v1/verify` | Verify a [PressJet page code](verification.md) |
+| `GET /v1/documents`, `GET`/`DELETE /v1/documents/{id}`, `GET /v1/documents/{id}/pdf` | List, read, delete and download [saved documents](#saved-documents) (development) |
 
 The separate PostgreSQL signing pilot has its own [route reference](signing-api.md).
 See [stored templates](self-hosting.md#render-a-stored-template) and [durable jobs](durable-jobs.md) for deployment-specific routes.
@@ -43,3 +44,30 @@ See [stored templates](self-hosting.md#render-a-stored-template) and [durable jo
 ## Handle responses
 
 PDF endpoints such as `/v1/generate` and `/v1/html` return `application/pdf`. Save or stream those bytes directly. Check the HTTP status before treating the body as a file. Failed requests return a problem document with a stable `code`. Log its request ID and use the [error reference](errors.md) to decide whether to change the input or retry.
+
+## Saved documents
+
+Add `"store": true` to a `/v1/generate`, `/v1/html` or `/v1/templates/{id}/render` request to keep the PDF on the server instead of receiving it. The answer is `201 Created` with a `Location` header and the document:
+
+```json
+{
+  "id": "doc_3f9a1c0e8b7d4a2f9c6e5b1d0a8f7e6c",
+  "bytes": 48213,
+  "sha256": "9f2c…",
+  "pages": 2,
+  "url": "/v1/documents/doc_3f9a1c0e8b7d4a2f9c6e5b1d0a8f7e6c/pdf",
+  "createdAt": "2026-12-05T10:00:00Z",
+  "expiresAt": "2026-12-12T10:00:00Z",
+  "metadata": { "customer": "acme" }
+}
+```
+
+- `metadata` is optional and only accepted with `"store": true`: an object of at most 16 keys of 1 to 64 characters, each with a string of at most 256 characters. It is kept and answered as given; PressJet does not read it.
+- `GET /v1/documents/{id}` answers the document, `GET /v1/documents/{id}/pdf` the PDF (the bytes `sha256` names), and `DELETE /v1/documents/{id}` removes the PDF from the store and then the document (`204`).
+- `GET /v1/documents?after=<id>&limit=<1-100>` lists the project's documents ordered by id, 20 by default. Pass the answer's `next` as `after` for the next page; `next` is `null` on the last one.
+- Documents belong to the API key's project. Another project's document answers `404 not_found`, exactly as an id that does not exist.
+- Saving needs a secret key (`403 forbidden` for a publishable key, `403 ticket_mismatch` for a render ticket) and the [durable jobs](durable-jobs.md) database, `PRESSJET_JOBS_DATABASE_URL`. Without it the server answers `409 storage_unavailable`; requests without `store` render as before.
+- PDFs are kept in the [artifact store](durable-jobs.md#where-pdfs-are-kept) under `<project>/<yyyy>/<mm>/<document id>.pdf` and expire with `PRESSJET_ARTIFACT_RETENTION_DAYS` (7 days by default; `0` keeps them until they are deleted). An expired document answers `404` and is removed by the next cleanup.
+- With `PRESSJET_ARTIFACT_REDIRECT=true`, `GET /v1/documents/{id}/pdf` answers `302` to a presigned URL valid for one hour, as job PDFs do.
+- Send an `Idempotency-Key` header (1 to 128 letters, digits, `.`, `_` or `-`) to make a saving request safe to retry. A repeated request with the same key, path and body answers `200` with the document the first one made, without rendering again. The same key with another request, or for a document that has expired, is `409 idempotency_conflict`. Keys belong to the API key's project. The SDKs send a new key for every call and keep it across their retries.
+- `metadata` keys and values cannot contain U+0000.
