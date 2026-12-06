@@ -2160,6 +2160,12 @@ mod tests {
     /// what assistive technology reads from the tagged content.
     #[cfg(feature = "charts")]
     fn tagged_text(pdf: &[u8]) -> String {
+        tagged_runs(pdf).join(" ")
+    }
+
+    /// The strings page 1 shows outside artifacts, one per text operator, in content order.
+    #[cfg(feature = "charts")]
+    fn tagged_runs(pdf: &[u8]) -> Vec<String> {
         use std::collections::BTreeMap;
 
         use lopdf::{Document, Object};
@@ -2217,7 +2223,7 @@ mod tests {
             }
         }
 
-        runs.join(" ")
+        runs
     }
 
     #[cfg(feature = "charts")]
@@ -2251,7 +2257,17 @@ mod tests {
             let tagged = tagged_text(&pdf);
 
             assert_eq!(tagged, "Sales Jan Feb Revenue 120 87", "{profile}");
-            assert!(has_structure(&pdf, b"/Figure") && has_structure(&pdf, b"/Table"));
+
+            // One figure, described once, and the table beside it rather than under it.
+            let elements = structure(&pdf);
+            let figures: Vec<_> = elements.iter().filter(|element| element.0 == "Figure").collect();
+            let tables: Vec<_> = elements.iter().filter(|element| element.0 == "Table").collect();
+
+            assert_eq!(figures.len(), 1, "{profile}: {elements:?}");
+            assert_eq!(figures[0].2.as_deref(), Some("Revenue by month"), "{profile}");
+            assert_eq!(tables.len(), 1, "{profile}: {elements:?}");
+            assert_eq!(tables[0].1, figures[0].1, "{profile}: siblings, {elements:?}");
+            assert!(elements.iter().all(|element| element.0 == "Figure" || element.2.is_none()));
 
             // Without alt, the chart is refused as any figure without alternative text.
             let refusal = generate(Some(&layout(None, profile)), None, &LIMITS)
@@ -2261,19 +2277,107 @@ mod tests {
         }
     }
 
-    /// Whether the PDF's objects name a structure type, such as `/Figure`.
+    /// Every structure element of a tagged PDF: its type, the object number of its parent
+    /// element (0 for the structure root) and its alternative text.
     #[cfg(feature = "charts")]
-    fn has_structure(pdf: &[u8], name: &[u8]) -> bool {
-        let pdf = lopdf::Document::load_mem(pdf).expect("a readable PDF");
+    fn structure(pdf: &[u8]) -> Vec<(String, u32, Option<String>)> {
+        use lopdf::{Dictionary, Document, Object};
 
-        pdf.objects.values().any(|object| {
-            object
-                .as_dict()
-                .ok()
-                .and_then(|dict| dict.get(b"S").ok())
-                .and_then(|kind| kind.as_name().ok())
-                == Some(&name[1..])
-        })
+        fn visit(
+            document: &Document,
+            kids: &Object,
+            parent: u32,
+            found: &mut Vec<(String, u32, Option<String>)>,
+        ) {
+            let (id, object) = match kids {
+                Object::Reference(id) => (id.0, document.get_object(*id).expect("an element")),
+                other => (0, other),
+            };
+
+            match object {
+                Object::Array(items) => {
+                    for item in items {
+                        visit(document, item, parent, found);
+                    }
+                }
+                Object::Dictionary(element) => element_of(document, element, id, parent, found),
+                _ => {}
+            }
+        }
+
+        fn element_of(
+            document: &Document,
+            element: &Dictionary,
+            id: u32,
+            parent: u32,
+            found: &mut Vec<(String, u32, Option<String>)>,
+        ) {
+            let Ok(kind) = element.get(b"S").and_then(Object::as_name) else { return };
+            let alt =
+                element.get(b"Alt").ok().and_then(|alt| alt.as_str().ok()).map(|bytes| match bytes
+                    .strip_prefix(&[0xfe, 0xff])
+                {
+                    Some(utf16) => String::from_utf16_lossy(
+                        &utf16
+                            .as_chunks::<2>()
+                            .0
+                            .iter()
+                            .map(|pair| u16::from_be_bytes(*pair))
+                            .collect::<Vec<_>>(),
+                    ),
+                    None => bytes.iter().map(|byte| char::from(*byte)).collect(),
+                });
+
+            found.push((String::from_utf8_lossy(kind).into_owned(), parent, alt));
+
+            if let Ok(kids) = element.get(b"K") {
+                visit(document, kids, id, found);
+            }
+        }
+
+        let document = Document::load_mem(pdf).expect("a readable PDF");
+        let root = document
+            .catalog()
+            .and_then(|catalog| catalog.get(b"StructTreeRoot"))
+            .and_then(|root| document.dereference(root))
+            .and_then(|(_, root)| root.as_dict())
+            .expect("a structure tree")
+            .clone();
+        let mut found = Vec::new();
+
+        if let Ok(kids) = root.get(b"K") {
+            visit(&document, kids, 0, &mut found);
+        }
+
+        found
+    }
+
+    #[cfg(feature = "charts")]
+    #[test]
+    fn a_data_table_holds_every_value_of_the_largest_chart() {
+        let values: Vec<f64> = (0..2_000).map(|index| f64::from((index % 61) - 30) * 1.5).collect();
+        let chart = node(
+            "chart",
+            json!({ "kind": "line", "alt": "A long series", "dataTable": true,
+            "series": [{ "name": "Load", "values": values }] }),
+            vec![],
+        );
+        let heading = node("text", json!({ "role": "heading", "level": 1 }), vec![json!("Load")]);
+        let mut layout = document(vec![heading, chart]);
+
+        layout["properties"] =
+            json!({ "title": "Fixture", "lang": "en", "conformance": "pdf-ua-1" });
+
+        let limits = Limits { maximum_nodes: 5_000, ..LIMITS };
+        let pdf = generate(Some(&layout), None, &limits).unwrap_or_else(|error| panic!("{error}"));
+        let runs = tagged_runs(&pdf);
+        let expected: Vec<String> =
+            values.iter().map(|value| super::chart::value_text(*value)).collect();
+        let cells = &runs[runs.iter().position(|run| run == "Load").expect("the heading") + 2..];
+
+        // The heading, the series' name heading its row, then every value whole, in order.
+        assert_eq!(runs[1], "Load");
+        assert_eq!(cells, expected.as_slice());
     }
 
     #[cfg(feature = "charts")]

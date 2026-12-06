@@ -30,16 +30,20 @@ fn polyline(points: impl IntoIterator<Item = (f64, f64)>) -> String {
     path
 }
 
-/// A dot of `radius` centered on `(x, y)`, as two arcs of a subpath.
-fn dot(x: f64, y: f64, radius: f64) -> String {
-    let radius = units(radius);
+/// Round dots of `radius` in `color` at `points`: each a line one hundredth of a point long with
+/// round caps, two path segments where a circle takes five.
+fn dots(
+    points: impl IntoIterator<Item = (f64, f64)>,
+    radius: f64,
+    color: &str,
+    opacity: &str,
+) -> String {
+    let path: String =
+        points.into_iter().map(|(x, y)| format!("M{} {}h1", units(x), units(y))).collect();
 
     format!(
-        "M{} {}a{radius} {radius} 0 1 0 {} 0a{radius} {radius} 0 1 0 {} 0",
-        units(x) - radius,
-        units(y),
-        2 * radius,
-        -2 * radius
+        "<path fill=\"none\" stroke=\"{color}\" stroke-opacity=\"{opacity}\" stroke-width=\"{}\" stroke-linecap=\"round\" d=\"{path}\"/>",
+        2 * units(radius)
     )
 }
 
@@ -78,7 +82,8 @@ pub(super) fn draw(chart: &Chart, area: Rect, drawing: &mut Drawing) -> Result<(
     let ticks = axis.tick_texts();
     let below = category_room(chart, drawing);
     let line = drawing.line_height();
-    let texts: Vec<Vec<String>> = if chart.value_labels {
+    // Labels of several series would collide where their lines meet: one series only.
+    let texts: Vec<Vec<String>> = if chart.value_labels && chart.series.len() == 1 {
         chart
             .series
             .iter()
@@ -130,13 +135,9 @@ pub(super) fn draw(chart: &Chart, area: Rect, drawing: &mut Drawing) -> Result<(
         }
 
         if count <= MARKED {
-            let dots: String = row
-                .iter()
-                .enumerate()
-                .map(|(place, value)| dot(x(place), y(*value), MARK))
-                .collect();
+            let points = row.iter().enumerate().map(|(place, value)| (x(place), y(*value)));
 
-            drawing.shapes.push_str(&format!("<path fill=\"{color}\" d=\"{dots}\"/>"));
+            drawing.shapes.push_str(&dots(points, MARK, color, "1"));
         }
     }
 
@@ -189,12 +190,9 @@ pub(super) fn scatter(chart: &Chart, area: Rect, drawing: &mut Drawing) -> Resul
             continue;
         }
 
-        let dots: String = series.values.iter().map(|(px, py)| dot(x(*px), y(*py), DOT)).collect();
+        let points = series.values.iter().map(|(px, py)| (x(*px), y(*py)));
 
-        drawing.shapes.push_str(&format!(
-            "<path fill=\"{}\" fill-opacity=\"0.85\" d=\"{dots}\"/>",
-            series.color
-        ));
+        drawing.shapes.push_str(&dots(points, DOT, &series.color, "0.85"));
     }
 
     drawing.lines(&[(plot.x, plot.bottom(), plot.right(), plot.bottom())], AXIS_COLOR, 0.75);

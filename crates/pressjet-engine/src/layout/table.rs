@@ -27,66 +27,38 @@ const COLUMN_KEYS: [&str; 4] = ["header", "width", "align", "style"];
 /// layout itself, not a copy; otherwise only the nodes on the way to a table are copied around
 /// the views each table becomes, and each table is read where it is rather than from a copy.
 pub(crate) fn rewrite(layout: &Value) -> Result<Cow<'_, Value>, String> {
-    rewrite_kind(layout, "table", table)
-}
-
-/// Replaces every table of a document the caller owns by its views, copying nothing else.
-pub(crate) fn rewrite_in_place(layout: &mut Value) -> Result<(), String> {
-    rewrite_kind_in_place(layout, "table", table)
-}
-
-/// What a node of a kind that is rewritten becomes, from the node and where it is.
-pub(crate) type Replace = fn(&Value, &str) -> Result<Value, String>;
-
-/// The document with every node of type `kind` replaced by what `replace` makes of it, copied
-/// as [`rewrite`] copies around tables.
-pub(crate) fn rewrite_kind<'v>(
-    layout: &'v Value,
-    kind: &str,
-    replace: Replace,
-) -> Result<Cow<'v, Value>, String> {
-    if !has_kind(layout, kind) {
+    if !has_table(layout) {
         return Ok(Cow::Borrowed(layout));
     }
 
-    Ok(match rewritten(layout, kind, replace, &mut String::new())? {
+    Ok(match rewritten(layout, &mut String::new())? {
         Some(copy) => Cow::Owned(copy),
         None => Cow::Borrowed(layout),
     })
 }
 
-/// Replaces every node of type `kind` of a document the caller owns by what `replace` makes of
-/// it, copying nothing else.
-pub(crate) fn rewrite_kind_in_place(
-    layout: &mut Value,
-    kind: &str,
-    replace: Replace,
-) -> Result<(), String> {
-    if !has_kind(layout, kind) {
+/// Replaces every table of a document the caller owns by its views, copying nothing else.
+pub(crate) fn rewrite_in_place(layout: &mut Value) -> Result<(), String> {
+    if !has_table(layout) {
         return Ok(());
     }
 
-    replace_kind(layout, kind, replace, &mut String::new())
+    replace_tables(layout, &mut String::new())
 }
 
-fn has_kind(node: &Value, kind: &str) -> bool {
-    node.get("type").and_then(Value::as_str) == Some(kind)
+fn has_table(node: &Value) -> bool {
+    node.get("type").and_then(Value::as_str) == Some("table")
         || node
             .get("children")
             .and_then(Value::as_array)
-            .is_some_and(|children| children.iter().any(|child| has_kind(child, kind)))
+            .is_some_and(|children| children.iter().any(has_table))
 }
 
-/// `node` with its nodes of type `kind` replaced, or `None` when it holds none. They are visited
-/// in the order [`replace_kind`] visits them, so the first refusal is the same.
-fn rewritten(
-    node: &Value,
-    kind: &str,
-    replace: Replace,
-    pointer: &mut String,
-) -> Result<Option<Value>, String> {
-    if node.get("type").and_then(Value::as_str) == Some(kind) {
-        return replace(node, pointer).map(Some);
+/// `node` with its tables replaced, or `None` when it holds no table. The tables are visited in
+/// the order [`replace_tables`] visits them, so the first refusal is the same.
+fn rewritten(node: &Value, pointer: &mut String) -> Result<Option<Value>, String> {
+    if node.get("type").and_then(Value::as_str) == Some("table") {
+        return table(node, pointer).map(Some);
     }
 
     let Some(children) = node.get("children").and_then(Value::as_array) else {
@@ -98,7 +70,7 @@ fn rewritten(
         let length = pointer.len();
 
         pointer.push_str(&format!("/children/{index}"));
-        let child = rewritten(child, kind, replace, pointer)?;
+        let child = rewritten(child, pointer)?;
         pointer.truncate(length);
 
         if let Some(child) = child {
@@ -133,14 +105,9 @@ fn rewritten(
     Ok(Some(Value::Object(copy)))
 }
 
-fn replace_kind(
-    node: &mut Value,
-    kind: &str,
-    replace: Replace,
-    pointer: &mut String,
-) -> Result<(), String> {
-    if node.get("type").and_then(Value::as_str) == Some(kind) {
-        *node = replace(node, pointer)?;
+fn replace_tables(node: &mut Value, pointer: &mut String) -> Result<(), String> {
+    if node.get("type").and_then(Value::as_str) == Some("table") {
+        *node = table(node, pointer)?;
 
         return Ok(());
     }
@@ -153,7 +120,7 @@ fn replace_kind(
         let length = pointer.len();
 
         pointer.push_str(&format!("/children/{index}"));
-        replace_kind(child, kind, replace, pointer)?;
+        replace_tables(child, pointer)?;
         pointer.truncate(length);
     }
 

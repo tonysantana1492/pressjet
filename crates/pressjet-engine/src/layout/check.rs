@@ -496,6 +496,43 @@ impl Lint<'_> {
         }
     }
 
+    /// Checks a chart node: its data and properties, its style, and its alternative text.
+    #[cfg(feature = "charts")]
+    fn chart(&mut self, value: &Value) {
+        if let Err(refusal) = super::chart::node(value) {
+            self.report.refuse(
+                &self.at(&refusal.suffix),
+                refusal.reason,
+                "A chart has a kind, categories and series (points for scatter), within 12 series, 2,000 values and 366 categories.",
+            );
+
+            return;
+        }
+
+        let properties = value.get("properties").and_then(Value::as_object);
+
+        if let Some(style) =
+            properties.and_then(|properties| properties.get("style")).and_then(Value::as_object)
+        {
+            self.style(style);
+        }
+
+        let described = properties
+            .and_then(|properties| properties.get("alt"))
+            .and_then(Value::as_str)
+            .is_some_and(|alt| !alt.trim().is_empty());
+
+        if let Some(profile) = self.accessible
+            && !described
+        {
+            self.report.refuse(
+                &self.at("/properties/alt"),
+                format!("{profile} needs alternative text for every chart"),
+                "Describe what the chart shows in its alt, such as its trend and its extremes.",
+            );
+        }
+    }
+
     fn node(&mut self, value: &Value, parent: Option<&str>, depth: usize) {
         let Some(node) = value.as_object() else {
             self.report.refuse(
@@ -525,17 +562,11 @@ impl Lint<'_> {
             return;
         }
 
-        // A chart is read as the figure it becomes; a mistake in its data is one finding.
+        // A chart is checked as a whole: a mistake in its data is one finding, at the chart. The
+        // nodes it is lowered to are the engine's, not the request's, and are not read here.
         #[cfg(feature = "charts")]
         if node.get("type").and_then(Value::as_str) == Some("chart") {
-            match super::chart::node(value) {
-                Ok(figure) => self.node(&figure, parent, depth),
-                Err(refusal) => self.report.refuse(
-                    &self.at(&refusal.suffix),
-                    refusal.reason,
-                    "A chart has a kind, categories and series (points for scatter), within 12 series, 2,000 values and 366 categories.",
-                ),
-            }
+            self.chart(value);
 
             return;
         }
@@ -623,7 +654,15 @@ impl Lint<'_> {
 
 /// The fix for a refusal the validator or the layout made.
 fn refusal_fix(reason: &str) -> &'static str {
-    const FIXES: [(&str, &str); 21] = [
+    const FIXES: [(&str, &str); 23] = [
+        (
+            "alternative text for every chart",
+            "Describe what the chart shows in its alt, such as its trend and its extremes.",
+        ),
+        (
+            "(in the chart drawn here)",
+            "The engine draws a chart's plot as SVG and its labels as nodes, which count toward the document's SVG and node budgets: draw fewer bars or points, use fewer charts per document, or split the document.",
+        ),
         (
             "unknown font family",
             "Use Helvetica, Times-Roman, Courier or Archivo, a family installed on the server, or one sent in the request's fonts. A list such as \"Brand, Archivo, sans-serif\" takes the first it has.",
@@ -1143,8 +1182,14 @@ impl Inspector<'_> {
         }
         let mut outside = inherited;
         let whole = whole || (node.kind != Kind::Page && !node.wrap);
+        // A label, plot or data table a chart was lowered to: the engine placed it inside the
+        // chart's box, so only the box passing the page is the request's to fix, at the chart.
+        // The invisible data table is never reported.
+        let generated = self.pointers.generated(node.id);
+        let chart = self.pointers.chart(node.id).is_some();
+        let hidden = generated && node.role == Some(tree::Role::Table);
 
-        if node.kind != Kind::Page {
+        if node.kind != Kind::Page && !hidden {
             let over = rect.beyond(&self.sheet);
             let passes = over.map(|amount| amount > TOLERANCE);
             let reported: [bool; 4] = std::array::from_fn(|side| passes[side] && !inherited[side]);
@@ -1153,7 +1198,9 @@ impl Inspector<'_> {
 
             if reported.contains(&true) {
                 let (phrase, details) = describe(over, reported);
-                let fix = if whole && (reported[TOP] || reported[BOTTOM]) {
+                let fix = if chart {
+                    "A chart is drawn at its style width and height and never splits: make it no larger than the page's content area."
+                } else if whole && (reported[TOP] || reported[BOTTOM]) {
                     "It is part of a block taller than the page that cannot be split (wrap: false, or an image). Remove wrap: false, or make the block shorter."
                 } else if reported[LEFT] || reported[RIGHT] {
                     "Make it fit the width: remove the fixed width, or give the part that should shrink flex: 1 so its text can wrap."
@@ -1169,9 +1216,9 @@ impl Inspector<'_> {
                     fix,
                     vec![("overflow", details)],
                 );
-            } else if let Some((holder, holder_rect)) =
-                parent.filter(|(holder, _)| holder.kind == Kind::View && !node.style.absolute)
-            {
+            } else if let Some((holder, holder_rect)) = parent.filter(|(holder, _)| {
+                holder.kind == Kind::View && !node.style.absolute && !generated
+            }) {
                 let over = rect.beyond(&holder_rect);
                 let passes = over.map(|amount| amount > TOLERANCE);
 
@@ -1195,6 +1242,7 @@ impl Inspector<'_> {
         }
 
         match node.kind {
+            Kind::Text if generated => self.glyphs(node),
             Kind::Text => {
                 self.glyphs(node);
                 self.broken_words(node);
@@ -1796,6 +1844,87 @@ mod tests {
             "{}",
             report(&unnamed)
         );
+    }
+
+    #[test]
+    fn findings_in_a_chart_name_the_chart_and_skip_the_engines_own_labels() {
+        let chart = |properties: Value| node("chart", properties, vec![]);
+        let months: Vec<String> = [
+            "January",
+            "February",
+            "March",
+            "April",
+            "May",
+            "June",
+            "July",
+            "August",
+            "September",
+            "October",
+            "November",
+            "December",
+        ]
+        .map(str::to_owned)
+        .to_vec();
+        let values: Vec<f64> = (0..12).map(|month| f64::from(month * 7 + 40)).collect();
+        let mut accessible = document(vec![
+            node("text", json!({ "role": "heading", "level": 1 }), vec![json!("Revenue")]),
+            chart(json!({ "kind": "bar", "alt": "Revenue by month", "categories": months,
+                "series": [{ "name": "Revenue", "values": values }], "dataTable": true })),
+        ]);
+
+        accessible["properties"] =
+            json!({ "title": "Charts", "lang": "en", "conformance": "pdf-ua-1" });
+        assert!(codes(&report(&accessible)).is_empty(), "{}", report(&accessible));
+
+        // A year of days in five series: the generated labels raise nothing.
+        let days: Vec<String> = (1..=366).map(|day| format!("Day {day}")).collect();
+        let series: Vec<Value> = (0..5)
+            .map(|index| json!({ "name": format!("Series {index}"),
+                "values": (0..366).map(|day| f64::from((day * (index + 3)) % 41)).collect::<Vec<f64>>() }))
+            .collect();
+        let crowded =
+            document(vec![chart(json!({ "kind": "bar", "alt": "Days", "categories": days,
+            "series": series, "valueLabels": true }))]);
+
+        assert!(codes(&report(&crowded)).is_empty(), "{}", report(&crowded));
+
+        // Plots share the document's SVG budget; the chart that passes it is named, with advice
+        // about charts.
+        // Each chart its own data, so no plot is shared.
+        let scatters: Vec<Value> = (0..6)
+            .map(|chart_index| {
+                let points: Vec<Value> = (0..2_000)
+                    .map(|index| json!([f64::from(index), f64::from((index + chart_index) % 97)]))
+                    .collect();
+
+                chart(json!({ "kind": "scatter", "alt": "Spread", "style": { "height": 100 },
+                    "points": [{ "name": "p", "values": points }] }))
+            })
+            .collect();
+        let budget = report(&document(scatters));
+        let diagnostics = budget["diagnostics"].as_array().expect("diagnostics");
+
+        assert_eq!(diagnostics.len(), 1, "{budget}");
+        assert_eq!(diagnostics[0]["code"], "limit_exceeded");
+        assert_eq!(diagnostics[0]["pointer"], "/children/0/children/4");
+        assert!(
+            diagnostics[0]["fix"].as_str().is_some_and(|fix| fix.contains("chart")),
+            "{budget}"
+        );
+
+        // A chart larger than the page is named, with advice about its size.
+        let huge = report(&document(vec![chart(json!({ "kind": "line", "alt": "Big",
+            "series": [{ "values": [1, 2, 3] }], "style": { "width": 1440, "height": 1440 } }))]));
+        let outside: Vec<&Value> = huge["diagnostics"]
+            .as_array()
+            .expect("diagnostics")
+            .iter()
+            .filter(|finding| finding["code"] == "outside_page")
+            .collect();
+
+        assert_eq!(outside.len(), 1, "{huge}");
+        assert_eq!(outside[0]["pointer"], "/children/0/children/0");
+        assert!(outside[0]["fix"].as_str().is_some_and(|fix| fix.starts_with("A chart")), "{huge}");
     }
 
     /// The `(code, pointer)` of every diagnostic, in order.

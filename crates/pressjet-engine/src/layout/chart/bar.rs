@@ -2,8 +2,8 @@
 
 use super::{
     AXIS_COLOR, Align, Chart, Drawing, GAP, INSIDE_COLOR, Label, Margins, Rect, Refusal, ValueAxis,
-    bottom_categories, bottom_ticks, category_room, fits, grid, left_categories, left_ticks,
-    refuse, title_room, units, value_text, vertical_plot,
+    bottom_categories, bottom_ticks, category_column, category_room, fits, grid, left_categories,
+    left_ticks, refuse, title_room, units, value_text, vertical_plot,
 };
 
 /// Up to this many bars are drawn as one `rect` each; more as one `path` per series, so the
@@ -161,12 +161,7 @@ fn horizontal(
     let ticks = axis.tick_texts();
     let line = drawing.line_height();
     let count = chart.positions() as f64;
-    let column = match &chart.categories {
-        Some(categories) if !categories.is_empty() => {
-            (drawing.widest(categories) + GAP).clamp(3.0 * drawing.font_size, area.width * 0.35)
-        }
-        _ => 0.0,
-    };
+    let column = category_column(chart, drawing, area);
     // The last tick label is centered on the plot's right edge.
     let overhang = ticks.last().map_or(0.0, |text| drawing.text_width(text) / 2.0);
     let below = line + GAP + title_room(chart, drawing);

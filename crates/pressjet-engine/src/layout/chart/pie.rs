@@ -69,11 +69,22 @@ pub(super) fn draw(chart: &Chart, area: Rect, drawing: &mut Drawing) -> Result<(
                 format!("<circle cx=\"{}\" cy=\"{}\" r=\"{r}\" fill=\"{color}\"/>", units(cx), units(cy))
             });
         } else {
-            let large = u8::from(share > 0.5);
-            let outer =
-                format!("{}A{r} {r} 0 {large} 1 {}", point(radius, start), point(radius, end));
+            // Each arc is drawn as two halves, so a slice just short of the whole, whose ends
+            // round to the same hundredth, still has an arc to draw.
+            let half = (start + end) / 2.0;
+            let outer = format!(
+                "{}A{r} {r} 0 0 1 {}A{r} {r} 0 0 1 {}",
+                point(radius, start),
+                point(radius, half),
+                point(radius, end)
+            );
             let path = if hole > 0.0 {
-                format!("M{outer}L{}A{h} {h} 0 {large} 0 {}Z", point(hole, end), point(hole, start))
+                format!(
+                    "M{outer}L{}A{h} {h} 0 0 0 {}A{h} {h} 0 0 0 {}Z",
+                    point(hole, end),
+                    point(hole, half),
+                    point(hole, start)
+                )
             } else {
                 format!("M{} {}L{outer}Z", units(cx), units(cy))
             };

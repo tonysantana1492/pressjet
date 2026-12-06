@@ -1925,7 +1925,7 @@
     },
     "chart": {
       "type": "object",
-      "description": "A bar, line, area, pie, donut or scatter chart. It becomes, before layout, a view with role figure and the chart's alt holding one svg node that draws the plot (shapes only) and text nodes with role artifact for its labels, so the figure reads as one unit; it never splits across pages. At most 12 series, 2,000 values across them and 366 categories; every value is a finite number. Tick labels and value labels are written with a fixed number of decimals and grouped thousands, the same on every platform.",
+      "description": "A bar, line, area, pie, donut or scatter chart. It becomes, as the document is read, a view holding one svg node with role figure and the chart's alt that draws the plot (shapes only), and text nodes with role artifact for its labels, so the chart reads as one figure; it never splits across pages. Findings about the nodes it becomes name the chart. At most 12 series, 2,000 values across them and 366 categories; every value is a finite number. Tick labels and value labels are written with a fixed number of decimals and grouped thousands, the same on every platform.",
       "additionalProperties": false,
       "required": [
         "type",
@@ -2063,7 +2063,7 @@
             "valueLabels": {
               "type": "boolean",
               "default": false,
-              "description": "Write each value at its bar, point or slice, where the room allows. Not for scatter charts."
+              "description": "Write each value at its bar, point or slice, where the room allows. Line and area charts show them only with a single series. Not for scatter charts."
             },
             "grid": {
               "type": "boolean",
@@ -2073,7 +2073,7 @@
             "dataTable": {
               "type": "boolean",
               "default": false,
-              "description": "Add an invisible table inside the figure, categories as header cells and one row per series, so tagged output carries the numbers."
+              "description": "Add an invisible table beside the plot, categories as header cells and one row per series, so tagged output carries every number. Its text is also found by text extraction and search."
             },
             "axis": {
               "type": "object",
