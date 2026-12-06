@@ -2,14 +2,7 @@
  "type": "document",
  "properties": {
   "title": "Freight services agreement QF-MSA-2026-118",
-  "lang": "en",
-  "verification": {
-   "id": "QF-MSA-2026-118",
-   "url": "https://verify.example/check",
-   "position": "bottom-right",
-   "size": 54,
-   "caption": true
-  }
+  "lang": "en"
  },
  "children": [
   {
@@ -17,9 +10,10 @@
    "properties": {
     "size": "A4",
     "style": {
-     "paddingTop": 56,
-     "paddingBottom": 56,
-     "paddingHorizontal": 56,
+     "paddingTop": 52,
+     "paddingBottom": 78,
+     "paddingLeft": 72,
+     "paddingRight": 56,
      "fontFamily": "Archivo",
      "fontSize": 9.5,
      "lineHeight": 1.45,
@@ -27,6 +21,253 @@
     }
    },
    "children": [
+    {
+     "type": "view",
+     "properties": {
+      "fixed": true,
+      "style": {
+       "position": "absolute",
+       "left": -320.0,
+       "top": 409.0,
+       "width": 700,
+       "height": 24,
+       "transform": "rotate(-90deg)"
+      }
+     },
+     "children": [
+      {
+       "type": "barcode",
+       "properties": {
+        "format": "pdf417",
+        "columns": 22,
+        "errorCorrection": 2,
+        "value": "QF-MSA-2026-118|P{pageNumber}/{totalPages}|SHA256:61a50fdb8e9d94d18cfe5f88a03475ec0207a269",
+        "alt": "Document code: QF-MSA-2026-118, page and source digest",
+        "style": {
+         "width": 700,
+         "height": 24
+        }
+       },
+       "children": []
+      }
+     ]
+    },
+    {
+     "type": "view",
+     "properties": {
+      "fixed": true,
+      "style": {
+       "position": "absolute",
+       "left": -303.0,
+       "top": 416,
+       "width": 700,
+       "height": 10,
+       "transform": "rotate(-90deg)",
+       "alignItems": "center"
+      }
+     },
+     "children": [
+      {
+       "type": "text",
+       "properties": {
+        "pageNumberText": "QF-MSA-2026-118 · page {pageNumber} of {totalPages} · SHA-256 61a50fdb8e9d94d1",
+        "style": {
+         "fontSize": 6,
+         "color": "#5b6b66",
+         "letterSpacing": 0.4
+        }
+       },
+       "children": [
+        ""
+       ]
+      }
+     ]
+    },
+    {
+     "type": "view",
+     "properties": {
+      "fixed": true,
+      "style": {
+       "position": "absolute",
+       "bottom": 26,
+       "left": 72,
+       "right": 56,
+       "flexDirection": "row",
+       "alignItems": "flex-end",
+       "gap": 10,
+       "paddingTop": 8,
+       "borderTopWidth": 0.75,
+       "borderTopColor": "#e3e7e5"
+      }
+     },
+     "children": [
+      {
+       "type": "view",
+       "properties": {
+        "style": {
+         "flex": 1
+        }
+       },
+       "children": [
+        {
+         "type": "text",
+         "properties": {
+          "style": {
+           "fontSize": 7.5,
+           "color": "#5b6b66"
+          }
+         },
+         "children": [
+          "QF-MSA-2026-118 · Freight services agreement"
+         ]
+        },
+        {
+         "type": "text",
+         "properties": {
+          "pageNumberText": "Page {pageNumber} of {totalPages}",
+          "style": {
+           "fontSize": 7.5,
+           "color": "#5b6b66",
+           "marginTop": 2
+          }
+         },
+         "children": [
+          ""
+         ]
+        }
+       ]
+      },
+      {
+       "type": "text",
+       "properties": {
+        "style": {
+         "fontSize": 6.5,
+         "letterSpacing": 1,
+         "color": "#5b6b66",
+         "fontWeight": 700,
+         "marginBottom": 14
+        }
+       },
+       "children": [
+        "INITIALS"
+       ]
+      },
+      {
+       "type": "view",
+       "properties": {
+        "style": {
+         "alignItems": "center"
+        }
+       },
+       "children": [
+        {
+         "type": "view",
+         "properties": {
+          "id": "init-1",
+          "style": {
+           "width": 52,
+           "height": 26,
+           "borderWidth": 0.75,
+           "borderColor": "#b9c2bf",
+           "borderStyle": "dashed",
+           "borderRadius": 3
+          }
+         },
+         "children": []
+        },
+        {
+         "type": "text",
+         "properties": {
+          "style": {
+           "fontSize": 6.5,
+           "color": "#5b6b66",
+           "marginTop": 2
+          }
+         },
+         "children": [
+          "Carrier"
+         ]
+        }
+       ]
+      },
+      {
+       "type": "view",
+       "properties": {
+        "style": {
+         "alignItems": "center"
+        }
+       },
+       "children": [
+        {
+         "type": "view",
+         "properties": {
+          "id": "init-2",
+          "style": {
+           "width": 52,
+           "height": 26,
+           "borderWidth": 0.75,
+           "borderColor": "#b9c2bf",
+           "borderStyle": "dashed",
+           "borderRadius": 3
+          }
+         },
+         "children": []
+        },
+        {
+         "type": "text",
+         "properties": {
+          "style": {
+           "fontSize": 6.5,
+           "color": "#5b6b66",
+           "marginTop": 2
+          }
+         },
+         "children": [
+          "Customer"
+         ]
+        }
+       ]
+      },
+      {
+       "type": "view",
+       "properties": {
+        "style": {
+         "alignItems": "center"
+        }
+       },
+       "children": [
+        {
+         "type": "view",
+         "properties": {
+          "id": "init-3",
+          "style": {
+           "width": 52,
+           "height": 26,
+           "borderWidth": 0.75,
+           "borderColor": "#b9c2bf",
+           "borderStyle": "dashed",
+           "borderRadius": 3
+          }
+         },
+         "children": []
+        },
+        {
+         "type": "text",
+         "properties": {
+          "style": {
+           "fontSize": 6.5,
+           "color": "#5b6b66",
+           "marginTop": 2
+          }
+         },
+         "children": [
+          "Guarantor"
+         ]
+        }
+       ]
+      }
+     ]
+    },
     {
      "type": "view",
      "properties": {
@@ -90,7 +331,7 @@
        "fontSize": 24,
        "fontWeight": 700,
        "letterSpacing": -0.5,
-       "marginTop": 24
+       "marginTop": 22
       }
      },
      "children": [
@@ -103,12 +344,185 @@
       "style": {
        "color": "#5b6b66",
        "fontSize": 10.5,
-       "marginTop": 4,
-       "marginBottom": 10
+       "marginTop": 3,
+       "marginBottom": 12
       }
      },
      "children": [
-      "Between Quayside Freight B.V. (the Carrier) and Harbor Supply B.V. (the Customer), effective 1 November 2026."
+      "Effective 1 December 2026, between the three parties below."
+     ]
+    },
+    {
+     "type": "view",
+     "properties": {
+      "style": {
+       "flexDirection": "row",
+       "gap": 8
+      }
+     },
+     "children": [
+      {
+       "type": "view",
+       "properties": {
+        "style": {
+         "flex": 1,
+         "padding": 9,
+         "backgroundColor": "#f6f7f6",
+         "borderTopWidth": 2,
+         "borderTopColor": "#ff6038"
+        }
+       },
+       "children": [
+        {
+         "type": "text",
+         "properties": {
+          "style": {
+           "fontSize": 6.5,
+           "letterSpacing": 1,
+           "color": "#ff6038",
+           "fontWeight": 700
+          }
+         },
+         "children": [
+          "CARRIER"
+         ]
+        },
+        {
+         "type": "text",
+         "properties": {
+          "style": {
+           "fontWeight": 700,
+           "fontSize": 9.5,
+           "marginTop": 3
+          }
+         },
+         "children": [
+          "Quayside Freight B.V."
+         ]
+        },
+        {
+         "type": "text",
+         "properties": {
+          "style": {
+           "fontSize": 8,
+           "color": "#5b6b66",
+           "marginTop": 1
+          }
+         },
+         "children": [
+          "Marta de Vries, Managing Director"
+         ]
+        }
+       ]
+      },
+      {
+       "type": "view",
+       "properties": {
+        "style": {
+         "flex": 1,
+         "padding": 9,
+         "backgroundColor": "#f6f7f6",
+         "borderTopWidth": 2,
+         "borderTopColor": "#ff6038"
+        }
+       },
+       "children": [
+        {
+         "type": "text",
+         "properties": {
+          "style": {
+           "fontSize": 6.5,
+           "letterSpacing": 1,
+           "color": "#ff6038",
+           "fontWeight": 700
+          }
+         },
+         "children": [
+          "CUSTOMER"
+         ]
+        },
+        {
+         "type": "text",
+         "properties": {
+          "style": {
+           "fontWeight": 700,
+           "fontSize": 9.5,
+           "marginTop": 3
+          }
+         },
+         "children": [
+          "Harbor Supply B.V."
+         ]
+        },
+        {
+         "type": "text",
+         "properties": {
+          "style": {
+           "fontSize": 8,
+           "color": "#5b6b66",
+           "marginTop": 1
+          }
+         },
+         "children": [
+          "Jonas Peeters, Head of Procurement"
+         ]
+        }
+       ]
+      },
+      {
+       "type": "view",
+       "properties": {
+        "style": {
+         "flex": 1,
+         "padding": 9,
+         "backgroundColor": "#f6f7f6",
+         "borderTopWidth": 2,
+         "borderTopColor": "#ff6038"
+        }
+       },
+       "children": [
+        {
+         "type": "text",
+         "properties": {
+          "style": {
+           "fontSize": 6.5,
+           "letterSpacing": 1,
+           "color": "#ff6038",
+           "fontWeight": 700
+          }
+         },
+         "children": [
+          "GUARANTOR"
+         ]
+        },
+        {
+         "type": "text",
+         "properties": {
+          "style": {
+           "fontWeight": 700,
+           "fontSize": 9.5,
+           "marginTop": 3
+          }
+         },
+         "children": [
+          "Baltic Tools Sp. z o.o."
+         ]
+        },
+        {
+         "type": "text",
+         "properties": {
+          "style": {
+           "fontSize": 8,
+           "color": "#5b6b66",
+           "marginTop": 1
+          }
+         },
+         "children": [
+          "Elena Kowalska, Finance Director"
+         ]
+        }
+       ]
+      }
      ]
     },
     {
@@ -117,7 +531,7 @@
       "style": {
        "flexDirection": "row",
        "gap": 10,
-       "marginTop": 8
+       "marginTop": 9
       }
      },
      "children": [
@@ -127,7 +541,7 @@
         "style": {
          "fontWeight": 700,
          "color": "#ff6038",
-         "width": 14
+         "width": 16
         }
        },
        "children": [
@@ -157,11 +571,11 @@
          "type": "text",
          "properties": {
           "style": {
-           "marginTop": 2
+           "marginTop": 1
           }
          },
          "children": [
-          "The Carrier shall transport the Customer's consignments between the lanes listed in Schedule A, collecting each consignment within the agreed pickup window and delivering it to the named consignee."
+          "The Carrier shall transport the Customer's consignments on the lanes listed in Schedule A, collect each consignment within the agreed pickup window and deliver it to the named consignee together with its transport documents."
          ]
         }
        ]
@@ -174,7 +588,7 @@
       "style": {
        "flexDirection": "row",
        "gap": 10,
-       "marginTop": 8
+       "marginTop": 9
       }
      },
      "children": [
@@ -184,11 +598,68 @@
         "style": {
          "fontWeight": 700,
          "color": "#ff6038",
-         "width": 14
+         "width": 16
         }
        },
        "children": [
         "2."
+       ]
+      },
+      {
+       "type": "view",
+       "properties": {
+        "style": {
+         "flex": 1
+        }
+       },
+       "children": [
+        {
+         "type": "text",
+         "properties": {
+          "style": {
+           "fontWeight": 700
+          }
+         },
+         "children": [
+          "Service levels"
+         ]
+        },
+        {
+         "type": "text",
+         "properties": {
+          "style": {
+           "marginTop": 1
+          }
+         },
+         "children": [
+          "The Carrier shall deliver at least 95% of consignments within the transit times of Schedule A in each calendar quarter, measured from collection to proof of delivery. Below that level the Customer earns the service credits of Schedule C."
+         ]
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "type": "view",
+     "properties": {
+      "style": {
+       "flexDirection": "row",
+       "gap": 10,
+       "marginTop": 9
+      }
+     },
+     "children": [
+      {
+       "type": "text",
+       "properties": {
+        "style": {
+         "fontWeight": 700,
+         "color": "#ff6038",
+         "width": 16
+        }
+       },
+       "children": [
+        "3."
        ]
       },
       {
@@ -214,11 +685,11 @@
          "type": "text",
          "properties": {
           "style": {
-           "marginTop": 2
+           "marginTop": 1
           }
          },
          "children": [
-          "Rates are those in Schedule B. The Carrier invoices weekly; the Customer pays each invoice within thirty days of its date. Late payments accrue interest at the statutory rate."
+          "Rates are those in Schedule B and are fixed for the first term. The Carrier invoices weekly; the Customer pays each invoice within thirty days of its date. Late payments accrue interest at the statutory commercial rate."
          ]
         }
        ]
@@ -231,7 +702,7 @@
       "style": {
        "flexDirection": "row",
        "gap": 10,
-       "marginTop": 8
+       "marginTop": 9
       }
      },
      "children": [
@@ -241,11 +712,68 @@
         "style": {
          "fontWeight": 700,
          "color": "#ff6038",
-         "width": 14
+         "width": 16
         }
        },
        "children": [
-        "3."
+        "4."
+       ]
+      },
+      {
+       "type": "view",
+       "properties": {
+        "style": {
+         "flex": 1
+        }
+       },
+       "children": [
+        {
+         "type": "text",
+         "properties": {
+          "style": {
+           "fontWeight": 700
+          }
+         },
+         "children": [
+          "Fuel and tolls"
+         ]
+        },
+        {
+         "type": "text",
+         "properties": {
+          "style": {
+           "marginTop": 1
+          }
+         },
+         "children": [
+          "A fuel surcharge applies each month according to the index in Schedule B. Road tolls are passed through at cost and itemised on each invoice."
+         ]
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "type": "view",
+     "properties": {
+      "style": {
+       "flexDirection": "row",
+       "gap": 10,
+       "marginTop": 9
+      }
+     },
+     "children": [
+      {
+       "type": "text",
+       "properties": {
+        "style": {
+         "fontWeight": 700,
+         "color": "#ff6038",
+         "width": 16
+        }
+       },
+       "children": [
+        "5."
        ]
       },
       {
@@ -271,11 +799,11 @@
          "type": "text",
          "properties": {
           "style": {
-           "marginTop": 2
+           "marginTop": 1
           }
          },
          "children": [
-          "The Carrier's liability for loss or damage is governed by the CMR Convention and limited to 8.33 SDR per kilogram of gross weight, unless a higher value is declared in writing before collection."
+          "The Carrier's liability for loss of or damage to goods is governed by the CMR Convention and limited to 8.33 SDR per kilogram of gross weight, unless a higher value is declared in writing before collection and the agreed supplement is paid."
          ]
         }
        ]
@@ -288,7 +816,7 @@
       "style": {
        "flexDirection": "row",
        "gap": 10,
-       "marginTop": 8
+       "marginTop": 9
       }
      },
      "children": [
@@ -298,11 +826,182 @@
         "style": {
          "fontWeight": 700,
          "color": "#ff6038",
-         "width": 14
+         "width": 16
         }
        },
        "children": [
-        "4."
+        "6."
+       ]
+      },
+      {
+       "type": "view",
+       "properties": {
+        "style": {
+         "flex": 1
+        }
+       },
+       "children": [
+        {
+         "type": "text",
+         "properties": {
+          "style": {
+           "fontWeight": 700
+          }
+         },
+         "children": [
+          "Insurance"
+         ]
+        },
+        {
+         "type": "text",
+         "properties": {
+          "style": {
+           "marginTop": 1
+          }
+         },
+         "children": [
+          "The Carrier maintains carrier's liability insurance of at least EUR 1,000,000 per event and provides a certificate of insurance on request."
+         ]
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "type": "view",
+     "properties": {
+      "style": {
+       "flexDirection": "row",
+       "gap": 10,
+       "marginTop": 9
+      }
+     },
+     "children": [
+      {
+       "type": "text",
+       "properties": {
+        "style": {
+         "fontWeight": 700,
+         "color": "#ff6038",
+         "width": 16
+        }
+       },
+       "children": [
+        "7."
+       ]
+      },
+      {
+       "type": "view",
+       "properties": {
+        "style": {
+         "flex": 1
+        }
+       },
+       "children": [
+        {
+         "type": "text",
+         "properties": {
+          "style": {
+           "fontWeight": 700
+          }
+         },
+         "children": [
+          "Guarantee"
+         ]
+        },
+        {
+         "type": "text",
+         "properties": {
+          "style": {
+           "marginTop": 1
+          }
+         },
+         "children": [
+          "The Guarantor guarantees the Customer's payment obligations under this agreement up to EUR 250,000 and waives any requirement that the Carrier first pursue the Customer."
+         ]
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "type": "view",
+     "properties": {
+      "style": {
+       "flexDirection": "row",
+       "gap": 10,
+       "marginTop": 9
+      }
+     },
+     "children": [
+      {
+       "type": "text",
+       "properties": {
+        "style": {
+         "fontWeight": 700,
+         "color": "#ff6038",
+         "width": 16
+        }
+       },
+       "children": [
+        "8."
+       ]
+      },
+      {
+       "type": "view",
+       "properties": {
+        "style": {
+         "flex": 1
+        }
+       },
+       "children": [
+        {
+         "type": "text",
+         "properties": {
+          "style": {
+           "fontWeight": 700
+          }
+         },
+         "children": [
+          "Confidentiality"
+         ]
+        },
+        {
+         "type": "text",
+         "properties": {
+          "style": {
+           "marginTop": 1
+          }
+         },
+         "children": [
+          "Each party keeps the other's rates, volumes and customer data confidential during this agreement and for three years after it ends."
+         ]
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "type": "view",
+     "properties": {
+      "style": {
+       "flexDirection": "row",
+       "gap": 10,
+       "marginTop": 9
+      }
+     },
+     "children": [
+      {
+       "type": "text",
+       "properties": {
+        "style": {
+         "fontWeight": 700,
+         "color": "#ff6038",
+         "width": 16
+        }
+       },
+       "children": [
+        "9."
        ]
       },
       {
@@ -328,11 +1027,11 @@
          "type": "text",
          "properties": {
           "style": {
-           "marginTop": 2
+           "marginTop": 1
           }
          },
          "children": [
-          "This agreement runs for twelve months from the effective date and renews for successive twelve-month terms unless either party gives sixty days' written notice."
+          "This agreement runs for twelve months from the effective date and renews for successive twelve-month terms unless a party gives sixty days' written notice. Either party may terminate at once for a material breach not cured within thirty days of notice."
          ]
         }
        ]
@@ -345,7 +1044,7 @@
       "style": {
        "flexDirection": "row",
        "gap": 10,
-       "marginTop": 8
+       "marginTop": 9
       }
      },
      "children": [
@@ -355,11 +1054,11 @@
         "style": {
          "fontWeight": 700,
          "color": "#ff6038",
-         "width": 14
+         "width": 16
         }
        },
        "children": [
-        "5."
+        "10."
        ]
       },
       {
@@ -385,11 +1084,11 @@
          "type": "text",
          "properties": {
           "style": {
-           "marginTop": 2
+           "marginTop": 1
           }
          },
          "children": [
-          "This agreement is governed by the laws of the Netherlands. The courts of Rotterdam have exclusive jurisdiction."
+          "This agreement is governed by the laws of the Netherlands. The courts of Rotterdam have exclusive jurisdiction over any dispute arising from it."
          ]
         }
        ]
@@ -397,25 +1096,191 @@
      ]
     },
     {
+     "type": "text",
+     "properties": {
+      "keepWithNext": true,
+      "style": {
+       "fontSize": 18,
+       "fontWeight": 700,
+       "marginTop": 20
+      }
+     },
+     "children": [
+      "Signatures"
+     ]
+    },
+    {
+     "type": "text",
+     "properties": {
+      "style": {
+       "color": "#5b6b66",
+       "marginTop": 4,
+       "marginBottom": 8
+      }
+     },
+     "children": [
+      "Each party signs below and initials every page. PressJet records each acceptance, draws the marks, then certifies the whole PDF once with Quayside Freight's certificate and issues a signed evidence file."
+     ]
+    },
+    {
      "type": "view",
      "properties": {
       "style": {
-       "marginTop": 18,
-       "padding": 10,
-       "backgroundColor": "#ffefe0",
-       "borderRadius": 6
+       "flexDirection": "row",
+       "gap": 18,
+       "paddingVertical": 14,
+       "borderBottomWidth": 0.75,
+       "borderBottomColor": "#e3e7e5"
       }
      },
      "children": [
       {
-       "type": "text",
+       "type": "view",
        "properties": {
         "style": {
-         "fontSize": 8.5
+         "width": 18,
+         "height": 18,
+         "borderRadius": 9,
+         "backgroundColor": "#172822",
+         "alignItems": "center",
+         "justifyContent": "center",
+         "marginTop": 2
         }
        },
        "children": [
-        "Signed electronically with PAdES signatures. Each signature covers the whole document; any later change invalidates it."
+        {
+         "type": "text",
+         "properties": {
+          "style": {
+           "color": "#ffffff",
+           "fontWeight": 700,
+           "fontSize": 8.5
+          }
+         },
+         "children": [
+          "1"
+         ]
+        }
+       ]
+      },
+      {
+       "type": "view",
+       "properties": {
+        "style": {
+         "width": 230
+        }
+       },
+       "children": [
+        {
+         "type": "view",
+         "properties": {
+          "id": "sig-1",
+          "style": {
+           "width": 230,
+           "height": 62
+          }
+         },
+         "children": []
+        },
+        {
+         "type": "view",
+         "properties": {
+          "style": {
+           "borderTopWidth": 1,
+           "borderTopColor": "#172822",
+           "paddingTop": 3
+          }
+         },
+         "children": [
+          {
+           "type": "text",
+           "properties": {
+            "style": {
+             "fontSize": 7,
+             "color": "#5b6b66"
+            }
+           },
+           "children": [
+            "Signature of the carrier"
+           ]
+          }
+         ]
+        }
+       ]
+      },
+      {
+       "type": "view",
+       "properties": {
+        "style": {
+         "flex": 1,
+         "paddingTop": 6
+        }
+       },
+       "children": [
+        {
+         "type": "text",
+         "properties": {
+          "style": {
+           "fontSize": 6.5,
+           "letterSpacing": 1,
+           "color": "#ff6038",
+           "fontWeight": 700
+          }
+         },
+         "children": [
+          "CARRIER"
+         ]
+        },
+        {
+         "type": "text",
+         "properties": {
+          "style": {
+           "fontWeight": 700,
+           "fontSize": 11,
+           "marginTop": 2
+          }
+         },
+         "children": [
+          "Marta de Vries"
+         ]
+        },
+        {
+         "type": "text",
+         "properties": {
+          "style": {
+           "fontSize": 8.5,
+           "color": "#5b6b66"
+          }
+         },
+         "children": [
+          "Managing Director"
+         ]
+        },
+        {
+         "type": "text",
+         "properties": {
+          "style": {
+           "fontSize": 8.5,
+           "color": "#5b6b66"
+          }
+         },
+         "children": [
+          "Quayside Freight B.V."
+         ]
+        },
+        {
+         "type": "text",
+         "properties": {
+          "style": {
+           "fontSize": 7.5,
+           "color": "#5b6b66",
+           "marginTop": 4
+          }
+         },
+         "children": [
+          "Signs first"
+         ]
+        }
        ]
       }
      ]
@@ -425,8 +1290,10 @@
      "properties": {
       "style": {
        "flexDirection": "row",
-       "gap": 28,
-       "marginTop": 22
+       "gap": 18,
+       "paddingVertical": 14,
+       "borderBottomWidth": 0.75,
+       "borderBottomColor": "#e3e7e5"
       }
      },
      "children": [
@@ -434,7 +1301,13 @@
        "type": "view",
        "properties": {
         "style": {
-         "flex": 1
+         "width": 18,
+         "height": 18,
+         "borderRadius": 9,
+         "backgroundColor": "#172822",
+         "alignItems": "center",
+         "justifyContent": "center",
+         "marginTop": 2
         }
        },
        "children": [
@@ -442,26 +1315,32 @@
          "type": "text",
          "properties": {
           "style": {
-           "fontSize": 7,
-           "letterSpacing": 1,
-           "color": "#5b6b66",
-           "fontWeight": 700
+           "color": "#ffffff",
+           "fontWeight": 700,
+           "fontSize": 8.5
           }
          },
          "children": [
-          "CARRIER"
+          "2"
          ]
-        },
+        }
+       ]
+      },
+      {
+       "type": "view",
+       "properties": {
+        "style": {
+         "width": 230
+        }
+       },
+       "children": [
         {
-         "type": "field",
+         "type": "view",
          "properties": {
-          "kind": "signature",
-          "name": "carrier",
-          "label": "Carrier signature",
+          "id": "sig-2",
           "style": {
-           "width": 215,
-           "height": 70,
-           "marginTop": 6
+           "width": 230,
+           "height": 62
           }
          },
          "children": []
@@ -470,7 +1349,9 @@
          "type": "view",
          "properties": {
           "style": {
-           "marginTop": 6
+           "borderTopWidth": 1,
+           "borderTopColor": "#172822",
+           "paddingTop": 3
           }
          },
          "children": [
@@ -478,28 +1359,283 @@
            "type": "text",
            "properties": {
             "style": {
-             "fontWeight": 700
+             "fontSize": 7,
+             "color": "#5b6b66"
             }
            },
            "children": [
-            "Marta de Vries"
-           ]
-          },
-          {
-           "type": "text",
-           "properties": {
-            "style": {
-             "color": "#5b6b66",
-             "fontSize": 8.5
-            }
-           },
-           "children": [
-            "Carrier"
+            "Signature of the customer"
            ]
           }
          ]
         }
        ]
+      },
+      {
+       "type": "view",
+       "properties": {
+        "style": {
+         "flex": 1,
+         "paddingTop": 6
+        }
+       },
+       "children": [
+        {
+         "type": "text",
+         "properties": {
+          "style": {
+           "fontSize": 6.5,
+           "letterSpacing": 1,
+           "color": "#ff6038",
+           "fontWeight": 700
+          }
+         },
+         "children": [
+          "CUSTOMER"
+         ]
+        },
+        {
+         "type": "text",
+         "properties": {
+          "style": {
+           "fontWeight": 700,
+           "fontSize": 11,
+           "marginTop": 2
+          }
+         },
+         "children": [
+          "Jonas Peeters"
+         ]
+        },
+        {
+         "type": "text",
+         "properties": {
+          "style": {
+           "fontSize": 8.5,
+           "color": "#5b6b66"
+          }
+         },
+         "children": [
+          "Head of Procurement"
+         ]
+        },
+        {
+         "type": "text",
+         "properties": {
+          "style": {
+           "fontSize": 8.5,
+           "color": "#5b6b66"
+          }
+         },
+         "children": [
+          "Harbor Supply B.V."
+         ]
+        },
+        {
+         "type": "text",
+         "properties": {
+          "style": {
+           "fontSize": 7.5,
+           "color": "#5b6b66",
+           "marginTop": 4
+          }
+         },
+         "children": [
+          "Signs second"
+         ]
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "type": "view",
+     "properties": {
+      "style": {
+       "flexDirection": "row",
+       "gap": 18,
+       "paddingVertical": 14,
+       "borderBottomWidth": 0.75,
+       "borderBottomColor": "#e3e7e5"
+      }
+     },
+     "children": [
+      {
+       "type": "view",
+       "properties": {
+        "style": {
+         "width": 18,
+         "height": 18,
+         "borderRadius": 9,
+         "backgroundColor": "#172822",
+         "alignItems": "center",
+         "justifyContent": "center",
+         "marginTop": 2
+        }
+       },
+       "children": [
+        {
+         "type": "text",
+         "properties": {
+          "style": {
+           "color": "#ffffff",
+           "fontWeight": 700,
+           "fontSize": 8.5
+          }
+         },
+         "children": [
+          "3"
+         ]
+        }
+       ]
+      },
+      {
+       "type": "view",
+       "properties": {
+        "style": {
+         "width": 230
+        }
+       },
+       "children": [
+        {
+         "type": "view",
+         "properties": {
+          "id": "sig-3",
+          "style": {
+           "width": 230,
+           "height": 62
+          }
+         },
+         "children": []
+        },
+        {
+         "type": "view",
+         "properties": {
+          "style": {
+           "borderTopWidth": 1,
+           "borderTopColor": "#172822",
+           "paddingTop": 3
+          }
+         },
+         "children": [
+          {
+           "type": "text",
+           "properties": {
+            "style": {
+             "fontSize": 7,
+             "color": "#5b6b66"
+            }
+           },
+           "children": [
+            "Signature of the guarantor"
+           ]
+          }
+         ]
+        }
+       ]
+      },
+      {
+       "type": "view",
+       "properties": {
+        "style": {
+         "flex": 1,
+         "paddingTop": 6
+        }
+       },
+       "children": [
+        {
+         "type": "text",
+         "properties": {
+          "style": {
+           "fontSize": 6.5,
+           "letterSpacing": 1,
+           "color": "#ff6038",
+           "fontWeight": 700
+          }
+         },
+         "children": [
+          "GUARANTOR"
+         ]
+        },
+        {
+         "type": "text",
+         "properties": {
+          "style": {
+           "fontWeight": 700,
+           "fontSize": 11,
+           "marginTop": 2
+          }
+         },
+         "children": [
+          "Elena Kowalska"
+         ]
+        },
+        {
+         "type": "text",
+         "properties": {
+          "style": {
+           "fontSize": 8.5,
+           "color": "#5b6b66"
+          }
+         },
+         "children": [
+          "Finance Director"
+         ]
+        },
+        {
+         "type": "text",
+         "properties": {
+          "style": {
+           "fontSize": 8.5,
+           "color": "#5b6b66"
+          }
+         },
+         "children": [
+          "Baltic Tools Sp. z o.o."
+         ]
+        },
+        {
+         "type": "text",
+         "properties": {
+          "style": {
+           "fontSize": 7.5,
+           "color": "#5b6b66",
+           "marginTop": 4
+          }
+         },
+         "children": [
+          "Signs third"
+         ]
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "type": "view",
+     "properties": {
+      "style": {
+       "flexDirection": "row",
+       "gap": 16,
+       "alignItems": "center",
+       "marginTop": 22,
+       "padding": 14,
+       "backgroundColor": "#ffefe0",
+       "borderRadius": 8
+      }
+     },
+     "children": [
+      {
+       "type": "svg",
+       "properties": {
+        "src": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 120 120\"><circle cx=\"112.00\" cy=\"60.00\" r=\"9\" fill=\"#ff6038\"/><circle cx=\"110.23\" cy=\"73.46\" r=\"9\" fill=\"#ff6038\"/><circle cx=\"105.03\" cy=\"86.00\" r=\"9\" fill=\"#ff6038\"/><circle cx=\"96.77\" cy=\"96.77\" r=\"9\" fill=\"#ff6038\"/><circle cx=\"86.00\" cy=\"105.03\" r=\"9\" fill=\"#ff6038\"/><circle cx=\"73.46\" cy=\"110.23\" r=\"9\" fill=\"#ff6038\"/><circle cx=\"60.00\" cy=\"112.00\" r=\"9\" fill=\"#ff6038\"/><circle cx=\"46.54\" cy=\"110.23\" r=\"9\" fill=\"#ff6038\"/><circle cx=\"34.00\" cy=\"105.03\" r=\"9\" fill=\"#ff6038\"/><circle cx=\"23.23\" cy=\"96.77\" r=\"9\" fill=\"#ff6038\"/><circle cx=\"14.97\" cy=\"86.00\" r=\"9\" fill=\"#ff6038\"/><circle cx=\"9.77\" cy=\"73.46\" r=\"9\" fill=\"#ff6038\"/><circle cx=\"8.00\" cy=\"60.00\" r=\"9\" fill=\"#ff6038\"/><circle cx=\"9.77\" cy=\"46.54\" r=\"9\" fill=\"#ff6038\"/><circle cx=\"14.97\" cy=\"34.00\" r=\"9\" fill=\"#ff6038\"/><circle cx=\"23.23\" cy=\"23.23\" r=\"9\" fill=\"#ff6038\"/><circle cx=\"34.00\" cy=\"14.97\" r=\"9\" fill=\"#ff6038\"/><circle cx=\"46.54\" cy=\"9.77\" r=\"9\" fill=\"#ff6038\"/><circle cx=\"60.00\" cy=\"8.00\" r=\"9\" fill=\"#ff6038\"/><circle cx=\"73.46\" cy=\"9.77\" r=\"9\" fill=\"#ff6038\"/><circle cx=\"86.00\" cy=\"14.97\" r=\"9\" fill=\"#ff6038\"/><circle cx=\"96.77\" cy=\"23.23\" r=\"9\" fill=\"#ff6038\"/><circle cx=\"105.03\" cy=\"34.00\" r=\"9\" fill=\"#ff6038\"/><circle cx=\"110.23\" cy=\"46.54\" r=\"9\" fill=\"#ff6038\"/><circle cx=\"60\" cy=\"60\" r=\"50\" fill=\"#ff6038\"/><circle cx=\"60\" cy=\"60\" r=\"42\" fill=\"none\" stroke=\"#ffefe0\" stroke-width=\"1.5\" stroke-dasharray=\"3 3\"/><circle cx=\"60\" cy=\"60\" r=\"34\" fill=\"#172822\"/><path d=\"M44 61 L55 72 L77 49\" stroke=\"#ffefe0\" stroke-width=\"7\" fill=\"none\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/></svg>",
+        "alt": "Certification seal",
+        "style": {
+         "width": 64,
+         "height": 64
+        }
+       },
+       "children": []
       },
       {
        "type": "view",
@@ -515,59 +1651,38 @@
           "style": {
            "fontSize": 7,
            "letterSpacing": 1,
-           "color": "#5b6b66",
+           "color": "#ff6038",
            "fontWeight": 700
           }
          },
          "children": [
-          "CUSTOMER"
+          "CERTIFIED BY QUAYSIDE FREIGHT B.V."
          ]
         },
         {
-         "type": "field",
-         "properties": {
-          "kind": "signature",
-          "name": "customer",
-          "label": "Customer signature",
-          "style": {
-           "width": 215,
-           "height": 70,
-           "marginTop": 6
-          }
-         },
-         "children": []
-        },
-        {
-         "type": "view",
+         "type": "text",
          "properties": {
           "style": {
-           "marginTop": 6
+           "fontWeight": 700,
+           "fontSize": 11,
+           "marginTop": 2
           }
          },
          "children": [
-          {
-           "type": "text",
-           "properties": {
-            "style": {
-             "fontWeight": 700
-            }
-           },
-           "children": [
-            "Jonas Peeters"
-           ]
-          },
-          {
-           "type": "text",
-           "properties": {
-            "style": {
-             "color": "#5b6b66",
-             "fontSize": 8.5
-            }
-           },
-           "children": [
-            "Customer"
-           ]
+          "Sealed with a PAdES certification signature"
+         ]
+        },
+        {
+         "type": "text",
+         "properties": {
+          "style": {
+           "fontSize": 8.5,
+           "color": "#5b6b66",
+           "marginTop": 3
           }
+         },
+         "children": [
+          "One certification by the organisation's certificate covers the whole PDF and every mark on it; any later change breaks it. A CMS-signed evidence file records each acceptance: name, time, IP address, consent text and the SHA-256 of the PDF each party reviewed."
          ]
         }
        ]

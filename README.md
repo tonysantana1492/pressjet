@@ -8,7 +8,7 @@
 
 <p align="center">
   <strong>Native Rust infrastructure for generating, inspecting, processing and signing PDFs.</strong><br>
-  Render declarative JSON or print-ready HTML on your server, from the CLI,<br>
+  Render declarative JSON or print-ready HTML on your server, from the CLI,
   inside a Rust process, or in the browser and edge workers through WebAssembly.
 </p>
 
@@ -47,48 +47,44 @@
 
 <table align="center">
   <tr>
-    <td align="center" valign="top" width="25%">
-      <a href="web/assets/showcase/report.pdf"><img src="web/assets/showcase/report-1.png" width="190" alt="Page 1 of a quarterly report with KPI cards, bar, donut and area charts, a raster heat map and an SVG route map"></a><br>
-      <b>Charts, SVG and images</b><br>
-      <sub>Bar, donut and area charts · SVG logo and map · PNG heat map · running header and footer</sub>
-    </td>
-    <td align="center" valign="top" width="25%">
-      <a href="web/assets/showcase/report.pdf"><img src="web/assets/showcase/report-3.png" width="190" alt="Page 3 of the same report: the shipment table continues with its header row repeated"></a><br>
-      <b>Automatic pagination</b><br>
-      <sub>64-row table over 3 pages · repeated header row · Page X of Y · verification QR on every page</sub>
-    </td>
-    <td align="center" valign="top" width="25%">
-      <a href="web/assets/showcase/label.pdf"><img src="web/assets/showcase/label.png" width="179" alt="4×6 inch shipping label with QR, Data Matrix, Code 128 and PDF417 barcodes"></a><br>
-      <b>Barcodes</b><br>
-      <sub>QR · Data Matrix · Code 128 · PDF417, all vector, on a 4×6 in label</sub>
-    </td>
-    <td align="center" valign="top" width="25%">
-      <a href="web/assets/showcase/contract-signed.pdf"><img src="web/assets/showcase/contract-signed.png" width="190" alt="Freight services agreement signed by two parties with visible PAdES signatures"></a><br>
-      <b>Digital signatures</b><br>
-      <sub>Two signature fields · two PAdES signatures with visible stamps · verification QR</sub>
-    </td>
+    <td align="center" valign="top" width="50%"><h3>52.73 ms</h3><sub>17-page invoice over HTTP</sub></td>
+    <td align="center" valign="top" width="50%"><h3>~10×</h3><sub>faster than Gotenberg</sub></td>
   </tr>
-</table>
-
-<p align="center">
-  <sub>Real PDFs rendered by PressJet Beta 9. Click a page to open its PDF; the JSON source of each is in
-  <a href="web/assets/showcase">web/assets/showcase</a>. The contract is signed with a throwaway test certificate.</sub>
-</p>
-
-<br>
-
-<table align="center">
   <tr>
-    <td align="center" valign="top" width="25%"><h3>52.73 ms</h3><sub>17-page invoice over HTTP</sub></td>
-    <td align="center" valign="top" width="25%"><h3>~10×</h3><sub>faster than Gotenberg</sub></td>
-    <td align="center" valign="top" width="25%"><h3>26 MiB</h3><sub>peak memory per render</sub></td>
-    <td align="center" valign="top" width="25%"><h3>&lt; 7 ms</h3><sub>from start to first response</sub></td>
+    <td align="center" valign="top" width="50%"><h3>26 MiB</h3><sub>peak memory per render</sub></td>
+    <td align="center" valign="top" width="50%"><h3>&lt; 7 ms</h3><sub>from start to first response</sub></td>
   </tr>
 </table>
 
 <p align="center">
   <sub>500-item invoice from JSON, median of 21 warm requests on one pinned logical CPU, November 30, 2026. <a href="docs/performance.md">Method, raw data and reproduction</a></sub>
 </p>
+
+## See what it makes
+
+Real PDFs from PressJet Beta 9. Click a page to open its PDF; each one's JSON source is in
+[web/assets/showcase](web/assets/showcase).
+
+<p align="center">
+  <a href="web/assets/showcase/report.pdf"><img src="web/assets/showcase/report-1.png" width="48%" alt="Page 1 of a quarterly report: KPI cards, bar, donut and area charts, a PNG heat map and an SVG route map"></a>
+  <a href="web/assets/showcase/report.pdf"><img src="web/assets/showcase/report-3.png" width="48%" alt="Page 3 of the same report: the shipment table continues under its repeated header row"></a>
+</p>
+
+**Quarterly report, 3 pages.** Bar, donut and area charts · SVG logo and route map · PNG heat map ·
+a 64-row table that flows over three pages and repeats its header · running header and footer
+with "Page X of Y" · a PDF417 code down the edge of every page.
+
+<p align="center">
+  <a href="web/assets/showcase/contract-signed.pdf"><img src="web/assets/showcase/contract-signed.png" width="48%" alt="Signature page of a freight agreement signed by three parties with drawn signatures, initials and a certification seal"></a>
+  <a href="web/assets/showcase/label.pdf"><img src="web/assets/showcase/label.png" width="45%" alt="4×6 inch shipping label with QR, Data Matrix, Code 128 and PDF417 barcodes"></a>
+</p>
+
+**Signed agreement, 2 pages.** Three signers accept in order through the
+[Signing API](docs/signing-library.md) with drawn signatures and initials on every page. One PAdES
+certification by the organisation's certificate covers the whole PDF, and a signed evidence file
+records each acceptance. (Signed here with the repository's throwaway test certificate.)
+
+**Shipping label, 4×6 in.** QR, Data Matrix, Code 128 and PDF417, all drawn as vectors.
 
 ## What you can build
 
@@ -154,19 +150,19 @@ GitHub Releases, the server image, PyPI, npm, crates.io and the Go module are at
 The same 500-item invoice (17 pages) rendered by eight PDF services, each in its own container
 with one pinned logical CPU and 1 GiB of memory:
 
-| Renderer | Median HTTP | Peak RAM |
+| Renderer | Median HTTP (ms) | Peak RAM (MiB) |
 | --- | ---: | ---: |
-| <img src="web/pressjet-icon.svg" height="14" alt=""> **PressJet JSON** | **52.73 ms** | **25.65 MiB** |
-| <img src="web/pressjet-icon.svg" height="14" alt=""> **PressJet HTML** | **108.21 ms** | **25.65 MiB** |
-| <img src="web/assets/logos/jspdf.svg" height="14" alt=""> jsPDF 4.2.1 | 133.56 ms | 47.01 MiB |
-| <img src="web/assets/logos/gotenberg.png" height="14" alt=""> Gotenberg 9.10.3 | 536.87 ms | 573.20 MiB |
-| <img src="web/assets/logos/browserless.png" height="14" alt=""> Browserless Chromium 2.64.4 | 804.84 ms | 817.73 MiB |
-| <img src="web/assets/logos/dompdf.png" height="14" alt=""> Dompdf 3.1.6 | 902.41 ms | 94.64 MiB |
-| <img src="web/assets/logos/weasyprint.svg" height="14" alt=""> WeasyPrint 70.0 | 2,419.25 ms | 117.82 MiB |
-| <img src="web/assets/logos/react-pdf.png" height="14" alt=""> react-pdf 4.9.2 | 2,524.93 ms | 173.69 MiB |
+| <img src="web/pressjet-icon.svg" height="14" alt=""> **PressJet JSON** | **52.73** | **25.65** |
+| <img src="web/pressjet-icon.svg" height="14" alt=""> **PressJet HTML** | **108.21** | **25.65** |
+| <img src="web/assets/logos/jspdf.svg" height="14" alt=""> jsPDF 4.2.1 | 133.56 | 47.01 |
+| <img src="web/assets/logos/gotenberg.png" height="14" alt=""> Gotenberg 9.10.3 | 536.87 | 573.20 |
+| <img src="web/assets/logos/browserless.png" height="14" alt=""> Browserless 2.64.4 | 804.84 | 817.73 |
+| <img src="web/assets/logos/dompdf.png" height="14" alt=""> Dompdf 3.1.6 | 902.41 | 94.64 |
+| <img src="web/assets/logos/weasyprint.svg" height="14" alt=""> WeasyPrint 70.0 | 2,419.25 | 117.82 |
+| <img src="web/assets/logos/react-pdf.png" height="14" alt=""> react-pdf 4.9.2 | 2,524.93 | 173.69 |
 
 <p align="center">
-  <img src="bench/results/competitors-2026-11-30.png" width="820" alt="HTTP time, CPU time, CPU use and peak RAM for eight rendering paths at 1, 100 and 500 invoice items">
+  <a href="bench/results/competitors-2026-11-30.png"><img src="bench/results/competitors-2026-11-30.png" width="820" alt="HTTP time, CPU time, CPU use and peak RAM for eight rendering paths at 1, 100 and 500 invoice items"></a>
 </p>
 
 The benchmark corpus records CLI, HTTP and WebAssembly measurements, independent output checks and
@@ -179,15 +175,73 @@ raw samples for its tested workloads. The agent studies cover tokens, wall time 
 
 PressJet has 58 capabilities in 9 areas. [Everything PressJet does](docs/features.md) describes each one.
 
-- **Generate documents:** [Native JSON documents, Flexbox and pagination](docs/document-format.md), [HTML and print CSS to PDF](docs/html.md), [Typography: OpenType shaping, bidi text and hyphenation](docs/typography.md), [Layout inspection and live preview](docs/layout-report.md#inspection-report), [SVG and vector graphics](docs/document-format.md#nodes), [Fixed-page drawing and append](docs/document-format.md), [Custom fonts and fallback](docs/guides/resources.md#choose-a-font-and-fallback), [Tables with repeated headers](docs/document-format.md#nodes), [Barcodes and QR codes](docs/verification.md#barcodes), [Charts](docs/guides/charts.md), [Bookmarks, links and metadata](docs/document-format.md#structure-standards-and-anchors), [Layout check with fix locations](docs/layout-report.md)
-- **Templates:** [Reusable templates with data binding](docs/templates.md), [Versioned template registry](docs/guides/template-registry.md), [Starter templates](docs/examples/index.md), [Visual template builder](docs/guides/visual-templates.md)
-- **PDF operations:** [Merge PDFs](docs/api/operations.md#merge-pdfs), [Stamps, watermarks and overlays on existing PDFs](docs/api/operations.md#paint-marks-over-pdf-pages), [Rasterize PDFs and preview pages](docs/api/operations.md#rasterize-an-existing-pdf), [Fillable PDF forms (AcroForm)](docs/guides/forms.md), [Permanent redaction](docs/guides/redaction.md), [PDF encryption and permissions](docs/pdf-signatures.md#encrypt), [Reorder, rotate, split and extract pages](docs/pdf-operations.md)
-- **Standards and e-invoicing:** [PDF/A and PDF/UA (accessible and archival PDFs)](docs/standards.md), [Factur-X and ZUGFeRD e-invoices](docs/guides/pdf-profiles.md#electronic-invoices), [Signed page verification codes](docs/verification.md#verification-codes)
-- **Digital signatures:** [Sign PDFs over HTTP, SDKs and MCP](docs/pdf-signatures.md#sign-over-http), [PAdES B-T, B-LT, B-LTA, certification and validation](docs/pdf-signatures.md), [Sequential certificate approvals](docs/guides/rust.md#collect-sequential-approvals), [Keys in an HSM or cloud KMS](docs/pdf-signatures.md#algorithms-and-trust)
-- **Electronic signing:** [PressJet Sign: signing server with sender and signer pages](docs/signing.md), [PressJet Cloud: self-hosted e-signature platform](docs/cloud.md), [Multi-document envelopes, roles and field placement](docs/cloud/envelopes.md), [Signer verification codes and identity checks](docs/cloud/envelopes.md), [Embedded signing](docs/cloud/embedded-signing.md), [Agreement webhooks, events and reports](docs/cloud/webhooks-and-reports.md), [Envelope templates, bulk send, public forms and workflows](docs/cloud/templates-and-bulk-send.md), [Personal certificates, remote and qualified signatures](docs/cloud/certificates.md), [Teams, roles, single sign-on and billing](docs/cloud/team-and-sign-in.md), [Audit chain, verification page and regulated records](docs/cloud/security-and-compliance.md), [Signing API: agreements in your own database](docs/signing-library.md), [Signed evidence and audit trail](docs/signing-workflows.md)
-- **Deploy and scale:** [Durable jobs, batches and webhooks](docs/durable-jobs.md), [Saved documents](docs/http-api.md#saved-documents), [Multi-tenancy, quotas and usage](docs/guides/tenancy.md), [Render tickets for browsers](docs/guides/render-tickets.md), [PDF storage on S3, disk or PostgreSQL](docs/durable-jobs.md#where-pdfs-are-kept), [Docker, Kubernetes, Helm and Vercel](docs/self-hosting.md), [Metrics, health checks and limits](docs/self-hosting.md#observability)
-- **SDKs, browser and agents:** [react-pdf compatibility](docs/migrations/react-pdf.md), [MCP server, Agent Skill and Claude Code plugin](docs/agents/README.md), [WebAssembly renderer with React, Preact, Vue and Svelte](docs/guides/browser.md), [Command-line tool](docs/cli.md), [SDKs for TypeScript, Python, Go and PHP](docs/sdks.md), [Rust SDK in your process](docs/guides/rust.md)
-- **Tools:** [Browser playground](docs/quickstart.md), [Local console](docs/guides/local-console.md), [VS Code live preview](docs/guides/vscode.md)
+- **Generate documents**
+  - [Native JSON documents, Flexbox and pagination](docs/document-format.md)
+  - [HTML and print CSS to PDF](docs/html.md)
+  - [Typography: OpenType shaping, bidi text and hyphenation](docs/typography.md)
+  - [Layout inspection and live preview](docs/layout-report.md#inspection-report)
+  - [SVG and vector graphics](docs/document-format.md#nodes)
+  - [Fixed-page drawing and append](docs/document-format.md)
+  - [Custom fonts and fallback](docs/guides/resources.md#choose-a-font-and-fallback)
+  - [Tables with repeated headers](docs/document-format.md#nodes)
+  - [Barcodes and QR codes](docs/verification.md#barcodes)
+  - [Charts](docs/guides/charts.md)
+  - [Bookmarks, links and metadata](docs/document-format.md#structure-standards-and-anchors)
+  - [Layout check with fix locations](docs/layout-report.md)
+- **Templates**
+  - [Reusable templates with data binding](docs/templates.md)
+  - [Versioned template registry](docs/guides/template-registry.md)
+  - [Starter templates](docs/examples/index.md)
+  - [Visual template builder](docs/guides/visual-templates.md)
+- **PDF operations**
+  - [Merge PDFs](docs/api/operations.md#merge-pdfs)
+  - [Stamps, watermarks and overlays on existing PDFs](docs/api/operations.md#paint-marks-over-pdf-pages)
+  - [Rasterize PDFs and preview pages](docs/api/operations.md#rasterize-an-existing-pdf)
+  - [Fillable PDF forms (AcroForm)](docs/guides/forms.md)
+  - [Permanent redaction](docs/guides/redaction.md)
+  - [PDF encryption and permissions](docs/pdf-signatures.md#encrypt)
+  - [Reorder, rotate, split and extract pages](docs/pdf-operations.md)
+- **Standards and e-invoicing**
+  - [PDF/A and PDF/UA (accessible and archival PDFs)](docs/standards.md)
+  - [Factur-X and ZUGFeRD e-invoices](docs/guides/pdf-profiles.md#electronic-invoices)
+  - [Signed page verification codes](docs/verification.md#verification-codes)
+- **Digital signatures**
+  - [Sign PDFs over HTTP, SDKs and MCP](docs/pdf-signatures.md#sign-over-http)
+  - [PAdES B-T, B-LT, B-LTA, certification and validation](docs/pdf-signatures.md)
+  - [Sequential certificate approvals](docs/guides/rust.md#collect-sequential-approvals)
+  - [Keys in an HSM or cloud KMS](docs/pdf-signatures.md#algorithms-and-trust)
+- **Electronic signing**
+  - [PressJet Sign: signing server with sender and signer pages](docs/signing.md)
+  - [PressJet Cloud: self-hosted e-signature platform](docs/cloud.md)
+  - [Multi-document envelopes, roles and field placement](docs/cloud/envelopes.md)
+  - [Signer verification codes and identity checks](docs/cloud/envelopes.md)
+  - [Embedded signing](docs/cloud/embedded-signing.md)
+  - [Agreement webhooks, events and reports](docs/cloud/webhooks-and-reports.md)
+  - [Envelope templates, bulk send, public forms and workflows](docs/cloud/templates-and-bulk-send.md)
+  - [Personal certificates, remote and qualified signatures](docs/cloud/certificates.md)
+  - [Teams, roles, single sign-on and billing](docs/cloud/team-and-sign-in.md)
+  - [Audit chain, verification page and regulated records](docs/cloud/security-and-compliance.md)
+  - [Signing API: agreements in your own database](docs/signing-library.md)
+  - [Signed evidence and audit trail](docs/signing-workflows.md)
+- **Deploy and scale**
+  - [Durable jobs, batches and webhooks](docs/durable-jobs.md)
+  - [Saved documents](docs/http-api.md#saved-documents)
+  - [Multi-tenancy, quotas and usage](docs/guides/tenancy.md)
+  - [Render tickets for browsers](docs/guides/render-tickets.md)
+  - [PDF storage on S3, disk or PostgreSQL](docs/durable-jobs.md#where-pdfs-are-kept)
+  - [Docker, Kubernetes, Helm and Vercel](docs/self-hosting.md)
+  - [Metrics, health checks and limits](docs/self-hosting.md#observability)
+- **SDKs, browser and agents**
+  - [react-pdf compatibility](docs/migrations/react-pdf.md)
+  - [MCP server, Agent Skill and Claude Code plugin](docs/agents/README.md)
+  - [WebAssembly renderer with React, Preact, Vue and Svelte](docs/guides/browser.md)
+  - [Command-line tool](docs/cli.md)
+  - [SDKs for TypeScript, Python, Go and PHP](docs/sdks.md)
+  - [Rust SDK in your process](docs/guides/rust.md)
+- **Tools**
+  - [Browser playground](docs/quickstart.md)
+  - [Local console](docs/guides/local-console.md)
+  - [VS Code live preview](docs/guides/vscode.md)
 
 <!-- END GENERATED FEATURES -->
 

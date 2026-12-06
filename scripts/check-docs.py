@@ -178,8 +178,8 @@ def readme_block(data):
         "",
     ]
     for group, rows in grouped(data):
-        names = ", ".join(f"[{row['name']}](docs/{row['docs']})" for row in rows)
-        lines.append(f"- **{group}:** {names}")
+        lines.append(f"- **{group}**")
+        lines.extend(f"  - [{row['name']}](docs/{row['docs']})" for row in rows)
     return "\n".join(lines)
 
 
