@@ -72,7 +72,7 @@ Real PDFs from PressJet Beta 9. Click a page to open its PDF; each one's JSON so
 
 **Quarterly report, 3 pages.** Bar, donut and area charts · SVG logo and route map · PNG heat map ·
 a 64-row table that flows over three pages and repeats its header · running header and footer
-with "Page X of Y" · a PDF417 code down the edge of every page.
+with "Page X of Y".
 
 <p align="center">
   <a href="web/assets/showcase/contract-signed.pdf"><img src="web/assets/showcase/contract-signed.png" width="48%" alt="Signature page of a freight agreement signed by three parties with drawn signatures, initials and a certification seal"></a>

@@ -25,68 +25,6 @@
       "fixed": true,
       "style": {
        "position": "absolute",
-       "left": 215.0,
-       "top": 409.0,
-       "width": 700,
-       "height": 24,
-       "transform": "rotate(-90deg)"
-      }
-     },
-     "children": [
-      {
-       "type": "barcode",
-       "properties": {
-        "format": "pdf417",
-        "columns": 22,
-        "errorCorrection": 2,
-        "value": "QF-Q3-2026|P{pageNumber}/{totalPages}|SHA256:2b68f73baa19beaab81356219dc8b7f55f00d562",
-        "alt": "Document code: QF-Q3-2026, page and source digest",
-        "style": {
-         "width": 700,
-         "height": 24
-        }
-       },
-       "children": []
-      }
-     ]
-    },
-    {
-     "type": "view",
-     "properties": {
-      "fixed": true,
-      "style": {
-       "position": "absolute",
-       "left": 232.0,
-       "top": 416,
-       "width": 700,
-       "height": 10,
-       "transform": "rotate(-90deg)",
-       "alignItems": "center"
-      }
-     },
-     "children": [
-      {
-       "type": "text",
-       "properties": {
-        "pageNumberText": "QF-Q3-2026 · page {pageNumber} of {totalPages} · SHA-256 2b68f73baa19beaa",
-        "style": {
-         "fontSize": 6,
-         "color": "#5b6b66",
-         "letterSpacing": 0.4
-        }
-       },
-       "children": [
-        ""
-       ]
-      }
-     ]
-    },
-    {
-     "type": "view",
-     "properties": {
-      "fixed": true,
-      "style": {
-       "position": "absolute",
        "top": 22,
        "left": 48,
        "right": 48,

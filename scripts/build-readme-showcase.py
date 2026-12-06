@@ -14,7 +14,6 @@ Signing API with drawn signature and initials PNGs, and seal writes contract-sig
 evidence. Needs Pillow.
 """
 import base64
-import hashlib
 import io
 import json
 import math
@@ -69,29 +68,6 @@ SEAL = (
     'stroke-linecap="round" stroke-linejoin="round"/>'
     "</svg>"
 )
-
-
-def edge_code(doc, ident, side, margin):
-    """A PDF417 strip running up the whole side margin of every page: the document id, the page
-    and the SHA-256 of the document's own source, with a rotated caption beside it."""
-    digest = hashlib.sha256(json.dumps(doc, sort_keys=True).encode()).hexdigest()
-    length, thick = 700, 24
-    centre = margin / 2 if side == "left" else 595 - margin / 2
-    code = {"type": "view", "properties": {"fixed": True, "style": {
-        "position": "absolute", "left": centre - length / 2 - 6, "top": 421 - thick / 2,
-        "width": length, "height": thick, "transform": "rotate(-90deg)"}},
-        "children": [node("barcode", {"format": "pdf417", "columns": 22, "errorCorrection": 2,
-                                      "value": f"{ident}|P{{pageNumber}}/{{totalPages}}|SHA256:{digest[:40]}",
-                                      "alt": f"Document code: {ident}, page and source digest",
-                                      "style": {"width": length, "height": thick}})]}
-    caption = {"type": "view", "properties": {"fixed": True, "style": {
-        "position": "absolute", "left": centre + thick / 2 - length / 2 - 1, "top": 421 - 5,
-        "width": length, "height": 10, "transform": "rotate(-90deg)", "alignItems": "center"}},
-        "children": [node("text", {"pageNumberText":
-                                   f"{ident} · page {{pageNumber}} of {{totalPages}} · SHA-256 {digest[:16]}",
-                                   "style": {"fontSize": 6, "color": MUTED, "letterSpacing": 0.4}}, "")]}
-    doc["children"][0]["children"][:0] = [code, caption]
-    return doc
 
 
 def node(kind, props=None, *children):
@@ -262,9 +238,9 @@ def report():
              fontSize=9, color=MUTED, marginBottom=8),
         table,
     )
-    return edge_code({"type": "document", "properties": {
+    return {"type": "document", "properties": {
         "title": "Quayside Freight · Q3 2026 operations report", "lang": "en"},
-        "children": [page]}, "QF-Q3-2026", "right", 48)
+        "children": [page]}
 
 
 def label():
@@ -351,7 +327,7 @@ def contract():
          "of Rotterdam have exclusive jurisdiction over any dispute arising from it."),
     ]
     initials = {"type": "view", "properties": {"fixed": True, "style": {
-        "position": "absolute", "bottom": 26, "left": 72, "right": 56, "flexDirection": "row",
+        "position": "absolute", "bottom": 26, "left": 56, "right": 56, "flexDirection": "row",
         "alignItems": "flex-end", "gap": 10, "paddingTop": 8, "borderTopWidth": 0.75,
         "borderTopColor": LINE}}, "children": [
             view({"flex": 1},
@@ -395,7 +371,7 @@ def contract():
                       marginTop=4)))
 
     page = node("page", {"size": "A4", "style": {
-        "paddingTop": 52, "paddingBottom": 78, "paddingLeft": 72, "paddingRight": 56,
+        "paddingTop": 52, "paddingBottom": 78, "paddingHorizontal": 56,
         "fontFamily": FONT, "fontSize": 9.5, "lineHeight": 1.45, "color": INK}},
         initials,
         view({"flexDirection": "row", "alignItems": "center", "gap": 8},
@@ -408,7 +384,7 @@ def contract():
              fontSize=10.5, marginTop=3, marginBottom=12),
         view({"flexDirection": "row", "gap": 8},
              *[party(role, company, name, title) for _, name, title, company, role in SIGNERS]),
-        *[view({"flexDirection": "row", "gap": 10, "marginTop": 9},
+        *[node("view", {"wrap": False, "style": {"flexDirection": "row", "gap": 10, "marginTop": 9}},
                text(f"{i}.", fontWeight=700, color=ORANGE, width=16),
                view({"flex": 1}, text(t, fontWeight=700), text(b, marginTop=1)))
           for i, (t, b) in enumerate(clauses, 1)],
@@ -434,9 +410,9 @@ def contract():
                        "the SHA-256 of the PDF each party reviewed.", fontSize=8.5, color=MUTED,
                        marginTop=3))),
     )
-    return edge_code({"type": "document", "properties": {
+    return {"type": "document", "properties": {
         "title": "Freight services agreement QF-MSA-2026-118", "lang": "en"},
-        "children": [page]}, "QF-MSA-2026-118", "left", 72)
+        "children": [page]}
 
 
 
