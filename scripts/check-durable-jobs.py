@@ -166,7 +166,12 @@ def main():
                     for queued in (job, template_job):
                         _, value = request(host, queued["url"], alpha if queued is job else beta)
                         assert value["status"] == "queued" and value["attempts"] == 0, value
-                    depth = metrics(host, metrics_token)
+                    # The queue's size is read every five seconds.
+                    for _ in range(20):
+                        depth = metrics(host, metrics_token)
+                        if 'pressjet_queue_depth{operation="html"} 1' in depth:
+                            break
+                        sleep(1)
                     assert 'pressjet_queue_depth{operation="html"} 1' in depth, depth
 
             with cluster(args.binary.resolve(), env, 2 if args.split else None) as (host, workers):

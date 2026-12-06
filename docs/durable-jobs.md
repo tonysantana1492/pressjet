@@ -88,6 +88,28 @@ claims a batch's records and its merge job and fails them, because it does not k
 upgrade adds columns and indexes without taking a lock on existing jobs, so replicas of both
 versions can run while the rolling update goes on, as long as no batch is submitted.
 
+`CREATE INDEX` without `CONCURRENTLY` blocks writes to `pressjet_jobs` while it builds. The upgrade
+creates its indexes that way, only when they are missing, which is quick on a small table. On a
+large existing table create them first, out of band, and the upgrade then skips them (run each
+statement on its own, outside a transaction):
+
+```sql
+CREATE INDEX CONCURRENTLY IF NOT EXISTS pressjet_jobs_claim ON pressjet_jobs (project, ready_at, id)
+    WHERE state IN ('queued', 'running');
+CREATE INDEX CONCURRENTLY IF NOT EXISTS pressjet_jobs_running ON pressjet_jobs (project)
+    WHERE state = 'running';
+CREATE INDEX CONCURRENTLY IF NOT EXISTS pressjet_jobs_ready_operation ON pressjet_jobs (operation, ready_at)
+    WHERE state IN ('queued', 'running');
+CREATE INDEX CONCURRENTLY IF NOT EXISTS pressjet_jobs_active_plain ON pressjet_jobs (project)
+    WHERE state IN ('queued', 'running') AND batch_id IS NULL;
+CREATE INDEX CONCURRENTLY IF NOT EXISTS pressjet_jobs_active_batch ON pressjet_jobs (project)
+    WHERE state IN ('queued', 'running') AND batch_index IS NOT NULL;
+CREATE INDEX CONCURRENTLY IF NOT EXISTS pressjet_jobs_daily_batch ON pressjet_jobs (project, created_at)
+    WHERE batch_index IS NOT NULL;
+```
+
+An index that failed halfway is left invalid; drop it and run its statement again.
+
 A batch is queued with all its records in one transaction: the batch row, and one row of
 `pressjet_jobs` for each record, written by one multi-row `INSERT … SELECT FROM unnest(…)`, so a
 batch is never left with some of its records. Each record is a job like any other: it is claimed

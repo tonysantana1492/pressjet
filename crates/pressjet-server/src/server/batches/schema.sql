@@ -101,9 +101,11 @@ BEGIN
     END IF;
 END
 $batch_quota_indexes$;
--- What the claim reads: a project's ready jobs in order, and the jobs it has running. The
--- projects with jobs waiting are listed from the first of these, so no claim scores every row.
--- Created only when missing, without a lock.
+-- What the claim reads: a project's ready jobs in order, the jobs it has running, and the ready
+-- jobs of each operation in order (the claim's fallback and the queue's size). Each is created
+-- only when missing. CREATE INDEX without CONCURRENTLY blocks writes to the table while it
+-- builds, which is quick on a small table; on a large one create them with CONCURRENTLY first
+-- (docs/durable-jobs.md), and this skips them.
 DO $claim_indexes$
 BEGIN
     IF to_regclass('pressjet_jobs_claim') IS NULL THEN
@@ -112,6 +114,10 @@ BEGIN
     END IF;
     IF to_regclass('pressjet_jobs_running') IS NULL THEN
         CREATE INDEX pressjet_jobs_running ON pressjet_jobs (project) WHERE state = 'running';
+    END IF;
+    IF to_regclass('pressjet_jobs_ready_operation') IS NULL THEN
+        CREATE INDEX pressjet_jobs_ready_operation ON pressjet_jobs (operation, ready_at)
+            WHERE state IN ('queued', 'running');
     END IF;
 END
 $claim_indexes$;

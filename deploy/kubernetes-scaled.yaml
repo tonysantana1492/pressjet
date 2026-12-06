@@ -14,10 +14,19 @@
 #     --from-literal=metrics-token="$(openssl rand -base64 32)" \
 #     --from-literal=s3-secret-access-key='...'
 #
-# KEDA (https://keda.sh) must be installed, and a Prometheus that scrapes the pods' /metrics with
-# the bearer token above. Every pod reports the same queue, so the trigger takes the largest value
-# any pod reports. Metrics a pod answers: pressjet_queue_depth{operation}, pressjet_queue_oldest_seconds
-# and pressjet_queue_claims_total{project_class="small|large"}.
+# Requirements and placeholders:
+# - Kubernetes 1.29 or later: the database proxy is a native sidecar (an init container with
+#   restartPolicy: Always).
+# - KEDA (https://keda.sh) and a Prometheus that scrapes the pods' /metrics. /metrics needs the
+#   bearer token in the pressjet-jobs secret: the prometheus.io/* annotations below only mark the
+#   pods, and a scrape without the token gets 401, so give the Prometheus job that scrapes them
+#   `authorization: { credentials_file: ... }` with the same token.
+# - Every pod reports the same queue (counted to 10000 per operation), so the trigger takes the
+#   largest value any pod reports. Metrics: pressjet_queue_depth{operation},
+#   pressjet_queue_oldest_seconds, pressjet_queue_read_failures_total and
+#   pressjet_queue_claims_total{project_class="small|large"}.
+# - Replace: PROJECT:REGION:INSTANCE (your database), the image tag, the S3 endpoint, bucket and
+#   access key id, the Prometheus serverAddress in the ScaledObject, and the secret values above.
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -30,6 +39,10 @@ spec:
   template:
     metadata:
       labels: { app: pressjet, component: api }
+      annotations:
+        prometheus.io/scrape: "true"
+        prometheus.io/port: "8080"
+        prometheus.io/path: /metrics
     spec:
       securityContext:
         runAsNonRoot: true
@@ -204,7 +217,8 @@ spec:
 ---
 # Workers follow the queue: one replica for every 20 jobs ready to be claimed. The query takes the
 # largest value any pod reports, since every pod reads the same queue. The API pods report it too,
-# so the signal exists while no worker runs; set minReplicaCount to 0 to scale to zero when idle.
+# but one worker stays up (minReplicaCount: 1): scaling to zero works only once the Prometheus
+# job reliably scrapes the API pods with the token, so the signal never disappears.
 apiVersion: keda.sh/v1alpha1
 kind: ScaledObject
 metadata:

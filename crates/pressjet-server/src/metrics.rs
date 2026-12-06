@@ -32,6 +32,8 @@ pub struct Queue {
     state: Mutex<QueueState>,
     small: AtomicU64,
     large: AtomicU64,
+    /// Reads of the queue that failed.
+    failures: AtomicU64,
 }
 
 #[derive(Default)]
@@ -49,6 +51,12 @@ impl Queue {
 
     pub fn set(&self, depth: BTreeMap<String, i64>, oldest: f64) {
         *self.state.lock().expect("queue") = QueueState { depth, oldest };
+    }
+
+    /// A read of the queue failed: what was read before no longer describes it.
+    pub fn failed(&self) {
+        self.failures.fetch_add(1, Ordering::Relaxed);
+        *self.state.lock().expect("queue") = QueueState::default();
     }
 
     pub fn claimed(&self, large: bool) {
@@ -76,6 +84,13 @@ impl Queue {
             "# HELP pressjet_queue_oldest_seconds Seconds the oldest ready durable job has \
              waited.\n# TYPE pressjet_queue_oldest_seconds gauge\npressjet_queue_oldest_seconds {}",
             state.oldest
+        );
+        let _ = writeln!(
+            text,
+            "# HELP pressjet_queue_read_failures_total Reads of the queue's size that failed; \
+             the gauges are zero after one.\n# TYPE pressjet_queue_read_failures_total counter\n\
+             pressjet_queue_read_failures_total {}",
+            self.failures.load(Ordering::Relaxed)
         );
         let _ = writeln!(
             text,
