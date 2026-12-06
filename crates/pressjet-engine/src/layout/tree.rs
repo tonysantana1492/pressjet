@@ -523,6 +523,9 @@ pub(crate) fn properties_of(kind: &str) -> Option<&'static [&'static str]> {
             "inlineBaseline",
             "href",
         ],
+        // Replaced by its figure before the tree is built (see `chart::lower`).
+        #[cfg(feature = "charts")]
+        "chart" => &super::chart::PROPERTIES,
         "barcode" => &[
             "fixed",
             "hideOnFirstPage",
@@ -2002,6 +2005,16 @@ fn build_with(
         Cow::Borrowed(root) => super::table::rewrite(root),
         Cow::Owned(mut root) => {
             super::table::rewrite_in_place(&mut root).map(|()| Cow::Owned(root))
+        }
+    }
+    .map_err(|reason| format!("{INVALID}: {reason}"))?;
+    // Charts become figures of views, text and one svg node; after tables, so that a chart in a
+    // table cell does too.
+    #[cfg(feature = "charts")]
+    let root = match root {
+        Cow::Borrowed(root) => super::chart::rewrite(root),
+        Cow::Owned(mut root) => {
+            super::chart::rewrite_in_place(&mut root).map(|()| Cow::Owned(root))
         }
     }
     .map_err(|reason| format!("{INVALID}: {reason}"))?;

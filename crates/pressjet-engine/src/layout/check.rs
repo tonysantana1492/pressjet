@@ -47,8 +47,19 @@ const MAXIMUM_LINT_DEPTH: usize = 40;
 const SIDES: [(usize, &str); 4] =
     [(TOP, "top"), (RIGHT, "right"), (BOTTOM, "bottom"), (LEFT, "left")];
 const NODE_KEYS: [&str; 3] = ["type", "properties", "children"];
-const NODE_KINDS: [&str; 9] =
-    ["document", "page", "view", "text", "image", "svg", "barcode", "table", "field"];
+const NODE_KINDS: &[&str] = &[
+    "document",
+    "page",
+    "view",
+    "text",
+    "image",
+    "svg",
+    "barcode",
+    "table",
+    "field",
+    #[cfg(feature = "charts")]
+    "chart",
+];
 const MAXIMUM_SOURCE_FRAGMENTS: usize = 4_096;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -270,8 +281,14 @@ fn kind_advice(kind: &str) -> String {
         }
         "img" | "picture" | "logo" => "Use \"image\" with a base64 \"src\".",
         "link" | "a" => "Set href in the properties of a text, image, or svg node.",
-        "canvas" | "line" | "rect" | "path" | "hr" | "divider" | "chart" => {
+        "canvas" | "line" | "rect" | "path" | "hr" | "divider" => {
             "Use an svg node with outlined vector artwork in src."
+        }
+        "graph" | "plot" | "diagram" if cfg!(feature = "charts") => {
+            "Use a \"chart\" node: properties kind (bar, line, area, pie, donut or scatter), categories and series."
+        }
+        "chart" | "graph" | "plot" | "diagram" => {
+            "This build has no charts. Draw the chart as an svg node with outlined vector artwork in src."
         }
         "br" | "spacer" => "Use \"\\n\" inside a string, or a view with a height.",
         "pagenumber" => "Use a text node with the pageNumberText property.",
@@ -282,7 +299,7 @@ fn kind_advice(kind: &str) -> String {
         return known.to_owned();
     }
 
-    match nearest(kind, &NODE_KINDS) {
+    match nearest(kind, NODE_KINDS) {
         Some(candidate) => format!("Did you mean \"{candidate}\"?"),
         None => "Use one of document, page, view, text, image.".to_owned(),
     }
@@ -503,6 +520,21 @@ impl Lint<'_> {
                         "A table has columns (a header, or { header, width, align, style }) and rows, each a list of one cell per column.",
                     );
                 }
+            }
+
+            return;
+        }
+
+        // A chart is read as the figure it becomes; a mistake in its data is one finding.
+        #[cfg(feature = "charts")]
+        if node.get("type").and_then(Value::as_str) == Some("chart") {
+            match super::chart::node(value) {
+                Ok(figure) => self.node(&figure, parent, depth),
+                Err(refusal) => self.report.refuse(
+                    &self.at(&refusal.suffix),
+                    refusal.reason,
+                    "A chart has a kind, categories and series (points for scatter), within 12 series, 2,000 values and 366 categories.",
+                ),
             }
 
             return;
@@ -1729,6 +1761,40 @@ mod tests {
                 "invalid_document".to_owned(),
                 "/children/0/children/0/properties/rows/0".to_owned()
             )]
+        );
+    }
+
+    #[test]
+    fn a_chart_is_checked_as_the_figure_it_becomes() {
+        let chart = |properties: Value| document(vec![node("chart", properties, vec![])]);
+        let sound = chart(json!({ "kind": "bar", "alt": "Revenue", "categories": ["Jan", "Feb"],
+            "series": [{ "name": "Revenue", "values": [120, 87] }], "dataTable": true }));
+
+        assert!(codes(&report(&sound)).is_empty(), "{}", report(&sound));
+
+        let wrong = chart(json!({ "kind": "bar", "series": [{ "values": [1, "2"] }] }));
+
+        assert_eq!(
+            findings(&report(&wrong)),
+            [(
+                "invalid_document".to_owned(),
+                "/children/0/children/0/properties/series/0/values/1".to_owned()
+            )]
+        );
+
+        // Under PDF/UA, a chart without alt is the missing alternative text, at its alt.
+        let mut unnamed = chart(json!({ "kind": "pie", "categories": ["A", "B"],
+            "series": [{ "values": [1, 2] }] }));
+
+        unnamed["properties"] =
+            json!({ "title": "Charts", "lang": "en", "conformance": "pdf-ua-1" });
+        assert!(
+            findings(&report(&unnamed)).contains(&(
+                "invalid_document".to_owned(),
+                "/children/0/children/0/properties/alt".to_owned()
+            )),
+            "{}",
+            report(&unnamed)
         );
     }
 
