@@ -3,7 +3,7 @@
   "root": ["document", {"title": "Quote", "lang": "en"},
     ["page", {"size": "LETTER", "style": {"paddingTop": 54, "paddingBottom": 66, "paddingHorizontal": 54, "fontFamily": "Helvetica", "fontSize": 9.5, "lineHeight": 1.45, "color": "#262626"}},
 
-      ["view", {"style": {"position": "absolute", "top": 0, "left": 0, "right": 0, "height": 184, "padding": "40 54 0", "backgroundColor": "#111111", "color": "#ffffff"}},
+      ["view", {"style": {"position": "absolute", "top": 0, "left": 0, "right": 0, "height": 184, "padding": "40 54 0", "backgroundColor": "#f2f2f2", "color": "#111111"}},
         ["view", {"style": {"flexDirection": "row", "justifyContent": "space-between", "alignItems": "center", "marginBottom": 34}},
           ["view", {"style": {"flexDirection": "row", "gap": 10, "alignItems": "center"}},
             ["view", {"style": {"padding": 5, "backgroundColor": "#ffffff", "borderRadius": 3}},
@@ -11,14 +11,14 @@
             ],
             ["view", {},
               ["text", {"style": {"fontSize": 11, "fontWeight": "bold"}}, ["field", "companyName"]],
-              ["text", {"style": {"fontSize": 8, "color": "#cfcfcf"}}, ["field", "companyTagline"]]
+              ["text", {"style": {"fontSize": 8, "color": "#5c5c5c"}}, ["field", "companyTagline"]]
             ]
           ],
-          ["text", {"style": {"fontSize": 7.5, "letterSpacing": 0.8, "color": "#cfcfcf"}}, "QUOTE  ", ["text", {"style": {"color": "#ffffff", "fontWeight": "bold"}}, ["field", "number"]]]
+          ["text", {"style": {"fontSize": 7.5, "letterSpacing": 0.8, "color": "#5c5c5c"}}, "QUOTE  ", ["text", {"style": {"color": "#111111", "fontWeight": "bold"}}, ["field", "number"]]]
         ],
         ["text", {"style": {"fontSize": 7.5, "letterSpacing": 0.8, "color": "#8c8c8c", "marginBottom": 6}}, "PROPOSAL AND QUOTE"],
         ["text", {"role": "heading", "level": 1, "style": {"fontSize": 24, "fontWeight": "bold", "letterSpacing": -0.5, "lineHeight": 1.1, "maxWidth": 420}}, ["field", "projectTitle"]],
-        ["text", {"style": {"fontSize": 9, "color": "#cfcfcf", "marginTop": 6}}, "Prepared for ", ["field", "preparedFor"], "  ·  Issued ", ["field", "issued"], "  ·  Valid until ", ["field", "validUntil"]]
+        ["text", {"style": {"fontSize": 9, "color": "#5c5c5c", "marginTop": 6}}, "Prepared for ", ["field", "preparedFor"], "  ·  Issued ", ["field", "issued"], "  ·  Valid until ", ["field", "validUntil"]]
       ],
 
       ["view", {"style": {"marginTop": 156, "flexDirection": "row", "gap": 24, "paddingBottom": 18, "borderBottom": "0.5 solid #cfcfcf", "marginBottom": 24}},

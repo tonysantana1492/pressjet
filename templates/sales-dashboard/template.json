@@ -213,8 +213,8 @@
       "style": {
        "flex": 1.25,
        "padding": "10 12",
-       "backgroundColor": "#111111",
-       "color": "#ffffff"
+       "backgroundColor": "#f2f2f2",
+       "color": "#111111"
       }
      },
      [
@@ -223,7 +223,7 @@
        "style": {
         "fontSize": 7,
         "letterSpacing": 0.8,
-        "color": "#cfcfcf"
+        "color": "#5c5c5c"
        }
       },
       [
@@ -253,7 +253,7 @@
       {
        "style": {
         "fontSize": 7.5,
-        "color": "#cfcfcf",
+        "color": "#5c5c5c",
         "fontVariantNumeric": "tabular-nums"
        }
       },
@@ -547,7 +547,7 @@
             "field",
             "mixTents"
            ],
-           "color": "#111111"
+           "color": "#7a0a1c"
           },
           {
            "name": "Packs",
@@ -555,7 +555,7 @@
             "field",
             "mixPacks"
            ],
-           "color": "#5c5c5c"
+           "color": "#c8102e"
           },
           {
            "name": "Apparel",
@@ -563,7 +563,7 @@
             "field",
             "mixApparel"
            ],
-           "color": "#9e9e9e"
+           "color": "#e5606f"
           },
           {
            "name": "Footwear",
@@ -571,7 +571,7 @@
             "field",
             "mixFootwear"
            ],
-           "color": "#cfcfcf"
+           "color": "#f4b3bb"
           }
          ],
          "legend": "top",

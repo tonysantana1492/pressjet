@@ -186,8 +186,8 @@
         "alignItems": "center",
         "marginTop": 14,
         "padding": 10,
-        "backgroundColor": "#111111",
-        "color": "#ffffff"
+        "backgroundColor": "#f2f2f2",
+        "color": "#111111"
        }
       },
       [
@@ -228,7 +228,7 @@
          "style": {
           "fontSize": 6.5,
           "letterSpacing": 0.8,
-          "color": "#cfcfcf",
+          "color": "#5c5c5c",
           "marginBottom": 2
          }
         },

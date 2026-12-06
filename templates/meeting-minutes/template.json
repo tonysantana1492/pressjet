@@ -3,16 +3,16 @@
   "root": ["document", {"title": "Meeting minutes", "lang": "en"},
     ["page", {"size": "A4", "style": {"paddingTop": 44, "paddingBottom": 68, "paddingHorizontal": 48, "fontFamily": "Helvetica", "fontSize": 9.5, "lineHeight": 1.5, "color": "#262626"}},
 
-      ["view", {"style": {"backgroundColor": "#111111", "color": "#ffffff", "padding": "22 24 20 24"}},
+      ["view", {"style": {"backgroundColor": "#f2f2f2", "color": "#111111", "padding": "22 24 20 24"}},
         ["view", {"style": {"flexDirection": "row", "justifyContent": "space-between", "alignItems": "flex-start", "marginBottom": 18}},
-          ["text", {"style": {"fontSize": 7, "lineHeight": 1.4, "letterSpacing": 0.8, "color": "#cfcfcf"}}, "MEETING MINUTES"],
-          ["text", {"style": {"fontSize": 7, "lineHeight": 1.4, "letterSpacing": 0.8, "color": "#cfcfcf"}}, ["field", "organization"]]
+          ["text", {"style": {"fontSize": 7, "lineHeight": 1.4, "letterSpacing": 0.8, "color": "#5c5c5c"}}, "MEETING MINUTES"],
+          ["text", {"style": {"fontSize": 7, "lineHeight": 1.4, "letterSpacing": 0.8, "color": "#5c5c5c"}}, ["field", "organization"]]
         ],
         ["text", {"role": "heading", "level": 1, "style": {"fontFamily": "Archivo", "fontSize": 24, "fontWeight": "bold", "letterSpacing": -0.5, "lineHeight": 1.15, "marginBottom": 18}}, ["field", "meetingTitle"]],
         ["view", {"style": {"flexDirection": "row", "gap": 0, "paddingTop": 12, "borderTop": "0.5 solid #5c5c5c"}},
           ["each", "meta", ["view", {"style": {"flex": 1}},
             ["text", {"style": {"fontSize": 7, "lineHeight": 1.4, "letterSpacing": 0.8, "color": "#8c8c8c", "marginBottom": 2}}, ["field", "label"]],
-            ["text", {"style": {"fontSize": 9.5, "color": "#ffffff", "fontVariantNumeric": "tabular-nums"}}, ["field", "value"]]
+            ["text", {"style": {"fontSize": 9.5, "color": "#111111", "fontVariantNumeric": "tabular-nums"}}, ["field", "value"]]
           ]]
         ]
       ],

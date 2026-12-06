@@ -19,8 +19,8 @@
             ["text", {"style": {"fontSize": 7}}, "SHIP DATE ", ["field", "shipDate"]],
             ["text", {"style": {"fontSize": 7}}, "ACCT ", ["field", "account"]]
           ],
-          ["view", {"style": {"width": 46, "height": 46, "backgroundColor": "#000000", "alignItems": "center", "justifyContent": "center"}},
-            ["text", {"style": {"fontSize": 32, "fontWeight": "bold", "color": "#ffffff", "lineHeight": 1}}, ["field", "serviceCode"]]
+          ["view", {"style": {"width": 46, "height": 46, "backgroundColor": "#ffffff", "borderWidth": "2.5 solid #000000", "alignItems": "center", "justifyContent": "center"}},
+            ["text", {"style": {"fontSize": 32, "fontWeight": "bold", "color": "#000000", "lineHeight": 1}}, ["field", "serviceCode"]]
           ]
         ],
 
@@ -47,7 +47,7 @@
           ]
         ],
 
-        ["view", {"style": {"flexDirection": "row", "justifyContent": "space-between", "alignItems": "center", "padding": "6 8", "marginTop": 6, "backgroundColor": "#000000", "color": "#ffffff"}},
+        ["view", {"style": {"flexDirection": "row", "justifyContent": "space-between", "alignItems": "center", "padding": "6 8", "marginTop": 6, "backgroundColor": "#c8102e", "color": "#ffffff"}},
           ["text", {"style": {"fontSize": 14, "fontWeight": "bold", "letterSpacing": 0.4}}, ["field", "service"]],
           ["text", {"style": {"fontSize": 8, "fontWeight": "bold", "textAlign": "right"}}, ["field", "deliverBy"]]
         ],

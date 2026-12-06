@@ -348,16 +348,27 @@ def faq_jsonld(faq):
 
 
 def site_catalog():
+    """The /templates/ catalog: one group per category, each card a whole page on a gray mat."""
     import html
-    cards = []
+    groups = {}
     for slug, meta in catalog():
-        title = html.escape(meta["title"])
-        cards.append(
-            f'          <a class="catalog-card" href="../docs/catalog/{slug}/">'
-            f'<img src="../docs/catalog/{slug}/preview-1.png" alt="{title} template preview" loading="lazy" />'
-            f'<span class="kicker">{html.escape(meta["category"])}</span><b>{title}</b></a>'
+        groups.setdefault(meta["category"], []).append((slug, meta))
+    blocks = []
+    for category, items in groups.items():
+        cards = []
+        for slug, meta in items:
+            title = html.escape(meta["title"])
+            cards.append(
+                f'            <a class="catalog-card" href="../docs/catalog/{slug}/">'
+                f'<span class="sheet"><img src="../docs/catalog/{slug}/preview-1.png" alt="{title} template preview" loading="lazy" /></span>'
+                f'<b>{title}</b><span class="size">{html.escape(meta["size"])}</span></a>'
+            )
+        blocks.append(
+            f'        <div class="catalog-group">\n'
+            f'          <h3 class="catalog-group__title">{html.escape(category)} <span>{len(items)}</span></h3>\n'
+            f'          <div class="catalog-grid">\n' + "\n".join(cards) + "\n          </div>\n        </div>"
         )
-    return '        <div class="catalog-grid">\n' + "\n".join(cards) + "\n        </div>"
+    return "\n".join(blocks)
 
 
 # ---------------------------------------------------------------- outputs
