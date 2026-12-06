@@ -1,0 +1,52 @@
+{
+  "company": "Fieldcrest Outfitters",
+  "companyUpper": "FIELDCREST OUTFITTERS",
+  "period": "November 2026",
+  "periodUpper": "NOVEMBER 2026",
+  "preparedBy": "Finance and Analytics",
+  "issued": "December 6, 2026",
+  "confidentiality": "Internal, do not forward",
+  "kpis": [
+    {"label": "REVENUE", "value": "$2.47M", "change": "+3.6%"},
+    {"label": "ORDERS", "value": "18,420", "change": "+2.9%"},
+    {"label": "AVERAGE ORDER", "value": "$133.82", "change": "+0.6%"},
+    {"label": "GROSS MARGIN", "value": "41.8%", "change": "+0.6 pts"}
+  ],
+  "months": ["Dec", "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov"],
+  "revenueThisYear": [1820, 1765, 1910, 1985, 2040, 2110, 2075, 2190, 2260, 2315, 2380, 2465],
+  "revenuePriorYear": [1610, 1590, 1700, 1745, 1790, 1850, 1830, 1905, 1960, 2010, 2060, 2140],
+  "author": "Alicia Monroe, Head of Finance",
+  "commentary": [
+    {"paragraph": "November revenue reached $2.47 million, up 3.6% on October and 15.2% on November last year. Growth came from more orders rather than higher prices: order volume rose 2.9% while the average order grew a modest 0.6%."},
+    {"paragraph": "Gross margin improved to 41.8% as the early-season outerwear promotion ended and freight costs eased. Returns held at 6.4% of revenue, in line with the trailing six-month average."},
+    {"paragraph": "The West region was the fastest grower for a second month, helped by the new Bend store and a strong response to the trail running catalog."}
+  ],
+  "regions": ["Northeast", "Southeast", "Midwest", "Southwest", "West"],
+  "regionPrevious": [621, 470, 425, 362, 502],
+  "regionCurrent": [642, 488, 431, 377, 527],
+  "regionTable": [
+    {"region": "Northeast", "value": "$642K", "change": "+3.4%"},
+    {"region": "West", "value": "$527K", "change": "+5.0%"},
+    {"region": "Southeast", "value": "$488K", "change": "+3.8%"},
+    {"region": "Midwest", "value": "$431K", "change": "+1.4%"},
+    {"region": "Southwest", "value": "$377K", "change": "+4.1%"}
+  ],
+  "regionTotal": "$2,465K",
+  "regionTotalChange": "+3.6%",
+  "topProducts": [
+    {"rank": "1", "product": "Trailhead 40L Pack", "category": "Bags", "units": "1,240", "revenue": "$184,760", "share": "7.5%", "change": "+5.1%"},
+    {"rank": "2", "product": "Summit Down Jacket", "category": "Outerwear", "units": "610", "revenue": "$176,290", "share": "7.2%", "change": "−6.9%"},
+    {"rank": "3", "product": "Ridge Trail Runner", "category": "Footwear", "units": "1,385", "revenue": "$171,740", "share": "7.0%", "change": "+7.4%"},
+    {"rank": "4", "product": "Alpine Merino Base Layer", "category": "Apparel", "units": "2,210", "revenue": "$150,280", "share": "6.1%", "change": "+8.9%"},
+    {"rank": "5", "product": "Basecamp 2P Tent", "category": "Camping", "units": "402", "revenue": "$132,258", "share": "5.4%", "change": "+6.9%"},
+    {"rank": "6", "product": "Canyon Hydration Vest", "category": "Bags", "units": "1,530", "revenue": "$120,870", "share": "4.9%", "change": "−5.0%"},
+    {"rank": "7", "product": "Glacier Insulated Bottle", "category": "Accessories", "units": "4,120", "revenue": "$119,480", "share": "4.8%", "change": "+6.2%"},
+    {"rank": "8", "product": "Northstar Headlamp", "category": "Accessories", "units": "2,860", "revenue": "$111,540", "share": "4.5%", "change": "+2.3%"},
+    {"rank": "9", "product": "Timberline Rain Shell", "category": "Outerwear", "units": "590", "revenue": "$111,510", "share": "4.5%", "change": "+15.2%"},
+    {"rank": "10", "product": "Harbor Fleece Pullover", "category": "Apparel", "units": "1,190", "revenue": "$99,960", "share": "4.1%", "change": "−4.0%"}
+  ],
+  "outlook": [
+    {"paragraph": "December is historically our largest month. We expect revenue between $2.7 and $2.9 million, with the holiday gift guide launching on December 1 and free two-day shipping through December 20."},
+    {"paragraph": "Inventory of the Summit Down Jacket is the main risk: stock covers about five weeks at the current rate, and the next shipment arrives January 8."}
+  ]
+}

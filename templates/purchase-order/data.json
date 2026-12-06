@@ -1,0 +1,204 @@
+{
+  "logo": "data:image/png;base64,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",
+  "companyName": "Tamarack Outdoor Gear",
+  "companyTagline": "Packs and shelters, made in Montana",
+  "companyEmail": "purchasing@tamarack.example",
+  "companyPhone": "(406) 555-0175",
+  "number": "PO-2026-04417",
+  "poUrl": "https://suppliers.tamarack.example/po/PO-2026-04417",
+  "issued": "Dec 6, 2026",
+  "revision": "Rev. 0",
+  "buyer": [
+    {
+      "line": "Tamarack Outdoor Gear"
+    },
+    {
+      "line": "Attn: Priya Natarajan, Buyer"
+    },
+    {
+      "line": "1450 Railroad Street"
+    },
+    {
+      "line": "Missoula, MT 59802"
+    }
+  ],
+  "vendor": [
+    {
+      "line": "Keystone Textile Mills"
+    },
+    {
+      "line": "Vendor no. V-0382"
+    },
+    {
+      "line": "88 Canal Street"
+    },
+    {
+      "line": "Lowell, MA 01852"
+    }
+  ],
+  "shipTo": [
+    {
+      "line": "Tamarack Cut and Sew"
+    },
+    {
+      "line": "Receiving dock B"
+    },
+    {
+      "line": "2200 North Reserve Street"
+    },
+    {
+      "line": "Missoula, MT 59808"
+    }
+  ],
+  "billTo": [
+    {
+      "line": "Tamarack Outdoor Gear"
+    },
+    {
+      "line": "Accounts Payable"
+    },
+    {
+      "line": "PO Box 8841"
+    },
+    {
+      "line": "Missoula, MT 59807"
+    }
+  ],
+  "terms": [
+    {
+      "label": "Required by",
+      "value": "Jan 15, 2027"
+    },
+    {
+      "label": "Ship via",
+      "value": "LTL freight"
+    },
+    {
+      "label": "Freight terms",
+      "value": "FOB origin, prepay"
+    },
+    {
+      "label": "Payment terms",
+      "value": "Net 45"
+    },
+    {
+      "label": "Currency",
+      "value": "USD"
+    }
+  ],
+  "items": [
+    {
+      "line": "1",
+      "sku": "KT-NY420-BLK",
+      "description": "Ripstop nylon 420D, black",
+      "detail": "60 in, PU coated",
+      "quantity": "1,200",
+      "unit": "yd",
+      "unitPrice": "$6.85",
+      "amount": "$8,220.00"
+    },
+    {
+      "line": "2",
+      "sku": "KT-NY420-OLV",
+      "description": "Ripstop nylon 420D, olive",
+      "detail": "60 in, PU coated",
+      "quantity": "800",
+      "unit": "yd",
+      "unitPrice": "$6.85",
+      "amount": "$5,480.00"
+    },
+    {
+      "line": "3",
+      "sku": "KT-PL600-GRY",
+      "description": "Polyester canvas 600D, slate gray",
+      "detail": "60 in wide",
+      "quantity": "650",
+      "unit": "yd",
+      "unitPrice": "$5.40",
+      "amount": "$3,510.00"
+    },
+    {
+      "line": "4",
+      "sku": "KT-MSH-110",
+      "description": "3D spacer air mesh, black",
+      "detail": "Straps and back panels",
+      "quantity": "400",
+      "unit": "yd",
+      "unitPrice": "$4.95",
+      "amount": "$1,980.00"
+    },
+    {
+      "line": "5",
+      "sku": "KT-WEB-25",
+      "description": "Nylon webbing, 25 mm, black",
+      "detail": "Rolls of 100 yd",
+      "quantity": "5,000",
+      "unit": "yd",
+      "unitPrice": "$0.38",
+      "amount": "$1,900.00"
+    },
+    {
+      "line": "6",
+      "sku": "KT-WEB-38",
+      "description": "Nylon webbing, 38 mm, black",
+      "detail": "Rolls of 100 yd",
+      "quantity": "3,000",
+      "unit": "yd",
+      "unitPrice": "$0.52",
+      "amount": "$1,560.00"
+    },
+    {
+      "line": "7",
+      "sku": "KT-THR-T70",
+      "description": "Bonded nylon thread, Tex 70",
+      "detail": "4,000 yd cones",
+      "quantity": "120",
+      "unit": "cone",
+      "unitPrice": "$11.25",
+      "amount": "$1,350.00"
+    },
+    {
+      "line": "8",
+      "sku": "KT-DWR-C0",
+      "description": "C0 DWR finish, applied",
+      "detail": "Lines 1 to 3, PFAS free",
+      "quantity": "2,650",
+      "unit": "yd",
+      "unitPrice": "$0.60",
+      "amount": "$1,590.00"
+    }
+  ],
+  "totals": [
+    {
+      "label": "Subtotal",
+      "value": "$25,590.00"
+    },
+    {
+      "label": "Freight, estimated",
+      "value": "$640.00"
+    },
+    {
+      "label": "Sales tax, resale exempt",
+      "value": "$0.00"
+    }
+  ],
+  "total": "$26,230.00",
+  "conditions": [
+    {
+      "line": "Show the PO number on all packing slips and invoices."
+    },
+    {
+      "line": "Partial shipments need the buyer's written approval."
+    },
+    {
+      "line": "Include mill certificates for coating and DWR finish."
+    },
+    {
+      "line": "Goods may be rejected within 10 days of receipt."
+    }
+  ],
+  "signature": "data:image/png;base64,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",
+  "approverName": "Daniel Whitcomb",
+  "approverTitle": "Director of Operations",
+  "approvedOn": "Dec 6, 2026"
+}

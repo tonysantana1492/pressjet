@@ -1,0 +1,951 @@
+{
+ "v": 1,
+ "root": [
+  "document",
+  {
+   "title": "Sales performance dashboard",
+   "lang": "en"
+  },
+  [
+   "page",
+   {
+    "size": "A4 landscape",
+    "style": {
+     "paddingTop": 28,
+     "paddingBottom": 40,
+     "paddingHorizontal": 32,
+     "fontFamily": "Archivo",
+     "fontSize": 8.5,
+     "lineHeight": 1.4,
+     "color": "#262626"
+    }
+   },
+   [
+    "view",
+    {
+     "style": {
+      "flexDirection": "row",
+      "justifyContent": "space-between",
+      "alignItems": "flex-end",
+      "paddingBottom": 12,
+      "borderBottom": "1 solid #111111",
+      "marginBottom": 14
+     }
+    },
+    [
+     "view",
+     {
+      "style": {
+       "flexDirection": "row",
+       "gap": 12,
+       "alignItems": "center"
+      }
+     },
+     [
+      "image",
+      {
+       "src": [
+        "field",
+        "logo"
+       ],
+       "style": {
+        "width": 30,
+        "height": 30
+       }
+      }
+     ],
+     [
+      "view",
+      {},
+      [
+       "text",
+       {
+        "style": {
+         "fontSize": 7,
+         "letterSpacing": 0.8,
+         "color": "#8c8c8c"
+        }
+       },
+       [
+        "field",
+        "companyName"
+       ],
+       "  ·  ",
+       [
+        "field",
+        "department"
+       ]
+      ],
+      [
+       "text",
+       {
+        "role": "heading",
+        "level": 1,
+        "style": {
+         "fontSize": 19,
+         "fontWeight": "bold",
+         "color": "#111111",
+         "letterSpacing": -0.4,
+         "lineHeight": 1.15
+        }
+       },
+       [
+        "field",
+        "title"
+       ]
+      ]
+     ]
+    ],
+    [
+     "view",
+     {
+      "style": {
+       "flexDirection": "row",
+       "gap": 22
+      }
+     },
+     [
+      "view",
+      {
+       "style": {
+        "alignItems": "flex-end"
+       }
+      },
+      [
+       "text",
+       {
+        "style": {
+         "fontSize": 7,
+         "letterSpacing": 0.8,
+         "color": "#8c8c8c"
+        }
+       },
+       "PERIOD"
+      ],
+      [
+       "text",
+       {
+        "style": {
+         "fontSize": 10,
+         "fontWeight": "bold",
+         "color": "#111111"
+        }
+       },
+       [
+        "field",
+        "period"
+       ]
+      ],
+      [
+       "text",
+       {
+        "style": {
+         "fontSize": 7.5,
+         "color": "#5c5c5c"
+        }
+       },
+       [
+        "field",
+        "periodRange"
+       ]
+      ]
+     ],
+     [
+      "view",
+      {
+       "style": {
+        "alignItems": "flex-end"
+       }
+      },
+      [
+       "text",
+       {
+        "style": {
+         "fontSize": 7,
+         "letterSpacing": 0.8,
+         "color": "#8c8c8c"
+        }
+       },
+       "PREPARED"
+      ],
+      [
+       "text",
+       {
+        "style": {
+         "fontSize": 10,
+         "fontWeight": "bold",
+         "color": "#111111"
+        }
+       },
+       [
+        "field",
+        "preparedOn"
+       ]
+      ],
+      [
+       "text",
+       {
+        "style": {
+         "fontSize": 7.5,
+         "color": "#5c5c5c"
+        }
+       },
+       [
+        "field",
+        "preparedBy"
+       ]
+      ]
+     ]
+    ]
+   ],
+   [
+    "view",
+    {
+     "style": {
+      "flexDirection": "row",
+      "gap": 10,
+      "marginBottom": 16
+     }
+    },
+    [
+     "view",
+     {
+      "style": {
+       "flex": 1.25,
+       "padding": "10 12",
+       "backgroundColor": "#111111",
+       "color": "#ffffff"
+      }
+     },
+     [
+      "text",
+      {
+       "style": {
+        "fontSize": 7,
+        "letterSpacing": 0.8,
+        "color": "#cfcfcf"
+       }
+      },
+      [
+       "field",
+       "headlineLabel"
+      ]
+     ],
+     [
+      "text",
+      {
+       "style": {
+        "fontSize": 24,
+        "fontWeight": "bold",
+        "letterSpacing": -0.6,
+        "lineHeight": 1.15,
+        "marginTop": 3,
+        "fontVariantNumeric": "tabular-nums"
+       }
+      },
+      [
+       "field",
+       "headlineValue"
+      ]
+     ],
+     [
+      "text",
+      {
+       "style": {
+        "fontSize": 7.5,
+        "color": "#cfcfcf",
+        "fontVariantNumeric": "tabular-nums"
+       }
+      },
+      [
+       "field",
+       "headlineNote"
+      ]
+     ]
+    ],
+    [
+     "each",
+     "kpis",
+     [
+      "view",
+      {
+       "style": {
+        "flex": 1,
+        "padding": "10 12",
+        "backgroundColor": "#f5f5f5",
+        "borderTop": "1 solid #111111"
+       }
+      },
+      [
+       "text",
+       {
+        "style": {
+         "fontSize": 7,
+         "letterSpacing": 0.8,
+         "color": "#8c8c8c"
+        }
+       },
+       [
+        "field",
+        "label"
+       ]
+      ],
+      [
+       "text",
+       {
+        "style": {
+         "fontSize": 20,
+         "fontWeight": "bold",
+         "color": "#111111",
+         "letterSpacing": -0.4,
+         "lineHeight": 1.25,
+         "marginTop": 3,
+         "fontVariantNumeric": "tabular-nums"
+        }
+       },
+       [
+        "field",
+        "value"
+       ]
+      ],
+      [
+       "text",
+       {
+        "style": {
+         "fontSize": 7.5,
+         "color": "#5c5c5c",
+         "fontVariantNumeric": "tabular-nums"
+        }
+       },
+       [
+        "field",
+        "note"
+       ]
+      ]
+     ]
+    ]
+   ],
+   [
+    "view",
+    {
+     "style": {
+      "flexDirection": "row",
+      "gap": 20
+     }
+    },
+    [
+     "view",
+     {
+      "style": {
+       "flex": 1,
+       "gap": 14
+      }
+     },
+     [
+      "view",
+      {
+       "style": {
+        "flexDirection": "row",
+        "gap": 18
+       }
+      },
+      [
+       "view",
+       {
+        "style": {
+         "flex": 1
+        }
+       },
+       [
+        "text",
+        {
+         "style": {
+          "fontSize": 7,
+          "letterSpacing": 0.8,
+          "color": "#8c8c8c"
+         }
+        },
+        "01  REVENUE TREND"
+       ],
+       [
+        "text",
+        {
+         "style": {
+          "fontSize": 9.5,
+          "fontWeight": "bold",
+          "color": "#111111",
+          "marginBottom": 4
+         }
+        },
+        "Monthly revenue vs target, USD thousands"
+       ],
+       [
+        "chart",
+        {
+         "kind": "line",
+         "alt": "Monthly revenue rises from 1,420 to 2,035 thousand dollars over twelve months and has been above target every month since March.",
+         "categories": [
+          "field",
+          "months"
+         ],
+         "series": [
+          {
+           "name": "Revenue",
+           "values": [
+            "field",
+            "revenue"
+           ],
+           "color": "#111111"
+          },
+          {
+           "name": "Target",
+           "values": [
+            "field",
+            "target"
+           ],
+           "color": "#9e9e9e"
+          }
+         ],
+         "legend": "top",
+         "dataTable": true,
+         "axis": {
+          "minimum": 1000
+         },
+         "style": {
+          "width": 244,
+          "height": 150,
+          "fontSize": 7,
+          "color": "#5c5c5c"
+         }
+        }
+       ]
+      ],
+      [
+       "view",
+       {
+        "style": {
+         "flex": 1
+        }
+       },
+       [
+        "text",
+        {
+         "style": {
+          "fontSize": 7,
+          "letterSpacing": 0.8,
+          "color": "#8c8c8c"
+         }
+        },
+        "02  REVENUE BY CHANNEL"
+       ],
+       [
+        "text",
+        {
+         "style": {
+          "fontSize": 9.5,
+          "fontWeight": "bold",
+          "color": "#111111",
+          "marginBottom": 4
+         }
+        },
+        "This quarter vs last, USD thousands"
+       ],
+       [
+        "chart",
+        {
+         "kind": "bar",
+         "alt": "Every channel grew from last quarter; Direct is the largest channel and Partners grew fastest.",
+         "categories": [
+          "field",
+          "channels"
+         ],
+         "series": [
+          {
+           "name": "Last quarter",
+           "values": [
+            "field",
+            "channelPrevious"
+           ],
+           "color": "#cfcfcf"
+          },
+          {
+           "name": "This quarter",
+           "values": [
+            "field",
+            "channelCurrent"
+           ],
+           "color": "#111111"
+          }
+         ],
+         "legend": "top",
+         "dataTable": true,
+         "axis": {
+          "minimum": 0
+         },
+         "style": {
+          "width": 244,
+          "height": 150,
+          "fontSize": 7,
+          "color": "#5c5c5c"
+         }
+        }
+       ]
+      ]
+     ],
+     [
+      "view",
+      {
+       "style": {
+        "flexDirection": "row",
+        "gap": 18
+       }
+      },
+      [
+       "view",
+       {
+        "style": {
+         "flex": 1
+        }
+       },
+       [
+        "text",
+        {
+         "style": {
+          "fontSize": 7,
+          "letterSpacing": 0.8,
+          "color": "#8c8c8c"
+         }
+        },
+        "03  PRODUCT MIX"
+       ],
+       [
+        "text",
+        {
+         "style": {
+          "fontSize": 9.5,
+          "fontWeight": "bold",
+          "color": "#111111",
+          "marginBottom": 4
+         }
+        },
+        "Share of revenue by product line, %"
+       ],
+       [
+        "chart",
+        {
+         "kind": "bar",
+         "stacked": true,
+         "alt": "Tents remain the largest product line; apparel's share grows each quarter while footwear shrinks.",
+         "categories": [
+          "field",
+          "quarters"
+         ],
+         "series": [
+          {
+           "name": "Tents",
+           "values": [
+            "field",
+            "mixTents"
+           ],
+           "color": "#111111"
+          },
+          {
+           "name": "Packs",
+           "values": [
+            "field",
+            "mixPacks"
+           ],
+           "color": "#5c5c5c"
+          },
+          {
+           "name": "Apparel",
+           "values": [
+            "field",
+            "mixApparel"
+           ],
+           "color": "#9e9e9e"
+          },
+          {
+           "name": "Footwear",
+           "values": [
+            "field",
+            "mixFootwear"
+           ],
+           "color": "#cfcfcf"
+          }
+         ],
+         "legend": "top",
+         "dataTable": true,
+         "axis": {
+          "minimum": 0,
+          "maximum": 100
+         },
+         "style": {
+          "width": 244,
+          "height": 150,
+          "fontSize": 7,
+          "color": "#5c5c5c"
+         }
+        }
+       ]
+      ],
+      [
+       "view",
+       {
+        "style": {
+         "flex": 1
+        }
+       },
+       [
+        "text",
+        {
+         "style": {
+          "fontSize": 7,
+          "letterSpacing": 0.8,
+          "color": "#8c8c8c"
+         }
+        },
+        "04  DEAL SIZE VS CYCLE"
+       ],
+       [
+        "text",
+        {
+         "style": {
+          "fontSize": 9.5,
+          "fontWeight": "bold",
+          "color": "#111111",
+          "marginBottom": 4
+         }
+        },
+        "Deal size (USD K) by sales cycle (days)"
+       ],
+       [
+        "chart",
+        {
+         "kind": "scatter",
+         "alt": "Larger deals take longer to close; most won deals close within 70 days, while lost deals cluster at long cycles.",
+         "points": [
+          {
+           "name": "Won",
+           "values": [
+            "field",
+            "wonDeals"
+           ],
+           "color": "#111111"
+          },
+          {
+           "name": "Lost",
+           "values": [
+            "field",
+            "lostDeals"
+           ],
+           "color": "#9e9e9e"
+          }
+         ],
+         "legend": "top",
+         "dataTable": true,
+         "axis": {
+          "minimum": 0
+         },
+         "style": {
+          "width": 244,
+          "height": 150,
+          "fontSize": 7,
+          "color": "#5c5c5c"
+         }
+        }
+       ]
+      ]
+     ]
+    ],
+    [
+     "view",
+     {
+      "style": {
+       "width": 236
+      }
+     },
+     [
+      "text",
+      {
+       "style": {
+        "fontSize": 7,
+        "letterSpacing": 0.8,
+        "color": "#8c8c8c"
+       }
+      },
+      "05  TOP DEALS CLOSED"
+     ],
+     [
+      "text",
+      {
+       "style": {
+        "fontSize": 9.5,
+        "fontWeight": "bold",
+        "color": "#111111",
+        "marginBottom": 6
+       }
+      },
+      "Largest wins this quarter"
+     ],
+     [
+      "view",
+      {
+       "role": "table"
+      },
+      [
+       "view",
+       {
+        "role": "row",
+        "fixed": true,
+        "style": {
+         "flexDirection": "row",
+         "paddingBottom": 4,
+         "borderBottom": "1 solid #111111",
+         "fontSize": 6.5,
+         "letterSpacing": 0.6,
+         "color": "#5c5c5c"
+        }
+       },
+       [
+        "text",
+        {
+         "role": "headerCell",
+         "style": {
+          "flex": 1
+         }
+        },
+        "ACCOUNT"
+       ],
+       [
+        "text",
+        {
+         "role": "headerCell",
+         "style": {
+          "width": 30,
+          "textAlign": "right"
+         }
+        },
+        "DAYS"
+       ],
+       [
+        "text",
+        {
+         "role": "headerCell",
+         "style": {
+          "width": 58,
+          "textAlign": "right"
+         }
+        },
+        "VALUE"
+       ]
+      ],
+      [
+       "each",
+       "topDeals",
+       [
+        "view",
+        {
+         "role": "row",
+         "wrap": false,
+         "style": {
+          "flexDirection": "row",
+          "paddingVertical": 4,
+          "borderBottom": "0.5 solid #e5e5e5",
+          "alignItems": "flex-start"
+         }
+        },
+        [
+         "view",
+         {
+          "role": "cell",
+          "style": {
+           "flex": 1,
+           "paddingRight": 6
+          }
+         },
+         [
+          "text",
+          {
+           "style": {
+            "fontSize": 8,
+            "color": "#111111"
+           }
+          },
+          [
+           "field",
+           "account"
+          ]
+         ],
+         [
+          "text",
+          {
+           "style": {
+            "fontSize": 6.5,
+            "color": "#8c8c8c"
+           }
+          },
+          [
+           "field",
+           "detail"
+          ]
+         ]
+        ],
+        [
+         "text",
+         {
+          "role": "cell",
+          "style": {
+           "width": 30,
+           "textAlign": "right",
+           "fontSize": 8,
+           "fontVariantNumeric": "tabular-nums"
+          }
+         },
+         [
+          "field",
+          "days"
+         ]
+        ],
+        [
+         "text",
+         {
+          "role": "cell",
+          "style": {
+           "width": 58,
+           "textAlign": "right",
+           "fontSize": 8,
+           "color": "#111111",
+           "fontVariantNumeric": "tabular-nums"
+          }
+         },
+         [
+          "field",
+          "value"
+         ]
+        ]
+       ]
+      ],
+      [
+       "view",
+       {
+        "role": "row",
+        "style": {
+         "flexDirection": "row",
+         "paddingTop": 6,
+         "fontWeight": "bold",
+         "color": "#111111"
+        }
+       },
+       [
+        "text",
+        {
+         "role": "cell",
+         "style": {
+          "flex": 1,
+          "fontSize": 8
+         }
+        },
+        [
+         "field",
+         "topDealsLabel"
+        ]
+       ],
+       [
+        "text",
+        {
+         "role": "cell",
+         "style": {
+          "width": 58,
+          "textAlign": "right",
+          "fontSize": 8,
+          "fontVariantNumeric": "tabular-nums"
+         }
+        },
+        [
+         "field",
+         "topDealsTotal"
+        ]
+       ]
+      ]
+     ],
+     [
+      "view",
+      {
+       "style": {
+        "marginTop": 10,
+        "padding": "8 10",
+        "backgroundColor": "#f5f5f5",
+        "gap": 3
+       }
+      },
+      [
+       "text",
+       {
+        "style": {
+         "fontSize": 7,
+         "letterSpacing": 0.8,
+         "color": "#8c8c8c",
+         "marginBottom": 1
+        }
+       },
+       "HIGHLIGHTS"
+      ],
+      [
+       "each",
+       "highlights",
+       [
+        "text",
+        {
+         "style": {
+          "fontSize": 7.5,
+          "color": "#262626",
+          "lineHeight": 1.35
+         }
+        },
+        [
+         "field",
+         "line"
+        ]
+       ]
+      ]
+     ]
+    ]
+   ],
+   [
+    "view",
+    {
+     "fixed": true,
+     "style": {
+      "position": "absolute",
+      "left": 32,
+      "right": 32,
+      "bottom": 18,
+      "flexDirection": "row",
+      "justifyContent": "space-between",
+      "paddingTop": 6,
+      "borderTop": "0.5 solid #e5e5e5",
+      "fontSize": 7,
+      "color": "#8c8c8c"
+     }
+    },
+    [
+     "text",
+     {},
+     [
+      "field",
+      "source"
+     ]
+    ],
+    [
+     "text",
+     {},
+     [
+      "field",
+      "confidentiality"
+     ]
+    ]
+   ]
+  ]
+ ]
+}

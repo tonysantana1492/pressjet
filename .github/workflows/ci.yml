@@ -141,6 +141,8 @@ jobs:
       - run: CARGO_HOME_DIR="${CARGO_HOME:-$HOME/.cargo}" scripts/build-binary.sh --gnu
       - name: Execute the documentation examples
         run: python3 scripts/check-docs.py --binary target/gnu/release/pressjet
+      - name: Check every catalog template
+        run: python3 templates/_tools/build.py --binary target/gnu/release/pressjet --check
       - name: Verify both MCP revisions over stdio
         run: timeout 90s python3 scripts/check-mcp-stdio.py target/gnu/release/pressjet
       - name: Verify both MCP revisions over HTTP

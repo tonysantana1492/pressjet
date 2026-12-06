@@ -1,0 +1,32 @@
+{
+  "title": "Certificate of completion",
+  "category": "Certificates and events",
+  "description": "An elegant landscape certificate in Times-Roman with a fine double border, a large recipient name, course details, two signatures and a verification QR code. One page per recipient.",
+  "size": "A4 landscape",
+  "features": [
+    "One page per record",
+    "Double border",
+    "Logo and signature images",
+    "Verification QR code"
+  ],
+  "fields": {
+    "certificates": "One record per recipient: [{recipientName, courseTitle, courseSummary, date, hours, result, certificateId, verifyUrl, verifyHost, logo, issuerName, signatureA, signerAName, signerATitle, signatureB, signerBName, signerBTitle}]",
+    "recipientName": "Name printed large in the center",
+    "courseTitle": "Completed course",
+    "courseSummary": "One-sentence description of the course",
+    "date": "Award date, formatted",
+    "hours": "Instruction hours, formatted",
+    "result": "Grade or outcome",
+    "certificateId": "Unique certificate ID, printed in Courier",
+    "verifyUrl": "Link encoded in the QR code",
+    "verifyHost": "Verification host printed under the QR code",
+    "logo": "Issuer logo, base64 PNG or JPEG",
+    "issuerName": "Issuer name in capitals",
+    "signatureA": "First signature image, transparent PNG",
+    "signerAName": "First signer",
+    "signerATitle": "First signer's title",
+    "signatureB": "Second signature image",
+    "signerBName": "Second signer",
+    "signerBTitle": "Second signer's title"
+  }
+}

@@ -1,0 +1,40 @@
+{
+  "title": "Packing slip",
+  "category": "Logistics",
+  "description": "A Letter packing slip with logo, ship-to and bill-to blocks, a shipment panel, an items table with a Code 128 barcode for each SKU and ordered, shipped and backordered quantities, a returns section with a QR code and notes.",
+  "size": "LETTER",
+  "features": [
+    "Logo image",
+    "Ship-to and bill-to blocks",
+    "Items table with repeated header",
+    "Code 128 barcode per SKU",
+    "Backorder quantities",
+    "Returns QR code",
+    "Page numbers"
+  ],
+  "fields": {
+    "logo": "Company logo, base64 PNG or JPEG",
+    "companyName": "Seller name",
+    "companyAddress": "Warehouse address lines: [{line}]",
+    "supportEmail": "Support email",
+    "supportPhone": "Support phone",
+    "orderNumber": "Order number",
+    "orderDate": "Order date",
+    "shipDate": "Ship date",
+    "shipToName": "Recipient",
+    "shipToAddress": "Ship-to lines: [{line}]",
+    "billToName": "Billed customer",
+    "billToAddress": "Bill-to lines: [{line}]",
+    "shipment": "Shipment details: [{label, value}]",
+    "items": "Items: [{sku, name, variant, ordered, shipped, backordered}]; sku is encoded in a Code 128 barcode",
+    "totalOrdered": "Units ordered",
+    "totalShipped": "Units shipped",
+    "totalBackordered": "Units backordered",
+    "totalsNote": "Note beside the totals",
+    "returnUrl": "Link encoded in the returns QR code",
+    "returnHeadline": "Returns headline",
+    "returnSteps": "Return steps: [{step, text}]",
+    "notes": "Note to the customer",
+    "packedBy": "Packing station, packer and time"
+  }
+}

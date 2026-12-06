@@ -1,0 +1,65 @@
+{
+  "v": 1,
+  "root": ["document", {"title": "Receipt", "lang": "en"},
+    ["page", {"size": "80mm 200mm", "style": {"paddingTop": 14, "paddingBottom": 12, "paddingHorizontal": 14, "fontFamily": "Courier", "fontSize": 7.5, "lineHeight": 1.3, "color": "#262626"}},
+
+      ["view", {"style": {"alignItems": "center", "marginBottom": 8}},
+        ["image", {"src": ["field", "logo"], "style": {"width": 24, "height": 24, "marginBottom": 5}}],
+        ["text", {"role": "heading", "level": 1, "style": {"fontSize": 10, "fontWeight": "bold", "color": "#111111", "letterSpacing": 0.6, "textAlign": "center"}}, ["field", "storeName"]],
+        ["each", "storeAddress", ["text", {"style": {"color": "#5c5c5c", "textAlign": "center"}}, ["field", "line"]]]
+      ],
+
+      ["view", {"style": {"borderTop": "0.75 dashed #8c8c8c", "paddingVertical": 6}},
+        ["each", "details", ["view", {"style": {"flexDirection": "row", "justifyContent": "space-between"}},
+          ["text", {"style": {"color": "#8c8c8c"}}, ["field", "label"]],
+          ["text", {"style": {"color": "#111111"}}, ["field", "value"]]
+        ]]
+      ],
+
+      ["view", {"role": "table", "style": {"borderTop": "0.75 dashed #8c8c8c", "paddingVertical": 6}},
+        ["each", "items", ["view", {"role": "row", "wrap": false, "style": {"flexDirection": "row", "paddingVertical": 1.5, "alignItems": "flex-start"}},
+          ["text", {"role": "cell", "style": {"flex": 1, "color": "#111111"}}, ["field", "name"]],
+          ["text", {"role": "cell", "style": {"width": 40, "textAlign": "right", "color": "#8c8c8c"}}, ["field", "detail"]],
+          ["text", {"role": "cell", "style": {"width": 44, "textAlign": "right", "color": "#111111"}}, ["field", "amount"]],
+          ["text", {"role": "cell", "style": {"width": 10, "textAlign": "right", "color": "#8c8c8c"}}, ["field", "tax"]]
+        ]]
+      ],
+
+      ["view", {"style": {"borderTop": "0.75 dashed #8c8c8c", "paddingTop": 6}},
+        ["each", "totals", ["view", {"style": {"flexDirection": "row", "justifyContent": "space-between", "paddingRight": 10}},
+          ["text", {"style": {"color": "#5c5c5c"}}, ["field", "label"]],
+          ["text", {"style": {"color": "#111111"}}, ["field", "value"]]
+        ]],
+        ["view", {"style": {"flexDirection": "row", "justifyContent": "space-between", "alignItems": "center", "marginTop": 6, "padding": "6 8", "backgroundColor": "#111111", "color": "#ffffff"}},
+          ["text", {"style": {"fontSize": 8, "fontWeight": "bold", "letterSpacing": 1.2}}, "TOTAL"],
+          ["text", {"style": {"fontSize": 12, "fontWeight": "bold"}}, ["field", "total"]]
+        ],
+        ["text", {"style": {"color": "#8c8c8c", "textAlign": "right", "marginTop": 3, "fontSize": 7}}, ["field", "itemCount"], "  ·  T taxed  N not taxed"]
+      ],
+
+      ["view", {"style": {"borderTop": "0.75 dashed #8c8c8c", "marginTop": 7, "paddingVertical": 6}},
+        ["text", {"style": {"fontSize": 6.5, "letterSpacing": 1.2, "color": "#8c8c8c", "marginBottom": 3}}, "PAYMENT"],
+        ["each", "payments", ["view", {"style": {"flexDirection": "row", "justifyContent": "space-between"}},
+          ["text", {"style": {"color": "#5c5c5c"}}, ["field", "label"]],
+          ["text", {"style": {"color": "#111111"}}, ["field", "value"]]
+        ]],
+        ["text", {"style": {"color": "#5c5c5c", "marginTop": 5, "textAlign": "center"}}, ["field", "loyalty"]]
+      ],
+
+      ["view", {"wrap": false, "style": {"borderTop": "0.75 dashed #8c8c8c", "paddingTop": 8, "alignItems": "center"}},
+        ["barcode", {"format": "code128", "value": ["field", "transactionId"], "alt": "Code 128 barcode of the transaction number", "style": {"width": 176, "height": 30}}],
+        ["text", {"style": {"color": "#111111", "letterSpacing": 1.4, "marginTop": 3}}, ["field", "transactionId"]],
+        ["view", {"style": {"flexDirection": "row", "gap": 10, "alignItems": "center", "marginTop": 8}},
+          ["barcode", {"format": "qr", "value": ["field", "receiptUrl"], "alt": "QR code that opens the e-receipt", "style": {"width": 54, "height": 54}}],
+          ["view", {"style": {"width": 110}},
+            ["text", {"style": {"fontWeight": "bold", "color": "#111111"}}, "E-RECEIPT"],
+            ["text", {"style": {"color": "#5c5c5c"}}, "Scan to save this receipt or request an invoice."]
+          ]
+        ],
+        ["view", {"style": {"marginTop": 7}},
+          ["each", "footerLines", ["text", {"style": {"color": "#5c5c5c", "textAlign": "center"}}, ["field", "line"]]]
+        ]
+      ]
+    ]
+  ]
+}

@@ -1,0 +1,176 @@
+{
+  "logo": "asset:logo-leaf.png",
+  "companyName": "Ostrander Goods",
+  "companyTagline": "Objects for work and home",
+  "catalogTitle": "Trade price list",
+  "season": "Spring 2027",
+  "heroImage": "asset:photo-hall.jpg",
+  "intro": "Wholesale prices for registered retailers and design studios. Prices are per unit in US dollars, excluding sales tax and freight, and valid for orders placed from the effective date until the next list is issued.",
+  "facts": [
+    {
+      "label": "EFFECTIVE",
+      "value": "Mar 1, 2027"
+    },
+    {
+      "label": "CURRENCY",
+      "value": "USD, excl. tax"
+    },
+    {
+      "label": "MINIMUM ORDER",
+      "value": "$750.00"
+    },
+    {
+      "label": "LEAD TIME",
+      "value": "10 business days"
+    }
+  ],
+  "productRows": [
+    {
+      "products": [
+        {
+          "image": "asset:product-chair.jpg",
+          "collection": "SEATING",
+          "name": "Arlo side chair",
+          "description": "Steam-bent ash frame with a molded plywood seat. Stacks four high.",
+          "sku": "OG-SE-1042",
+          "price": "$214.00",
+          "unit": "per chair, MOQ 4"
+        },
+        {
+          "image": "asset:product-lamp.jpg",
+          "collection": "LIGHTING",
+          "name": "Halden desk lamp",
+          "description": "Powder-coated steel arm, 2700 K LED, dimmable through a touch switch.",
+          "sku": "OG-LI-2210",
+          "price": "$128.00",
+          "unit": "per lamp, MOQ 6"
+        },
+        {
+          "image": "asset:product-mug.jpg",
+          "collection": "TABLEWARE",
+          "name": "Fen stoneware mug",
+          "description": "Wheel-thrown stoneware, 12 oz, matte glaze, dishwasher safe.",
+          "sku": "OG-TW-0318",
+          "price": "$14.50",
+          "unit": "per mug, MOQ 24"
+        }
+      ]
+    },
+    {
+      "products": [
+        {
+          "image": "asset:product-bottle.jpg",
+          "collection": "TABLEWARE",
+          "name": "Tern carafe",
+          "description": "Borosilicate glass carafe with a cork stopper, 34 oz.",
+          "sku": "OG-TW-0402",
+          "price": "$22.00",
+          "unit": "per carafe, MOQ 12"
+        },
+        {
+          "image": "asset:product-headphones.jpg",
+          "collection": "AUDIO",
+          "name": "Quill headphones",
+          "description": "Closed-back wireless headphones with 40 hours of battery and a fabric case.",
+          "sku": "OG-AU-5120",
+          "price": "$146.00",
+          "unit": "per pair, MOQ 6"
+        },
+        {
+          "image": "asset:product-watch.jpg",
+          "collection": "ACCESSORIES",
+          "name": "Bram field watch",
+          "description": "38 mm steel case, sapphire crystal, Japanese quartz, leather strap.",
+          "sku": "OG-AC-7714",
+          "price": "$118.00",
+          "unit": "per watch, MOQ 6"
+        }
+      ]
+    }
+  ],
+  "parts": [
+    {
+      "sku": "OG-SE-1043",
+      "name": "Arlo seat pad, wool felt",
+      "pack": "Pack of 4",
+      "price": "$64.00"
+    },
+    {
+      "sku": "OG-SE-1044",
+      "name": "Arlo floor glides, felt",
+      "pack": "Pack of 16",
+      "price": "$9.50"
+    },
+    {
+      "sku": "OG-LI-2211",
+      "name": "Halden clamp base",
+      "pack": "Each",
+      "price": "$26.00"
+    },
+    {
+      "sku": "OG-LI-2212",
+      "name": "Halden replacement LED module",
+      "pack": "Each",
+      "price": "$18.00"
+    },
+    {
+      "sku": "OG-TW-0319",
+      "name": "Fen saucer, 6 in",
+      "pack": "Pack of 6",
+      "price": "$42.00"
+    },
+    {
+      "sku": "OG-TW-0403",
+      "name": "Tern cork stoppers",
+      "pack": "Pack of 12",
+      "price": "$15.00"
+    },
+    {
+      "sku": "OG-AU-5121",
+      "name": "Quill ear cushions",
+      "pack": "Pair",
+      "price": "$19.00"
+    },
+    {
+      "sku": "OG-AC-7715",
+      "name": "Bram canvas strap, 20 mm",
+      "pack": "Each",
+      "price": "$16.00"
+    }
+  ],
+  "volumeTiers": [
+    {
+      "label": "Orders from $750.00",
+      "value": "List price"
+    },
+    {
+      "label": "Orders from $3,000.00",
+      "value": "5% off"
+    },
+    {
+      "label": "Orders from $7,500.00",
+      "value": "8% off"
+    },
+    {
+      "label": "Orders from $15,000.00",
+      "value": "12% off"
+    }
+  ],
+  "terms": [
+    {
+      "text": "Prices are per unit in US dollars and exclude sales tax, duties and freight. Freight is quoted at order confirmation."
+    },
+    {
+      "text": "Payment is due 30 days from invoice for approved accounts; first orders are paid in advance."
+    },
+    {
+      "text": "MOQ is the minimum order quantity per product. Mixed cases are not split."
+    },
+    {
+      "text": "Ostrander Goods may revise this list with 30 days' notice. Confirmed orders keep the price at which they were placed."
+    }
+  ],
+  "contact": "trade@ostrander.example",
+  "phone": "(312) 555-0147",
+  "website": "ostrander.example/trade"
+}

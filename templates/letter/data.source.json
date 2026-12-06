@@ -1,0 +1,30 @@
+{
+  "logo": "asset:logo-stack.png",
+  "companyName": "Calloway Bridge Architects",
+  "companyLines": [{"line": "300 Wabash Avenue, Suite 1200"}, {"line": "Chicago, IL 60604"}, {"line": "(312) 555-0196"}, {"line": "calloway.example"}],
+  "date": "December 6, 2026",
+  "reference": "Our ref. CBA/2026/0418",
+  "recipientLines": [
+    {"line": "Ms. Renata Holloway"},
+    {"line": "Director of Facilities"},
+    {"line": "Lakeshore Community College"},
+    {"line": "4100 North Sheridan Road"},
+    {"line": "Chicago, IL 60613"}
+  ],
+  "subject": "Proposal for the renovation of the Harlan Science Building",
+  "salutation": "Dear Ms. Holloway,",
+  "paragraphs": [
+    {"text": "Thank you for inviting Calloway Bridge Architects to submit a proposal for the renovation of the Harlan Science Building. We enjoyed walking the site with your team on November 18 and appreciated the candor with which you described the building's limitations and the College's ambitions for it."},
+    {"text": "Our proposal, enclosed, sets out a phased approach that keeps every teaching laboratory open throughout the next academic year. The first phase replaces the mechanical systems and the fume hood exhaust on the east wing during the summer break; the second rebuilds the west wing laboratories behind a temporary partition while classes continue in the east wing."},
+    {"text": "We have priced the work at a fixed fee of $1,284,000, which covers design through construction administration. Our estimate of construction cost, prepared with Ridgeway Cost Consultants, is $14.6 million, including a contingency of eight percent. Both figures are explained in sections 4 and 6 of the proposal."},
+    {"text": "The team assigned to the project has completed eleven academic laboratory renovations in the last six years, four of them in occupied buildings. Daniel Ikeda, who led our work at Prairie State University, would serve as project principal and remain your single point of contact throughout."},
+    {"text": "We would welcome the chance to present the proposal to your selection committee. I will call your office next week to find a convenient time, and in the meantime I am glad to answer any questions you may have."}
+  ],
+  "closing": "Sincerely,",
+  "signature": "asset:signature-a.png",
+  "signerName": "Eleanor Calloway, FAIA",
+  "signerTitle": "Managing Principal",
+  "enclosure": "Enclosure: Proposal for architectural services, 42 pages",
+  "copies": "cc: Daniel Ikeda, Project Principal",
+  "footerLine": "Calloway Bridge Architects LLC · Licensed in Illinois, Indiana and Wisconsin · IL firm license 184.006221"
+}

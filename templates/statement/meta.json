@@ -1,0 +1,32 @@
+{
+  "title": "Account statement",
+  "category": "Billing and finance",
+  "description": "A monthly customer statement with summary tiles, a six-month bar chart of charges and payments, a transactions table with running balance, an aging summary and a remittance slip to detach, with a Code 128 account barcode.",
+  "size": "A4",
+  "features": ["Logo image", "Summary tiles", "Bar chart", "Transactions table with running balance and repeated header", "Aging summary", "Remittance tear-off slip", "Code 128 barcode", "Page numbers"],
+  "fields": {
+    "logo": "Company logo, base64 PNG or JPEG",
+    "companyName": "Seller name",
+    "companyAddress": "Seller address lines: [{line}]",
+    "companyEmail": "Accounts receivable email",
+    "companyPhone": "Accounts receivable phone",
+    "period": "Statement period, formatted",
+    "statementDate": "Statement date, formatted",
+    "customerName": "Customer name",
+    "customerAddress": "Customer address lines: [{line}]",
+    "accountNumber": "Account number, also encoded in the Code 128 barcode",
+    "account": "Account facts: [{label, value}]",
+    "tiles": "Opening balance, charges and payments tiles: [{label, value, note}]",
+    "closingBalance": "Closing balance, formatted",
+    "dueDate": "Payment due date, formatted",
+    "months": "Chart categories: array of month names",
+    "monthlyCharges": "Chart series: array of numbers",
+    "monthlyPayments": "Chart series: array of numbers",
+    "chartNote": "Sentence that explains the chart",
+    "transactions": "Lines in date order: [{date, type, reference, description, charge, payment, balance}]",
+    "aging": "Aging buckets: [{label, value}]",
+    "agingTotal": "Sum of the aging buckets, formatted",
+    "remitTo": "Remittance address lines: [{line}]",
+    "notes": "Finance charge terms and contact"
+  }
+}

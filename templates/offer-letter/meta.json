@@ -1,0 +1,28 @@
+{
+  "title": "Offer letter",
+  "category": "Business documents",
+  "description": "An employment offer on letterhead with a role summary panel, a compensation table with the first-year total, numbered contingencies, the employer's signature and an acceptance block for the candidate.",
+  "size": "LETTER",
+  "features": ["Letterhead with logo", "Role summary panel", "Compensation table", "Signature image", "Candidate signature and date lines", "Page numbers"],
+  "fields": {
+    "logo": "Company logo, base64 PNG or JPEG",
+    "companyName": "Employer name",
+    "companyTagline": "Short line under the name",
+    "companyAddress": "Letterhead address lines: [{line}]",
+    "letterDate": "Date of the letter",
+    "reference": "Offer reference",
+    "candidateName": "Candidate's full name",
+    "candidateFirstName": "Name used in the salutation",
+    "candidateAddress": "Candidate address lines: [{line}]",
+    "intro": "Opening paragraphs: [{paragraph}]",
+    "role": "Role summary: [{label, value}], four entries work best",
+    "compensation": "Pay and benefits: [{component, terms, value}]",
+    "totalValue": "Estimated first-year value, formatted",
+    "contingencies": "Conditions of the offer: [{number, item}]",
+    "closing": "Closing paragraphs: [{paragraph}]",
+    "signerName": "Name of the person signing for the employer",
+    "signerTitle": "Title of the signer",
+    "employerSignature": "Signature image, transparent PNG",
+    "acceptBy": "Date by which the candidate should accept"
+  }
+}

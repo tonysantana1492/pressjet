@@ -1,0 +1,36 @@
+{
+  "title": "Product data sheet",
+  "category": "Reports",
+  "description": "A two-page product data sheet with a large product photo, headline figures, key features, a grouped specifications table, line and bar performance charts, certification marks, an ordering table with SKUs and a QR code to the product page.",
+  "size": "LETTER",
+  "features": [
+    "Product image",
+    "Two-column grouped specifications",
+    "Line and bar charts",
+    "Ordering table",
+    "Product page QR code",
+    "Page numbers"
+  ],
+  "fields": {
+    "logo": "Company logo, base64 PNG",
+    "companyName": "Manufacturer",
+    "revision": "Document revision line",
+    "productImage": "Product photo, base64 JPEG or PNG, 4:3",
+    "modelNumber": "Model number",
+    "productName": "Product name",
+    "tagline": "One-sentence description",
+    "highlights": "Three headline figures: [{value, label}]",
+    "features": "Key features: [{title, text}]",
+    "frequencies": "Line chart categories",
+    "attenuationAnc": "Line chart series, numbers",
+    "attenuationPassive": "Second line chart series, numbers",
+    "batteryModes": "Bar chart categories",
+    "batteryHours": "Bar chart values",
+    "certifications": "Compliance marks: [{mark, scope}]",
+    "ordering": "SKUs: [{sku, description, finish, casePack, msrp}]",
+    "productUrl": "Link encoded in the QR code",
+    "productUrlLabel": "Link as printed",
+    "salesContact": "Sales contact line",
+    "specColumns": "Two columns of specification groups: [{groups: [{group, rows: [{label, value}]}]}]"
+  }
+}

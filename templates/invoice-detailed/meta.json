@@ -1,0 +1,30 @@
+{
+  "title": "Detailed invoice",
+  "category": "Billing and finance",
+  "description": "A long multi-page invoice for wholesale orders: SKU column, a table header and running header repeated on every page, a tax summary by rate, a Code 128 invoice barcode and a payment QR code.",
+  "size": "A4",
+  "features": ["Logo image", "Multi-page table with repeated header", "Running header from page 2", "Tax summary by rate", "Code 128 barcode", "Payment QR code", "Page numbers"],
+  "fields": {
+    "logo": "Company logo, base64 PNG or JPEG",
+    "companyName": "Seller name",
+    "companyTagline": "Short line under the seller name",
+    "companyAddress": "Seller address lines: [{line}]",
+    "companyEmail": "Billing email",
+    "companyPhone": "Billing phone",
+    "number": "Invoice number, also encoded in the Code 128 barcode",
+    "customerName": "Billed customer",
+    "customerAddress": "Billing address lines: [{line}]",
+    "shipToName": "Delivery recipient",
+    "shipToAddress": "Delivery address lines: [{line}]",
+    "details": "Dates and references, six fit one row: [{label, value}]",
+    "items": "Line items: [{line, sku, description, quantity, unitPrice, tax, amount}]",
+    "itemCount": "Line count shown above the table",
+    "taxSummary": "Tax by rate: [{rate, name, taxable, tax}]",
+    "totals": "Subtotal, discounts, tax and payments: [{label, value}]",
+    "amountDue": "Balance to pay, formatted",
+    "dueDate": "Due date, formatted",
+    "paymentUrl": "Link encoded in the payment QR code",
+    "bankDetails": "Transfer details: [{label, value}]",
+    "notes": "Closing note or terms"
+  }
+}

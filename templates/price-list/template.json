@@ -1,0 +1,100 @@
+{
+  "v": 1,
+  "root": ["document", {"title": "Price list", "lang": "en"},
+    ["page", {"size": "A4", "style": {"paddingTop": 44, "paddingBottom": 64, "paddingHorizontal": 44, "fontFamily": "Helvetica", "fontSize": 9, "lineHeight": 1.45, "color": "#262626"}},
+
+      ["view", {"style": {"flexDirection": "row", "justifyContent": "space-between", "alignItems": "center", "paddingBottom": 12, "borderBottom": "0.5 solid #cfcfcf", "marginBottom": 22}},
+        ["view", {"style": {"flexDirection": "row", "gap": 10, "alignItems": "center"}},
+          ["image", {"src": ["field", "logo"], "style": {"width": 24, "height": 24}}],
+          ["view", {},
+            ["text", {"style": {"fontSize": 10, "fontWeight": "bold", "color": "#111111", "lineHeight": 1.2}}, ["field", "companyName"]],
+            ["text", {"style": {"fontSize": 7.5, "color": "#8c8c8c", "lineHeight": 1.2}}, ["field", "companyTagline"]]
+          ]
+        ],
+        ["text", {"style": {"fontSize": 7, "letterSpacing": 0.8, "color": "#5c5c5c"}}, ["field", "website"]]
+      ],
+
+      ["view", {"style": {"flexDirection": "row", "justifyContent": "space-between", "alignItems": "flex-end", "marginBottom": 16}},
+        ["text", {"role": "heading", "level": 1, "style": {"fontFamily": "Archivo", "fontSize": 38, "fontWeight": "bold", "color": "#111111", "letterSpacing": -1.2, "lineHeight": 1}}, ["field", "catalogTitle"]],
+        ["text", {"style": {"fontFamily": "Archivo", "fontSize": 14, "color": "#8c8c8c", "lineHeight": 1}}, ["field", "season"]]
+      ],
+
+      ["image", {"src": ["field", "heroImage"], "alt": "Showroom", "style": {"width": 507, "height": 220, "objectFit": "cover", "marginBottom": 18}}],
+
+      ["view", {"style": {"flexDirection": "row", "gap": 28, "marginBottom": 30}},
+        ["text", {"style": {"flex": 1.25, "fontSize": 9.5, "color": "#262626", "textWrap": "pretty"}}, ["field", "intro"]],
+        ["view", {"style": {"flex": 1, "flexDirection": "row", "flexWrap": "wrap", "gap": "10 0"}},
+          ["each", "facts", ["view", {"style": {"width": "50%", "borderLeft": "1 solid #111111", "paddingLeft": 8}},
+            ["text", {"style": {"fontSize": 6.5, "letterSpacing": 0.7, "color": "#8c8c8c"}}, ["field", "label"]],
+            ["text", {"style": {"fontSize": 9, "color": "#111111", "fontWeight": "bold", "fontVariantNumeric": "tabular-nums"}}, ["field", "value"]]
+          ]]
+        ]
+      ],
+
+      ["view", {"keepWithNext": true, "style": {"flexDirection": "row", "justifyContent": "space-between", "alignItems": "baseline", "paddingBottom": 6, "borderBottom": "1 solid #111111", "marginBottom": 14}},
+        ["text", {"style": {"fontSize": 7, "letterSpacing": 0.8, "fontWeight": "bold", "color": "#111111"}}, "THE COLLECTION"],
+        ["text", {"style": {"fontSize": 7, "letterSpacing": 0.8, "color": "#8c8c8c"}}, "UNIT PRICES, TRADE"]
+      ],
+
+      ["each", "productRows", ["view", {"wrap": false, "style": {"flexDirection": "row", "gap": 15, "marginBottom": 24}},
+        ["each", "products", ["view", {"style": {"width": 159}},
+          ["image", {"src": ["field", "image"], "alt": "Product photo", "style": {"width": 159, "height": 119, "marginBottom": 9}}],
+          ["text", {"style": {"fontSize": 6.5, "letterSpacing": 0.8, "color": "#8c8c8c", "marginBottom": 2}}, ["field", "collection"]],
+          ["text", {"style": {"fontSize": 10.5, "fontWeight": "bold", "color": "#111111", "lineHeight": 1.25}}, ["field", "name"]],
+          ["text", {"style": {"fontSize": 8, "color": "#5c5c5c", "marginTop": 3, "minHeight": 24, "textWrap": "pretty"}}, ["field", "description"]],
+          ["view", {"style": {"flexDirection": "row", "justifyContent": "space-between", "alignItems": "flex-end", "marginTop": 8, "paddingTop": 7, "borderTop": "0.5 solid #cfcfcf"}},
+            ["view", {},
+              ["text", {"style": {"fontFamily": "Courier", "fontSize": 7.5, "color": "#5c5c5c"}}, ["field", "sku"]],
+              ["text", {"style": {"fontSize": 7, "color": "#8c8c8c"}}, ["field", "unit"]]
+            ],
+            ["text", {"style": {"fontFamily": "Archivo", "fontSize": 15, "fontWeight": "bold", "color": "#111111", "fontVariantNumeric": "tabular-nums"}}, ["field", "price"]]
+          ]
+        ]]
+      ]],
+
+      ["view", {"style": {"flexDirection": "row", "gap": 28, "marginTop": 6}},
+        ["view", {"role": "table", "style": {"flex": 1}},
+          ["text", {"style": {"fontSize": 7, "letterSpacing": 0.8, "fontWeight": "bold", "color": "#111111", "marginBottom": 8}}, "ACCESSORIES AND SPARES"],
+          ["view", {"role": "row", "fixed": true, "style": {"flexDirection": "row", "paddingBottom": 6, "borderBottom": "1 solid #111111", "fontSize": 7, "letterSpacing": 0.8, "color": "#5c5c5c"}},
+            ["text", {"role": "headerCell", "style": {"width": 70}}, "SKU"],
+            ["text", {"role": "headerCell", "style": {"flex": 1}}, "ITEM"],
+            ["text", {"role": "headerCell", "style": {"width": 62}}, "PACK"],
+            ["text", {"role": "headerCell", "style": {"width": 52, "textAlign": "right"}}, "PRICE"]
+          ],
+          ["each", "parts", ["view", {"role": "row", "wrap": false, "style": {"flexDirection": "row", "paddingVertical": 6, "borderBottom": "0.5 solid #e5e5e5"}},
+            ["text", {"role": "cell", "style": {"width": 70, "fontFamily": "Courier", "fontSize": 7.5, "color": "#5c5c5c"}}, ["field", "sku"]],
+            ["text", {"role": "cell", "style": {"flex": 1, "color": "#111111", "paddingRight": 8}}, ["field", "name"]],
+            ["text", {"role": "cell", "style": {"width": 62, "color": "#5c5c5c"}}, ["field", "pack"]],
+            ["text", {"role": "cell", "style": {"width": 52, "textAlign": "right", "color": "#111111", "fontVariantNumeric": "tabular-nums"}}, ["field", "price"]]
+          ]]
+        ],
+        ["view", {"style": {"width": 170}},
+          ["text", {"style": {"fontSize": 7, "letterSpacing": 0.8, "fontWeight": "bold", "color": "#111111", "marginBottom": 8}}, "VOLUME PRICING"],
+          ["view", {"style": {"backgroundColor": "#f5f5f5", "padding": "6 12"}},
+            ["each", "volumeTiers", ["view", {"style": {"paddingVertical": 7, "borderBottom": "0.5 solid #e5e5e5"}},
+              ["text", {"style": {"fontSize": 8, "color": "#5c5c5c"}}, ["field", "label"]],
+              ["text", {"style": {"fontFamily": "Archivo", "fontSize": 13, "fontWeight": "bold", "color": "#111111", "lineHeight": 1.2}}, ["field", "value"]]
+            ]]
+          ],
+          ["view", {"style": {"marginTop": 14}},
+            ["text", {"style": {"fontSize": 7, "letterSpacing": 0.8, "color": "#8c8c8c", "marginBottom": 4}}, "ORDERS"],
+            ["text", {"style": {"color": "#111111"}}, ["field", "contact"]],
+            ["text", {"style": {"color": "#111111", "fontVariantNumeric": "tabular-nums"}}, ["field", "phone"]]
+          ]
+        ]
+      ],
+
+      ["view", {"keepTogether": true, "style": {"marginTop": 30, "paddingTop": 12, "borderTop": "1 solid #111111"}},
+        ["text", {"style": {"fontSize": 7, "letterSpacing": 0.8, "fontWeight": "bold", "color": "#111111", "marginBottom": 8}}, "TERMS"],
+        ["view", {"style": {"flexDirection": "row", "flexWrap": "wrap", "gap": "10 28"}},
+          ["each", "terms", ["text", {"style": {"width": 239.5, "fontSize": 8, "color": "#5c5c5c", "textWrap": "pretty"}}, ["field", "text"]]]
+        ]
+      ],
+
+      ["view", {"fixed": true, "style": {"position": "absolute", "left": 44, "right": 44, "bottom": 28, "flexDirection": "row", "justifyContent": "space-between", "paddingTop": 8, "borderTop": "0.5 solid #e5e5e5", "fontSize": 7.5, "color": "#8c8c8c"}},
+        ["text", {}, ["field", "companyName"], "  ·  ", ["field", "catalogTitle"], ", ", ["field", "season"], "  ·  ", ["field", "contact"]],
+        ["text", {"pageNumberText": "Page {pageNumber} of {totalPages}"}]
+      ]
+    ]
+  ]
+}

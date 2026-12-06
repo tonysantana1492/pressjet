@@ -30,7 +30,7 @@ This page lists all 58 capabilities, each with the guide that explains it. The
 
 - **[Reusable templates with data binding](templates.md)**. Save a layout once as a versioned template and render it with JSON data from the CLI, the SDKs, MCP or POST /v1/templates/{id}/render; text, images, barcodes and charts bind to data fields and lists repeat per record.
 - **[Versioned template registry](guides/template-registry.md)**. Store templates on the server from a directory or, with tenancy, as per-project revisions that are validated on upload, previewed, activated and rolled back; callers render the active revision by ID.
-- **[Starter templates](examples/index.md)**. Start from bundled dispatch-slip, dispatch-list and section-report templates in the npm package, and from the invoice, statement and shipping-label examples in the template gallery.
+- **[Template catalog](catalog/index.md)**. Start from about 30 ready-to-use templates in a neutral design (invoices, receipts, quotes, statements, payslips, contracts, letters, reports, dashboards, shipping labels, certificates, tickets and badges), each with a preview, sample data, field descriptions and render commands.
 - **[Visual template builder](guides/visual-templates.md)**. Compose a template from pages and blocks in the browser, bind blocks to sample data, add tables and conditional blocks, and download the PDF or save the template.
 
 ## PDF operations

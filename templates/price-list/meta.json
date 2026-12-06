@@ -1,0 +1,31 @@
+{
+  "title": "Price list",
+  "category": "Billing and finance",
+  "description": "A two-page trade catalog with a hero image, a three-column grid of product cards with photos, SKUs and prices, an accessories table, volume pricing tiers and terms.",
+  "size": "A4",
+  "features": [
+    "Hero image",
+    "Product card grid with photos",
+    "Accessories table with repeated header",
+    "Volume pricing panel",
+    "Terms",
+    "Page numbers"
+  ],
+  "fields": {
+    "logo": "Company logo, base64 PNG or JPEG",
+    "companyName": "Company name",
+    "companyTagline": "Line under the company name",
+    "website": "Website shown in the header",
+    "catalogTitle": "Title of the price list",
+    "season": "Season or edition",
+    "heroImage": "Wide banner photo, base64 PNG or JPEG, cropped to fit",
+    "intro": "Introductory paragraph",
+    "facts": "Key facts: [{label, value}]",
+    "productRows": "Rows of the product grid, three cards each: [{products: [{image, collection, name, description, sku, price, unit}]}]",
+    "parts": "Accessories and spares: [{sku, name, pack, price}]",
+    "volumeTiers": "Volume discounts: [{label, value}]",
+    "terms": "Terms paragraphs: [{text}]",
+    "contact": "Orders email",
+    "phone": "Orders phone"
+  }
+}

@@ -1,0 +1,33 @@
+{
+  "title": "Certificate of analysis",
+  "category": "Reports",
+  "description": "A laboratory certificate of analysis: lab header with accreditation, a sample information grid, a results table with PASS and FAIL badges, a conclusion, analyst and reviewer signatures, a verification QR code and a Data Matrix sample ID.",
+  "size": "A4",
+  "features": [
+    "Logo image",
+    "Sample information grid",
+    "Results table with status badges",
+    "Signature images",
+    "Verification QR code",
+    "Data Matrix code",
+    "Page numbers"
+  ],
+  "fields": {
+    "logo": "Laboratory logo, base64 PNG or JPEG",
+    "labName": "Laboratory name",
+    "labAddress": "Address lines: [{line}]",
+    "accreditation": "Accreditation statement",
+    "labContact": "Phone and email",
+    "certificateNumber": "Certificate number",
+    "issued": "Issue date",
+    "sampleId": "Sample ID encoded in the Data Matrix",
+    "sampleInfo": "Sample details: [{label, value}]",
+    "results": "Results: [{test, group, method, specification, result, unit, pass, fail}]; pass or fail holds [{label}] for the badge to show and the other is empty",
+    "verdict": "One-line conclusion",
+    "conclusion": "Conclusion statement",
+    "signatures": "Signers: [{role, signature, name, title, date}]; signature is a base64 PNG",
+    "verifyUrl": "Verification link encoded in the QR code",
+    "disclaimer": "Footer statement",
+    "verifyHost": "Verification site shown under the codes"
+  }
+}

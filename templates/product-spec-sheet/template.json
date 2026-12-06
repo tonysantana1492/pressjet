@@ -1,0 +1,990 @@
+{
+ "v": 1,
+ "root": [
+  "document",
+  {
+   "title": "Product data sheet",
+   "lang": "en"
+  },
+  [
+   "page",
+   {
+    "size": "LETTER",
+    "style": {
+     "paddingTop": 40,
+     "paddingBottom": 64,
+     "paddingHorizontal": 48,
+     "fontFamily": "Archivo",
+     "fontSize": 9,
+     "lineHeight": 1.45,
+     "color": "#262626"
+    }
+   },
+   [
+    "view",
+    {
+     "style": {
+      "flexDirection": "row",
+      "justifyContent": "space-between",
+      "alignItems": "center",
+      "paddingBottom": 10,
+      "borderBottom": "1 solid #111111",
+      "marginBottom": 22
+     }
+    },
+    [
+     "view",
+     {
+      "style": {
+       "flexDirection": "row",
+       "alignItems": "center",
+       "gap": 8
+      }
+     },
+     [
+      "image",
+      {
+       "src": [
+        "field",
+        "logo"
+       ],
+       "alt": "Company logo",
+       "style": {
+        "width": 20,
+        "height": 20
+       }
+      }
+     ],
+     [
+      "text",
+      {
+       "style": {
+        "fontSize": 10.5,
+        "fontWeight": "bold",
+        "color": "#111111"
+       }
+      },
+      [
+       "field",
+       "companyName"
+      ]
+     ]
+    ],
+    [
+     "text",
+     {
+      "style": {
+       "fontSize": 7,
+       "letterSpacing": 0.8,
+       "color": "#5c5c5c"
+      }
+     },
+     "PRODUCT DATA SHEET  ·  ",
+     [
+      "field",
+      "revision"
+     ]
+    ]
+   ],
+   [
+    "view",
+    {
+     "style": {
+      "flexDirection": "row",
+      "gap": 28,
+      "marginBottom": 26
+     }
+    },
+    [
+     "view",
+     {
+      "style": {
+       "width": 284
+      }
+     },
+     [
+      "view",
+      {
+       "style": {
+        "backgroundColor": "#f5f5f5",
+        "padding": 6
+       }
+      },
+      [
+       "image",
+       {
+        "src": [
+         "field",
+         "productImage"
+        ],
+        "alt": "Product photo",
+        "style": {
+         "width": 272,
+         "height": 204
+        }
+       }
+      ]
+     ],
+     [
+      "view",
+      {
+       "style": {
+        "flexDirection": "row",
+        "marginTop": 10,
+        "borderTop": "0.5 solid #cfcfcf"
+       }
+      },
+      [
+       "each",
+       "highlights",
+       [
+        "view",
+        {
+         "style": {
+          "flex": 1,
+          "paddingTop": 8
+         }
+        },
+        [
+         "text",
+         {
+          "style": {
+           "fontSize": 16,
+           "fontWeight": "bold",
+           "color": "#111111",
+           "lineHeight": 1.1,
+           "fontVariantNumeric": "tabular-nums"
+          }
+         },
+         [
+          "field",
+          "value"
+         ]
+        ],
+        [
+         "text",
+         {
+          "style": {
+           "fontSize": 7,
+           "color": "#8c8c8c"
+          }
+         },
+         [
+          "field",
+          "label"
+         ]
+        ]
+       ]
+      ]
+     ],
+     [
+      "view",
+      {
+       "style": {
+        "flexDirection": "row",
+        "gap": 12,
+        "alignItems": "center",
+        "marginTop": 14,
+        "padding": 10,
+        "backgroundColor": "#111111",
+        "color": "#ffffff"
+       }
+      },
+      [
+       "view",
+       {
+        "style": {
+         "padding": 4,
+         "backgroundColor": "#ffffff",
+         "color": "#111111"
+        }
+       },
+       [
+        "barcode",
+        {
+         "format": "qr",
+         "value": [
+          "field",
+          "productUrl"
+         ],
+         "alt": "QR code that opens the product page",
+         "style": {
+          "width": 48,
+          "height": 48
+         }
+        }
+       ]
+      ],
+      [
+       "view",
+       {
+        "style": {
+         "flex": 1
+        }
+       },
+       [
+        "text",
+        {
+         "style": {
+          "fontSize": 6.5,
+          "letterSpacing": 0.8,
+          "color": "#cfcfcf",
+          "marginBottom": 2
+         }
+        },
+        "MANUALS, FIRMWARE AND DEALERS"
+       ],
+       [
+        "text",
+        {
+         "style": {
+          "fontSize": 11,
+          "fontWeight": "bold"
+         }
+        },
+        [
+         "field",
+         "productUrlLabel"
+        ]
+       ]
+      ]
+     ]
+    ],
+    [
+     "view",
+     {
+      "style": {
+       "flex": 1
+      }
+     },
+     [
+      "text",
+      {
+       "style": {
+        "fontSize": 7,
+        "letterSpacing": 0.8,
+        "color": "#8c8c8c"
+       }
+      },
+      "MODEL ",
+      [
+       "field",
+       "modelNumber"
+      ]
+     ],
+     [
+      "text",
+      {
+       "role": "heading",
+       "level": 1,
+       "style": {
+        "fontSize": 28,
+        "fontWeight": "bold",
+        "color": "#111111",
+        "lineHeight": 1.05,
+        "letterSpacing": -0.8,
+        "marginTop": 4
+       }
+      },
+      [
+       "field",
+       "productName"
+      ]
+     ],
+     [
+      "text",
+      {
+       "style": {
+        "fontSize": 11,
+        "color": "#5c5c5c",
+        "marginTop": 6,
+        "marginBottom": 16,
+        "textWrap": "pretty"
+       }
+      },
+      [
+       "field",
+       "tagline"
+      ]
+     ],
+     [
+      "text",
+      {
+       "style": {
+        "fontSize": 7,
+        "letterSpacing": 0.8,
+        "color": "#8c8c8c",
+        "paddingBottom": 5,
+        "borderBottom": "0.5 solid #cfcfcf"
+       }
+      },
+      "KEY FEATURES"
+     ],
+     [
+      "each",
+      "features",
+      [
+       "view",
+       {
+        "style": {
+         "flexDirection": "row",
+         "gap": 9,
+         "paddingVertical": 5,
+         "borderBottom": "0.5 solid #e5e5e5"
+        }
+       },
+       [
+        "view",
+        {
+         "style": {
+          "width": 4,
+          "height": 4,
+          "backgroundColor": "#111111",
+          "marginTop": 4.5
+         }
+        }
+       ],
+       [
+        "text",
+        {
+         "style": {
+          "flex": 1
+         }
+        },
+        [
+         "text",
+         {
+          "style": {
+           "fontWeight": "bold",
+           "color": "#111111"
+          }
+         },
+         [
+          "field",
+          "title"
+         ],
+         ". "
+        ],
+        [
+         "field",
+         "text"
+        ]
+       ]
+      ]
+     ]
+    ]
+   ],
+   [
+    "view",
+    {
+     "keepTogether": true,
+     "style": {
+      "marginBottom": 22
+     }
+    },
+    [
+     "text",
+     {
+      "role": "heading",
+      "level": 2,
+      "style": {
+       "fontSize": 13,
+       "fontWeight": "bold",
+       "color": "#111111",
+       "marginBottom": 10
+      }
+     },
+     "Performance"
+    ],
+    [
+     "view",
+     {
+      "style": {
+       "flexDirection": "row",
+       "gap": 24
+      }
+     },
+     [
+      "view",
+      {
+       "style": {
+        "flex": 1.35,
+        "padding": 12,
+        "backgroundColor": "#f5f5f5"
+       }
+      },
+      [
+       "text",
+       {
+        "style": {
+         "fontSize": 7,
+         "letterSpacing": 0.8,
+         "color": "#5c5c5c",
+         "marginBottom": 2
+        }
+       },
+       "NOISE ATTENUATION BY FREQUENCY"
+      ],
+      [
+       "text",
+       {
+        "style": {
+         "fontSize": 7.5,
+         "color": "#8c8c8c",
+         "marginBottom": 6
+        }
+       },
+       "Measured on an IEC 60318-4 ear simulator, dB"
+      ],
+      [
+       "chart",
+       {
+        "kind": "line",
+        "alt": "Active noise cancelling adds up to 26 dB of attenuation below 500 Hz compared with passive isolation; both converge above 2 kHz.",
+        "categories": [
+         "field",
+         "frequencies"
+        ],
+        "series": [
+         {
+          "name": "ANC on",
+          "values": [
+           "field",
+           "attenuationAnc"
+          ],
+          "color": "#111111"
+         },
+         {
+          "name": "Passive",
+          "values": [
+           "field",
+           "attenuationPassive"
+          ],
+          "color": "#9e9e9e"
+         }
+        ],
+        "legend": "bottom",
+        "dataTable": true,
+        "axis": {
+         "minimum": 0,
+         "maximum": 40
+        },
+        "style": {
+         "width": 252,
+         "height": 150,
+         "fontSize": 7,
+         "color": "#5c5c5c"
+        }
+       }
+      ]
+     ],
+     [
+      "view",
+      {
+       "style": {
+        "flex": 1,
+        "padding": 12,
+        "backgroundColor": "#f5f5f5"
+       }
+      },
+      [
+       "text",
+       {
+        "style": {
+         "fontSize": 7,
+         "letterSpacing": 0.8,
+         "color": "#5c5c5c",
+         "marginBottom": 2
+        }
+       },
+       "BATTERY LIFE BY MODE"
+      ],
+      [
+       "text",
+       {
+        "style": {
+         "fontSize": 7.5,
+         "color": "#8c8c8c",
+         "marginBottom": 6
+        }
+       },
+       "Hours of playback at 50% volume"
+      ],
+      [
+       "chart",
+       {
+        "kind": "bar",
+        "alt": "Battery lasts 40 hours with noise cancelling off, 32 with it on and 28 in transparency mode.",
+        "categories": [
+         "field",
+         "batteryModes"
+        ],
+        "series": [
+         {
+          "name": "Hours",
+          "values": [
+           "field",
+           "batteryHours"
+          ],
+          "color": "#5c5c5c"
+         }
+        ],
+        "valueLabels": true,
+        "dataTable": true,
+        "axis": {
+         "minimum": 0
+        },
+        "style": {
+         "width": 182,
+         "height": 150,
+         "fontSize": 7,
+         "color": "#5c5c5c"
+        }
+       }
+      ]
+     ]
+    ]
+   ],
+   [
+    "view",
+    {
+     "break": true,
+     "style": {
+      "marginBottom": 10
+     }
+    },
+    [
+     "text",
+     {
+      "role": "heading",
+      "level": 2,
+      "style": {
+       "fontSize": 13,
+       "fontWeight": "bold",
+       "color": "#111111",
+       "marginBottom": 10
+      }
+     },
+     "Specifications"
+    ],
+    [
+     "view",
+     {
+      "style": {
+       "flexDirection": "row",
+       "gap": 24
+      }
+     },
+     [
+      "each",
+      "specColumns",
+      [
+       "view",
+       {
+        "style": {
+         "flex": 1
+        }
+       },
+       [
+        "each",
+        "groups",
+        [
+         "view",
+         {
+          "role": "table",
+          "style": {
+           "marginBottom": 12
+          }
+         },
+         [
+          "view",
+          {
+           "role": "row",
+           "style": {
+            "flexDirection": "row",
+            "paddingBottom": 5,
+            "borderBottom": "1 solid #111111"
+           }
+          },
+          [
+           "text",
+           {
+            "role": "headerCell",
+            "style": {
+             "fontSize": 7,
+             "letterSpacing": 0.8,
+             "fontWeight": "bold",
+             "color": "#111111"
+            }
+           },
+           [
+            "field",
+            "group"
+           ]
+          ]
+         ],
+         [
+          "each",
+          "rows",
+          [
+           "view",
+           {
+            "role": "row",
+            "wrap": false,
+            "style": {
+             "flexDirection": "row",
+             "gap": 10,
+             "paddingVertical": 4,
+             "borderBottom": "0.5 solid #e5e5e5"
+            }
+           },
+           [
+            "text",
+            {
+             "role": "cell",
+             "style": {
+              "width": 96,
+              "color": "#5c5c5c"
+             }
+            },
+            [
+             "field",
+             "label"
+            ]
+           ],
+           [
+            "text",
+            {
+             "role": "cell",
+             "style": {
+              "flex": 1,
+              "color": "#111111",
+              "fontVariantNumeric": "tabular-nums"
+             }
+            },
+            [
+             "field",
+             "value"
+            ]
+           ]
+          ]
+         ]
+        ]
+       ]
+      ]
+     ]
+    ]
+   ],
+   [
+    "view",
+    {
+     "keepTogether": true,
+     "style": {
+      "marginBottom": 22
+     }
+    },
+    [
+     "text",
+     {
+      "role": "heading",
+      "level": 2,
+      "style": {
+       "fontSize": 13,
+       "fontWeight": "bold",
+       "color": "#111111",
+       "marginBottom": 10
+      }
+     },
+     "Certifications and compliance"
+    ],
+    [
+     "view",
+     {
+      "style": {
+       "flexDirection": "row",
+       "gap": 8
+      }
+     },
+     [
+      "each",
+      "certifications",
+      [
+       "view",
+       {
+        "style": {
+         "flex": 1,
+         "padding": "8 6",
+         "borderWidth": "0.75 solid #111111",
+         "alignItems": "center"
+        }
+       },
+       [
+        "text",
+        {
+         "style": {
+          "fontSize": 12,
+          "fontWeight": "bold",
+          "color": "#111111",
+          "lineHeight": 1.1
+         }
+        },
+        [
+         "field",
+         "mark"
+        ]
+       ],
+       [
+        "text",
+        {
+         "style": {
+          "fontSize": 6.5,
+          "color": "#5c5c5c",
+          "textAlign": "center",
+          "marginTop": 3
+         }
+        },
+        [
+         "field",
+         "scope"
+        ]
+       ]
+      ]
+     ]
+    ]
+   ],
+   [
+    "text",
+    {
+     "role": "heading",
+     "level": 2,
+     "keepWithNext": true,
+     "style": {
+      "fontSize": 13,
+      "fontWeight": "bold",
+      "color": "#111111",
+      "marginBottom": 8
+     }
+    },
+    "Ordering information"
+   ],
+   [
+    "view",
+    {
+     "role": "table",
+     "style": {
+      "marginBottom": 12
+     }
+    },
+    [
+     "view",
+     {
+      "role": "row",
+      "fixed": true,
+      "style": {
+       "flexDirection": "row",
+       "paddingBottom": 6,
+       "borderBottom": "1 solid #111111",
+       "fontSize": 7,
+       "letterSpacing": 0.8,
+       "color": "#5c5c5c"
+      }
+     },
+     [
+      "text",
+      {
+       "role": "headerCell",
+       "style": {
+        "width": 112
+       }
+      },
+      "SKU"
+     ],
+     [
+      "text",
+      {
+       "role": "headerCell",
+       "style": {
+        "flex": 1
+       }
+      },
+      "DESCRIPTION"
+     ],
+     [
+      "text",
+      {
+       "role": "headerCell",
+       "style": {
+        "width": 72
+       }
+      },
+      "FINISH"
+     ],
+     [
+      "text",
+      {
+       "role": "headerCell",
+       "style": {
+        "width": 72,
+        "textAlign": "right"
+       }
+      },
+      "CASE PACK"
+     ],
+     [
+      "text",
+      {
+       "role": "headerCell",
+       "style": {
+        "width": 70,
+        "textAlign": "right"
+       }
+      },
+      "MSRP"
+     ]
+    ],
+    [
+     "each",
+     "ordering",
+     [
+      "view",
+      {
+       "role": "row",
+       "wrap": false,
+       "style": {
+        "flexDirection": "row",
+        "paddingVertical": 6,
+        "borderBottom": "0.5 solid #e5e5e5"
+       }
+      },
+      [
+       "text",
+       {
+        "role": "cell",
+        "style": {
+         "width": 112,
+         "fontFamily": "Courier",
+         "fontSize": 8.5,
+         "color": "#111111"
+        }
+       },
+       [
+        "field",
+        "sku"
+       ]
+      ],
+      [
+       "text",
+       {
+        "role": "cell",
+        "style": {
+         "flex": 1,
+         "color": "#111111"
+        }
+       },
+       [
+        "field",
+        "description"
+       ]
+      ],
+      [
+       "text",
+       {
+        "role": "cell",
+        "style": {
+         "width": 72,
+         "color": "#5c5c5c"
+        }
+       },
+       [
+        "field",
+        "finish"
+       ]
+      ],
+      [
+       "text",
+       {
+        "role": "cell",
+        "style": {
+         "width": 72,
+         "textAlign": "right",
+         "fontVariantNumeric": "tabular-nums"
+        }
+       },
+       [
+        "field",
+        "casePack"
+       ]
+      ],
+      [
+       "text",
+       {
+        "role": "cell",
+        "style": {
+         "width": 70,
+         "textAlign": "right",
+         "color": "#111111",
+         "fontVariantNumeric": "tabular-nums"
+        }
+       },
+       [
+        "field",
+        "msrp"
+       ]
+      ]
+     ]
+    ]
+   ],
+   [
+    "text",
+    {
+     "style": {
+      "fontSize": 8,
+      "color": "#5c5c5c"
+     }
+    },
+    [
+     "field",
+     "salesContact"
+    ]
+   ],
+   [
+    "view",
+    {
+     "fixed": true,
+     "style": {
+      "position": "absolute",
+      "left": 48,
+      "right": 48,
+      "bottom": 28,
+      "flexDirection": "row",
+      "justifyContent": "space-between",
+      "paddingTop": 8,
+      "borderTop": "0.5 solid #e5e5e5",
+      "fontSize": 7.5,
+      "color": "#8c8c8c"
+     }
+    },
+    [
+     "text",
+     {},
+     [
+      "field",
+      "productName"
+     ],
+     "  ·  ",
+     [
+      "field",
+      "modelNumber"
+     ],
+     "  ·  Specifications subject to change without notice"
+    ],
+    [
+     "text",
+     {
+      "pageNumberText": "Page {pageNumber} of {totalPages}"
+     }
+    ]
+   ]
+  ]
+ ]
+}

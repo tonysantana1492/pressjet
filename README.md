@@ -191,7 +191,7 @@ PressJet has 58 capabilities in 9 areas. [Everything PressJet does](docs/feature
 - **Templates**
   - [Reusable templates with data binding](docs/templates.md)
   - [Versioned template registry](docs/guides/template-registry.md)
-  - [Starter templates](docs/examples/index.md)
+  - [Template catalog](docs/catalog/index.md)
   - [Visual template builder](docs/guides/visual-templates.md)
 - **PDF operations**
   - [Merge PDFs](docs/api/operations.md#merge-pdfs)

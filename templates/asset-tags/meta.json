@@ -1,0 +1,25 @@
+{
+  "title": "Asset tags",
+  "category": "Logistics",
+  "description": "An A4 sheet of 24 equipment asset labels, three across and eight down, with hairline cut lines: company, category, asset name and serial, a large asset ID, a Code 128 barcode, a QR code to the asset record and a property line.",
+  "size": "A4",
+  "features": [
+    "24 labels per sheet with flexWrap",
+    "Hairline cut lines",
+    "QR code",
+    "Code 128 barcode",
+    "Logo image"
+  ],
+  "fields": {
+    "assets": "One record per label: [{logo, companyName, category, assetName, serial, assetId, assetUrl, owner, phone}]",
+    "logo": "Company mark, base64 PNG",
+    "companyName": "Company name in capitals",
+    "category": "Asset category in capitals",
+    "assetName": "Asset description, one line",
+    "serial": "Manufacturer serial number",
+    "assetId": "Asset ID, printed and encoded in the Code 128 (digits keep the bars scannable)",
+    "assetUrl": "Link encoded in the QR code",
+    "owner": "Legal owner for the property line",
+    "phone": "Phone number to call if found"
+  }
+}

@@ -1,0 +1,30 @@
+{
+  "title": "Gift voucher",
+  "category": "Certificates and events",
+  "description": "A DL-width gift voucher with a dark amount panel and a rule pattern, recipient, sender and message, a voucher code in Courier with a Code 128 barcode, a QR code to redeem online, the expiry date and small-print terms. One page per voucher.",
+  "size": "210mm 99mm",
+  "features": [
+    "One page per record",
+    "Large amount panel",
+    "Logo image",
+    "Code 128 barcode",
+    "Redemption QR code",
+    "Pattern built from views"
+  ],
+  "fields": {
+    "vouchers": "One record per voucher: [{logo, companyName, companyWebsite, amount, amountNote, recipient, sender, message, code, pin, expiry, redeemUrl, terms}]",
+    "logo": "Company logo, base64 PNG",
+    "companyName": "Issuer",
+    "companyWebsite": "Issuer website",
+    "amount": "Voucher value, formatted",
+    "amountNote": "What the voucher is for",
+    "recipient": "Recipient name",
+    "sender": "Sender name",
+    "message": "Personal message, up to two lines",
+    "code": "Voucher code, printed in Courier and encoded in the Code 128",
+    "pin": "Security PIN",
+    "expiry": "Expiry date, formatted",
+    "redeemUrl": "Link encoded in the QR code",
+    "terms": "Terms and conditions"
+  }
+}

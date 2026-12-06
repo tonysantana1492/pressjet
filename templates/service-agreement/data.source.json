@@ -1,0 +1,280 @@
+{
+  "logo": "asset:logo-ring.png",
+  "title": "Master Services Agreement",
+  "agreementNumber": "MSA-2026-0311",
+  "effectiveDate": "January 4, 2027",
+  "shortParties": "Brightwater Analytics LLC and Corbel Freight Systems, Inc.",
+  "parties": [
+    {
+      "role": "SERVICE PROVIDER",
+      "name": "Brightwater Analytics LLC",
+      "description": "a Delaware limited liability company",
+      "address": "1180 Peachtree Street NE, Suite 2400, Atlanta, GA 30309",
+      "representative": "Represented by Jonah Whitfield, Chief Executive Officer",
+      "shortName": "the \"Provider\""
+    },
+    {
+      "role": "CLIENT",
+      "name": "Corbel Freight Systems, Inc.",
+      "description": "a Georgia corporation",
+      "address": "75 Fulton Industrial Boulevard, Atlanta, GA 30336",
+      "representative": "Represented by Priya Raman, Chief Operating Officer",
+      "shortName": "the \"Client\""
+    }
+  ],
+  "recitals": [
+    {
+      "letter": "A.",
+      "text": "The Client operates a regional freight and warehousing network and wishes to consolidate its shipment, fleet and billing data into a single analytics platform."
+    },
+    {
+      "letter": "B.",
+      "text": "The Provider designs, builds and operates data platforms for logistics companies and has the personnel and experience to perform the services described in this Agreement."
+    },
+    {
+      "letter": "C.",
+      "text": "The parties wish to set out the terms on which the Provider will perform those services, and on which the Client will pay for them."
+    }
+  ],
+  "operativeIntro": "NOW, THEREFORE, in consideration of the mutual promises set out below, the parties agree as follows:",
+  "clauses": [
+    {
+      "number": "1.",
+      "heading": "Definitions",
+      "body": "In this Agreement the following terms have the meanings given below. Headings are for convenience only and do not affect interpretation.",
+      "subclauses": [
+        {
+          "number": "1.1",
+          "text": "\"Deliverables\" means the software, configurations, reports, documentation and other materials that the Provider delivers to the Client under a Statement of Work."
+        },
+        {
+          "number": "1.2",
+          "text": "\"Statement of Work\" means a document signed by both parties that describes specific services, Deliverables, milestones and fees, and that refers to this Agreement."
+        },
+        {
+          "number": "1.3",
+          "text": "\"Client Data\" means all data that the Client or its customers provide to the Provider, or that the platform collects on the Client's behalf."
+        },
+        {
+          "number": "1.4",
+          "text": "\"Business Day\" means a day other than a Saturday, Sunday or federal holiday in the United States."
+        }
+      ]
+    },
+    {
+      "number": "2.",
+      "heading": "Services",
+      "body": "The Provider will perform the services described in Schedule A and in each Statement of Work (the \"Services\").",
+      "subclauses": [
+        {
+          "number": "2.1",
+          "text": "The Provider will perform the Services with reasonable skill and care, in accordance with generally accepted industry practice, and through personnel who are suitably qualified and experienced."
+        },
+        {
+          "number": "2.2",
+          "text": "The Provider will assign a named engagement lead who will be the Client's primary contact and who will not be replaced without ten Business Days' notice, except for illness or departure."
+        },
+        {
+          "number": "2.3",
+          "text": "If a Statement of Work conflicts with this Agreement, this Agreement prevails unless the Statement of Work expressly states the clause it varies."
+        }
+      ]
+    },
+    {
+      "number": "3.",
+      "heading": "Client responsibilities",
+      "body": "The Client will cooperate with the Provider and provide what the Provider reasonably needs to perform the Services.",
+      "subclauses": [
+        {
+          "number": "3.1",
+          "text": "The Client will provide timely access to its systems, data sources and personnel, and will appoint a project sponsor with authority to make decisions."
+        },
+        {
+          "number": "3.2",
+          "text": "The Client is responsible for the accuracy of the Client Data and for obtaining any consents needed for the Provider to process it."
+        },
+        {
+          "number": "3.3",
+          "text": "Where a delay by the Client prevents the Provider from meeting a milestone, the milestone date moves by the length of the delay."
+        }
+      ]
+    },
+    {
+      "number": "4.",
+      "heading": "Fees and payment",
+      "body": "The Client will pay the fees set out in Schedule A, together with any applicable taxes.",
+      "subclauses": [
+        {
+          "number": "4.1",
+          "text": "Fixed fees are invoiced when the corresponding milestone is accepted. Monthly fees are invoiced in advance on the first Business Day of each month. Hourly work is invoiced monthly in arrears with time records."
+        },
+        {
+          "number": "4.2",
+          "text": "Invoices are payable within thirty days of receipt. Undisputed amounts paid late accrue interest at one percent per month or the highest rate allowed by law, whichever is lower."
+        },
+        {
+          "number": "4.3",
+          "text": "The Client may dispute an invoice in good faith by written notice within fifteen days of receipt, and will pay the undisputed portion on time."
+        },
+        {
+          "number": "4.4",
+          "text": "Pre-approved travel and expenses are reimbursed at cost, without markup, against receipts."
+        }
+      ]
+    },
+    {
+      "number": "5.",
+      "heading": "Acceptance",
+      "body": "Each Deliverable is subject to acceptance by the Client.",
+      "subclauses": [
+        {
+          "number": "5.1",
+          "text": "The Client will test each Deliverable against its acceptance criteria within ten Business Days of delivery and either accept it or describe in writing each respect in which it fails those criteria."
+        },
+        {
+          "number": "5.2",
+          "text": "The Provider will correct the failures and redeliver within ten Business Days. A Deliverable that the Client uses in production, or does not reject within the testing period, is accepted."
+        }
+      ]
+    },
+    {
+      "number": "6.",
+      "heading": "Intellectual property",
+      "body": "Ownership of the work product is allocated as follows.",
+      "subclauses": [
+        {
+          "number": "6.1",
+          "text": "On payment in full, the Client owns the Deliverables created specifically for it, and the Provider assigns to the Client all rights in them."
+        },
+        {
+          "number": "6.2",
+          "text": "The Provider keeps its pre-existing tools, libraries and know-how, and grants the Client a perpetual, non-exclusive, royalty-free license to use any of them that are incorporated in the Deliverables, for the Client's internal business purposes."
+        }
+      ]
+    },
+    {
+      "number": "7.",
+      "heading": "Confidentiality and data protection",
+      "body": "Each party will protect the other's confidential information with at least the care it uses for its own, and no less than reasonable care.",
+      "subclauses": [
+        {
+          "number": "7.1",
+          "text": "The Provider will process Client Data only to perform the Services, will store it in data centers located in the United States, and will notify the Client of any security incident affecting it within forty-eight hours of discovery."
+        },
+        {
+          "number": "7.2",
+          "text": "On termination the Provider will return the Client Data in a commonly used format and then delete it from its systems within thirty days, except where the law requires it to keep a copy."
+        }
+      ]
+    },
+    {
+      "number": "8.",
+      "heading": "Warranties and liability",
+      "body": "Each party warrants that it has the authority to enter into this Agreement.",
+      "subclauses": [
+        {
+          "number": "8.1",
+          "text": "The Provider warrants that the Deliverables will conform to their specifications for ninety days after acceptance, and will correct any non-conformity reported in that period at no charge."
+        },
+        {
+          "number": "8.2",
+          "text": "Except for breach of clause 7, indemnity obligations, or fraud, neither party is liable for indirect or consequential loss, and each party's total liability under this Agreement is limited to the fees paid or payable in the twelve months before the claim."
+        }
+      ]
+    },
+    {
+      "number": "9.",
+      "heading": "Term and termination",
+      "body": "This Agreement begins on the Effective Date and continues for twelve months, and then renews for successive twelve-month terms unless either party gives sixty days' notice before the end of a term.",
+      "subclauses": [
+        {
+          "number": "9.1",
+          "text": "Either party may terminate this Agreement by notice if the other commits a material breach and does not cure it within thirty days of notice describing it."
+        },
+        {
+          "number": "9.2",
+          "text": "The Client may terminate for convenience on sixty days' notice, and will pay for Services performed and non-cancellable costs incurred up to the termination date."
+        },
+        {
+          "number": "9.3",
+          "text": "Clauses 4, 6, 7, 8 and 10 survive termination."
+        }
+      ]
+    },
+    {
+      "number": "10.",
+      "heading": "General",
+      "body": "The following general terms apply.",
+      "subclauses": [
+        {
+          "number": "10.1",
+          "text": "This Agreement is governed by the laws of the State of Georgia, and the state and federal courts in Fulton County have exclusive jurisdiction over any dispute arising from it."
+        },
+        {
+          "number": "10.2",
+          "text": "Notices must be in writing and delivered by hand, by courier or by email with confirmation of receipt to the addresses given above."
+        },
+        {
+          "number": "10.3",
+          "text": "Neither party may assign this Agreement without the other's written consent, except to a successor of its entire business."
+        },
+        {
+          "number": "10.4",
+          "text": "This Agreement, its schedules and the Statements of Work are the entire agreement between the parties on its subject, and may be amended only in a writing signed by both parties."
+        }
+      ]
+    }
+  ],
+  "feeIntro": "Fees are in US dollars and exclude sales tax. Milestones are accepted under clause 5.",
+  "fees": [
+    {
+      "item": "Discovery and platform design",
+      "detail": "Workshops, source audit, architecture document",
+      "basis": "Fixed",
+      "amount": "$38,000.00"
+    },
+    {
+      "item": "Data pipeline build",
+      "detail": "Six sources: TMS, WMS, telematics, billing, CRM, payroll",
+      "basis": "Fixed, three milestones",
+      "amount": "$96,000.00"
+    },
+    {
+      "item": "Dashboard and reporting suite",
+      "detail": "Operations, fleet and finance dashboards, 24 reports",
+      "basis": "Fixed",
+      "amount": "$42,500.00"
+    },
+    {
+      "item": "Managed operations",
+      "detail": "Monitoring, support, minor changes",
+      "basis": "$7,800.00 per month × 12",
+      "amount": "$93,600.00"
+    },
+    {
+      "item": "Additional engineering",
+      "detail": "On written request, up to 200 hours",
+      "basis": "$165.00 per hour",
+      "amount": "$33,000.00"
+    }
+  ],
+  "feeTotal": "$303,100.00",
+  "feeTotalLabel": "Maximum contract value, first term",
+  "signatureIntro": "IN WITNESS WHEREOF, the parties have signed this Agreement by their authorized representatives on the dates below, to take effect on the Effective Date.",
+  "signers": [
+    {
+      "party": "Brightwater Analytics LLC",
+      "signature": "asset:signature-a.png",
+      "name": "Jonah Whitfield",
+      "title": "Chief Executive Officer",
+      "date": "December 18, 2026"
+    },
+    {
+      "party": "Corbel Freight Systems, Inc.",
+      "signature": "asset:signature-b.png",
+      "name": "Priya Raman",
+      "title": "Chief Operating Officer",
+      "date": "December 21, 2026"
+    }
+  ]
+}

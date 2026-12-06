@@ -1,0 +1,20 @@
+{
+  "title": "Two-column resume",
+  "category": "Business documents",
+  "description": "A one-page CV with a gray sidebar holding the photo, contact details, skill meters, languages and a portfolio QR code, and a main column with the name, a summary, experience with bullet points and education.",
+  "size": "A4",
+  "features": ["Photo", "Sidebar layout", "Skill meters", "Portfolio QR code", "Experience with nested bullet points"],
+  "fields": {
+    "photo": "Portrait, base64 JPEG or PNG, square",
+    "name": "Full name",
+    "headline": "Current title or focus",
+    "summary": "Short professional summary",
+    "contact": "Contact details: [{label, value}]",
+    "skills": "Skills with a five-step meter: [{name, filled: [{}], empty: [{}]}], one empty object per step",
+    "languages": "Languages: [{name, level}]",
+    "portfolioUrl": "Link encoded in the QR code",
+    "portfolioLabel": "Text beside the QR code",
+    "experience": "Positions: [{role, company, location, period, points: [{point}]}]",
+    "education": "Degrees: [{degree, school, period}]"
+  }
+}

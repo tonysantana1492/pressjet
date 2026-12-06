@@ -1,0 +1,159 @@
+{
+  "logo": "asset:logo-leaf.png",
+  "companyName": "Fernwood Supply Co.",
+  "companyAddress": [
+    {
+      "line": "1420 Alder Street, Warehouse 3"
+    },
+    {
+      "line": "Portland, OR 97214"
+    }
+  ],
+  "supportEmail": "help@fernwood.example",
+  "supportPhone": "(503) 555-0110",
+  "orderNumber": "#FW-104837",
+  "orderDate": "Dec 2, 2026",
+  "shipDate": "Dec 4, 2026",
+  "shipToName": "Elena Marquez",
+  "shipToAddress": [
+    {
+      "line": "2207 Larkspur Lane, Apt 5C"
+    },
+    {
+      "line": "Boise, ID 83702"
+    },
+    {
+      "line": "(208) 555-0193"
+    }
+  ],
+  "billToName": "Elena Marquez",
+  "billToAddress": [
+    {
+      "line": "PO Box 1186"
+    },
+    {
+      "line": "Boise, ID 83701"
+    },
+    {
+      "line": "elena.marquez@mail.example"
+    }
+  ],
+  "shipment": [
+    {
+      "label": "Shipment",
+      "value": "1 of 2"
+    },
+    {
+      "label": "Carrier",
+      "value": "Swiftline Ground"
+    },
+    {
+      "label": "Tracking",
+      "value": "SWL 7104 3318 0052"
+    },
+    {
+      "label": "Packages",
+      "value": "2 boxes, 11.8 lb"
+    },
+    {
+      "label": "Payment",
+      "value": "Visa ending 4417"
+    }
+  ],
+  "items": [
+    {
+      "sku": "30418207",
+      "name": "Stoneware mug, 12 oz",
+      "variant": "Glaze: Ash grey",
+      "ordered": "4",
+      "shipped": "4",
+      "backordered": "–"
+    },
+    {
+      "sku": "30418215",
+      "name": "Stoneware mug, 12 oz",
+      "variant": "Glaze: Charcoal",
+      "ordered": "4",
+      "shipped": "4",
+      "backordered": "–"
+    },
+    {
+      "sku": "30422106",
+      "name": "Pour-over coffee dripper",
+      "variant": "Size 02, matte white",
+      "ordered": "1",
+      "shipped": "1",
+      "backordered": "–"
+    },
+    {
+      "sku": "30431054",
+      "name": "Linen table runner",
+      "variant": "72 in, natural",
+      "ordered": "2",
+      "shipped": "2",
+      "backordered": "–"
+    },
+    {
+      "sku": "30440912",
+      "name": "Walnut serving board",
+      "variant": "Large, 18 x 10 in",
+      "ordered": "1",
+      "shipped": "0",
+      "backordered": "1"
+    },
+    {
+      "sku": "30452279",
+      "name": "Ceramic table lamp",
+      "variant": "Shade: oatmeal linen",
+      "ordered": "1",
+      "shipped": "1",
+      "backordered": "–"
+    },
+    {
+      "sku": "30460318",
+      "name": "Beeswax taper candles",
+      "variant": "Set of 6, unscented",
+      "ordered": "3",
+      "shipped": "3",
+      "backordered": "–"
+    },
+    {
+      "sku": "30471140",
+      "name": "Cotton waffle hand towel",
+      "variant": "Color: Stone",
+      "ordered": "6",
+      "shipped": "4",
+      "backordered": "2"
+    },
+    {
+      "sku": "30485523",
+      "name": "Glass storage jar",
+      "variant": "1 qt, bamboo lid",
+      "ordered": "2",
+      "shipped": "2",
+      "backordered": "–"
+    }
+  ],
+  "totalOrdered": "24",
+  "totalShipped": "21",
+  "totalBackordered": "3",
+  "totalsNote": "Backorders ship free when restocked, est. Dec 18",
+  "returnUrl": "https://fernwood.example/returns/FW-104837",
+  "returnHeadline": "Free returns within 30 days",
+  "returnSteps": [
+    {
+      "step": "1",
+      "text": "Scan the code to start a return for this order."
+    },
+    {
+      "step": "2",
+      "text": "Choose the items and print the prepaid label."
+    },
+    {
+      "step": "3",
+      "text": "Drop off unused items at any Swiftline point."
+    }
+  ],
+  "notes": "Thank you for shopping with us, Elena. Your walnut serving board and two hand towels are on backorder and will ship separately at no extra cost.",
+  "packedBy": "Station 4  ·  J. Whitaker  ·  Dec 4, 2026, 2:18 PM"
+}

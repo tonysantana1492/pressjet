@@ -1,0 +1,22 @@
+{
+  "title": "Point-of-sale receipt",
+  "category": "Billing and finance",
+  "description": "A narrow 80 mm till receipt in Courier: centered store header with logo, items with tax flags, totals, payment details, a Code 128 transaction barcode and a QR code for the e-receipt.",
+  "size": "80mm 200mm",
+  "features": ["Logo image", "Narrow 80 mm page", "Itemized lines with tax flags", "Total band", "Code 128 barcode", "E-receipt QR code", "Dashed separators"],
+  "fields": {
+    "logo": "Store logo, base64 PNG or JPEG",
+    "storeName": "Store name",
+    "storeAddress": "Address and phone lines: [{line}]",
+    "details": "Receipt number, date, register and cashier: [{label, value}]",
+    "items": "Lines, discounts included: [{name, detail, amount, tax}]",
+    "itemCount": "Item count shown under the total",
+    "totals": "Subtotal and tax lines: [{label, value}]",
+    "total": "Total paid, formatted",
+    "payments": "Tender, masked card, authorization and change: [{label, value}]",
+    "loyalty": "Loyalty or points line",
+    "transactionId": "Transaction number encoded in the Code 128 barcode",
+    "receiptUrl": "Link encoded in the e-receipt QR code",
+    "footerLines": "Closing lines: [{line}]"
+  }
+}

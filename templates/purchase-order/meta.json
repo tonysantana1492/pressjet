@@ -1,0 +1,31 @@
+{
+  "title": "Purchase order",
+  "category": "Billing and finance",
+  "description": "A purchase order with buyer, vendor, ship-to and bill-to blocks, a delivery terms strip, an items table with SKU, quantity, unit and price, totals, conditions, an approval block with a signature image and a QR code that carries the PO.",
+  "size": "LETTER",
+  "features": ["Logo image", "Four address blocks", "Delivery terms strip", "Items table with SKU and repeated header", "Order total", "Signature image in the approval block", "Vendor acknowledgment line", "PO QR code", "Page numbers"],
+  "fields": {
+    "logo": "Buyer logo, base64 PNG or JPEG",
+    "companyName": "Buyer company name",
+    "companyTagline": "Short line under the company name",
+    "companyEmail": "Purchasing email",
+    "companyPhone": "Purchasing phone",
+    "number": "PO number",
+    "poUrl": "Link encoded in the QR code, naming the PO",
+    "issued": "Issue date, formatted",
+    "revision": "Revision label",
+    "buyer": "Buyer lines: [{line}]",
+    "vendor": "Vendor lines: [{line}]",
+    "shipTo": "Delivery address lines: [{line}]",
+    "billTo": "Invoice address lines: [{line}]",
+    "terms": "Delivery and payment terms, five fit one row: [{label, value}]",
+    "items": "Ordered items: [{line, sku, description, detail, quantity, unit, unitPrice, amount}]",
+    "totals": "Subtotal, freight and tax lines: [{label, value}]",
+    "total": "Order total, formatted",
+    "conditions": "Order conditions: [{line}]",
+    "signature": "Approver's signature, transparent PNG",
+    "approverName": "Approver name",
+    "approverTitle": "Approver title",
+    "approvedOn": "Approval date, formatted"
+  }
+}

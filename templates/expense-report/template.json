@@ -1,0 +1,1065 @@
+{
+ "v": 1,
+ "root": [
+  "document",
+  {
+   "title": "Expense report",
+   "lang": "en"
+  },
+  [
+   "page",
+   {
+    "size": "LETTER",
+    "style": {
+     "paddingTop": 48,
+     "paddingBottom": 64,
+     "paddingHorizontal": 48,
+     "fontFamily": "Helvetica",
+     "fontSize": 9,
+     "lineHeight": 1.45,
+     "color": "#262626"
+    }
+   },
+   [
+    "view",
+    {
+     "style": {
+      "flexDirection": "row",
+      "justifyContent": "space-between",
+      "alignItems": "flex-end",
+      "paddingBottom": 18,
+      "borderBottom": "2 solid #111111"
+     }
+    },
+    [
+     "view",
+     {},
+     [
+      "view",
+      {
+       "style": {
+        "flexDirection": "row",
+        "gap": 8,
+        "alignItems": "center",
+        "marginBottom": 18
+       }
+      },
+      [
+       "image",
+       {
+        "src": [
+         "field",
+         "logo"
+        ],
+        "style": {
+         "width": 22,
+         "height": 22
+        }
+       }
+      ],
+      [
+       "text",
+       {
+        "style": {
+         "fontSize": 9,
+         "fontWeight": "bold",
+         "color": "#111111"
+        }
+       },
+       [
+        "field",
+        "companyName"
+       ]
+      ]
+     ],
+     [
+      "text",
+      {
+       "role": "heading",
+       "level": 1,
+       "style": {
+        "fontSize": 28,
+        "fontWeight": "bold",
+        "color": "#111111",
+        "letterSpacing": -0.7,
+        "lineHeight": 1
+       }
+      },
+      "Expense report"
+     ],
+     [
+      "text",
+      {
+       "style": {
+        "fontSize": 10,
+        "color": "#5c5c5c",
+        "marginTop": 6
+       }
+      },
+      [
+       "field",
+       "reportTitle"
+      ]
+     ]
+    ],
+    [
+     "view",
+     {
+      "style": {
+       "alignItems": "flex-end",
+       "justifyContent": "flex-end",
+       "gap": 3
+      }
+     },
+     [
+      "text",
+      {
+       "style": {
+        "fontSize": 7,
+        "letterSpacing": 0.8,
+        "color": "#ffffff",
+        "backgroundColor": "#111111",
+        "padding": "3 7",
+        "marginBottom": 6
+       }
+      },
+      [
+       "field",
+       "status"
+      ]
+     ],
+     [
+      "text",
+      {
+       "style": {
+        "fontSize": 8.5,
+        "color": "#111111",
+        "fontVariantNumeric": "tabular-nums"
+       }
+      },
+      [
+       "field",
+       "reportNumber"
+      ]
+     ],
+     [
+      "text",
+      {
+       "style": {
+        "fontSize": 8,
+        "color": "#8c8c8c"
+       }
+      },
+      "Submitted ",
+      [
+       "field",
+       "submitted"
+      ]
+     ]
+    ]
+   ],
+   [
+    "view",
+    {
+     "style": {
+      "flexDirection": "row",
+      "marginBottom": 22
+     }
+    },
+    [
+     "each",
+     "header",
+     [
+      "view",
+      {
+       "style": {
+        "flex": 1,
+        "paddingVertical": 12,
+        "paddingRight": 12,
+        "borderBottom": "0.5 solid #cfcfcf"
+       }
+      },
+      [
+       "text",
+       {
+        "style": {
+         "fontSize": 7,
+         "letterSpacing": 0.8,
+         "color": "#8c8c8c",
+         "marginBottom": 4
+        }
+       },
+       [
+        "field",
+        "label"
+       ]
+      ],
+      [
+       "text",
+       {
+        "style": {
+         "fontWeight": "bold",
+         "color": "#111111"
+        }
+       },
+       [
+        "field",
+        "value"
+       ]
+      ],
+      [
+       "text",
+       {
+        "style": {
+         "fontSize": 8,
+         "color": "#5c5c5c"
+        }
+       },
+       [
+        "field",
+        "detail"
+       ]
+      ]
+     ]
+    ]
+   ],
+   [
+    "view",
+    {
+     "role": "table",
+     "style": {
+      "marginBottom": 6
+     }
+    },
+    [
+     "view",
+     {
+      "role": "row",
+      "fixed": true,
+      "style": {
+       "flexDirection": "row",
+       "paddingBottom": 6,
+       "borderBottom": "1 solid #111111",
+       "fontSize": 7,
+       "letterSpacing": 0.8,
+       "color": "#5c5c5c"
+      }
+     },
+     [
+      "text",
+      {
+       "role": "headerCell",
+       "style": {
+        "width": 62
+       }
+      },
+      "DATE"
+     ],
+     [
+      "text",
+      {
+       "role": "headerCell",
+       "style": {
+        "width": 96
+       }
+      },
+      "CATEGORY"
+     ],
+     [
+      "text",
+      {
+       "role": "headerCell",
+       "style": {
+        "flex": 1
+       }
+      },
+      "MERCHANT"
+     ],
+     [
+      "text",
+      {
+       "role": "headerCell",
+       "style": {
+        "width": 46
+       }
+      },
+      "RECEIPT"
+     ],
+     [
+      "text",
+      {
+       "role": "headerCell",
+       "style": {
+        "width": 72,
+        "textAlign": "right"
+       }
+      },
+      "AMOUNT"
+     ]
+    ],
+    [
+     "each",
+     "expenses",
+     [
+      "view",
+      {
+       "role": "row",
+       "wrap": false,
+       "style": {
+        "flexDirection": "row",
+        "paddingVertical": 5,
+        "borderBottom": "0.5 solid #e5e5e5",
+        "alignItems": "flex-start"
+       }
+      },
+      [
+       "text",
+       {
+        "role": "cell",
+        "style": {
+         "width": 62,
+         "color": "#5c5c5c",
+         "fontVariantNumeric": "tabular-nums"
+        }
+       },
+       [
+        "field",
+        "date"
+       ]
+      ],
+      [
+       "text",
+       {
+        "role": "cell",
+        "style": {
+         "width": 96,
+         "color": "#111111"
+        }
+       },
+       [
+        "field",
+        "category"
+       ]
+      ],
+      [
+       "view",
+       {
+        "role": "cell",
+        "style": {
+         "flex": 1,
+         "paddingRight": 10
+        }
+       },
+       [
+        "text",
+        {
+         "style": {
+          "color": "#111111"
+         }
+        },
+        [
+         "field",
+         "merchant"
+        ]
+       ],
+       [
+        "text",
+        {
+         "style": {
+          "fontSize": 8,
+          "color": "#8c8c8c"
+         }
+        },
+        [
+         "field",
+         "description"
+        ]
+       ]
+      ],
+      [
+       "text",
+       {
+        "role": "cell",
+        "style": {
+         "width": 46,
+         "fontSize": 8,
+         "color": "#5c5c5c",
+         "fontVariantNumeric": "tabular-nums"
+        }
+       },
+       [
+        "field",
+        "receipt"
+       ]
+      ],
+      [
+       "text",
+       {
+        "role": "cell",
+        "style": {
+         "width": 72,
+         "textAlign": "right",
+         "color": "#111111",
+         "fontVariantNumeric": "tabular-nums"
+        }
+       },
+       [
+        "field",
+        "amount"
+       ]
+      ]
+     ]
+    ],
+    [
+     "view",
+     {
+      "role": "row",
+      "wrap": false,
+      "style": {
+       "flexDirection": "row",
+       "paddingVertical": 8,
+       "fontWeight": "bold",
+       "color": "#111111"
+      }
+     },
+     [
+      "text",
+      {
+       "role": "cell",
+       "style": {
+        "flex": 1
+       }
+      },
+      "Total expenses"
+     ],
+     [
+      "text",
+      {
+       "role": "cell",
+       "style": {
+        "width": 72,
+        "textAlign": "right",
+        "fontVariantNumeric": "tabular-nums"
+       }
+      },
+      [
+       "field",
+       "totalExpenses"
+      ]
+     ]
+    ]
+   ],
+   [
+    "text",
+    {
+     "style": {
+      "fontSize": 7.5,
+      "color": "#8c8c8c"
+     }
+    },
+    [
+     "field",
+     "expenseNote"
+    ]
+   ],
+   [
+    "view",
+    {
+     "keepTogether": true,
+     "style": {
+      "flexDirection": "row",
+      "gap": 28,
+      "marginTop": 24,
+      "marginBottom": 24
+     }
+    },
+    [
+     "view",
+     {
+      "style": {
+       "flex": 1
+      }
+     },
+     [
+      "text",
+      {
+       "keepWithNext": true,
+       "style": {
+        "fontSize": 7,
+        "letterSpacing": 0.8,
+        "color": "#111111",
+        "fontWeight": "bold",
+        "paddingBottom": 6,
+        "borderBottom": "1 solid #111111",
+        "marginBottom": 10
+       }
+      },
+      "SPEND BY CATEGORY"
+     ],
+     [
+      "chart",
+      {
+       "kind": "bar",
+       "horizontal": true,
+       "grid": false,
+       "legend": "none",
+       "valueLabels": true,
+       "dataTable": true,
+       "alt": "Spend by category: lodging and airfare are the largest costs, followed by client entertainment.",
+       "categories": [
+        "field",
+        "categoryNames"
+       ],
+       "series": [
+        {
+         "name": "Amount (USD)",
+         "values": [
+          "field",
+          "categoryValues"
+         ],
+         "color": "#111111"
+        }
+       ],
+       "axis": {
+        "minimum": 0,
+        "title": "USD"
+       },
+       "style": {
+        "width": 280,
+        "height": 150,
+        "fontSize": 7,
+        "color": "#5c5c5c"
+       }
+      }
+     ]
+    ],
+    [
+     "view",
+     {
+      "style": {
+       "width": 208
+      }
+     },
+     [
+      "view",
+      {
+       "style": {
+        "flexDirection": "row",
+        "paddingBottom": 6,
+        "borderBottom": "1 solid #111111",
+        "marginBottom": 2,
+        "fontSize": 7,
+        "letterSpacing": 0.8,
+        "color": "#5c5c5c"
+       }
+      },
+      [
+       "text",
+       {
+        "style": {
+         "flex": 1
+        }
+       },
+       "CATEGORY"
+      ],
+      [
+       "text",
+       {
+        "style": {
+         "width": 40,
+         "textAlign": "right"
+        }
+       },
+       "SHARE"
+      ],
+      [
+       "text",
+       {
+        "style": {
+         "width": 64,
+         "textAlign": "right"
+        }
+       },
+       "AMOUNT"
+      ]
+     ],
+     [
+      "each",
+      "categories",
+      [
+       "view",
+       {
+        "style": {
+         "flexDirection": "row",
+         "paddingVertical": 4,
+         "borderBottom": "0.5 solid #e5e5e5"
+        }
+       },
+       [
+        "text",
+        {
+         "style": {
+          "flex": 1,
+          "color": "#111111"
+         }
+        },
+        [
+         "field",
+         "label"
+        ]
+       ],
+       [
+        "text",
+        {
+         "style": {
+          "width": 40,
+          "textAlign": "right",
+          "color": "#8c8c8c",
+          "fontVariantNumeric": "tabular-nums"
+         }
+        },
+        [
+         "field",
+         "share"
+        ]
+       ],
+       [
+        "text",
+        {
+         "style": {
+          "width": 64,
+          "textAlign": "right",
+          "color": "#111111",
+          "fontVariantNumeric": "tabular-nums"
+         }
+        },
+        [
+         "field",
+         "value"
+        ]
+       ]
+      ]
+     ]
+    ]
+   ],
+   [
+    "view",
+    {
+     "keepTogether": true,
+     "style": {
+      "marginBottom": 26
+     }
+    },
+    [
+     "text",
+     {
+      "style": {
+       "fontSize": 7,
+       "letterSpacing": 0.8,
+       "color": "#111111",
+       "fontWeight": "bold",
+       "paddingBottom": 6,
+       "borderBottom": "1 solid #111111",
+       "marginBottom": 12
+      }
+     },
+     "RECEIPTS ATTACHED"
+    ],
+    [
+     "view",
+     {
+      "style": {
+       "flexDirection": "row",
+       "gap": 12
+      }
+     },
+     [
+      "each",
+      "receipts",
+      [
+       "view",
+       {
+        "style": {
+         "width": 120
+        }
+       },
+       [
+        "image",
+        {
+         "src": [
+          "field",
+          "image"
+         ],
+         "alt": "Receipt photo",
+         "style": {
+          "width": 120,
+          "height": 90,
+          "objectFit": "cover",
+          "marginBottom": 6
+         }
+        }
+       ],
+       [
+        "view",
+        {
+         "style": {
+          "flexDirection": "row",
+          "justifyContent": "space-between"
+         }
+        },
+        [
+         "text",
+         {
+          "style": {
+           "fontSize": 7,
+           "letterSpacing": 0.6,
+           "color": "#8c8c8c",
+           "fontVariantNumeric": "tabular-nums"
+          }
+         },
+         [
+          "field",
+          "ref"
+         ]
+        ],
+        [
+         "text",
+         {
+          "style": {
+           "fontSize": 8,
+           "color": "#111111",
+           "fontVariantNumeric": "tabular-nums"
+          }
+         },
+         [
+          "field",
+          "amount"
+         ]
+        ]
+       ],
+       [
+        "text",
+        {
+         "style": {
+          "fontSize": 8,
+          "color": "#5c5c5c"
+         }
+        },
+        [
+         "field",
+         "caption"
+        ]
+       ]
+      ]
+     ]
+    ]
+   ],
+   [
+    "view",
+    {
+     "keepTogether": true,
+     "style": {
+      "flexDirection": "row",
+      "gap": 28
+     }
+    },
+    [
+     "view",
+     {
+      "style": {
+       "flex": 1
+      }
+     },
+     [
+      "text",
+      {
+       "style": {
+        "fontSize": 7,
+        "letterSpacing": 0.8,
+        "color": "#111111",
+        "fontWeight": "bold",
+        "paddingBottom": 6,
+        "borderBottom": "1 solid #111111",
+        "marginBottom": 10
+       }
+      },
+      "APPROVALS"
+     ],
+     [
+      "view",
+      {
+       "style": {
+        "flexDirection": "row",
+        "gap": 20
+       }
+      },
+      [
+       "each",
+       "approvals",
+       [
+        "view",
+        {
+         "wrap": false,
+         "style": {
+          "flex": 1
+         }
+        },
+        [
+         "text",
+         {
+          "style": {
+           "fontSize": 7,
+           "letterSpacing": 0.8,
+           "color": "#8c8c8c"
+          }
+         },
+         [
+          "field",
+          "role"
+         ]
+        ],
+        [
+         "image",
+         {
+          "src": [
+           "field",
+           "signature"
+          ],
+          "alt": "Signature",
+          "style": {
+           "width": 120,
+           "height": 32,
+           "marginTop": 4
+          }
+         }
+        ],
+        [
+         "view",
+         {
+          "style": {
+           "borderTop": "0.75 solid #111111",
+           "paddingTop": 5
+          }
+         },
+         [
+          "text",
+          {
+           "style": {
+            "fontWeight": "bold",
+            "color": "#111111"
+           }
+          },
+          [
+           "field",
+           "name"
+          ]
+         ],
+         [
+          "text",
+          {
+           "style": {
+            "fontSize": 8,
+            "color": "#5c5c5c"
+           }
+          },
+          [
+           "field",
+           "title"
+          ]
+         ],
+         [
+          "text",
+          {
+           "style": {
+            "fontSize": 8,
+            "color": "#8c8c8c",
+            "fontVariantNumeric": "tabular-nums"
+           }
+          },
+          [
+           "field",
+           "date"
+          ]
+         ]
+        ]
+       ]
+      ]
+     ],
+     [
+      "text",
+      {
+       "style": {
+        "fontSize": 7.5,
+        "color": "#8c8c8c",
+        "marginTop": 12,
+        "textWrap": "pretty"
+       }
+      },
+      [
+       "field",
+       "policyNote"
+      ]
+     ]
+    ],
+    [
+     "view",
+     {
+      "style": {
+       "width": 208
+      }
+     },
+     [
+      "text",
+      {
+       "style": {
+        "fontSize": 7,
+        "letterSpacing": 0.8,
+        "color": "#111111",
+        "fontWeight": "bold",
+        "paddingBottom": 6,
+        "borderBottom": "1 solid #111111",
+        "marginBottom": 4
+       }
+      },
+      "SETTLEMENT"
+     ],
+     [
+      "each",
+      "totals",
+      [
+       "view",
+       {
+        "style": {
+         "flexDirection": "row",
+         "justifyContent": "space-between",
+         "paddingVertical": 4,
+         "borderBottom": "0.5 solid #e5e5e5"
+        }
+       },
+       [
+        "text",
+        {
+         "style": {
+          "color": "#5c5c5c"
+         }
+        },
+        [
+         "field",
+         "label"
+        ]
+       ],
+       [
+        "text",
+        {
+         "style": {
+          "color": "#111111",
+          "fontVariantNumeric": "tabular-nums"
+         }
+        },
+        [
+         "field",
+         "value"
+        ]
+       ]
+      ]
+     ],
+     [
+      "view",
+      {
+       "style": {
+        "marginTop": 10,
+        "padding": "12 14",
+        "backgroundColor": "#111111",
+        "color": "#ffffff"
+       }
+      },
+      [
+       "text",
+       {
+        "style": {
+         "fontSize": 7,
+         "letterSpacing": 0.8,
+         "color": "#cfcfcf"
+        }
+       },
+       "REIMBURSEMENT DUE"
+      ],
+      [
+       "text",
+       {
+        "style": {
+         "fontSize": 22,
+         "fontWeight": "bold",
+         "letterSpacing": -0.4,
+         "lineHeight": 1.2,
+         "marginTop": 2,
+         "fontVariantNumeric": "tabular-nums"
+        }
+       },
+       [
+        "field",
+        "reimbursement"
+       ]
+      ]
+     ],
+     [
+      "text",
+      {
+       "style": {
+        "fontSize": 8,
+        "color": "#8c8c8c",
+        "marginTop": 6
+       }
+      },
+      [
+       "field",
+       "paymentNote"
+      ]
+     ]
+    ]
+   ],
+   [
+    "view",
+    {
+     "fixed": true,
+     "style": {
+      "position": "absolute",
+      "left": 48,
+      "right": 48,
+      "bottom": 28,
+      "flexDirection": "row",
+      "justifyContent": "space-between",
+      "paddingTop": 8,
+      "borderTop": "0.5 solid #e5e5e5",
+      "fontSize": 7.5,
+      "color": "#8c8c8c"
+     }
+    },
+    [
+     "text",
+     {},
+     [
+      "field",
+      "companyName"
+     ],
+     "  ·  ",
+     [
+      "field",
+      "reportNumber"
+     ],
+     "  ·  ",
+     [
+      "field",
+      "companyAddress"
+     ]
+    ],
+    [
+     "text",
+     {
+      "pageNumberText": "Page {pageNumber} of {totalPages}"
+     }
+    ]
+   ]
+  ]
+ ]
+}

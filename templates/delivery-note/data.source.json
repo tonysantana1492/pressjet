@@ -1,0 +1,253 @@
+{
+  "logo": "asset:logo-stack.png",
+  "supplierName": "Brightwell Building Supply",
+  "supplierTagline": "Drywall, framing and insulation since 1987",
+  "supplierAddress": [
+    {
+      "line": "5400 Commerce Drive, Yard 2"
+    },
+    {
+      "line": "Columbus, OH 43228"
+    },
+    {
+      "line": "(614) 555-0175"
+    }
+  ],
+  "customerName": "Granger & Holt Construction",
+  "customerAddress": [
+    {
+      "line": "Site: Riverside Lofts, Phase 2"
+    },
+    {
+      "line": "880 West Mound Street"
+    },
+    {
+      "line": "Columbus, OH 43223"
+    }
+  ],
+  "reference": "DN-26044170",
+  "sidebar": [
+    {
+      "heading": "ORDER",
+      "rows": [
+        {
+          "label": "Order",
+          "value": "SO-118392"
+        },
+        {
+          "label": "Customer PO",
+          "value": "GH-RL2-0417"
+        },
+        {
+          "label": "Dispatched",
+          "value": "Dec 7, 2026"
+        },
+        {
+          "label": "Delivered",
+          "value": "Dec 7, 2026"
+        }
+      ]
+    },
+    {
+      "heading": "VEHICLE",
+      "rows": [
+        {
+          "label": "Plate",
+          "value": "OH JKR 4472"
+        },
+        {
+          "label": "Type",
+          "value": "Flatbed, boom"
+        },
+        {
+          "label": "Route",
+          "value": "C-14, stop 3"
+        }
+      ]
+    },
+    {
+      "heading": "DRIVER",
+      "rows": [
+        {
+          "label": "Name",
+          "value": "Luis Carvalho"
+        },
+        {
+          "label": "Driver ID",
+          "value": "BW-0318"
+        },
+        {
+          "label": "Phone",
+          "value": "(614) 555-0148"
+        }
+      ]
+    },
+    {
+      "heading": "LOAD",
+      "rows": [
+        {
+          "label": "Pallets",
+          "value": "9"
+        },
+        {
+          "label": "Gross weight",
+          "value": "11,640 lb"
+        }
+      ]
+    }
+  ],
+  "items": [
+    {
+      "code": "DW-1258",
+      "description": "Gypsum wallboard 1/2 in",
+      "detail": "4 x 8 ft, 50 sheets/pallet",
+      "ordered": "100",
+      "delivered": "100",
+      "ok": [
+        {
+          "x": "1"
+        }
+      ],
+      "damaged": [],
+      "short": []
+    },
+    {
+      "code": "DW-5822",
+      "description": "Moisture-resistant board 5/8 in",
+      "detail": "4 x 8 ft",
+      "ordered": "40",
+      "delivered": "40",
+      "ok": [
+        {
+          "x": "1"
+        }
+      ],
+      "damaged": [],
+      "short": []
+    },
+    {
+      "code": "ST-3620",
+      "description": "Steel studs 3-5/8 in, 20 ga",
+      "detail": "10 ft lengths",
+      "ordered": "240",
+      "delivered": "240",
+      "ok": [
+        {
+          "x": "1"
+        }
+      ],
+      "damaged": [],
+      "short": []
+    },
+    {
+      "code": "ST-3621",
+      "description": "Steel track 3-5/8 in, 20 ga",
+      "detail": "10 ft lengths",
+      "ordered": "60",
+      "delivered": "60",
+      "ok": [
+        {
+          "x": "1"
+        }
+      ],
+      "damaged": [],
+      "short": []
+    },
+    {
+      "code": "FS-0114",
+      "description": "Drywall screws #6 x 1-1/4 in",
+      "detail": "Box of 5,000",
+      "ordered": "8",
+      "delivered": "8",
+      "ok": [
+        {
+          "x": "1"
+        }
+      ],
+      "damaged": [],
+      "short": []
+    },
+    {
+      "code": "JC-4500",
+      "description": "Joint compound, all purpose",
+      "detail": "4.5 gal bucket",
+      "ordered": "24",
+      "delivered": "22",
+      "ok": [],
+      "damaged": [
+        {
+          "x": "1"
+        }
+      ],
+      "short": []
+    },
+    {
+      "code": "TP-0250",
+      "description": "Paper joint tape",
+      "detail": "250 ft roll",
+      "ordered": "20",
+      "delivered": "20",
+      "ok": [
+        {
+          "x": "1"
+        }
+      ],
+      "damaged": [],
+      "short": []
+    },
+    {
+      "code": "CB-1000",
+      "description": "Metal corner bead",
+      "detail": "8 ft lengths",
+      "ordered": "50",
+      "delivered": "50",
+      "ok": [
+        {
+          "x": "1"
+        }
+      ],
+      "damaged": [],
+      "short": []
+    },
+    {
+      "code": "IN-3515",
+      "description": "Mineral wool insulation R-15",
+      "detail": "Bundle of 12 batts",
+      "ordered": "30",
+      "delivered": "24",
+      "ok": [],
+      "damaged": [],
+      "short": [
+        {
+          "x": "1"
+        }
+      ]
+    },
+    {
+      "code": "AC-0820",
+      "description": "Acoustic sealant",
+      "detail": "28 oz tube, case of 12",
+      "ordered": "6",
+      "delivered": "6",
+      "ok": [
+        {
+          "x": "1"
+        }
+      ],
+      "damaged": [],
+      "short": []
+    }
+  ],
+  "totalOrdered": "578",
+  "totalDelivered": "570",
+  "totalsNote": "8 units: 2 refused, 6 to follow",
+  "remarks": "Two buckets of joint compound arrived with cracked lids and were refused. Six bundles of insulation were short-shipped and will follow on the next run, Dec 9. All other goods unloaded at gate B and checked on site.",
+  "receivedSignature": "asset:signature-b.png",
+  "receivedName": "Dana Whitfield",
+  "receivedRole": "Site Superintendent, Granger & Holt",
+  "receivedTime": "10:42 AM",
+  "receivedDate": "Monday, Dec 7, 2026",
+  "receivedPlace": "Gate B, Riverside Lofts",
+  "trackingUrl": "https://track.brightwell.example/DN-26044170",
+  "footerNote": "Goods remain the property of Brightwell Building Supply until paid in full. Report discrepancies within 48 hours to deliveries@brightwell.example."
+}

@@ -1,0 +1,129 @@
+{
+  "logo": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAHgAAAB4CAQAAACTbf5ZAAABz0lEQVR42u2aQU7DMBBF/1SNEKgsqp6WE8CxuAW3oFuqkJo9IlbrYeoxvLfNonm17HqeKgEAAAAAAADIGp6MQWFxq+toh10Zdo2tFHs/6XSpsKkcHpc3PVoZU9o+tdXz8UWT5u/PtisbwLS3h2E3cjFb7n9+tF39lmYVlUGNZ012vlK4mNmwZ7Wtv/fmv53SCCOMMMIIZ6Z28ZgHvnhI1108iukw8Hw4mbS7XLhIx4/90/luWOHzZqNXSQvjcGWPToObLWu7GAD+5qGV+2eYCOtd4cSZthZh24STZ9pahG0eHlJn2kqE9U1LWTNtJcI6hBNnWvO8FcUDYYQRRhjhRIyYaSsR1nO1zJtpKxG2TTh7piXC/sY8nD3TEmEBOLQufhIPETZ+hbtlWl+EbRPumml9EdZzl+6VaV0R1jct9cm0rgjrEO6WaS32MykeCCOMMMIIJyJfpnVFWM/VslemdUXYNuG+mZYIe5t5uG+mJcICwNWHVtzPMBE2wwoHZdroCNsmHJhpoyOs5y4dk2mDI6xvWorItMER1iEclGmt9/+CKB4II4wwwggn4taZNjjCeq6WMZk2OMK2CUdmWiJslnk4MtMSYQEAAAAAAAAgli/4EqJdMvlW0gAAAABJRU5ErkJggg==",
+  "companyName": "Northfield Studio",
+  "companyTagline": "Product design and engineering",
+  "companyEmail": "billing@northfield.example",
+  "companyWebsite": "northfield.example",
+  "companyAddress": [
+    {
+      "line": "48 Harbour Street, Suite 300"
+    },
+    {
+      "line": "Portland, OR 97204"
+    },
+    {
+      "line": "VAT US-48-221-907"
+    }
+  ],
+  "number": "INV-2026-0412",
+  "customerName": "Lumen Health Inc.",
+  "customerAddress": [
+    {
+      "line": "Attn: Accounts Payable"
+    },
+    {
+      "line": "1200 Market Street, Floor 9"
+    },
+    {
+      "line": "San Francisco, CA 94102"
+    }
+  ],
+  "details": [
+    {
+      "label": "Issued",
+      "value": "Dec 6, 2026"
+    },
+    {
+      "label": "Due",
+      "value": "Jan 5, 2027"
+    },
+    {
+      "label": "Terms",
+      "value": "Net 30"
+    },
+    {
+      "label": "PO number",
+      "value": "PO-88317"
+    }
+  ],
+  "items": [
+    {
+      "description": "Discovery workshop",
+      "detail": "Two-day on-site session with the product team",
+      "quantity": "2",
+      "unitPrice": "$2,400.00",
+      "amount": "$4,800.00"
+    },
+    {
+      "description": "Interface design",
+      "detail": "Patient portal, 18 screens, two review rounds",
+      "quantity": "1",
+      "unitPrice": "$9,600.00",
+      "amount": "$9,600.00"
+    },
+    {
+      "description": "Design system components",
+      "detail": "Tokens, 42 components, documentation",
+      "quantity": "1",
+      "unitPrice": "$6,200.00",
+      "amount": "$6,200.00"
+    },
+    {
+      "description": "Front-end engineering",
+      "detail": "Hours, November 2026",
+      "quantity": "64",
+      "unitPrice": "$145.00",
+      "amount": "$9,280.00"
+    },
+    {
+      "description": "Accessibility audit",
+      "detail": "WCAG 2.2 AA review and report",
+      "quantity": "1",
+      "unitPrice": "$2,100.00",
+      "amount": "$2,100.00"
+    },
+    {
+      "description": "Hosting and monitoring",
+      "detail": "December 2026",
+      "quantity": "1",
+      "unitPrice": "$320.00",
+      "amount": "$320.00"
+    }
+  ],
+  "totals": [
+    {
+      "label": "Subtotal",
+      "value": "$32,300.00"
+    },
+    {
+      "label": "Discount (5%)",
+      "value": "−$1,615.00"
+    },
+    {
+      "label": "Sales tax (8.5%)",
+      "value": "$2,608.23"
+    }
+  ],
+  "amountDue": "$33,293.23",
+  "dueDate": "January 5, 2027",
+  "paymentUrl": "https://pay.northfield.example/i/INV-2026-0412",
+  "bankDetails": [
+    {
+      "label": "Bank",
+      "value": "Pacific Commerce Bank"
+    },
+    {
+      "label": "Account",
+      "value": "0048 2291 7731"
+    },
+    {
+      "label": "Routing",
+      "value": "123 000 848"
+    },
+    {
+      "label": "Reference",
+      "value": "INV-2026-0412"
+    }
+  ],
+  "notes": "Thank you for your business. Payments received after the due date accrue 1.5% interest per month. Questions about this invoice: billing@northfield.example."
+}

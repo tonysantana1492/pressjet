@@ -1,0 +1,281 @@
+{
+  "logo": "asset:logo-ring.png",
+  "companyName": "Ridgeline Building Supply",
+  "companyAddress": [
+    {
+      "line": "5600 Quarry Road"
+    },
+    {
+      "line": "Boise, ID 83709"
+    }
+  ],
+  "companyEmail": "ar@ridgeline.example",
+  "companyPhone": "(208) 555-0162",
+  "period": "November 1 to 30, 2026",
+  "statementDate": "Nov 30, 2026",
+  "customerName": "Okoro & Daughters Construction",
+  "customerAddress": [
+    {
+      "line": "Attn: Accounts Payable"
+    },
+    {
+      "line": "1918 W Fairview Avenue"
+    },
+    {
+      "line": "Meridian, ID 83642"
+    }
+  ],
+  "accountNumber": "ACCT-30-2271",
+  "account": [
+    {
+      "label": "Account",
+      "value": "ACCT-30-2271"
+    },
+    {
+      "label": "Statement date",
+      "value": "Nov 30, 2026"
+    },
+    {
+      "label": "Terms",
+      "value": "Net 30"
+    },
+    {
+      "label": "Credit limit",
+      "value": "$40,000.00"
+    }
+  ],
+  "tiles": [
+    {
+      "label": "Opening balance",
+      "value": "$12,480.25",
+      "note": "Nov 1, 2026"
+    },
+    {
+      "label": "Charges",
+      "value": "$24,919.16",
+      "note": "11 invoices, 1 fee"
+    },
+    {
+      "label": "Payments and credits",
+      "value": "−$15,911.65",
+      "note": "3 payments, 2 credits"
+    }
+  ],
+  "closingBalance": "$21,487.76",
+  "dueDate": "Dec 30, 2026",
+  "months": [
+    "Jun",
+    "Jul",
+    "Aug",
+    "Sep",
+    "Oct",
+    "Nov"
+  ],
+  "monthlyCharges": [
+    18240,
+    21560,
+    19875,
+    24310,
+    22740,
+    24919.16
+  ],
+  "monthlyPayments": [
+    17800,
+    20900,
+    21200,
+    22150,
+    21960,
+    15911.65
+  ],
+  "chartNote": "November charges were the highest of the six months while payments fell 28% from October, so the balance grew by $9,007.51.",
+  "transactions": [
+    {
+      "date": "Nov 1",
+      "type": "",
+      "reference": "",
+      "description": "Opening balance",
+      "charge": "",
+      "payment": "",
+      "balance": "$12,480.25"
+    },
+    {
+      "date": "Nov 2",
+      "type": "Payment",
+      "reference": "ACH 77120",
+      "description": "Payment, thank you",
+      "charge": "",
+      "payment": "$6,200.00",
+      "balance": "$6,280.25"
+    },
+    {
+      "date": "Nov 3",
+      "type": "Invoice",
+      "reference": "INV-58811",
+      "description": "Lumber package, Elm Street lot 4",
+      "charge": "$3,418.60",
+      "payment": "",
+      "balance": "$9,698.85"
+    },
+    {
+      "date": "Nov 5",
+      "type": "Invoice",
+      "reference": "INV-58840",
+      "description": "Drywall, 5/8 in Type X, 220 sheets",
+      "charge": "$4,972.00",
+      "payment": "",
+      "balance": "$14,670.85"
+    },
+    {
+      "date": "Nov 7",
+      "type": "Credit",
+      "reference": "CM-2291",
+      "description": "Returned joist hangers",
+      "charge": "",
+      "payment": "$186.40",
+      "balance": "$14,484.45"
+    },
+    {
+      "date": "Nov 9",
+      "type": "Invoice",
+      "reference": "INV-58902",
+      "description": "Fasteners and anchors, job 1127",
+      "charge": "$612.35",
+      "payment": "",
+      "balance": "$15,096.80"
+    },
+    {
+      "date": "Nov 12",
+      "type": "Invoice",
+      "reference": "INV-58955",
+      "description": "Concrete mix and rebar, Birch Lane",
+      "charge": "$2,840.15",
+      "payment": "",
+      "balance": "$17,936.95"
+    },
+    {
+      "date": "Nov 14",
+      "type": "Payment",
+      "reference": "Check 4418",
+      "description": "Payment, thank you",
+      "charge": "",
+      "payment": "$4,280.25",
+      "balance": "$13,656.70"
+    },
+    {
+      "date": "Nov 16",
+      "type": "Invoice",
+      "reference": "INV-59010",
+      "description": "Windows, vinyl double-hung, 14 units",
+      "charge": "$6,125.00",
+      "payment": "",
+      "balance": "$19,781.70"
+    },
+    {
+      "date": "Nov 18",
+      "type": "Invoice",
+      "reference": "INV-59047",
+      "description": "Roofing underlayment and drip edge",
+      "charge": "$1,388.70",
+      "payment": "",
+      "balance": "$21,170.40"
+    },
+    {
+      "date": "Nov 20",
+      "type": "Fee",
+      "reference": "FIN-1120",
+      "description": "Finance charge on past-due balance",
+      "charge": "$62.40",
+      "payment": "",
+      "balance": "$21,232.80"
+    },
+    {
+      "date": "Nov 21",
+      "type": "Invoice",
+      "reference": "INV-59102",
+      "description": "Exterior trim, primed, 60 pieces",
+      "charge": "$1,974.00",
+      "payment": "",
+      "balance": "$23,206.80"
+    },
+    {
+      "date": "Nov 24",
+      "type": "Payment",
+      "reference": "ACH 77406",
+      "description": "Payment, thank you",
+      "charge": "",
+      "payment": "$5,000.00",
+      "balance": "$18,206.80"
+    },
+    {
+      "date": "Nov 25",
+      "type": "Invoice",
+      "reference": "INV-59150",
+      "description": "Insulation batts, R-21, 48 bags",
+      "charge": "$2,207.52",
+      "payment": "",
+      "balance": "$20,414.32"
+    },
+    {
+      "date": "Nov 27",
+      "type": "Credit",
+      "reference": "CM-2310",
+      "description": "Price adjustment, INV-59010",
+      "charge": "",
+      "payment": "$245.00",
+      "balance": "$20,169.32"
+    },
+    {
+      "date": "Nov 29",
+      "type": "Invoice",
+      "reference": "INV-59188",
+      "description": "Paint and sundries, Elm Street",
+      "charge": "$938.44",
+      "payment": "",
+      "balance": "$21,107.76"
+    },
+    {
+      "date": "Nov 30",
+      "type": "Invoice",
+      "reference": "INV-59201",
+      "description": "Delivery, crane truck, two drops",
+      "charge": "$380.00",
+      "payment": "",
+      "balance": "$21,487.76"
+    }
+  ],
+  "aging": [
+    {
+      "label": "Current",
+      "value": "$15,855.81"
+    },
+    {
+      "label": "1 to 30 days",
+      "value": "$4,391.35"
+    },
+    {
+      "label": "31 to 60 days",
+      "value": "$1,240.60"
+    },
+    {
+      "label": "61 to 90 days",
+      "value": "$0.00"
+    },
+    {
+      "label": "Over 90 days",
+      "value": "$0.00"
+    }
+  ],
+  "agingTotal": "$21,487.76",
+  "remitTo": [
+    {
+      "line": "Ridgeline Building Supply"
+    },
+    {
+      "line": "PO Box 1180"
+    },
+    {
+      "line": "Boise, ID 83701"
+    }
+  ],
+  "notes": "Invoices over 30 days accrue a finance charge of 1.5% per month. Questions about this statement: ar@ridgeline.example or (208) 555-0162."
+}
