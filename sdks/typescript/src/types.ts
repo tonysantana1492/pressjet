@@ -830,7 +830,10 @@ export const DiagnosticCode = {
   StrandedHeading: "stranded_heading",
   /** An image is drawn larger than its pixels allow. */
   LowResolutionImage: "low_resolution_image",
-  /** A blurred shadow is left out: its mask would pass the document's shadow mask budget. */
+  /**
+   * Blurred shadows are left out: their masks would pass the document's shadow mask budget even at
+   * a lower resolution. One finding per document, at the first, with their `count`.
+   */
   ShadowBudget: "shadow_budget",
   /** A barcode's modules are drawn too small to scan reliably. */
   BarcodeTooSmall: "barcode_too_small",
@@ -875,7 +878,10 @@ export interface Diagnostic {
   fix: string;
   /** `missing_glyph`: the first distinct code points without a glyph, as `U+XXXX`. */
   characters?: string[];
-  /** `missing_glyph`, `unsupported_script`: how many characters. */
+  /**
+   * `missing_glyph`, `unsupported_script`: how many characters. `shadow_budget`: how many shadows
+   * are left out.
+   */
   count?: number;
   /** `outside_page`, `overflows_parent`: how far past each edge. */
   overflow?: Overflow;

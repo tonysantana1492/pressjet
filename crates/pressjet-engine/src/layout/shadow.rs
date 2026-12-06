@@ -18,17 +18,28 @@ pub const MAXIMUM_SHADOWS: usize = 4;
 pub const MAXIMUM_BLUR: f32 = 64.0;
 /// The mask pixels a document may make, counting each distinct mask once.
 pub const MAXIMUM_SHADOW_PIXELS: u64 = 4_000_000;
-/// Why a blurred shadow whose new mask would pass [`MAXIMUM_SHADOW_PIXELS`] is left out. The
-/// document still renders: the shadow is not painted, and `check` reports `shadow_budget` at it.
+/// Why a blurred shadow whose new mask would pass [`MAXIMUM_SHADOW_PIXELS`] even at its lowest
+/// resolution is left out. The document still renders: the shadow is not painted, and `check`
+/// reports `shadow_budget`.
 pub const BUDGET: &str = "Shadow budget exceeded";
 /// Why a mask the image library cannot take is refused; it takes every mask this module makes.
 const MASK: &str = "A shadow mask could not be made";
 
 /// The farthest a shadow may be offset or spread, in points.
 const MAXIMUM_OFFSET: f32 = 1_000.0;
-/// Mask pixels per point, lowered so the mask's longer side stays within [`MAXIMUM_MASK_SIDE`].
-const MASK_SCALE: f32 = 2.0;
+/// Mask pixels per point times the blur in points: a mask has 4 pixels per deviation of its
+/// Gaussian (the deviation is half the blur), enough for a smooth edge, so a wide blur needs far
+/// fewer pixels per point than a narrow one.
+const SCALE_TIMES_BLUR: f32 = 8.0;
+/// The most and the fewest mask pixels per point. The most keeps the shape's edge sharp under a
+/// small blur; the fewest, 4 points a pixel, bounds how coarse a wide blur or a smaller mask gets.
+const MAXIMUM_MASK_SCALE: f32 = 2.0;
+const MINIMUM_MASK_SCALE: f32 = 0.25;
+/// The mask's longer side in pixels at most; a long box's mask has fewer pixels per point.
 const MAXIMUM_MASK_SIDE: f32 = 512.0;
+/// How many times a new mask that passes the budget is tried again at half its resolution, at
+/// most down to [`MINIMUM_MASK_SCALE`], before its shadow is left out.
+const SMALLER_MASKS: usize = 2;
 /// Cache keys round sizes to quarter points.
 const STEPS_PER_POINT: f32 = 4.0;
 /// Samples per pixel along each axis when the rounded rectangle is rasterized.
@@ -40,6 +51,9 @@ const INSET: &str = "Inset shadows are not available";
 const COUNT: &str = "A node has at most 4 shadows";
 const BLUR: &str = "A shadow's blur is from 0 to 64pt";
 const OFFSET: &str = "A shadow's offsets and spread are within 1000pt";
+/// Every refusal of a shadow's value, as `check` maps them to their fix.
+#[cfg(test)]
+pub(super) const REFUSALS: [&str; 5] = [SHADOW, INSET, COUNT, BLUR, OFFSET];
 
 /// One outer shadow, in points: the box's shape moved by `x` and `y`, grown by `spread` on every
 /// side and blurred by `blur`, as CSS draws it.
@@ -395,32 +409,56 @@ impl Key {
         }
     }
 
-    /// The shape's width and height and the blur in points, as the mask is made from them, the
-    /// mask's pixels per point and its size in pixels. The mask is made from the rounded sizes,
-    /// so the first shadow of a key does not decide how the others look.
-    fn mask(self) -> (f32, f32, f32, f32, (u32, u32)) {
+    /// The shape's width and height and the blur in points, as the mask is made from them. The
+    /// mask is made from the rounded sizes, so the first shadow of a key does not decide how the
+    /// others look.
+    fn points(self) -> (f32, f32, f32) {
         let points = |steps: u32| steps as f32 / STEPS_PER_POINT;
-        let (width, height, blur) = (points(self.width), points(self.height), points(self.blur));
-        let scale = MASK_SCALE.min(MAXIMUM_MASK_SIDE / (width.max(height) + 2.0 * blur));
 
-        (width, height, blur, scale, mask_size(width, height, blur, scale))
+        (points(self.width), points(self.height), points(self.blur))
     }
-}
 
-/// Adds a new mask's pixels to those a document has made, unless that would pass
-/// [`MAXIMUM_SHADOW_PIXELS`]; the count is then left as it was, so a smaller mask may still fit.
-fn charge(pixels: &mut u64, (width, height): (u32, u32)) -> Result<(), &'static str> {
-    *pixels = pixels
-        .checked_add(u64::from(width) * u64::from(height))
-        .filter(|pixels| *pixels <= MAXIMUM_SHADOW_PIXELS)
-        .ok_or(BUDGET)?;
+    /// The mask's pixels per point, from the finest to the coarsest a tight budget may take: the
+    /// first follows the blur within [`MINIMUM_MASK_SCALE`] and [`MAXIMUM_MASK_SCALE`], lowered
+    /// so the longer side stays within [`MAXIMUM_MASK_SIDE`]; each next one is half the one
+    /// before, down to [`MINIMUM_MASK_SCALE`].
+    fn scales(self) -> impl Iterator<Item = f32> {
+        let (width, height, blur) = self.points();
+        let finest = (SCALE_TIMES_BLUR / blur)
+            .clamp(MINIMUM_MASK_SCALE, MAXIMUM_MASK_SCALE)
+            .min(MAXIMUM_MASK_SIDE / (width.max(height) + 2.0 * blur));
 
-    Ok(())
+        let half = |scale: &f32| Some(scale / 2.0).filter(|half| *half >= MINIMUM_MASK_SCALE);
+
+        std::iter::successors(Some(finest), half).take(SMALLER_MASKS + 1)
+    }
+
+    /// The finest pixels per point at which the key's mask still fits a document that has made
+    /// `pixels` so far, counted in: the shadow is drawn coarser rather than left out. A mask that
+    /// fits at none of its [`Key::scales`] is [`BUDGET`], and the count is left as it was, so a
+    /// smaller mask may still fit.
+    fn charge(self, pixels: &mut u64) -> Result<f32, &'static str> {
+        let (width, height, blur) = self.points();
+
+        for scale in self.scales() {
+            let (columns, rows) = mask_size(width, height, blur, scale);
+            let total = pixels.saturating_add(u64::from(columns) * u64::from(rows));
+
+            if total <= MAXIMUM_SHADOW_PIXELS {
+                *pixels = total;
+
+                return Ok(scale);
+            }
+        }
+
+        Err(BUDGET)
+    }
 }
 
 /// The masks a document has drawn, by their shape and blur rounded to quarter points: the same
 /// shadow on 500 rows, in any color or opacity, is one image. Each distinct mask counts against
-/// [`MAXIMUM_SHADOW_PIXELS`]; drawing it again is free.
+/// [`MAXIMUM_SHADOW_PIXELS`] at the resolution it was made, which is that of its first use;
+/// drawing it again is free.
 #[derive(Default)]
 pub struct ShadowCache {
     images: HashMap<Key, Painted>,
@@ -429,7 +467,8 @@ pub struct ShadowCache {
 
 impl ShadowCache {
     /// The mask of a `width` by `height` shape with corner `radius`, blurred by `blur`, made once
-    /// per document. A new mask past the budget is [`BUDGET`]: its shadow is left out.
+    /// per document. A new mask that would pass the budget is made coarser; one that passes it
+    /// even at its coarsest is [`BUDGET`]: its shadow is left out.
     pub fn image(
         &mut self,
         width: f32,
@@ -443,9 +482,8 @@ impl ShadowCache {
             return Ok(painted.clone());
         }
 
-        let (width, height, blur, scale, size) = key.mask();
-
-        charge(&mut self.pixels, size)?;
+        let scale = key.charge(&mut self.pixels)?;
+        let (width, height, blur) = key.points();
 
         let mask = mask(
             width,
@@ -486,7 +524,7 @@ impl ShadowBudget {
         if self.keys.contains(&key) {
             return true;
         }
-        if charge(&mut self.pixels, key.mask().4).is_err() {
+        if key.charge(&mut self.pixels).is_err() {
             return false;
         }
         self.keys.insert(key);
@@ -497,7 +535,10 @@ impl ShadowBudget {
 
 #[cfg(test)]
 mod tests {
-    use super::{BUDGET, Color, MAXIMUM_SHADOW_PIXELS, Shadow, ShadowBudget, ShadowCache, mask};
+    use super::{
+        BUDGET, Color, Key, MAXIMUM_SHADOW_PIXELS, MINIMUM_MASK_SCALE, Shadow, ShadowBudget,
+        ShadowCache, mask,
+    };
 
     #[test]
     fn parses_css_shadows_and_refuses_inset() {
@@ -605,13 +646,14 @@ mod tests {
         let again = cache.image(100.1, 39.9, [4.05; 4], 8.0).unwrap();
 
         assert_eq!(first.image, again.image);
-        assert_eq!(cache.pixels, 232 * 112);
+        // An 8pt blur is a Gaussian of deviation 4pt: one pixel a point gives it 4 pixels.
+        assert_eq!(cache.pixels, 116 * 56);
         assert_eq!(first.size, (116.0, 56.0));
         assert_eq!(first.center, (58.0, 28.0));
 
         let wider = cache.image(101.0, 40.0, [4.0; 4], 8.0).unwrap();
         assert_ne!(first.image, wider.image);
-        assert_eq!(cache.pixels, 232 * 112 + 234 * 112);
+        assert_eq!(cache.pixels, 116 * 56 + 117 * 56);
 
         // A long box keeps its mask within 512 pixels.
         let long = cache.image(2000.0, 20.0, [0.0; 4], 24.0).unwrap();
@@ -620,7 +662,7 @@ mod tests {
         let mut cache = ShadowCache::default();
         let mut refusal = Ok(());
 
-        for width in 1..=200 {
+        for width in 1..=400 {
             if let Err(reason) = cache.image(400.0 + width as f32, 400.0, [0.0; 4], 8.0) {
                 refusal = Err(reason);
                 break;
@@ -628,6 +670,46 @@ mod tests {
         }
         assert_eq!(refusal, Err(BUDGET));
         assert!(cache.pixels <= MAXIMUM_SHADOW_PIXELS);
+    }
+
+    #[test]
+    fn a_wide_blur_needs_fewer_pixels_per_point_than_a_narrow_one() {
+        let scale = |blur: f32| Key::new(200.0, 120.0, [9.0; 4], blur).scales().next().unwrap();
+
+        assert_eq!(scale(1.0), 2.0);
+        assert_eq!(scale(4.0), 2.0);
+        assert_eq!(scale(11.25), 8.0 / 11.25);
+        assert_eq!(scale(32.0), MINIMUM_MASK_SCALE);
+        assert_eq!(scale(64.0), MINIMUM_MASK_SCALE);
+        // A wide blur on a small box: still the coarsest scale, a mask of 34 by 34 pixels.
+        let small = ShadowCache::default().image(8.0, 8.0, [0.0; 4], 64.0).unwrap();
+        assert_eq!(small.image.size(), (34, 34));
+    }
+
+    #[test]
+    fn past_the_budget_a_new_mask_is_made_coarser_before_its_shadow_is_left_out() {
+        let mut cache = ShadowCache::default();
+        let mut sizes = Vec::new();
+
+        // A 1pt blur on a 250pt box: 504 pixels a side at 2 pixels a point, 126 at the coarsest.
+        for width in 0..40 {
+            match cache.image(250.0 + width as f32 / 4.0, 250.0, [0.0; 4], 1.0) {
+                Ok(painted) => sizes.push(painted.image.size().1),
+                Err(reason) => {
+                    assert_eq!(reason, BUDGET);
+                    break;
+                }
+            }
+        }
+
+        let (fine, coarser) = (sizes[0], *sizes.last().unwrap());
+        assert_eq!((fine, coarser), (504, 126), "{sizes:?}");
+        assert!(sizes.contains(&252), "{sizes:?}");
+        assert!(sizes.len() > 15 && sizes.len() < 40, "{sizes:?}");
+        assert!(cache.pixels <= MAXIMUM_SHADOW_PIXELS);
+        // Every use of a shape shares its first mask, coarse or not.
+        let again = cache.image(250.0, 250.0, [0.0; 4], 1.0).unwrap();
+        assert_eq!(again.image.size().1, 504);
     }
 
     #[test]
@@ -640,13 +722,14 @@ mod tests {
         for width in (1..=60).chain([1, 0]) {
             let (width, height) =
                 if width == 0 { (10.0, 10.0) } else { (300.0 + width as f32, 500.0) };
-            let made = cache.image(width, height, [2.0; 4], 16.0).is_ok();
+            let made = cache.image(width, height, [2.0; 4], 2.0).is_ok();
 
-            assert_eq!(budget.admits(width, height, [2.0; 4], 16.0), made, "{width}");
+            assert_eq!(budget.admits(width, height, [2.0; 4], 2.0), made, "{width}");
             refused += usize::from(!made);
         }
         assert!(refused > 0);
-        assert!(cache.image(301.0, 500.0, [2.0; 4], 16.0).is_ok(), "a mask made is kept");
-        assert!(cache.image(10.0, 10.0, [2.0; 4], 16.0).is_ok(), "a small new mask still fits");
+        assert_eq!(budget.pixels, cache.pixels);
+        assert!(cache.image(301.0, 500.0, [2.0; 4], 2.0).is_ok(), "a mask made is kept");
+        assert!(cache.image(10.0, 10.0, [2.0; 4], 2.0).is_ok(), "a small new mask still fits");
     }
 }

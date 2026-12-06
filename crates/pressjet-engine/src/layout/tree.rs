@@ -121,11 +121,11 @@ const MAXIMUM_STYLE_TEXT: usize = 160;
 /// The longest `backgroundImage`, in UTF-16 code units.
 const MAXIMUM_GRADIENT_TEXT: usize = 1024;
 /// Why a `backgroundImage` that is not a short enough string is refused.
-const GRADIENT_TEXT: &str = "backgroundImage is a gradient of at most 1024 characters";
+pub(super) const GRADIENT_TEXT: &str = "backgroundImage is a gradient of at most 1024 characters";
 /// The longest `boxShadow`, in UTF-16 code units.
 const MAXIMUM_SHADOW_TEXT: usize = 512;
 /// Why a `boxShadow` that is not a short enough string is refused.
-const SHADOW_TEXT: &str = "boxShadow is a list of shadows of at most 512 characters";
+pub(super) const SHADOW_TEXT: &str = "boxShadow is a list of shadows of at most 512 characters";
 const MAXIMUM_NUMBER: f64 = 100_000.0;
 const MAXIMUM_TEXT: usize = 100_000;
 
@@ -1105,6 +1105,11 @@ struct Builder<'a> {
 }
 
 const INVALID: &str = "Invalid visual layout";
+/// What ends a refusal of a node a chart was lowered to, which the request does not have.
+pub(crate) const IN_CHART: &str = "(in the chart drawn here)";
+/// The refusal of a chart without alternative text under PDF/UA-2.
+#[cfg(feature = "charts")]
+pub(crate) const CHART_ALT: &str = "pdf-ua-2 needs alternative text for every chart";
 
 impl<'a> Builder<'a> {
     fn new(limits: &'a Limits, assets: Option<&'a ImageAssets>, with_pointers: bool) -> Self {
@@ -1206,11 +1211,9 @@ impl<'a> Builder<'a> {
     /// was lowered to is named by the chart, and the refusal says it came from the chart.
     fn at(&self, reason: impl AsRef<str>, suffix: &str) -> String {
         match self.chart {
-            Some(length) if self.path.len() > length => format!(
-                "{INVALID}: {} (in the chart drawn here) at {}",
-                reason.as_ref(),
-                self.pointer()
-            ),
+            Some(length) if self.path.len() > length => {
+                format!("{INVALID}: {} {IN_CHART} at {}", reason.as_ref(), self.pointer())
+            }
             _ => format!("{INVALID}: {} at {}{suffix}", reason.as_ref(), self.pointer()),
         }
     }
@@ -1833,9 +1836,7 @@ impl<'a> Builder<'a> {
         if self.ua2
             && properties.get("alt").and_then(Value::as_str).is_none_or(|alt| alt.trim().is_empty())
         {
-            return Err(
-                self.at("pdf-ua-2 needs alternative text for every chart", "/properties/alt")
-            );
+            return Err(self.at(CHART_ALT, "/properties/alt"));
         }
 
         let figure =

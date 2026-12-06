@@ -193,13 +193,14 @@ fn shadow_shapes<'a>(
 }
 
 /// The nodes of a page some of whose blurred shadows the painter leaves out, because their new
-/// masks would pass the document's mask budget, in the order [`paint_node`] paints them.
+/// masks would pass the document's mask budget even at their lowest resolution, in the order
+/// [`paint_node`] paints them, each with how many of its shadows are left out.
 /// `budget` holds the masks of the pages before, as the painter's cache does.
 pub(super) fn shadows_left_out<'a>(
     node: &'a Node,
     parent: (f32, f32),
     budget: &mut ShadowBudget,
-    left_out: &mut Vec<&'a Node>,
+    left_out: &mut Vec<(&'a Node, usize)>,
 ) {
     let bounds = Bounds {
         x: parent.0 + node.frame.left,
@@ -213,14 +214,15 @@ pub(super) fn shadows_left_out<'a>(
         && let Some(box_shadow) =
             node.style.extras.as_deref().and_then(|extras| extras.box_shadow.as_ref())
     {
-        let mut missing = false;
+        let mut missing = 0;
 
         for (shadow, shape, radii, _) in shadow_shapes(node, bounds, box_shadow) {
-            missing |=
-                !shadow.is_sharp() && !budget.admits(shape.width, shape.height, radii, shadow.blur);
+            missing += usize::from(
+                !shadow.is_sharp() && !budget.admits(shape.width, shape.height, radii, shadow.blur),
+            );
         }
-        if missing {
-            left_out.push(node);
+        if missing > 0 {
+            left_out.push((node, missing));
         }
     }
 
@@ -244,7 +246,8 @@ pub(super) fn shadows_left_out<'a>(
 /// Paints the node's shadows outside its box, the first on top, as CSS outer shadows: each is the
 /// rounded box moved, grown by its spread and blurred, and none is painted under the box itself.
 /// A blurred shadow is its color drawn through a mask image the document shares with every
-/// shadow of the same size; one whose new mask would pass the document's budget is left out.
+/// shadow of the same size; a new mask that would pass the document's budget is made coarser,
+/// and a shadow whose mask passes it even then is left out.
 /// Kept out of line: few nodes have shadows.
 #[cold]
 #[inline(never)]

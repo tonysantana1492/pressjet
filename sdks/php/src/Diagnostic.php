@@ -20,7 +20,8 @@ final class Diagnostic
      * @param string $fix What to change.
      * @param int|null $page The first page the problem appears on; null before layout.
      * @param list<string> $characters `missing_glyph`: code points without a glyph, as `U+XXXX`.
-     * @param int|null $count `missing_glyph`, `unsupported_script`: how many characters.
+     * @param int|null $count `missing_glyph`, `unsupported_script`: how many characters;
+     *                        `shadow_budget`: how many shadows are left out.
      * @param array<string, float> $overflow `outside_page`, `overflows_parent`: points past each
      *                                       edge, keyed by side.
      * @param int|null $lines `word_broken`: lines that end inside a word; `loose_line`: justified

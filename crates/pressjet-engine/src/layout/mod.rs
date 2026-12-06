@@ -2049,9 +2049,11 @@ mod tests {
         }
     }
 
-    /// The pointers and severities of the `shadow_budget` findings `check` reports for `layout`.
-    fn shadows_left_out(layout: &Value) -> Vec<(String, String)> {
-        let report = super::check::check_layout(Some(layout), None, &LIMITS);
+    /// The pointer, severity and count of each `shadow_budget` finding `check` reports for
+    /// `layout`.
+    fn shadows_left_out(layout: &Value) -> Vec<(String, String, u64)> {
+        let limits = Limits { maximum_pages: 40, ..LIMITS };
+        let report = super::check::check_layout(Some(layout), None, &limits);
 
         assert_eq!(report["ok"], json!(true), "{report}");
         report["diagnostics"]
@@ -2063,19 +2065,38 @@ mod tests {
                 (
                     finding["pointer"].as_str().unwrap().to_owned(),
                     finding["severity"].as_str().unwrap().to_owned(),
+                    finding["count"].as_u64().unwrap(),
                 )
             })
             .collect()
     }
 
+    /// The pixels of the PDF's masked images: the shadow masks it holds.
+    fn mask_pixels(pdf: &[u8]) -> i64 {
+        let pdf = lopdf::Document::load_mem(pdf).expect("a readable PDF");
+
+        pdf.objects
+            .values()
+            .filter_map(|object| object.as_stream().ok())
+            .filter(|stream| stream.dict.has(b"SMask"))
+            .map(|stream| {
+                let side = |name: &[u8]| stream.dict.get(name).and_then(|side| side.as_i64());
+
+                side(b"Width").unwrap() * side(b"Height").unwrap()
+            })
+            .sum()
+    }
+
     #[test]
     fn shadows_past_the_documents_pixel_budget_are_left_out_and_reported() {
-        let views: Vec<Value> = (0..24)
+        // 1pt blurs on boxes of 40 sizes: masks of up to 504 by 504 pixels, made coarser once the
+        // budget is tight and left out once even the coarsest passes it.
+        let views: Vec<Value> = (0..40)
             .map(|index| {
                 node(
                     "view",
-                    json!({ "style": { "position": "absolute", "width": 500 + index, "height": 600,
-                                       "boxShadow": "0 0 64pt #000000" } }),
+                    json!({ "style": { "position": "absolute", "width": 250 + index, "height": 250,
+                                       "boxShadow": "0 0 1pt #000000" } }),
                     vec![],
                 )
             })
@@ -2085,16 +2106,17 @@ mod tests {
         let kept = masked_images(&pdf);
         let left_out = shadows_left_out(&layout);
 
-        // The first shadows keep their masks; each one left out is reported at its property.
-        assert!(kept > 0 && kept < 24, "{kept}");
-        assert_eq!(left_out.len(), 24 - kept, "{left_out:?}");
-        for (offset, (pointer, severity)) in left_out.iter().enumerate() {
-            assert_eq!(
-                pointer,
-                &format!("/children/0/children/{}/properties/style/boxShadow", kept + offset)
-            );
-            assert_eq!(severity, "warning");
-        }
+        // The first shadows keep their masks; those left out are one warning, at the first.
+        assert!(kept > 15 && kept < 40, "{kept}");
+        assert!(mask_pixels(&pdf) <= super::shadow::MAXIMUM_SHADOW_PIXELS as i64);
+        assert_eq!(
+            left_out,
+            [(
+                format!("/children/0/children/{kept}/properties/style/boxShadow"),
+                "warning".to_owned(),
+                40 - kept as u64
+            )]
+        );
 
         // Within the budget nothing is reported.
         assert_eq!(shadows_left_out(&document(Vec::new())), Vec::new());
@@ -2118,29 +2140,43 @@ mod tests {
     }
 
     #[test]
-    fn html_cards_whose_shadows_pass_the_budget_still_render() {
-        // Cards of 80 widths, each a new mask: about 6,000,000 mask pixels, past the budget.
+    fn every_card_of_an_80_card_grid_keeps_its_two_layer_shadow() {
+        // Two columns of cards whose text, and so whose height, varies, with a common two-layer
+        // shadow: masks scaled to their blurs fit them all.
         let cards: String = (0..80)
             .map(|index| {
-                format!(
-                    "<div style=\"width:{:.1}pt;height:30pt;margin:8pt;\
-                     box-shadow:0 4px 24px rgba(0,0,0,.3)\">Card {index}</div>",
-                    200.0 + 1.5 * index as f32
-                )
+                let text = "lorem ipsum dolor ".repeat(1 + index * 7 % 25);
+
+                format!("<div class=\"card\"><h3>Item {index}</h3><p>{text}</p></div>")
             })
             .collect();
-        let request = json!({ "version": 1, "html": format!("<!doctype html><html><body><div style='display:flex;flex-wrap:wrap'>{cards}</div></body></html>") });
+        let style = ".grid{display:grid;grid-template-columns:1fr 1fr;gap:16px}\
+            .card{background:#fff;border-radius:12px;padding:16px;\
+            box-shadow:0 10px 15px -3px rgba(0,0,0,.1), 0 4px 6px -4px rgba(0,0,0,.1)}";
+        let html = format!(
+            "<!doctype html><html lang=en><head><title>Cards</title><style>{style}</style></head>\
+             <body><div class=\"grid\">{cards}</div></body></html>"
+        );
+        let request = json!({ "version": 1, "html": html });
         let compiled =
             pressjet_html::compile(request.as_object().unwrap(), &crate::font_families())
                 .expect("compiled HTML");
         let layout = &compiled.body["layout"];
-        let pdf = generate(Some(layout), None, &LIMITS).expect("a PDF");
-        let kept = masked_images(&pdf);
-        let left_out = shadows_left_out(layout);
+        let limits = Limits { maximum_pages: 40, ..LIMITS };
+        let pdf = generate(Some(layout), None, &limits).expect("a PDF");
+        let parsed = lopdf::Document::load_mem(&pdf).expect("a readable PDF");
 
-        assert!(kept > 0 && kept < 80, "{kept}");
-        assert_eq!(left_out.len(), 80 - kept, "{left_out:?}");
-        assert!(page_text(&pdf).contains("Card 0"));
+        assert_eq!(shadows_left_out(layout), Vec::new());
+        assert!(masked_images(&pdf) > 20, "{}", masked_images(&pdf));
+        assert!(page_count(&pdf) > 4);
+        for (number, page) in parsed.get_pages() {
+            let content = parsed.get_page_content(page);
+            let draws = content.windows(3).filter(|operator| *operator == b" Do").count();
+
+            // Every card on the page draws both of its shadows through a mask.
+            assert!(draws >= 2, "page {number}: {draws}");
+        }
+        assert!(page_text(&pdf).contains("Item 0"));
     }
 
     #[test]

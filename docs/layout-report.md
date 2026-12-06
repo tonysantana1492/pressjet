@@ -47,7 +47,8 @@ error missing_glyph at /children/0/children/2 (page 4): 1 character(s) have no g
   measurements and anchors that the caller supplied. Apply your application's logging policy.
 - **A finding is reported once** per code and node, with the first page it appears on, even when
   the node repeats on every page.
-- At most 50 diagnostics are listed; `dropped` counts the rest.
+- At most 50 diagnostics are listed; `dropped` counts the rest. An error takes the place of a
+  warning, so no error is left out while a warning is listed.
 - **`anchors`**, when nodes have an `id`, lists where each was placed: `{ "id", "page", "x", "y",
   "width", "height" }`, the page it first appears on and its box there in points from the page's
   top left corner. The PDF carries the same places as named destinations.
@@ -76,7 +77,7 @@ Lengths are points. "Past" an edge means by more than 0.5 pt.
 | `sparse_last_page` | warning | The last page a `page` node flows onto, when there is more than one, has less than 15% of its content height filled. | `filled` |
 | `stranded_heading` | warning | The flow of a page ends with a text node of at most two lines, and the next page of the same `page` node begins with text that is smaller by 1 pt or more, or the same size and not bold while the first is bold. Only columns are followed to find the last node. Fix it with `keepWithNext` on the heading. | |
 | `low_resolution_image` | warning | An image is drawn at fewer than 100 pixels per inch. | `dpi` |
-| `shadow_budget` | warning | A blurred `boxShadow` is left out of the PDF: the masks of a document's blurred shadows share 4,000,000 pixels, each distinct shape and blur counted once in the order the pages are painted, and this shadow's new mask would pass them. Shadows of a shape and blur already drawn, sharp shadows and smaller new masks that still fit are painted; the document renders. Reported at the node's `boxShadow`. | |
+| `shadow_budget` | warning | Blurred `boxShadow`s are left out of the PDF: the masks of a document's blurred shadows share 4,000,000 pixels, each distinct shape and blur counted once in the order the pages are painted, and these shadows' new masks would pass them even at their lowest resolution (a new mask that would pass them is first made at half, then a quarter, of its resolution, never coarser than 4 points a pixel). Shadows of a shape and blur already drawn, sharp shadows and smaller new masks that still fit are painted; the document renders. Reported once per document, at the first shadow left out's `boxShadow` and page. | `count` (shadows left out) |
 | `barcode_too_small` | warning | A barcode's modules are narrower than 0.25 mm as drawn, too fine for most scanners and phone cameras. | `module` (millimetres) |
 | `barcode_covered` | warning | Text or an image is drawn over a barcode, including a verification code. Boxes are compared where they are painted, after `transform`. | |
 | `font_substituted` | warning | A text asks for a weight the family lacks by 100 or more, or for italic in a family without one (it is slanted). From HTML, also a family that is not available; it is an error when the list has no fallback. | `requestedWeight`, `weight`, `slanted` |

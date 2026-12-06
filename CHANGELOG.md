@@ -53,9 +53,11 @@ All notable changes are listed here. The format follows
   `linear-gradient()` or `radial-gradient()` with 2 to 16 stops, painted over `backgroundColor`
   inside the same rounded box) and `boxShadow` (up to 4 outer shadows in points with a blur from 0
   to 64, following the box's corner radii; `inset` is refused). Blurred shadows are mask images
-  shared by every shadow of one size, within 4,000,000 mask pixels per document: a blurred shadow
-  past that budget is left out, the document still renders, and `check` reports it with the new
-  warning code `shadow_budget`. The `svg` node now draws `use` and `symbol`, `clipPath`, linear and
+  shared by every shadow of one size, with fewer pixels per point the wider the blur, within
+  4,000,000 mask pixels per document: a new mask past that budget is made at a lower resolution,
+  a blurred shadow past it even then is left out, the document still renders, and `check` reports
+  the shadows left out once per document, at the first, with the new warning code `shadow_budget`
+  and their `count`. The `svg` node now draws `use` and `symbol`, `clipPath`, linear and
   radial gradients (`spreadMethod="pad"`), `style` sheets of simple selectors, and `text` and
   `tspan` set as selectable text with the document's fonts; the rest stays outside the profile.
   HTML: `background-image`, the image of the `background` shorthand and `box-shadow` are mapped
@@ -426,6 +428,8 @@ All notable changes are listed here. The format follows
 - Preserve links on images and emit tagged link annotations in PDF/UA output.
 - Merge, draw `appendPdfs`, overlay, signing, form and redaction operations now refuse every encrypted PDF, including one with an empty user password. Merge, draw, overlay and sign answer `Encrypted PDFs are not supported; decrypt the file first`; decrypt such a file first, for example with `qpdf --decrypt`.
 - A page break before a page's first content (`break: true`, or `break-before: page` and `page-break-before: always` in HTML) no longer leaves that page blank, as in Chromium. Repeated and absolute nodes do not count as content before the break.
+- A layout report with more than 50 findings no longer leaves out an error to list a warning: an
+  error takes the place of the last warning listed, and `dropped` still counts what is left out.
 
 ## 0.1.0-beta.7
 
