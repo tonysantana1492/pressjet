@@ -674,8 +674,9 @@ function compile(
         const names: string[] = [];
         for (let index = 0; index < value.length; index++) {
           const name = own(value, index, at);
-          if (typeof name !== "string") {
-            fail(at, `field ${JSON.stringify(field)} item ${index} must be a string`);
+          // The same bound as a literal category.
+          if (typeof name !== "string" || name.length > MAX_LABEL) {
+            fail(at, `field ${JSON.stringify(field)} item ${index} must be a short string`);
           }
           budget.charge(name.length, at);
           names.push(name);

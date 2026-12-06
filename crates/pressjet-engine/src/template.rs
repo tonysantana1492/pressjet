@@ -519,9 +519,14 @@ impl<'a> Properties<'a> {
                     })?;
                     let mut bound = Vec::with_capacity(names.len());
                     for (i, name) in names.iter().enumerate() {
-                        let name = name.as_str().ok_or_else(|| {
-                            at(path, &format!("field {field:?} item {i} must be a string"))
-                        })?;
+                        // The same bound as a literal category.
+                        let name =
+                            name.as_str().filter(|name| bounded(name, 200)).ok_or_else(|| {
+                                at(
+                                    path,
+                                    &format!("field {field:?} item {i} must be a short string"),
+                                )
+                            })?;
                         budget.charge(units(name), path)?;
                         bound.push(Value::from(name));
                     }
@@ -848,6 +853,7 @@ mod tests {
             (json!({"months": ["a"], "monthly": [1, null]}), "/root/1/1/1/series/0/values"),
             (json!({"months": "abc", "monthly": [1]}), "/root/1/1/1/categories"),
             (json!({"months": ["a", 1], "monthly": [1]}), "/root/1/1/1/categories"),
+            (json!({"months": ["x".repeat(201)], "monthly": [1]}), "/root/1/1/1/categories"),
         ] {
             let error = expand_template(&template, &data).unwrap_err();
             assert!(error.contains(path), "{error}");

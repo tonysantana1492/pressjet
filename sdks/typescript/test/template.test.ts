@@ -415,6 +415,7 @@ describe("document templates", () => {
       [{ months: ["a"], monthly: [1, null] }, values],
       [{ months: "abc", monthly: [1] }, "/root/1/1/1/categories"],
       [{ months: ["a", 1], monthly: [1] }, "/root/1/1/1/categories"],
+      [{ months: ["x".repeat(201)], monthly: [1] }, "/root/1/1/1/categories"],
     ] as const) {
       expect(() => expandTemplate(template, data)).toThrow(path);
     }
