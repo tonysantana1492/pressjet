@@ -207,3 +207,24 @@ separate interoperability checks. The evaluation against ISO 32000-2,
 ETSI EN 319 142-1 and 319 102-1, RFC 5280, 3161 and 6960 is in
 [`plans/digital-signatures/compliance.md`](../plans/digital-signatures/compliance.md). Pressjet
 documents the scope of profile evidence in the [standards matrix](standards.md).
+
+### Verify the SHA-384 fixture in Acrobat
+
+The PAdES CI job validates `b-t-sha384.pdf` with pyHanko. It checks the RSA
+signature, the SHA-384 document digest, and the embedded RFC 3161 signature
+timestamp, including the timestamp's SHA-384 message imprint and trust back to
+the test root. The timestamp comes from the local test authority.
+
+1. Download the `pades-sha384-acrobat-fixture` artifact from the PAdES CI job, or
+   generate it with
+   `cargo run --locked -p pressjet-pades --features testkit --example interop -- interop`.
+2. In a disposable Acrobat profile, import `root.cer` into Trusted Certificates
+   and trust it as a root for signature validation. The PDF embeds the
+   intermediate certificates. Use the root from the same run as the PDF.
+3. Open `b-t-sha384.pdf`, open the Signatures panel and validate the signature.
+   In Signature Properties, record the signature validation status, whether
+   Acrobat reports changes after signing, the document digest algorithm, and
+   whether the embedded timestamp and its certificate are trusted.
+4. Record the Acrobat version, platform, fixture run, and any revocation
+   warnings. The test authority's revocation URLs are offline, so report any
+   trust or revocation warning alongside the signature and timestamp results.

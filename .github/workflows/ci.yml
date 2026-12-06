@@ -682,6 +682,14 @@ jobs:
           python3 -m venv "$RUNNER_TEMP/pades-venv"
           "$RUNNER_TEMP/pades-venv/bin/pip" install pyhanko==0.38.2
           "$RUNNER_TEMP/pades-venv/bin/python" scripts/check-pades-interop.py "$RUNNER_TEMP/pades" --pdfsig
+      - name: Upload the SHA-384 Acrobat test fixture
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: pades-sha384-acrobat-fixture
+          if-no-files-found: error
+          path: |
+            ${{ runner.temp }}/pades/b-t-sha384.pdf
+            ${{ runner.temp }}/pades/root.cer
       - name: The signature core builds for WebAssembly (WASI and browsers) without network or HSM support
         run: |
           rustup target add wasm32-wasip1 wasm32-unknown-unknown

@@ -47,6 +47,7 @@ EXPECTED = {
     "b-b-rsa-pss.pdf": (1, "basic"),
     "b-b-p384.pdf": (1, "basic"),
     "b-t.pdf": (1, "basic"),
+    "b-t-sha384.pdf": (1, "basic"),
     "b-lt.pdf": (1, "lt"),
     "b-lta.pdf": (2, "lta"),
     "two-signers.pdf": (2, "lt"),
@@ -76,6 +77,27 @@ def root(directory):
     data = (directory / "root.pem").read_bytes()
     _, _, der = pem.unarmor(data)
     return x509.Certificate.load(der)
+
+
+def check_sha384_timestamp(signature, status, label):
+    """Require SHA-384 for both the PDF digest and its RFC 3161 signature imprint."""
+    signer = signature.signer_info
+    tokens = [
+        value
+        for attribute in signer["unsigned_attrs"]
+        if attribute["type"].native == "signature_time_stamp_token"
+        for value in attribute["values"]
+    ]
+    if len(tokens) != 1:
+        print(f"{label}: expected one signature time-stamp, got {len(tokens)}")
+        return False
+    tst_info = tokens[0]["content"]["encap_content_info"]["content"].parsed
+    imprint = tst_info["message_imprint"]["hash_algorithm"]["algorithm"].native
+    digest = signer["digest_algorithm"]["algorithm"].native
+    timestamp = status.timestamp_validity
+    valid = bool(timestamp and timestamp.intact and timestamp.valid and timestamp.trusted)
+    print(f"{label}: digest={digest} timestamp_imprint={imprint} timestamp_valid={valid}")
+    return digest == imprint == "sha384" and valid
 
 
 def check(directory):
@@ -117,6 +139,8 @@ def check(directory):
                         f"coverage={status.coverage.name} modifications={level.name if level else None} "
                         f"docmdp_ok={status.docmdp_ok} timestamp={status.timestamp_validity is not None}"
                     )
+                    if name == "b-t-sha384.pdf":
+                        ok = check_sha384_timestamp(signature, status, label) and ok
                     if status.docmdp_ok is False:
                         ok = False
                 if not ok:
