@@ -12,7 +12,7 @@
 
 ## Global Constraints
 
-- G18 targets, measured as medians of paired, interleaved runs on the development host: 1-line invoice through the native CLI (process start to file written) ≤ 20 ms; the public Anvil invoice template ≤ 31 ms and the public Sparksuite invoice template ≤ 72 ms in Node/WASM. Templates: `experiments/html-invoices/references`.
+- G18 targets, measured as medians of paired, interleaved runs on the development host: 1-line invoice through the native CLI (process start to file written) ≤ 20 ms; the public Anvil invoice template ≤ 31 ms and the public Sparksuite invoice template ≤ 72 ms in Node/WASM. Templates: `services/html/tests/references`.
 - Compare CPU time and paired ratios, not wall-clock medians alone: the host is noisy (`bench/perf/README.md`).
 - A performance change must keep `$GATE_A` (byte-identical fixtures) and `$PERF`.
 - No claim goes into `README.md` or the site without a file under `bench/results/` or a CI check behind it.
@@ -52,7 +52,7 @@
 - Modify: `crates/pressjet-html/src/build.rs`, `crates/pressjet-html/src/css.rs`, `crates/pressjet-engine/src/layout/table.rs`, `layout/table_grid.rs` (as the profile directs)
 - Create: `bench/perf/PROFILE-html-tables.md`
 
-- [ ] **Step 1: Profile** the Anvil and Sparksuite templates (`experiments/html-invoices/references`) in Node/WASM and natively with `bench/perf/profile.sh`. Baselines: 62.58 ms and 113.92 ms; targets ≤ 31 ms and ≤ 72 ms. Write the top ten frames and the share of selector matching, cascade, table column sizing, shaping and painting into `PROFILE-html-tables.md`.
+- [ ] **Step 1: Profile** the Anvil and Sparksuite templates (`services/html/tests/references`) in Node/WASM and natively with `bench/perf/profile.sh`. Baselines: 62.58 ms and 113.92 ms; targets ≤ 31 ms and ≤ 72 ms. Write the top ten frames and the share of selector matching, cascade, table column sizing, shaping and painting into `PROFILE-html-tables.md`.
 - [ ] **Step 2: Add both templates** to the `bench/perf` tracked cases (`baseline-*.json`) so later work cannot regress them.
 - [ ] **Step 3: Fix the top frames**, one commit per fix, each with the paired before/after CPU time in its message. The fix must be general (the five leases and the 500-row invoice get faster or stay unchanged), not a fast path keyed to these two files.
 - [ ] **Step 4: Verify fidelity.** `$GATE_A`, `$GATE_B` and `python3 bench/leases/check.py $BIN --verapdf <digest>`. Expected: Gate A and Gate B green, five leases page-for-page.

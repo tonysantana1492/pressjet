@@ -1,16 +1,16 @@
 #!/bin/sh
 # Run from the repository root. Set PILOT_IMAGE and PRESSJET_BINARY to use existing builds.
 set -eu
-pilot="$PWD/experiments/html-invoices"
+tests="$PWD/services/html/tests"
 out=${1:?supply an output directory}
-image=${PILOT_IMAGE:-pressjet-invoice-pilot}
+image=${PILOT_IMAGE:-pressjet-html-reference}
 binary=${PRESSJET_BINARY:-target/static/release/pressjet}
 mkdir -p "$out"
 
 offline() {
     timeout 30s docker run --rm -i --network none --read-only --tmpfs /tmp:size=32m \
         --cap-drop ALL --security-opt=no-new-privileges --memory 256m --pids-limit 64 \
-        -e PYTHONPATH=/service -v "$PWD/services/html:/service:ro" -v "$pilot:/pilot:ro" -w /pilot --entrypoint python "$image" -B "$@"
+        -e PYTHONPATH=/service -v "$PWD/services/html:/service:ro" -v "$tests:/pilot:ro" -w /pilot --entrypoint python "$image" -B "$@"
 }
 
 # This is attachment configuration. The importer receives no template name.

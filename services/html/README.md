@@ -8,18 +8,18 @@ From the repository root, build the two components:
 
 ```sh
 scripts/build-binary.sh
-docker build -t pressjet-invoice-pilot -f bench/competitors/WeasyPrint.Dockerfile bench/competitors
+docker build -t pressjet-html-reference -f bench/competitors/WeasyPrint.Dockerfile bench/competitors
 ```
 
 Render the original Sparksuite invoice with its logo attached:
 
 ```sh
-pilot="$PWD/experiments/html-invoices"
+tests="$PWD/services/html/tests"
 binary="$PWD/target/static/release/pressjet"
 timeout 30s docker run --rm -i --read-only --network none --tmpfs /tmp:size=32m \
   --cap-drop ALL --security-opt=no-new-privileges --memory 256m --pids-limit 64 \
-  -e PYTHONPATH=/service -v "$PWD/services/html:/service:ro" -v "$pilot:/pilot:ro" -v "$binary:/pressjet:ro" -w /pilot \
-  --entrypoint python pressjet-invoice-pilot -B -m print_html --pdf --pressjet /pressjet \
+  -e PYTHONPATH=/service -v "$PWD/services/html:/service:ro" -v "$tests:/pilot:ro" -v "$binary:/pressjet:ro" -w /pilot \
+  --entrypoint python pressjet-html-reference -B -m print_html --pdf --pressjet /pressjet \
   --image https://sparksuite.github.io/simple-html-invoice-template/images/logo.png references/sparksuite/logo.png \
   < "$pilot/references/sparksuite/invoice.html" > invoice.pdf
 ```
@@ -38,7 +38,7 @@ An invoice with embedded CSS and no images only needs the HTML input. Mount a de
 
 ```sh
 out=$(mktemp -d)
-experiments/html-invoices/references/verify.sh "$out"
+services/html/tests/references/verify.sh "$out"
 ```
 
 The same importer reads both published originals. Only the supplied stylesheets and image attachments differ. The tests compare all extracted words and their counts, item order, monetary amounts, page counts and the position of each amount. A three-page variant verifies ten line items, repeated headers, page numbering and the final total. The WeasyPrint references share CSS layout code with the importer, so these comparisons mainly test translation and native PDF writing. The benchmark additionally verifies invoice contents against two Chromium services.
@@ -74,13 +74,13 @@ Use native Linux Docker, cgroup v2, Poppler, Python 3.10+ and the static Pressje
 ```sh
 export PRESSJET_API_KEY=pj_sk_local_benchmark_fixture_only
 comparison() {
-  docker compose -f bench/competitors/compose.yaml -f experiments/html-invoices/benchmark.compose.yaml "$@"
+  docker compose -f bench/competitors/compose.yaml -f bench/html-reference/benchmark.compose.yaml "$@"
 }
 comparison build weasyprint
 comparison up -d gotenberg browserless weasyprint html-pilot
 out=$(mktemp -d)
-python3 -B experiments/html-invoices/benchmark.py "$out/samples.csv" --examples "$out/examples"
-python3 -B experiments/html-invoices/benchmark.py "$out/samples.csv" --summarize
+python3 -B bench/html-reference/benchmark.py "$out/samples.csv" --examples "$out/examples"
+python3 -B bench/html-reference/benchmark.py "$out/samples.csv" --summarize
 comparison down
 ```
 

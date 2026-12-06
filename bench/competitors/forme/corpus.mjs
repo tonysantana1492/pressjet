@@ -51,7 +51,7 @@ function report(accessible) {
   }), accessible);
 }
 
-const references = new URL('../../../experiments/html-invoices/references/', import.meta.url);
+const references = new URL('../../../services/html/tests/references/', import.meta.url);
 const source = (path) => readFileSync(new URL(path, references), 'utf8');
 const png = (path) => 'data:image/png;base64,' + readFileSync(new URL(path, references)).toString('base64');
 
