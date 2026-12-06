@@ -475,8 +475,8 @@ jobs:
         shell: bash
         run: |
           version=${RELEASE_TAG#v}
+          # Every release, prereleases included, becomes `latest` on npm.
           dist_tag=latest
-          if [[ "$version" == *-* ]]; then dist_tag=beta; fi
           for package in pressjet-linux-x64 pressjet-linux-arm64 pressjet-linux-x64-musl pressjet-linux-arm64-musl \
               pressjet-darwin-x64 pressjet-darwin-arm64 pressjet; do
             file="./assets/$package-$version.tgz"
@@ -541,8 +541,8 @@ jobs:
             echo "existing=true" >> "$GITHUB_OUTPUT"
           else
             jq -e '.error.code == "E404"' <<< "$metadata" > /dev/null
+            # Every release, prereleases included, becomes `latest` on npm.
             dist_tag=latest
-            if [[ "$version" == *-* ]]; then dist_tag=beta; fi
             npm publish "./$file" --tag "$dist_tag" --ignore-scripts --access public
           fi
       - name: Verify npm trusts this workflow on repeat runs

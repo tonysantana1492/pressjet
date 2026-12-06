@@ -1,11 +1,11 @@
 # Render and edit PDFs in Rust
 
-The in-process SDK is distributed separately from the HTTP server. crates.io has the crate up to
-[Beta 8](https://docs.rs/pressjet/0.1.0-beta.8/pressjet/); Beta 9 is used from its release tag:
+The in-process SDK is distributed separately from the HTTP server. It is published on crates.io
+([API reference](https://docs.rs/pressjet/0.1.0-beta.9/pressjet/)):
 
 ```toml
 [dependencies]
-pressjet = { git = "https://github.com/tonysantana1492/pressjet", tag = "v0.1.0-beta.9" }
+pressjet = "0.1.0-beta.9"
 ```
 
 ```rust

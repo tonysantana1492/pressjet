@@ -7,12 +7,12 @@ The latest tagged GitHub release is **v0.1.0-beta.9**. The documentation site bu
 | Channel | Availability | Installation or evidence |
 | --- | --- | --- |
 | GitHub binary and SDK archives, release OCI image | Beta 9 prerelease | [Artifacts](https://github.com/tonysantana1492/pressjet/releases/tag/v0.1.0-beta.9) · [Install](beta.md) |
-| npm `pressjet` | Beta 7 on npm (`beta` tag); Beta 9 as release tarballs | Beta 9: the tarballs in the [install guide](beta.md#choose-an-sdk). [Registry metadata](https://registry.npmjs.org/pressjet) |
-| npm `@pressjet/wasm` | Beta 7 on npm; Beta 9 as a release tarball | Beta 9: `pressjet-wasm-0.1.0-beta.9.tgz` in the [install guide](beta.md#choose-an-sdk). [Registry metadata](https://registry.npmjs.org/@pressjet%2fwasm) |
+| npm `pressjet` | `0.1.0-beta.9` (`latest` tag), with native packages for Linux glibc, Linux musl and macOS | `npm install pressjet@0.1.0-beta.9`. [Registry metadata](https://registry.npmjs.org/pressjet) |
+| npm `@pressjet/wasm` | `0.1.0-beta.9` (`latest` tag) | `npm install @pressjet/wasm@0.1.0-beta.9`. [Registry metadata](https://registry.npmjs.org/@pressjet%2fwasm) |
 | PyPI | `0.1.0b9` | `python -m pip install pressjet==0.1.0b9`. [Files and provenance](https://pypi.org/project/pressjet/0.1.0b9/) |
 | Go | `sdks/go/v0.1.0-beta.9` | [Module proxy metadata](https://proxy.golang.org/github.com/tonysantana1492/pressjet/sdks/go/@v/v0.1.0-beta.9.info) · [Install](beta.md#choose-an-sdk) |
 | PHP | Beta 9 ZIP through GitHub Releases | Use the Composer path repository in the [install guide](beta.md#choose-an-sdk). |
-| crates.io | `pressjet`, `pressjet-engine`, `pressjet-html` at Beta 8; Beta 9 `.crate` files on the GitHub release | [Rust facade](https://docs.rs/pressjet/0.1.0-beta.8/pressjet/) · [Engine](https://docs.rs/pressjet-engine/0.1.0-beta.8/pressjet_engine/) · [HTML](https://docs.rs/pressjet-html/0.1.0-beta.8/pressjet_html/) · Beta 9 from its tag: [Rust guide](guides/rust.md) |
+| crates.io | `pressjet`, `pressjet-engine`, `pressjet-html` and `pressjet-pades` at `0.1.0-beta.9` | [Rust facade](https://docs.rs/pressjet/0.1.0-beta.9/pressjet/) · [Engine](https://docs.rs/pressjet-engine/0.1.0-beta.9/pressjet_engine/) · [HTML](https://docs.rs/pressjet-html/0.1.0-beta.9/pressjet_html/) · [PAdES](https://docs.rs/pressjet-pades/0.1.0-beta.9/pressjet_pades/) · [Rust guide](guides/rust.md) |
 | MCP Registry | `dev.pressjet/pressjet` Beta 7 | [Registry record](https://registry.modelcontextprotocol.io/v0.1/servers?search=dev.pressjet%2Fpressjet) |
 | `main` | Source build | [Rust build](guides/rust.md) · [Deployment](self-hosting.md) · [Capability catalog](capabilities.md) |
 
