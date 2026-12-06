@@ -54,14 +54,12 @@ Beta 9 includes MCP over stdio and Streamable HTTP. [Connect an MCP client](agen
 
 ## Choose an SDK
 
-**Node.js 22+ / TypeScript.** Install the SDK and the native package for your platform
-from GitHub Releases. `pressjet-linux-<arch>` is the glibc build, `pressjet-linux-<arch>-musl` the
-static one and `pressjet-darwin-<arch>` the macOS one.
+**Node.js 22+ / TypeScript.** Install the SDK from npm. npm picks the native package for your
+platform: `pressjet-linux-<arch>` is the glibc build, `pressjet-linux-<arch>-musl` the static one
+and `pressjet-darwin-<arch>` the macOS one.
 
 ```sh
-release=https://github.com/tonysantana1492/pressjet/releases/download/v0.1.0-beta.9
-arch=$(node -p 'process.arch')
-npm install "$release/pressjet-0.1.0-beta.9.tgz" "$release/pressjet-linux-$arch-0.1.0-beta.9.tgz"
+npm install pressjet@0.1.0-beta.9
 ./node_modules/.bin/pressjet --version
 printf '%s\n' '{"pages":[{"label":"First dispatch"}]}' > data.json
 ./node_modules/.bin/pressjet-template render dispatch-slips data.json dispatch.pdf
@@ -111,13 +109,10 @@ The release includes `SHA256SUMS` for the binaries and server SDK archives. Down
 
 ## Render in the browser or on an edge worker
 
-Download the WebAssembly SDK and its checksum from the beta release, then install the package into your app.
+Install the WebAssembly SDK from npm.
 
 ```sh
-gh release download v0.1.0-beta.9 -R tonysantana1492/pressjet \
-  -p pressjet-wasm-0.1.0-beta.9.tgz -p pressjet-wasm-0.1.0-beta.9.tgz.sha256
-sha256sum -c pressjet-wasm-0.1.0-beta.9.tgz.sha256
-npm install ./pressjet-wasm-0.1.0-beta.9.tgz
+npm install @pressjet/wasm@0.1.0-beta.9
 ```
 
 The package includes adapters for React, Preact, Vue and Svelte. The [WebAssembly guide](../sdks/wasm/README.md) covers loading the engine in a browser or an edge worker.

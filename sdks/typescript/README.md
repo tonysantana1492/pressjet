@@ -13,8 +13,7 @@ merge, rasterize and sign PDFs on a Pressjet server.
 ## Install
 
 ```sh
-release=https://github.com/tonysantana1492/pressjet/releases/download/v0.1.0-beta.9
-npm install "$release/pressjet-0.1.0-beta.9.tgz"
+npm install pressjet@0.1.0-beta.9
 ```
 
 ## Export a PDF locally in Node.js
