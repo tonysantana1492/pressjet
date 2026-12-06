@@ -1265,8 +1265,10 @@ fn edge_labels(
 /// The width of the column of category labels left of a horizontal plot, gap included.
 fn category_column(chart: &Chart, drawing: &Drawing, area: Rect) -> f64 {
     match &chart.categories {
+        // On a narrow chart the share falls below the floor; the share wins.
         Some(categories) if !categories.is_empty() => (drawing.widest(categories) + GAP)
-            .clamp(MINIMUM_CATEGORY_WIDTH * drawing.font_size, area.width * 0.35),
+            .max(MINIMUM_CATEGORY_WIDTH * drawing.font_size)
+            .min(area.width * 0.35),
         _ => 0.0,
     }
 }
@@ -1664,6 +1666,29 @@ mod tests {
         let texts = text_of(&lowered);
         assert!(texts.contains(&"Jan".to_owned()) && texts.contains(&"120".to_owned()));
         assert_eq!(rectangles(&lowered).len(), 2);
+    }
+
+    #[test]
+    fn narrow_charts_with_legends_and_category_columns_never_panic() {
+        // A right legend's column, a band legend's cell and a horizontal chart's category
+        // column each have a floor in font sizes and a ceiling in the chart's width; on a
+        // narrow chart the ceiling falls below the floor, and the ceiling wins.
+        for width in [1.0, 10.0, 30.0, 60.0, 90.0, 113.0, 120.0] {
+            for (kind, horizontal) in
+                [("bar", false), ("bar", true), ("line", false), ("pie", false)]
+            {
+                for legend in ["right", "top", "bottom"] {
+                    let chart = json!({
+                        "kind": kind, "horizontal": horizontal, "legend": legend, "alt": "Narrow",
+                        "categories": ["North region", "South region"],
+                        "series": [{ "name": "Revenue this year", "values": [3, 4] },
+                                   { "name": "Revenue last year", "values": [2, 5] }],
+                        "style": { "width": width, "height": 120 }
+                    });
+                    let _ = lower(&properties(chart), "/c");
+                }
+            }
+        }
     }
 
     #[test]

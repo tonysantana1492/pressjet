@@ -44,11 +44,12 @@ pub(super) fn place(chart: &Chart, entries: &[(String, String)], drawing: &mut D
     // A swatch, the space after it, the name, and the space before the next cell.
     let natural = drawing.widest(entries.iter().map(|(name, _)| name)) + swatch + size * 0.4 + size;
     let (cell, columns, most_rows) = if chart.legend == Place::Right {
-        let cell = natural.clamp(MINIMUM_CELL * size, whole.width * COLUMN_SHARE);
+        // On a narrow chart the share falls below the floor; the share wins.
+        let cell = natural.max(MINIMUM_CELL * size).min(whole.width * COLUMN_SHARE);
 
         (cell, 1, (whole.height / line).floor().max(1.0) as usize)
     } else {
-        let cell = natural.clamp(MINIMUM_CELL * size, whole.width);
+        let cell = natural.max(MINIMUM_CELL * size).min(whole.width);
         let columns = (whole.width / cell).floor().max(1.0) as usize;
 
         (cell, columns, (whole.height * BAND_SHARE / line).floor().max(1.0) as usize)
