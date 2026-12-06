@@ -32,6 +32,7 @@ nav:
       - Accessible and archival PDFs: guides/pdf-profiles.md
       - Barcodes and verification: verification.md
       - Charts: guides/charts.md
+      - Fillable PDF forms: guides/forms.md
   - Templates:
       - Templates overview: templates.md
       - Template syntax reference: template-syntax.md
@@ -76,14 +77,22 @@ nav:
       - "Cloud: organizations and billing": cloud/billing.md
       - "Cloud: security and compliance": cloud/security-and-compliance.md
       - "Cloud: deploy, verify and recover": cloud/operations.md
+      - "Cloud: API reference": cloud/api-reference.md
       - Signing API (your own database): signing-library.md
       - Signing API recipes for your database: integrations/databases.md
       - PDF signatures, validation and encryption: pdf-signatures.md
   - Integrate:
       - Integrations: integrations.md
       - SDKs and frameworks: sdks.md
+      - TypeScript SDK: sdks/typescript.md
+      - Python SDK: sdks/python.md
+      - Go SDK: sdks/go.md
+      - PHP SDK: sdks/php.md
+      - WebAssembly renderer: sdks/wasm.md
+      - SDK design contract: sdk-design.md
       - PDF operations: pdf-operations.md
       - HTTP API overview: http-api.md
+      - HTTP API reference: api/reference.md
       - Render and preview: api/render.md
       - Check a document: api/check.md
       - Merge, rasterize and sign: api/operations.md
@@ -92,6 +101,9 @@ nav:
       - Browser and edge: guides/browser.md
       - Render from the browser with tickets: guides/render-tickets.md
       - AI agents and MCP: agents/README.md
+      - MCP tools: agents/mcp-tools.md
+      - Claude Code plugin: guides/claude-code-plugin.md
+      - VS Code live preview: guides/vscode.md
   - Deploy and operate:
       - Architecture: architecture.md
       - Self-host PressJet: self-hosting.md
@@ -101,20 +113,24 @@ nav:
       - Troubleshoot a deployment: guides/troubleshooting.md
       - Durable render jobs: durable-jobs.md
       - Scale the API and the workers: guides/scaling.md
+      - Helm chart for Kubernetes: guides/helm.md
+      - Local console: guides/local-console.md
       - Tenancy, quotas and usage: guides/tenancy.md
       - Cloud deployment validation: cloud-validation.md
   - Reference:
+      - CLI reference: cli.md
       - Document format: document-format.md
       - Layout diagnostics: layout-report.md
       - Error codes: errors.md
       - Compatibility and limitations: compatibility.md
+      - Glossary: glossary.md
       - Changelog: changelog.md
       - Release notes: release-notes.md
+      - Upgrade from Beta 7 to Beta 9: upgrade.md
       - Licensing: licensing.md
       - Contribution guide: https://github.com/tonysantana1492/pressjet/blob/main/CONTRIBUTING.md
 not_in_nav: |
   /agents/examples/README.md
-  /sdk-design.md
   /roadmap.md
   /product-delivery/reader-acceptance.md
 exclude_docs: |
@@ -125,6 +141,7 @@ exclude_docs: |
   !/product-delivery/reader-acceptance.md
 hooks:
   - tools/docs/changelog.py
+  - tools/docs/references.py
   - tools/docs/repository_links.py
   - tools/docs/machine_readable.py
   - tools/docs/site_meta.py
@@ -150,7 +167,7 @@ extra:
       page: index.md
     - title: API reference
       page: http-api.md
-      match: [http-api.md, api/render.md, api/check.md, api/operations.md, signing-api.md, errors.md, document-format.md, layout-report.md]
+      match: [http-api.md, api/reference.md, api/render.md, api/check.md, api/operations.md, signing-api.md, cloud/api-reference.md, cli.md, agents/mcp-tools.md, errors.md, document-format.md, layout-report.md, template-syntax.md]
     - title: Changelog
       page: changelog.md
       match: [changelog.md, release-notes.md]

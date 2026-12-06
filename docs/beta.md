@@ -5,6 +5,30 @@
 The GitHub prerelease distributes the Linux x86-64 and ARM64 executables as a glibc build (the default, glibc 2.28 or later) and a static musl build (Alpine and older glibc), the macOS Apple silicon and Intel executables, the Node renderer packages for each of them, the TypeScript/JavaScript SDK, CLI wheels for glibc, musl and macOS, a universal Python SDK wheel and a source archive, Go and PHP SDK archives, the template gallery, and the WebAssembly SDK. The HTTP document format stays at version 1. Keep the binary, SDK and optional HTML worker on matching beta versions.
 For registry availability, see [release availability](release-notes.md).
 
+## Install with one command
+
+```sh
+curl -fsSL https://pressjet.dev/install.sh | sh
+```
+
+The installer downloads the `pressjet` binary for Linux or macOS, checks its SHA-256 against the
+release, links it into `~/.local/bin` without `sudo`, and adds the MCP server and the
+`pressjet-pdf` skill to Claude Code, Codex and Cursor when they are installed. Set
+`PRESSJET_VERSION` to pick a release, `PRESSJET_BIN_DIR` to choose the folder, or
+`PRESSJET_NO_AGENTS=1` to skip the agent setup.
+
+| Package | Install |
+| --- | --- |
+| Server image | `docker run --rm -p 127.0.0.1:8080:8080 -e PRESSJET_API_KEY ghcr.io/tonysantana1492/pressjet:0.1.0-beta.9` |
+| TypeScript and JavaScript | `npm install pressjet@0.1.0-beta.9` |
+| WebAssembly renderer | `npm install @pressjet/wasm@0.1.0-beta.9` |
+| Python | `python -m pip install pressjet==0.1.0b9` |
+| Go | `go get github.com/tonysantana1492/pressjet/sdks/go@v0.1.0-beta.9` |
+| Rust | `cargo add pressjet@0.1.0-beta.9` |
+| PHP | Composer path repository from the release ZIP; see [Choose an SDK](#choose-an-sdk) |
+
+The sections below install from the GitHub release by hand.
+
 ## Print your first PDF
 
 From a Linux shell with GitHub CLI, run (this is the glibc build; Alpine and glibc older than 2.28 need the static build, below):

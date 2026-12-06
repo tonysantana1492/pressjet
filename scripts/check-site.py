@@ -130,7 +130,7 @@ GITHUB = re.compile(r"https://(?:github\.com|raw\.githubusercontent\.com)/")
 ALLOWED_GITHUB = re.compile(
     r"https://github\.com/(?:sponsors/tonysantana1492"
     r"|tonysantana1492/pressjet(?:/?$|/(?:releases|issues|discussions)(?:/|$)"
-    r"|/(?:blob|tree)/[^/]+/(?:bench|services/html|tools/vscode|sdks/typescript)(?:/|$)))"
+    r"|/(?:blob|tree)/[^/]+/(?:bench|services/html)(?:/|$)))"
 )
 for path, page in pages.items():
     if path.is_relative_to(docs_site):

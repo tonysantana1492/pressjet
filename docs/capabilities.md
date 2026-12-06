@@ -47,7 +47,7 @@ the [standards matrix](standards.md).
 | Merge PDFs | Combine PDFs in order into one document, keeping tagged structure for accessible inputs and adding one bookmark per input. | HTTP, HTTP SDKs, CLI, Rust, WASM, MCP | [Guide](api/operations.md#merge-pdfs) |
 | Stamps, watermarks and overlays on existing PDFs | Paint text, images, vector marks and barcodes over selected pages of an existing PDF (paid stamps, signature images, watermarks) without re-rendering it. | HTTP, HTTP SDKs, CLI, Rust | [Guide](api/operations.md#paint-marks-over-pdf-pages) |
 | Rasterize PDFs and preview pages | Render pages of any PDF, or of a document before it is written, to PNG images at a chosen scale. | HTTP, HTTP SDKs, CLI, Rust, MCP | [Guide](api/operations.md#rasterize-an-existing-pdf) |
-| Fillable PDF forms (AcroForm) | Create text fields, checkboxes, radio buttons, dropdowns and signature fields from JSON or HTML; in Rust, fill, export and flatten an existing form's values. | HTTP, HTTP SDKs, CLI, Rust, WASM | [Guide](document-format.md#fillable-fields) |
+| Fillable PDF forms (AcroForm) | Create text fields, checkboxes, radio buttons, dropdowns and signature fields from JSON or HTML; in Rust, fill, export and flatten an existing form's values. | HTTP, HTTP SDKs, CLI, Rust, WASM | [Guide](guides/forms.md) |
 | Permanent redaction | Plan, preview and apply redaction of selected regions or text so the removed content is gone from the file, with batch runs and review reasons. | CLI, Rust, Web | [Guide](guides/redaction.md) · [Open](https://pressjet.dev/redact-pdf/) |
 | PDF encryption and permissions | Protect a finished PDF with AES-256 user and owner passwords and set printing, copying and editing permissions. | HTTP, HTTP SDKs, CLI, Rust | [Guide](pdf-signatures.md#encrypt) |
 | Reorder, rotate, split and extract pages | Reorder, duplicate, rotate, insert, extract and split pages of existing PDFs, in the browser packet builder or with the Rust and WebAssembly APIs. | Rust, WASM, Web | [Guide](pdf-operations.md) · [Open](https://pressjet.dev/packet-builder/) |
@@ -105,7 +105,7 @@ the [standards matrix](standards.md).
 | react-pdf compatibility | Render existing react-pdf components with @pressjet/wasm/react-pdf, in the browser or Node, without rewriting them. | WASM | [Guide](migrations/react-pdf.md) |
 | MCP server, Agent Skill and Claude Code plugin | Give coding agents PressJet tools over MCP (stdio or HTTP) to check, render, preview, merge and sign documents, plus an Agent Skill and a Claude Code plugin; one installer connects Claude Code, Codex and Cursor. | CLI, HTTP, MCP | [Guide](agents/README.md) |
 | WebAssembly renderer with React, Preact, Vue and Svelte | Render PDFs in the browser, Node and edge workers with @pressjet/wasm, including components from React, Preact, Vue and Svelte. | WASM | [Guide](guides/browser.md) · [Open](https://pressjet.dev/playground/) |
-| Command-line tool | Render, check, inspect, merge, redact, flatten forms, validate signatures, issue keys and run the server or MCP from one pressjet binary for Linux and macOS. | CLI | [Guide](beta.md) |
+| Command-line tool | Render, check, inspect, merge, redact, flatten forms, validate signatures, issue keys and run the server or MCP from one pressjet binary for Linux and macOS. | CLI | [Guide](cli.md) |
 | SDKs for TypeScript, Python, Go and PHP | Call the HTTP API from TypeScript (with JSX components and a local renderer), Python (sync and async), Go and PHP with typed builders, typed errors, timeouts and retries. | HTTP SDKs | [Guide](sdks.md) |
 | Rust SDK in your process | Render, sign, redact and fill forms inside a Rust process with the pressjet crate, without a server. | Rust | [Guide](guides/rust.md) |
 
@@ -114,8 +114,8 @@ the [standards matrix](standards.md).
 | Capability | What it does | Interfaces | Guide |
 | --- | --- | --- | --- |
 | Browser playground | Render JSON or HTML to PDF in the browser and compare both authoring paths, with no install. | Web | [Guide](quickstart.md) · [Open](https://pressjet.dev/playground/) |
-| Local console | Manage keys, organizations, projects, template revisions with a preview, usage, saved documents and batches from a local web console. | Web | [Guide](self-hosting.md#try-the-local-console) |
-| VS Code live preview | Preview a document or template live in VS Code as you save, and jump from a page to the source that produced it. | CLI | [Guide](sdks.md) |
+| Local console | Manage keys, organizations, projects, template revisions with a preview, usage, saved documents and batches from a local web console. | Web | [Guide](guides/local-console.md) |
+| VS Code live preview | Preview a document or template live in VS Code as you save, and jump from a page to the source that produced it. | CLI | [Guide](guides/vscode.md) |
 
 <!-- END GENERATED CAPABILITIES -->
 

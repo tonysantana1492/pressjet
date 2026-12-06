@@ -26,6 +26,10 @@ def on_page_markdown(markdown, *, page, **kwargs):
         if relative == "CHANGELOG.md":
             page_dir = (DOCS / page.file.src_uri).parent
             return f"]({Path(os.path.relpath(DOCS / 'changelog.md', page_dir)).as_posix()}{fragment}"
+        sdk = re.fullmatch(r"sdks/(typescript|python|go|php|wasm)(?:/README\.md)?", relative)
+        if sdk:
+            page_dir = (DOCS / page.file.src_uri).parent
+            return f"]({Path(os.path.relpath(DOCS / 'sdks' / (sdk[1] + '.md'), page_dir)).as_posix()}{fragment}"
         if target.parent == SPEC and target.suffix in {".json", ".yaml"}:
             return f"](/docs/spec/{target.name}{fragment})"
         route = "tree" if target.is_dir() else "blob"

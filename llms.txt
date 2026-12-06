@@ -35,7 +35,7 @@ act on the report it prints.
 - [Merge PDFs](https://pressjet.dev/docs/api/operations/#merge-pdfs): Combine PDFs in order into one document, keeping tagged structure for accessible inputs and adding one bookmark per input.
 - [Stamps, watermarks and overlays on existing PDFs](https://pressjet.dev/docs/api/operations/#paint-marks-over-pdf-pages): Paint text, images, vector marks and barcodes over selected pages of an existing PDF (paid stamps, signature images, watermarks) without re-rendering it.
 - [Rasterize PDFs and preview pages](https://pressjet.dev/docs/api/operations/#rasterize-an-existing-pdf): Render pages of any PDF, or of a document before it is written, to PNG images at a chosen scale.
-- [Fillable PDF forms (AcroForm)](https://pressjet.dev/docs/document-format/#fillable-fields): Create text fields, checkboxes, radio buttons, dropdowns and signature fields from JSON or HTML; in Rust, fill, export and flatten an existing form's values.
+- [Fillable PDF forms (AcroForm)](https://pressjet.dev/docs/guides/forms/): Create text fields, checkboxes, radio buttons, dropdowns and signature fields from JSON or HTML; in Rust, fill, export and flatten an existing form's values.
 - [Permanent redaction](https://pressjet.dev/docs/guides/redaction/): Plan, preview and apply redaction of selected regions or text so the removed content is gone from the file, with batch runs and review reasons.
 - [PDF encryption and permissions](https://pressjet.dev/docs/pdf-signatures/#encrypt): Protect a finished PDF with AES-256 user and owner passwords and set printing, copying and editing permissions.
 - [Reorder, rotate, split and extract pages](https://pressjet.dev/docs/pdf-operations/): Reorder, duplicate, rotate, insert, extract and split pages of existing PDFs, in the browser packet builder or with the Rust and WebAssembly APIs.
@@ -68,12 +68,12 @@ act on the report it prints.
 - [react-pdf compatibility](https://pressjet.dev/docs/migrations/react-pdf/): Render existing react-pdf components with @pressjet/wasm/react-pdf, in the browser or Node, without rewriting them.
 - [MCP server, Agent Skill and Claude Code plugin](https://pressjet.dev/docs/agents/): Give coding agents PressJet tools over MCP (stdio or HTTP) to check, render, preview, merge and sign documents, plus an Agent Skill and a Claude Code plugin; one installer connects Claude Code, Codex and Cursor.
 - [WebAssembly renderer with React, Preact, Vue and Svelte](https://pressjet.dev/docs/guides/browser/): Render PDFs in the browser, Node and edge workers with @pressjet/wasm, including components from React, Preact, Vue and Svelte.
-- [Command-line tool](https://pressjet.dev/docs/beta/): Render, check, inspect, merge, redact, flatten forms, validate signatures, issue keys and run the server or MCP from one pressjet binary for Linux and macOS.
+- [Command-line tool](https://pressjet.dev/docs/cli/): Render, check, inspect, merge, redact, flatten forms, validate signatures, issue keys and run the server or MCP from one pressjet binary for Linux and macOS.
 - [SDKs for TypeScript, Python, Go and PHP](https://pressjet.dev/docs/sdks/): Call the HTTP API from TypeScript (with JSX components and a local renderer), Python (sync and async), Go and PHP with typed builders, typed errors, timeouts and retries.
 - [Rust SDK in your process](https://pressjet.dev/docs/guides/rust/): Render, sign, redact and fill forms inside a Rust process with the pressjet crate, without a server.
 - [Browser playground](https://pressjet.dev/docs/quickstart/): Render JSON or HTML to PDF in the browser and compare both authoring paths, with no install.
-- [Local console](https://pressjet.dev/docs/self-hosting/#try-the-local-console): Manage keys, organizations, projects, template revisions with a preview, usage, saved documents and batches from a local web console.
-- [VS Code live preview](https://pressjet.dev/docs/sdks/): Preview a document or template live in VS Code as you save, and jump from a page to the source that produced it.
+- [Local console](https://pressjet.dev/docs/guides/local-console/): Manage keys, organizations, projects, template revisions with a preview, usage, saved documents and batches from a local web console.
+- [VS Code live preview](https://pressjet.dev/docs/guides/vscode/): Preview a document or template live in VS Code as you save, and jump from a page to the source that produced it.
 
 ## Documentation
 
@@ -100,6 +100,7 @@ act on the report it prints.
 - [Accessible and archival PDFs](https://pressjet.dev/docs/guides/pdf-profiles/)
 - [Barcodes and verification](https://pressjet.dev/docs/verification/)
 - [Charts](https://pressjet.dev/docs/guides/charts/)
+- [Fillable PDF forms](https://pressjet.dev/docs/guides/forms/)
 
 ### Templates
 
@@ -150,6 +151,7 @@ act on the report it prints.
 - [Cloud: organizations and billing](https://pressjet.dev/docs/cloud/billing/)
 - [Cloud: security and compliance](https://pressjet.dev/docs/cloud/security-and-compliance/)
 - [Cloud: deploy, verify and recover](https://pressjet.dev/docs/cloud/operations/)
+- [Cloud: API reference](https://pressjet.dev/docs/cloud/api-reference/)
 - [Signing API (your own database)](https://pressjet.dev/docs/signing-library/)
 - [Signing API recipes for your database](https://pressjet.dev/docs/integrations/databases/)
 - [PDF signatures, validation and encryption](https://pressjet.dev/docs/pdf-signatures/)
@@ -158,8 +160,15 @@ act on the report it prints.
 
 - [Integrations](https://pressjet.dev/docs/integrations/)
 - [SDKs and frameworks](https://pressjet.dev/docs/sdks/)
+- [TypeScript SDK](https://pressjet.dev/docs/sdks/typescript/)
+- [Python SDK](https://pressjet.dev/docs/sdks/python/)
+- [Go SDK](https://pressjet.dev/docs/sdks/go/)
+- [PHP SDK](https://pressjet.dev/docs/sdks/php/)
+- [WebAssembly renderer](https://pressjet.dev/docs/sdks/wasm/)
+- [SDK design contract](https://pressjet.dev/docs/sdk-design/)
 - [PDF operations](https://pressjet.dev/docs/pdf-operations/)
 - [HTTP API overview](https://pressjet.dev/docs/http-api/)
+- [HTTP API reference](https://pressjet.dev/docs/api/reference/)
 - [Render and preview](https://pressjet.dev/docs/api/render/)
 - [Check a document](https://pressjet.dev/docs/api/check/)
 - [Merge, rasterize and sign](https://pressjet.dev/docs/api/operations/)
@@ -168,6 +177,9 @@ act on the report it prints.
 - [Browser and edge](https://pressjet.dev/docs/guides/browser/)
 - [Render from the browser with tickets](https://pressjet.dev/docs/guides/render-tickets/)
 - [AI agents and MCP](https://pressjet.dev/docs/agents/)
+- [MCP tools](https://pressjet.dev/docs/agents/mcp-tools/)
+- [Claude Code plugin](https://pressjet.dev/docs/guides/claude-code-plugin/)
+- [VS Code live preview](https://pressjet.dev/docs/guides/vscode/)
 
 ### Deploy and operate
 
@@ -179,17 +191,22 @@ act on the report it prints.
 - [Troubleshoot a deployment](https://pressjet.dev/docs/guides/troubleshooting/)
 - [Durable render jobs](https://pressjet.dev/docs/durable-jobs/)
 - [Scale the API and the workers](https://pressjet.dev/docs/guides/scaling/)
+- [Helm chart for Kubernetes](https://pressjet.dev/docs/guides/helm/)
+- [Local console](https://pressjet.dev/docs/guides/local-console/)
 - [Tenancy, quotas and usage](https://pressjet.dev/docs/guides/tenancy/)
 - [Cloud deployment validation](https://pressjet.dev/docs/cloud-validation/)
 
 ### Reference
 
+- [CLI reference](https://pressjet.dev/docs/cli/)
 - [Document format](https://pressjet.dev/docs/document-format/)
 - [Layout diagnostics](https://pressjet.dev/docs/layout-report/)
 - [Error codes](https://pressjet.dev/docs/errors/)
 - [Compatibility and limitations](https://pressjet.dev/docs/compatibility/)
+- [Glossary](https://pressjet.dev/docs/glossary/)
 - [Changelog](https://pressjet.dev/docs/changelog/)
 - [Release notes](https://pressjet.dev/docs/release-notes/)
+- [Upgrade from Beta 7 to Beta 9](https://pressjet.dev/docs/upgrade/)
 - [Licensing](https://pressjet.dev/docs/licensing/)
 
 ## Machine-readable contracts

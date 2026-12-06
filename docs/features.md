@@ -38,7 +38,7 @@ This page lists all 58 capabilities, each with the guide that explains it. The
 - **[Merge PDFs](api/operations.md#merge-pdfs)**. Combine PDFs in order into one document, keeping tagged structure for accessible inputs and adding one bookmark per input.
 - **[Stamps, watermarks and overlays on existing PDFs](api/operations.md#paint-marks-over-pdf-pages)**. Paint text, images, vector marks and barcodes over selected pages of an existing PDF (paid stamps, signature images, watermarks) without re-rendering it.
 - **[Rasterize PDFs and preview pages](api/operations.md#rasterize-an-existing-pdf)**. Render pages of any PDF, or of a document before it is written, to PNG images at a chosen scale.
-- **[Fillable PDF forms (AcroForm)](document-format.md#fillable-fields)**. Create text fields, checkboxes, radio buttons, dropdowns and signature fields from JSON or HTML; in Rust, fill, export and flatten an existing form's values.
+- **[Fillable PDF forms (AcroForm)](guides/forms.md)**. Create text fields, checkboxes, radio buttons, dropdowns and signature fields from JSON or HTML; in Rust, fill, export and flatten an existing form's values.
 - **[Permanent redaction](guides/redaction.md)**. Plan, preview and apply redaction of selected regions or text so the removed content is gone from the file, with batch runs and review reasons.
 - **[PDF encryption and permissions](pdf-signatures.md#encrypt)**. Protect a finished PDF with AES-256 user and owner passwords and set printing, copying and editing permissions.
 - **[Reorder, rotate, split and extract pages](pdf-operations.md)**. Reorder, duplicate, rotate, insert, extract and split pages of existing PDFs, in the browser packet builder or with the Rust and WebAssembly APIs.
@@ -86,15 +86,15 @@ This page lists all 58 capabilities, each with the guide that explains it. The
 - **[react-pdf compatibility](migrations/react-pdf.md)**. Render existing react-pdf components with @pressjet/wasm/react-pdf, in the browser or Node, without rewriting them.
 - **[MCP server, Agent Skill and Claude Code plugin](agents/README.md)**. Give coding agents PressJet tools over MCP (stdio or HTTP) to check, render, preview, merge and sign documents, plus an Agent Skill and a Claude Code plugin; one installer connects Claude Code, Codex and Cursor.
 - **[WebAssembly renderer with React, Preact, Vue and Svelte](guides/browser.md)**. Render PDFs in the browser, Node and edge workers with @pressjet/wasm, including components from React, Preact, Vue and Svelte.
-- **[Command-line tool](beta.md)**. Render, check, inspect, merge, redact, flatten forms, validate signatures, issue keys and run the server or MCP from one pressjet binary for Linux and macOS.
+- **[Command-line tool](cli.md)**. Render, check, inspect, merge, redact, flatten forms, validate signatures, issue keys and run the server or MCP from one pressjet binary for Linux and macOS.
 - **[SDKs for TypeScript, Python, Go and PHP](sdks.md)**. Call the HTTP API from TypeScript (with JSX components and a local renderer), Python (sync and async), Go and PHP with typed builders, typed errors, timeouts and retries.
 - **[Rust SDK in your process](guides/rust.md)**. Render, sign, redact and fill forms inside a Rust process with the pressjet crate, without a server.
 
 ## Tools
 
 - **[Browser playground](quickstart.md)**. Render JSON or HTML to PDF in the browser and compare both authoring paths, with no install.
-- **[Local console](self-hosting.md#try-the-local-console)**. Manage keys, organizations, projects, template revisions with a preview, usage, saved documents and batches from a local web console.
-- **[VS Code live preview](sdks.md)**. Preview a document or template live in VS Code as you save, and jump from a page to the source that produced it.
+- **[Local console](guides/local-console.md)**. Manage keys, organizations, projects, template revisions with a preview, usage, saved documents and batches from a local web console.
+- **[VS Code live preview](guides/vscode.md)**. Preview a document or template live in VS Code as you save, and jump from a page to the source that produced it.
 
 ## What PressJet does not do
 

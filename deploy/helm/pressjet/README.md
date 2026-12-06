@@ -61,7 +61,7 @@ The server reaches PostgreSQL only over a Unix socket or `127.0.0.1`, and withou
 The chart therefore offers two ways:
 
 - `jobs.mode: bundled` runs PostgreSQL as a sidecar in the pod, over a shared socket, with its data
-  on a PersistentVolumeClaim that `helm uninstall` keeps. It is the Compose pilot on Kubernetes:
+  on a PersistentVolumeClaim that `helm uninstall` keeps. It is the durable jobs Compose setup on Kubernetes:
   one replica, no failover.
 
   ```sh
