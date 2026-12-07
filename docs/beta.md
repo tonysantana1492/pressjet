@@ -95,6 +95,9 @@ printf '%s\n' '{"pages":[{"label":"First dispatch"}]}' > data.json
 ./node_modules/.bin/pressjet-template render dispatch-slips data.json dispatch.pdf
 ```
 
+If your platform package is still being processed by npm, download the matching
+[release executable](#print-your-first-pdf) and set `PRESSJET_BINARY` to its path.
+
 **Python 3.11+.** Install the wheel in your virtual environment. On Linux x86-64 and ARM64 and on
 macOS, the platform wheel installs the SDK and the `pressjet` command: `manylinux_2_28` for glibc,
 `musllinux_1_2` for the static build and `macosx_12_0` for macOS. The universal wheel contains the
