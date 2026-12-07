@@ -8,7 +8,7 @@ description: The playbook a coding agent follows to install PressJet, add its gu
 You are an AI coding agent, and the user asked you to set up PressJet. Follow the four steps in
 order and do the work yourself. Hand a step back to the user only when it needs them: a slash
 command only they can type, an account, or their approval. Run step 1 once per machine and steps
-2 to 4 once per project. PressJet is in beta (0.1.0-beta.9); its binaries run on Linux x86-64 and
+2 to 4 once per project. PressJet is in beta (0.1.0-beta.10); its binaries run on Linux x86-64 and
 ARM64, on macOS (Apple silicon and Intel), and on Windows inside WSL 2.
 
 ## 1. Install the pressjet command
@@ -20,10 +20,10 @@ ARM64, on macOS (Apple silicon and Intel), and on Windows inside WSL 2.
    what it printed. If it connected your agent, skip sections 2 and 3.
 3. If the installer cannot run, install from the release, as <https://pressjet.dev/docs/beta/> describes. Pick
    the route that fits the project:
-   - Any Linux or macOS machine: the release binary (`gh release download v0.1.0-beta.9 -R tonysantana1492/pressjet`, then check its `.sha256`).
+   - Any Linux or macOS machine: the release binary (`gh release download v0.1.0-beta.10 -R tonysantana1492/pressjet`, then check its `.sha256`).
    - A Node.js project: the npm packages from the release, which put `pressjet` in `node_modules/.bin`.
    - A Python project: the platform wheel from the release, which installs the `pressjet` command.
-   - Windows or no install rights: `docker run --rm -p 127.0.0.1:8080:8080 -e PRESSJET_API_KEY ghcr.io/tonysantana1492/pressjet:0.1.0-beta.9`, with a key of at least 32 characters in `PRESSJET_API_KEY`.
+   - Windows or no install rights: `docker run --rm -p 127.0.0.1:8080:8080 -e PRESSJET_API_KEY ghcr.io/tonysantana1492/pressjet:0.1.0-beta.10`, with a key of at least 32 characters in `PRESSJET_API_KEY`.
 4. Run `pressjet guide` and read it. It is short, and it is the format and the rules you will use.
 
 ## 2. Add PressJet guidance

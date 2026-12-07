@@ -1,12 +1,12 @@
 ---
-description: "Install PressJet Beta 9: one-command installer, Docker image, npm, PyPI, crates.io and Go packages, and Linux and macOS binaries."
+description: "Install PressJet Beta 10: one-command installer, Docker image, npm, PyPI, crates.io and Go packages, and Linux and macOS binaries."
 ---
 
-# Install PressJet Beta 9
+# Install PressJet Beta 10
 
-Install PressJet with one command, run the Docker image, add an SDK from npm, PyPI, crates.io, the Go module proxy or Composer, or download the Linux and macOS binaries. Every channel carries Beta 9.
+Install PressJet with one command, run the Docker image, add an SDK from npm, PyPI, crates.io, the Go module proxy or Composer, or download the Linux and macOS binaries.
 
-[Download v0.1.0-beta.9](https://github.com/tonysantana1492/pressjet/releases/tag/v0.1.0-beta.9) · [Benchmarks](https://pressjet.dev/benchmarks/) · [Blog](https://pressjet.dev/blog/)
+[Download v0.1.0-beta.10](https://github.com/tonysantana1492/pressjet/releases/tag/v0.1.0-beta.10) · [Benchmarks](https://pressjet.dev/benchmarks/) · [Blog](https://pressjet.dev/blog/)
 
 The GitHub prerelease distributes the Linux x86-64 and ARM64 executables as a glibc build (the default, glibc 2.28 or later) and a static musl build (Alpine and older glibc), the macOS Apple silicon and Intel executables, the Node renderer packages for each of them, the TypeScript/JavaScript SDK, CLI wheels for glibc, musl and macOS, a universal Python SDK wheel and a source archive, Go and PHP SDK archives, the template gallery, and the WebAssembly SDK. The HTTP document format stays at version 1. Keep the binary, SDK and optional HTML worker on matching beta versions.
 For registry availability, see [release availability](release-notes.md).
@@ -25,12 +25,12 @@ release, links it into `~/.local/bin` without `sudo`, and adds the MCP server an
 
 | Package | Install |
 | --- | --- |
-| Server image | `docker run --rm -p 127.0.0.1:8080:8080 -e PRESSJET_API_KEY ghcr.io/tonysantana1492/pressjet:0.1.0-beta.9` |
-| TypeScript and JavaScript | `npm install pressjet@0.1.0-beta.9` |
-| WebAssembly renderer | `npm install @pressjet/wasm@0.1.0-beta.9` |
-| Python | `python -m pip install pressjet==0.1.0b9` |
-| Go | `go get github.com/tonysantana1492/pressjet/sdks/go@v0.1.0-beta.9` |
-| Rust | `cargo add pressjet@0.1.0-beta.9` |
+| Server image | `docker run --rm -p 127.0.0.1:8080:8080 -e PRESSJET_API_KEY ghcr.io/tonysantana1492/pressjet:0.1.0-beta.10` |
+| TypeScript and JavaScript | `npm install pressjet@0.1.0-beta.10` |
+| WebAssembly renderer | `npm install @pressjet/wasm@0.1.0-beta.10` |
+| Python | `python -m pip install pressjet==0.1.0b10` |
+| Go | `go get github.com/tonysantana1492/pressjet/sdks/go@v0.1.0-beta.10` |
+| Rust | `cargo add pressjet@0.1.0-beta.10` |
 | PHP | Composer path repository from the release ZIP; see [Choose an SDK](#choose-an-sdk) |
 
 The sections below install from the GitHub release by hand.
@@ -40,7 +40,7 @@ The sections below install from the GitHub release by hand.
 From a Linux shell with GitHub CLI, run (this is the glibc build; Alpine and glibc older than 2.28 need the static build, below):
 
 ```sh
-tag=v0.1.0-beta.9
+tag=v0.1.0-beta.10
 name="pressjet-$tag-$(uname -m)-unknown-linux-gnu"
 gh release download "$tag" -R tonysantana1492/pressjet \
   -p "$name.tar.gz" -p "$name.tar.gz.sha256"
@@ -53,15 +53,15 @@ printf '%s\n' '{"type":"document","properties":{},"children":[{"type":"page","pr
 
 For the static build, use `-unknown-linux-musl` in place of `-unknown-linux-gnu` in the name. On macOS, use `pressjet-$tag-aarch64-apple-darwin` (Apple silicon) or `pressjet-$tag-x86_64-apple-darwin` (Intel) and `shasum -a 256 -c` for the check.
 
-The same executable can run as a service. Set a secret key of at least 32 characters, then run `"./$name/pressjet" serve`. The native OCI image is `ghcr.io/tonysantana1492/pressjet:0.1.0-beta.9`. Bind it to loopback for local testing:
+The same executable can run as a service. Set a secret key of at least 32 characters, then run `"./$name/pressjet" serve`. The native OCI image is `ghcr.io/tonysantana1492/pressjet:0.1.0-beta.10`. Bind it to loopback for local testing:
 
 ```sh
 export PRESSJET_API_KEY="$(openssl rand -hex 32)"
 docker run --rm -p 127.0.0.1:8080:8080 -e PRESSJET_API_KEY \
-  ghcr.io/tonysantana1492/pressjet:0.1.0-beta.9
+  ghcr.io/tonysantana1492/pressjet:0.1.0-beta.10
 ```
 
-For an offline or registry-free installation, download the two matching `*-image-v0.1.0-beta.9-amd64.tar.gz` (or `arm64`) release assets and run `docker load -i FILE.tar.gz` for each. They load under the same versioned image names.
+For an offline or registry-free installation, download the two matching `*-image-v0.1.0-beta.10-amd64.tar.gz` (or `arm64`) release assets and run `docker load -i FILE.tar.gz` for each. They load under the same versioned image names.
 
 ## Render a template with JSON data
 
@@ -75,12 +75,12 @@ pressjet template check invoice.template.json invoice.data.json &&
 
 ## Print existing HTML
 
-Beta 9 compiles print HTML natively from the CLI and API. Save a print-ready file as `invoice.html`
+Beta 10 compiles print HTML natively from the CLI and API. Save a print-ready file as `invoice.html`
 and run `pressjet check invoice.html` and `pressjet render invoice.html -o invoice.pdf`. Over HTTP,
 send `{"version":1,"html":"<h1>Invoice</h1>"}` to `POST /v1/html`. The optional HTML worker serves
 requests that set `"engine": "reference"`. [Self-hosting guide](self-hosting.md#print-existing-html)
 
-Beta 9 includes MCP over stdio and Streamable HTTP. [Connect an MCP client](agents/README.md#connect-an-mcp-client-over-stdio)
+Beta 10 includes MCP over stdio and Streamable HTTP. [Connect an MCP client](agents/README.md#connect-an-mcp-client-over-stdio)
 
 ## Choose an SDK
 
@@ -89,11 +89,14 @@ platform: `pressjet-linux-<arch>` is the glibc build, `pressjet-linux-<arch>-mus
 and `pressjet-darwin-<arch>` the macOS one.
 
 ```sh
-npm install pressjet@0.1.0-beta.9
+npm install pressjet@0.1.0-beta.10
 ./node_modules/.bin/pressjet --version
 printf '%s\n' '{"pages":[{"label":"First dispatch"}]}' > data.json
 ./node_modules/.bin/pressjet-template render dispatch-slips data.json dispatch.pdf
 ```
+
+If your platform package is still being processed by npm, download the matching
+[release executable](#print-your-first-pdf) and set `PRESSJET_BINARY` to its path.
 
 **Python 3.11+.** Install the wheel in your virtual environment. On Linux x86-64 and ARM64 and on
 macOS, the platform wheel installs the SDK and the `pressjet` command: `manylinux_2_28` for glibc,
@@ -101,38 +104,38 @@ macOS, the platform wheel installs the SDK and the `pressjet` command: `manylinu
 HTTP SDK. All are on GitHub Releases.
 
 ```sh
-release=https://github.com/tonysantana1492/pressjet/releases/download/v0.1.0-beta.9
+release=https://github.com/tonysantana1492/pressjet/releases/download/v0.1.0-beta.10
 arch=$(uname -m)
-python -m pip install "$release/pressjet-0.1.0b9-py3-none-manylinux_2_28_$arch.whl"
+python -m pip install "$release/pressjet-0.1.0b10-py3-none-manylinux_2_28_$arch.whl"
 pressjet --version
 ```
 
-For Alpine or a glibc older than 2.28, install `pressjet-0.1.0b9-py3-none-musllinux_1_2_$arch.whl`. On macOS, install `pressjet-0.1.0b9-py3-none-macosx_12_0_arm64.whl` or `pressjet-0.1.0b9-py3-none-macosx_12_0_x86_64.whl`.
+For Alpine or a glibc older than 2.28, install `pressjet-0.1.0b10-py3-none-musllinux_1_2_$arch.whl`. On macOS, install `pressjet-0.1.0b10-py3-none-macosx_12_0_arm64.whl` or `pressjet-0.1.0b10-py3-none-macosx_12_0_x86_64.whl`.
 
 **Go 1.26+.** Use the module tag from your Go project.
 
 ```sh
-go get github.com/tonysantana1492/pressjet/sdks/go@v0.1.0-beta.9
+go get github.com/tonysantana1492/pressjet/sdks/go@v0.1.0-beta.10
 ```
 
 To install the SDK from the GitHub archive, run these commands in your Go module:
 
 ```sh
-gh release download v0.1.0-beta.9 -R tonysantana1492/pressjet -p pressjet-go-v0.1.0-beta.9.zip
+gh release download v0.1.0-beta.10 -R tonysantana1492/pressjet -p pressjet-go-v0.1.0-beta.10.zip
 mkdir -p packages/pressjet-go
-unzip -q pressjet-go-v0.1.0-beta.9.zip -d packages/pressjet-go
-go mod edit -require=github.com/tonysantana1492/pressjet/sdks/go@v0.1.0-beta.9 \
+unzip -q pressjet-go-v0.1.0-beta.10.zip -d packages/pressjet-go
+go mod edit -require=github.com/tonysantana1492/pressjet/sdks/go@v0.1.0-beta.10 \
   -replace=github.com/tonysantana1492/pressjet/sdks/go=./packages/pressjet-go
 ```
 
 **PHP 8.3+.** With Composer and ext-curl, use the release archive as a local path repository. Set the explicit package version because the extracted directory has no Git tags.
 
 ```sh
-gh release download v0.1.0-beta.9 -R tonysantana1492/pressjet -p pressjet-php-v0.1.0-beta.9.zip
+gh release download v0.1.0-beta.10 -R tonysantana1492/pressjet -p pressjet-php-v0.1.0-beta.10.zip
 mkdir -p packages/pressjet
-unzip -q pressjet-php-v0.1.0-beta.9.zip -d packages/pressjet
-composer config repositories.pressjet '{"type":"path","url":"packages/pressjet","options":{"versions":{"pressjet/pressjet":"0.1.0-beta.9"}}}'
-composer require pressjet/pressjet:0.1.0-beta.9
+unzip -q pressjet-php-v0.1.0-beta.10.zip -d packages/pressjet
+composer config repositories.pressjet '{"type":"path","url":"packages/pressjet","options":{"versions":{"pressjet/pressjet":"0.1.0-beta.10"}}}'
+composer require pressjet/pressjet:0.1.0-beta.10
 ```
 
 The release includes `SHA256SUMS` for the binaries and server SDK archives. Download it alongside your chosen files and run `sha256sum --ignore-missing -c SHA256SUMS`. Each SDK guide includes working examples for the authenticated HTTP API. [TypeScript](../sdks/typescript/README.md) · [Python](../sdks/python/README.md) · [Go](../sdks/go/README.md) · [PHP](../sdks/php/README.md)
@@ -142,7 +145,7 @@ The release includes `SHA256SUMS` for the binaries and server SDK archives. Down
 Install the WebAssembly SDK from npm.
 
 ```sh
-npm install @pressjet/wasm@0.1.0-beta.9
+npm install @pressjet/wasm@0.1.0-beta.10
 ```
 
 The package includes adapters for React, Preact, Vue and Svelte. The [WebAssembly guide](../sdks/wasm/README.md) covers loading the engine in a browser or an edge worker.
