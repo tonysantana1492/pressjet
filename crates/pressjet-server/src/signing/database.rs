@@ -487,6 +487,7 @@ async fn create_artifacts(
                         crate::server::Completion::PersonalArchive {
                             verify_profile: row.get::<_, Option<&str>>(10).is_some(),
                         },
+                        None,
                     ),
                 )
                 .await?
@@ -574,6 +575,7 @@ async fn finish_timestamped_artifacts(
                 level,
                 services.clone(),
                 crate::server::Completion::CloudSeal,
+                None,
             ),
         )
         .await?

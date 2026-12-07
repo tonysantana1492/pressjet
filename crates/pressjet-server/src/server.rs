@@ -1038,7 +1038,14 @@ impl App {
         let counted = quota.map(|quota| quota.commit(operation, 0, bytes.len() as u64));
 
         let bytes = if level > pressjet_pades::Level::BB {
-            finish_signature(bytes, level, config.signatures.clone()).await?
+            complete_signature(
+                bytes,
+                level,
+                config.signatures.clone(),
+                Completion::Signature,
+                config.log_failures.then_some(exchange.request_id.as_str()),
+            )
+            .await?
         } else {
             bytes
         };
@@ -1483,17 +1490,6 @@ fn with_trust_anchors(body: &[u8], anchors: &str) -> Result<axum::body::Bytes, F
     Ok(serde_json::to_vec(&request).map_err(|_| Failure::new(500, "internal_error"))?.into())
 }
 
-/// Time-stamps the newest signature and, for B-LT and B-LTA, embeds validation data and an
-/// archival time-stamp. The transports reach only the configured authority and, for
-/// revocation, the configured hosts.
-async fn finish_signature(
-    bytes: axum::body::Bytes,
-    level: pressjet_pades::Level,
-    services: crate::config::SignatureServices,
-) -> Result<axum::body::Bytes, Failure> {
-    complete_signature(bytes, level, services, Completion::Signature).await
-}
-
 #[derive(Clone, Copy)]
 pub(crate) enum Completion {
     Signature,
@@ -1501,11 +1497,13 @@ pub(crate) enum Completion {
     PersonalArchive { verify_profile: bool },
 }
 
+/// Time-stamps signatures and embeds validation data for the requested PAdES level.
 pub(crate) async fn complete_signature(
     bytes: axum::body::Bytes,
     level: pressjet_pades::Level,
     services: crate::config::SignatureServices,
     completion: Completion,
+    log_request_id: Option<&str>,
 ) -> Result<axum::body::Bytes, Failure> {
     use pressjet_pades::revocation::OnlineSource;
     use pressjet_pades::transport::{Destinations, HttpTransport, url_host};
@@ -1534,14 +1532,13 @@ pub(crate) async fn complete_signature(
                 timeout,
             ),
         };
-        let trust = if !matches!(completion, Completion::Signature) {
+        let trust = if level >= pressjet_pades::Level::BLT
+            || matches!(completion, Completion::PersonalArchive { verify_profile: true })
+        {
             services
                 .trust_anchors
                 .as_ref()
-                .map(|pem| {
-                    pressjet_pades::provider::read_certificates(pem.as_bytes())
-                        .map(pressjet_pades::TrustStore::new)
-                })
+                .map(|pem| pressjet_pades::TrustStore::from_bytes(pem.as_bytes()))
                 .transpose()?
         } else {
             None
@@ -1589,14 +1586,26 @@ pub(crate) async fn complete_signature(
     })
     .await
     .map_err(|_| Failure::new(500, "internal_error"))?;
-    match finished {
-        Ok(pdf) => Ok(pdf.into()),
-        Err(pressjet_pades::Error::Timestamp(_) | pressjet_pades::Error::Network(_)) => {
-            Err(Failure::new(502, "timestamp_failed"))
+    finished.map(Into::into).map_err(|error| {
+        let code = match error {
+            pressjet_pades::Error::Timestamp(_) | pressjet_pades::Error::Network(_) => {
+                "timestamp_failed"
+            }
+            pressjet_pades::Error::Revocation(_) => "revocation_failed",
+            _ => "signature_completion_failed",
+        };
+        if let Some(request_id) = log_request_id {
+            let details = serde_json::json!({
+                "requestId": request_id,
+                "operation": "sign",
+                "level": level.name(),
+                "code": code,
+                "reason": error.to_string(),
+            });
+            eprintln!("{details}");
         }
-        Err(pressjet_pades::Error::Revocation(_)) => Err(Failure::new(502, "revocation_failed")),
-        Err(_) => Err(Failure::new(502, "signature_completion_failed")),
-    }
+        Failure::new(502, code)
+    })
 }
 
 #[cfg(test)]

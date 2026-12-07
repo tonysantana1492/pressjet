@@ -134,8 +134,8 @@ pub struct SignatureServices {
     /// (`PRESSJET_REVOCATION_HOSTS`, comma-separated); `None` allows the hosts the signer's and
     /// the authority's own certificates name.
     pub revocation_hosts: Option<Vec<String>>,
-    /// PEM certificates added to `/v1/validate-signatures` requests that bring none
-    /// (`PRESSJET_TRUST_ANCHORS`, a file path).
+    /// PEM anchors for B-LT and B-LTA signing and for `/v1/validate-signatures` requests
+    /// that bring none (`PRESSJET_TRUST_ANCHORS`, a file path).
     pub trust_anchors: Option<Arc<String>>,
 }
 

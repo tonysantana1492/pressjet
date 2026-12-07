@@ -108,7 +108,7 @@ reports the variable name.
 | `PRESSJET_TSA_URL` | | RFC 3161 time-stamp authority for `/v1/sign` levels B-T, B-LT and B-LTA. The server contacts no other host for time-stamps. |
 | `PRESSJET_TSA_AUTHORIZATION` | | `Authorization` header value for a commercial time-stamp authority. |
 | `PRESSJET_REVOCATION_HOSTS` | | Comma-separated OCSP and CRL hosts allowed while embedding B-LT data; unset allows the hosts named by the server's own signing chain and its TSA's. |
-| `PRESSJET_TRUST_ANCHORS` | | PEM file of trust anchors for `/v1/validate-signatures` requests that bring none. |
+| `PRESSJET_TRUST_ANCHORS` | | PEM file with trust anchors for the signer and TSA chains when completing B-LT or B-LTA, and for `/v1/validate-signatures` requests that bring none. |
 | `PRESSJET_SIGNING_LOCATION` | | Location shown by PDF readers. |
 | `PRESSJET_SIGNING_CONTACT` | | Contact shown by PDF readers. |
 | `PRESSJET_VERIFICATION_KEY` | | Seed of the Ed25519 key that signs [verification codes](../verification.md), base64 (`pressjet keys verification` makes one). The server, its workers and the CLI sign with it; `/v1/info` lists the public half. |
