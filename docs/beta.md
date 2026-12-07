@@ -1,10 +1,10 @@
 ---
-description: "Install PressJet Beta 10: one-command installer, Docker image, npm, PyPI, crates.io and Go packages, and Linux and macOS binaries."
+description: "Install PressJet Beta 10: one-command installer, Docker image, npm, Python, Rust and Go packages, and Linux and macOS binaries."
 ---
 
 # Install PressJet Beta 10
 
-Install PressJet with one command, run the Docker image, add an SDK from npm, PyPI, crates.io, the Go module proxy or Composer, or download the Linux and macOS binaries.
+Install PressJet with one command, run the Docker image, add an SDK for your language, or download the Linux and macOS binaries.
 
 [Download v0.1.0-beta.10](https://github.com/tonysantana1492/pressjet/releases/tag/v0.1.0-beta.10) · [Benchmarks](https://pressjet.dev/benchmarks/) · [Blog](https://pressjet.dev/blog/)
 
@@ -28,7 +28,7 @@ release, links it into `~/.local/bin` without `sudo`, and adds the MCP server an
 | Server image | `docker run --rm -p 127.0.0.1:8080:8080 -e PRESSJET_API_KEY ghcr.io/tonysantana1492/pressjet:0.1.0-beta.10` |
 | TypeScript and JavaScript | `npm install pressjet@0.1.0-beta.10` |
 | WebAssembly renderer | `npm install @pressjet/wasm@0.1.0-beta.10` |
-| Python | `python -m pip install pressjet==0.1.0b10` |
+| Python | [Install a Beta 10 wheel from GitHub Releases](#choose-an-sdk) |
 | Go | `go get github.com/tonysantana1492/pressjet/sdks/go@v0.1.0-beta.10` |
 | Rust | `cargo add pressjet@0.1.0-beta.10` |
 | PHP | Composer path repository from the release ZIP; see [Choose an SDK](#choose-an-sdk) |

@@ -142,7 +142,7 @@ Use the [JSON quickstart](docs/quickstart.md#render-a-native-json-document) for 
 | 🔌 Any HTTP client | [OpenAPI 3.1](spec/openapi.yaml) and [self-hosted Docker or Kubernetes](docs/self-hosting.md) |
 | 🧰 Local tools and agents | [CLI, Agent Skill and MCP](docs/agents/README.md) |
 
-GitHub Releases, the server image, PyPI, npm, crates.io and the Go module are at **Beta 10**. Check the [release notes](docs/release-notes.md) and
+GitHub Releases, the server image, npm, crates.io and the Go module are at **Beta 10**. Install the Beta 10 Python wheels from GitHub Releases while PyPI uploads are paused. Check the [release notes](docs/release-notes.md) and
 [capability matrix](docs/capabilities.md) before choosing an install path.
 
 ## Benchmarks
