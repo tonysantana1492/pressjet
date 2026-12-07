@@ -354,10 +354,8 @@
 /* ---------- Playground: a console on the left, drafting paper on the right ---------- */
 .press .pg-bar{background:var(--paper);border-top:3px solid var(--ink);border-bottom:1px solid var(--ink);padding:12px 24px}
 .press .pg-bar h1{font:700 28px/1 var(--display);letter-spacing:-.065em;margin-right:8px}
-.press .pg-bar .seg>button{min-height:36px;padding:0 12px;font-size:14px}
+.press .pg-bar .seg>button{min-height:36px;padding:0 clamp(8px,3vw,12px);font-size:14px}
 .press .pg-bar .btn.sm{min-height:40px}
-.press .pg-bar .note{color:#1f4fc9;transform:rotate(-3deg)}
-.press .pg-bar .note .pj-ink{font-size:23px;white-space:nowrap}
 .press .pg-feedback{background:var(--sand);border-block:0;border-bottom:1.5px solid var(--ink)}
 .press .pg-status{font:400 13px/1.45 var(--mono)}
 .press .pg-status .led{width:9px;height:9px;border-radius:2px}
@@ -461,7 +459,6 @@
 .press .packet-bar h2{font:700 24px/1 var(--display);letter-spacing:-.05em}
 .press .packet-bar span{font-family:var(--mono);font-size:13px}
 .press .packet-drop{border:2px dashed var(--ink);border-radius:4px;background:var(--paper);padding:22px 20px;font-family:var(--mono);font-size:13px}
-.press .packet-drop p:first-child{font:600 26px/1.1 Caveat,"Segoe Print",cursive;color:#1f4fc9}
 .press .packet-panel[data-drag-over]{outline:0;border-color:var(--accent);box-shadow:7px 7px 0 var(--accent)}
 .press .packet-item{border-bottom:1px dashed var(--line)}
 .press .packet-item .packet-thumb{border:1.5px solid var(--ink);border-radius:0;box-shadow:3px 3px 0 rgba(21,39,34,.14)}
@@ -511,9 +508,12 @@
   .press .packet-heading .pj-h1{font-size:44px}
   .press .tool-mast{margin-bottom:24px}
 }
+@media (max-width:319px){
+  .press .masthead{flex-wrap:wrap}
+}
 .press .faq-item{display:flex;flex-direction:column;gap:10px;padding-top:20px;border-top:1.5px solid var(--ink)}
 .press .faq-item h2{margin:0}
-.press .faq-item p{margin:0;font-size:17px;line-height:1.6;max-width:760px}
+.press .faq-item p{margin:0;font-size:17px;line-height:1.6;max-width:760px;overflow-wrap:anywhere}
 .press .art-tiles{display:flex;flex-wrap:wrap;gap:8px;max-width:260px;justify-content:center}
 .press .art-tiles span{font:500 12px/1 var(--mono);padding:8px 10px;border-radius:6px;background:#efece3;color:var(--ink)}
 .press .art-tiles span.on{background:#0b0b0b;color:#fff;box-shadow:0 3px 0 var(--accent)}

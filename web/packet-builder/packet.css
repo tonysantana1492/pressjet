@@ -2,16 +2,30 @@
 .packet-heading { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 18px; margin-bottom: 26px; }
 .packet-heading h1 { margin: 0; font-size: clamp(32px, 5vw, 54px); letter-spacing: -.05em; }
 .packet-heading p { margin: 5px 0 0; color: var(--muted); }
+.packet-combine .packet-heading { display: block; }
+.packet-back {
+  display: inline-flex; align-items: center; gap: 6px; min-height: 44px;
+  margin-bottom: 10px; color: var(--muted); font-size: 14px; font-weight: 600; text-decoration: none;
+}
 .packet-workspace { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 18px; align-items: start; }
 .packet-panel { min-width: 0; padding: 16px; border: 1px solid var(--line); border-radius: 12px; background: var(--paper); }
 .packet-bar, .packet-actions, .packet-page-controls { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
 .packet-bar { justify-content: space-between; margin-bottom: 12px; }
 .packet-bar h2 { margin: 0; font-size: 18px; scroll-margin-top: 85px; }
 .packet-bar span, .packet-drop, .packet-preview-name, .packet-page-controls { color: var(--muted); font-size: 14px; }
-.packet-drop { border: 1px dashed var(--line); border-radius: 8px; background: var(--sand); padding: 10px 12px; }
-.packet-drop p { margin: 3px 0; }
+.packet-drop {
+  position: relative; display: flex; flex-direction: column; align-items: center; gap: 8px;
+  border: 1px dashed var(--line); border-radius: 8px; background: var(--sand); padding: 10px 12px;
+  text-align: center;
+}
+.packet-drop-hint { display: none; }
+@media (any-hover: hover) {
+  .packet-drop-hint { display: block; }
+  .packet-drop:hover .btn { transform: translateY(-1px); }
+}
 .packet-panel[data-drag-over] { outline: 2px solid var(--ink); outline-offset: 2px; }
 .packet-list { list-style: none; padding: 0; margin: 8px 0 16px; }
+#file-list:empty { display: none; }
 .packet-item {
   display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; padding: 10px 0;
   border-bottom: 1px solid var(--line); min-width: 0;
@@ -35,6 +49,9 @@
 .packet-page canvas { display: block; width: 100%; height: auto; }
 #native-preview { display: block; width: 100%; min-height: 58vh; border: 0; }
 @media (max-width: 760px) {
+  .press .packet-combine { padding-top: 12px; }
+  .press .packet-combine .packet-heading .pj-h1 { font-size: clamp(34px, 9vw, 44px); }
+  .packet-combine .packet-heading { margin-bottom: 18px; }
   .packet-workspace { grid-template-columns: minmax(0, 1fr); }
   .packet-item .packet-row-actions { flex-basis: 100%; }
 }

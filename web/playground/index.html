@@ -40,22 +40,32 @@
     <main id="main" class="pg">
       <div class="pg-bar">
         <h1>Playground<span class="pj-dot">.</span></h1>
-        <div class="seg" role="radiogroup" aria-label="Example" id="examples" hidden></div>
-        <div class="seg" role="group" aria-label="Input" id="inputs">
-          <button type="button" aria-pressed="false" data-input="html">HTML</button>
-          <button type="button" aria-pressed="true" data-input="json">JSON</button>
+        <details class="pg-tools" id="playground-tools">
+          <summary class="btn">Tools</summary>
+          <div class="pg-tools-list">
+            <a class="btn sm" href="../packet-builder/">Combine PDFs</a>
+            <a class="btn sm" href="../redact-pdf/">Redact PDF</a>
+            <label class="btn sm file-picker">
+              Open HTML or JSON
+              <input type="file" id="upload" accept=".html,.htm,.json,text/html,application/json" class="sr-only" />
+            </label>
+            <button type="button" class="btn sm" id="render">Render now</button>
+          </div>
+        </details>
+        <div class="pg-options">
+          <div class="pg-sample" hidden>
+            <select id="examples" aria-label="Sample" data-native-select></select>
+          </div>
+          <div class="seg" role="group" aria-label="Input" id="inputs">
+            <button type="button" aria-pressed="false" data-input="html">HTML</button>
+            <button type="button" aria-pressed="true" data-input="json">JSON</button>
+          </div>
         </div>
-        <a class="btn sm" href="../packet-builder/">Combine PDFs</a>
-        <a class="btn sm" href="../redact-pdf/">Redact PDF</a>
-        <span class="grow"></span>
-        <span class="note"><span class="pj-ink">runs in your browser</span></span>
-        <label class="btn sm" style="cursor: pointer">Upload file<input type="file" id="upload" accept=".html,.htm,.json,text/html,application/json" class="sr-only" /></label>
-        <button type="button" class="btn accent" id="render"><svg class="glyph" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M8 5.5v13a1 1 0 0 0 1.5.86l10.6-6.5a1 1 0 0 0 0-1.72L9.5 4.64A1 1 0 0 0 8 5.5z"/></svg><span>Render</span></button>
       </div>
       <div class="pg-feedback">
         <div class="pg-status" role="status">
           <span class="led" id="led" aria-hidden="true"></span>
-          <span id="status-text">Sample preview · Press Render to generate the PDF on this device.</span>
+          <span id="status-text">Preview updates automatically as you edit.</span>
         </div>
         <div class="quick-actions" id="pdf-actions" hidden>
           <a class="btn sm" href="#playground-preview">View preview</a>

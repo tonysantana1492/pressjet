@@ -37,20 +37,12 @@
       <nav class="mobile-menu" id="mobile-menu" aria-label="Main menu" hidden><a class="item" href="../benchmarks/">Benchmarks</a><a class="item" href="../use-cases/">Use cases</a><a class="item" href="../features/">Features</a><a class="item" href="../templates/">Templates</a><a class="item" href="../signing/">Signing</a><a class="item" href="../playground/">Playground</a><a class="item" href="../docs/">Docs</a><a class="item" href="../blog/">Blog</a><div class="row"><a class="btn sm" href="https://github.com/tonysantana1492/pressjet">GitHub<span class="ext" aria-hidden="true"></span></a><a class="btn sm" href="../beta.html">Install beta</a></div></nav>
     </header>
     <!-- /site-header -->
-    <main id="main" class="wrap packet">
-      <nav class="masthead tool-mast" aria-label="Breadcrumb">
-        <span class="crumbs"><a href="../">PressJet</a><i aria-hidden="true">/</i><a href="../playground/">Playground</a><i aria-hidden="true">/</i><b aria-current="page">Packet builder</b></span>
-        <span class="news"><span>combine</span><span class="star" aria-hidden="true">✦</span><span>reorder</span><span class="star" aria-hidden="true">✦</span><span>runs on this device</span></span>
-        <a class="log" href="../redact-pdf/">Redact PDF →</a>
-      </nav>
+    <main id="main" class="wrap packet packet-combine">
+      <a class="packet-back" href="../playground/"><span aria-hidden="true">←</span> Playground</a>
 
       <div class="packet-heading">
-        <div>
-          <h1 class="pj-h1">PDF packet <em>builder</em><span class="pj-dot">.</span></h1>
-          <p>Put your documents in order and combine them into one PDF. Your files stay on this device.</p>
-        </div>
-        <button class="btn accent" id="add-pdfs" type="button">Add PDFs</button>
-        <input id="select-pdfs" type="file" accept=".pdf,application/pdf" multiple hidden>
+        <h1 class="pj-h1">PDF packet <em>builder</em><span class="pj-dot">.</span></h1>
+        <p>Reorder and combine PDFs on this device.</p>
       </div>
       <div class="packet-workspace">
         <section class="packet-panel" id="packet-files" aria-labelledby="file-heading">
@@ -58,13 +50,16 @@
             <h2 id="file-heading">Documents</h2>
             <span id="packet-total"></span>
           </div>
-          <div class="packet-drop" id="packet-drop">
-            <p id="drop-copy">Drop PDFs here to start.</p>
-            <p>Unsigned, unencrypted PDFs · Up to 16 MiB and 200 pages per packet.</p>
-          </div>
+          <label class="packet-drop file-picker" id="packet-drop">
+            <span class="btn accent" id="select-pdfs-label">Choose PDFs</span>
+            <span class="packet-drop-hint">or drag and drop here</span>
+            <span id="packet-file-limits">Unsigned, unencrypted PDFs · Up to 16 MiB and 200 pages per packet.</span>
+            <input id="select-pdfs" class="sr-only" type="file" accept=".pdf,application/pdf" multiple
+              aria-labelledby="select-pdfs-label" aria-describedby="packet-file-limits">
+          </label>
           <ol class="packet-list" id="file-list"></ol>
           <p class="packet-notice" id="form-notice" hidden>Interactive form fields may lose their behavior in the combined PDF. Save a flattened copy before adding a form that needs to retain its visible values.</p>
-          <div class="packet-actions">
+          <div class="packet-actions" id="packet-file-actions" hidden>
             <button class="btn ink" id="combine" type="button" disabled>Combine PDFs</button>
             <button class="btn" id="organize-pages" type="button" disabled>Organize pages</button>
             <a class="btn accent" id="download" download="packet.pdf" hidden>Download packet</a>
