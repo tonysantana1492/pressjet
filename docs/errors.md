@@ -24,6 +24,11 @@ The `/v1/signing` routes put their details in members of the problem document it
 
 The SDKs raise these as typed errors with the same fields, and retry the ones marked *retried*.
 
+With HTTP/1.1, clients can send `Expect: 100-continue` and a `Content-Length` when uploading
+large render requests. The server can then return `413` for a declared size above the limit,
+or refuse an overloaded request, before the client sends the body. For uploads already in
+progress, the server bounds the time and bytes it discards before returning the refusal.
+
 | Code | Status | Meaning | What to do |
 | --- | --- | --- | --- |
 | <a id="unauthorized"></a>`unauthorized` | 401 | No `Authorization: Bearer` key, or one the server does not know. | Check the key and that it is not disabled. |

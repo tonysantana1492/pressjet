@@ -36,6 +36,7 @@ base64.workspace = true
 getrandom = { version = "0.4", features = ["sys_rng"] }
 hyper = { version = "1", features = ["http1", "server"] }
 hyper-util = { version = "0.1", features = ["http1", "server", "server-graceful", "service", "tokio"] }
+http-body-util = "0.1"
 libc = "0.2"
 serde = { version = "1", features = ["derive"] }
 # Template numeric bindings must round decimal input like JSON.parse.

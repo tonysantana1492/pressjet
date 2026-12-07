@@ -32,6 +32,7 @@ use axum::http::{HeaderMap, HeaderName, HeaderValue, Method, StatusCode, Version
 use axum::response::Response;
 use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
+use http_body_util::{BodyExt, Limited};
 use hyper::body::Body as HttpBody;
 use pressjet_engine::{Operation, PAGE_SIZES, PROTOCOL_VERSION, font_families};
 use serde::{Deserialize, Serialize};
@@ -57,6 +58,7 @@ const EXPOSED: &str =
     "x-request-id, ratelimit-limit, ratelimit-remaining, ratelimit-reset, retry-after";
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 const REFUSAL_DRAIN_TIMEOUT: Duration = Duration::from_secs(1);
+const OVERSIZED_DRAIN_BYTES: usize = 2 * 1024 * 1024;
 
 pub struct App {
     pub config: Arc<Config>,
@@ -791,21 +793,24 @@ impl App {
 
     async fn render(&self, request: Request, exchange: &mut Exchange) -> Result<Response, Failure> {
         let (head, mut body) = request.into_parts();
-        let result = self.render_request(&head, &mut body, exchange).await;
+        let mut waiting_for_continue = expects_continue(&head);
+        let result =
+            self.render_request(&head, &mut body, &mut waiting_for_continue, exchange).await;
 
-        // Capacity refusals can leave an upload in flight. Keep reading within a short budget
-        // so the client can finish sending it and receive the problem and Retry-After.
-        if matches!(&result, Err(failure) if matches!(failure.status, 429 | 503))
+        // Drain after admission is released so a client can finish sending and read the refusal.
+        if let Err(failure) = &result
+            && matches!(failure.status, 413 | 429 | 503)
             && !body.is_end_stream()
             // Polling would make Hyper send 100 Continue and invite an unnecessary upload.
-            && !(head.version == Version::HTTP_11
-                && head.headers.get(EXPECT).is_some_and(|value| {
-                    value.as_bytes().eq_ignore_ascii_case(b"100-continue")
-                }))
+            && !waiting_for_continue
         {
-            let limit = exchange.key.as_ref().map_or(self.config.maximum_request_bytes, |key| {
-                self.plan_request_bytes(key, self.config.maximum_request_bytes)
-            });
+            let limit = if failure.status == 413 {
+                OVERSIZED_DRAIN_BYTES
+            } else {
+                exchange.key.as_ref().map_or(self.config.maximum_request_bytes, |key| {
+                    self.plan_request_bytes(key, self.config.maximum_request_bytes)
+                })
+            };
             discard_refused_body(&mut body, limit, self.config.body_timeout).await;
         }
 
@@ -816,6 +821,7 @@ impl App {
         &self,
         head: &Parts,
         body: &mut Body,
+        waiting_for_continue: &mut bool,
         exchange: &mut Exchange,
     ) -> Result<Response, Failure> {
         let path = head.uri.path();
@@ -909,14 +915,19 @@ impl App {
             config.maximum_request_bytes
         };
         let body_limit = self.plan_request_bytes(&key, body_limit);
-        let body = std::mem::take(body);
+        if *waiting_for_continue && body.size_hint().lower() > body_limit as u64 {
+            return Err(Failure::new(413, "payload_too_large"));
+        }
+        *waiting_for_continue = false;
         let mut payload = tokio::time::timeout(config.body_timeout, async {
             if multipart {
-                crate::html::binary_request(body, content_type, body_limit).await
+                crate::html::binary_request(&mut *body, content_type, body_limit).await
             } else {
-                let body = to_bytes(body, body_limit)
+                let body = Limited::new(&mut *body, body_limit)
+                    .collect()
                     .await
-                    .map_err(|_| Failure::new(413, "payload_too_large"))?;
+                    .map_err(|_| Failure::new(413, "payload_too_large"))?
+                    .to_bytes();
                 Ok(Payload {
                     body,
                     images: Default::default(),
@@ -1289,6 +1300,14 @@ impl App {
 
         response
     }
+}
+
+fn expects_continue(head: &Parts) -> bool {
+    head.version == Version::HTTP_11
+        && head
+            .headers
+            .get(EXPECT)
+            .is_some_and(|value| value.as_bytes().eq_ignore_ascii_case(b"100-continue"))
 }
 
 /// Discard an unread upload without collecting its frames or reserving a render slot.

@@ -3,6 +3,7 @@
 use std::collections::BTreeMap;
 
 use axum::body::{Body, Bytes};
+use http_body_util::BodyExt;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::UnixStream;
 use tokio::time::{Instant, timeout_at};
@@ -26,7 +27,7 @@ fn form_error(error: multer::Error) -> Failure {
 
 /// Reads the JSON manifest and named image parts without converting the compressed bytes.
 pub async fn binary_request(
-    body: Body,
+    body: &mut Body,
     content_type: &str,
     maximum_bytes: usize,
 ) -> Result<Payload, Failure> {
@@ -37,7 +38,7 @@ pub async fn binary_request(
             .for_field("request", MAX_REQUEST_BYTES as u64),
     );
     let mut form =
-        multer::Multipart::with_constraints(body.into_data_stream(), boundary, constraints);
+        multer::Multipart::with_constraints(BodyExt::into_data_stream(body), boundary, constraints);
     let invalid = Failure::new(400, "invalid_request");
     let mut manifest = None;
     let mut images = BTreeMap::new();
