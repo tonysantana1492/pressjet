@@ -121,6 +121,7 @@ impl Server {
             .expect("an address")
             .port();
         let capture_access_log = variables.contains(&("PRESSJET_ACCESS_LOG", "true"));
+        let capture_failures = variables.contains(&("PRESSJET_LOG_FAILURES", "true"));
         let mut command = Command::new(BINARY);
 
         command
@@ -137,7 +138,7 @@ impl Server {
             .env("PRESSJET_ACCESS_LOG", "false")
             .env("PRESSJET_MAX_CONCURRENT_PER_KEY", "64")
             .stdout(if capture_access_log { Stdio::piped() } else { Stdio::null() })
-            .stderr(Stdio::null());
+            .stderr(if capture_failures { Stdio::piped() } else { Stdio::null() });
 
         if !variables
             .iter()
@@ -4747,6 +4748,80 @@ fn signs_at_b_t_through_the_configured_time_stamp_authority() {
     let report = pressjet_pades::validate(&signed.body, &policy, Some(pki.as_ref())).unwrap();
     assert!(report.valid, "{report:#?}");
     assert_eq!(report.signatures[0].level, Some(pressjet_pades::Level::BT));
+}
+
+#[test]
+fn long_term_signing_uses_configured_trust_anchors() {
+    use der::Encode;
+    use pressjet_pades::pdf::inspect::EntryKind;
+
+    let pki = std::sync::Arc::new(pressjet_pades::testkit::TestPki::new());
+    let url = time_stamp_authority(pki.clone());
+    let mut untrusted =
+        signing_server(&[("PRESSJET_TSA_URL", &url), ("PRESSJET_LOG_FAILURES", "true")]);
+    let pdf = untrusted.post("/v1/generate", &generate_body("Long-term signature"));
+    assert_eq!(pdf.status, 200);
+    let sign = |server: &Server, level: &str| {
+        server.post(
+            "/v1/sign",
+            &json!({ "version": 1, "pdf": STANDARD.encode(&pdf.body), "signature": { "name": "Ada", "reason": "Approved", "level": level } }),
+        )
+    };
+
+    // The TSA sends its issuing CA but omits its root. Pin the TSA leaf to test the
+    // configured trust store without needing an HTTP revocation responder.
+    let failed = sign(&untrusted, "B-LT");
+    assert_eq!(failed.status, 502);
+    let problem = failed.json();
+    assert_eq!(problem["code"], "signature_completion_failed");
+    assert!(problem.get("reason").is_none());
+    untrusted.child.kill().unwrap();
+    untrusted.child.wait().unwrap();
+    let stderr = std::io::BufReader::new(untrusted.child.stderr.take().unwrap());
+    let details = stderr
+        .lines()
+        .map_while(Result::ok)
+        .filter_map(|line| serde_json::from_str::<Value>(&line).ok())
+        .find(|line| line["requestId"] == problem["requestId"])
+        .expect("a diagnostic for the failed request");
+    assert_eq!(details["code"], problem["code"]);
+    assert_eq!(details["level"], "B-LT");
+    assert!(details["reason"].as_str().unwrap().contains("no path from"));
+
+    let identity = pressjet_engine::Identity::from_pkcs12(SIGNER_P12, "pressjet-test").unwrap();
+    let signer = &identity.certificates[identity.signer];
+    let tsa = pki.tsa.certificate.to_der().unwrap();
+    let pem = [signer.as_slice(), tsa.as_slice()]
+        .map(|der| {
+            let body = STANDARD.encode(der);
+            format!("-----BEGIN CERTIFICATE-----\n{body}\n-----END CERTIFICATE-----\n")
+        })
+        .concat();
+    let file = std::env::temp_dir().join(format!("pressjet-sign-trust-{}.pem", std::process::id()));
+    std::fs::write(&file, &pem).unwrap();
+    let trusted = signing_server(&[
+        ("PRESSJET_TSA_URL", &url),
+        ("PRESSJET_TRUST_ANCHORS", file.to_str().unwrap()),
+    ]);
+    std::fs::remove_file(file).unwrap();
+
+    let trust = pressjet_pades::TrustStore::from_bytes(pem.as_bytes()).unwrap();
+    let policy = pressjet_pades::ValidationPolicy::new(trust);
+    for (level, archive) in [("B-LT", false), ("B-LTA", true)] {
+        let signed = sign(&trusted, level);
+        assert_eq!(signed.status, 200, "{level}: {}", String::from_utf8_lossy(&signed.body));
+        let document = lopdf::Document::load_mem(&signed.body).unwrap();
+        let data = pressjet_pades::pdf::dss::read(&document);
+        assert!(data.certificates.contains(signer), "{level}");
+        assert!(data.certificates.contains(&tsa), "{level}");
+        let report = pressjet_pades::validate(&signed.body, &policy, None).unwrap();
+        assert!(report.valid, "{level}: {report:#?}");
+        assert_eq!(
+            report.signatures.iter().any(|entry| entry.kind == EntryKind::DocumentTimestamp),
+            archive,
+            "{level}",
+        );
+    }
 }
 
 fn ticket_key() -> String {

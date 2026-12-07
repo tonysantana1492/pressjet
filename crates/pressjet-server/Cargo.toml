@@ -52,6 +52,7 @@ csv = "1.4"
 dlmalloc = { version = "0.2", features = ["global"] }
 
 [dev-dependencies]
+der = "0.8"
 pressjet-pades = { workspace = true, features = ["testkit"] }
 lopdf.workspace = true
 tokio = { version = "1", features = ["test-util"] }

@@ -78,6 +78,10 @@ Configuration for levels above B-B:
 | `PRESSJET_TSA_URL` | The RFC 3161 time-stamp authority. The server reaches no other host for time-stamps. |
 | `PRESSJET_TSA_AUTHORIZATION` | An `Authorization` header value for a commercial TSA. |
 | `PRESSJET_REVOCATION_HOSTS` | Comma-separated OCSP and CRL hosts the server may contact for B-LT and B-LTA. Unset: the hosts your own certificates name. |
+| `PRESSJET_TRUST_ANCHORS` | PEM file with anchors for both the document signer and TSA chains at B-LT and B-LTA. When unset, completion uses self-issued certificates carried by the signatures or stored in the PDF's validation data. |
+
+Set `PRESSJET_LOG_FAILURES=true` to log the reason for a completion failure with its request ID
+on standard error.
 
 ## Validate
 
