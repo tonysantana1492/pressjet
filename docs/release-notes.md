@@ -18,7 +18,19 @@ The latest tagged GitHub release is **v0.1.0-beta.9**. The documentation site bu
 | MCP Registry | `dev.pressjet/pressjet` `0.1.0-beta.9` (latest) | [Registry record](https://registry.modelcontextprotocol.io/v0.1/servers?search=dev.pressjet%2Fpressjet) |
 | `main` | Source build | [Rust build](guides/rust.md) · [Deployment](self-hosting.md) · [Capability catalog](capabilities.md) |
 
-## Published release · Beta 9 { #pressjet-beta-9 }
+## Beta 10 { #pressjet-beta-10 }
+
+Beta 10 fixes PAdES B-LT and B-LTA signing with DigiCert and other time-stamp authorities that
+need a configured trust anchor. Set `PRESSJET_TRUST_ANCHORS` to the PEM bundle for the signer and
+TSA chains. Set `PRESSJET_LOG_FAILURES=true` to record a completion failure's cause and request ID.
+See [PDF signatures](pdf-signatures.md).
+
+The server now preserves `413` and overload responses during bounded uploads. HTTP/1.1 clients can
+use `Expect: 100-continue` to get a refusal before sending a large body. This release also updates
+`serde_json` to address RUSTSEC-2026-0649 and RUSTSEC-2026-0650.
+See the [Beta 10 changelog](changelog.md#010-beta10) and [HTTP error guide](errors.md).
+
+## Earlier release · Beta 9 { #pressjet-beta-9 }
 
 Beta 9 adds HarfRust typography with bidi text and hyphenation, layout inspection, the overlay
 API, a versioned template registry with PostgreSQL tenancy, quotas and usage, and the three

@@ -1,6 +1,6 @@
 # pressjet
 
-**Beta 9** · [Documentation](https://pressjet.dev/docs/sdks/typescript/) · [What PressJet does](https://pressjet.dev/docs/features/)
+**Beta 10** · [Documentation](https://pressjet.dev/docs/sdks/typescript/) · [What PressJet does](https://pressjet.dev/docs/features/)
 
 The official TypeScript and JavaScript SDK for [PressJet](https://pressjet.dev/), self-hosted PDF
 infrastructure. Build documents with plain functions, JSX or HTML and render them locally in Node.js
@@ -15,7 +15,7 @@ own database. The package also installs the `pressjet` CLI and its MCP server.
 ## Install
 
 ```sh
-npm install pressjet@0.1.0-beta.9
+npm install pressjet@0.1.0-beta.10
 ```
 
 ## Export a PDF locally in Node.js
@@ -32,11 +32,12 @@ const invoice = document({ title: "Invoice 42" }, page({}, text({}, "Invoice 42"
 await writeFile("invoice-42.pdf", await renderLocal(invoice));
 ```
 
-For local rendering on Linux, also install the platform package from the same release:
+To install the native Linux package from GitHub Releases manually, use the archive for your architecture.
 
 ```sh
 arch=$(node -p 'process.arch')
-npm install "$release/pressjet-linux-$arch-0.1.0-beta.9.tgz"
+release=https://github.com/tonysantana1492/pressjet/releases/download/v0.1.0-beta.10
+npm install "$release/pressjet-linux-$arch-0.1.0-beta.10.tgz"
 ```
 
 `pressjet-linux-<arch>` holds the glibc build (glibc 2.28 or later) and
