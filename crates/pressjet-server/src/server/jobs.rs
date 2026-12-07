@@ -374,8 +374,6 @@ impl App {
                     }
                 };
 
-                exchange.bytes_out = Some(pdf.len());
-
                 let body = self.admitted_answer(&key, admission, pdf, deadline).await?;
                 let mut response = with_body(StatusCode::OK, "application/pdf", body);
 
