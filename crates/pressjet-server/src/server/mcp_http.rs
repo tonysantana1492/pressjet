@@ -222,7 +222,6 @@ impl App {
             let body = if parts.method == Method::HEAD {
                 Body::empty()
             } else {
-                exchange.bytes_out = Some(size);
                 transfer(chunks(file.bytes), self.admit(&key)?)
             };
             let mut response = with_body(OK, file.mime, body);

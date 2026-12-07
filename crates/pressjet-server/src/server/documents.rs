@@ -693,7 +693,6 @@ impl App {
                 let admission = Arc::new(self.admit(&key)?);
                 let deadline = tokio::time::Instant::now() + self.config.timeout;
                 let pdf = documents.pdf(&stored).await?;
-                exchange.bytes_out = Some(pdf.len());
                 let body = self.admitted_answer(&key, admission, pdf, deadline).await?;
                 let mut response = with_body(StatusCode::OK, "application/pdf", body);
                 response.headers_mut().insert(

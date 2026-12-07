@@ -120,6 +120,7 @@ impl Server {
             .local_addr()
             .expect("an address")
             .port();
+        let capture_access_log = variables.contains(&("PRESSJET_ACCESS_LOG", "true"));
         let mut command = Command::new(BINARY);
 
         command
@@ -135,7 +136,7 @@ impl Server {
             .env("PRESSJET_METRICS_TOKEN", METRICS_TOKEN)
             .env("PRESSJET_ACCESS_LOG", "false")
             .env("PRESSJET_MAX_CONCURRENT_PER_KEY", "64")
-            .stdout(Stdio::null())
+            .stdout(if capture_access_log { Stdio::piped() } else { Stdio::null() })
             .stderr(Stdio::null());
 
         if !variables
@@ -1907,6 +1908,11 @@ impl Raw {
         )
         .expect("a request head");
         stream.write_all(body).expect("a request body");
+
+        Self::receive(stream)
+    }
+
+    fn receive(mut stream: std::net::TcpStream) -> Raw {
         stream.set_read_timeout(Some(Duration::from_secs(60))).expect("a timeout");
 
         // One byte at a time, so nothing of the body is taken off the connection.
@@ -1980,9 +1986,31 @@ fn admission_is_held_until_the_body_is_read() {
     // The key's one request is still being written, so it is still in progress.
     assert_eq!(server.metric("pressjet_requests_admitted"), 1.0);
 
-    let second = server.post("/v1/generate", &generate_body("while held"));
+    let invoice = json!({
+        "version": 1,
+        "html": format!("<h1>Invoice</h1><!--{}-->", " ".repeat(1_500_000)),
+    });
+    let second = server.post("/v1/html", &invoice);
 
     assert_eq!((second.status, second.json()["code"].as_str()), (429, Some("rate_limited")));
+    assert_eq!(second.header("retry-after"), "1");
+
+    // A client waiting for 100 Continue gets the final refusal before it uploads the invoice.
+    use std::io::Write;
+    let mut waiting =
+        std::net::TcpStream::connect(server.origin.trim_start_matches("http://")).unwrap();
+    write!(
+        waiting,
+        "POST /v1/html HTTP/1.1\r\nHost: x\r\nAuthorization: Bearer {KEY}\r\n\
+         Content-Type: application/json\r\nExpect: 100-continue\r\nContent-Length: {}\r\n\r\n",
+        invoice.to_string().len()
+    )
+    .unwrap();
+    let mut refused = Raw::receive(waiting);
+    assert_eq!(refused.status, 429);
+    assert_eq!(refused.header("retry-after"), "1");
+    let refusal = refused.read(refused.length());
+    assert_eq!(serde_json::from_slice::<Value>(&refusal).unwrap()["code"], "rate_limited");
 
     // Once the client has the whole answer the key is free again.
     assert_eq!(held.finish(0), held.length());
@@ -2194,9 +2222,10 @@ fn two_keys(name: &str, variables: &[(&str, &str)]) -> (Server, String, String) 
 
 #[test]
 fn one_key_at_its_byte_cap_does_not_delay_another_keys_answer() {
-    let (server, first, second) = two_keys(
+    let (mut server, first, second) = two_keys(
         "byte-cap",
         &[
+            ("PRESSJET_ACCESS_LOG", "true"),
             ("PRESSJET_MAX_QUEUE", "8"),
             ("PRESSJET_MAX_REQUEST_BYTES", "33554432"),
             ("PRESSJET_MAX_RESPONSE_BYTES", "20971520"),
@@ -2232,11 +2261,26 @@ fn one_key_at_its_byte_cap_does_not_delay_another_keys_answer() {
     });
 
     assert_eq!((over_status, over_retry.as_str()), (429, "1"));
+    let refused_body = over.read(over.length());
     assert_eq!(
-        serde_json::from_slice::<Value>(&over.read(over.length())).expect("a problem")["code"],
+        serde_json::from_slice::<Value>(&refused_body).expect("a problem")["code"],
         "rate_limited"
     );
     assert_eq!(more, 429);
+
+    // The answer budget was checked after rendering, but the log counts the smaller problem body.
+    server.child.kill().expect("stop the test server");
+    server.child.wait().expect("wait for the test server");
+    let stdout = server.child.stdout.take().expect("capture the access log");
+    let request_id = over.header("x-request-id");
+    let refusal = std::io::BufReader::new(stdout)
+        .lines()
+        .map_while(Result::ok)
+        .filter_map(|line| serde_json::from_str::<Value>(&line).ok())
+        .find(|entry| entry["requestId"] == request_id)
+        .expect("the refused request's log entry");
+    assert_eq!(refusal["status"], 429);
+    assert_eq!(refusal["bytesOut"], refused_body.len());
 }
 
 #[test]

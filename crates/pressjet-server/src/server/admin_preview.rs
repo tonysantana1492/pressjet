@@ -137,8 +137,6 @@ impl App {
             )
             .await?;
 
-        exchange.bytes_out = Some(bytes.len());
-
         let body = self.admitted_answer(&key, admission, bytes, deadline).await?;
 
         Ok(with_body(StatusCode::OK, Operation::Preview.content_type(), body))

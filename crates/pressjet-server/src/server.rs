@@ -13,9 +13,11 @@ mod jobs;
 mod mcp_http;
 mod ticket_http;
 use std::collections::HashMap;
+use std::future::poll_fn;
+use std::pin::Pin;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::{Instant, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use axum::Router;
 use axum::body::{Body, to_bytes};
@@ -23,12 +25,14 @@ use axum::extract::{Request, State};
 use axum::http::header::{
     ACCESS_CONTROL_ALLOW_HEADERS, ACCESS_CONTROL_ALLOW_METHODS, ACCESS_CONTROL_ALLOW_ORIGIN,
     ACCESS_CONTROL_EXPOSE_HEADERS, ACCESS_CONTROL_MAX_AGE, ALLOW, AUTHORIZATION, CACHE_CONTROL,
-    CONTENT_LENGTH, CONTENT_TYPE, ORIGIN, RETRY_AFTER, VARY, WWW_AUTHENTICATE,
+    CONTENT_LENGTH, CONTENT_TYPE, EXPECT, ORIGIN, RETRY_AFTER, VARY, WWW_AUTHENTICATE,
 };
-use axum::http::{HeaderMap, HeaderName, HeaderValue, Method, StatusCode};
+use axum::http::request::Parts;
+use axum::http::{HeaderMap, HeaderName, HeaderValue, Method, StatusCode, Version};
 use axum::response::Response;
 use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
+use hyper::body::Body as HttpBody;
 use pressjet_engine::{Operation, PAGE_SIZES, PROTOCOL_VERSION, font_families};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -52,6 +56,7 @@ const ERRORS_URL: &str = "https://github.com/tonysantana1492/pressjet/blob/main/
 const EXPOSED: &str =
     "x-request-id, ratelimit-limit, ratelimit-remaining, ratelimit-reset, retry-after";
 const VERSION: &str = env!("CARGO_PKG_VERSION");
+const REFUSAL_DRAIN_TIMEOUT: Duration = Duration::from_secs(1);
 
 pub struct App {
     pub config: Arc<Config>,
@@ -130,7 +135,7 @@ struct Exchange {
     ticket: Option<Claims>,
     rate: Option<Decision>,
     bytes_in: usize,
-    bytes_out: Option<usize>,
+    head: bool,
     /// The methods a 405 answer names.
     allow: &'static str,
     /// Whether the refusal is one that waiting does not cure (a used-up quota), so a 429 carries
@@ -785,8 +790,34 @@ impl App {
     }
 
     async fn render(&self, request: Request, exchange: &mut Exchange) -> Result<Response, Failure> {
-        // Borrow the head and take the body apart from it: the headers are read after the body.
-        let (head, body) = request.into_parts();
+        let (head, mut body) = request.into_parts();
+        let result = self.render_request(&head, &mut body, exchange).await;
+
+        // Capacity refusals can leave an upload in flight. Keep reading within a short budget
+        // so the client can finish sending it and receive the problem and Retry-After.
+        if matches!(&result, Err(failure) if matches!(failure.status, 429 | 503))
+            && !body.is_end_stream()
+            // Polling would make Hyper send 100 Continue and invite an unnecessary upload.
+            && !(head.version == Version::HTTP_11
+                && head.headers.get(EXPECT).is_some_and(|value| {
+                    value.as_bytes().eq_ignore_ascii_case(b"100-continue")
+                }))
+        {
+            let limit = exchange.key.as_ref().map_or(self.config.maximum_request_bytes, |key| {
+                self.plan_request_bytes(key, self.config.maximum_request_bytes)
+            });
+            discard_refused_body(&mut body, limit, self.config.body_timeout).await;
+        }
+
+        result
+    }
+
+    async fn render_request(
+        &self,
+        head: &Parts,
+        body: &mut Body,
+        exchange: &mut Exchange,
+    ) -> Result<Response, Failure> {
         let path = head.uri.path();
         let method = &head.method;
         let headers = &head.headers;
@@ -878,6 +909,7 @@ impl App {
             config.maximum_request_bytes
         };
         let body_limit = self.plan_request_bytes(&key, body_limit);
+        let body = std::mem::take(body);
         let mut payload = tokio::time::timeout(config.body_timeout, async {
             if multipart {
                 crate::html::binary_request(body, content_type, body_limit).await
@@ -1011,8 +1043,6 @@ impl App {
             bytes
         };
 
-        exchange.bytes_out = Some(bytes.len());
-
         if let Some(counted) = counted
             && signing.is_none()
             && operation.content_type() == "application/pdf"
@@ -1029,7 +1059,6 @@ impl App {
             let reserved = self.reserve_answer(&key, documents::MAX_ANSWER_BYTES, deadline).await?;
             let saved =
                 self.store_render(documents, &key, bytes, storage, idempotency.as_ref()).await?;
-            exchange.bytes_out = Some(saved.json().len());
             saved.response(Body::new(Admitted::new(Slices::new(saved.json()), admission, reserved)))
         } else {
             let (status, content_type, bytes) = if signing.is_some() {
@@ -1232,6 +1261,16 @@ impl App {
         }
 
         if self.config.access_log {
+            // Log the selected HTTP body, including problem documents, after all admission
+            // decisions. A HEAD response has no body even when it advertises a length.
+            let bytes_out =
+                if exchange.head {
+                    Some(0)
+                } else {
+                    response.body().size_hint().exact().or_else(|| {
+                        response.headers().get(CONTENT_LENGTH)?.to_str().ok()?.parse().ok()
+                    })
+                };
             let line = serde_json::json!({
                 "ts": now_ms() as u64,
                 "requestId": exchange.request_id,
@@ -1241,7 +1280,7 @@ impl App {
                 "status": status,
                 "ms": (elapsed.as_secs_f64() * 1000.0 * 10.0).round() / 10.0,
                 "bytesIn": exchange.bytes_in,
-                "bytesOut": exchange.bytes_out,
+                "bytesOut": bytes_out,
                 "ticket": exchange.ticket.is_some(),
             });
 
@@ -1250,6 +1289,26 @@ impl App {
 
         response
     }
+}
+
+/// Discard an unread upload without collecting its frames or reserving a render slot.
+async fn discard_refused_body(body: &mut Body, mut remaining: usize, body_timeout: Duration) {
+    if body.size_hint().lower() > remaining as u64 {
+        return;
+    }
+
+    let _ = tokio::time::timeout(body_timeout.min(REFUSAL_DRAIN_TIMEOUT), async {
+        while remaining > 0 {
+            let Some(Ok(frame)) = poll_fn(|cx| Pin::new(&mut *body).poll_frame(cx)).await else {
+                break;
+            };
+            if let Some(data) = frame.data_ref() {
+                let Some(bytes) = remaining.checked_sub(data.len()) else { break };
+                remaining = bytes;
+            }
+        }
+    })
+    .await;
 }
 
 /// The render ticket a request presents, in the `ticket` query parameter (a link) or as its
@@ -1342,7 +1401,7 @@ async fn handle(State(app): State<Arc<App>>, request: Request) -> Response {
         ticket: None,
         rate: None,
         bytes_in: 0,
-        bytes_out: None,
+        head: method == Method::HEAD,
         allow: "POST, OPTIONS",
         final_refusal: false,
     };
@@ -1543,6 +1602,39 @@ pub(crate) async fn complete_signature(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test(start_paused = true)]
+    async fn refusal_drain_stops_at_its_size_limit() {
+        use axum::body::Bytes;
+        use futures_util::StreamExt;
+        use std::convert::Infallible;
+
+        let chunk = Ok::<_, Infallible>(Bytes::from_static(b"hello"));
+        let frames = futures_util::stream::iter([chunk]).chain(futures_util::stream::pending());
+        let mut body = Body::from_stream(frames);
+        let start = tokio::time::Instant::now();
+
+        discard_refused_body(&mut body, 5, Duration::from_secs(10)).await;
+        assert_eq!(tokio::time::Instant::now(), start);
+
+        let mut oversized = Body::from("hello");
+        discard_refused_body(&mut oversized, 4, Duration::from_secs(10)).await;
+        assert_eq!(oversized.size_hint().exact(), Some(5));
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn refusal_drain_has_a_short_deadline() {
+        use axum::body::Bytes;
+        use std::convert::Infallible;
+
+        for timeout in [Duration::from_millis(125), Duration::from_secs(10)] {
+            let frames = futures_util::stream::pending::<Result<Bytes, Infallible>>();
+            let mut body = Body::from_stream(frames);
+            let start = tokio::time::Instant::now();
+            discard_refused_body(&mut body, 10, timeout).await;
+            assert_eq!(start.elapsed(), timeout.min(REFUSAL_DRAIN_TIMEOUT));
+        }
+    }
 
     #[test]
     fn same_bytes_matches_only_the_whole_value() {
