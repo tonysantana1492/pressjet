@@ -1,6 +1,6 @@
 # Release notes and availability
 
-What each PressJet release contains and which version each package registry carries. Beta 10 is on GitHub Releases, the server image, npm, crates.io and the Go module. The [changelog](changelog.md) lists every change.
+What each PressJet release contains and which version each package registry carries. Beta 10 is on GitHub Releases, the server image, npm, PyPI, crates.io and the Go module; the [changelog](changelog.md) lists every change.
 
 The latest tagged GitHub release is **v0.1.0-beta.10**. The documentation site builds from
 `main`. Pin deployments and SDKs to an artifact version.
@@ -11,11 +11,11 @@ The latest tagged GitHub release is **v0.1.0-beta.10**. The documentation site b
 | GitHub binary and SDK archives, release OCI image | Beta 10 prerelease | [Artifacts](https://github.com/tonysantana1492/pressjet/releases/tag/v0.1.0-beta.10) · [Install](beta.md) |
 | npm `pressjet` | `0.1.0-beta.10` (`latest` tag), with native packages for Linux glibc, Linux musl and macOS | `npm install pressjet@0.1.0-beta.10`. [Registry metadata](https://registry.npmjs.org/pressjet) |
 | npm `@pressjet/wasm` | `0.1.0-beta.10` (`latest` tag) | `npm install @pressjet/wasm@0.1.0-beta.10`. [Registry metadata](https://registry.npmjs.org/@pressjet%2fwasm) |
-| Python | Beta 10 wheels and source on GitHub Releases. PyPI carries `0.1.0b9` while uploads are paused. | [Install the Beta 10 wheel](beta.md#choose-an-sdk) · [PyPI status](https://stspg.io/sr6wl79zqlcl) |
+| PyPI | `0.1.0b10` | `python -m pip install pressjet==0.1.0b10`. [Files and provenance](https://pypi.org/project/pressjet/0.1.0b10/) |
 | Go | `sdks/go/v0.1.0-beta.10` | [Module proxy metadata](https://proxy.golang.org/github.com/tonysantana1492/pressjet/sdks/go/@v/v0.1.0-beta.10.info) · [Install](beta.md#choose-an-sdk) |
 | PHP | Beta 10 ZIP through GitHub Releases | Use the Composer path repository in the [install guide](beta.md#choose-an-sdk). |
 | crates.io | `pressjet`, `pressjet-engine`, `pressjet-html` and `pressjet-pades` at `0.1.0-beta.10` | [Rust facade](https://docs.rs/pressjet/0.1.0-beta.10/pressjet/) · [Engine](https://docs.rs/pressjet-engine/0.1.0-beta.10/pressjet_engine/) · [HTML](https://docs.rs/pressjet-html/0.1.0-beta.10/pressjet_html/) · [PAdES](https://docs.rs/pressjet-pades/0.1.0-beta.10/pressjet_pades/) · [Rust guide](guides/rust.md) |
-| MCP Registry | `dev.pressjet/pressjet` `0.1.0-beta.9` (latest) | [Registry record](https://registry.modelcontextprotocol.io/v0.1/servers?search=dev.pressjet%2Fpressjet) |
+| MCP Registry | `dev.pressjet/pressjet` `0.1.0-beta.10` (latest) | [Registry record](https://registry.modelcontextprotocol.io/v0.1/servers?search=dev.pressjet%2Fpressjet) |
 | `main` | Source build | [Rust build](guides/rust.md) · [Deployment](self-hosting.md) · [Capability catalog](capabilities.md) |
 
 ## Beta 10 { #pressjet-beta-10 }
