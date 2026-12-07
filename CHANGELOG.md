@@ -6,6 +6,8 @@ All notable changes are listed here. The format follows
 
 ## Unreleased
 
+## 0.1.0-beta.10
+
 ### Changed
 
 - The documentation site publishes this changelog at `/docs/changelog/`, and the site's
@@ -14,6 +16,21 @@ All notable changes are listed here. The format follows
   signer pages), the **Signing API** (agreements stored in your own database) and **PressJet
   Cloud** (the self-hosted e-signature platform). Every shipped feature is labelled Beta, like the rest of the product.
 - The product name is written PressJet everywhere.
+- The website adds a searchable template catalog with 31 starter templates and a quickstart for users and agents.
+
+### Fixed
+
+- `POST /v1/sign` uses `PRESSJET_TRUST_ANCHORS` to complete PAdES B-LT and B-LTA signatures with
+  TSA chains that need a configured anchor, including DigiCert. With `PRESSJET_LOG_FAILURES=true`,
+  completion failures log their cause and request ID.
+- The render server drains unread uploads within a size and time limit when returning a `413`,
+  `429` or `503`. An HTTP/1.1 client waiting for `100 Continue` can receive the final refusal before
+  sending the body. Overload responses retain `Retry-After`.
+- The website's sample HTML invoice has aligned totals and consistent spacing between rows.
+
+### Security
+
+- Updated `serde_json` to 1.0.157 to address RUSTSEC-2026-0649 and RUSTSEC-2026-0650.
 
 ## 0.1.0-beta.9
 
