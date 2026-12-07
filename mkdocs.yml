@@ -127,7 +127,7 @@ nav:
       - Glossary: glossary.md
       - Changelog: changelog.md
       - Release notes: release-notes.md
-      - Upgrade from Beta 7 to Beta 9: upgrade.md
+      - Upgrade PressJet: upgrade.md
       - Licensing: licensing.md
       - Contribution guide: https://github.com/tonysantana1492/pressjet/blob/main/CONTRIBUTING.md
 not_in_nav: |
@@ -162,7 +162,7 @@ markdown_extensions:
       permalink: true
       toc_depth: 2
 extra:
-  published_version: 0.1.0-beta.9
+  published_version: 0.1.0-beta.10
   # Header links. `match` lists the source paths that mark a link as the current section.
   sections:
     - title: Guides

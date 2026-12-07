@@ -207,7 +207,7 @@ act on the report it prints.
 - [Glossary](https://pressjet.dev/docs/glossary/)
 - [Changelog](https://pressjet.dev/docs/changelog/)
 - [Release notes](https://pressjet.dev/docs/release-notes/)
-- [Upgrade from Beta 7 to Beta 9](https://pressjet.dev/docs/upgrade/)
+- [Upgrade PressJet](https://pressjet.dev/docs/upgrade/)
 - [Licensing](https://pressjet.dev/docs/licensing/)
 
 ## Template catalog

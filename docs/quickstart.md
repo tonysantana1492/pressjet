@@ -1,6 +1,6 @@
 # Generate your first PDF
 
-Run the **Beta 9** API with Docker, OpenSSL and curl. You will send one HTML invoice and save the PDF locally.
+Run the **Beta 10** API with Docker, OpenSSL and curl. You will send one HTML invoice and save the PDF locally.
 
 [Try the Playground](https://pressjet.dev/playground/){ .pj-action }
 [Install the Linux binary](beta.md#print-your-first-pdf){ .pj-action }
@@ -14,7 +14,7 @@ export PRESSJET_API_KEY="$(openssl rand -hex 32)"
 docker run --rm --detach --name pressjet-quickstart \
   --publish 127.0.0.1:8080:8080 \
   --env PRESSJET_API_KEY \
-  ghcr.io/tonysantana1492/pressjet:0.1.0-beta.9
+  ghcr.io/tonysantana1492/pressjet:0.1.0-beta.10
 ```
 
 Check that the service is ready. A successful response includes `"status":"ok"`.
@@ -83,7 +83,7 @@ Open `invoice.pdf`. You should see one A4 page with the invoice title, line item
 
 ## 3. Use it in your app
 
-Send your finished HTML to [the API](http-api.md), build a [native document](document-format.md) from application data, or bind data to a [reusable template](templates.md). Use the [Beta 9 OpenAPI contract](https://github.com/tonysantana1492/pressjet/blob/v0.1.0-beta.9/spec/openapi.yaml) for the exact routes supported by the image in this guide.
+Send your finished HTML to [the API](http-api.md), build a [native document](document-format.md) from application data, or bind data to a [reusable template](templates.md). Use the [Beta 10 OpenAPI contract](https://github.com/tonysantana1492/pressjet/blob/v0.1.0-beta.10/spec/openapi.yaml) for the exact routes supported by the image in this guide.
 
 When you finish testing, stop the container with `docker stop pressjet-quickstart`.
 

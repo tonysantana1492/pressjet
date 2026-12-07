@@ -272,7 +272,15 @@ def upgrade_page():
     bullets = re.sub(r"\]\((?!https?://|#)(docs/)?([^)]+)\)",
                      lambda m: f"]({m[2]})" if m[1] else f"](../{m[2]})", bullets)
     return (
-        "# Upgrade from Beta 7 to Beta 9\n\n"
+        "# Upgrade PressJet\n\n"
+        "## Beta 9 to Beta 10\n\n"
+        "Update to the [Beta 10 server image or executable](beta.md). HTTP clients can keep\n"
+        "their current SDK when they connect to an upgraded server. Update the package if it\n"
+        "supplies the executable you run.\n\n"
+        "For B-LT or B-LTA signing, make sure the PEM file in `PRESSJET_TRUST_ANCHORS` contains\n"
+        "anchors for the document signer and the time-stamp authority. Enable\n"
+        "`PRESSJET_LOG_FAILURES=true` to log the reason and request ID if completion fails.\n\n"
+        "## Beta 7 to Beta 9\n\n"
         "Beta 9 is a drop-in upgrade for most deployments. Read the changes below before upgrading a\n"
         "server, an SDK or a pipeline that parses PressJet's output: each one can change behaviour your\n"
         "code relies on. This list is generated from the entries marked **Breaking** in the\n"
@@ -281,7 +289,7 @@ def upgrade_page():
         "2. Check each change below against your configuration and code.\n"
         "3. Render a sample of your real documents with both versions and compare them, as in\n"
         "   [verify before switching](migrations/verify.md).\n\n"
-        f"## Breaking changes in Beta 9 ({len(items)})\n\n" + bullets + "\n"
+        f"### Breaking changes in Beta 9 ({len(items)})\n\n" + bullets + "\n"
     )
 
 

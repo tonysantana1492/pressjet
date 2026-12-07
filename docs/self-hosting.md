@@ -9,7 +9,7 @@ non-root user.
 [Configure a server](guides/server-configuration.md){ .pj-action }
 [Set up signing](signing.md){ .pj-action }
 
-The commands under **Run it** use the published Beta 9 image. The configuration reference covers the current source tree. Check `pressjet serve --help` and `GET /v1/info` against your installed build when applying an example.
+The commands under **Run it** use the published Beta 10 image. The configuration reference covers the current source tree. Check `pressjet serve --help` and `GET /v1/info` against your installed build when applying an example.
 
 ## Run it
 
@@ -18,7 +18,7 @@ export PRESSJET_API_KEY="$(openssl rand -hex 32)"
 docker run -d --name pressjet -p 127.0.0.1:8080:8080 \
   --read-only --memory 1g --cpus 2 \
   -e PRESSJET_API_KEY \
-  ghcr.io/tonysantana1492/pressjet:0.1.0-beta.9
+  ghcr.io/tonysantana1492/pressjet:0.1.0-beta.10
 ```
 
 `GET /health` returns `200` with `status` set to `ok`. The image's `HEALTHCHECK` uses

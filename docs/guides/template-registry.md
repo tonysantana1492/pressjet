@@ -29,7 +29,7 @@ mkdir templates
 cp invoice.template.json templates/invoice.template.json
 docker run --rm -p 127.0.0.1:8080:8080 -e PRESSJET_API_KEY \
   -e PRESSJET_TEMPLATE_DIR=/templates -v "$PWD/templates:/templates:ro" \
-  ghcr.io/tonysantana1492/pressjet:0.1.0-beta.9
+  ghcr.io/tonysantana1492/pressjet:0.1.0-beta.10
 ```
 
 ```bash
