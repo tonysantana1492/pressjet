@@ -129,7 +129,7 @@ function refresh() {
       if (item.thumbnail) URL.revokeObjectURL(item.thumbnail);
       invalidateOutput();
       refresh();
-      (list.children[Math.min(index, items.length - 1)]?.querySelector("[data-action=remove]") ?? byId("add-pdfs")).focus();
+      (list.children[Math.min(index, items.length - 1)]?.querySelector("[data-action=remove]") ?? byId("select-pdfs")).focus();
       status(`Removed ${file.name}.`);
     });
     preview.disabled = !info;
@@ -151,8 +151,9 @@ function refresh() {
   if (totalBytes() > maxBytes) states.push("Over 16 MiB");
   if (totalPages() > maxPages) states.push("Over 200 pages");
   byId("packet-total").textContent = states.join(" · ");
-  byId("drop-copy").textContent = items.length ? "Drop more PDFs here." : "Drop PDFs here to start.";
+  byId("select-pdfs-label").textContent = items.length ? "Add more PDFs" : "Choose PDFs";
   byId("form-notice").hidden = !items.some(({info}) => info?.hasForm);
+  byId("packet-file-actions").hidden = items.length === 0;
   byId("combine").disabled = building || Boolean(outputUrl) || !compatible();
   byId("organize-pages").disabled = building || !compatible();
 }
@@ -232,7 +233,9 @@ function add(files) {
   }
   invalidateOutput();
   refresh();
-  status(accepted.length < files.length ? "Added files up to the 200-document limit." : "");
+  status(accepted.length < files.length
+    ? "Added files up to the 200-document limit."
+    : `Added ${accepted.length} ${accepted.length === 1 ? "PDF" : "PDFs"}.`);
   void checkInputs();
 }
 
@@ -298,7 +301,6 @@ async function combine() {
   }
 }
 
-byId("add-pdfs").addEventListener("click", () => byId("select-pdfs").click());
 byId("select-pdfs").addEventListener("change", (event) => {
   add(event.target.files);
   event.target.value = "";

@@ -1,6 +1,6 @@
 // Playground page: edit a sample as JSON data or HTML, render it with the WebAssembly engine
 // on this device, and preview or download the PDF. Nothing is uploaded.
-import { singleSelection } from "./common.js";
+import "./common.js";
 import { readAsset } from "./bench.js";
 import { prepareInvoiceData } from "./invoice-data.js";
 import { renderOnDevice } from "./render.js";
@@ -13,6 +13,8 @@ const $ = (selector) => document.querySelector(selector);
 const [examples, invoices] = await Promise.all([readAsset("examples.json"), readAsset("invoices.json")]);
 const slug = (name) => name.toLowerCase().replace(/[^a-z]+/g, "-");
 const textarea = $("#source");
+const tools = $("#playground-tools");
+const previewDelay = 650;
 // Monaco replaces the textarea once it loads; until then (or if it fails) the textarea is used.
 let monaco;
 const source = {
@@ -31,26 +33,22 @@ let pdfUrl;
 let pdfPreview;
 let totalPages;
 let selectedPage;
-let revision = 0;
+let previewRevision = 0;
+let draftRevision = 0;
+let activeRevision;
+let renderTimer;
+let renderRequested = false;
+let composing = false;
 let uploadId = 0;
 const thumbnails = mountThumbnails($("#page-thumbnails"), $("#thumbnail-list"), (number) => showPage(number));
 
 const exampleList = $("#examples");
-for (const [index, item] of examples.entries()) {
-  const button = document.createElement("button");
-  button.type = "button";
-  button.setAttribute("role", "radio");
-  button.setAttribute("aria-checked", String(index === 0));
-  button.textContent = item.kind === "invoice" ? "Invoice" : item.label ?? item.name;
-  if (item.label) button.setAttribute("aria-label", item.name);
-  button.dataset.example = index;
-  exampleList.append(button);
-}
-exampleList.hidden = false;
-const exampleChoice = singleSelection(exampleList, (button) => {
-  const item = examples[Number(button.dataset.example)];
+exampleList.replaceChildren(...examples.map(item => new Option(item.label ?? item.name)));
+exampleList.parentElement.hidden = false;
+exampleList.addEventListener("change", () => {
+  const item = examples[exampleList.selectedIndex];
   choose(item, item.kind === "invoice" ? input : "json");
-}, { initialize: false });
+});
 const inputButtons = [...document.querySelectorAll("#inputs button")];
 for (const button of inputButtons) button.addEventListener("click", () => choose(example, button.dataset.input));
 
@@ -63,11 +61,12 @@ let started = false;
 function choose(item, mode) {
   if (started && example === item && input === mode) return;
   uploadId++;
-  if (started) drafts.set(key(), source.value);
+  const isSwitching = started;
+  if (isSwitching) drafts.set(key(), source.value);
   started = true;
   example = item;
   input = mode;
-  exampleChoice.select(exampleList.children[examples.indexOf(item)], { notify: false });
+  exampleList.selectedIndex = examples.indexOf(item);
   for (const button of inputButtons) {
     const disabled = button.dataset.input === "html" && item.kind !== "invoice";
     button.disabled = disabled;
@@ -78,9 +77,10 @@ function choose(item, mode) {
   if (monaco) monaco.language = mode === "html" ? "html" : "json";
   $("#file-name").textContent = mode === "html" ? "invoice.html" : slug(item.name) + ".data.json";
   showSample();
+  if (isSwitching) scheduleRender();
 }
 function clearResult() {
-  revision++;
+  previewRevision++;
   pdfPreview?.close();
   pdfPreview = undefined;
   totalPages = undefined;
@@ -106,15 +106,37 @@ function showSample() {
   $("#proof").src = "../" + images[0];
   $("#proof").alt = example.name + ", page 1 of the sample PDF";
   $("#page-info").textContent = "Sample · first page";
-  setStatus("", "Sample preview · Press Render to generate the PDF on this device.");
+  setStatus("", "Preview updates automatically as you edit.");
 }
 function setStatus(state, text) {
   $("#led").className = "led " + state;
-  $("#status-text").textContent = text;
+  const status = $("#status-text");
+  if (status.textContent !== text) status.textContent = text;
+}
+function setDraftStatus(state, text) {
+  setStatus(state, pdfUrl ? text + " The preview shows the last rendered PDF." : text);
+}
+function scheduleRender() {
+  draftRevision++;
+  renderRequested = false;
+  clearTimeout(renderTimer);
+  $("#inspector").hidden = true;
+  $("#download").hidden = true;
+  $("#open-pdf").hidden = true;
+  setDraftStatus("run", "Preview update pending…");
+  if (!composing) renderTimer = setTimeout(render, previewDelay);
+}
+
+function startComposition() {
+  composing = true;
+}
+function endComposition() {
+  composing = false;
+  scheduleRender();
 }
 
 async function showPage(number, box, focus = false) {
-  const current = revision;
+  const current = previewRevision;
   if (!pdfUrl || !Number.isInteger(number) || number < 1 || number > (totalPages ?? Infinity)) return;
   selectedPage = number;
   thumbnails.update(pdfUrl, totalPages, selectedPage);
@@ -125,13 +147,13 @@ async function showPage(number, box, focus = false) {
   status.textContent = `Loading page ${number}…`;
   if (focus) $("#playground-preview").focus();
   try {
-    if (await pdfPreview.show(number, box) && current === revision) {
+    if (await pdfPreview.show(number, box) && current === previewRevision) {
       $("#rendered-page").hidden = false;
       $("#stage iframe").hidden = true;
       status.textContent = `Page ${number} of ${totalPages}`;
     }
   } catch {
-    if (current !== revision) return;
+    if (current !== previewRevision) return;
     $("#rendered-page").hidden = true;
     $("#stage iframe").hidden = false;
     $("#stage iframe").src = `${pdfUrl}#page=${number}`;
@@ -159,13 +181,17 @@ $("#go-to-page").addEventListener("submit", (event) => {
 });
 
 async function render() {
-  const button = $("#render");
-  if (button.disabled) return;
-  showSample();
-  const current = revision;
-  button.disabled = true;
-  $("#busy").hidden = false;
-  setStatus("run", "Rendering on this device…");
+  clearTimeout(renderTimer);
+  renderRequested = false;
+  if (composing) return;
+  const current = draftRevision;
+  if (activeRevision !== undefined) {
+    renderRequested = activeRevision !== current;
+    return;
+  }
+  activeRevision = current;
+  $("#busy").hidden = Boolean(pdfUrl);
+  setDraftStatus("run", "Rendering on this device…");
   try {
     let request;
     if (input === "html") request = { html: source.value };
@@ -174,7 +200,9 @@ async function render() {
       request = { template: example.template, data: example.kind === "invoice" ? prepareInvoiceData(data) : data };
     }
     const { pdf, elapsed, diagnostics = [], inspection } = await renderOnDevice({ ...request, inspect: true });
-    if (current !== revision) return;
+    if (current !== draftRevision) return;
+    const nextPage = Math.min(selectedPage ?? 1, inspection?.pages.length || 1);
+    clearResult();
     pdfUrl = URL.createObjectURL(new Blob([pdf], { type: "application/pdf" }));
     $("#proof").hidden = true;
     const frame = document.createElement("iframe");
@@ -183,6 +211,7 @@ async function render() {
     $("#stage").prepend(frame);
     $("#download").href = $("#open-pdf").href = pdfUrl;
     $("#download").download = slug(example.name) + ".pdf";
+    $("#download").hidden = false;
     $("#pdf-actions").hidden = false;
     $("#open-pdf").hidden = false;
     const size = (pdf.byteLength / 1024).toFixed(1) + " KiB";
@@ -196,7 +225,7 @@ async function render() {
     }
     showPageCount(inspection?.pages.length);
     pdfPreview = openPagePreview($("#rendered-page"), pdfUrl, showPageCount);
-    showPage(1);
+    showPage(nextPage);
     showDiagnostics($("#inspector"), $("#diagnostic-summary"), $("#diagnostic-list"), {
       diagnostics, inspection, input,
       goToPage: (page, box) => showPage(page, box, true),
@@ -204,26 +233,47 @@ async function render() {
     });
     setStatus("", "PDF ready · " + elapsed.toFixed(1) + " ms");
   } catch (error) {
-    if (current === revision) {
-      setStatus("err", error instanceof SyntaxError ? "Fix the JSON and render again. " + error.message : error.message);
+    if (current === draftRevision) {
+      setDraftStatus("err", error instanceof SyntaxError ? "Fix the JSON to update the preview. " + error.message : error.message);
     }
   } finally {
     $("#busy").hidden = true;
-    button.disabled = false;
+    activeRevision = undefined;
+    if (renderRequested) void render();
   }
 }
-$("#render").addEventListener("click", render);
-textarea.addEventListener("keydown", (event) => {
-  if ((event.metaKey || event.ctrlKey) && event.key === "Enter") render();
+function closeTools() {
+  if (!tools.open) return;
+  tools.open = false;
+  tools.querySelector("summary").focus({ preventScroll: true });
+}
+tools.addEventListener("keydown", (event) => {
+  if (event.key === "Escape" && tools.open) {
+    event.preventDefault();
+    closeTools();
+  }
 });
+document.addEventListener("click", (event) => {
+  if (!tools.contains(event.target)) tools.open = false;
+});
+$("#render").addEventListener("click", () => {
+  closeTools();
+  void render();
+});
+textarea.addEventListener("keydown", (event) => {
+  if (!event.isComposing && (event.metaKey || event.ctrlKey) && event.key === "Enter") render();
+});
+textarea.addEventListener("compositionstart", startComposition);
+textarea.addEventListener("compositionend", endComposition);
 textarea.addEventListener("input", () => {
-  if (pdfUrl || $("#render").disabled || $("#led").classList.contains("err")) showSample();
-  setStatus("", "Source changed · Press Render to update the PDF.");
+  uploadId++;
+  scheduleRender();
 });
 $("#upload").addEventListener("change", async (event) => {
   const file = event.target.files[0];
   event.target.value = "";
   if (!file) return;
+  closeTools();
   const current = ++uploadId;
   if (file.size > 2 * 1024 * 1024) {
     setStatus("err", "Choose an HTML or JSON file smaller than 2 MB.");
@@ -237,7 +287,7 @@ $("#upload").addEventListener("change", async (event) => {
     source.value = text;
     $("#file-name").textContent = file.name;
     showSample();
-    setStatus("", "File loaded · Press Render to generate the PDF.");
+    scheduleRender();
   } catch {
     if (current === uploadId) setStatus("err", "Could not read the selected file.");
   }
@@ -255,5 +305,7 @@ createEditor(textarea, { language: input === "html" ? "html" : "json", minimap: 
     editor.value = textarea.value;
     monaco = editor;
     editor.onRun(render);
+    editor.editor.onDidCompositionStart(startComposition);
+    editor.editor.onDidCompositionEnd(endComposition);
   })
   .catch((error) => console.warn(error));
