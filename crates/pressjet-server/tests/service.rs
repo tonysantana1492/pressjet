@@ -2027,6 +2027,80 @@ fn admission_is_held_until_the_body_is_read() {
 }
 
 #[test]
+fn oversized_render_uploads_receive_413() {
+    use std::io::Write;
+
+    let server = Server::start(&[("PRESSJET_MAX_REQUEST_BYTES", "524288")]);
+    let count = server.metric("pressjet_jobs_completed_total");
+    let request = |content_type: &str, framing: &str| {
+        let mut stream =
+            std::net::TcpStream::connect(server.origin.trim_start_matches("http://")).unwrap();
+        stream.set_nodelay(true).unwrap();
+        stream.set_write_timeout(Some(Duration::from_secs(3))).unwrap();
+        write!(
+            stream,
+            "POST /v1/html HTTP/1.1\r\nHost: x\r\nAuthorization: Bearer {KEY}\r\n\
+             Content-Type: {content_type}\r\n{framing}\r\n\r\n",
+        )
+        .unwrap();
+        stream
+    };
+    let assert_refused = |stream| {
+        let mut reply = Raw::receive(stream);
+        assert_eq!(reply.status, 413);
+        let body = reply.read(reply.length());
+        assert_eq!(serde_json::from_slice::<Value>(&body).unwrap()["code"], "payload_too_large");
+    };
+
+    let payload = vec![b'x'; 1_500_000];
+    let mut multipart =
+        b"--part\r\nContent-Disposition: form-data; name=\"request\"\r\n\r\n".to_vec();
+    multipart.extend_from_slice(&payload);
+    multipart.extend_from_slice(b"\r\n--part--\r\n");
+    for (content_type, body, chunked, expect_continue) in [
+        ("application/json", payload.as_slice(), false, false),
+        ("application/json", payload.as_slice(), true, false),
+        ("application/json", payload.as_slice(), true, true),
+        ("multipart/form-data; boundary=part", multipart.as_slice(), false, false),
+    ] {
+        let mut framing = if chunked {
+            "Transfer-Encoding: chunked".to_owned()
+        } else {
+            format!("Content-Length: {}", body.len())
+        };
+        if expect_continue {
+            framing.push_str("\r\nExpect: 100-continue");
+        }
+        let mut stream = request(content_type, &framing);
+        if expect_continue {
+            let interim = Raw::receive(stream);
+            assert_eq!(interim.status, 100);
+            stream = interim.stream;
+        }
+        // Send in pieces so the server reaches the limit while the rest is still in flight.
+        for part in body.chunks(16 * 1024) {
+            if chunked {
+                write!(stream, "{:x}\r\n", part.len()).unwrap();
+            }
+            stream.write_all(part).expect("the client can finish sending");
+            if chunked {
+                stream.write_all(b"\r\n").unwrap();
+            }
+            thread::sleep(Duration::from_millis(1));
+        }
+        if chunked {
+            stream.write_all(b"0\r\n\r\n").unwrap();
+        }
+        assert_refused(stream);
+    }
+    assert_refused(request(
+        "application/json",
+        &format!("Content-Length: {}\r\nExpect: 100-continue", payload.len()),
+    ));
+    assert_eq!(server.metric("pressjet_jobs_completed_total"), count);
+}
+
+#[test]
 fn inflight_response_bytes_are_bounded() {
     let budget = (20 * MIB).to_string();
     let (server, one, other) = two_keys(
