@@ -24,7 +24,7 @@ storage and screens to your application.
 Choose **PressJet Sign** to add signing to a product quickly with ready-made pages, **PressJet
 Cloud** when your team needs a DocuSign-style platform it hosts itself, and the **Signing API**
 when your application already has users, storage and email and the agreements must live next to
-your data. All three run in the Beta 9 image, and all three are free to self-host.
+your data. All three run in the [current release image](beta.md) and are free to self-host.
 
 ## What every mode records
 

@@ -3,6 +3,7 @@
 import re
 from pathlib import Path
 
+from markdown.extensions.toc import slugify
 from mkdocs.structure.files import File
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -23,12 +24,15 @@ def _link(match):
     return f"](../{path})"
 
 
-def render(text):
+def render(text, published):
     body = text.split("\n", 1)[1] if text.startswith("# ") else text
-    return INTRO + LINK.sub(_link, body)
+    if f"## {published}" not in body.splitlines():
+        raise ValueError(f"Published release {published} is missing from CHANGELOG.md")
+    current = f"\n**Current release** [{published}](#{slugify(published, '-')})\n"
+    return INTRO + current + LINK.sub(_link, body)
 
 
 def on_files(files, *, config, **kwargs):
-    content = render(SOURCE.read_text(encoding="utf-8"))
+    content = render(SOURCE.read_text(encoding="utf-8"), config.extra["published_version"])
     files.append(File.generated(config, "changelog.md", content=content))
     return files

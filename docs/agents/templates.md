@@ -11,7 +11,7 @@ order. Pagination, fonts, PDF encoding and layout checks run in the existing eng
 
 ## Check and render an invoice with the native CLI
 
-Install the Beta 9 CLI on Linux or macOS. From the repository root, check the template against the example data and render its PDF. [Installation guide](../beta.md#choose-an-sdk)
+Install the current CLI on Linux or macOS. From the repository root, check the template against the example data and render its PDF. [Installation guide](../beta.md#choose-an-sdk)
 
 ```sh
 cd docs/agents/examples

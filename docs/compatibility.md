@@ -1,9 +1,9 @@
 # Compatibility and limitations
 
 What to check when you adopt or upgrade PressJet: the supported print CSS, fonts, PDF inputs,
-profiles, WebAssembly runtimes, signatures and packages. PressJet ships the same Beta 9 on GitHub
-Releases, the server image, npm, PyPI, crates.io and the Go module; pin a package and its engine
-together when you compare output across versions. [Release notes](release-notes.md) ·
+profiles, WebAssembly runtimes, signatures and packages. See the availability table for the
+version published on each channel. Pin a package and its engine to the same version when you
+compare output across releases. [Release notes](release-notes.md) ·
 [What PressJet does not do](features.md#what-pressjet-does-not-do)
 
 | Area | What to verify |

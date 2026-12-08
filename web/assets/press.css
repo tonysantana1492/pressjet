@@ -198,7 +198,7 @@
 .note-ink svg{flex:none;max-width:none}
 .press-dark .note-ink,.band-deep .note-ink{color:var(--peach)}
 
-/* A hand-painted group title, as on the home page ("New in beta 9"). */
+/* A hand-painted group title. */
 .painted{display:inline-block;font:30px/1 "Permanent Marker",cursive;color:var(--accent);transform:rotate(-3deg);transform-origin:left bottom}
 
 /* ---------- Section heads ---------- */
