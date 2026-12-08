@@ -31,7 +31,10 @@ ARM64, on macOS (Apple silicon and Intel), and on Windows inside WSL 2.
 ## 2. Add PressJet guidance
 
 Check whether the project already has `pressjet-pdf`. Keep an existing installation.
-Otherwise choose one route.
+Otherwise choose one route. Installing the skill copies its files. Install optional
+Python packages only for features that need them, such as Excel or statistical tests.
+Use Python 3.10+ and the standard library for CSV, TSV and JSONL reports. See
+<https://pressjet.dev/docs/agents/#platform-and-python-requirements>.
 
 - **Project with Node.js:** if `node_modules/pressjet/dist/skills/pressjet-pdf/SKILL.md`
   exists, run `npx skills sync --include 'pressjet#pressjet-pdf'`. Otherwise run

@@ -26,6 +26,10 @@ demand, request them by their paths. Keep outputs in the user's workspace.
 
 ## Choose a workflow
 
+- **CSV, TSV, JSONL, Excel or Parquet report** — [Local analytics](references/analytics.md).
+  Use the bundled analyzer for grouped totals, margins and comparisons. For recurring
+  reports use [recipes and scheduled runs](references/recurring.md).
+  Confirm the measure and units, reconcile exclusions and verify the PDF totals.
 - **New document or HTML** — [Rendering](references/rendering.md). For print HTML,
   run `pressjet render page.html -o page.pdf`. For a native JSON tree, run
   `pressjet render doc.json -o out.pdf`. Generate scripts yourself only when useful.

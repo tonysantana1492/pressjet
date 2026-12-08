@@ -34,6 +34,41 @@ See [installation and updates](../../skills/README.md) for agent selection and o
 Ask the agent to render the bundled invoice and confirm the 24 rows and $600.00 total.
 The examples live in the skill's `assets/` directory. Copy them into the workspace for MCP.
 
+### Platform and Python requirements
+
+| System | Local PressJet CLI |
+| --- | --- |
+| Linux, including Ubuntu | Native x86-64 and ARM64 builds. |
+| macOS 12 or later | Native builds for Apple silicon and Intel. |
+| Windows | Run the Linux installer and the agent's shell inside [WSL 2](https://learn.microsoft.com/en-us/windows/wsl/install). The published CLI builds target Linux and macOS. |
+
+Installing `pressjet-pdf` copies its files. Install Python packages only for the report
+feature you use. The CLI renders PDFs from HTML, JSON and templates without Python.
+CSV, TSV and JSONL analysis uses Python 3.10+ and its standard library, including
+sales, margin and period comparisons. Add a reader for Excel or Parquet, or SciPy
+for statistical tests, when you need that feature. The full optional environment
+was validated on CPython 3.12 on Linux x86-64. Use Linux for scheduled reports and
+the project analytics MCP workflow. See the [dependency list by feature](../../skills/pressjet-pdf/references/recurring.md#optional-dependencies).
+
+## Compare sales from a local file
+
+With Python 3.10+ and a local CLI, ask the agent to “Use PressJet to compare Q2
+with Q1 by region from the sample sales CSV. Sum revenue in USD, explain excluded
+records and save the report and its audit summary.” The example has 15 records.
+Twelve contribute to the two totals, one belongs to Q3 and two have unusable amounts.
+Check for a change of +12.86% from 49,350.75 to 55,696.25.
+
+The [analytics guide](../../skills/pressjet-pdf/references/analytics.md) describes
+CSV, TSV and JSONL inputs. The agent can read aggregates while the raw rows stay
+local. The PDF shows up to six groups. All groups are available in the summary or
+a separate JSONL breakdown when using disk-backed grouping.
+
+For a [recurring close](../../skills/pressjet-pdf/references/recurring.md), use a
+versioned recipe. Try the bundled `close.csv` and `close.json` to explain how profit
+fell as sales rose. Optional readers support Excel and Parquet. A project operator
+can expose approved reports over stdio MCP or schedule them with the same recipe.
+See [validation and reproducible comparisons](../../reports/analytics-validation.md).
+
 ## Export from application data
 
 When the app already has the rows or prose, send the model a field contract and a layout brief.

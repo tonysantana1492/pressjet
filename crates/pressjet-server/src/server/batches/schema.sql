@@ -60,17 +60,17 @@ BEGIN
     THEN
         ALTER TABLE pressjet_jobs ADD COLUMN error_detail text;
     END IF;
-    -- A merged batch's last job joins its PDFs. The constraint is replaced only when it does not
+    -- Support merged batches and native documents. Replace the constraint only if it does not
     -- allow that yet. It is left NOT VALID: it still checks every new row, and validating it would scan
     -- the whole table under a lock that blocks the other replicas. The rows already there are the
     -- operations the old constraint allowed, which this one allows too.
     IF EXISTS (SELECT 1 FROM pg_constraint
         WHERE conrelid = 'pressjet_jobs'::regclass AND conname = 'pressjet_jobs_operation_check'
-          AND pg_get_constraintdef(oid) NOT LIKE '%merge%')
+          AND pg_get_constraintdef(oid) NOT LIKE '%generate%')
     THEN
         ALTER TABLE pressjet_jobs DROP CONSTRAINT pressjet_jobs_operation_check;
         ALTER TABLE pressjet_jobs ADD CONSTRAINT pressjet_jobs_operation_check
-            CHECK (operation IN ('html', 'template', 'merge')) NOT VALID;
+            CHECK (operation IN ('html', 'template', 'merge', 'generate')) NOT VALID;
     END IF;
 END
 $batch_jobs_migration$;

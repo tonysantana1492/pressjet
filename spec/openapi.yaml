@@ -1048,6 +1048,23 @@ paths:
         "202": { $ref: "#/components/responses/RenderJob" }
         "200": { $ref: "#/components/responses/RenderJob" }
         default: { $ref: "#/components/responses/Problem" }
+  /v1/generate/jobs:
+    post:
+      operationId: enqueueGenerate
+      summary: Enqueue native document rendering for the authenticated project
+      parameters:
+        - $ref: "#/components/parameters/JobIdempotency"
+      requestBody:
+        description: A JSON document request as accepted by /v1/generate.
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/paths/~1v1~1generate/post/requestBody/content/application~1json/schema"
+      responses:
+        "202": { $ref: "#/components/responses/RenderJob" }
+        "200": { $ref: "#/components/responses/RenderJob" }
+        default: { $ref: "#/components/responses/Problem" }
   /v1/templates/{id}/jobs:
     parameters:
       - { name: id, in: path, required: true, schema: { type: string } }

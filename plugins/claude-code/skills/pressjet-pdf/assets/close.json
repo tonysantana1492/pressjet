@@ -1,0 +1,45 @@
+{
+    "version": 1,
+    "title": "Ventas por región",
+    "lang": "es",
+    "measure": "revenue",
+    "cost": "cost",
+    "group": "region",
+    "compare": [
+        "fiscalQuarter",
+        "FY2026-Q1",
+        "FY2026-Q2"
+    ],
+    "unit": "USD",
+    "currencyColumn": "currency",
+    "calendar": {
+        "date": "date",
+        "through": "2026-06-30"
+    },
+    "key": "id",
+    "columns": [
+        "region",
+        "revenue",
+        "cost",
+        "id",
+        "date",
+        "currency"
+    ],
+    "inference": {
+        "independent": true,
+        "unit": "id",
+        "question": "¿Cambió la venta media y qué relación tienen ventas y costes?",
+        "tests": [
+            "pearson",
+            "welch"
+        ]
+    },
+    "brand": {
+        "name": "Mercado Norte",
+        "color": "#116C61"
+    },
+    "labels": {
+        "measure": "Ventas netas",
+        "group": "Región"
+    }
+}

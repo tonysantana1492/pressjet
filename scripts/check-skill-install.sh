@@ -79,3 +79,4 @@ assert.deepEqual([report.ok, report.pageCount, report.diagnostics], [true, 2, []
 JS
 "$cli" template render "${inputs[@]}" skill-invoice.pdf
 test "$(head -c 5 skill-invoice.pdf)" = "%PDF-"
+python3 "$root/scripts/check-analytics.py" "$skill" "$cli"

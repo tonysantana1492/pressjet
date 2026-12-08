@@ -27,6 +27,11 @@ curl --fail-with-body http://127.0.0.1:8092/v1/jobs \
   -d '{"version":1,"html":"<h1>Invoice 604</h1>"}'
 ```
 
+For a [native JSON document](api/render.md#render-a-native-document), send the same headers
+and the body accepted by `/v1/generate` to `POST /v1/generate/jobs`. The project key must allow
+`generate`. Upgrade all workers before submitting native jobs. Older workers interpret these
+requests as HTML. The queue depth metric uses the operation label `generate`.
+
 The API returns `202` with an ID and status URL. Poll that URL with the same project key.
 When the job succeeds, fetch the `pdf` URL with the same key. Duplicate submissions with the
 same path, idempotency key and original body bytes return the existing job. Changing the path or

@@ -13,6 +13,8 @@ All notable changes are listed here. The format follows
   standalone ZIP for each skill. Node projects can link the installed guide with `npx skills sync`.
 - On first use, the PDF skill can locate a local PressJet CLI or ask to fetch a pinned
   release with npx and continue rendering in the same task.
+- The PDF skill can summarize local CSV, TSV and JSONL exports, compare two periods
+  and verify the headline figures in the rendered PDF against the calculated totals.
 
 ## 0.1.0-beta.10
 
