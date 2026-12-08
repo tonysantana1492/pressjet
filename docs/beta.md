@@ -23,6 +23,10 @@ release, links it into `~/.local/bin` without `sudo`, and adds the MCP server an
 `PRESSJET_VERSION` to pick a release, `PRESSJET_BIN_DIR` to choose the folder, or
 `PRESSJET_NO_AGENTS=1` to skip the agent setup.
 
+On Windows, run the installer inside a Linux distribution such as Ubuntu under
+[WSL 2](https://learn.microsoft.com/en-us/windows/wsl/install). See the
+[skill platform and Python requirements](agents/README.md#platform-and-python-requirements).
+
 | Package | Install |
 | --- | --- |
 | Server image | `docker run --rm -p 127.0.0.1:8080:8080 -e PRESSJET_API_KEY ghcr.io/tonysantana1492/pressjet:0.1.0-beta.10` |

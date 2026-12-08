@@ -6,21 +6,38 @@ about the data. Get these from the user or their approved configuration.
 
 ## Run a close
 
-CSV, TSV and JSONL recipes run with Python 3.10+ and the standard library. For the complete
-example, use a separate CPython 3.12 environment on Linux x86-64. Installing packages
-downloads third-party code. Use an approved package source and environment.
+Installing the skill copies its files. CSV, TSV and JSONL recipes use Python 3.10+
+and the standard library. Copy the [sample recipe](../assets/close.json) to `close.json`
+in your workspace and remove the `inference` field for this run.
 
 ```sh
-python3.12 -m venv .reports
-.reports/bin/python -m pip install --only-binary=:all: -r "$skill/scripts/requirements.txt"
-.reports/bin/python -I "$skill/scripts/analyze.py" "$skill/assets/close.csv" \
-  --recipe "$skill/assets/close.json" --cli "$cli" --out close-01
+python3 -I "$skill/scripts/analyze.py" "$skill/assets/close.csv" \
+  --recipe close.json --cli "$cli" --out close-01
 ```
 
-The [sample recipe](../assets/close.json) describes 24 synthetic independent transactions
-in [close.csv](../assets/close.csv). Expect 5,533 and 6,570 USD of net sales, a 1,037
-increase and 259 lower profit. Read both pages. A result in this example says nothing
-about a real customer's sales. Remove `inference` to run it without SciPy.
+The demo uses 24 synthetic transactions. Expect 5,533 and 6,570 USD of net sales, a
+1,037 increase and 259 lower profit. Read both pages. Keep the original `inference`
+field if you want to try the statistics example with SciPy installed.
+
+## Optional dependencies
+
+Install only the packages your workflow uses. Use a virtual environment and an
+approved package source. For pinned versions and a full installation tested on
+CPython 3.12 with Linux x86-64, see [requirements.txt](../scripts/requirements.txt).
+
+| Feature | Additional packages |
+| --- | --- |
+| Read Excel | `openpyxl`, `defusedxml` |
+| Read Parquet | `duckdb` or `polars`, as configured in the recipe |
+| Run Pearson or Welch tests | `scipy` and its NumPy dependency |
+| Serve project reports over stdio | `mcp` |
+| Verify a PDF returned by the durable jobs API | `pypdf` |
+
+The CLI runs on Linux and macOS. On Windows use a Linux shell under
+[WSL 2](https://learn.microsoft.com/en-us/windows/wsl/install). For the team workflow
+with scheduled reports or MCP use Linux and see the setup below.
+
+## Recipe fields
 
 Start with `{"version":1,"measure":"revenue","group":"region"}`. Use a recipe on its own
 instead of combining it with inline settings. All fields below are optional.

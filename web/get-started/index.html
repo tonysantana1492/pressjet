@@ -80,6 +80,12 @@
 
       <section class="wrap narrow stack quickstart-body" id="local" aria-labelledby="run-title">
         <h2 class="pj-h2" id="run-title">Choose how to run PressJet<span class="pj-dot">.</span></h2>
+        <p>The native CLI runs on Linux, including Ubuntu, and macOS. On Windows, run it inside
+          <a href="https://learn.microsoft.com/en-us/windows/wsl/install">WSL 2</a>.</p>
+        <p>Installing <code>pressjet-pdf</code> copies the skill files. Local CSV, TSV and JSONL reports
+          use Python 3.10+ and its standard library. Install extra packages when you use features such
+          as Excel, Parquet or statistical tests. The full analytics setup was tested on Linux x86-64.
+          <a href="../docs/agents/#platform-and-python-requirements">See skill requirements</a>.</p>
         <div class="seg" role="tablist" aria-label="Run mode" data-tabs="run" data-manual>
           <button type="button" role="tab" aria-selected="true" data-value="docker">Docker</button>
           <button type="button" role="tab" aria-selected="false" data-value="binary">Binary</button>
