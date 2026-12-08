@@ -1,7 +1,7 @@
 {
   "name": "pressjet",
   "mcpName": "dev.pressjet/pressjet",
-  "version": "0.1.0-beta.10",
+  "version": "0.1.0-beta.11",
   "description": "Generate PDFs from JSON, JSX or HTML in Node.js, locally or through a PressJet server: templates, merge, overlay, rasterize, PDF/A and PDF/UA, Factur-X, PAdES signing and e-signature workflows. Includes the pressjet CLI and MCP server.",
   "license": "Apache-2.0",
   "repository": {

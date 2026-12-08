@@ -6,6 +6,8 @@ All notable changes are listed here. The format follows
 
 ## Unreleased
 
+## 0.1.0-beta.11
+
 ### Added
 
 - The PressJet Agent Skill includes on-demand workflow guides and a working invoice template.
@@ -13,8 +15,18 @@ All notable changes are listed here. The format follows
   standalone ZIP for each skill. Node projects can link the installed guide with `npx skills sync`.
 - On first use, the PDF skill can locate a local PressJet CLI or ask to fetch a pinned
   release with npx and continue rendering in the same task.
-- The PDF skill can summarize local CSV, TSV and JSONL exports, compare two periods
-  and verify the headline figures in the rendered PDF against the calculated totals.
+- The PDF skill can summarize CSV, TSV, JSONL, Excel and Parquet data. Save a report recipe
+  to repeat a close with validated inputs, exact sales and margin calculations, charts and a
+  PDF checked against the calculated totals. Statistical tests and advanced readers are optional.
+- Operators can schedule reports and expose approved reports through a project-scoped analytics
+  MCP server. Project builds validate cache integrity and support cancellation and retention.
+- `POST /v1/generate/jobs` queues native JSON documents with the existing durable jobs API.
+  Upgrade all workers before submitting native jobs.
+- The web playground updates its PDF preview as you edit. The packet builder has a more compact layout.
+
+### Fixed
+
+- HTML table cells keep their longest word visible during minimum-width measurement.
 
 ## 0.1.0-beta.10
 

@@ -1,6 +1,6 @@
 # pressjet
 
-**Beta 10** · [Documentation](https://pressjet.dev/docs/sdks/typescript/) · [What PressJet does](https://pressjet.dev/docs/features/)
+**Beta 11** · [Documentation](https://pressjet.dev/docs/sdks/typescript/) · [What PressJet does](https://pressjet.dev/docs/features/)
 
 The official TypeScript and JavaScript SDK for [PressJet](https://pressjet.dev/), self-hosted PDF
 infrastructure. Build documents with plain functions, JSX or HTML and render them locally in Node.js
@@ -15,14 +15,14 @@ own database. The package also installs the `pressjet` CLI and its MCP server.
 ## Install
 
 ```sh
-npm install pressjet@0.1.0-beta.10
+npm install pressjet@0.1.0-beta.11
 ```
 
 ## Agent Skill
 
 If the installed package contains `dist/skills/pressjet-pdf`, link its guide and invoice
 example into your project with `npx skills sync --include 'pressjet#pressjet-pdf'`.
-For Beta 10 and earlier, use `npx skills add tonysantana1492/pressjet --skill pressjet-pdf`.
+For Beta 11 and earlier, use `npx skills add tonysantana1492/pressjet --skill pressjet-pdf`.
 The CLI runs from the project root as `./node_modules/.bin/pressjet`.
 [Agent setup](https://pressjet.dev/docs/agents/)
 
@@ -44,8 +44,8 @@ To install the native Linux package from GitHub Releases manually, use the archi
 
 ```sh
 arch=$(node -p 'process.arch')
-release=https://github.com/tonysantana1492/pressjet/releases/download/v0.1.0-beta.10
-npm install "$release/pressjet-linux-$arch-0.1.0-beta.10.tgz"
+release=https://github.com/tonysantana1492/pressjet/releases/download/v0.1.0-beta.11
+npm install "$release/pressjet-linux-$arch-0.1.0-beta.11.tgz"
 ```
 
 `pressjet-linux-<arch>` holds the glibc build (glibc 2.28 or later) and

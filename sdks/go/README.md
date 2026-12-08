@@ -1,6 +1,6 @@
 # PressJet Go SDK
 
-**Beta 10** · [Documentation](https://pressjet.dev/docs/sdks/go/) · [What PressJet does](https://pressjet.dev/docs/features/)
+**Beta 11** · [Documentation](https://pressjet.dev/docs/sdks/go/) · [What PressJet does](https://pressjet.dev/docs/features/)
 
 The official Go client for [PressJet](https://pressjet.dev/), self-hosted PDF infrastructure. Render
 PDFs from HTML or a document tree built with typed builders, render stored templates one at a time
@@ -11,7 +11,7 @@ Go 1.26 or newer.
 ## Install
 
 ```sh
-go get github.com/tonysantana1492/pressjet/sdks/go@v0.1.0-beta.10
+go get github.com/tonysantana1492/pressjet/sdks/go@v0.1.0-beta.11
 ```
 
 ```go
