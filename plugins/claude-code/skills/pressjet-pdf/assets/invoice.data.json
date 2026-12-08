@@ -1,0 +1,31 @@
+{
+  "number": "INV-1042",
+  "customer": "Northside Workshop",
+  "items": [
+    {"description": "Inspection 01", "amount": "$25.00"},
+    {"description": "Inspection 02", "amount": "$25.00"},
+    {"description": "Inspection 03", "amount": "$25.00"},
+    {"description": "Inspection 04", "amount": "$25.00"},
+    {"description": "Inspection 05", "amount": "$25.00"},
+    {"description": "Inspection 06", "amount": "$25.00"},
+    {"description": "Inspection 07", "amount": "$25.00"},
+    {"description": "Inspection 08", "amount": "$25.00"},
+    {"description": "Inspection 09", "amount": "$25.00"},
+    {"description": "Inspection 10", "amount": "$25.00"},
+    {"description": "Inspection 11", "amount": "$25.00"},
+    {"description": "Inspection 12", "amount": "$25.00"},
+    {"description": "Inspection 13", "amount": "$25.00"},
+    {"description": "Inspection 14", "amount": "$25.00"},
+    {"description": "Inspection 15", "amount": "$25.00"},
+    {"description": "Inspection 16", "amount": "$25.00"},
+    {"description": "Inspection 17", "amount": "$25.00"},
+    {"description": "Inspection 18", "amount": "$25.00"},
+    {"description": "Inspection 19", "amount": "$25.00"},
+    {"description": "Inspection 20", "amount": "$25.00"},
+    {"description": "Inspection 21", "amount": "$25.00"},
+    {"description": "Inspection 22", "amount": "$25.00"},
+    {"description": "Inspection 23", "amount": "$25.00"},
+    {"description": "Inspection 24", "amount": "$25.00"}
+  ],
+  "total": "$600.00"
+}

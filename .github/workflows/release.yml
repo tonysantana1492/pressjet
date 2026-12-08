@@ -185,6 +185,7 @@ jobs:
               grep -q 'NEEDED.*libc\.so\.6' <<< "$dynamic"
             fi
           fi
+          cp -R skills "$name/"
           cp -r crates/pressjet-engine/fonts "$name/fonts"
           find "$name/fonts" -type f ! -name '*.txt' -delete
           test "$("$name/pressjet" --version)" = "pressjet ${GITHUB_REF_NAME#v}"

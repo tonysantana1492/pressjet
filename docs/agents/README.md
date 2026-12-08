@@ -16,6 +16,22 @@ Agents that support MCP can discover tools, render PDFs on demand, merge and pre
 or use an authorized signing tool. Use the CLI for path-scoped local iteration and Streamable
 HTTP when the deployment owns authentication and artifacts.
 
+## Install a project skill
+
+If your project already has the CLI or MCP server, install the guide from GitHub.
+
+```sh
+npx skills add tonysantana1492/pressjet --skill pressjet-pdf
+```
+
+For npm builds with `dist/skills/pressjet-pdf`, run
+`npx skills sync --include 'pressjet#pressjet-pdf'` instead. Run the local CLI with
+`./node_modules/.bin/pressjet`. GitHub installs take precedence over npm sync.
+See [installation and updates](../../skills/README.md) for agent selection and offline use.
+
+Ask the agent to render the bundled invoice and confirm the 24 rows and $600.00 total.
+The examples live in the skill's `assets/` directory. Copy them into the workspace for MCP.
+
 ## Export from application data
 
 When the app already has the rows or prose, send the model a field contract and a layout brief.

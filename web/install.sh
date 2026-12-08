@@ -82,18 +82,53 @@ case ":$PATH:" in
 esac
 
 # ---------------------------------------------------------------- 3. Agents
-skill_url="https://raw.githubusercontent.com/$repo/$version/skills/pressjet-pdf/SKILL.md"
 agents=""
+skill_root="$share_dir/${version#v}/skills"
 
-add_skill() { # $1 = skills folder
-  mkdir -p "$1/pressjet-pdf"
-  if curl -fsSL "$skill_url" -o "$1/pressjet-pdf/SKILL.md.tmp"; then
-    mv "$1/pressjet-pdf/SKILL.md.tmp" "$1/pressjet-pdf/SKILL.md"
-    say "  skill: $1/pressjet-pdf"
-  else
-    rm -f "$1/pressjet-pdf/SKILL.md.tmp"
-    say "  skill: not added, could not download $skill_url"
+add_skills() { # $1 = agent skills folder
+  if [ ! -d "$skill_root" ]; then
+    # Releases through Beta 10 only have a single guide in Git.
+    mkdir -p "$work/skills/pressjet-pdf"
+    skill_url="https://raw.githubusercontent.com/$repo/$version/skills/pressjet-pdf/SKILL.md"
+    if ! curl -fsSL "$skill_url" -o "$work/skills/pressjet-pdf/SKILL.md"; then
+      say "  skill: not added, could not download $skill_url"
+      return
+    fi
+    skill_root="$work/skills"
   fi
+  for file in "$skill_root"/*/SKILL.md; do
+    [ -f "$file" ] || continue
+    add_skill "$1" "${file%/SKILL.md}"
+  done
+}
+
+add_skill() { # $1 = agent skills folder, $2 = packaged skill
+  destination="$1/${2##*/}"
+  if [ -L "$destination" ]; then
+    say "  skill: keeping existing link at $destination"
+    return
+  fi
+  mkdir -p "$1"
+  stage=$(mktemp -d "$1/.pressjet-XXXXXXXX")
+  # Preserve files added by the user. Never write through links in an existing skill.
+  if [ -d "$destination" ]; then
+    if [ -n "$(find "$destination" -type l -print)" ]; then
+      rmdir "$stage"
+      say "  skill: keeping existing links in $destination"
+      return
+    fi
+    cp -R "$destination/." "$stage/"
+  fi
+  cp -R "$2/." "$stage/"
+  if [ -d "$destination" ]; then
+    mv "$destination" "$stage.previous"
+  fi
+  if ! mv "$stage" "$destination"; then
+    if [ -d "$stage.previous" ]; then mv "$stage.previous" "$destination"; fi
+    fail "could not install skill at $destination"
+  fi
+  rm -rf "$stage.previous"
+  say "  skill: $destination"
 }
 
 if [ "${PRESSJET_NO_AGENTS:-0}" != 1 ]; then
@@ -106,7 +141,7 @@ if [ "${PRESSJET_NO_AGENTS:-0}" != 1 ]; then
     else
       say "  mcp: not added; run  claude mcp add --scope user pressjet -- $pressjet mcp"
     fi
-    add_skill "$HOME/.claude/skills"
+    add_skills "$HOME/.claude/skills"
     agents="$agents Claude Code,"
   fi
 
@@ -119,7 +154,7 @@ if [ "${PRESSJET_NO_AGENTS:-0}" != 1 ]; then
     else
       say "  mcp: not added; run  codex mcp add pressjet -- $pressjet mcp"
     fi
-    add_skill "$HOME/.codex/skills"
+    add_skills "$HOME/.codex/skills"
     agents="$agents Codex,"
   fi
 
@@ -147,6 +182,7 @@ PY
       say "  mcp: not added; add this server to $config:"
       say "    \"pressjet\": { \"command\": \"$pressjet\", \"args\": [\"mcp\"] }"
     fi
+    add_skills "$HOME/.cursor/skills"
     agents="$agents Cursor,"
   fi
 fi

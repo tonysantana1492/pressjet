@@ -6,6 +6,12 @@ All notable changes are listed here. The format follows
 
 ## Unreleased
 
+### Added
+
+- The PressJet Agent Skill includes on-demand workflow guides and a working invoice template.
+  Releases bundle it with the native installer, Claude Code plugin and npm SDK, and publish a
+  standalone ZIP for each skill. Node projects can link the installed guide with `npx skills sync`.
+
 ## 0.1.0-beta.10
 
 ### Changed
