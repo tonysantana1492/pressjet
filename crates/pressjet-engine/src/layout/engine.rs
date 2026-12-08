@@ -103,9 +103,13 @@ fn taffy_style(style: &Style) -> TaffyStyle {
         flex_basis: dimension(style.flex_basis),
         gap: Size { width: spacing(style.column_gap), height: spacing(style.row_gap) },
         size: Size { width: dimension(style.width), height: dimension(style.height) },
-        // An unspecified minimum is zero, regardless of content size.
+        // An unspecified minimum is zero, regardless of content size. `minWidth: "auto"` asks
+        // for the content minimum instead: a flex item is never narrower than its longest word.
         min_size: Size {
-            width: limit(style.min_width, length(0.0)),
+            width: match style.min_width {
+                Some(Length::Auto) => auto(),
+                other => limit(other, length(0.0)),
+            },
             height: limit(style.min_height, length(0.0)),
         },
         max_size: Size {
@@ -578,9 +582,14 @@ fn measure_text(
     known: Size<Option<f32>>,
     available: Size<AvailableSpace>,
 ) -> Size<f32> {
+    // The min-content width is the widest piece between two break opportunities, so text
+    // set at it breaks between words and never inside one.
     let width = known.width.unwrap_or(match available.width {
         AvailableSpace::Definite(width) => width,
         AvailableSpace::MaxContent => f32::INFINITY,
+        AvailableSpace::MinContent if !node.lines_kept => {
+            node.text.as_ref().map_or(0.0, |text| text.min_content_width())
+        }
         AvailableSpace::MinContent => 0.0,
     });
 

@@ -94,9 +94,11 @@
       "tree": "21c7323ceb6c62bf08b4f430e01c2080213d83e17c802146eebb3ee9c92c98a8"
     },
     "table-auto-widths": {
-      "baseline": "7ed026a",
-      "pdf": "7b91dbb8add8b1495d88f67f5342eed11b2c37fb8bfaedc49820e0ed2727b426",
-      "tree": "22ab6848ab68ea6d54495b71d3dda7b53973de3043fdd11e315566721cae71e6"
+      "baseline": "f1ec943",
+      "pdf": "3c6b28fc93c026bcda24f5e81f32c81aaf46c25c9c96700301635832cbc9e4da",
+      "baseline_pdf": "3c6b28fc93c026bcda24f5e81f32c81aaf46c25c9c96700301635832cbc9e4da",
+      "reason": "Shared table columns keep their min-content width, as in Chromium's automatic table layout: the page text now matches Chromium and the Chromium distance dropped (strict 5.93% to 4.97%, word mean 14.6 to 13.7 pt).",
+      "tree": "8c48dfc494b3e9527b81cf7d9a42a056a1faf3fdeab3128bb6837e54de2aa0b5"
     },
     "table-rowspan": {
       "baseline": "7ed026a",

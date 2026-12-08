@@ -318,6 +318,11 @@ impl TextBlock {
         }
     }
 
+    /// The narrowest width the text takes without breaking inside a word.
+    pub fn min_content_width(&self) -> f32 {
+        self.shaped().min_content_width()
+    }
+
     pub fn shaped(&self) -> &Shaped {
         self.shaped.get_or_init(|| {
             let spans = match self.unshaped.try_borrow_mut() {

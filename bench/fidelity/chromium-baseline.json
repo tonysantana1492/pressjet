@@ -355,16 +355,16 @@
         1,
         1
       ],
-      "text": false,
-      "strict": 0.05930664,
-      "tolerant": 0.03846146,
+      "text": true,
+      "strict": 0.04973016,
+      "tolerant": 0.03753906,
       "tolerant_pages": [
-        0.03846146
+        0.03753906
       ],
-      "word_delta_pt": "inf",
+      "word_delta_pt": 228.7258,
       "words_close": 0,
       "word_mean_pages": [
-        14.6364
+        13.7129
       ]
     },
     "table-rowspan": {
@@ -599,9 +599,9 @@
       ],
       "text": true,
       "strict": 0.11919563,
-      "tolerant": 0.02719176,
+      "tolerant": 0.02690856,
       "tolerant_pages": [
-        0.02719176
+        0.02690856
       ],
       "word_delta_pt": 5.9735,
       "words_close": 0,

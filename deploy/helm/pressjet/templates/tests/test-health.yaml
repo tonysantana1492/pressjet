@@ -17,7 +17,8 @@ spec:
   containers:
     - name: health
       image: {{ .Values.tests.image }}
-      args: ["--fail", "--silent", "--show-error", "--max-time", "10", "http://{{ include "pressjet.fullname" . }}:{{ .Values.service.port }}/health"]
+      # A network policy can take a few seconds to admit a new pod, so a timeout is retried.
+      args: ["--fail", "--silent", "--show-error", "--max-time", "10", "--retry", "5", "--retry-all-errors", "--retry-delay", "3", "http://{{ include "pressjet.fullname" . }}:{{ .Values.service.port }}/health"]
       securityContext:
         readOnlyRootFilesystem: true
         allowPrivilegeEscalation: false
