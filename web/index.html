@@ -895,7 +895,7 @@
               <div class="proof-desk">
                 <div class="proof-sheet" id="proof-sheet">
                   <img src="assets/invoice-json.png" alt="First page of the sample invoice INV-1042 from North Quay Supply, rendered by PressJet" id="proof-sample" loading="lazy" />
-                  <iframe id="proof-frame" title="Your PDF" hidden></iframe>
+                  <div class="proof-preview" id="proof-preview" hidden></div>
                   <span class="waiting" id="proof-wait">Your proof<br />lands here</span>
                   <svg class="proof-stamp" id="proof-stamp" role="img" aria-label="Proof stamp" viewBox="0 0 170 92" hidden>
                     <rect x="3" y="3" width="164" height="86" rx="6" fill="rgba(255,255,255,0.85)" stroke="#ff6038" stroke-width="3.5" />
@@ -910,6 +910,11 @@
               </div>
               <div class="proof-meta">
                 <div class="facts" id="proof-facts"><span>— pages</span><span>— marks</span><span><b>0</b> bytes uploaded</span></div>
+                <div class="proof-pages" id="proof-pages" role="group" aria-label="PDF preview pages" hidden>
+                  <button type="button" class="pj-btn" id="proof-prev">Previous</button>
+                  <span id="proof-page-number" aria-live="polite"></span>
+                  <button type="button" class="pj-btn" id="proof-next">Next</button>
+                </div>
                 <div class="acts" id="result-actions" hidden>
                   <a class="dl" id="download" download><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11M7 10l5 5 5-5M5 20h14" /></svg>Download PDF</a>
                   <a class="op" id="open-pdf" target="_blank" rel="noopener">Open</a>

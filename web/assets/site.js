@@ -3,6 +3,7 @@
 import { singleSelection, tabGroup } from "./common.js";
 import { renderOnDevice } from "./render.js";
 import { createEditor } from "./editor.js";
+import { openPagePreview, pdfViewer } from "./playground-preview.js";
 import { barRows, fmt, parseCsv, readAsset } from "./bench.js";
 
 const $ = (selector) => document.querySelector(selector);
@@ -102,7 +103,7 @@ async function demoGauge() {
   const http = await readAsset("invoice-batch-http.json");
   const ours = http.pages["200"]["Pressjet JSON"].median_ms;
   const g = document.createElementNS(svgNS, "g");
-  drawTicks(g, 0.93, true);
+  drawTicks(g, 0.93, !matchMedia("(max-width: 759px), (prefers-reduced-motion: reduce)").matches);
   for (const line of g.children) line.setAttribute("stroke", "#ff6038");
   svg.append(g);
   svg.insertAdjacentHTML(
@@ -269,10 +270,13 @@ async function playground() {
   const invoice = examples.find((example) => example.kind === "invoice");
   $("#html-source").value = invoices.html.body.html;
   $("#json-source").value = JSON.stringify(invoice.input, null, 2);
-  for (const [id, language] of [["#html-source", "html"], ["#json-source", "json"]]) {
-    createEditor($(id), { language }).catch((error) => console.warn(error));
-  }
-  const source = tabGroup(document.querySelector('[data-tabs="source"]'));
+  const sourceEditors = new Set();
+  const source = tabGroup(document.querySelector('[data-tabs="source"]'), (language) => {
+    if (language === "upload" || matchMedia("(max-width: 759px), (pointer: coarse)").matches ||
+        sourceEditors.has(language)) return;
+    sourceEditors.add(language);
+    createEditor($(`#${language}-source`), { language }).catch((error) => console.warn(error));
+  });
 
   let uploaded = null;
   const file = $("#file");
@@ -311,6 +315,7 @@ async function playground() {
     file.click();
   });
   $("#use-sample").addEventListener("click", () => {
+    if (renderButton.disabled) return;
     uploaded = null;
     file.value = "";
     $("#file-ready").hidden = true;
@@ -319,6 +324,7 @@ async function playground() {
   });
 
   const notes = $("#proof-notes");
+  const initialNotes = notes.innerHTML;
   const arrow = '<svg width="48" height="34" viewBox="0 0 48 34" fill="none" stroke="#1f4fc9" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex:none"><path d="M46 26C32 28 16 22 6 9"/><path d="M4 20L5 8l12 0"/></svg>';
   const showNotes = (diagnostics) => {
     const list = (diagnostics ?? []).filter((item) => item && (item.message || item.code));
@@ -343,9 +349,71 @@ async function playground() {
     return list.length;
   };
 
+  const previewSheet = $("#proof-preview");
+  const wait = $("#proof-wait");
+  const sample = $("#proof-sample");
+  const actions = $("#result-actions");
+  const pageControls = $("#proof-pages");
+  const previous = $("#proof-prev");
+  const next = $("#proof-next");
   let proofs = 0;
   let lastUrl;
+  let preview;
+  let pageCount = 0;
+  let currentPage = 1;
+
+  function showFacts(pages, marks) {
+    const pageLabel = pages ? `<b>${pages}</b> page${pages === 1 ? "" : "s"}` : "<b>0</b> pages";
+    $("#proof-facts").innerHTML = `<span>${pageLabel}</span><span><b>${marks}</b> mark${marks === 1 ? "" : "s"}</span><span><b>0</b> bytes uploaded</span>`;
+  }
+
+  function clearPreview() {
+    preview?.close();
+    preview = undefined;
+    if (lastUrl) URL.revokeObjectURL(lastUrl);
+    lastUrl = undefined;
+    actions.hidden = pageControls.hidden = true;
+    $("#proof-stamp").hidden = true;
+    wait.hidden = false;
+    wait.textContent = "Rendering your proof…";
+    sample.hidden = false;
+    notes.innerHTML = initialNotes;
+    showFacts(0, 0);
+    pageCount = 0;
+    currentPage = 1;
+  }
+
+  async function showPage(number) {
+    const active = preview;
+    if (!active) return false;
+    previous.disabled = next.disabled = true;
+    try {
+      if (!await active.show(number) || active !== preview) return false;
+      currentPage = number;
+      previewSheet.hidden = false;
+      wait.hidden = true;
+      return true;
+    } catch {
+      if (active === preview && currentPage !== number) {
+        status.textContent = "Could not preview that page. Open or download the PDF to see it.";
+      }
+      return false;
+    } finally {
+      if (active === preview) {
+        $("#proof-page-number").textContent = `Page ${currentPage} of ${pageCount}`;
+        previous.disabled = currentPage <= 1;
+        next.disabled = currentPage >= pageCount;
+        pageControls.hidden = pageCount < 2 || previewSheet.hidden;
+      }
+    }
+  }
+
+  previous.addEventListener("click", () => showPage(currentPage - 1));
+  next.addEventListener("click", () => showPage(currentPage + 1));
+
   const pull = async (mode = source.value) => {
+    if (renderButton.disabled) return;
+    clearPreview();
     const label = renderButton.querySelector("span");
     renderButton.disabled = true;
     label.textContent = "Pulling…";
@@ -356,25 +424,33 @@ async function playground() {
       else if (mode === "html") request = { html: $("#html-source").value };
       else if (mode === "upload" && uploaded) request = { html: uploaded.html };
       else request = { html: invoices.html.body.html };
+      // Load the preview code while the worker renders. A failed preview leaves the PDF available.
+      void pdfViewer().catch(() => {});
       const { pdf, elapsed, diagnostics } = await renderOnDevice(request);
-      const pages = countPages(pdf);
-      if (lastUrl) URL.revokeObjectURL(lastUrl);
       lastUrl = URL.createObjectURL(new Blob([pdf], { type: "application/pdf" }));
-      const frame = $("#proof-frame");
-      frame.src = lastUrl + "#toolbar=0&navpanes=0&view=FitH";
-      frame.hidden = false;
-      $("#proof-sample").hidden = true;
-      $("#proof-wait").hidden = true;
-      proofs += 1;
-      $("#proof-stamp-no").textContent = "PROOF NO. " + proofs;
-      $("#proof-stamp-ms").textContent = fmt(elapsed, 1) + " ms";
-      $("#proof-stamp").toggleAttribute("hidden", false);
+      sample.hidden = true;
+      wait.textContent = "Preparing the PDF preview…";
       const marks = showNotes(diagnostics);
-      $("#proof-facts").innerHTML = `<span><b>${pages}</b> page${pages === 1 ? "" : "s"}</span><span><b>${marks}</b> mark${marks === 1 ? "" : "s"}</span><span><b>0</b> bytes uploaded</span>`;
       $("#open-pdf").href = $("#download").href = lastUrl;
-      $("#download").download = (uploaded?.name?.replace(/\.html?$/i, "") || "invoice") + ".pdf";
-      $("#result-actions").hidden = false;
-      status.textContent = `Made in ${fmt(elapsed, 1)} ms on your device.`;
+      $("#download").download = (mode === "upload" && uploaded?.name?.replace(/\.html?$/i, "") || "invoice") + ".pdf";
+      actions.hidden = false;
+      const elapsedLabel = fmt(elapsed, 1) + " ms";
+      status.textContent = `Made in ${elapsedLabel} on your device.`;
+      preview = openPagePreview(previewSheet, lastUrl, (pages) => {
+        pageCount = pages;
+        showFacts(pages, marks);
+      }, { width: 1040, height: 1480 });
+      if (await showPage(1)) {
+        proofs += 1;
+        $("#proof-stamp-no").textContent = "PROOF NO. " + proofs;
+        $("#proof-stamp-ms").textContent = elapsedLabel;
+        $("#proof-stamp").hidden = false;
+      } else {
+        preview.close();
+        preview = undefined;
+        showFacts(pageCount || countPages(pdf), marks);
+        wait.textContent = "Preview unavailable. Open or download the PDF below.";
+      }
       label.textContent = "Pull another proof";
     } catch (error) {
       // A render the engine refuses comes back as its diagnostics: show them as marks.
@@ -384,15 +460,12 @@ async function playground() {
       } catch {}
       if (Array.isArray(refused) && refused.length) {
         const marks = showNotes(refused);
-        $("#proof-stamp").toggleAttribute("hidden", true);
-        $("#proof-frame").hidden = true;
-        $("#proof-sample").hidden = false;
-        $("#result-actions").hidden = true;
-        $("#proof-facts").innerHTML = `<span><b>0</b> pages</span><span><b>${marks}</b> mark${marks === 1 ? "" : "s"}</span><span><b>0</b> bytes uploaded</span>`;
+        showFacts(0, marks);
         status.textContent = `No proof yet: PressJet stopped on ${marks} problem${marks === 1 ? "" : "s"}. Fix ${marks === 1 ? "it" : "them"} and pull again.`;
       } else {
         status.textContent = error instanceof SyntaxError ? "The JSON is not valid: " + error.message : error.message;
       }
+      wait.textContent = "Your proof lands here";
       label.textContent = "Pull the proof";
     } finally {
       renderButton.disabled = false;
