@@ -7,7 +7,7 @@
 > Signing API). It runs as a CLI, an HTTP server, a Rust library or WebAssembly, with SDKs for
 > TypeScript, Python, Go, PHP and Rust and an MCP server for AI agents. Free to self-host.
 
-Source version: Beta 11. See [release notes](https://pressjet.dev/docs/release-notes/) for
+Source version: 0.1.0-beta.11. See [release notes](https://pressjet.dev/docs/release-notes/) for
 installable versions by channel. Install with `curl -fsSL https://pressjet.dev/install.sh | sh`, which also connects the
 CLI to Claude Code, Codex and Cursor. An AI agent asked to make a PDF should read the
 [Agent Skill](https://raw.githubusercontent.com/tonysantana1492/pressjet/main/skills/pressjet-pdf/SKILL.md)

@@ -15,6 +15,8 @@ import tempfile
 import tomllib
 from pathlib import Path
 
+from published_release import release_outputs, stale_references
+
 ROOT = Path(__file__).resolve().parent.parent
 CATALOG = ROOT / "docs/capabilities.json"
 DOCS = ROOT / "docs"
@@ -96,9 +98,6 @@ def validate(data):
     spec = (ROOT / "spec/openapi.yaml").read_text()
     routes = set(re.findall(r"^  (/[\w/{\}-]+):$", spec, re.M))
     require(data["sourceVersion"] == workspace["version"], "Update catalog sourceVersion for the workspace release")
-    mkdocs = (ROOT / "mkdocs.yml").read_text()
-    version = re.search(r"^  published_version: (\S+)$", mkdocs, re.M)
-    require(version and "v" + version[1] == data["githubTag"], "Catalog GitHub tag differs from the site version")
     require(published_label(data) in data["channels"], "Add the current release to the catalog channels")
     require(data["schemaVersion"] == 1, "Unsupported catalog schema")
     require(data["groups"] and len(set(data["groups"])) == len(data["groups"]), "List each group once")
@@ -212,7 +211,7 @@ LLMS_HEAD = """# PressJet
 > Signing API). It runs as a CLI, an HTTP server, a Rust library or WebAssembly, with SDKs for
 > TypeScript, Python, Go, PHP and Rust and an MCP server for AI agents. Free to self-host.
 
-Source version: Beta {version}. See [release notes](https://pressjet.dev/docs/release-notes/) for
+Source version: {version}. See [release notes](https://pressjet.dev/docs/release-notes/) for
 installable versions by channel. Install with `curl -fsSL https://pressjet.dev/install.sh | sh`, which also connects the
 CLI to Claude Code, Codex and Cursor. An AI agent asked to make a PDF should read the
 [Agent Skill](https://raw.githubusercontent.com/tonysantana1492/pressjet/main/skills/pressjet-pdf/SKILL.md)
@@ -250,8 +249,7 @@ SITE_PAGES = [
 
 
 def llms_txt(data, mkdocs):
-    version = data["sourceVersion"].rsplit(".", 1)[-1]
-    lines = [LLMS_HEAD.format(version=version)]
+    lines = [LLMS_HEAD.format(version=data["sourceVersion"])]
     lines += ["## Capabilities", ""]
     for _, rows in grouped(data):
         for row in rows:
@@ -452,17 +450,23 @@ def main():
     parser.add_argument("--write", action="store_true")
     parser.add_argument("--binary", type=Path, help="Run documented examples through this CLI")
     args = parser.parse_args()
+    def sync(generated):
+        stale = []
+        for path, text in generated.items():
+            if path.is_file() and path.read_text() == text:
+                continue
+            if args.write:
+                path.write_text(text)
+            else:
+                stale.append(path.relative_to(ROOT).as_posix())
+        require(not stale, f"Regenerate {', '.join(stale)} with python3 scripts/check-docs.py --write")
+
+    sync(release_outputs(ROOT))
     data = json.loads(CATALOG.read_text())
     count = validate(data)
-    stale = []
-    for path, text in outputs(data).items():
-        if path.is_file() and path.read_text() == text:
-            continue
-        if args.write:
-            path.write_text(text)
-        else:
-            stale.append(path.relative_to(ROOT).as_posix())
-    require(not stale, f"Regenerate {', '.join(stale)} with python3 scripts/check-docs.py --write")
+    sync(outputs(data))
+    stale = list(stale_references(ROOT))
+    require(not stale, "Outdated public release references:\n" + "\n".join(stale))
     print(f"Checked {count} capabilities and the pages generated from them.", flush=True)
     if args.binary:
         run_examples(args.binary)

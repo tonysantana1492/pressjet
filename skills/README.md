@@ -35,7 +35,7 @@ PDF with a summary of totals, filtered records and exclusions.
 ## Use the skill bundled with npm
 
 In a Node 22+ project with `pressjet` installed, check for
-`node_modules/pressjet/dist/skills/pressjet-pdf/SKILL.md`. Packages through Beta 11
+`node_modules/pressjet/dist/skills/pressjet-pdf/SKILL.md`. If that file is absent,
 use the GitHub route above. For packages with the bundled skill, run from the project root.
 
 ```sh

@@ -15,7 +15,7 @@
 <p align="center">
   <a href="https://pressjet.dev/playground/"><img src="https://img.shields.io/badge/Playground-Try_it_in_your_browser-ff6038?style=for-the-badge&labelColor=172822" alt="Try PressJet in the browser playground"></a>
   <a href="https://pressjet.dev/docs/"><img src="https://img.shields.io/badge/Docs-pressjet.dev-ff6038?style=for-the-badge&labelColor=172822" alt="Read the documentation"></a>
-  <a href="docs/beta.md"><img src="https://img.shields.io/badge/Install-Beta_10-ff6038?style=for-the-badge&labelColor=172822" alt="Install PressJet Beta 11"></a>
+  <a href="docs/beta.md"><img src="https://img.shields.io/badge/Install-Beta_11-ff6038?style=for-the-badge&labelColor=172822" alt="Install PressJet Beta 11"></a>
 </p>
 
 <p align="center">

@@ -104,13 +104,27 @@ artifact with `python3 -m http.server` to review the candidate guides.
 
 ## Creating a release
 
-Use the draft release PR checklist to track the changes planned for the next version. Record
-landed changes under `Unreleased` in `CHANGELOG.md`. Before merging the release PR, set the
-workspace and SDK versions together (CI checks them against the workspace version on every PR), move the changelog entries into the new version section,
-and update the installation links, the release notes and the published version in mkdocs.yml when the installation artifacts are available. For a beta, use a SemVer version such as
-`0.1.0-beta.1` and the corresponding Python version `0.1.0b1`. Run
-`python3 scripts/check-release.py v0.1.0-beta.1` with the intended tag, then merge the tested
-release commit.
+Use the draft release PR checklist to track the next version. Record landed changes under
+`Unreleased` in `CHANGELOG.md`. Set the workspace and SDK versions together, move the changelog
+entries into the new version section, and run `python3 scripts/check-docs.py --write` to update
+the package READMEs for the version being built. CI checks the SDK versions against `Cargo.toml`.
+Run `python3 scripts/check-release.py` with the intended tag, then merge the tested release commit.
+
+`Cargo.toml` describes the source being built. [`release.json`](release.json) identifies the release
+people can install. Keep the public manifest on the available version while packages are being
+built and published. After verifying the GitHub release, packages and OCI image, update
+`release.json` with the new version, OCI digest and the Helm chart's own version. Then run:
+
+```sh
+python3 scripts/check-docs.py --write
+python3 scripts/check-docs.py
+```
+
+Commit the manifest and generated changes together. This updates the public install examples,
+default CLI and plugin pins, homepage badge, current changelog link, capability matrix, and
+deployment manifests. It carries forward the previous release's published interfaces unless
+there is an explicit entry for the new release. Keep historical claims and pinned benchmark
+evidence intact. The website workflow checks for stale public references before deployment.
 
 Pushing the matching version tag builds the Linux (glibc and musl) and macOS binaries for both architectures, the SDK archives and Rust crates, the Go submodule
 tag and both multi-platform images. GitHub release downloads work independently of registry

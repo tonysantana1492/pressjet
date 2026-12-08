@@ -420,11 +420,10 @@ keys, and entries with `"signVerificationCodes": false`, get unsigned codes.
 
 ## Without Docker
 
-Releases after 0.1.0-beta.7 include Linux binaries for glibc 2.28+, and a static musl build for
+Current releases include Linux binaries for glibc 2.28+ and a static musl build for
 Alpine and older systems (`pressjet-<tag>-<arch>-unknown-linux-gnu.tar.gz` and
-`…-unknown-linux-musl.tar.gz`, for `x86_64` and `aarch64`); 0.1.0-beta.7 and earlier ship only the
-static build. Beta 9 and later also include macOS binaries (`…-apple-darwin.tar.gz`, for
-`aarch64` and `x86_64`). Prefer the glibc build where it runs: on one core it renders about 1.4 times as many
+`…-unknown-linux-musl.tar.gz`, for `x86_64` and `aarch64`). The macOS binaries
+(`…-apple-darwin.tar.gz`) support Apple silicon and Intel. Prefer the glibc build where it runs: on one core it renders about 1.4 times as many
 one-page documents per second as the static build
 ([measurement](../bench/perf/ALLOCATOR.md#glibc-vs-static-musl)). On a glibc older than 2.28
 (Amazon Linux 2, CentOS 7, Ubuntu 18.04) use the static build. Build one yourself with Rust 1.100+:
