@@ -75,7 +75,7 @@ impl Queue {
             "# HELP pressjet_queue_depth Durable jobs ready to be claimed, by operation.\n\
              # TYPE pressjet_queue_depth gauge"
         );
-        for operation in ["html", "template", "merge"] {
+        for operation in ["html", "template", "merge", "generate"] {
             let depth = state.depth.get(operation).copied().unwrap_or(0);
             let _ = writeln!(text, "pressjet_queue_depth{{operation=\"{operation}\"}} {depth}");
         }

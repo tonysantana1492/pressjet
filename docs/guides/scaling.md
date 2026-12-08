@@ -24,7 +24,7 @@ Workers learn of new jobs from an `api` pod by polling the database, at most 250
 
 | Metric | Meaning |
 | --- | --- |
-| `pressjet_queue_depth{operation="html\|template\|merge"}` | Jobs ready to be claimed, at most 10,000 for each operation. Every process reports the same queue. |
+| `pressjet_queue_depth{operation="html\|template\|merge\|generate"}` | Jobs ready to be claimed, at most 10,000 for each operation. Every process reports the same queue. |
 | `pressjet_queue_oldest_seconds` | How long the oldest ready job has waited. |
 | `pressjet_queue_read_failures_total` | Reads of the queue that failed; the gauges are zero after one, so alert on this rising. |
 | `pressjet_queue_claims_total{project_class="small\|large"}` | Jobs this process claimed (counted by processes that claim). A claim is `large` when its project has more than 100 jobs waiting; project ids are never labels. |

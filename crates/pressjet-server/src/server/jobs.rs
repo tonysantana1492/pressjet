@@ -175,7 +175,7 @@ fn valid_token(value: &str, max: usize) -> bool {
 }
 
 fn endpoint(path: &str) -> Option<Endpoint<'_>> {
-    if path == ROOT {
+    if path == ROOT || path == "/v1/generate/jobs" {
         return Some(Endpoint::Enqueue(None));
     }
     if let Some(suffix) = path.strip_prefix("/v1/jobs/") {
@@ -262,8 +262,13 @@ impl App {
                 if request.method() != Method::POST {
                     return Err(Failure::new(405, "method_not_allowed"));
                 }
-                let operation =
-                    if template_id.is_some() { Operation::TemplateRender } else { Operation::Html };
+                let (operation, kind) = if template_id.is_some() {
+                    (Operation::TemplateRender, "template")
+                } else if path == ROOT {
+                    (Operation::Html, "html")
+                } else {
+                    (Operation::Generate, "generate")
+                };
                 exchange.operation = Some(operation);
                 if !key.allows(operation) {
                     return Err(Failure::new(403, "forbidden"));
@@ -331,7 +336,7 @@ impl App {
                     verification: key.verification_scope(),
                     token: &token,
                     hash: &hash,
-                    operation: if template_id.is_some() { "template" } else { "html" },
+                    operation: kind,
                     template_available: template_id.is_none() || template.is_some(),
                     payload: &payload,
                     template_digest,
@@ -713,7 +718,7 @@ const QUEUE_SIZE: &str = "SELECT o.operation,
         (SELECT extract(epoch FROM clock_timestamp() - j.ready_at)::float8 FROM pressjet_jobs j
          WHERE j.operation = o.operation AND j.state IN ('queued','running')
            AND j.ready_at <= clock_timestamp() ORDER BY j.ready_at LIMIT 1) AS oldest
-     FROM unnest(ARRAY['html','template','merge']) AS o(operation)";
+     FROM unnest(ARRAY['html','template','merge','generate']) AS o(operation)";
 
 async fn render_loop(worker: Worker, pool: Pool, queue: Arc<Notify>, outbox: Arc<Notify>) {
     let mut last_cleanup = None;
@@ -1134,7 +1139,11 @@ async fn render_one(worker: &Worker, pool: &Pool, outbox: &Notify) -> Result<boo
     worker.queue_stats.claimed(job.get("large"));
     let mut claimed = Claimed::read(&job).in_batch(&job);
     let kind: &str = job.get("operation");
-    let operation = if kind == "template" { Operation::TemplateRender } else { Operation::Html };
+    let operation = match kind {
+        "template" => Operation::TemplateRender,
+        "generate" => Operation::Generate,
+        _ => Operation::Html,
+    };
     claimed.operation = Some(operation);
     let mut body: Vec<u8> = job.get::<_, Option<Vec<u8>>>("request").unwrap_or_default();
     // A record of a batch holds its data only; the template is the batch's, kept once.
@@ -2218,6 +2227,7 @@ mod tests {
                 }
             };
             insert("merging", "merge").await.expect("a merge job");
+            insert("native", "generate").await.expect("a native render job");
             let refused = insert("other", "pdf").await.expect_err("a new row is still checked");
             assert_eq!(refused.code(), Some(&tokio_postgres::error::SqlState::CHECK_VIOLATION));
             let rows = client
