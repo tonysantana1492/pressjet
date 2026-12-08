@@ -1,6 +1,6 @@
 # PressJet for PHP
 
-**Beta 9** · [Documentation](https://pressjet.dev/docs/sdks/php/) · [What PressJet does](https://pressjet.dev/docs/features/)
+**Beta 11** · [Documentation](https://pressjet.dev/docs/sdks/php/) · [What PressJet does](https://pressjet.dev/docs/features/)
 
 The official PHP SDK for [PressJet](https://pressjet.dev/), self-hosted PDF infrastructure and an
 alternative to Dompdf and wkhtmltopdf. Render PDFs from HTML or a document tree built with

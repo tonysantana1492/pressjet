@@ -1,7 +1,7 @@
 # Release notes and availability
 
-Beta 11 brings verified analytics reports to the PressJet skill, adds native PDF jobs and
-improves the web playground. The [changelog](changelog.md) lists the changes.
+Release highlights and the version available from each installation channel. The
+[changelog](changelog.md) lists every change.
 
 The documentation site builds from `main`. GitHub release archives and package registry
 updates ship separately. Pin deployments and SDKs to an artifact version.

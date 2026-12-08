@@ -87,7 +87,7 @@ skill_root="$share_dir/${version#v}/skills"
 
 add_skills() { # $1 = agent skills folder
   if [ ! -d "$skill_root" ]; then
-    # Releases through Beta 11 only have a single guide in Git.
+    # Older binary archives may omit the skills directory.
     mkdir -p "$work/skills/pressjet-pdf"
     skill_url="https://raw.githubusercontent.com/$repo/$version/skills/pressjet-pdf/SKILL.md"
     if ! curl -fsSL "$skill_url" -o "$work/skills/pressjet-pdf/SKILL.md"; then

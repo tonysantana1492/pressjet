@@ -22,7 +22,7 @@ npm install pressjet@0.1.0-beta.11
 
 If the installed package contains `dist/skills/pressjet-pdf`, link its guide and invoice
 example into your project with `npx skills sync --include 'pressjet#pressjet-pdf'`.
-For Beta 11 and earlier, use `npx skills add tonysantana1492/pressjet --skill pressjet-pdf`.
+If your package lacks the skill files, use `npx skills add tonysantana1492/pressjet --skill pressjet-pdf`.
 The CLI runs from the project root as `./node_modules/.bin/pressjet`.
 [Agent setup](https://pressjet.dev/docs/agents/)
 
