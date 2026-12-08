@@ -1,0 +1,16 @@
+region,quarter,revenue
+North,Q1,12400.25
+North,Q1,2000.00
+North,Q2,17520.75
+South,Q1,13800.50
+South,Q2,11290.25
+West,Q1,9850.00
+West,Q2,12780.00
+East,Q1,7100.00
+East,Q2,8280.50
+Central,Q1,4200.00
+Central,Q2,6000.00
+Central,Q2,-175.25
+Central,Q2,
+North,Q2,invalid
+West,Q3,9000

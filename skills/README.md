@@ -26,6 +26,12 @@ If the CLI is missing, the agent can ask to fetch a specific release with npx on
 or macOS (x64 or arm64, Node.js 22+). The download goes into npm's cache. The agent
 runs the verified CLI directly on local files. Project dependencies stay under your control.
 
+## Business reports
+
+With Python 3.10+, ask for a [grouped report](pressjet-pdf/references/analytics.md)
+from a CSV, TSV or JSONL file. The skill can compare two periods and return the checked
+PDF with a summary of totals, filtered records and exclusions.
+
 ## Use the skill bundled with npm
 
 In a Node 22+ project with `pressjet` installed, check for

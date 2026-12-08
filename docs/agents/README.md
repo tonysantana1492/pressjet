@@ -34,6 +34,18 @@ See [installation and updates](../../skills/README.md) for agent selection and o
 Ask the agent to render the bundled invoice and confirm the 24 rows and $600.00 total.
 The examples live in the skill's `assets/` directory. Copy them into the workspace for MCP.
 
+## Compare sales from a local file
+
+With Python 3.10+ and a local CLI, ask the agent to “Use PressJet to compare Q2
+with Q1 by region from the sample sales CSV. Sum revenue in USD, explain excluded
+records and save the report and its audit summary.” The example has 15 records.
+Twelve contribute to the two totals, one belongs to Q3 and two have unusable amounts.
+Check for a change of +12.86% from 49,350.75 to 55,696.25.
+
+The [analytics guide](../../skills/pressjet-pdf/references/analytics.md) describes
+CSV, TSV and JSONL inputs. The agent can read aggregates while the raw rows stay
+local. The PDF shows up to six groups and the summary includes every group.
+
 ## Export from application data
 
 When the app already has the rows or prose, send the model a field contract and a layout brief.
