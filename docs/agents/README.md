@@ -18,7 +18,9 @@ HTTP when the deployment owns authentication and artifacts.
 
 ## Install a project skill
 
-If your project already has the CLI or MCP server, install the guide from GitHub.
+Install the skill from GitHub. On Linux or macOS (x64 or arm64) with Node.js 22+,
+an agent with shell access can fetch the CLI on first use. It checks for an existing
+installation first and asks before downloading a specific release into the npm cache.
 
 ```sh
 npx skills add tonysantana1492/pressjet --skill pressjet-pdf

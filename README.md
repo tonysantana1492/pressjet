@@ -133,8 +133,9 @@ Use the [JSON quickstart](docs/quickstart.md#render-a-native-json-document) for 
 
 ## AI agents
 
-With the [PressJet CLI or MCP server](docs/agents/README.md) available, add the PDF skill
-to your project for Codex, Claude Code or Cursor.
+Add the PDF skill to your project for Codex, Claude Code or Cursor. It can use an existing
+[CLI or MCP server](docs/agents/README.md) or, with your approval, fetch the local CLI
+through npx on Linux or macOS with Node.js 22+.
 
 ```sh
 npx skills add tonysantana1492/pressjet --skill pressjet-pdf

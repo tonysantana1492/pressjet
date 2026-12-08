@@ -2,7 +2,8 @@
 
 [pressjet-pdf](pressjet-pdf/SKILL.md) teaches an agent to select a PressJet tool, check
 the result and correct layout problems. It loads workflow guides and sample data on demand.
-The skill needs the [CLI or MCP server](../docs/agents/README.md). Local rendering works offline.
+The skill uses the [CLI or MCP server](../docs/agents/README.md). With a local CLI and
+local resources, rendering works offline.
 
 ## Install from GitHub
 
@@ -15,6 +16,15 @@ npx skills add tonysantana1492/pressjet --skill pressjet-pdf --agent codex claud
 Use `--list` to discover skills or append `-g` for a user-wide installation. Run
 `npx skills update pressjet-pdf` to update a GitHub install. To match a particular release,
 use `tonysantana1492/pressjet@<tag>` as the source. Older tags have a single-file guide.
+
+## First PDF
+
+Ask “Use PressJet to render the bundled invoice and verify both pages and the total.”
+The agent needs access to a shell or a configured PressJet MCP server. The shell helper
+checks `PRESSJET_BINARY`, `./node_modules/.bin/pressjet` and PATH in that order.
+If the CLI is missing, the agent can ask to fetch a specific release with npx on Linux
+or macOS (x64 or arm64, Node.js 22+). The download goes into npm's cache. The agent
+runs the verified CLI directly on local files. Project dependencies stay under your control.
 
 ## Use the skill bundled with npm
 
