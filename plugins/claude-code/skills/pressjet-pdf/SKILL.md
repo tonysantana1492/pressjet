@@ -16,12 +16,19 @@ demand, request them by their paths. Keep outputs in the user's workspace.
   correct diagnostics, then call `render_document` with the same inputs. Pass `document`
   or both `template` and `data` as paths inside the server workspace. Copy bundled examples
   there first. Use `authoring_guide` for format details.
-- For CLI examples below and in references, run from the project root. Use
-  `./node_modules/.bin/pressjet` in place of `pressjet` if installed there, otherwise
-  use `pressjet` on PATH. Check `--version` and `--help` for the installed capabilities.
-  If neither route supports the task, explain what's missing. With permission and Node 22+
-  on Linux or macOS, use `npx --package pressjet@VERSION -- pressjet` with the project's
-  chosen version. Keep private inputs local unless the user chose a remote service.
+- For local CLI work, run the [CLI resolver](scripts/resolve-cli.sh) from the project
+  root with `sh "<skill-dir>/scripts/resolve-cli.sh"`. Substitute the actual skill directory.
+  It checks `PRESSJET_BINARY`, the project CLI and PATH without downloading anything.
+  If files arrive on demand, save the helper to a temporary path and run it there.
+  For a standalone guide without the helper, use the existing CLI with `--version`.
+- On exit 3, ask once for permission to fetch and run the reported PressJet version
+  from npm locally. Respect an exact project pin by naming that version instead.
+  After approval, run the same helper with `--allow-download` (append the approved
+  version for a project pin). On refusal or any other error, explain the missing
+  prerequisite and stop. Never switch to a remote service without authorization.
+- Use the returned path, quoted, in place of `pressjet` for the rest of the task.
+  Check `--help` for supported operations. Continue with the requested document,
+  verify the result and return its path. Use the sample only when requested.
 
 ## Choose a workflow
 

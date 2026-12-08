@@ -27,6 +27,46 @@ npm ci --offline --no-audit --no-fund
 sync_skill
 diff -r "$root/skills/pressjet-pdf" "$skill"
 
+resolver="$skill/scripts/resolve-cli.sh"
+test "$(sh "$resolver")" = "$cli"
+# A launcher configured as its own native binary would recursively start Node.
+printf '#!/bin/sh\nexit 1\n' > pressjet.mjs
+chmod +x pressjet.mjs
+ln -s pressjet.mjs launcher
+if PRESSJET_BINARY="$PWD/launcher" sh "$resolver" 2> launcher-error; then
+  exit 1
+fi
+grep -q 'native executable' launcher-error
+# Isolate discovery from the runner's PATH. Stand in for the registry with the packed CLI.
+(
+  export TEST_CLI="$PWD/$cli"
+  mkdir -p first-run/bin
+  ln -s "$(command -v node)" first-run/bin/node
+  cat > first-run/bin/npx <<'SH'
+#!/bin/sh
+set -eu
+echo "$@" > called
+printf '%s\n' "$TEST_CLI"
+SH
+  chmod +x first-run/bin/npx
+  cd first-run
+  export PATH="$PWD/bin"
+  unset PRESSJET_BINARY
+  status=0
+  /bin/sh "../$resolver" > probe || status=$?
+  test "$status" -eq 3
+  test ! -s probe
+  test ! -e called
+  status=0
+  /bin/sh "../$resolver" --allow-download latest || status=$?
+  test "$status" -eq 2
+  test ! -e called
+  version=$("$TEST_CLI" --version)
+  resolved=$(/bin/sh "../$resolver" --allow-download "${version#pressjet }")
+  test "$resolved" = "$TEST_CLI"
+  [[ $(<called) == *"--package=pressjet@${version#pressjet } "* ]]
+)
+
 for topic in styles pagination document structure report; do
   "$cli" guide "$topic" >/dev/null
 done
