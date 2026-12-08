@@ -869,19 +869,20 @@
                 <button type="button" role="tab" aria-selected="false" data-value="json">JSON</button>
               </div>
               <div data-for="source" data-value="upload">
-                <label class="tray" id="drop">
+                <div class="tray" id="drop">
                   <span class="tray-label">FEED TRAY</span>
                   <span class="tray-file" id="file-ready" hidden>
                     <span class="tray-doc">HTML</span>
                     <span style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px"><b id="file-name" style="font-size: 22px; letter-spacing: -0.02em; overflow-wrap: anywhere">invoice.html</b><span class="mono" id="file-size" style="font-size: 13px; color: var(--muted)"></span></span>
                     <button type="button" class="pj-btn" id="file-change" style="padding: 10px 14px; font-size: 15px">Swap</button>
                   </span>
-                  <span class="tray-file" id="file-empty">
+                  <label class="tray-file" id="file-empty" for="file">
                     <span class="tray-doc" style="box-shadow: none; border-style: dashed">HTML</span>
-                    <span style="display: flex; flex-direction: column; gap: 4px"><b style="font-size: 20px; letter-spacing: -0.02em">Drop your invoice.html</b><span style="font-size: 15px; color: var(--muted)">or choose a file · HTML with print CSS, up to 2 MB</span></span>
-                  </span>
-                  <input type="file" id="file" accept=".html,.htm,text/html" class="sr-only" />
-                </label>
+                    <span style="display: flex; flex-direction: column; gap: 4px"><b style="font-size: 20px; letter-spacing: -0.02em">Choose or drop an HTML file</b><span id="file-limit" style="font-size: 15px; color: var(--muted)">HTML with print CSS</span></span>
+                  </label>
+                  <input type="file" id="file" accept=".html,.htm,text/html" aria-label="Choose an HTML file" aria-describedby="file-limit file-status" class="sr-only" />
+                </div>
+                <p class="proof-file-status" id="file-status" role="status"></p>
               </div>
               <div data-for="source" data-value="html" hidden><textarea id="html-source" aria-label="Invoice HTML" spellcheck="false" maxlength="2000000"></textarea></div>
               <div data-for="source" data-value="json" hidden><textarea id="json-source" aria-label="Invoice data as JSON" spellcheck="false" maxlength="64000"></textarea></div>
