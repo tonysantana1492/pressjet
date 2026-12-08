@@ -1230,10 +1230,42 @@ mod tests {
         );
     }
 
-    #[test]
-    fn many_translucent_svg_shapes_render_the_bytes_they_did_before() {
+    /// A digest of everything a render draws: the PDF as lopdf saves it again, with the producer
+    /// version, the metadata stream and the file identifier left out, since a release changes
+    /// them and nothing else.
+    fn rendering_digest(pdf: &[u8]) -> String {
+        use lopdf::Object;
         use sha2::{Digest, Sha256};
 
+        let producer = format!("Pressjet {}", env!("CARGO_PKG_VERSION"));
+        let mut document = lopdf::Document::load_mem(pdf).expect("a readable PDF");
+        document.trailer.remove(b"ID");
+        for object in document.objects.values_mut() {
+            if let Object::Stream(stream) = object
+                && stream
+                    .dict
+                    .get(b"Type")
+                    .and_then(Object::as_name)
+                    .is_ok_and(|name| name == b"Metadata")
+            {
+                stream.set_plain_content(Vec::new());
+            } else if let Ok(dictionary) = object.as_dict_mut()
+                && dictionary
+                    .get(b"Producer")
+                    .and_then(Object::as_str)
+                    .is_ok_and(|value| value == producer.as_bytes())
+            {
+                dictionary.set("Producer", Object::string_literal("Pressjet"));
+            }
+        }
+        let mut bytes = Vec::new();
+        document.save_to(&mut bytes).expect("a saved PDF");
+
+        Sha256::digest(&bytes).iter().map(|byte| format!("{byte:02x}")).collect()
+    }
+
+    #[test]
+    fn many_translucent_svg_shapes_render_the_bytes_they_did_before() {
         let circles: String = (0..1_100)
             .map(|i| {
                 format!(
@@ -1248,25 +1280,25 @@ mod tests {
         );
         let graphic = node("svg", json!({ "src": svg }), vec![]);
         let pdf = generate(Some(&document(vec![graphic])), None, &LIMITS).expect("a PDF");
-        let digest: String =
-            Sha256::digest(&pdf).iter().map(|byte| format!("{byte:02x}")).collect();
 
-        // The PDF main renders for this document.
-        assert_eq!(digest, "5d8742617c5f73ca981f1e661075cd2129cef78c7de68f6afff38f83045acb6b");
+        // What main renders for this document.
+        assert_eq!(
+            rendering_digest(&pdf),
+            "c7e3762542cde98e23737e492f2413a5e3df01fa714f433b0c67c728706bc559"
+        );
     }
 
     #[test]
     fn namespaced_attributes_in_a_first_profile_svg_render_as_before() {
-        use sha2::{Digest, Sha256};
-
         let svg = "<svg xmlns='http://www.w3.org/2000/svg' xmlns:xlink='http://www.w3.org/1999/xlink' xml:base='https://example.org/' width='40' height='40'><g xml:id='mark' xlink:title='Logo'><rect width='30' height='20' fill='#0ea5e9'/><circle cx='30' cy='30' r='8' fill='#be123c' xlink:title='Dot'/></g></svg>";
         let graphic = node("svg", json!({ "src": svg }), vec![]);
         let pdf = generate(Some(&document(vec![graphic])), None, &LIMITS).expect("a PDF");
-        let digest: String =
-            Sha256::digest(&pdf).iter().map(|byte| format!("{byte:02x}")).collect();
 
-        // The PDF main renders for this document.
-        assert_eq!(digest, "f684385b9ccc8cce3ecebcfaccf32cc123f08215ca36fa2503ed3892f03e0e69");
+        // What main renders for this document.
+        assert_eq!(
+            rendering_digest(&pdf),
+            "67e52de9d2ddd1811cc008269f6316e7f376e21b4f30de6732a318e81cd301d9"
+        );
     }
 
     #[test]
