@@ -1,6 +1,6 @@
 ---
 name: pressjet-pdf
-description: Make and check PDF files with PressJet MCP tools or the `pressjet` command (invoices, reports, contracts, statements, labels, letters, any paginated document) from JSON, reusable templates, HTML or grouped CSV, TSV and JSONL data, and preview, merge, sign, redact or flatten PDFs. Use for PDF work with PressJet or when the project has the pressjet package.
+description: Make and check PDF files with PressJet MCP tools or the `pressjet` command (invoices, reports, contracts, statements, labels, letters, any paginated document) from JSON, reusable templates, HTML or grouped CSV, TSV, JSONL, Excel and Parquet data, including recurring sales and margin reports, and preview, merge, sign, redact or flatten PDFs. Use for PDF work with PressJet or when the project has the pressjet package.
 license: Apache-2.0
 ---
 
@@ -32,8 +32,9 @@ demand, request them by their paths. Keep outputs in the user's workspace.
 
 ## Choose a workflow
 
-- **CSV, TSV or JSONL report** — [Local analytics](references/analytics.md).
-  Use the bundled Python analyzer for grouped sums or a two-period comparison.
+- **CSV, TSV, JSONL, Excel or Parquet report** — [Local analytics](references/analytics.md).
+  Use the bundled analyzer for grouped totals, margins and comparisons. For recurring
+  reports use [recipes and scheduled runs](references/recurring.md).
   Confirm the measure and units, reconcile exclusions and verify the PDF totals.
 - **New document or HTML** — [Rendering](references/rendering.md). For print HTML,
   run `pressjet render page.html -o page.pdf`. For a native JSON tree, run

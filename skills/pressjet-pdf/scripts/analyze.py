@@ -2,19 +2,38 @@
 import argparse
 import csv
 import hashlib
+import heapq
 import json
 import re
+import sqlite3
 import subprocess
+import sys
 import tempfile
+import zipfile
 from collections import Counter
+from contextlib import closing
 from dataclasses import dataclass
 from decimal import Decimal, localcontext
+from itertools import groupby
 from pathlib import Path
 
-MAX_BYTES = 1024 ** 3
-MAX_RECORD = 256 * 1024
-MAX_COLUMNS = 256
-MAX_GROUPS = 10_000
+# Support python -I from an installed skill without importing code from the project.
+sys.dont_write_bytecode = True
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from pj_inputs import (
+    MAX_BYTES,
+    MAX_COLUMNS,
+    MAX_GROUPS,
+    MAX_RECORD,
+    Index,
+    binary_records,
+    recipe,
+    reject_constant,
+    unique_fields,
+    validate_header,
+)
+from pj_metrics import Calendar, Inference
+
 AMOUNT = re.compile(r"[+-]?[0-9]{1,16}(?:[.][0-9]{1,6})?")
 
 
@@ -40,14 +59,10 @@ class Source:
             yield raw.decode(encoding)
 
 
-def unique_fields(pairs):
-    record = dict(pairs)
-    if len(record) != len(pairs):
-        raise ValueError("Duplicate JSON key")
-    return record
-
-
-def records(source, suffix, required):
+def records(source, suffix, required, settings, work):
+    if suffix in (".xlsx", ".parquet"):
+        yield from binary_records(source, suffix, required, settings, work)
+        return
     lines = source.lines()
     if suffix == ".jsonl":
         for number, line in enumerate(lines, 1):
@@ -56,29 +71,24 @@ def records(source, suffix, required):
                                 parse_int=str, parse_constant=reject_constant)
             if not isinstance(record, dict) or len(record) > MAX_COLUMNS:
                 raise ValueError(f"Expected an object with at most 256 fields at line {number}")
+            if "columns" in settings:
+                validate_header(list(record), required, settings)
             yield record
         return
 
     if suffix not in (".csv", ".tsv"):
-        raise ValueError("Use a .csv, .tsv or .jsonl file")
-    reader = csv.reader(lines, delimiter="\t" if suffix == ".tsv" else ",", strict=True)
+        raise ValueError("Use CSV, TSV, JSONL, XLSX or Parquet")
+    csv.field_size_limit(MAX_RECORD)
+    delimiter = "\t" if suffix == ".tsv" else settings.get("delimiter", ",")
+    reader = csv.reader(lines, delimiter=delimiter, strict=True)
     header = next(reader, [])
-    if not header or len(header) > MAX_COLUMNS or any(not name.strip() for name in header):
-        raise ValueError("Expected 1 to 256 named columns")
-    if len(set(header)) != len(header):
-        raise ValueError("Duplicate column name")
-    if not required.issubset(header):
-        raise ValueError("Missing columns: " + ", ".join(sorted(required.difference(header))))
+    validate_header(header, required, settings)
     source.record_size = 0
     for number, row in enumerate(reader, 1):
         source.record_size = 0
         if len(row) != len(header):
             raise ValueError(f"Wrong field count in data record {number}")
         yield dict(zip(header, row))
-
-
-def reject_constant(value):
-    raise ValueError(f"Invalid JSON number: {value}")
 
 
 @dataclass
@@ -88,7 +98,14 @@ class Stats:
     minimum: Decimal | None = None
     maximum: Decimal | None = None
 
-    def add(self, value):
+    cost: Decimal | None = None
+    returns: Decimal = Decimal(0)
+
+    def add(self, value, cost=None):
+        if cost is not None:
+            self.cost = (self.cost or Decimal(0)) + cost
+            if value < 0:
+                self.returns += value
         self.count += 1
         self.total += value
         self.minimum = value if self.minimum is None else min(self.minimum, value)
@@ -97,19 +114,32 @@ class Stats:
     def summary(self):
         if not self.count:
             return None
-        return dict(count=self.count, total=format(self.total, "f"),
+        result = dict(count=self.count, total=format(self.total, "f"),
                     minimum=format(self.minimum, "f"), maximum=format(self.maximum, "f"),
                     mean=f"{self.total / self.count:.6f}")
+
+
+        if self.cost is not None:
+            profit = self.total - self.cost
+            result.update(cost=format(self.cost, "f"), returns=format(self.returns, "f"),
+                          gross=format(self.total-self.returns, "f"), profit=format(profit, "f"),
+                          marginPercent=f"{100*profit/self.total:.2f}" if self.total > 0 else None)
+        return result
 
 
 def comparison(stats):
     result = {"current": stats[-1].summary()}
     if len(stats) == 2:
         previous, current = stats
-        result.update(previous=previous.summary(), change=None, changePercent=None)
+        # Absent groups have no observed change. Their signed contribution still reconciles.
+        result.update(previous=previous.summary(), change=None, changePercent=None,
+                      contribution=format(current.total - previous.total, "f"))
         if previous.count and current.count:
             change = current.total - previous.total
             result["change"] = format(change, "f")
+            if current.cost is not None and previous.total > 0 and current.total > 0:
+                delta = 100 * (previous.cost / previous.total - current.cost / current.total)
+                result["marginPoints"] = f"{delta:.2f}"
             if previous.total > 0:
                 result["changePercent"] = f"{100 * change / previous.total:.2f}"
     return result
@@ -124,72 +154,199 @@ def field(row, key):
     return value.strip()
 
 
-def analyze(source, args):
+def parse_amount(value, decimal):
+    if decimal == ",":
+        if "." in value:
+            return None
+        value = value.replace(",", ".")
+    return Decimal(value) if AMOUNT.fullmatch(value) else None
+
+
+def group_totals(groups, index, spill, size):
+    if not spill:
+        yield from groups.items()
+        return
+    rows = index.db.execute("SELECT name,period,value,cost FROM ledger ORDER BY name")
+    for name, items in groupby(rows, key=lambda row: row[0]):
+        stats = [Stats() for _ in range(size)]
+        for _, period, value, cost in items:
+            stats[period].add(Decimal(value), Decimal(cost) if cost is not None else None)
+        yield name, stats
+
+
+def summarize_groups(items, totals, stage, spill):
+    checked = [Stats() for _ in totals]
+    population = 0
+    contributions = Decimal(0)
+
+    def entries(stream):
+        nonlocal population, contributions
+        for name, stats in items:
+            population += 1
+            for expected, actual in zip(checked, stats):
+                expected.count += actual.count
+                expected.total += actual.total
+                if actual.cost is not None:
+                    expected.cost = (expected.cost or Decimal(0)) + actual.cost
+            result = {"name": name, **comparison(stats)}
+            if len(totals) == 2:
+                contributions += Decimal(result["contribution"])
+            if stream:
+                stream.write(json.dumps(result, ensure_ascii=False) + "\n")
+                if stream.tell() > MAX_BYTES:
+                    raise ValueError("Breakdown exceeds 1 GiB")
+            yield result
+
+    def order(item):
+        current = item["current"]
+        return current is None, -Decimal(current["total"]) if current else 0, item["name"]
+
+    if spill:
+        with (stage / "groups.jsonl").open("x", encoding="utf-8") as stream:
+            ranked = heapq.nsmallest(6, entries(stream), key=order)
+    else:
+        ranked = sorted(entries(None), key=order)
+    for expected, actual in zip(checked, totals):
+        if (expected.total, expected.count, expected.cost) != (actual.total, actual.count, actual.cost):
+            raise ValueError("Group totals do not reconcile")
+    if len(totals) == 2 and contributions != totals[1].total - totals[0].total:
+        raise ValueError("Contributions do not reconcile")
+    return ranked, population
+
+
+def prepare_lookup(args, index, work):
+    spec = args.settings["lookup"]
+    if args.lookup.suffix.lower() not in (".csv", ".tsv", ".jsonl"):
+        raise ValueError("Supply a CSV, TSV or JSONL lookup")
+    with args.lookup.open("rb") as stream:
+        source = Source(stream)
+        for row in records(source, args.lookup.suffix.lower(), set(spec.values()), {}, work):
+            index.add_lookup(field(row, spec["key"]), field(row, spec["value"]))
+        return source.digest.hexdigest()
+
+
+def analyze(source, args, work, stage, index):
+    r = args.settings
+    dates = Calendar(r["calendar"], args.compare) if "calendar" in r else None
+    inference = Inference(r["inference"], args.compare) if "inference" in r else None
+    if inference and "pearson" in inference.spec["tests"] and "cost" not in r:
+        raise ValueError("Pearson requires an explicit cost column")
+    if "forecast" in r and (not dates or args.compare):
+        raise ValueError("Forecast requires a complete monthly calendar without a period filter")
     required = {args.measure, args.group}
-    periods = []
-    if args.compare:
-        column, *periods = args.compare
-        required.add(column)
-    totals = [Stats() for _ in range(2 if periods else 1)]
+    required.update(r[key] for key in ("key", "cost", "currencyColumn") if key in r)
+    if dates:
+        required.add(dates.column)
+    elif args.compare:
+        required.add(args.compare[0])
+    if inference:
+        required.add(inference.spec["unit"])
+    lookup_hash = prepare_lookup(args, index, work) if args.lookup else None
+    spill = r.get("spill", False)
+    decimal = r.get("decimal", ".") if args.input.suffix.lower() in (".csv", ".tsv") else "."
+    policy = r.get("duplicates", "error")
+    totals = [Stats() for _ in range(2 if args.compare else 1)]
     groups = {}
     excluded = Counter()
     examples = {}
-    outside = 0
-    count = 0
-    for count, row in enumerate(records(source, args.input.suffix.lower(), required), 1):
-        index = 0
-        period = None
-        if periods:
-            period = field(row, column)
-            if period and period not in periods:
-                outside += 1
-                continue
-            index = int(period == periods[1])
-        name = field(row, args.group)
-        raw = field(row, args.measure)
-        if periods and not period:
-            reason = "missingPeriod"
-        elif not name:
-            reason = "missingGroup"
-        elif not raw:
-            reason = "missingMeasure"
-        elif not AMOUNT.fullmatch(raw):
-            reason = "invalidMeasure"
-        else:
-            if len(name) > 128 or not name.isprintable():
-                raise ValueError(f"Invalid group label at record {count} (128 printable characters max)")
-            if name not in groups:
-                if len(groups) >= MAX_GROUPS:
-                    raise ValueError("More than 10,000 groups. Choose a coarser dimension.")
-                groups[name] = [Stats() for _ in totals]
-            value = Decimal(raw)
-            groups[name][index].add(value)
-            totals[index].add(value)
-            continue
+    duplicates = outside = count = 0
+
+    def exclude(reason):
         excluded[reason] += 1
         if excluded[reason] <= 5:
             examples.setdefault(reason, []).append(count)
+
+    for count, row in enumerate(records(source, args.input.suffix.lower(), required, r, work), 1):
+        slot = 0
+        if dates:
+            month, period = dates.read(field(row, dates.column))
+        elif args.compare:
+            period = field(row, args.compare[0])
+        if args.compare:
+            if not period:
+                exclude("missingPeriod")
+                continue
+            if period not in args.compare[1:]:
+                outside += 1
+                continue
+            slot = int(period == args.compare[2])
+        if "currencyColumn" in r and field(row, r["currencyColumn"]) != args.unit:
+            raise ValueError(f"Currency mismatch in record {count}")
+        if "key" in r and index.duplicate(field(row, r["key"]), row, policy):
+            duplicates += 1
+            if policy == "drop-identical":
+                exclude("duplicate")
+                continue
+        name = field(row, args.group)
+        if not name:
+            exclude("missingGroup")
+            continue
+        if lookup_hash:
+            name = index.lookup(name)
+        if len(name) > 128 or not name.isprintable():
+            raise ValueError(f"Invalid group label at record {count}")
+        raw = field(row, args.measure)
+        value = parse_amount(raw, decimal)
+        if value is None:
+            exclude("invalidMeasure" if raw else "missingMeasure")
+            continue
+        cost = None
+        if "cost" in r:
+            cost = parse_amount(field(row, r["cost"]), decimal)
+            if cost is None:
+                exclude("invalidCost")
+                continue
+        if dates:
+            dates.add(month, value)
+        if inference:
+            inference.add(field(row, inference.spec["unit"]), slot, value, cost)
+        if spill:
+            index.db.execute("INSERT INTO ledger VALUES (?,?,?,?)",
+                             (name, slot, str(value), str(cost) if cost is not None else None))
+        else:
+            if name not in groups:
+                if len(groups) >= MAX_GROUPS:
+                    raise ValueError("More than 10,000 groups. Use spill or a coarser dimension.")
+                groups[name] = [Stats() for _ in totals]
+            groups[name][slot].add(value, cost)
+        totals[slot].add(value, cost)
 
     if any(not item.count for item in totals):
         raise ValueError("Each selected period needs valid records. Check columns and number format.")
     accepted = sum(item.count for item in totals)
     if count != accepted + outside + sum(excluded.values()):
         raise ValueError("Record counts do not reconcile")
-    for i, item in enumerate(totals):
-        if item.total != sum(group[i].total for group in groups.values()):
-            raise ValueError("Group totals do not reconcile")
-
-    ranked = sorted(groups, key=lambda name: (
-        not groups[name][-1].count, -groups[name][-1].total, name))
-    return {
+    if dates:
+        dates.validate()
+    items = group_totals(groups, index, spill, len(totals))
+    ranked, population = summarize_groups(items, totals, stage, spill)
+    summary = {
         "version": 1, "source": {"sha256": source.digest.hexdigest(), "bytes": source.size},
         "parameters": {"measure": args.measure, "group": args.group, "compare": args.compare,
                        "unit": args.unit, "format": args.input.suffix.lower()[1:]},
         "records": {"read": count, "accepted": accepted, "outside": outside,
                     "excluded": dict(excluded), "exampleRecords": examples},
-        "totals": comparison(totals),
-        "groups": [{"name": name, **comparison(groups[name])} for name in ranked],
+        "totals": comparison(totals), "groups": ranked, "groupCount": population,
     }
+    if r:
+        summary["recipe"] = r
+        summary["records"]["duplicates"] = duplicates
+    if "cost" in r and args.compare:
+        totals_data = summary["totals"]
+        delta = Decimal(totals_data["current"]["profit"]) - Decimal(totals_data["previous"]["profit"])
+        totals_data["profitChange"] = format(delta, "f")
+        if Decimal(totals_data["change"]) > 0 and delta < 0:
+            summary["findings"] = [{"id": "salesUpProfitDown",
+                                    "metrics": ["totals.change", "totals.profitChange"]}]
+    if lookup_hash:
+        summary["source"]["lookupSha256"] = lookup_hash
+    if spill:
+        summary["breakdown"] = "groups.jsonl"
+    if inference:
+        summary["inference"] = inference.finish()
+    if "forecast" in r:
+        summary["forecast"] = dates.forecast(r["forecast"])
+    return summary
 
 
 INK = "#122843"
@@ -224,6 +381,97 @@ def percent(item):
     return "—" if value is None else f"{Decimal(value):+,.2f}%"
 
 
+def evidence_page(summary, language, header):
+    es = language == "es"
+    parameters = summary["parameters"]
+    totals = summary["totals"]
+    compare = parameters["compare"]
+    blocks = [header, text("Indicadores y método" if es else "Metrics and method",
+                          23, INK, True, marginTop=18)]
+    if "cost" in totals["current"]:
+        labels = ["Ventas brutas", "Devoluciones", "Ventas netas", "Costes", "Beneficio", "Margen"] if es else [
+            "Gross sales", "Returns", "Net sales", "Cost", "Profit", "Margin"]
+        metrics = ["gross", "returns", "total", "cost", "profit", "marginPercent"]
+        periods = [("current", compare[2] if compare else "Total")]
+        if compare:
+            periods.append(("previous", compare[1]))
+        rows = []
+        for label, metric in zip(labels, metrics):
+            cells = [label]
+            for period, _ in periods:
+                value = totals[period][metric]
+                cells.append(number(value) + ("%" if metric == "marginPercent" and value is not None else ""))
+            rows.append(cells)
+        blocks.append(text(parameters["unit"] or parameters["measure"], 10, MUTED, marginTop=12, marginBottom=6))
+        blocks.append(report_table(["Indicador" if es else "Metric"] + [p[1] for p in periods], rows))
+        if summary.get("findings"):
+            gain = number(totals["change"])
+            loss = number(-Decimal(totals["profitChange"]))
+            line = (f"Las ventas netas subieron {gain} y el beneficio bajó {loss}." if es else
+                    f"Net sales rose by {gain} while profit fell by {loss}.")
+            blocks.append(text(line, 11, INK, True, marginTop=12))
+        if "marginPoints" in totals:
+            label = "Cambio de margen" if es else "Margin change"
+            blocks.append(text(f'{label}   {totals["marginPoints"]} pp', 11, INK, True, marginTop=9))
+        blocks.append(text("El margen divide el beneficio total entre las ventas netas positivas." if es else
+                           "Margin divides total profit by positive net sales.", 9, MUTED, marginTop=5))
+    if "inference" in summary:
+        result = summary["inference"]
+        spec = summary["recipe"]["inference"]
+        blocks.append(text(spec["question"], 13, INK, True, marginTop=20, marginBottom=8))
+        if result["status"] == "computed":
+            rows = []
+            for method, test in result["tests"].items():
+                low, high = test["ci95"]
+                name = "Pearson r" if method == "pearson" else "Welch Δ"
+                rows.append([name, " / ".join(map(str, test["n"])), f'{test["effect"]:.4g}',
+                             f"{low:.4g} … {high:.4g}", f'{test["pHolm"]:.4g}'])
+            headers = ["Método", "N", "Efecto", "IC 95%", "p Holm"] if es else [
+                "Method", "N", "Effect", "95% CI", "Holm p"]
+            blocks.append(report_table(headers, rows))
+            methods = []
+            if "welch" in result["tests"]:
+                methods.append("Welch compara medias, actual menos anterior." if es else
+                               "Welch compares means, current minus previous.")
+            if "pearson" in result["tests"]:
+                methods.append("Pearson mide la correlación entre ventas y costes." if es else
+                               "Pearson measures the correlation of sales and costs.")
+            methods.append("Intervalos individuales. Pruebas bilaterales." if es else
+                           "Individual intervals. Two-sided tests.")
+            blocks.append(text(" ".join(methods), 9, MUTED, marginTop=8))
+        else:
+            reasons = {"missingOrRepeatedUnit": "Unidad ausente o repetida",
+                       "inferenceLimit": "Límite de observaciones superado",
+                       "insufficientPairs": "Pares insuficientes", "insufficientGroups": "Muestras insuficientes",
+                       "degenerateSample": "Muestra sin variación suficiente"}
+            reason = reasons[result["status"]] if es else result["status"]
+            blocks.append(text(reason, 11, MUTED))
+    if "forecast" in summary:
+        forecast = summary["forecast"]
+        blocks.append(text("Proyección mensual" if es else "Monthly projection",
+                           13, INK, True, marginTop=20, marginBottom=8))
+        if forecast["status"] == "projection":
+            lag = forecast["lagMonths"]
+            note = (f"Meses de rezago: {lag}. Error absoluto medio de validación" if es else
+                    f"Lag in months: {lag}. Backtest mean absolute error")
+            error = forecast["lastMonthMAE"] if lag == 1 else forecast["seasonalMAE"]
+            blocks.append(text(f"{note}   {number(error)}", 9, MUTED, marginBottom=10))
+            blocks.append(report_table(["Mes", "Proyección"] if es else ["Month", "Projection"],
+                                       [[month, number(value)] for month, value in forecast["points"].items()]))
+        else:
+            blocks.append(text("Historial insuficiente" if es else "Insufficient history", 10, MUTED))
+    return node("page", {"padding": 40, "fontFamily": "Archivo", "fontSize": 10,
+                         "lineHeight": 1.3, "color": INK}, *blocks, size="A4")
+
+
+def report_table(headers, rows):
+    columns = [headers[0]] + [{"header": name, "align": "right"} for name in headers[1:]]
+    return node("table", {"fontSize": 9, "fontVariantNumeric": "tabular-nums"},
+                columns=columns, rows=rows,
+                headerStyle={"backgroundColor": INK, "color": "#FFFFFF", "padding": 6},
+                rowStyle={"padding": 6, "borderBottomColor": "#DDE5EC"})
+
+
 def document(summary, title, language):
     es = language == "es"
     params = summary["parameters"]
@@ -234,11 +482,16 @@ def document(summary, title, language):
     current = compare[2] if compare else "Total"
     unit = params["unit"]
     shown = groups[:6]
+    brand = summary.get("recipe", {}).get("brand", {})
+    brand_name = brand.get("name", "PRESSJET   /   INFORMES" if es else "PRESSJET   /   REPORTS")
+    accent = brand.get("color", TEAL)
+    population = summary["groupCount"]
     measure = params["measure"]
     dimension = params["group"]
     scope = f"{measure} / {unit}" if unit else measure
     if compare:
-        scope += f"     •     {compare[0]}    {compare[1]} → {current}"
+        period = "Trimestre fiscal" if es and compare[0] == "fiscalQuarter" else compare[0]
+        scope += f"     •     {period}    {compare[1]} → {current}"
 
     def card(label, value):
         return node("view", {"flex": 1, "padding": 13, "backgroundColor": "#EDF4F5"},
@@ -255,27 +508,33 @@ def document(summary, title, language):
     blocks = [
         node("view", {"flexDirection": "row", "justifyContent": "space-between",
                       "borderBottomWidth": 1, "borderBottomColor": INK, "paddingBottom": 9},
-             text("PRESSJET   /   INFORMES" if es else "PRESSJET   /   REPORTS", 10, TEAL, True),
+             text(brand_name, 10, accent, True),
              text("SHA-256    " + summary["source"]["sha256"][:16], 9, MUTED)),
         text(title, 26, INK, True, marginTop=21),
         text(scope, 11, MUTED, marginTop=3),
         node("view", {"flexDirection": "row", "gap": 8, "marginTop": 18}, *cards),
     ]
     if es:
-        caption = f"{dimension}   /   {len(shown)} de {len(groups)} grupos por total actual"
+        caption = f"{dimension}   /   {len(shown)} de {population} grupos por total actual"
     else:
-        caption = f"{dimension}   /   {len(shown)} of {len(groups)} groups by current total"
+        caption = f"{dimension}   /   {len(shown)} of {population} groups by current total"
     blocks.append(text(caption, 12, INK, True, marginTop=22, marginBottom=10))
 
-    blocks.extend(breakdown(groups, shown, dimension, current, compare, measure, es))
-    blocks.append(audit_notes(counts, es))
+    blocks.extend(breakdown(summary, shown, current, es, accent))
+    blocks.append(audit_notes(counts, es, summary.get("breakdown", "summary.json")))
     page = node("page", {"padding": 40, "fontFamily": "Archivo", "fontSize": 10,
                          "lineHeight": 1.3, "color": INK}, *blocks, size="A4")
-    return node("document", {}, page, title=title, lang=language)
+    pages = [page]
+    if "cost" in totals["current"] or "forecast" in summary or "inference" in summary:
+        pages.append(evidence_page(summary, language, blocks[0]))
+    return node("document", {}, *pages, title=title, lang=language)
 
 
-def breakdown(groups, shown, dimension, current, compare, measure, es):
+def breakdown(summary, shown, current, es, accent):
     blocks = []
+    params = summary["parameters"]
+    measure, dimension, compare = params["measure"], params["group"], params["compare"]
+    groups = summary["groups"]
     # Chart only observed values. The table retains the exact numbers and missing groups.
     visible = [entry for entry in shown if entry["current"]]
     if len(visible) > 1 and any(Decimal(item["current"]["total"]) for item in visible):
@@ -283,7 +542,7 @@ def breakdown(groups, shown, dimension, current, compare, measure, es):
         if compare and all(item["previous"] for item in visible):
             series.append({"name": compare[1], "color": "#A6B9CA",
                            "values": [float(item["previous"]["total"]) for item in visible]})
-        series.append({"name": current, "color": TEAL,
+        series.append({"name": current, "color": accent,
                        "values": [float(item["current"]["total"]) for item in visible]})
         labels = [item["name"] for item in visible]
         if any(len(label) > 10 for label in labels):
@@ -309,7 +568,7 @@ def breakdown(groups, shown, dimension, current, compare, measure, es):
                        columns=columns, rows=rows,
                        headerStyle={"backgroundColor": INK, "color": "#FFFFFF", "padding": 6},
                        rowStyle={"padding": 6, "borderBottomColor": "#DDE5EC"}))
-    if compare:
+    if compare and "breakdown" not in summary:
         changes = [(Decimal(item["change"]), item["name"]) for item in groups
                    if item["change"] is not None]
         if changes:
@@ -326,8 +585,10 @@ def breakdown(groups, shown, dimension, current, compare, measure, es):
     return blocks
 
 
-def audit_notes(counts, es):
+def audit_notes(counts, es, details_file):
     reasons = {
+        "invalidCost": "coste inválido" if es else "invalid cost",
+        "duplicate": "duplicados" if es else "duplicates",
         "missingPeriod": "sin periodo" if es else "missing period",
         "missingGroup": "sin grupo" if es else "missing group",
         "missingMeasure": "sin importe" if es else "missing value",
@@ -343,6 +604,7 @@ def audit_notes(counts, es):
     details = "   ·   ".join(f"{value} {reasons[key]}" for key, value in excluded.items())
     footer = ("Totales de todos los grupos. Detalle en summary.json." if es else
               "Totals cover all groups. See summary.json for the full breakdown.")
+    footer = footer.replace("summary.json", details_file)
     lines = [text(audit, 10, INK, True)]
     if details:
         lines.append(text(details, 9, "#914309", marginTop=4))
@@ -355,10 +617,14 @@ def save(path, data):
     path.write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
 
 
-def publish(args, summary):
+def publish(args, source):
     # Private staging keeps failed checks and concurrent renders out of the destination.
     with tempfile.TemporaryDirectory(dir=args.out.parent) as directory:
         stage = Path(directory)
+        with tempfile.TemporaryDirectory(dir=stage) as work:
+            index = Index(Path(work))
+            with closing(index.db):
+                summary = analyze(source, args, Path(work), stage, index)
         save(stage / "summary.json", summary)
         layout = stage / "document.json"
         save(layout, document(summary, args.title, args.lang))
@@ -392,18 +658,7 @@ def publish(args, summary):
         stage.rename(args.out)
 
 
-def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("input", type=Path)
-    parser.add_argument("--measure", required=True, help="column to sum")
-    parser.add_argument("--group", required=True, help="grouping column")
-    parser.add_argument("--compare", nargs=3, metavar=("COLUMN", "PREVIOUS", "CURRENT"))
-    parser.add_argument("--unit", default="")
-    parser.add_argument("--title")
-    parser.add_argument("--lang", choices=("en", "es"), default="en")
-    parser.add_argument("--out", type=Path, required=True, help="new output directory")
-    parser.add_argument("--cli", help="verified PressJet executable for layout check and PDF")
-    args = parser.parse_args()
+def validate(args, parser):
     if args.title is None:
         args.title = "Resumen de actividad" if args.lang == "es" else "Activity summary"
     labels = [args.measure, args.group, args.title, *(args.compare or [])]
@@ -422,13 +677,30 @@ def main():
         parser.error("Choose a new output directory")
     if not args.input.is_file():
         parser.error("Expected a local file")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("input", type=Path)
+    parser.add_argument("--recipe", type=Path)
+    parser.add_argument("--lookup", type=Path)
+    parser.add_argument("--measure", help="column to sum")
+    parser.add_argument("--group", help="grouping column")
+    parser.add_argument("--compare", nargs=3, metavar=("COLUMN", "PREVIOUS", "CURRENT"))
+    parser.add_argument("--unit")
+    parser.add_argument("--title")
+    parser.add_argument("--lang", choices=("en", "es"))
+    parser.add_argument("--out", type=Path, required=True, help="new output directory")
+    parser.add_argument("--cli", help="verified PressJet executable for layout check and PDF")
+    args = parser.parse_args()
     try:
+        args.settings = recipe(args)
+        validate(args, parser)
         with localcontext() as context, args.input.open("rb") as stream:
-            # 16 integer digits + 6 fractional digits + at most 10 digits of row count.
             context.prec = 40
-            summary = analyze(Source(stream), args)
-            publish(args, summary)
-    except (OSError, ValueError, csv.Error, RecursionError, subprocess.SubprocessError) as error:
+            publish(args, Source(stream))
+    except (OSError, ValueError, csv.Error, RecursionError, sqlite3.Error, ImportError,
+            zipfile.BadZipFile, subprocess.SubprocessError) as error:
         parser.error(str(error))
     print(args.out / ("report.pdf" if args.cli else "document.json"))
 
