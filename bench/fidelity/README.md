@@ -416,7 +416,7 @@ Fixtures known to differ from Chromium by design stay in and only record their d
 | statement | 2 / 2 | differs | 8.30 % | 5.95 % | 8.88 % | 0 | 14.80 | inf |
 | intake | 1 / 1 | differs | 3.54 % | 3.17 % | 3.17 % | 0 | 104.81 | inf |
 | simple-invoice | 1 / 1 | same | 1.22 % | 1.06 % | 1.06 % | 0 | 8.89 | 12.363 |
-| table-auto-widths | 1 / 1 | differs | 5.93 % | 3.85 % | 3.85 % | 0 | 14.64 | inf |
+| table-auto-widths | 1 / 1 | same | 4.97 % | 3.75 % | 3.75 % | 0 | 13.71 | 228.726 |
 | table-rowspan | 1 / 1 | differs | 5.14 % | 4.70 % | 4.70 % | 0 | 29.55 | inf |
 | table-page-break | 3 / 3 | differs | 12.38 % | 11.21 % | 14.00 % | 4 | 31.23 | inf |
 | mixed-font-baseline | 1 / 1 | same | 2.35 % | 1.89 % | 1.89 % | 4 | 4.98 | 14.201 |
@@ -429,7 +429,7 @@ Fixtures known to differ from Chromium by design stay in and only record their d
 | rtl-arabic-hebrew | 1 / 1 | differs | 3.26 % | 2.84 % | 2.84 % | 0 | 67.00 | inf |
 | borders-radius-backgrounds | 1 / 1 | differs | 14.05 % | 8.37 % | 8.37 % | 0 | 293.69 | inf |
 | gradient-card | 1 / 1 | same | 6.74 % | 0.42 % | 0.42 % | 14 | 0.46 | 0.991 |
-| shadow-card | 1 / 1 | same | 11.92 % | 2.72 % | 2.72 % | 0 | 5.53 | 5.973 |
+| shadow-card | 1 / 1 | same | 11.92 % | 2.69 % | 2.69 % | 0 | 5.53 | 5.973 |
 
 Worst five by `tolerant`, the input to Phase F:
 
