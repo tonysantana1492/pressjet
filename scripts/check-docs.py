@@ -85,6 +85,12 @@ def catalog():
 # ---------------------------------------------------------------- validation
 
 
+def published_label(data):
+    version = data["githubTag"].removeprefix("v")
+    _, sep, beta = version.partition("-beta.")
+    return f"Beta {beta}" if sep else version
+
+
 def validate(data):
     workspace = tomllib.loads((ROOT / "Cargo.toml").read_text())["workspace"]["package"]
     spec = (ROOT / "spec/openapi.yaml").read_text()
@@ -93,6 +99,7 @@ def validate(data):
     mkdocs = (ROOT / "mkdocs.yml").read_text()
     version = re.search(r"^  published_version: (\S+)$", mkdocs, re.M)
     require(version and "v" + version[1] == data["githubTag"], "Catalog GitHub tag differs from the site version")
+    require(published_label(data) in data["channels"], "Add the current release to the catalog channels")
     require(data["schemaVersion"] == 1, "Unsupported catalog schema")
     require(data["groups"] and len(set(data["groups"])) == len(data["groups"]), "List each group once")
     ids = set()
@@ -137,13 +144,15 @@ def capability_table(data):
 
 def evidence_table(data):
     lines = [
-        "| Capability | Published | Scope and limits | Evidence |",
+        "| Capability | Current release | Scope and limits | Evidence |",
         "| --- | --- | --- | --- |",
     ]
+    channel = published_label(data)
     for row in data["features"]:
         links = [f"[source](../{path})" for path in row["source"]]
         links += [f"[check](../{path})" for path in row["checks"]]
-        availability = display([f"{channel} ({scope})" for channel, scope in row["published"].items()])
+        scope = row["published"].get(channel)
+        availability = f"{channel} ({scope})" if scope else "—"
         lines.append(f'| {row["name"]} | {availability} | {row["notes"]} | {" · ".join(links)} |')
     return "\n".join(lines)
 
@@ -303,6 +312,13 @@ def home_page(data, original):
         r'("@id": "https://pressjet.dev/#software",\s*"name": "PressJet",\s*"url": "https://pressjet.dev/",\s*"description": )"[^"]*"',
         lambda m: m[1] + json.dumps(HOME_DESCRIPTION), updated, count=1)
     require(count == 1, "web/index.html: missing SoftwareApplication description")
+    updated, count = re.subn(r'("softwareVersion": )"[^"]+"',
+                             lambda m: m[1] + json.dumps(data["githubTag"].removeprefix("v")),
+                             updated, count=1)
+    require(count == 1, "web/index.html: missing SoftwareApplication softwareVersion")
+    updated, count = re.subn(r'(<a id="current-release"[^>]*>)[^<]*(</a>)',
+                             lambda m: m[1] + published_label(data) + m[2], updated, count=1)
+    require(count == 1, "web/index.html: missing current release link")
     return updated
 
 

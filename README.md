@@ -96,7 +96,7 @@ records each acceptance. (Signed here with the repository's throwaway test certi
   loop. It can validate the input, locate layout problems by JSON Pointer and inspect the output
   with the CLI or MCP. [AI and agents](docs/agents/README.md)
 - 🗂️ **PDF processing and compliance workflows.** Merge and rasterize PDFs and request archival
-  or accessibility profiles. Beta 9 includes form and redaction tools, PDF overlays,
+  or accessibility profiles. PressJet includes form and redaction tools, PDF overlays,
   expanded signing and encryption. [PDF operations](docs/pdf-operations.md) · [Standards](docs/standards.md)
 - ✍️ **Signing in your application.** Send agreements for signature with **PressJet Sign**
   (sender and signer pages, sequential or parallel signers, sealed PDF and evidence) and

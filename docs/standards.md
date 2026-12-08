@@ -21,7 +21,7 @@ with veraPDF, Mustang, pyHanko and Poppler, and the table lists each standard wi
 | Factur-X / ZUGFeRD | Package supplied CrossIndustryInvoice XML in PDF/A-3b with metadata. Recognized profiles include MINIMUM, BASIC WL, BASIC, EN 16931 and EXTENDED | Engine checks shape and guideline identifier, CI renders paired carrier fixture | Mustang checks the selected PDF/XML fixture, veraPDF checks the carrier and its UA-1 profile | None documented |
 | CMS and CAdES; ETSI PAdES baseline | B-B, B-T, B-LT and B-LTA, including renewal and DocMDP/FieldMDP in supported revisions | Rust fixture PKI, per-level, algorithm and modification coverage plus mutation tests | pyHanko checks all levels including offline LTA. Poppler verifies covered CMS signatures | None documented |
 | RFC 5280, RFC 3161 and RFC 6960 | Bounded X.509 path, TSA, OCSP and CRL validation, with the subset and exclusions in the standards evaluation | Local CA, timestamp and revocation fixtures | pyHanko on selected fixtures integrated into CI | None documented |
-| PDF Standard Security Handler V5/R6 | Beta 9 encrypts supported unsigned PDFs using AES-256 | Handler fields and decrypt round-trip with lopdf | No independent fixture suite documented | None documented |
+| PDF Standard Security Handler V5/R6 | Encrypts supported unsigned PDFs using AES-256 | Handler fields and decrypt round-trip with lopdf | No independent fixture suite documented | None documented |
 
 [Profile CI](../.github/workflows/ci.yml) ·
 [Native profile checks](../bench/pdf-profiles/check-native.py) ·
