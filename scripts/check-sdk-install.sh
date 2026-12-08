@@ -17,6 +17,7 @@ case "$source_kind" in
       renderer=$(node -p 'process.platform + "-" + process.arch')
       npm install --offline --no-audit --no-fund --cache "$work/cache" \
         "$assets/pressjet-$version.tgz" "$assets/pressjet-$renderer-$version.tgz"
+      python3 "$root/scripts/check-skills.py" --installed node_modules/pressjet/dist/skills
     else
       npm install --no-audit --no-fund --cache "$work/cache" --registry https://registry.npmjs.org \
         "pressjet@$version"

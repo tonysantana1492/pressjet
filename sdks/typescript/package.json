@@ -115,7 +115,7 @@
     "LICENSE"
   ],
   "scripts": {
-    "build": "node scripts/clean.mjs && tsc -p tsconfig.esm.json && tsc -p tsconfig.cjs.json && node scripts/mark-cjs.mjs",
+    "build": "node scripts/clean.mjs && tsc -p tsconfig.esm.json && tsc -p tsconfig.cjs.json && node scripts/mark-cjs.mjs && node scripts/stage-skills.mjs",
     "test": "vitest run",
     "typecheck": "tsc -p tsconfig.json",
     "lint": "tsc -p tsconfig.json && prettier --check .",

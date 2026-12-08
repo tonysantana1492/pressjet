@@ -13,7 +13,9 @@ ARM64, on macOS (Apple silicon and Intel), and on Windows inside WSL 2.
 
 ## 1. Install the pressjet command
 
-1. Run `pressjet --version`. If it prints a version, go to step 2.
+1. If the project has an executable `./node_modules/.bin/pressjet`, use that path for every
+   CLI command below and its absolute path for MCP. Otherwise use `pressjet` on PATH.
+   If `--version` succeeds, go to step 2.
 2. On Linux, macOS, or in WSL 2 on Windows, run `curl -fsSL https://pressjet.dev/install.sh | sh`. It downloads the release for
    this CPU, checks its SHA-256, installs `pressjet` in `~/.local/bin` without sudo, and adds the
    MCP server and the Agent Skill to Claude Code, Codex and Cursor when they are installed. Read
@@ -28,8 +30,12 @@ ARM64, on macOS (Apple silicon and Intel), and on Windows inside WSL 2.
 
 ## 2. Add PressJet guidance
 
-Install one of these, not both.
+Check whether the project already has `pressjet-pdf`. Keep an existing installation.
+Otherwise choose one route.
 
+- **Project with Node.js:** if `node_modules/pressjet/dist/skills/pressjet-pdf/SKILL.md`
+  exists, run `npx skills sync --include 'pressjet#pressjet-pdf'`. Otherwise run
+  `npx skills add tonysantana1492/pressjet --skill pressjet-pdf`. Target the current agent.
 - **Claude Code:** ask the user to type `/plugin install pressjet --marketplace tonysantana1492/pressjet`.
   The plugin adds the PressJet skill and the MCP server, so skip step 3.
 - **Every other agent:** copy the Agent Skill folder

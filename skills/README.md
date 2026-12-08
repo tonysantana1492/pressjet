@@ -1,26 +1,57 @@
-# Agent Skills
+# PressJet Agent Skills
 
-[`pressjet-pdf`](pressjet-pdf/SKILL.md) teaches an AI agent to make PDFs with the `pressjet`
-command: the document format, the render command and how to act on the layout report. It follows
-the open [Agent Skills](https://agentskills.io) format, so it works in Claude Code, Codex and the
-other agents that read `SKILL.md` files.
+[pressjet-pdf](pressjet-pdf/SKILL.md) teaches an agent to select a PressJet tool, check
+the result and correct layout problems. It loads workflow guides and sample data on demand.
+The skill needs the [CLI or MCP server](../docs/agents/README.md). Local rendering works offline.
 
-The skill needs the `pressjet` binary on `PATH`. It needs no server and no network.
+## Install from GitHub
 
-## Install
+From the project directory, select the agents that should see the skill.
 
-Copy the folder where your agent looks for skills:
+```sh
+npx skills add tonysantana1492/pressjet --skill pressjet-pdf --agent codex claude-code cursor
+```
 
-| Agent | Folder |
-| --- | --- |
-| Claude Code, one project | `.claude/skills/pressjet-pdf/` |
-| Claude Code, every project | `~/.claude/skills/pressjet-pdf/` |
-| Codex | `.agents/skills/pressjet-pdf/` or `~/.codex/skills/pressjet-pdf/` |
+Use `--list` to discover skills or append `-g` for a user-wide installation. Run
+`npx skills update pressjet-pdf` to update a GitHub install. To match a particular release,
+use `tonysantana1492/pressjet@<tag>` as the source. Older tags have a single-file guide.
 
-## One source
+## Use the skill bundled with npm
 
-The body of `SKILL.md` is the short guide the binary carries
-(`crates/pressjet-server/src/skill.md`): the one command, an example and the rules that prevent
-most mistakes. An agent reads a loaded skill again on every turn, so it stays short; the details
-are in `pressjet guide <topic>`, which the agent runs only when it needs them. A test keeps the
-skill and `skill.md` identical; edit `skill.md`, then run `scripts/sync-skill.sh`.
+In a Node 22+ project with `pressjet` installed, check for
+`node_modules/pressjet/dist/skills/pressjet-pdf/SKILL.md`. Packages through Beta 10
+use the GitHub route above. For packages with the bundled skill, run from the project root.
+
+```sh
+npx skills sync --include 'pressjet#pressjet-pdf' --agent codex claude-code cursor
+./node_modules/.bin/pressjet --version
+```
+
+The default link follows package updates. Run sync again after a clean checkout or when
+using copies. Commit the project lockfiles so the team can restore the same versions.
+A previous `skills add` installation takes precedence. To switch an existing project to
+npm, review `npx skills list`, remove the project copy with `npx skills remove pressjet-pdf`,
+then sync. [CLI reference](https://github.com/vercel-labs/skills/blob/main/docs/commands.md)
+
+## Install offline
+
+Copy the entire `pressjet-pdf` folder or extract the release's `pressjet-pdf-skill-v<VERSION>.zip`
+into `.agents/skills/pressjet-pdf/` (Codex and Cursor) or `.claude/skills/pressjet-pdf/`
+(Claude Code). Keep `SKILL.md`, `references/` and `assets/` together. Restart the agent
+and ask it to render the example invoice. Expect 24 items, two pages and a $600.00 total.
+
+## Maintain and package skills
+
+Edit the PDF instructions in `crates/pressjet-server/src/skill.md`, the front matter in
+`skills/pressjet-pdf/SKILL.md` and the workflow guides in `skills/pressjet-pdf/references/`.
+The invoice files come from `docs/agents/examples/`. Add a distinct workflow as
+`skills/<name>/SKILL.md` with its own resources when it needs independent discovery.
+
+```sh
+scripts/sync-skill.sh
+python3 scripts/check-skills.py --output target/skills
+```
+
+Commit the synchronized files, including the Claude Code plugin. The SDK build copies
+skill folders into `dist/skills/`. The release job validates the plugin, resources and
+installed package, and attaches one ZIP per skill with `SKILL.md` at its root.

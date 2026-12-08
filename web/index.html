@@ -235,6 +235,11 @@
                     <code aria-labelledby="agent-install-label"><span aria-hidden="true">$ </span><span id="agent-install-command">curl -fsSL https://pressjet.dev/install.sh | sh</span></code>
                     <button type="button" class="agent-copy" data-copy="#agent-install-command"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="8" y="8" width="12" height="12" rx="2" /><path d="M16 8V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h3" /></svg><span data-label>Copy</span></button>
                   </div>
+                  <span class="agent-label" id="agent-skill-label">Project skill · requires PressJet CLI or MCP</span>
+                  <div class="agent-cmd">
+                    <code aria-labelledby="agent-skill-label"><span aria-hidden="true">$ </span><span id="agent-skill-command">npx skills add tonysantana1492/pressjet --skill pressjet-pdf</span></code>
+                    <button type="button" class="agent-copy" data-copy="#agent-skill-command"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="8" y="8" width="12" height="12" rx="2" /><path d="M16 8V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h3" /></svg><span data-label>Copy</span></button>
+                  </div>
                   <a class="agent-playbook" href="get-started.md">Read the setup playbook <span aria-hidden="true">→</span></a>
                 </div>
               </details>
@@ -260,7 +265,7 @@
           </div>
           <div class="agent-cards">
             <a class="agent-card" href="docs/agents/#choose-an-agent-interface"><span class="agent-card-tag">01 · GUIDANCE</span><b>Claude Code plugin</b><span>The skill and the MCP server in one install.</span><span class="agent-card-more">Learn more <span aria-hidden="true">→</span></span></a>
-            <a class="agent-card" href="docs/agents/"><span class="agent-card-tag">02 · GUIDANCE</span><b>Agent Skill</b><span>One SKILL.md for Codex and any agent that reads skills.</span><span class="agent-card-more">Learn more <span aria-hidden="true">→</span></span></a>
+            <a class="agent-card" href="docs/agents/#install-a-project-skill"><span class="agent-card-tag">02 · GUIDANCE</span><b>Agent Skill</b><span>Install with npx for Codex, Claude Code or Cursor.</span><span class="agent-card-more">Learn more <span aria-hidden="true">→</span></span></a>
             <a class="agent-card" href="docs/agents/#connect-an-mcp-client-over-stdio"><span class="agent-card-tag">03 · TOOLS</span><b>PressJet MCP</b><span>Render, check, merge and preview PDFs over stdio or HTTP.</span><span class="agent-card-more">Learn more <span aria-hidden="true">→</span></span></a>
             <a class="agent-card" href="llms.txt"><span class="agent-card-tag">04 · DOCS</span><b>llms.txt</b><span>Every guide and schema, one index your agent can read.</span><span class="agent-card-more">Learn more <span aria-hidden="true">→</span></span></a>
             <a class="agent-card" href="docs/layout-report/"><span class="agent-card-tag">05 · FEEDBACK</span><b>Layout check</b><span>Each problem comes with a JSON Pointer, so the agent fixes the right node.</span><span class="agent-card-more">Learn more <span aria-hidden="true">→</span></span></a>

@@ -10,6 +10,7 @@ python3 scripts/check-release.py "$tag"
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 mkdir -p "$assets"
+python3 scripts/check-skills.py --output "$assets"
 python3 -m build --outdir "$assets" sdks/python
 version=${tag#v}
 py_version=${version/-beta./b}

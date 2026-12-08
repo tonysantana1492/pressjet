@@ -131,6 +131,18 @@ Use the [JSON quickstart](docs/quickstart.md#render-a-native-json-document) for 
 > No install needed to try it: the [playground](https://pressjet.dev/playground/) renders JSON and HTML
 > to PDF in your browser with the WebAssembly build.
 
+## AI agents
+
+With the [PressJet CLI or MCP server](docs/agents/README.md) available, add the PDF skill
+to your project for Codex, Claude Code or Cursor.
+
+```sh
+npx skills add tonysantana1492/pressjet --skill pressjet-pdf
+```
+
+Try “Use PressJet to render the bundled invoice, check the total and verify both pages.”
+See [Agent Skills](skills/README.md) for npm sync, offline installation and updates.
+
 ## Choose your runtime
 
 | Runtime | Integration |
