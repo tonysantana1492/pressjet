@@ -213,12 +213,15 @@ def stale_references(root):
         ["git", "ls-files", "-z", "--", "README.md", "docs", "web", "deploy", "examples", "plugins", "skills",
          *PACKAGE_READMES],
         cwd=root, text=True).split("\0")
+    web_code = {".css", ".js", ".jsx", ".mjs", ".ts", ".tsx"}
+    public_text = {".md", ".html", ".sh", ".json", ".yaml", ".yml"} | web_code
     for name in paths:
         path = root / name
-        if (path.suffix not in {".md", ".html", ".sh", ".json", ".yaml", ".yml"}
+        if (path.suffix not in public_text
                 or name in {CATALOG, "docs/agents/plan.md", "docs/documentation-audit.md"}
                 or not path.is_file()
-                or name.startswith(("docs/legal/", "docs/product-delivery/", "web/assets/", "docs/examples/files/"))):
+                or name.startswith(("docs/legal/", "docs/product-delivery/", "docs/examples/files/"))
+                or (name.startswith("web/assets/") and path.suffix not in web_code)):
             continue
         text, _ = current_text(name, path.read_text())
         version = source if name in PACKAGE_READMES else published

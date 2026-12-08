@@ -55,13 +55,22 @@ class PublishedReleaseTests(unittest.TestCase):
             path.write_text(text)
         self.assertTrue(all(path.read_text() == text for path, text in release_outputs(self.repo).items()))
 
+    def test_stable_version_uses_plain_semver(self):
+        self.set_version(public="8.7.6", source="8.7.7")
+        generated = release_outputs(self.repo)
+        self.assertIn("pressjet==8.7.6`", generated[self.repo / "docs/beta.md"])
+        self.assertIn("Install-8.7.6-", generated[self.repo / "README.md"])
+        self.assertIn("| 8.7.6 |", generated[self.repo / "docs/release-notes.md"])
+        self.assertIn('PRESSJET_VERSION:-v8.7.6}', generated[self.repo / "web/install.sh"])
+
     def test_detects_a_stale_reference_on_a_new_web_page(self):
         self.set_version()
-        path = self.repo / "web/extra.html"
-        path.write_text("<a>Install Beta 9</a>\n")
+        path = self.repo / "web/assets/extra.js"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text('export const versionLabel = "Install Beta 9";\n')
         subprocess.run(["git", "init", "-q"], cwd=self.repo, check=True)
-        subprocess.run(["git", "add", "web/extra.html"], cwd=self.repo, check=True)
-        self.assertEqual(list(stale_references(self.repo)), ["web/extra.html:1: Beta 9 should be Beta 3"])
+        subprocess.run(["git", "add", "web/assets/extra.js"], cwd=self.repo, check=True)
+        self.assertEqual(list(stale_references(self.repo)), ["web/assets/extra.js:1: Beta 9 should be Beta 3"])
 
 
 if __name__ == "__main__":
