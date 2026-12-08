@@ -24,8 +24,12 @@ self.onmessage = async ({ data: request }) => {
     }
     const module = await loadModule("pressjet.wasm");
     const started = performance.now();
-    const maxInputBytes = (request.layout || request.invoiceBatch ? 4 : 2) * 1024 * 1024;
-    if (inputLimit !== maxInputBytes) {
+    // HTML can carry embedded assets. Use the SDK's full request budget for it,
+    // just as for uploaded layouts and invoice batches.
+    const maxInputBytes = typeof request.html === "string" || request.layout || request.invoiceBatch
+      ? undefined
+      : 2 * 1024 * 1024;
+    if (!renderer || inputLimit !== maxInputBytes) {
       renderer = createRenderer(module, { maxInputBytes });
       inputLimit = maxInputBytes;
     }

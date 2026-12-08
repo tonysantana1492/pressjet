@@ -256,6 +256,8 @@ function agents() {
 
 // ---------------------------------------------------------------- Playground
 // Pull a proof: render the visitor's invoice once, show the PDF and the engine's notes.
+const proofFileLimitMiB = 3;
+const proofFileLimitBytes = proofFileLimitMiB * 1024 * 1024;
 const countPages = (pdf) => {
   const text = new TextDecoder("latin1").decode(pdf);
   return (text.match(/\/Type\s*\/Page(?![s\w])/g) ?? []).length || 1;
@@ -270,38 +272,88 @@ async function playground() {
   const invoice = examples.find((example) => example.kind === "invoice");
   $("#html-source").value = invoices.html.body.html;
   $("#json-source").value = JSON.stringify(invoice.input, null, 2);
+
+  let uploaded = null;
+  let fileState = "empty";
+  let selection = 0;
+  let rendering = false;
+  const file = $("#file");
+  const drop = $("#drop");
+  const fileReady = $("#file-ready");
+  const fileEmpty = $("#file-empty");
+  const fileChange = $("#file-change");
+  const fileStatus = $("#file-status");
+  const useSample = $("#use-sample");
+  const status = $("#caption");
+  const label = renderButton.querySelector("span");
+  $("#file-limit").textContent += ` · up to ${proofFileLimitMiB} MiB`;
   const sourceEditors = new Set();
   const source = tabGroup(document.querySelector('[data-tabs="source"]'), (language) => {
+    updateControls(language);
     if (language === "upload" || matchMedia("(max-width: 759px), (pointer: coarse)").matches ||
         sourceEditors.has(language)) return;
     sourceEditors.add(language);
     createEditor($(`#${language}-source`), { language }).catch((error) => console.warn(error));
   });
 
-  let uploaded = null;
-  const file = $("#file");
-  const drop = $("#drop");
-  const status = $("#caption");
-  const showFile = (picked) => {
-    $("#file-name").textContent = picked.name;
-    $("#file-size").textContent = (picked.size / 1024).toFixed(1) + " KB · loaded";
-    $("#file-ready").hidden = false;
-    $("#file-empty").hidden = true;
-  };
+  function updateControls(mode) {
+    renderButton.disabled = rendering || (mode === "upload" && (fileState === "reading" || fileState === "error"));
+    file.disabled = fileChange.disabled = useSample.disabled = rendering;
+  }
+
+  function setFileState(state, message = "") {
+    fileState = state;
+    fileReady.hidden = state !== "ready";
+    fileEmpty.hidden = state === "ready";
+    fileStatus.textContent = message;
+    drop.classList.toggle("file-error", state === "error");
+    fileStatus.classList.toggle("file-error", state === "error");
+    updateControls(source.value);
+  }
+
   const accept = async (picked) => {
-    if (!picked) return;
-    if (picked.size > 2 * 1024 * 1024) {
-      status.textContent = "That file is over 2 MB. Try a smaller invoice.";
+    if (!picked || rendering) return;
+    const id = ++selection;
+    uploaded = null;
+    clearPreview();
+    status.textContent = "";
+    label.textContent = "Pull the proof";
+    if (!/\.html?$/i.test(picked.name) && picked.type !== "text/html") {
+      setFileState("error", `“${picked.name}” isn't an HTML file. Choose an .html or .htm file.`);
       return;
     }
-    uploaded = { name: picked.name, html: await picked.text() };
-    showFile(picked);
-    status.textContent = "Loaded. Press Pull the proof.";
+    if (picked.size > proofFileLimitBytes) {
+      setFileState("error", `“${picked.name}” is over the ${proofFileLimitMiB} MiB limit. Choose a smaller HTML file.`);
+      return;
+    }
+    setFileState("reading", `Reading “${picked.name}”…`);
+    try {
+      const html = await picked.text();
+      if (id !== selection) return;
+      if (!html.trim()) {
+        setFileState("error", `“${picked.name}” is empty. Choose an HTML file with content.`);
+        return;
+      }
+      uploaded = { name: picked.name, html };
+      $("#file-name").textContent = picked.name;
+      $("#file-size").textContent = picked.size >= 1024 * 1024
+        ? (picked.size / (1024 * 1024)).toFixed(2) + " MiB"
+        : (picked.size / 1024).toFixed(1) + " KiB";
+      setFileState("ready", `“${picked.name}” is ready to render.`);
+    } catch {
+      if (id === selection) {
+        setFileState("error", `Could not read “${picked.name}”. Choose the file again.`);
+      }
+    }
   };
-  file.addEventListener("change", () => accept(file.files[0]));
+  file.addEventListener("change", () => {
+    const picked = file.files[0];
+    file.value = "";
+    void accept(picked);
+  });
   drop.addEventListener("dragover", (event) => {
     event.preventDefault();
-    drop.classList.add("over");
+    if (!rendering) drop.classList.add("over");
   });
   drop.addEventListener("dragleave", () => drop.classList.remove("over"));
   drop.addEventListener("drop", (event) => {
@@ -309,17 +361,13 @@ async function playground() {
     drop.classList.remove("over");
     accept(event.dataTransfer.files[0]);
   });
-  $("#file-change").addEventListener("click", (event) => {
-    event.preventDefault();
-    file.value = "";
-    file.click();
-  });
-  $("#use-sample").addEventListener("click", () => {
-    if (renderButton.disabled) return;
+  fileChange.addEventListener("click", () => file.click());
+  useSample.addEventListener("click", () => {
+    if (rendering) return;
+    selection += 1;
     uploaded = null;
     file.value = "";
-    $("#file-ready").hidden = true;
-    $("#file-empty").hidden = false;
+    setFileState("empty");
     pull("sample");
   });
 
@@ -367,7 +415,7 @@ async function playground() {
     $("#proof-facts").innerHTML = `<span>${pageLabel}</span><span><b>${marks}</b> mark${marks === 1 ? "" : "s"}</span><span><b>0</b> bytes uploaded</span>`;
   }
 
-  function clearPreview() {
+  function clearPreview(message = "Your proof lands here") {
     preview?.close();
     preview = undefined;
     if (lastUrl) URL.revokeObjectURL(lastUrl);
@@ -375,7 +423,7 @@ async function playground() {
     actions.hidden = pageControls.hidden = true;
     $("#proof-stamp").hidden = true;
     wait.hidden = false;
-    wait.textContent = "Rendering your proof…";
+    wait.textContent = message;
     sample.hidden = false;
     notes.innerHTML = initialNotes;
     showFacts(0, 0);
@@ -413,9 +461,9 @@ async function playground() {
 
   const pull = async (mode = source.value) => {
     if (renderButton.disabled) return;
-    clearPreview();
-    const label = renderButton.querySelector("span");
-    renderButton.disabled = true;
+    rendering = true;
+    updateControls(source.value);
+    clearPreview("Rendering your proof…");
     label.textContent = "Pulling…";
     status.textContent = "Rendering in your browser…";
     try {
@@ -462,13 +510,16 @@ async function playground() {
         const marks = showNotes(refused);
         showFacts(0, marks);
         status.textContent = `No proof yet: PressJet stopped on ${marks} problem${marks === 1 ? "" : "s"}. Fix ${marks === 1 ? "it" : "them"} and pull again.`;
+      } else if (/^Render input exceeds \d+ bytes$/.test(error.message) && mode !== "json") {
+        status.textContent = "This HTML is too large to render in the browser. Reduce embedded content or split the document and try again.";
       } else {
         status.textContent = error instanceof SyntaxError ? "The JSON is not valid: " + error.message : error.message;
       }
       wait.textContent = "Your proof lands here";
       label.textContent = "Pull the proof";
     } finally {
-      renderButton.disabled = false;
+      rendering = false;
+      updateControls(source.value);
     }
   };
   renderButton.addEventListener("click", () => pull());

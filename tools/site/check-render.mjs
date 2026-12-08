@@ -47,6 +47,14 @@ const printedHtml = await render({
 }, 2);
 assert.match(printedHtml, /\/MediaBox\s*\[0(?:\.0)? 0(?:\.0)? 419\.\d+ 595\.\d+\]/);
 
+// The homepage accepts HTML files above the old 2 MiB worker limit.
+await render({ html: `<!--${" ".repeat(2_550_000)}--><h1>Large HTML file</h1>` }, 1);
+let oversized;
+globalThis.postMessage = (message) => { oversized = message; };
+await self.onmessage({ data: { html: " ".repeat(4 * 1024 * 1024) } });
+assert.match(oversized.error, /^Render input exceeds 4194304 bytes$/);
+await render({ html: "<p>Next proof</p>" }, 1);
+
 console.log(
   "The browser engine rendered the edited invoice and the invoice batch at 1 and 200 pages.",
 );
