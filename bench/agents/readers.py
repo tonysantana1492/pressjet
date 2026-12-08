@@ -1,14 +1,14 @@
 """Compare end-to-end report analysis across local readers with the same dimension join."""
 import argparse
-from decimal import Decimal
 import json
 import os
-from pathlib import Path
 import resource
 import subprocess
 import sys
 import tempfile
 import time
+from decimal import Decimal
+from pathlib import Path
 
 import polars as pl
 

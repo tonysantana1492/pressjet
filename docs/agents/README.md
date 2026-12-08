@@ -44,7 +44,14 @@ Check for a change of +12.86% from 49,350.75 to 55,696.25.
 
 The [analytics guide](../../skills/pressjet-pdf/references/analytics.md) describes
 CSV, TSV and JSONL inputs. The agent can read aggregates while the raw rows stay
-local. The PDF shows up to six groups and the summary includes every group.
+local. The PDF shows up to six groups. All groups are available in the summary or
+a separate JSONL breakdown when using disk-backed grouping.
+
+For a [recurring close](../../skills/pressjet-pdf/references/recurring.md), use a
+versioned recipe. Try the bundled `close.csv` and `close.json` to explain how profit
+fell as sales rose. Optional readers support Excel and Parquet. A project operator
+can expose approved reports over stdio MCP or schedule them with the same recipe.
+See [validation and reproducible comparisons](../../reports/analytics-validation.md).
 
 ## Export from application data
 

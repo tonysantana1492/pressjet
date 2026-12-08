@@ -486,11 +486,13 @@ def document(summary, title, language):
     brand_name = brand.get("name", "PRESSJET   /   INFORMES" if es else "PRESSJET   /   REPORTS")
     accent = brand.get("color", TEAL)
     population = summary["groupCount"]
-    measure = params["measure"]
-    dimension = params["group"]
+    labels = summary.get("recipe", {}).get("labels", {})
+    measure = labels.get("measure", params["measure"])
+    dimension = labels.get("group", params["group"])
     scope = f"{measure} / {unit}" if unit else measure
     if compare:
         period = "Trimestre fiscal" if es and compare[0] == "fiscalQuarter" else compare[0]
+        period = labels.get("period", period)
         scope += f"     •     {period}    {compare[1]} → {current}"
 
     def card(label, value):
@@ -520,7 +522,7 @@ def document(summary, title, language):
         caption = f"{dimension}   /   {len(shown)} of {population} groups by current total"
     blocks.append(text(caption, 12, INK, True, marginTop=22, marginBottom=10))
 
-    blocks.extend(breakdown(summary, shown, current, es, accent))
+    blocks.extend(breakdown(summary, shown, current, es, accent, measure, dimension))
     blocks.append(audit_notes(counts, es, summary.get("breakdown", "summary.json")))
     page = node("page", {"padding": 40, "fontFamily": "Archivo", "fontSize": 10,
                          "lineHeight": 1.3, "color": INK}, *blocks, size="A4")
@@ -530,10 +532,9 @@ def document(summary, title, language):
     return node("document", {}, *pages, title=title, lang=language)
 
 
-def breakdown(summary, shown, current, es, accent):
+def breakdown(summary, shown, current, es, accent, measure, dimension):
     blocks = []
-    params = summary["parameters"]
-    measure, dimension, compare = params["measure"], params["group"], params["compare"]
+    compare = summary["parameters"]["compare"]
     groups = summary["groups"]
     # Chart only observed values. The table retains the exact numbers and missing groups.
     visible = [entry for entry in shown if entry["current"]]

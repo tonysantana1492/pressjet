@@ -31,6 +31,7 @@ instead of combining it with inline settings. All fields below are optional.
 | `unit`, `currencyColumn` | With a currency column, require a single uppercase three-letter code on selected rows. No conversion. |
 | `decimal`, `delimiter` | Dot or comma in CSV/TSV amounts. Comma, semicolon or tab field separator in CSV. No thousands separators. |
 | `key`, `duplicates` | Transaction identifier. Repeats fail by default. Choose `keep` or `drop-identical` only for equivalent records. Conflicting records fail. |
+| `labels` | Display names for `measure`, `group` and `period`. Source names stay unchanged in the audit. |
 | `title`, `lang`, `brand` | Title, en or es, and an object with name and #RRGGBB color. Check contrast in the exported PDF. |
 | `compare` | Array of column, previous label and current label. For fiscal quarters use `fiscalQuarter`, then labels like `FY2026-Q1`. Year denotes the start year. |
 | `calendar` | Date column in `date`, fiscal `startMonth` from 1 to 12, last complete date in `through`. Use ISO dates. Include an accepted row in every selected month. Without comparison, cover all months from first observation through the declared month end. This check cannot prove all transactions arrived. |

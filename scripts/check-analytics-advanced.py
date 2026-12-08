@@ -8,6 +8,7 @@ import os
 import runpy
 import secrets
 import shutil
+import statistics
 import subprocess
 import sys
 import tempfile
@@ -39,6 +40,39 @@ def read(path):
     return json.loads(path.read_bytes())
 
 
+def references():
+    """Independent tests using stdlib sample moments and Simpson integration of the t density."""
+    data = list(csv.DictReader(sample.splitlines()))
+    x = [int(row["revenue"]) for row in data]
+    y = [int(row["cost"]) for row in data]
+    before, after = x[:12], x[12:]
+    delta = statistics.mean(after) - statistics.mean(before)
+    a, b = (statistics.variance(group) / len(group) for group in (before, after))
+    se = math.sqrt(a + b)
+    df = (a + b)**2 / (a*a/(len(before)-1) + b*b/(len(after)-1))
+
+    def pvalue(t, degrees):
+        scale = math.gamma((degrees+1)/2) / (math.sqrt(degrees*math.pi) * math.gamma(degrees/2))
+        h = abs(t) / 1000
+        area = sum((1 if i in (0, 1000) else 4 if i % 2 else 2)
+                   * (1+(i*h)**2/degrees)**(-(degrees+1)/2) for i in range(1001))
+        return 1 - 2 * scale * h * area / 3
+
+    left, right = 0, 5
+    for _ in range(45):
+        mid = (left+right)/2
+        if pvalue(mid, df) > .05:
+            left = mid
+        else:
+            right = mid
+    r = statistics.correlation(x, y)
+    z = math.atanh(r)
+    half = statistics.NormalDist().inv_cdf(.975)/math.sqrt(len(x)-3)
+    t = r * math.sqrt((len(x)-2)/(1-r*r))
+    return {"pearson": (r, math.tanh(z-half), math.tanh(z+half), pvalue(t, len(x)-2)),
+            "welch": (delta, delta-mid*se, delta+mid*se, pvalue(delta/se, df))}
+
+
 def reports(root):
     data = root / "close.csv"
     data.write_text(sample)
@@ -65,11 +99,7 @@ def reports(root):
     assert totals["previous"]["returns"] == "-50" and totals["previous"]["gross"] == "5583"
     assert totals["profitChange"] == "-259" and totals["marginPoints"] == "-15.64"
     assert sum(Decimal(row["contribution"]) for row in ref["groups"]) == 1037
-    # Fixed reference values for the two-sided tests (Fisher z and Welch-Satterthwaite).
-    for name, values in {
-        "pearson": (0.1301448501, -0.2883924653, 0.5069278458, 0.5444299545),
-        "welch": (1037/12, -153.5322172822, 326.3655506155, 0.4630235902),
-    }.items():
+    for name, values in references().items():
         test = ref["inference"]["tests"][name]
         for got, want in zip([test["effect"], *test["ci95"], test["p"]], values, strict=True):
             assert math.isclose(got, want, abs_tol=1e-8)

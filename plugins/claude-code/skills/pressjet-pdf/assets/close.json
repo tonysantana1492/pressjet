@@ -28,7 +28,7 @@
     "inference": {
         "independent": true,
         "unit": "id",
-        "question": "¿Cambió la media de ventas entre trimestres?",
+        "question": "¿Cambió la venta media y qué relación tienen ventas y costes?",
         "tests": [
             "pearson",
             "welch"
@@ -37,5 +37,9 @@
     "brand": {
         "name": "Mercado Norte",
         "color": "#116C61"
+    },
+    "labels": {
+        "measure": "Ventas netas",
+        "group": "Región"
     }
 }

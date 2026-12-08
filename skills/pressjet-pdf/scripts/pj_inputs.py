@@ -51,7 +51,7 @@ def recipe(args):
         basic = ("measure", "group", "unit", "title", "lang", "compare")
         options = ("version", "decimal", "delimiter", "currencyColumn", "key", "duplicates",
                    "columns", "brand", "excel", "calendar", "cost", "inference", "forecast",
-                   "backend", "lookup", "spill")
+                   "backend", "lookup", "spill", "labels")
         keys(r, basic + options, ("measure", "group"))
         for name in basic:
             if getattr(args, name) is not None:
@@ -85,6 +85,10 @@ def recipe(args):
         if (not isinstance(columns, list) or not columns or not all(map(label, columns))
                 or len(set(columns)) != len(columns)):
             raise ValueError("Expected a unique list of column names")
+    if "labels" in r:
+        keys(r["labels"], ("measure", "group", "period"))
+        if not all(map(label, r["labels"].values())):
+            raise ValueError("Invalid display labels")
     if "brand" in r:
         brand = r["brand"]
         keys(brand, ("name", "color"), ("name", "color"))
@@ -192,7 +196,7 @@ def parquet(path, backend, required, recipe):
         validate_header(names, required, recipe)
         if "key" in recipe:
             required = names
-        for batch in frame.select(sorted(required)).collect_batches(chunk_size=4096):
+        for batch in frame.select(pl.selectors.by_name(*sorted(required))).collect_batches(chunk_size=4096):
             yield from batch.iter_rows(named=True)
     else:
         import duckdb
