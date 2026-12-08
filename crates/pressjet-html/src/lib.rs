@@ -14,6 +14,7 @@ mod chart;
 mod css;
 mod diagnostics;
 mod dom;
+mod paged;
 mod paint;
 mod selectors;
 mod svg;
@@ -429,24 +430,25 @@ fn compile_within(
     // Generated text is kept as it is generated and again in the native text it becomes, so it
     // is charged twice; past the budget nothing more is generated.
     let generated = |declared: &[HashMap<String, Declared>],
-                     budget: &mut css::StyleBudget|
-     -> Vec<Option<String>> {
+                     budget: &mut css::StyleBudget,
+                     diagnostics: &mut Diagnostics|
+     -> Vec<Option<build::Generated>> {
         declared
             .iter()
             .zip(&elements)
             .map(|(declared, element)| {
-                let text = declared
-                    .get("content")
-                    .filter(|_| !budget.spent())
-                    .and_then(|content| build::generated(&content.value, element));
+                let text =
+                    declared.get("content").filter(|_| !budget.spent()).and_then(|content| {
+                        build::generated_content(&content.value, element, diagnostics)
+                    });
 
-                budget.charge(text.as_ref().map_or(0, |text| 2 * text.len()));
+                budget.charge(text.as_ref().map_or(0, |text| 2 * text.size()));
                 text
             })
             .collect()
     };
-    let before = generated(&before, &mut budget);
-    let generated_after = generated(&after, &mut budget);
+    let before = generated(&before, &mut budget, &mut diagnostics);
+    let generated_after = generated(&after, &mut budget, &mut diagnostics);
     let clears_floats: Vec<bool> = after
         .iter()
         .zip(&generated_after)
@@ -524,6 +526,52 @@ fn compile_within(
     if quirks && let Some(body) = body {
         build::discard_quirky_top_margins(body, &elements, &declared, &before, &mut computed);
     }
+    let mut notes = HashMap::new();
+    for (index, style) in computed.iter().enumerate() {
+        if style.get("float") == Some("footnote")
+            && std::iter::successors(Some(index), |&i| elements[i].parent)
+                .all(|i| computed[i].get("display") != Some("none"))
+        {
+            if std::iter::successors(elements[index].parent, |&i| elements[i].parent)
+                .any(|i| computed[i].get("float") == Some("footnote"))
+            {
+                diagnostics.error(
+                    "unsupported_footnote",
+                    "a footnote cannot contain another footnote".into(),
+                    "Move the inner note into the body text.",
+                );
+                return Err(diagnostics);
+            }
+            notes.insert(index, notes.len() + 1);
+        }
+    }
+    let note_styles = |marker: bool, budget: &mut css::StyleBudget| {
+        if notes.is_empty() {
+            return Vec::new();
+        }
+        let mut declarations = vec![HashMap::new(); elements.len()];
+        let mut order = 0;
+        for sheet in &rewritten {
+            let rules = if marker { &sheet.footnote_marker } else { &sheet.footnote_call };
+            if !rules.is_empty() {
+                css::cascade(
+                    &css::author_stylesheet(rules),
+                    1,
+                    &element_index,
+                    &mut declarations,
+                    &mut order,
+                    budget,
+                );
+            }
+        }
+        declarations
+    };
+    let note_calls = note_styles(false, &mut budget);
+    let note_markers = note_styles(true, &mut budget);
+    if budget.spent() {
+        too_many_styles(&mut diagnostics);
+        return Err(diagnostics);
+    }
     let html_index = elements.iter().position(|element| element.name == "html");
     let running: HashMap<String, usize> = computed
         .iter()
@@ -563,6 +611,9 @@ fn compile_within(
         after: &after,
         clears_floats: &clears_floats,
         running: &running,
+        notes: &notes,
+        note_calls: &note_calls,
+        note_markers: &note_markers,
         initial_page_margins: page.margins,
         initial_page_content_height: page.height - page.margins[0] - page.margins[2],
         initial_positioned: Vec::new(),
@@ -599,6 +650,9 @@ fn compile_within(
             "the property float has no effect outside the supported fixed print box layout".into(),
             "Use flex or grid for these elements.",
         );
+    }
+    if !notes.is_empty() {
+        children.push(paged::footnote_area(&pages, root_size));
     }
     children.append(&mut context.initial_positioned);
     if let Some((content, _)) = content {
@@ -942,6 +996,9 @@ fn margin_boxes(
 
     for rule in pages {
         for (name, declarations) in &rule.boxes {
+            if name == "footnote" {
+                continue;
+            }
             let Some((_, content)) = declarations.iter().find(|(key, _)| key == "content") else {
                 continue;
             };
@@ -952,9 +1009,33 @@ fn margin_boxes(
                 .and_then(|rest| rest.split(')').next())
                 .and_then(|name| context.running.get(name.trim()).copied())
                 .and_then(|index| context.running_block(index));
+            let named = if content.contains("string(") {
+                let parsed = paged::margin_content(content);
+                if parsed.is_none() {
+                    context.diagnostics.warn(
+                        "unsupported_generated_content",
+                        "invalid string() in a page margin box".into(),
+                        "Use string(name) or string(name, first | start | last | first-except).",
+                    );
+                    continue;
+                }
+                parsed
+            } else {
+                None
+            };
+            if paged::tokens(content)
+                .any(|part| part.starts_with("target-") || part.starts_with("leader("))
+            {
+                context.diagnostics.warn(
+                    "unsupported_generated_content",
+                    "this generated content function is not supported in page margin boxes".into(),
+                    "Use a string, string(), or a page counter in the margin box.",
+                );
+                continue;
+            }
             let (text, counted) = content_text(content);
 
-            if text.is_empty() && running.is_none() {
+            if text.is_empty() && running.is_none() && named.is_none() {
                 continue;
             }
 
@@ -1038,7 +1119,10 @@ fn margin_boxes(
 
             properties.insert("style".into(), Value::Object(style));
 
-            let children = if counted {
+            let children = if let Some(parts) = named {
+                properties.insert("marginContent".into(), json!(parts));
+                Vec::new()
+            } else if counted {
                 properties.insert("pageNumberText".into(), Value::String(text));
                 Vec::new()
             } else {

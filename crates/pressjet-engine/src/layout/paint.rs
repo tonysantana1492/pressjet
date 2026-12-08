@@ -756,6 +756,33 @@ fn paint_text(surface: &mut Surface, node: &Node, bounds: Bounds, tags: &mut Tag
                 slice.iter().for_each(add);
             }
 
+            if line.leader_fill > 0.0
+                && span.is_leader()
+                && let [glyph] = slice
+                && glyph.advance > 0.0
+            {
+                let count = ((line.leader_fill / glyph.advance).floor() as usize).min(4096);
+                let spare = line.leader_fill - glyph.advance * count as f32;
+                for index in 0..=count {
+                    let advance = glyph.advance + if index == count { spare } else { 0.0 };
+                    if index == 0 {
+                        drawn.clear();
+                    } else {
+                        pen += glyph.advance;
+                    }
+                    drawn.push(KrillaGlyph::new(
+                        GlyphId::new(u32::from(glyph.id)),
+                        advance / span.size,
+                        glyph.x_offset / span.size,
+                        glyph.y_offset / span.size,
+                        0.0,
+                        glyph.start as usize..glyph.end as usize,
+                        None,
+                    ));
+                }
+                pen += spare;
+            }
+
             if drawn.is_empty() {
                 continue;
             }
@@ -1367,6 +1394,7 @@ fn tag_nodes(id: u32, structure: &[Option<Structure>], tags: &mut Tags) -> Vec<T
         (Some(Role::Caption), _) => Tag::Caption.into(),
         (Some(Role::Section), _) => Tag::Section.into(),
         (Some(Role::Quote), _) => Tag::BlockQuote.into(),
+        (Some(Role::Note), _) => Tag::Note.into(),
         (None, _) if entry.lang.is_some() => Tag::Div.into(),
         (None, _) | (Some(Role::Artifact), _) => return children,
     };

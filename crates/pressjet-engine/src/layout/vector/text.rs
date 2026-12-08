@@ -424,6 +424,7 @@ fn span(text: String, properties: &Properties) -> Span {
     };
 
     Span {
+        generated: None,
         text,
         face,
         slanted,

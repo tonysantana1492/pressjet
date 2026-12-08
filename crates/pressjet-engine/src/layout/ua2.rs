@@ -73,6 +73,15 @@ pub(super) fn finish(
             | b"LI" | b"Lbl" | b"LBody" | b"Table" | b"THead" | b"TBody" | b"TR" | b"TH"
             | b"TD" | b"Caption" | b"H" | b"H1" | b"H2" | b"H3" | b"H4" | b"H5" | b"H6"
             | b"Link" | b"Form" => standard,
+            // Krilla writes the PDF 1.7 Note role. The PDF 2.0 namespace uses FENote.
+            b"Note" => {
+                tag.set("S", Object::Name(b"FENote".to_vec()));
+                tag.set("A", dictionary! {
+                    "O" => Object::Name(b"FENote".to_vec()),
+                    "NoteType" => Object::Name(b"Footnote".to_vec()),
+                });
+                standard
+            }
             b"BlockQuote" => {
                 uses_legacy = true;
                 legacy

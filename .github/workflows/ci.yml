@@ -279,6 +279,9 @@ jobs:
             --verapdf verapdf/cli@sha256:3252b49319482369382ab44bcc661d5f7ac6f14d0d5d84a62df2d89b936c28c0 \
             >> "$GITHUB_STEP_SUMMARY"
 
+      - name: Check generated headers, cross references and footnotes
+        run: python3 bench/paged-media/check.py ./pressjet
+
   fidelity:
     name: Visual equivalence and Chromium ratchet
     runs-on: ubuntu-24.04

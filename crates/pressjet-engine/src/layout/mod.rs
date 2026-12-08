@@ -11,7 +11,9 @@ pub(crate) mod form_appearance;
 mod gradient;
 mod hyphenate;
 mod linebreak;
+mod paged;
 mod paginate;
+use paged::lay_out;
 mod paint;
 mod shadow;
 pub mod style;
@@ -270,7 +272,7 @@ pub(crate) fn validate_signing_fields(
 }
 
 /// Lays out and paginates every page node, then fills in the page numbers.
-fn lay_out(sources: Vec<PageSource>, limits: &Limits) -> Result<Laid, String> {
+fn lay_out_once(sources: Vec<PageSource>, limits: &Limits) -> Result<Laid, String> {
     let mut laid = Laid { pages: Vec::new(), sources: Vec::new() };
 
     for (index, source) in sources.into_iter().enumerate() {

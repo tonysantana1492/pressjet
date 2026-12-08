@@ -357,6 +357,29 @@ your fonts cover the text. Check complex scripts and emoji with the fonts and re
 native document) read print HTML and CSS and compile it into this format, then render with the
 same engine. See [HTML](html.md) for what the compiler reads.
 
+## Generated page content
+
+`pressjet compile` preserves the generated content from the
+[HTML paged-media features](html.md#generated-content-for-paged-documents) in native JSON.
+
+- A flow `text` or `view` can set `namedStrings` to a list of name and text
+  pairs such as `[["chapter", "Installation"]]`. The first fragment of that
+  node assigns the strings.
+- The only child of a fixed, absolutely positioned margin box can be an
+  empty `text` node with `marginContent`. Its parts are strings,
+  `{"counter":"page"}`, `{"counter":"pages"}`, or objects like
+  `{"string":"chapter","select":"first"}`. Selection also accepts
+  `start`, `last` and `first-except`.
+- An empty inline `text` child can use `pageTarget` or `textTarget` with a
+  destination ID and no leading `#`. It resolves to the final destination
+  page or the destination's ordinary text. A `leader` property on an empty
+  inline `text` child supplies a single character to repeat across the line.
+- For footnotes, a page holds a fixed, absolute, empty view with
+  `footnoteArea: true`. An inline `text` child with `footnoteCall` holds the
+  call's text in that property and one body `text` node in its children.
+  Use `footnoteBlock: true` to keep the citing block together. Use
+  `role: "note"` on the body for tagged PDFs.
+
 ## Text layout
 
 Lines break at Unicode line-break opportunities. By default each line is filled in turn
