@@ -1006,6 +1006,32 @@ mod tests {
         same(body.as_bytes(), pages);
     }
 
+    /// Like a browser's automatic table layout, a column is never narrower than its longest
+    /// word, however long the text in the next column is.
+    #[test]
+    fn html_table_columns_keep_their_longest_word_whole() {
+        let long = "Consulting services for the migration of the billing platform, including \
+                    data review and the final acceptance tests agreed with the customer";
+        let html = format!(
+            "<style>@page {{ size: A4; margin: 20mm }} body {{ font: 11pt Helvetica }}
+               table {{ width: 100% }} th, td {{ padding: 6px }}</style>
+             <table><thead><tr><th>Item</th><th>Amount</th></tr></thead>
+             <tbody><tr><td>{long}</td><td>$1,010.00</td></tr>
+             <tr><td>{long}</td><td style='white-space: nowrap'>1 010,00 EUR</td></tr></tbody></table>"
+        );
+        let request = json!({ "version": 1, "html": html });
+        let compiled =
+            pressjet_html::compile(request.as_object().unwrap(), &crate::font_families())
+                .expect("compiled HTML");
+        let pdf = generate(Some(&compiled.body["layout"]), None, &LIMITS).expect("a PDF");
+        // `nowrap` text is set with no-break spaces.
+        let text = page_text(&pdf).replace('\u{a0}', " ");
+
+        assert!(text.contains("Amount"), "{text}");
+        assert!(text.contains("$1,010.00"), "{text}");
+        assert!(text.contains("1 010,00 EUR"), "{text}");
+    }
+
     #[test]
     fn html_whose_first_element_breaks_before_has_no_blank_first_page() {
         let pages = |html: &str| {

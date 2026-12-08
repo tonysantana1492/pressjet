@@ -737,6 +737,26 @@ impl Shaped {
         Some(BidiInfo::reorder_visual(&levels).into_iter().map(|run| start + run).collect())
     }
 
+    /// The widest piece between two break opportunities, as CSS's min-content width: the
+    /// narrowest the text can be set without breaking inside a word.
+    pub(super) fn min_content_width(&self) -> f32 {
+        let mut widest = 0.0_f32;
+        let mut start = 0;
+
+        for opportunity in &self.breaks {
+            if opportunity.glyph > start && opportunity.glyph <= self.glyphs.len() {
+                let piece = &self.glyphs[start..opportunity.glyph];
+                widest = widest.max(line_width(piece, opportunity.hyphen));
+                start = opportunity.glyph;
+            }
+        }
+        if start < self.glyphs.len() {
+            widest = widest.max(line_width(&self.glyphs[start..], false));
+        }
+
+        widest
+    }
+
     /// Whether `other` breaks into lines of the same extent as this text at every width, so a
     /// box sized for one fits the other exactly. The glyphs may differ, but not their advances,
     /// clusters, spacing, break opportunities or line metrics; and neither text may have a line

@@ -2183,7 +2183,17 @@ impl<'a> Context<'a> {
                 let text = if preserve {
                     text
                 } else {
-                    collapse(&self.transform(parent, &text), last_space)
+                    let text = collapse(&self.transform(parent, &text), last_space);
+                    // `white-space: nowrap` joins the words with spaces lines do not break at,
+                    // unless an ellipsis already clamps the text to one line.
+                    let computed = &self.computed[parent];
+                    if computed.get("white-space") == Some("nowrap")
+                        && computed.get("text-overflow").map(str::trim) != Some("ellipsis")
+                    {
+                        text.replace(' ', "\u{a0}")
+                    } else {
+                        text
+                    }
                 };
 
                 (!text.is_empty()).then_some(Value::String(text))
@@ -3218,6 +3228,11 @@ impl<'a> Context<'a> {
                         (column..(column + spans).min(columns)).map(|column| weights[column]).sum();
 
                     size.insert("flex".into(), Value::String(format!("{} 1 0", round(weight))));
+                    // As in a browser's automatic table layout, a shared column is never
+                    // narrower than its longest word.
+                    if value["properties"]["style"].get("minWidth").is_none() {
+                        size.insert("minWidth".into(), json!("auto"));
+                    }
                 }
 
                 set_style(&mut value, size);

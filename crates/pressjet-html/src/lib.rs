@@ -1841,6 +1841,21 @@ mod tests {
     }
 
     #[test]
+    fn shared_table_columns_keep_their_content_minimum_and_nowrap_text_stays_on_one_line() {
+        let (body, _) = compiled(
+            "<table><tr><td>A long description of the work</td>
+             <td style='white-space: nowrap'>1 010,00 EUR</td><td width='40'>Fixed</td></tr></table>",
+        );
+        let rows = all(&body, &|node| node["properties"]["role"] == "row");
+        let cells = rows[0]["children"].as_array().unwrap();
+
+        assert_eq!(cells[0]["properties"]["style"]["minWidth"], "auto");
+        assert_eq!(cells[1]["properties"]["style"]["minWidth"], "auto");
+        assert_eq!(cells[2]["properties"]["style"].get("minWidth"), None);
+        assert!(body.to_string().contains("1\u{a0}010,00\u{a0}EUR"), "{body}");
+    }
+
+    #[test]
     fn table_columns_include_inline_image_width_in_their_shared_weights() {
         let (body, _) = compiled(
             "<style>img { max-width: 24pt }</style>
