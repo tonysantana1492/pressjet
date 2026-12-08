@@ -1,0 +1,166 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <meta name="theme-color" content="#f7f5ee" />
+    <title>Embed Factur-X XML in a PDF invoice · PressJet Blog</title>
+    <meta name="description" content="Package an existing CrossIndustryInvoice XML file and verify the attachment and printed totals." />
+    <link rel="icon" href="../pressjet-icon.svg" />
+    <link rel="preload" href="../assets/fonts/Geist-Variable.woff2" as="font" type="font/woff2" crossorigin />
+    <link rel="stylesheet" href="../assets/site.css" />
+    <link rel="stylesheet" href="../assets/press.css" />
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Caveat:wght@500;600;700&amp;family=Permanent+Marker&amp;display=swap" />
+    <link rel="stylesheet" href="../assets/article.css" />
+    <link rel="stylesheet" href="../assets/code.css" />
+    <link rel="canonical" href="https://pressjet.dev/blog/embed-factur-x-invoice.html" />
+    <link rel="alternate" type="application/rss+xml" title="PressJet Blog" href="feed.xml" />
+    <meta name="robots" content="index, follow, max-image-preview:large" />
+    <meta property="og:type" content="article" />
+    <meta property="og:url" content="https://pressjet.dev/blog/embed-factur-x-invoice.html" />
+    <meta property="og:title" content="Embed Factur-X XML in a PDF invoice · PressJet Blog" />
+    <meta property="og:description" content="Package an existing CrossIndustryInvoice XML file and verify the attachment and printed totals." />
+    <meta property="og:site_name" content="PressJet" />
+    <meta property="og:locale" content="en_US" />
+    <meta property="og:image" content="https://pressjet.dev/assets/pressjet-social-invoice-batch.jpg" />
+    <meta property="og:image:type" content="image/jpeg" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="article:published_time" content="2026-12-08T00:00:00+00:00" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="Embed Factur-X XML in a PDF invoice · PressJet Blog" />
+    <meta name="twitter:description" content="Package an existing CrossIndustryInvoice XML file and verify the attachment and printed totals." />
+    <meta name="twitter:image" content="https://pressjet.dev/assets/pressjet-social-invoice-batch.jpg" />
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@type": "BlogPosting",
+        "url": "https://pressjet.dev/blog/embed-factur-x-invoice.html",
+        "mainEntityOfPage": "https://pressjet.dev/blog/embed-factur-x-invoice.html",
+        "headline": "Embed Factur-X XML in a PDF invoice",
+        "description": "Package an existing CrossIndustryInvoice XML file and verify the attachment and printed totals.",
+        "datePublished": "2026-12-08",
+        "inLanguage": "en",
+        "image": "https://pressjet.dev/assets/pressjet-social-invoice-batch.jpg",
+        "articleSection": "Standards",
+        "author": {
+          "@type": "Organization",
+          "name": "PressJet",
+          "url": "https://pressjet.dev/",
+          "sameAs": [
+            "https://github.com/tonysantana1492/pressjet"
+          ]
+        },
+        "publisher": {
+          "@type": "Organization",
+          "name": "PressJet",
+          "url": "https://pressjet.dev/",
+          "sameAs": [
+            "https://github.com/tonysantana1492/pressjet"
+          ]
+        },
+        "isPartOf": {
+          "@type": "Blog",
+          "name": "PressJet Blog",
+          "url": "https://pressjet.dev/blog/"
+        }
+      }
+    </script>
+  </head>
+  <body class="press" data-nav="blog">
+    <!-- site-header -->
+    <a class="skip" href="#main">Skip to content</a>
+    <header class="site-header">
+      <div class="bar">
+        <a class="brand" href="../"><img src="../pressjet-icon.svg" alt="" width="34" height="34" />PressJet</a>
+        <nav class="site-nav" aria-label="Main"><a href="../benchmarks/">Benchmarks</a><a href="../use-cases/">Use cases</a><a href="../features/">Features</a><a href="../templates/">Templates</a><a href="../signing/">Signing</a><a href="../playground/">Playground</a><a href="../docs/">Docs</a><a href="../blog/" aria-current="page">Blog</a></nav>
+        <div class="header-actions">
+          <a class="gh" href="https://github.com/tonysantana1492/pressjet">GitHub<span class="ext" aria-hidden="true"></span></a>
+          <a class="btn ink sm" href="../get-started/">Get started</a>
+          <button class="menu-toggle" type="button" aria-expanded="false" aria-controls="mobile-menu" aria-label="Open menu"><svg class="open" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg><svg class="close" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+        </div>
+      </div>
+      <nav class="mobile-menu" id="mobile-menu" aria-label="Main menu" hidden><a class="item" href="../benchmarks/">Benchmarks</a><a class="item" href="../use-cases/">Use cases</a><a class="item" href="../features/">Features</a><a class="item" href="../templates/">Templates</a><a class="item" href="../signing/">Signing</a><a class="item" href="../playground/">Playground</a><a class="item" href="../docs/">Docs</a><a class="item" href="../blog/" aria-current="page">Blog</a><div class="row"><a class="btn sm" href="https://github.com/tonysantana1492/pressjet">GitHub<span class="ext" aria-hidden="true"></span></a><a class="btn sm" href="../beta.html">Install beta</a></div></nav>
+    </header>
+    <!-- /site-header -->
+    <main id="main" class="wrap story">
+      <nav class="masthead story-mast" aria-label="Breadcrumb">
+        <span class="crumbs"><a href="../">PressJet</a><i aria-hidden="true">/</i><a href="./">Blog</a><i aria-hidden="true">/</i><b aria-current="page">Standards</b></span>
+        <span class="news"><time datetime="2026-12-08">8 Dec 2026</time><span class="star" aria-hidden="true">✦</span><span>2 min read</span></span>
+        <a class="log" href="./">All articles →</a>
+      </nav>
+      <div class="storyhead has-cover">
+        <div class="storyhead-text">
+          <div class="kicker"><span class="dot"></span>Standards</div>
+          <h1>Embed Factur-X XML in a PDF invoice</h1>
+          <p class="lead">Package an existing CrossIndustryInvoice XML file and verify the attachment and printed totals.</p>
+        </div>
+        <div class="story-cover" aria-hidden="true">
+          <div class="cover-art" style="--bg: #e5eefb; --fg: #152722"><span>Factur-X</span></div>
+        </div>
+      </div>
+      <div class="columns">
+        <article class="prose" aria-label="Embed Factur-X XML in a PDF invoice">
+          <p>Accounts payable needs two views of an invoice. A person needs a readable PDF with line items and totals. An ingestion system needs structured invoice data. PressJet can package a supplied CrossIndustryInvoice XML file with the printable invoice in a PDF/A-3b carrier.</p>
+          <h2 id="produce-html-and-xml-from-one-invoice-record">Produce HTML and XML from one invoice record</h2>
+          <p>Start with an approved invoice object in your billing system. Generate <code>invoice.html</code> and <code>invoice.xml</code> from that same record. Use the same invoice ID, issue date, currency, tax amounts and payable total in both outputs. Use your invoice exporter to produce XML in the Factur-X or ZUGFeRD profile your recipient requests.</p>
+          <p>A reproducible test can use an invoice from your existing test fixtures. Keep it free of customer data. Make the visible total and XML payable amount easy to compare. If you test a credit, rounding adjustment or multiple tax rates, include the corresponding business rules in the XML checks.</p>
+          <h2 id="package-the-invoice-and-its-structured-data">Package the invoice and its structured data</h2>
+          <p>Install the <a href="../beta.html">PressJet CLI</a> and use jq to build the request without shell-escaping the invoice files by hand.</p>
+          <pre data-language="bash" tabindex="0"><code>jq -n --rawfile html invoice.html --rawfile cii invoice.xml \
+  --arg created '2026-12-08T14:20:00Z' \
+  '{version: 1, profile: &quot;pdf-a-3b&quot;, created: $created, html: $html, facturX: $cii}' \
+  &gt; invoice.request.json
+pressjet render invoice.request.json -o invoice-factur-x.pdf
+</code></pre>
+          <p>Set <code>created</code> to the actual document creation time in production. PressJet embeds the supplied XML as <code>factur-x.xml</code>, sets the attachment relationship and writes profile metadata based on the XML's guideline identifier. It accepts MINIMUM, BASIC WL, BASIC, EN 16931 and EXTENDED guideline IDs. The engine checks the XML structure and guideline identifier. The billing application owns the invoice calculation and the choice of profile.</p>
+          <h2 id="verify-the-carrier-attachment-and-totals">Verify the carrier, attachment and totals</h2>
+          <pre data-language="bash" tabindex="0"><code>verapdf --flavour 3b invoice-factur-x.pdf
+pdfdetach -savefile factur-x.xml -o invoice-extracted.xml invoice-factur-x.pdf
+cmp invoice.xml invoice-extracted.xml
+</code></pre>
+          <p>The byte comparison confirms that the intended XML is in the PDF. Use a Factur-X validator such as <a href="https://www.mustangproject.org/">Mustang</a> to validate the combined invoice and the relevant business rules. Check the visible invoice against the XML, including the currency and payable amount. Each check covers a different failure. A PDF/A-compliant carrier can still carry a tax total that disagrees with the printed invoice.</p>
+          <p>If a delivery step modifies the PDF, validate the file you will actually deliver and recheck that its attachment is present. Keep the input invoice record and validation outcomes in your billing workflow.</p>
+          <p>See the <a href="../docs/html/#factur-x-and-zugferd-invoices">Factur-X request reference</a> and <a href="archive-pdf-a.html">PDF/A archive workflow</a>.</p>
+        </article>
+        <div class="story-side">
+          <nav class="toc" aria-label="In this article">
+            <div class="kicker">In this article</div>
+            <a href="#produce-html-and-xml-from-one-invoice-record">Produce HTML and XML from one invoice record</a>
+            <a href="#package-the-invoice-and-its-structured-data">Package the invoice and its structured data</a>
+            <a href="#verify-the-carrier-attachment-and-totals">Verify the carrier, attachment and totals</a>
+          </nav>
+          <div class="side-card try"><a class="btn ink sm" href="../docs/html/#factur-x-and-zugferd-invoices">Read the invoice request reference →</a></div>
+          <nav class="side-card related" aria-label="More articles">
+            <b>More articles</b>
+            <a href="archive-pdf-a.html"><span>Generate and validate a PDF/A archive copy</span></a>
+            <a href="accessible-invoice.html"><span>Give every invoice amount a column header</span></a>
+          </nav>
+        </div>
+      </div>
+      <div class="entryfoot">
+        <span>Read next</span>
+        <a class="titlelink" href="archive-pdf-a.html">Generate and validate a PDF/A archive copy</a>
+        <a href="./">All articles</a>
+      </div>
+    </main>
+    <!-- site-footer -->
+    <footer class="site-footer">
+      <div class="wrap">
+        <div class="footer-cols">
+          <div class="footer-about">
+            <a class="brand" href="../"><img src="../pressjet-icon.svg" alt="" width="30" height="30" />PressJet</a>
+            <span>Self-hosted PDF infrastructure: render JSON and HTML, fill templates, edit and sign PDFs, and run e-signature workflows.</span>
+          </div>
+          <nav aria-label="Product"><b>Product</b><a href="../features/">Features</a><a href="../templates/">Templates</a><a href="../signing/">Signing</a><a href="../benchmarks/">Benchmarks</a><a href="../playground/">Playground</a><a href="../tools/">All tools</a><a href="../pricing/">Pricing</a></nav>
+          <nav aria-label="Developers"><b>Developers</b><a href="../get-started/">Get started</a><a href="../beta.html">Install beta</a><a href="../docs/">Docs</a><a href="../docs/changelog/">Changelog</a><a href="../html-to-pdf/">HTML to PDF</a><a href="https://github.com/tonysantana1492/pressjet">GitHub</a></nav>
+          <nav aria-label="Learn"><b>Learn</b><a href="../use-cases/">Use cases</a><a href="../faq/">FAQ</a><a href="../compare/">Compare</a><a href="../digital-signatures/">Digital signatures</a><a href="../blog/">Blog</a><a href="https://github.com/tonysantana1492/pressjet/discussions">Discussions</a><a href="https://github.com/sponsors/tonysantana1492">Sponsor</a></nav>
+        </div>
+        <div class="footer-base"><span>© 2026 Tony Santana. PressJet is a project by <a href="https://tonysantana.dev" rel="author">Tony Santana</a>.</span><a href="../assets/NOTICES.txt">Logo and font notices</a></div>
+      </div>
+    </footer>
+    <!-- /site-footer -->
+    <script type="module" src="../assets/code.js"></script>
+    <script type="module" src="../assets/common.js"></script>
+  </body>
+</html>

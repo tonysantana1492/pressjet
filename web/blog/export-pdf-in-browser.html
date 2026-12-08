@@ -1,0 +1,200 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <meta name="theme-color" content="#f7f5ee" />
+    <title>Generate a PDF in the browser with WebAssembly · PressJet Blog</title>
+    <meta name="description" content="Add a private quote export that runs in the browser and reuses the engine for repeated downloads." />
+    <link rel="icon" href="../pressjet-icon.svg" />
+    <link rel="preload" href="../assets/fonts/Geist-Variable.woff2" as="font" type="font/woff2" crossorigin />
+    <link rel="stylesheet" href="../assets/site.css" />
+    <link rel="stylesheet" href="../assets/press.css" />
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Caveat:wght@500;600;700&amp;family=Permanent+Marker&amp;display=swap" />
+    <link rel="stylesheet" href="../assets/article.css" />
+    <link rel="stylesheet" href="../assets/code.css" />
+    <link rel="canonical" href="https://pressjet.dev/blog/export-pdf-in-browser.html" />
+    <link rel="alternate" type="application/rss+xml" title="PressJet Blog" href="feed.xml" />
+    <meta name="robots" content="index, follow, max-image-preview:large" />
+    <meta property="og:type" content="article" />
+    <meta property="og:url" content="https://pressjet.dev/blog/export-pdf-in-browser.html" />
+    <meta property="og:title" content="Generate a PDF in the browser with WebAssembly · PressJet Blog" />
+    <meta property="og:description" content="Add a private quote export that runs in the browser and reuses the engine for repeated downloads." />
+    <meta property="og:site_name" content="PressJet" />
+    <meta property="og:locale" content="en_US" />
+    <meta property="og:image" content="https://pressjet.dev/assets/pressjet-social-invoice-batch.jpg" />
+    <meta property="og:image:type" content="image/jpeg" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="article:published_time" content="2026-12-08T00:00:00+00:00" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="Generate a PDF in the browser with WebAssembly · PressJet Blog" />
+    <meta name="twitter:description" content="Add a private quote export that runs in the browser and reuses the engine for repeated downloads." />
+    <meta name="twitter:image" content="https://pressjet.dev/assets/pressjet-social-invoice-batch.jpg" />
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@type": "BlogPosting",
+        "url": "https://pressjet.dev/blog/export-pdf-in-browser.html",
+        "mainEntityOfPage": "https://pressjet.dev/blog/export-pdf-in-browser.html",
+        "headline": "Generate a PDF in the browser with WebAssembly",
+        "description": "Add a private quote export that runs in the browser and reuses the engine for repeated downloads.",
+        "datePublished": "2026-12-08",
+        "inLanguage": "en",
+        "image": "https://pressjet.dev/assets/pressjet-social-invoice-batch.jpg",
+        "articleSection": "Integration",
+        "author": {
+          "@type": "Organization",
+          "name": "PressJet",
+          "url": "https://pressjet.dev/",
+          "sameAs": [
+            "https://github.com/tonysantana1492/pressjet"
+          ]
+        },
+        "publisher": {
+          "@type": "Organization",
+          "name": "PressJet",
+          "url": "https://pressjet.dev/",
+          "sameAs": [
+            "https://github.com/tonysantana1492/pressjet"
+          ]
+        },
+        "isPartOf": {
+          "@type": "Blog",
+          "name": "PressJet Blog",
+          "url": "https://pressjet.dev/blog/"
+        }
+      }
+    </script>
+  </head>
+  <body class="press" data-nav="blog">
+    <!-- site-header -->
+    <a class="skip" href="#main">Skip to content</a>
+    <header class="site-header">
+      <div class="bar">
+        <a class="brand" href="../"><img src="../pressjet-icon.svg" alt="" width="34" height="34" />PressJet</a>
+        <nav class="site-nav" aria-label="Main"><a href="../benchmarks/">Benchmarks</a><a href="../use-cases/">Use cases</a><a href="../features/">Features</a><a href="../templates/">Templates</a><a href="../signing/">Signing</a><a href="../playground/">Playground</a><a href="../docs/">Docs</a><a href="../blog/" aria-current="page">Blog</a></nav>
+        <div class="header-actions">
+          <a class="gh" href="https://github.com/tonysantana1492/pressjet">GitHub<span class="ext" aria-hidden="true"></span></a>
+          <a class="btn ink sm" href="../get-started/">Get started</a>
+          <button class="menu-toggle" type="button" aria-expanded="false" aria-controls="mobile-menu" aria-label="Open menu"><svg class="open" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg><svg class="close" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+        </div>
+      </div>
+      <nav class="mobile-menu" id="mobile-menu" aria-label="Main menu" hidden><a class="item" href="../benchmarks/">Benchmarks</a><a class="item" href="../use-cases/">Use cases</a><a class="item" href="../features/">Features</a><a class="item" href="../templates/">Templates</a><a class="item" href="../signing/">Signing</a><a class="item" href="../playground/">Playground</a><a class="item" href="../docs/">Docs</a><a class="item" href="../blog/" aria-current="page">Blog</a><div class="row"><a class="btn sm" href="https://github.com/tonysantana1492/pressjet">GitHub<span class="ext" aria-hidden="true"></span></a><a class="btn sm" href="../beta.html">Install beta</a></div></nav>
+    </header>
+    <!-- /site-header -->
+    <main id="main" class="wrap story">
+      <nav class="masthead story-mast" aria-label="Breadcrumb">
+        <span class="crumbs"><a href="../">PressJet</a><i aria-hidden="true">/</i><a href="./">Blog</a><i aria-hidden="true">/</i><b aria-current="page">Integration</b></span>
+        <span class="news"><time datetime="2026-12-08">8 Dec 2026</time><span class="star" aria-hidden="true">✦</span><span>2 min read</span></span>
+        <a class="log" href="./">All articles →</a>
+      </nav>
+      <div class="storyhead has-cover">
+        <div class="storyhead-text">
+          <div class="kicker"><span class="dot"></span>Integration</div>
+          <h1>Generate a PDF in the browser with WebAssembly</h1>
+          <p class="lead">Add a private quote export that runs in the browser and reuses the engine for repeated downloads.</p>
+        </div>
+        <div class="story-cover" aria-hidden="true">
+          <div class="cover-art" style="--bg: #152722; --fg: #ffb199"><span>WASM</span></div>
+        </div>
+      </div>
+      <div class="columns">
+        <article class="prose" aria-label="Generate a PDF in the browser with WebAssembly">
+          <p>A salesperson already has an approved quote open in a browser tab. The print version needs the same quote number and prices, but calling an export endpoint means sending that data back to a server. PressJet's WebAssembly package can take the prepared HTML and make the PDF in the tab.</p>
+          <h2 id="serve-the-engine-with-the-app">Serve the engine with the app</h2>
+          <p>Install the <a href="../docs/beta/#render-in-the-browser-or-on-an-edge-worker">WebAssembly package</a> in a JavaScript app with a bundler. Put the package's exported <code>engine.wasm</code> in your public assets, for example at <code>/assets/pressjet.wasm</code>, and serve it with the <code>application/wasm</code> content type. Keep the JavaScript package and WASM file from the same release.</p>
+          <p>Prepare a dedicated print view with its own typography and page rules. For this example, the markup is literal. When adding quote fields from your application, escape text where you insert it into HTML and supply referenced fonts and images as supported embedded assets. Run your application's quote calculation before constructing the view.</p>
+          <h2 id="make-a-download-from-the-pdf-bytes">Make a download from the PDF bytes</h2>
+          <p>Place a <code>&lt;button id="quote-export"&gt;Download quote&lt;/button&gt;</code> and a status region <code>&lt;p id="quote-status" role="status"&gt;&lt;/p&gt;</code> in your app. This module loads the engine on the first export and reuses it in the same page instance.</p>
+          <pre data-language="javascript" tabindex="0"><code>import { createRenderer } from &quot;@pressjet/wasm&quot;;
+
+let rendererPromise;
+const button = document.querySelector(&quot;#quote-export&quot;);
+const status = document.querySelector(&quot;#quote-status&quot;);
+let currentUrl;
+
+button.addEventListener(&quot;click&quot;, async () =&gt; {
+  button.disabled = true;
+  status.textContent = &quot;Preparing PDF…&quot;;
+  try {
+    rendererPromise ??= WebAssembly
+      .compileStreaming(fetch(&quot;/assets/pressjet.wasm&quot;))
+      .then((module) =&gt; createRenderer(module))
+      .catch((error) =&gt; {
+        rendererPromise = undefined;
+        throw error;
+      });
+    const renderer = await rendererPromise;
+    const { pdf, diagnostics } = await renderer.renderHtml(
+      '&lt;style&gt;@page { size: A4; margin: 18mm }&lt;/style&gt;' +
+      '&lt;h1&gt;Quote Q-418&lt;/h1&gt;&lt;p&gt;Installation · 220.00 USD&lt;/p&gt;'
+    );
+    if (currentUrl) URL.revokeObjectURL(currentUrl);
+    currentUrl = URL.createObjectURL(new Blob([pdf], { type: &quot;application/pdf&quot; }));
+    const download = Object.assign(document.createElement(&quot;a&quot;), {
+      href: currentUrl,
+      download: &quot;quote-Q-418.pdf&quot;,
+    });
+    download.click();
+    status.textContent = diagnostics.length
+      ? `PDF prepared with ${diagnostics.length} layout notes.`
+      : &quot;PDF ready.&quot;;
+  } catch {
+    status.textContent = &quot;Could not create the PDF. Please try again.&quot;;
+  } finally {
+    button.disabled = false;
+  }
+});
+
+window.addEventListener(&quot;pagehide&quot;, () =&gt; {
+  if (currentUrl) URL.revokeObjectURL(currentUrl);
+  currentUrl = undefined;
+});
+</code></pre>
+          <h2 id="test-the-first-export-and-the-second">Test the first export and the second</h2>
+          <p>Open the sample and check for <strong>Q-418</strong> and <strong>220.00 USD</strong> in the PDF. Inspect the browser network requests to confirm that the quote HTML stays in the app. Try again in the same tab. The first export can include downloading, compiling and starting the engine. The second can reuse the compiled module and renderer. A page reload creates a fresh JavaScript instance even when HTTP caching serves the same WASM asset.</p>
+          <p>For an interactive export with large inputs, move compilation and rendering into a dedicated Web Worker and transfer the resulting bytes back to the page. Test the longest quote and largest embedded image you support on the devices users bring to work.</p>
+          <p>See the <a href="../docs/guides/browser/">browser and edge guide</a> and the <a href="../docs/html/">print CSS reference</a>.</p>
+        </article>
+        <div class="story-side">
+          <nav class="toc" aria-label="In this article">
+            <div class="kicker">In this article</div>
+            <a href="#serve-the-engine-with-the-app">Serve the engine with the app</a>
+            <a href="#make-a-download-from-the-pdf-bytes">Make a download from the PDF bytes</a>
+            <a href="#test-the-first-export-and-the-second">Test the first export and the second</a>
+          </nav>
+          <div class="side-card try"><a class="btn ink sm" href="../playground/">Open the browser playground →</a></div>
+          <nav class="side-card related" aria-label="More articles">
+            <b>More articles</b>
+            <a href="debug-print-css.html"><span>Debug print CSS on a multi-page statement</span></a>
+            <a href="export-pdf-in-node.html"><span>Put Export PDF inside a Node app</span></a>
+          </nav>
+        </div>
+      </div>
+      <div class="entryfoot">
+        <span>Read next</span>
+        <a class="titlelink" href="debug-print-css.html">Debug print CSS on a multi-page statement</a>
+        <a href="./">All articles</a>
+      </div>
+    </main>
+    <!-- site-footer -->
+    <footer class="site-footer">
+      <div class="wrap">
+        <div class="footer-cols">
+          <div class="footer-about">
+            <a class="brand" href="../"><img src="../pressjet-icon.svg" alt="" width="30" height="30" />PressJet</a>
+            <span>Self-hosted PDF infrastructure: render JSON and HTML, fill templates, edit and sign PDFs, and run e-signature workflows.</span>
+          </div>
+          <nav aria-label="Product"><b>Product</b><a href="../features/">Features</a><a href="../templates/">Templates</a><a href="../signing/">Signing</a><a href="../benchmarks/">Benchmarks</a><a href="../playground/">Playground</a><a href="../tools/">All tools</a><a href="../pricing/">Pricing</a></nav>
+          <nav aria-label="Developers"><b>Developers</b><a href="../get-started/">Get started</a><a href="../beta.html">Install beta</a><a href="../docs/">Docs</a><a href="../docs/changelog/">Changelog</a><a href="../html-to-pdf/">HTML to PDF</a><a href="https://github.com/tonysantana1492/pressjet">GitHub</a></nav>
+          <nav aria-label="Learn"><b>Learn</b><a href="../use-cases/">Use cases</a><a href="../faq/">FAQ</a><a href="../compare/">Compare</a><a href="../digital-signatures/">Digital signatures</a><a href="../blog/">Blog</a><a href="https://github.com/tonysantana1492/pressjet/discussions">Discussions</a><a href="https://github.com/sponsors/tonysantana1492">Sponsor</a></nav>
+        </div>
+        <div class="footer-base"><span>© 2026 Tony Santana. PressJet is a project by <a href="https://tonysantana.dev" rel="author">Tony Santana</a>.</span><a href="../assets/NOTICES.txt">Logo and font notices</a></div>
+      </div>
+    </footer>
+    <!-- /site-footer -->
+    <script type="module" src="../assets/code.js"></script>
+    <script type="module" src="../assets/common.js"></script>
+  </body>
+</html>

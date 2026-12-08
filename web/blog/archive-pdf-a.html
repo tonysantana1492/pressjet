@@ -1,0 +1,169 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <meta name="theme-color" content="#f7f5ee" />
+    <title>Generate and validate a PDF/A archive copy · PressJet Blog</title>
+    <meta name="description" content="Render a statement with a PDF/A-2b profile and independently validate the exact file you keep." />
+    <link rel="icon" href="../pressjet-icon.svg" />
+    <link rel="preload" href="../assets/fonts/Geist-Variable.woff2" as="font" type="font/woff2" crossorigin />
+    <link rel="stylesheet" href="../assets/site.css" />
+    <link rel="stylesheet" href="../assets/press.css" />
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Caveat:wght@500;600;700&amp;family=Permanent+Marker&amp;display=swap" />
+    <link rel="stylesheet" href="../assets/article.css" />
+    <link rel="stylesheet" href="../assets/code.css" />
+    <link rel="canonical" href="https://pressjet.dev/blog/archive-pdf-a.html" />
+    <link rel="alternate" type="application/rss+xml" title="PressJet Blog" href="feed.xml" />
+    <meta name="robots" content="index, follow, max-image-preview:large" />
+    <meta property="og:type" content="article" />
+    <meta property="og:url" content="https://pressjet.dev/blog/archive-pdf-a.html" />
+    <meta property="og:title" content="Generate and validate a PDF/A archive copy · PressJet Blog" />
+    <meta property="og:description" content="Render a statement with a PDF/A-2b profile and independently validate the exact file you keep." />
+    <meta property="og:site_name" content="PressJet" />
+    <meta property="og:locale" content="en_US" />
+    <meta property="og:image" content="https://pressjet.dev/assets/pressjet-social-invoice-batch.jpg" />
+    <meta property="og:image:type" content="image/jpeg" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="article:published_time" content="2026-12-08T00:00:00+00:00" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="Generate and validate a PDF/A archive copy · PressJet Blog" />
+    <meta name="twitter:description" content="Render a statement with a PDF/A-2b profile and independently validate the exact file you keep." />
+    <meta name="twitter:image" content="https://pressjet.dev/assets/pressjet-social-invoice-batch.jpg" />
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@type": "BlogPosting",
+        "url": "https://pressjet.dev/blog/archive-pdf-a.html",
+        "mainEntityOfPage": "https://pressjet.dev/blog/archive-pdf-a.html",
+        "headline": "Generate and validate a PDF/A archive copy",
+        "description": "Render a statement with a PDF/A-2b profile and independently validate the exact file you keep.",
+        "datePublished": "2026-12-08",
+        "inLanguage": "en",
+        "image": "https://pressjet.dev/assets/pressjet-social-invoice-batch.jpg",
+        "articleSection": "Standards",
+        "author": {
+          "@type": "Organization",
+          "name": "PressJet",
+          "url": "https://pressjet.dev/",
+          "sameAs": [
+            "https://github.com/tonysantana1492/pressjet"
+          ]
+        },
+        "publisher": {
+          "@type": "Organization",
+          "name": "PressJet",
+          "url": "https://pressjet.dev/",
+          "sameAs": [
+            "https://github.com/tonysantana1492/pressjet"
+          ]
+        },
+        "isPartOf": {
+          "@type": "Blog",
+          "name": "PressJet Blog",
+          "url": "https://pressjet.dev/blog/"
+        }
+      }
+    </script>
+  </head>
+  <body class="press" data-nav="blog">
+    <!-- site-header -->
+    <a class="skip" href="#main">Skip to content</a>
+    <header class="site-header">
+      <div class="bar">
+        <a class="brand" href="../"><img src="../pressjet-icon.svg" alt="" width="34" height="34" />PressJet</a>
+        <nav class="site-nav" aria-label="Main"><a href="../benchmarks/">Benchmarks</a><a href="../use-cases/">Use cases</a><a href="../features/">Features</a><a href="../templates/">Templates</a><a href="../signing/">Signing</a><a href="../playground/">Playground</a><a href="../docs/">Docs</a><a href="../blog/" aria-current="page">Blog</a></nav>
+        <div class="header-actions">
+          <a class="gh" href="https://github.com/tonysantana1492/pressjet">GitHub<span class="ext" aria-hidden="true"></span></a>
+          <a class="btn ink sm" href="../get-started/">Get started</a>
+          <button class="menu-toggle" type="button" aria-expanded="false" aria-controls="mobile-menu" aria-label="Open menu"><svg class="open" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg><svg class="close" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+        </div>
+      </div>
+      <nav class="mobile-menu" id="mobile-menu" aria-label="Main menu" hidden><a class="item" href="../benchmarks/">Benchmarks</a><a class="item" href="../use-cases/">Use cases</a><a class="item" href="../features/">Features</a><a class="item" href="../templates/">Templates</a><a class="item" href="../signing/">Signing</a><a class="item" href="../playground/">Playground</a><a class="item" href="../docs/">Docs</a><a class="item" href="../blog/" aria-current="page">Blog</a><div class="row"><a class="btn sm" href="https://github.com/tonysantana1492/pressjet">GitHub<span class="ext" aria-hidden="true"></span></a><a class="btn sm" href="../beta.html">Install beta</a></div></nav>
+    </header>
+    <!-- /site-header -->
+    <main id="main" class="wrap story">
+      <nav class="masthead story-mast" aria-label="Breadcrumb">
+        <span class="crumbs"><a href="../">PressJet</a><i aria-hidden="true">/</i><a href="./">Blog</a><i aria-hidden="true">/</i><b aria-current="page">Standards</b></span>
+        <span class="news"><time datetime="2026-12-08">8 Dec 2026</time><span class="star" aria-hidden="true">✦</span><span>2 min read</span></span>
+        <a class="log" href="./">All articles →</a>
+      </nav>
+      <div class="storyhead has-cover">
+        <div class="storyhead-text">
+          <div class="kicker"><span class="dot"></span>Standards</div>
+          <h1>Generate and validate a PDF/A archive copy</h1>
+          <p class="lead">Render a statement with a PDF/A-2b profile and independently validate the exact file you keep.</p>
+        </div>
+        <div class="story-cover" aria-hidden="true">
+          <div class="cover-art" style="--bg: #e5eefb; --fg: #152722"><span>PDF/A</span></div>
+        </div>
+      </div>
+      <div class="columns">
+        <article class="prose" aria-label="Generate and validate a PDF/A archive copy">
+          <p>An audit folder may be reopened years after the app that issued its reports has changed. Generate the archival copy from source while you still know which figures, fonts and document metadata belong in it. This example uses PDF/A-2b for a fixed statement without attached source files.</p>
+          <h2 id="render-an-archival-statement">Render an archival statement</h2>
+          <p>Install the <a href="../beta.html">PressJet CLI</a>. Save this request as <code>statement.request.json</code>. It includes an explicit creation date that you can replace with the actual issuance time from your system.</p>
+          <pre data-language="json" tabindex="0"><code>{
+  &quot;version&quot;: 1,
+  &quot;profile&quot;: &quot;pdf-a-2b&quot;,
+  &quot;created&quot;: &quot;2026-12-08T14:20:00Z&quot;,
+  &quot;html&quot;: &quot;&lt;!doctype html&gt;&lt;html lang='en'&gt;&lt;head&gt;&lt;title&gt;Account statement ST-408&lt;/title&gt;&lt;style&gt;@page { size: A4; margin: 20mm; }&lt;/style&gt;&lt;/head&gt;&lt;body&gt;&lt;h1&gt;Account statement ST-408&lt;/h1&gt;&lt;p&gt;Balance at close: 510.00 USD&lt;/p&gt;&lt;/body&gt;&lt;/html&gt;&quot;
+}
+</code></pre>
+          <pre data-language="bash" tabindex="0"><code>pressjet check statement.request.json --json
+pressjet render statement.request.json -o statement-archive.pdf
+</code></pre>
+          <p>The profile applies to the generated bytes. Make the profile choice explicit in the request so someone reviewing the template knows what to validate. Use the same source data for the customer-facing statement and the record you retain.</p>
+          <h2 id="validate-the-exact-file-you-keep">Validate the exact file you keep</h2>
+          <p>With <a href="https://docs.verapdf.org/validation/">veraPDF</a> installed, run the validator on the generated PDF. Poppler can then help you read back the reference number and balance.</p>
+          <pre data-language="bash" tabindex="0"><code>verapdf --flavour 2b statement-archive.pdf
+pdftotext statement-archive.pdf -
+</code></pre>
+          <p>Confirm the validator reports compliance and the text contains <strong>ST-408</strong> and <strong>510.00 USD</strong>. The PDF/A check tests the carrier's requirements. Compare the amounts to your source ledger and open the visual PDF to review alignment and legibility. In automation, read the compliance status from veraPDF's output and retain the validation result with the generated copy.</p>
+          <h2 id="pick-a-profile-that-matches-the-recipients-request">Pick a profile that matches the recipient's request</h2>
+          <p>Use the required profile from the receiving archive. For example, choose PDF/A-3b when your workflow needs the supported associated-file packaging, such as an <a href="embed-factur-x-invoice.html">invoice with Factur-X XML</a>. Choose and check PDF/UA separately when accessibility is required, including a review with assistive technology. If you combine profiles, validate each one.</p>
+          <p>If downstream tools merge, sign or otherwise transform the PDF, run the necessary validation on the final bytes. In particular, an exported packet's page order and a validated source PDF are separate acceptance checks.</p>
+          <p>See the <a href="../docs/guides/pdf-profiles/">PDF profile guide</a> and the <a href="../docs/standards/">standards and validation matrix</a>.</p>
+        </article>
+        <div class="story-side">
+          <nav class="toc" aria-label="In this article">
+            <div class="kicker">In this article</div>
+            <a href="#render-an-archival-statement">Render an archival statement</a>
+            <a href="#validate-the-exact-file-you-keep">Validate the exact file you keep</a>
+            <a href="#pick-a-profile-that-matches-the-recipients-request">Pick a profile that matches the recipient&#x27;s request</a>
+          </nav>
+          <div class="side-card try"><a class="btn ink sm" href="../docs/guides/pdf-profiles/">Explore archival profiles →</a></div>
+          <nav class="side-card related" aria-label="More articles">
+            <b>More articles</b>
+            <a href="embed-factur-x-invoice.html"><span>Embed Factur-X XML in a PDF invoice</span></a>
+            <a href="accessible-invoice.html"><span>Give every invoice amount a column header</span></a>
+          </nav>
+        </div>
+      </div>
+      <div class="entryfoot">
+        <span>Read next</span>
+        <a class="titlelink" href="embed-factur-x-invoice.html">Embed Factur-X XML in a PDF invoice</a>
+        <a href="./">All articles</a>
+      </div>
+    </main>
+    <!-- site-footer -->
+    <footer class="site-footer">
+      <div class="wrap">
+        <div class="footer-cols">
+          <div class="footer-about">
+            <a class="brand" href="../"><img src="../pressjet-icon.svg" alt="" width="30" height="30" />PressJet</a>
+            <span>Self-hosted PDF infrastructure: render JSON and HTML, fill templates, edit and sign PDFs, and run e-signature workflows.</span>
+          </div>
+          <nav aria-label="Product"><b>Product</b><a href="../features/">Features</a><a href="../templates/">Templates</a><a href="../signing/">Signing</a><a href="../benchmarks/">Benchmarks</a><a href="../playground/">Playground</a><a href="../tools/">All tools</a><a href="../pricing/">Pricing</a></nav>
+          <nav aria-label="Developers"><b>Developers</b><a href="../get-started/">Get started</a><a href="../beta.html">Install beta</a><a href="../docs/">Docs</a><a href="../docs/changelog/">Changelog</a><a href="../html-to-pdf/">HTML to PDF</a><a href="https://github.com/tonysantana1492/pressjet">GitHub</a></nav>
+          <nav aria-label="Learn"><b>Learn</b><a href="../use-cases/">Use cases</a><a href="../faq/">FAQ</a><a href="../compare/">Compare</a><a href="../digital-signatures/">Digital signatures</a><a href="../blog/">Blog</a><a href="https://github.com/tonysantana1492/pressjet/discussions">Discussions</a><a href="https://github.com/sponsors/tonysantana1492">Sponsor</a></nav>
+        </div>
+        <div class="footer-base"><span>© 2026 Tony Santana. PressJet is a project by <a href="https://tonysantana.dev" rel="author">Tony Santana</a>.</span><a href="../assets/NOTICES.txt">Logo and font notices</a></div>
+      </div>
+    </footer>
+    <!-- /site-footer -->
+    <script type="module" src="../assets/code.js"></script>
+    <script type="module" src="../assets/common.js"></script>
+  </body>
+</html>

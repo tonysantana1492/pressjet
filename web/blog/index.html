@@ -13,11 +13,11 @@
     <link rel="canonical" href="https://pressjet.dev/blog/" />
     <link rel="alternate" type="application/rss+xml" title="PressJet Blog" href="feed.xml" />
     <meta name="robots" content="index, follow, max-image-preview:large" />
-    <meta name="description" content="Six practical guides to exporting PDFs with PressJet: migrations, accessibility, performance, integrations and signing." />
+    <meta name="description" content="Practical guides to generating, editing, archiving and automating PDFs with PressJet." />
     <meta property="og:type" content="website" />
     <meta property="og:url" content="https://pressjet.dev/blog/" />
     <meta property="og:title" content="Field notes · PressJet Blog" />
-    <meta property="og:description" content="Six practical guides to exporting PDFs with PressJet." />
+    <meta property="og:description" content="Practical guides to generating, editing, archiving and automating PDFs with PressJet." />
     <meta property="og:site_name" content="PressJet" />
     <meta property="og:locale" content="en_US" />
     <meta property="og:image" content="https://pressjet.dev/assets/pressjet-social-invoice-batch.jpg" />
@@ -26,7 +26,7 @@
     <meta property="og:image:height" content="630" />
     <meta name="twitter:card" content="summary_large_image" />
     <meta name="twitter:title" content="Field notes · PressJet Blog" />
-    <meta name="twitter:description" content="Six practical guides to exporting PDFs with PressJet." />
+    <meta name="twitter:description" content="Practical guides to generating, editing, archiving and automating PDFs with PressJet." />
     <meta name="twitter:image" content="https://pressjet.dev/assets/pressjet-social-invoice-batch.jpg" />
   </head>
   <body class="press" data-nav="blog">
@@ -91,8 +91,22 @@
           <button type="button" role="radio" aria-checked="false" data-topic="Performance">Performance</button>
           <button type="button" role="radio" aria-checked="false" data-topic="Integration">Integration</button>
           <button type="button" role="radio" aria-checked="false" data-topic="AI &amp; templates">AI &amp; templates</button>
+          <button type="button" role="radio" aria-checked="false" data-topic="Layout">Layout</button>
+          <button type="button" role="radio" aria-checked="false" data-topic="PDF tools">PDF tools</button>
+          <button type="button" role="radio" aria-checked="false" data-topic="Standards">Standards</button>
+          <button type="button" role="radio" aria-checked="false" data-topic="Reporting">Reporting</button>
         </div>
         <div class="grid-cards" id="posts">
+          <a class="card post-card" href="close-sales-from-csv.html" data-topic="Reporting"><div class="cover" aria-hidden="true" style="--bg: #dfede4; --fg: #152722">CSV → PDF</div><div class="body"><span class="topic">Reporting</span><b>Turn a CSV sales close into a checked PDF report</b><span>Compare sales, costs and returns across two periods using a repeatable local recipe.</span></div></a>
+          <a class="card post-card" href="export-pdf-in-browser.html" data-topic="Integration"><div class="cover" aria-hidden="true" style="--bg: #152722; --fg: #ffb199">WASM</div><div class="body"><span class="topic">Integration</span><b>Generate a PDF in the browser with WebAssembly</b><span>Add a private quote export that runs in the browser and reuses the engine for repeated downloads.</span></div></a>
+          <a class="card post-card" href="debug-print-css.html" data-topic="Layout"><div class="cover" aria-hidden="true" style="--bg: #e5eefb; --fg: #152722">Print CSS</div><div class="body"><span class="topic">Layout</span><b>Debug print CSS on a multi-page statement</b><span>Repeat table headers, add page numbers, and use the layout report to catch clipped content.</span></div></a>
+          <a class="card post-card" href="redact-a-pdf-before-sharing.html" data-topic="PDF tools"><div class="cover" aria-hidden="true" style="--bg: #ffe6dc; --fg: #152722">Redact</div><div class="body"><span class="topic">PDF tools</span><b>Permanently redact a PDF before sharing it</b><span>Mask a sensitive account number locally, review the redaction plan, and verify the copy you send.</span></div></a>
+          <a class="card post-card" href="assemble-pdf-packet.html" data-topic="PDF tools"><div class="cover" aria-hidden="true" style="--bg: #ffe6dc; --fg: #152722">PDF packets</div><div class="body"><span class="topic">PDF tools</span><b>Combine, reorder and rotate PDF pages in the browser</b><span>Build a three-page handoff packet, drop a duplicate, and export or extract the pages you need.</span></div></a>
+          <a class="card post-card" href="create-fillable-pdf-intake.html" data-topic="PDF tools"><div class="cover" aria-hidden="true" style="--bg: #ffe6dc; --fg: #152722">AcroForm</div><div class="body"><span class="topic">PDF tools</span><b>Create a fillable PDF intake form from HTML</b><span>Render an AcroForm, collect a sample response, and flatten a static copy for review.</span></div></a>
+          <a class="card post-card" href="archive-pdf-a.html" data-topic="Standards"><div class="cover" aria-hidden="true" style="--bg: #e5eefb; --fg: #152722">PDF/A</div><div class="body"><span class="topic">Standards</span><b>Generate and validate a PDF/A archive copy</b><span>Render a statement with a PDF/A-2b profile and independently validate the exact file you keep.</span></div></a>
+          <a class="card post-card" href="embed-factur-x-invoice.html" data-topic="Standards"><div class="cover" aria-hidden="true" style="--bg: #e5eefb; --fg: #152722">Factur-X</div><div class="body"><span class="topic">Standards</span><b>Embed Factur-X XML in a PDF invoice</b><span>Package an existing CrossIndustryInvoice XML file and verify the attachment and printed totals.</span></div></a>
+          <a class="card post-card" href="version-a-pdf-template.html" data-topic="AI &amp; templates"><div class="cover" aria-hidden="true" style="--bg: #efece3; --fg: #152722">Templates</div><div class="body"><span class="topic">AI &amp; templates</span><b>Version a PDF template without changing the API client</b><span>Check a packing slip with sample records, activate a template revision, and verify its digest.</span></div></a>
+          <a class="card post-card" href="queue-a-native-pdf-job.html" data-topic="Integration"><div class="cover" aria-hidden="true" style="--bg: #152722; --fg: #ffb199">Render jobs</div><div class="body"><span class="topic">Integration</span><b>Queue a durable PDF export with PressJet</b><span>Submit a native JSON layout, retry with an idempotency key, and download the finished PDF.</span></div></a>
           <a class="card post-card" href="migrate-one-invoice.html" data-topic="Migration"><div class="cover" aria-hidden="true" style="--bg: #203932; --fg: #f2efe6">HTML → PDF</div><div class="body"><span class="topic">Migration</span><b>Move one invoice off Gotenberg</b><span>Keep the HTML, switch one export, and use a real invoice to decide when to move the rest.</span></div></a>
           <a class="card post-card" href="one-layout-two-hundred-labels.html" data-topic="AI &amp; templates"><div class="cover" aria-hidden="true" style="--bg: #efece3; --fg: #152722">200</div><div class="body"><span class="topic">AI &amp; templates</span><b>One layout, 200 shipping labels</b><span>Let the model design a page once. Let the application supply the other 199 records.</span></div></a>
           <a class="card post-card" href="accessible-invoice.html" data-topic="Accessibility"><div class="cover" aria-hidden="true" style="--bg: #e5eefb; --fg: #152722">PDF/UA</div><div class="body"><span class="topic">Accessibility</span><b>Give every invoice amount a column header</b><span>Carry the meaning of an HTML table into a tagged PDF, then check the reading order.</span></div></a>
