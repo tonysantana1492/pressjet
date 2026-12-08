@@ -1,0 +1,173 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <meta name="theme-color" content="#f7f5ee" />
+    <title>Combine, reorder and rotate PDF pages in the browser · PressJet Blog</title>
+    <meta name="description" content="Build a three-page handoff packet, drop a duplicate, and export or extract the pages you need." />
+    <link rel="icon" href="../pressjet-icon.svg" />
+    <link rel="preload" href="../assets/fonts/Geist-Variable.woff2" as="font" type="font/woff2" crossorigin />
+    <link rel="stylesheet" href="../assets/site.css" />
+    <link rel="stylesheet" href="../assets/press.css" />
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Caveat:wght@500;600;700&amp;family=Permanent+Marker&amp;display=swap" />
+    <link rel="stylesheet" href="../assets/article.css" />
+    <link rel="stylesheet" href="../assets/code.css" />
+    <link rel="canonical" href="https://pressjet.dev/blog/assemble-pdf-packet.html" />
+    <link rel="alternate" type="application/rss+xml" title="PressJet Blog" href="feed.xml" />
+    <meta name="robots" content="index, follow, max-image-preview:large" />
+    <meta property="og:type" content="article" />
+    <meta property="og:url" content="https://pressjet.dev/blog/assemble-pdf-packet.html" />
+    <meta property="og:title" content="Combine, reorder and rotate PDF pages in the browser · PressJet Blog" />
+    <meta property="og:description" content="Build a three-page handoff packet, drop a duplicate, and export or extract the pages you need." />
+    <meta property="og:site_name" content="PressJet" />
+    <meta property="og:locale" content="en_US" />
+    <meta property="og:image" content="https://pressjet.dev/assets/pressjet-social-invoice-batch.jpg" />
+    <meta property="og:image:type" content="image/jpeg" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="article:published_time" content="2026-12-08T00:00:00+00:00" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="Combine, reorder and rotate PDF pages in the browser · PressJet Blog" />
+    <meta name="twitter:description" content="Build a three-page handoff packet, drop a duplicate, and export or extract the pages you need." />
+    <meta name="twitter:image" content="https://pressjet.dev/assets/pressjet-social-invoice-batch.jpg" />
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@type": "BlogPosting",
+        "url": "https://pressjet.dev/blog/assemble-pdf-packet.html",
+        "mainEntityOfPage": "https://pressjet.dev/blog/assemble-pdf-packet.html",
+        "headline": "Combine, reorder and rotate PDF pages in the browser",
+        "description": "Build a three-page handoff packet, drop a duplicate, and export or extract the pages you need.",
+        "datePublished": "2026-12-08",
+        "inLanguage": "en",
+        "image": "https://pressjet.dev/assets/pressjet-social-invoice-batch.jpg",
+        "articleSection": "PDF tools",
+        "author": {
+          "@type": "Organization",
+          "name": "PressJet",
+          "url": "https://pressjet.dev/",
+          "sameAs": [
+            "https://github.com/tonysantana1492/pressjet"
+          ]
+        },
+        "publisher": {
+          "@type": "Organization",
+          "name": "PressJet",
+          "url": "https://pressjet.dev/",
+          "sameAs": [
+            "https://github.com/tonysantana1492/pressjet"
+          ]
+        },
+        "isPartOf": {
+          "@type": "Blog",
+          "name": "PressJet Blog",
+          "url": "https://pressjet.dev/blog/"
+        }
+      }
+    </script>
+  </head>
+  <body class="press" data-nav="blog">
+    <!-- site-header -->
+    <a class="skip" href="#main">Skip to content</a>
+    <header class="site-header">
+      <div class="bar">
+        <a class="brand" href="../"><img src="../pressjet-icon.svg" alt="" width="34" height="34" />PressJet</a>
+        <nav class="site-nav" aria-label="Main"><a href="../benchmarks/">Benchmarks</a><a href="../use-cases/">Use cases</a><a href="../features/">Features</a><a href="../templates/">Templates</a><a href="../signing/">Signing</a><a href="../playground/">Playground</a><a href="../docs/">Docs</a><a href="../blog/" aria-current="page">Blog</a></nav>
+        <div class="header-actions">
+          <a class="gh" href="https://github.com/tonysantana1492/pressjet">GitHub<span class="ext" aria-hidden="true"></span></a>
+          <a class="btn ink sm" href="../get-started/">Get started</a>
+          <button class="menu-toggle" type="button" aria-expanded="false" aria-controls="mobile-menu" aria-label="Open menu"><svg class="open" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg><svg class="close" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+        </div>
+      </div>
+      <nav class="mobile-menu" id="mobile-menu" aria-label="Main menu" hidden><a class="item" href="../benchmarks/">Benchmarks</a><a class="item" href="../use-cases/">Use cases</a><a class="item" href="../features/">Features</a><a class="item" href="../templates/">Templates</a><a class="item" href="../signing/">Signing</a><a class="item" href="../playground/">Playground</a><a class="item" href="../docs/">Docs</a><a class="item" href="../blog/" aria-current="page">Blog</a><div class="row"><a class="btn sm" href="https://github.com/tonysantana1492/pressjet">GitHub<span class="ext" aria-hidden="true"></span></a><a class="btn sm" href="../beta.html">Install beta</a></div></nav>
+    </header>
+    <!-- /site-header -->
+    <main id="main" class="wrap story">
+      <nav class="masthead story-mast" aria-label="Breadcrumb">
+        <span class="crumbs"><a href="../">PressJet</a><i aria-hidden="true">/</i><a href="./">Blog</a><i aria-hidden="true">/</i><b aria-current="page">PDF tools</b></span>
+        <span class="news"><time datetime="2026-12-08">8 Dec 2026</time><span class="star" aria-hidden="true">✦</span><span>2 min read</span></span>
+        <a class="log" href="./">All articles →</a>
+      </nav>
+      <div class="storyhead has-cover">
+        <div class="storyhead-text">
+          <div class="kicker"><span class="dot"></span>PDF tools</div>
+          <h1>Combine, reorder and rotate PDF pages in the browser</h1>
+          <p class="lead">Build a three-page handoff packet, drop a duplicate, and export or extract the pages you need.</p>
+        </div>
+        <div class="story-cover" aria-hidden="true">
+          <div class="cover-art" style="--bg: #ffe6dc; --fg: #152722"><span>PDF packets</span></div>
+        </div>
+      </div>
+      <div class="columns">
+        <article class="prose" aria-label="Combine, reorder and rotate PDF pages in the browser">
+          <p>A handoff packet might contain a cover sheet from your app, a checklist from operations and a landscape page from a supplier. Give the recipient one PDF with a clear reading order. PressJet's packet builder can assemble it in the browser from local files.</p>
+          <h2 id="make-a-rehearsal-packet-with-three-identifiable-pages">Make a rehearsal packet with three identifiable pages</h2>
+          <p>With the <a href="../beta.html">CLI</a> installed, run these commands in an empty folder to produce two unsigned inputs. The second PDF contains a duplicate cover you can remove during rehearsal.</p>
+          <pre data-language="bash" tabindex="0"><code>cat &gt; handoff.html &lt;&lt;'HTML'
+&lt;h1&gt;Handoff for project PJ-42&lt;/h1&gt;
+&lt;p&gt;Prepared for the operations team&lt;/p&gt;
+HTML
+cat &gt; exhibits.html &lt;&lt;'HTML'
+&lt;style&gt;.next { break-before: page }&lt;/style&gt;
+&lt;h1&gt;Duplicate cover&lt;/h1&gt;
+&lt;h1 class=&quot;next&quot;&gt;Exhibit A — equipment checklist&lt;/h1&gt;
+&lt;h1 class=&quot;next&quot;&gt;Exhibit B — inspection notes&lt;/h1&gt;
+HTML
+pressjet render handoff.html -o handoff.pdf
+pressjet render exhibits.html -o exhibits.pdf
+</code></pre>
+          <h2 id="choose-documents-then-edit-the-page-sequence">Choose documents, then edit the page sequence</h2>
+          <p>Open the <a href="../packet-builder/">PDF packet builder</a> and choose both PDFs. In the <strong>Documents</strong> list, put <code>handoff.pdf</code> first. Use <strong>Combine PDFs</strong> when every page in each input belongs in the final packet. For this rehearsal, choose <strong>Organize pages</strong> to remove the duplicate.</p>
+          <ol>
+          <li>Select the duplicate cover and choose <strong>Remove selected</strong>.</li>
+          <li>Move <strong>Exhibit A</strong> ahead of <strong>Exhibit B</strong> if their order changed. Select the exhibit sheet and use <strong>Rotate selected</strong> if you need to correct its orientation. Use <strong>Undo</strong> to restore the last edit.</li>
+          <li>Choose <strong>Prepare PDF</strong> and download the resulting packet. To send a separate copy of one exhibit, select its page and use <strong>Extract selected</strong>.</li>
+          </ol>
+          <p>The browser handles up to 16 MiB and 200 pages per packet. Whole-document merge and page editing have different compatibility rules. Page editing requires plain unsigned, unencrypted PDFs without interactive forms, accessibility tags, layers, embedded files or output intents. Selected pages must be free of annotations. The new packet omits bookmarks, page labels and document metadata during page editing. Preserve the originals whenever those features matter.</p>
+          <h2 id="check-the-page-order-before-delivery">Check the page order before delivery</h2>
+          <p>The rehearsal packet should open with <strong>Handoff for project PJ-42</strong>, followed by the equipment checklist and the inspection notes. Use <code>pdfinfo packet-pages.pdf</code> to check the page count and <code>pdftotext packet-pages.pdf -</code> to check the titles in order. Open the exported file too and inspect any rotated page, cropped scan or page that carries a handwritten note.</p>
+          <p>For production, keep the final packet alongside the source inputs. If the receiving workflow requires a signature, apply it to the reviewed packet after assembly. Interactive form values need their own review before you merge a flattened copy.</p>
+          <p>See <a href="../docs/pdf-operations/">PDF operations</a> and <a href="sign-the-final-packet.html">how to sign the final packet</a>.</p>
+        </article>
+        <div class="story-side">
+          <nav class="toc" aria-label="In this article">
+            <div class="kicker">In this article</div>
+            <a href="#make-a-rehearsal-packet-with-three-identifiable-pages">Make a rehearsal packet with three identifiable pages</a>
+            <a href="#choose-documents-then-edit-the-page-sequence">Choose documents, then edit the page sequence</a>
+            <a href="#check-the-page-order-before-delivery">Check the page order before delivery</a>
+          </nav>
+          <div class="side-card try"><a class="btn ink sm" href="../packet-builder/">Open the PDF packet builder →</a></div>
+          <nav class="side-card related" aria-label="More articles">
+            <b>More articles</b>
+            <a href="sign-the-final-packet.html"><span>Sign the packet after the last merge</span></a>
+            <a href="redact-a-pdf-before-sharing.html"><span>Permanently redact a PDF before sharing it</span></a>
+          </nav>
+        </div>
+      </div>
+      <div class="entryfoot">
+        <span>Read next</span>
+        <a class="titlelink" href="sign-the-final-packet.html">Sign the packet after the last merge</a>
+        <a href="./">All articles</a>
+      </div>
+    </main>
+    <!-- site-footer -->
+    <footer class="site-footer">
+      <div class="wrap">
+        <div class="footer-cols">
+          <div class="footer-about">
+            <a class="brand" href="../"><img src="../pressjet-icon.svg" alt="" width="30" height="30" />PressJet</a>
+            <span>Self-hosted PDF infrastructure: render JSON and HTML, fill templates, edit and sign PDFs, and run e-signature workflows.</span>
+          </div>
+          <nav aria-label="Product"><b>Product</b><a href="../features/">Features</a><a href="../templates/">Templates</a><a href="../signing/">Signing</a><a href="../benchmarks/">Benchmarks</a><a href="../playground/">Playground</a><a href="../tools/">All tools</a><a href="../pricing/">Pricing</a></nav>
+          <nav aria-label="Developers"><b>Developers</b><a href="../get-started/">Get started</a><a href="../beta.html">Install beta</a><a href="../docs/">Docs</a><a href="../docs/changelog/">Changelog</a><a href="../html-to-pdf/">HTML to PDF</a><a href="https://github.com/tonysantana1492/pressjet">GitHub</a></nav>
+          <nav aria-label="Learn"><b>Learn</b><a href="../use-cases/">Use cases</a><a href="../faq/">FAQ</a><a href="../compare/">Compare</a><a href="../digital-signatures/">Digital signatures</a><a href="../blog/">Blog</a><a href="https://github.com/tonysantana1492/pressjet/discussions">Discussions</a><a href="https://github.com/sponsors/tonysantana1492">Sponsor</a></nav>
+        </div>
+        <div class="footer-base"><span>© 2026 Tony Santana. PressJet is a project by <a href="https://tonysantana.dev" rel="author">Tony Santana</a>.</span><a href="../assets/NOTICES.txt">Logo and font notices</a></div>
+      </div>
+    </footer>
+    <!-- /site-footer -->
+    <script type="module" src="../assets/code.js"></script>
+    <script type="module" src="../assets/common.js"></script>
+  </body>
+</html>

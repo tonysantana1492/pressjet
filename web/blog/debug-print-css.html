@@ -1,0 +1,186 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <meta name="theme-color" content="#f7f5ee" />
+    <title>Debug print CSS on a multi-page statement · PressJet Blog</title>
+    <meta name="description" content="Repeat table headers, add page numbers, and use the layout report to catch clipped content." />
+    <link rel="icon" href="../pressjet-icon.svg" />
+    <link rel="preload" href="../assets/fonts/Geist-Variable.woff2" as="font" type="font/woff2" crossorigin />
+    <link rel="stylesheet" href="../assets/site.css" />
+    <link rel="stylesheet" href="../assets/press.css" />
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Caveat:wght@500;600;700&amp;family=Permanent+Marker&amp;display=swap" />
+    <link rel="stylesheet" href="../assets/article.css" />
+    <link rel="stylesheet" href="../assets/code.css" />
+    <link rel="canonical" href="https://pressjet.dev/blog/debug-print-css.html" />
+    <link rel="alternate" type="application/rss+xml" title="PressJet Blog" href="feed.xml" />
+    <meta name="robots" content="index, follow, max-image-preview:large" />
+    <meta property="og:type" content="article" />
+    <meta property="og:url" content="https://pressjet.dev/blog/debug-print-css.html" />
+    <meta property="og:title" content="Debug print CSS on a multi-page statement · PressJet Blog" />
+    <meta property="og:description" content="Repeat table headers, add page numbers, and use the layout report to catch clipped content." />
+    <meta property="og:site_name" content="PressJet" />
+    <meta property="og:locale" content="en_US" />
+    <meta property="og:image" content="https://pressjet.dev/assets/pressjet-social-invoice-batch.jpg" />
+    <meta property="og:image:type" content="image/jpeg" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="article:published_time" content="2026-12-08T00:00:00+00:00" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="Debug print CSS on a multi-page statement · PressJet Blog" />
+    <meta name="twitter:description" content="Repeat table headers, add page numbers, and use the layout report to catch clipped content." />
+    <meta name="twitter:image" content="https://pressjet.dev/assets/pressjet-social-invoice-batch.jpg" />
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@type": "BlogPosting",
+        "url": "https://pressjet.dev/blog/debug-print-css.html",
+        "mainEntityOfPage": "https://pressjet.dev/blog/debug-print-css.html",
+        "headline": "Debug print CSS on a multi-page statement",
+        "description": "Repeat table headers, add page numbers, and use the layout report to catch clipped content.",
+        "datePublished": "2026-12-08",
+        "inLanguage": "en",
+        "image": "https://pressjet.dev/assets/pressjet-social-invoice-batch.jpg",
+        "articleSection": "Layout",
+        "author": {
+          "@type": "Organization",
+          "name": "PressJet",
+          "url": "https://pressjet.dev/",
+          "sameAs": [
+            "https://github.com/tonysantana1492/pressjet"
+          ]
+        },
+        "publisher": {
+          "@type": "Organization",
+          "name": "PressJet",
+          "url": "https://pressjet.dev/",
+          "sameAs": [
+            "https://github.com/tonysantana1492/pressjet"
+          ]
+        },
+        "isPartOf": {
+          "@type": "Blog",
+          "name": "PressJet Blog",
+          "url": "https://pressjet.dev/blog/"
+        }
+      }
+    </script>
+  </head>
+  <body class="press" data-nav="blog">
+    <!-- site-header -->
+    <a class="skip" href="#main">Skip to content</a>
+    <header class="site-header">
+      <div class="bar">
+        <a class="brand" href="../"><img src="../pressjet-icon.svg" alt="" width="34" height="34" />PressJet</a>
+        <nav class="site-nav" aria-label="Main"><a href="../benchmarks/">Benchmarks</a><a href="../use-cases/">Use cases</a><a href="../features/">Features</a><a href="../templates/">Templates</a><a href="../signing/">Signing</a><a href="../playground/">Playground</a><a href="../docs/">Docs</a><a href="../blog/" aria-current="page">Blog</a></nav>
+        <div class="header-actions">
+          <a class="gh" href="https://github.com/tonysantana1492/pressjet">GitHub<span class="ext" aria-hidden="true"></span></a>
+          <a class="btn ink sm" href="../get-started/">Get started</a>
+          <button class="menu-toggle" type="button" aria-expanded="false" aria-controls="mobile-menu" aria-label="Open menu"><svg class="open" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg><svg class="close" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+        </div>
+      </div>
+      <nav class="mobile-menu" id="mobile-menu" aria-label="Main menu" hidden><a class="item" href="../benchmarks/">Benchmarks</a><a class="item" href="../use-cases/">Use cases</a><a class="item" href="../features/">Features</a><a class="item" href="../templates/">Templates</a><a class="item" href="../signing/">Signing</a><a class="item" href="../playground/">Playground</a><a class="item" href="../docs/">Docs</a><a class="item" href="../blog/" aria-current="page">Blog</a><div class="row"><a class="btn sm" href="https://github.com/tonysantana1492/pressjet">GitHub<span class="ext" aria-hidden="true"></span></a><a class="btn sm" href="../beta.html">Install beta</a></div></nav>
+    </header>
+    <!-- /site-header -->
+    <main id="main" class="wrap story">
+      <nav class="masthead story-mast" aria-label="Breadcrumb">
+        <span class="crumbs"><a href="../">PressJet</a><i aria-hidden="true">/</i><a href="./">Blog</a><i aria-hidden="true">/</i><b aria-current="page">Layout</b></span>
+        <span class="news"><time datetime="2026-12-08">8 Dec 2026</time><span class="star" aria-hidden="true">✦</span><span>2 min read</span></span>
+        <a class="log" href="./">All articles →</a>
+      </nav>
+      <div class="storyhead has-cover">
+        <div class="storyhead-text">
+          <div class="kicker"><span class="dot"></span>Layout</div>
+          <h1>Debug print CSS on a multi-page statement</h1>
+          <p class="lead">Repeat table headers, add page numbers, and use the layout report to catch clipped content.</p>
+        </div>
+        <div class="story-cover" aria-hidden="true">
+          <div class="cover-art" style="--bg: #e5eefb; --fg: #152722"><span>Print CSS</span></div>
+        </div>
+      </div>
+      <div class="columns">
+        <article class="prose" aria-label="Debug print CSS on a multi-page statement">
+          <p>The first page of a statement can look finished while page two leaves customers guessing which column holds the balance. Make that second page part of your first test. This example builds a 60-row statement with a repeating table header and a page counter, then identifies a layout problem before the statement goes out.</p>
+          <h2 id="make-a-statement-long-enough-to-break">Make a statement long enough to break</h2>
+          <p>Install the <a href="../beta.html">PressJet CLI</a> and run this with Python 3. It writes a synthetic statement with numbered transactions so you can spot an omitted row or a bad break.</p>
+          <pre data-language="bash" tabindex="0"><code>python3 - &lt;&lt;'PY' &gt; statement.html
+rows = &quot;\n&quot;.join(
+    f&quot;&lt;tr&gt;&lt;td&gt;TX-{number:03}&lt;/td&gt;&lt;td&gt;{number * 10}.00 USD&lt;/td&gt;&lt;/tr&gt;&quot;
+    for number in range(1, 61)
+)
+print(&quot;&quot;&quot;&lt;!doctype html&gt;
+&lt;html lang=&quot;en&quot;&gt;
+&lt;head&gt;&lt;title&gt;December statement&lt;/title&gt;
+&lt;style&gt;
+  @page {
+    size: A4;
+    margin: 20mm 16mm;
+    @bottom-right { content: &quot;Page &quot; counter(page) &quot; of &quot; counter(pages); }
+  }
+  body { margin: 0; font-size: 11pt; }
+  table { width: 100%; border-collapse: collapse; }
+  th, td { border-bottom: 1pt solid #ccc; padding: 3pt; text-align: left; }
+  tr { break-inside: avoid; }
+&lt;/style&gt;&lt;/head&gt;
+&lt;body&gt;&lt;h1&gt;December statement&lt;/h1&gt;
+&lt;table&gt;&lt;thead&gt;&lt;tr&gt;&lt;th&gt;Transaction&lt;/th&gt;&lt;th&gt;Amount&lt;/th&gt;&lt;/tr&gt;&lt;/thead&gt;
+&lt;tbody&gt;&quot;&quot;&quot; + rows + &quot;&quot;&quot;&lt;/tbody&gt;&lt;/table&gt;
+&lt;/body&gt;&lt;/html&gt;&quot;&quot;&quot;)
+PY
+pressjet render statement.html -o statement.pdf
+</code></pre>
+          <p>The <code>@page</code> rule reserves room for the footer. The <code>thead</code> keeps the column labels with the table as it continues. A short row can stay together with <code>break-inside: avoid</code>. A row taller than the printable area needs a different layout.</p>
+          <h2 id="find-what-was-cut-off">Find what was cut off</h2>
+          <p>To reproduce a common error, change <code>width: 100%</code> to <code>width: 1500pt</code>. Run the check and inspect commands separately. The first reports problems. The second explains where the engine placed content and why it broke pages.</p>
+          <pre data-language="bash" tabindex="0"><code>pressjet check statement.html --json &gt; check.json || test "$?" -eq 1
+jq '{ok, pageCount, diagnostics}' check.json
+pressjet inspect statement.html --pages 2 --json-report &gt; page-2.json || test "$?" -eq 1
+</code></pre>
+          <p>Look for <code>outside_page</code> in the report and restore the percentage width. The deliberate clipping produces an error and status 1 while still writing the reports. Other reports can have <code>ok: true</code> alongside warnings. Decide which warning codes should also fail your release check.</p>
+          <h2 id="make-the-second-page-part-of-release-review">Make the second page part of release review</h2>
+          <p>Open the corrected PDF and confirm that <strong>Transaction</strong> and <strong>Amount</strong> appear after the break, the footer counts pages and the last row is <code>TX-060</code>. Poppler's <code>pdftotext -layout statement.pdf -</code> makes those strings easy to check in automation. Review the visual PDF as well for alignment and overlap between columns.</p>
+          <p>Use the same test with a one-row statement and with your longest realistic description. Record the expected last transaction and balance from the input. Those checks catch content problems even when the page count happens to look right.</p>
+          <p>See the <a href="../docs/guides/pagination/">pagination guide</a> and <a href="../docs/layout-report/">layout report</a>.</p>
+        </article>
+        <div class="story-side">
+          <nav class="toc" aria-label="In this article">
+            <div class="kicker">In this article</div>
+            <a href="#make-a-statement-long-enough-to-break">Make a statement long enough to break</a>
+            <a href="#find-what-was-cut-off">Find what was cut off</a>
+            <a href="#make-the-second-page-part-of-release-review">Make the second page part of release review</a>
+          </nav>
+          <div class="side-card try"><a class="btn ink sm" href="../playground/?example=invoice&amp;input=html">Try the HTML playground →</a></div>
+          <nav class="side-card related" aria-label="More articles">
+            <b>More articles</b>
+            <a href="export-pdf-in-browser.html"><span>Generate a PDF in the browser with WebAssembly</span></a>
+            <a href="accessible-invoice.html"><span>Give every invoice amount a column header</span></a>
+          </nav>
+        </div>
+      </div>
+      <div class="entryfoot">
+        <span>Read next</span>
+        <a class="titlelink" href="export-pdf-in-browser.html">Generate a PDF in the browser with WebAssembly</a>
+        <a href="./">All articles</a>
+      </div>
+    </main>
+    <!-- site-footer -->
+    <footer class="site-footer">
+      <div class="wrap">
+        <div class="footer-cols">
+          <div class="footer-about">
+            <a class="brand" href="../"><img src="../pressjet-icon.svg" alt="" width="30" height="30" />PressJet</a>
+            <span>Self-hosted PDF infrastructure: render JSON and HTML, fill templates, edit and sign PDFs, and run e-signature workflows.</span>
+          </div>
+          <nav aria-label="Product"><b>Product</b><a href="../features/">Features</a><a href="../templates/">Templates</a><a href="../signing/">Signing</a><a href="../benchmarks/">Benchmarks</a><a href="../playground/">Playground</a><a href="../tools/">All tools</a><a href="../pricing/">Pricing</a></nav>
+          <nav aria-label="Developers"><b>Developers</b><a href="../get-started/">Get started</a><a href="../beta.html">Install beta</a><a href="../docs/">Docs</a><a href="../docs/changelog/">Changelog</a><a href="../html-to-pdf/">HTML to PDF</a><a href="https://github.com/tonysantana1492/pressjet">GitHub</a></nav>
+          <nav aria-label="Learn"><b>Learn</b><a href="../use-cases/">Use cases</a><a href="../faq/">FAQ</a><a href="../compare/">Compare</a><a href="../digital-signatures/">Digital signatures</a><a href="../blog/">Blog</a><a href="https://github.com/tonysantana1492/pressjet/discussions">Discussions</a><a href="https://github.com/sponsors/tonysantana1492">Sponsor</a></nav>
+        </div>
+        <div class="footer-base"><span>© 2026 Tony Santana. PressJet is a project by <a href="https://tonysantana.dev" rel="author">Tony Santana</a>.</span><a href="../assets/NOTICES.txt">Logo and font notices</a></div>
+      </div>
+    </footer>
+    <!-- /site-footer -->
+    <script type="module" src="../assets/code.js"></script>
+    <script type="module" src="../assets/common.js"></script>
+  </body>
+</html>

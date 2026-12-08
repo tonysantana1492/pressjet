@@ -85,6 +85,9 @@ for item in items:
     assert item.findtext("title") and item.findtext("description"), "Each RSS entry needs a title and description"
     assert item.findtext("guid") == item.findtext("link"), "Each RSS entry needs a stable canonical GUID"
     assert parsedate_to_datetime(item.findtext("pubDate")).tzinfo, "RSS dates need a time zone"
+blog_index = pages[site / "blog/index.html"]
+listed_articles = [url for href in blog_index.links if (url := urljoin(blog_url, href)) in articles]
+assert len(listed_articles) == len(articles) and set(listed_articles) == articles, "The blog index must list each article once"
 for page in (site / "index.html", site / "blog/index.html"):
     assert [urljoin(pages[page].canonical[0], href) for href in pages[page].feeds] == [feed_url], f"{page} must advertise the blog feed"
 

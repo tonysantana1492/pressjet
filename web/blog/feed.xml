@@ -3,9 +3,79 @@
   <channel>
     <title>PressJet Blog</title>
     <link>https://pressjet.dev/blog/</link>
-    <description>Guides to generating, printing, and signing PDFs with PressJet.</description>
+    <description>Guides to generating, editing, archiving, and automating PDFs with PressJet.</description>
     <language>en</language>
     <atom:link href="https://pressjet.dev/blog/feed.xml" rel="self" type="application/rss+xml" />
+    <item>
+      <title>Turn a CSV sales close into a checked PDF report</title>
+      <link>https://pressjet.dev/blog/close-sales-from-csv.html</link>
+      <guid isPermaLink="true">https://pressjet.dev/blog/close-sales-from-csv.html</guid>
+      <description>Compare sales, costs and returns across two periods using a repeatable local recipe.</description>
+      <pubDate>Tue, 08 Dec 2026 00:00:00 GMT</pubDate>
+    </item>
+    <item>
+      <title>Generate a PDF in the browser with WebAssembly</title>
+      <link>https://pressjet.dev/blog/export-pdf-in-browser.html</link>
+      <guid isPermaLink="true">https://pressjet.dev/blog/export-pdf-in-browser.html</guid>
+      <description>Add a private quote export that runs in the browser and reuses the engine for repeated downloads.</description>
+      <pubDate>Tue, 08 Dec 2026 00:00:00 GMT</pubDate>
+    </item>
+    <item>
+      <title>Debug print CSS on a multi-page statement</title>
+      <link>https://pressjet.dev/blog/debug-print-css.html</link>
+      <guid isPermaLink="true">https://pressjet.dev/blog/debug-print-css.html</guid>
+      <description>Repeat table headers, add page numbers, and use the layout report to catch clipped content.</description>
+      <pubDate>Tue, 08 Dec 2026 00:00:00 GMT</pubDate>
+    </item>
+    <item>
+      <title>Permanently redact a PDF before sharing it</title>
+      <link>https://pressjet.dev/blog/redact-a-pdf-before-sharing.html</link>
+      <guid isPermaLink="true">https://pressjet.dev/blog/redact-a-pdf-before-sharing.html</guid>
+      <description>Mask a sensitive account number locally, review the redaction plan, and verify the copy you send.</description>
+      <pubDate>Tue, 08 Dec 2026 00:00:00 GMT</pubDate>
+    </item>
+    <item>
+      <title>Combine, reorder and rotate PDF pages in the browser</title>
+      <link>https://pressjet.dev/blog/assemble-pdf-packet.html</link>
+      <guid isPermaLink="true">https://pressjet.dev/blog/assemble-pdf-packet.html</guid>
+      <description>Build a three-page handoff packet, drop a duplicate, and export or extract the pages you need.</description>
+      <pubDate>Tue, 08 Dec 2026 00:00:00 GMT</pubDate>
+    </item>
+    <item>
+      <title>Create a fillable PDF intake form from HTML</title>
+      <link>https://pressjet.dev/blog/create-fillable-pdf-intake.html</link>
+      <guid isPermaLink="true">https://pressjet.dev/blog/create-fillable-pdf-intake.html</guid>
+      <description>Render an AcroForm, collect a sample response, and flatten a static copy for review.</description>
+      <pubDate>Tue, 08 Dec 2026 00:00:00 GMT</pubDate>
+    </item>
+    <item>
+      <title>Generate and validate a PDF/A archive copy</title>
+      <link>https://pressjet.dev/blog/archive-pdf-a.html</link>
+      <guid isPermaLink="true">https://pressjet.dev/blog/archive-pdf-a.html</guid>
+      <description>Render a statement with a PDF/A-2b profile and independently validate the exact file you keep.</description>
+      <pubDate>Tue, 08 Dec 2026 00:00:00 GMT</pubDate>
+    </item>
+    <item>
+      <title>Embed Factur-X XML in a PDF invoice</title>
+      <link>https://pressjet.dev/blog/embed-factur-x-invoice.html</link>
+      <guid isPermaLink="true">https://pressjet.dev/blog/embed-factur-x-invoice.html</guid>
+      <description>Package an existing CrossIndustryInvoice XML file and verify the attachment and printed totals.</description>
+      <pubDate>Tue, 08 Dec 2026 00:00:00 GMT</pubDate>
+    </item>
+    <item>
+      <title>Version a PDF template without changing the API client</title>
+      <link>https://pressjet.dev/blog/version-a-pdf-template.html</link>
+      <guid isPermaLink="true">https://pressjet.dev/blog/version-a-pdf-template.html</guid>
+      <description>Check a packing slip with sample records, activate a template revision, and verify its digest.</description>
+      <pubDate>Tue, 08 Dec 2026 00:00:00 GMT</pubDate>
+    </item>
+    <item>
+      <title>Queue a durable PDF export with PressJet</title>
+      <link>https://pressjet.dev/blog/queue-a-native-pdf-job.html</link>
+      <guid isPermaLink="true">https://pressjet.dev/blog/queue-a-native-pdf-job.html</guid>
+      <description>Submit a native JSON layout, retry with an idempotency key, and download the finished PDF.</description>
+      <pubDate>Tue, 08 Dec 2026 00:00:00 GMT</pubDate>
+    </item>
     <item>
       <title>Sign the packet after the last merge</title>
       <link>https://pressjet.dev/blog/sign-the-final-packet.html</link>
