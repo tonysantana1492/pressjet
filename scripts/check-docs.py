@@ -203,8 +203,8 @@ LLMS_HEAD = """# PressJet
 > Signing API). It runs as a CLI, an HTTP server, a Rust library or WebAssembly, with SDKs for
 > TypeScript, Python, Go, PHP and Rust and an MCP server for AI agents. Free to self-host.
 
-Current release: Beta {version}, on GitHub Releases, the server image, npm, PyPI, crates.io and the
-Go module. Install with `curl -fsSL https://pressjet.dev/install.sh | sh`, which also connects the
+Source version: Beta {version}. See [release notes](https://pressjet.dev/docs/release-notes/) for
+installable versions by channel. Install with `curl -fsSL https://pressjet.dev/install.sh | sh`, which also connects the
 CLI to Claude Code, Codex and Cursor. An AI agent asked to make a PDF should read the
 [Agent Skill](https://raw.githubusercontent.com/tonysantana1492/pressjet/main/skills/pressjet-pdf/SKILL.md)
 or run `pressjet guide`, write the document as JSON, run `pressjet render doc.json -o out.pdf` and

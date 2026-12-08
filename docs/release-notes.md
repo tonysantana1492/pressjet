@@ -1,14 +1,15 @@
 # Release notes and availability
 
-What each PressJet release contains and which version each package registry carries. Beta 10 is on GitHub Releases, the server image, npm, PyPI, crates.io and the Go module; the [changelog](changelog.md) lists every change.
+Beta 11 brings verified analytics reports to the PressJet skill, adds native PDF jobs and
+improves the web playground. The [changelog](changelog.md) lists the changes.
 
-The latest tagged GitHub release is **v0.1.0-beta.10**. The documentation site builds from
-`main`. Pin deployments and SDKs to an artifact version.
+The documentation site builds from `main`. GitHub release archives and package registry
+updates ship separately. Pin deployments and SDKs to an artifact version.
 [GitHub releases](https://github.com/tonysantana1492/pressjet/releases) · [Workspace manifest](../Cargo.toml) · [Changelog](changelog.md)
 
 | Channel | Availability | Installation or evidence |
 | --- | --- | --- |
-| GitHub binary and SDK archives, release OCI image | Beta 10 prerelease | [Artifacts](https://github.com/tonysantana1492/pressjet/releases/tag/v0.1.0-beta.10) · [Install](beta.md) |
+| GitHub binary and SDK archives, skill ZIP and release OCI image | Beta 11 prerelease | [Release assets](https://github.com/tonysantana1492/pressjet/releases/tag/v0.1.0-beta.11) · [Install](beta.md) |
 | npm `pressjet` | `0.1.0-beta.10` (`latest` tag), with native packages for Linux glibc, Linux musl and macOS | `npm install pressjet@0.1.0-beta.10`. [Registry metadata](https://registry.npmjs.org/pressjet) |
 | npm `@pressjet/wasm` | `0.1.0-beta.10` (`latest` tag) | `npm install @pressjet/wasm@0.1.0-beta.10`. [Registry metadata](https://registry.npmjs.org/@pressjet%2fwasm) |
 | PyPI | `0.1.0b10` | `python -m pip install pressjet==0.1.0b10`. [Files and provenance](https://pypi.org/project/pressjet/0.1.0b10/) |
@@ -18,7 +19,19 @@ The latest tagged GitHub release is **v0.1.0-beta.10**. The documentation site b
 | MCP Registry | `dev.pressjet/pressjet` `0.1.0-beta.10` (latest) | [Registry record](https://registry.modelcontextprotocol.io/v0.1/servers?search=dev.pressjet%2Fpressjet) |
 | `main` | Source build | [Rust build](guides/rust.md) · [Deployment](self-hosting.md) · [Capability catalog](capabilities.md) |
 
-## Beta 10 { #pressjet-beta-10 }
+## Beta 11 { #pressjet-beta-11 }
+
+Use one `pressjet-pdf` skill to turn local data into verified reports. Save a recipe
+for your next close. CSV, TSV and JSONL use Python's standard library. Add packages
+for Excel, Parquet or statistical tests when needed. The CLI runs on Linux and macOS.
+On Windows use WSL 2. See [local analytics](agents/README.md#compare-sales-from-a-local-file).
+
+Use [durable render jobs](durable-jobs.md) to enqueue a native document with
+`POST /v1/generate/jobs`. Upgrade all workers before using the route. Reports can run
+locally with the CLI, or operators can schedule them and expose approved reports via MCP.
+See the [Beta 11 changelog](changelog.md#010-beta11).
+
+## Earlier release · Beta 10 { #pressjet-beta-10 }
 
 Beta 10 fixes PAdES B-LT and B-LTA signing with DigiCert and other time-stamp authorities that
 need a configured trust anchor. Set `PRESSJET_TRUST_ANCHORS` to the PEM bundle for the signer and
