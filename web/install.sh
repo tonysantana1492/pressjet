@@ -11,12 +11,12 @@
 #      and the pressjet-pdf Agent Skill.
 #
 # Settings, as environment variables:
-#   PRESSJET_VERSION    release tag to install (default v0.1.0-beta.10)
+#   PRESSJET_VERSION    release tag to install (default v0.1.0-beta.11)
 #   PRESSJET_BIN_DIR    where the pressjet link goes (default ~/.local/bin)
 #   PRESSJET_NO_AGENTS  set to 1 to skip step 3
 set -eu
 
-version=${PRESSJET_VERSION:-v0.1.0-beta.10}
+version=${PRESSJET_VERSION:-v0.1.0-beta.11}
 repo=tonysantana1492/pressjet
 bin_dir=${PRESSJET_BIN_DIR:-$HOME/.local/bin}
 share_dir=$HOME/.local/share/pressjet
@@ -87,7 +87,7 @@ skill_root="$share_dir/${version#v}/skills"
 
 add_skills() { # $1 = agent skills folder
   if [ ! -d "$skill_root" ]; then
-    # Releases through Beta 10 only have a single guide in Git.
+    # Releases through Beta 11 only have a single guide in Git.
     mkdir -p "$work/skills/pressjet-pdf"
     skill_url="https://raw.githubusercontent.com/$repo/$version/skills/pressjet-pdf/SKILL.md"
     if ! curl -fsSL "$skill_url" -o "$work/skills/pressjet-pdf/SKILL.md"; then

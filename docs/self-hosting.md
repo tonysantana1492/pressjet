@@ -9,7 +9,7 @@ non-root user.
 [Configure a server](guides/server-configuration.md){ .pj-action }
 [Set up signing](signing.md){ .pj-action }
 
-The commands under **Run it** use the published Beta 10 image. The configuration reference covers the current source tree. Check `pressjet serve --help` and `GET /v1/info` against your installed build when applying an example.
+The commands under **Run it** use the published Beta 11 image. The configuration reference covers the current source tree. Check `pressjet serve --help` and `GET /v1/info` against your installed build when applying an example.
 
 ## Run it
 
@@ -18,7 +18,7 @@ export PRESSJET_API_KEY="$(openssl rand -hex 32)"
 docker run -d --name pressjet -p 127.0.0.1:8080:8080 \
   --read-only --memory 1g --cpus 2 \
   -e PRESSJET_API_KEY \
-  ghcr.io/tonysantana1492/pressjet:0.1.0-beta.10
+  ghcr.io/tonysantana1492/pressjet:0.1.0-beta.11
 ```
 
 `GET /health` returns `200` with `status` set to `ok`. The image's `HEALTHCHECK` uses
@@ -77,7 +77,7 @@ entries and rate limits are local to each autoscaled instance. [Vercel Functions
 
 ## Deploy the signing demo to Vercel
 
-This demo deploys the PDF API and PressJet Sign, with a sample agreement for two signers, in one Vercel project. Both use the same base URL and API key. The image uses PressJet Beta 10 and starts the
+This demo deploys the PDF API and PressJet Sign, with a sample agreement for two signers, in one Vercel project. Both use the same base URL and API key. The image uses PressJet Beta 11 and starts the
 sender dashboard, signing worker and a private, temporary PostgreSQL database. It creates a
 test certificate at startup for both the signing workflow and direct PDF signing through
 `POST /v1/sign`. [Deploy the PDF API and signing demo to Vercel](https://vercel.com/new/clone?repository-url=https%3A%2F%2Fgithub.com%2Ftonysantana1492%2Fpressjet&root-directory=deploy%2Fvercel-signing-demo&project-name=pressjet-signing-demo&env=PRESSJET_API_KEY%2CPORT&envDefaults=%7B%22PORT%22%3A%228080%22%7D&envDescription=Generate%20a%20demo%20key%20with%20openssl%20rand%20-hex%2032%20and%20leave%20PORT%20set%20to%208080.%20This%20demo%20clears%20all%20documents%20on%20restart.&envLink=https%3A%2F%2Fpressjet.dev%2Fdocs%2Fself-hosting%2F%23deploy-the-signing-demo-to-vercel)

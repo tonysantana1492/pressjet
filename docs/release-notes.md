@@ -10,13 +10,13 @@ updates ship separately. Pin deployments and SDKs to an artifact version.
 | Channel | Availability | Installation or evidence |
 | --- | --- | --- |
 | GitHub binary and SDK archives, skill ZIP and release OCI image | Beta 11 prerelease | [Release assets](https://github.com/tonysantana1492/pressjet/releases/tag/v0.1.0-beta.11) · [Install](beta.md) |
-| npm `pressjet` | `0.1.0-beta.10` (`latest` tag), with native packages for Linux glibc, Linux musl and macOS | `npm install pressjet@0.1.0-beta.10`. [Registry metadata](https://registry.npmjs.org/pressjet) |
-| npm `@pressjet/wasm` | `0.1.0-beta.10` (`latest` tag) | `npm install @pressjet/wasm@0.1.0-beta.10`. [Registry metadata](https://registry.npmjs.org/@pressjet%2fwasm) |
-| PyPI | `0.1.0b10` | `python -m pip install pressjet==0.1.0b10`. [Files and provenance](https://pypi.org/project/pressjet/0.1.0b10/) |
-| Go | `sdks/go/v0.1.0-beta.10` | [Module proxy metadata](https://proxy.golang.org/github.com/tonysantana1492/pressjet/sdks/go/@v/v0.1.0-beta.10.info) · [Install](beta.md#choose-an-sdk) |
-| PHP | Beta 10 ZIP through GitHub Releases | Use the Composer path repository in the [install guide](beta.md#choose-an-sdk). |
-| crates.io | `pressjet`, `pressjet-engine`, `pressjet-html` and `pressjet-pades` at `0.1.0-beta.10` | [Rust facade](https://docs.rs/pressjet/0.1.0-beta.10/pressjet/) · [Engine](https://docs.rs/pressjet-engine/0.1.0-beta.10/pressjet_engine/) · [HTML](https://docs.rs/pressjet-html/0.1.0-beta.10/pressjet_html/) · [PAdES](https://docs.rs/pressjet-pades/0.1.0-beta.10/pressjet_pades/) · [Rust guide](guides/rust.md) |
-| MCP Registry | `dev.pressjet/pressjet` `0.1.0-beta.10` (latest) | [Registry record](https://registry.modelcontextprotocol.io/v0.1/servers?search=dev.pressjet%2Fpressjet) |
+| npm `pressjet` | `0.1.0-beta.11` (`latest` tag), with native packages for Linux glibc, Linux musl and macOS | `npm install pressjet@0.1.0-beta.11`. [Registry metadata](https://registry.npmjs.org/pressjet) |
+| npm `@pressjet/wasm` | `0.1.0-beta.11` (`latest` tag) | `npm install @pressjet/wasm@0.1.0-beta.11`. [Registry metadata](https://registry.npmjs.org/@pressjet%2fwasm) |
+| PyPI | `0.1.0b11` | `python -m pip install pressjet==0.1.0b11`. [Files and provenance](https://pypi.org/project/pressjet/0.1.0b11/) |
+| Go | `sdks/go/v0.1.0-beta.11` | [Module proxy metadata](https://proxy.golang.org/github.com/tonysantana1492/pressjet/sdks/go/@v/v0.1.0-beta.11.info) · [Install](beta.md#choose-an-sdk) |
+| PHP | Beta 11 ZIP through GitHub Releases | Use the Composer path repository in the [install guide](beta.md#choose-an-sdk). |
+| crates.io | `pressjet`, `pressjet-engine`, `pressjet-html` and `pressjet-pades` at `0.1.0-beta.11` | [Rust facade](https://docs.rs/pressjet/0.1.0-beta.11/pressjet/) · [Engine](https://docs.rs/pressjet-engine/0.1.0-beta.11/pressjet_engine/) · [HTML](https://docs.rs/pressjet-html/0.1.0-beta.11/pressjet_html/) · [PAdES](https://docs.rs/pressjet-pades/0.1.0-beta.11/pressjet_pades/) · [Rust guide](guides/rust.md) |
+| MCP Registry | `dev.pressjet/pressjet` | [Registry record](https://registry.modelcontextprotocol.io/v0.1/servers?search=dev.pressjet%2Fpressjet) |
 | `main` | Source build | [Rust build](guides/rust.md) · [Deployment](self-hosting.md) · [Capability catalog](capabilities.md) |
 
 ## Beta 11 { #pressjet-beta-11 }
