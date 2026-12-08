@@ -273,6 +273,12 @@ def upgrade_page():
                      lambda m: f"]({m[2]})" if m[1] else f"](../{m[2]})", bullets)
     return (
         "# Upgrade PressJet\n\n"
+        "## Beta 10 to Beta 11\n\n"
+        "Install the [Beta 11 executable or image](beta.md) and update the `pressjet-pdf` skill. "
+        "Local CSV, TSV and JSONL reports use Python's standard library. Install packages "
+        "for Excel, Parquet or statistical tests when needed.\n\n"
+        "Upgrade every worker before submitting native documents with "
+        "[the durable jobs API](durable-jobs.md).\n\n"
         "## Beta 9 to Beta 10\n\n"
         "Update to the [Beta 10 server image or executable](beta.md). HTTP clients can keep\n"
         "their current SDK when they connect to an upgraded server. Update the package if it\n"

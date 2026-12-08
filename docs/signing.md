@@ -19,7 +19,7 @@ certificate seals the resulting PDF and evidence.
 ## Start PressJet Sign
 
 Use the `pressjet` binary from the [install guide](beta.md) or the
-`ghcr.io/tonysantana1492/pressjet:0.1.0-beta.10` image, or build it with
+`ghcr.io/tonysantana1492/pressjet:0.1.0-beta.11` image, or build it with
 `cargo build --locked -p pressjet-server`. Use a PostgreSQL database dedicated to PressJet Sign. The application initializes its tables on startup. Use one local signing identity and keep it stable while processing pending agreements. Each seal runs in its own worker process, which receives the signing key for that job only and is ended afterwards; the next job starts on a fresh one.
 
 For a disposable database with Docker, start PostgreSQL on an unused local port.
