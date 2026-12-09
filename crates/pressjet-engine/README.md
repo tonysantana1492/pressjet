@@ -28,7 +28,7 @@ The engine is published on [crates.io](https://crates.io/crates/pressjet-engine)
 
 ```toml
 [dependencies]
-pressjet-engine = "0.1.0-beta.11"
+pressjet-engine = "0.1.0-beta.12"
 ```
 
 To track `main` instead of a release, depend on the Git repository:

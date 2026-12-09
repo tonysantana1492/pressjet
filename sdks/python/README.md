@@ -2,7 +2,7 @@
 
 <!-- mcp-name: dev.pressjet/pressjet -->
 
-**Beta 11** · [Documentation](https://pressjet.dev/docs/sdks/python/) · [What PressJet does](https://pressjet.dev/docs/features/)
+**Beta 12** · [Documentation](https://pressjet.dev/docs/sdks/python/) · [What PressJet does](https://pressjet.dev/docs/features/)
 
 The official Python SDK for [PressJet](https://pressjet.dev/), self-hosted PDF infrastructure.
 Render PDFs from HTML or a document tree built with plain functions, render stored templates one at
@@ -18,7 +18,7 @@ e-signature agreements stored in your own database. The Linux and macOS wheels a
 ## Install
 
 ```sh
-python -m pip install https://github.com/tonysantana1492/pressjet/releases/download/v0.1.0-beta.11/pressjet-0.1.0b11-py3-none-any.whl
+python -m pip install https://github.com/tonysantana1492/pressjet/releases/download/v0.1.0-beta.12/pressjet-0.1.0b12-py3-none-any.whl
 ```
 
 ## Quick start

@@ -422,8 +422,16 @@ jobs:
           )
           flags=()
           if [[ "$GITHUB_REF_NAME" == *-* ]]; then flags+=(--prerelease --latest=false); fi
+          notes="$RUNNER_TEMP/release-notes.md"
+          awk -v heading="## ${GITHUB_REF_NAME#v}" '
+            $0 == heading { found = 1; next }
+            found && /^## / { exit }
+            found { print }
+            END { if (!found) exit 1 }
+          ' CHANGELOG.md > "$notes"
+          printf '\n[Install PressJet](https://pressjet.dev/docs/beta/) · [Release channels](https://pressjet.dev/docs/release-notes/)\n' >> "$notes"
           gh release create "$GITHUB_REF_NAME" --verify-tag "${flags[@]}" \
-            --title "Pressjet $GITHUB_REF_NAME" --notes-file docs/release-notes.md assets/*
+            --title "PressJet $GITHUB_REF_NAME" --notes-file "$notes" assets/*
 
   queue-npm-wasm:
     name: Queue WASM publication from main
