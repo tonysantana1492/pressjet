@@ -6,6 +6,22 @@ All notable changes are listed here. The format follows
 
 ## Unreleased
 
+## 0.1.0-beta.12
+
+### Added
+
+- HTML-to-PDF supports running headings from `string-set`, same-page footnotes and
+  page references with `target-counter()`. It also supports running elements, named pages,
+  scoped counters, endnotes and lists of figure and table captions.
+- The paged-media Playground includes an editable field guide and opens local HTML files.
+  The `pressjet-pdf` skill explains how to author and verify running headings, footnotes
+  and page references.
+
+### Fixed
+
+- The TypeScript, Python and PHP SDKs accept the new native document properties for paged media.
+- Updated Serde to 1.0.230 after 1.0.229 was withdrawn.
+
 ## 0.1.0-beta.11
 
 ### Added

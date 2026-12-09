@@ -84,7 +84,8 @@ Use `float: footnote` on an inline note and `target-counter(attr(href), page)` o
 `::after` content to print the destination page. Use unique IDs on the destination headings.
 A named `@page` rule can change the printable width for an appendix.
 
-Use a build that supports these print CSS features. Run `pressjet check guide.html` and
+Run `pressjet --version` and check that the installed release includes paged media in the
+[changelog](https://pressjet.dev/docs/changelog/#010-beta12). Run `pressjet check guide.html` and
 `pressjet render guide.html -o guide.pdf --text`. Check that the heading changes, the
 note is on the citation page, and the printed reference points to its actual destination.
 Edit a page break and render again when testing whether references follow pagination.
