@@ -47,8 +47,13 @@ All notable changes are listed here. The format follows
   `whiteSpace` style.
   A slash before a letter, as in a path or URL, is no longer a place to break a line.
 - Content wider than the page shrinks the whole document to fit, as Chromium prints it (one
-  scale, no smaller than two thirds; page size and margins stay), through the new document
-  property `shrinkToFit`, which the HTML compiler sets.
+  scale, no smaller than two thirds; page size, margins and `@page` margin boxes stay), through
+  the new document property `shrinkToFit`, which the HTML compiler sets, and the view property
+  `pageMargin`.
+- Without a doctype, tables reset their font and cells drop their edge margins, as in Chromium's
+  quirks mode; `text-align: start` and `end` follow the writing direction. Empty date and time
+  controls print Chromium's mask and empty controls their `placeholder`, through the new field
+  properties `placeholder` and `placeholderColor`, without becoming the field's value.
 - An `auto` grid column lines up across rows and pages, as wide as its widest content, as
   Chromium sizes it, through the new native `sharedColumns` and `sharedColumn` properties.
 

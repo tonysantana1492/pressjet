@@ -55,6 +55,18 @@ center { text-align: center }
 [hidden] { display: none }
 ";
 
+/// The rules Chromium adds to its user-agent sheet in quirks mode, for a document without a
+/// doctype: tables start again from a medium, normal font, and text fields and forms take their
+/// old sizes.
+pub const QUIRKS: &str = "
+table { white-space: normal; line-height: normal; font-weight: normal; font-size: medium;
+  font-style: normal; text-align: start }
+input, textarea { box-sizing: border-box }
+form { margin-bottom: 1em }
+img[align=left] { margin-right: 3px }
+img[align=right] { margin-left: 3px }
+";
+
 /// One author or user-agent declaration with where it stands in the cascade.
 #[derive(Clone, Debug)]
 pub struct Declared {

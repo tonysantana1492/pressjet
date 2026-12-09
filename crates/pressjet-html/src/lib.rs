@@ -57,6 +57,8 @@ use crate::css::{Declared, Length};
 pub use crate::diagnostics::{Diagnostic, Diagnostics, Severity};
 
 thread_local! {
+    /// The quirks-mode additions to the user-agent sheet, parsed once per thread.
+    static QUIRKS: StyleSheet<'static> = StyleSheet::parse(css::QUIRKS);
     /// The user-agent sheet, parsed once per thread. It is the constant [`css::USER_AGENT`] and
     /// nothing else: no request changes it.
     static USER_AGENT: StyleSheet<'static> = StyleSheet::parse(css::USER_AGENT);
@@ -425,6 +427,11 @@ fn compile_within(
     USER_AGENT.with(|sheet| {
         css::cascade(sheet, 0, &element_index, &mut declared, &mut order, &mut budget)
     });
+    if quirks {
+        QUIRKS.with(|sheet| {
+            css::cascade(sheet, 0, &element_index, &mut declared, &mut order, &mut budget)
+        });
+    }
 
     let default_font_family = request.get("fontFamily").and_then(Value::as_str).unwrap_or("serif");
     if let Some(root) = elements.iter().position(|element| element.name == "html") {
@@ -572,8 +579,27 @@ fn compile_within(
     } else {
         1.0
     };
-    if quirks && let Some(body) = body {
-        build::discard_quirky_top_margins(body, &elements, &declared, &before, &mut computed);
+    if quirks {
+        // The default margins at the edges of the body and of each table cell are dropped.
+        let containers: Vec<usize> = (0..elements.len())
+            .filter(|&index| {
+                Some(index) == body
+                    || (matches!(elements[index].name.as_str(), "td" | "th")
+                        && computed[index].get("display") == Some("table-cell"))
+            })
+            .collect();
+        for container in containers {
+            for edge in [build::Edge::Top, build::Edge::Bottom] {
+                build::discard_quirky_margins(
+                    container,
+                    edge,
+                    &elements,
+                    &declared,
+                    &before,
+                    &mut computed,
+                );
+            }
+        }
     }
     let mut notes = HashMap::new();
     let mut footnote_count = 0;
@@ -1455,6 +1481,7 @@ fn margin_boxes(
             let mut placed = Map::new();
 
             placed.insert("fixed".into(), Value::Bool(true));
+            placed.insert("pageMargin".into(), Value::Bool(true));
             placed.insert("style".into(), Value::Object(place));
             if let Some((name, mode)) = dynamic {
                 placed.insert("runningContent".into(), json!([name, mode.unwrap_or("first")]));
@@ -2050,6 +2077,46 @@ mod tests {
                 None => assert_eq!(top(0), None),
             }
             assert!((top(1).unwrap() - 15.96).abs() < 0.01);
+        }
+    }
+
+    #[test]
+    fn quirks_mode_tables_reset_their_font_and_cells_drop_default_edge_margins() {
+        let markup = "<body style='font-size:10pt'><div style='font-size:14pt; font-weight:bold'>\
+             <table><tr><td><p>One</p><p>Two</p></td><td><p style='margin-top:9pt'>Own</p></td>\
+             </tr></table></div></body>";
+        for (html, quirks) in
+            [(markup.to_owned(), true), (format!("<!doctype html>{markup}"), false)]
+        {
+            let (body, _) = compiled(&html);
+            let texts = |word: &str| {
+                all(&body, &|node| {
+                    node["type"] == "text"
+                        && node["children"].as_array().is_some_and(|children| {
+                            children.iter().any(|child| child.as_str() == Some(word))
+                        })
+                })
+            };
+            let tables = all(&body, &|node| node["properties"]["role"] == "table");
+            let style = &tables[0]["properties"]["style"];
+            let one = &texts("One")[0]["properties"]["style"];
+            let two = &texts("Two")[0]["properties"]["style"];
+            let own = &texts("Own")[0]["properties"]["style"];
+            if quirks {
+                // As Chromium's quirks sheet sets them: a medium, normal font in tables.
+                assert_eq!(style["fontSize"], json!(12.0), "{style}");
+                assert_eq!(style["fontWeight"], json!(400), "{style}");
+                // The default margins at a cell's edges are dropped; the ones between paragraphs
+                // and an author's own stay.
+                assert_eq!(one.get("marginTop"), None, "{one}");
+                assert_eq!(two.get("marginBottom"), None, "{two}");
+                assert_eq!(one["marginBottom"], json!(12.0), "{one}");
+                assert_eq!(own["marginTop"], json!(9.0), "{own}");
+            } else {
+                assert_eq!(style.get("fontSize"), None, "{style}");
+                assert_eq!(one["marginTop"], json!(14.0), "{one}");
+                assert_eq!(two["marginBottom"], json!(14.0), "{two}");
+            }
         }
     }
 
@@ -3356,7 +3423,10 @@ mod tests {
         };
 
         assert_eq!(style_of("Clamp inherited"), clamp(2));
-        assert_eq!(style_of("Overflow inherited"), clamp(1));
+        // The last paragraph of a quirks-mode body drops its default bottom margin.
+        let mut last = clamp(1);
+        last.as_object_mut().expect("a style").shift_remove("marginBottom");
+        assert_eq!(style_of("Overflow inherited"), last);
         // The box that holds the paragraphs takes no clamp of its own.
         assert_eq!(ignored(&codes).len(), 1, "{codes:?}");
         assert!(ignored(&codes)[0].contains("line-clamp: 2 has no effect here"), "{codes:?}");
@@ -3919,6 +3989,41 @@ mod tests {
             assert_eq!(fields[0]["properties"]["value"], shown, "{kind} {value}");
             assert!(ignored_html(&codes).is_empty(), "{kind}: {codes:?}");
         }
+    }
+
+    #[test]
+    fn empty_controls_print_chromium_masks_and_placeholders_without_a_value() {
+        let (body, _) = compiled(
+            "<input name='d' type='date'><input name='t' type='time'>\
+             <input name='l' type='datetime-local'><input name='m' type='month'>\
+             <input name='w' type='week'><input name='n' placeholder='Your name'>\
+             <textarea name='x' placeholder='Notes'></textarea><input name='f' type='date' value='2026-12-08' placeholder='p'>",
+        );
+        let fields = all(&body, &|node| node["type"] == "field");
+        let shown: Vec<(Value, Value, Value)> = fields
+            .iter()
+            .map(|field| {
+                let properties = &field["properties"];
+                (
+                    properties["value"].clone(),
+                    properties["placeholder"].clone(),
+                    properties["placeholderColor"].clone(),
+                )
+            })
+            .collect();
+
+        // Date and time controls show their masks in the text colour; a placeholder is grey,
+        // the engine's default. Neither is the field's value.
+        let mask = |text: &str| (json!(""), json!(text), json!([0, 0, 0]));
+        assert_eq!(shown[0], mask("mm/dd/yyyy"));
+        assert_eq!(shown[1], mask("--:-- --"));
+        assert_eq!(shown[2], mask("mm/dd/yyyy, --:-- --"));
+        assert_eq!(shown[3], mask("--------- ----"));
+        assert_eq!(shown[4], mask("Week --, ----"));
+        assert_eq!(shown[5], (json!(""), json!("Your name"), Value::Null));
+        assert_eq!(shown[6], (json!(""), json!("Notes"), Value::Null));
+        // A control with a value shows the value alone.
+        assert_eq!(shown[7], (json!("12/08/2026"), Value::Null, Value::Null));
     }
 
     #[test]

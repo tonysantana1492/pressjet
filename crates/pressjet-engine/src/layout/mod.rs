@@ -105,13 +105,34 @@ pub(crate) fn anchors(pages: &[LaidPage]) -> Vec<Anchor> {
     let mut found = Vec::new();
 
     for (page, laid) in pages.iter().enumerate() {
-        let start = found.len();
-        visit(&laid.node, 0.0, 0.0, page, &mut seen, &mut found);
-        // On a shrunk page, an anchor is where its node is drawn.
-        for anchor in &mut found[start..] {
-            (anchor.left, anchor.top) = laid.map(anchor.left, anchor.top);
-            anchor.width *= laid.scale;
-            anchor.height *= laid.scale;
+        let node = &laid.node;
+        let (left, top) = (node.frame.left, node.frame.top);
+        if let Some(name) = &node.anchor
+            && seen.insert(name.clone())
+        {
+            found.push(Anchor {
+                node_id: node.id,
+                name: name.clone(),
+                page,
+                left,
+                top,
+                width: node.frame.width,
+                height: node.frame.height,
+            });
+        }
+        for child in &node.children {
+            let start = found.len();
+            visit(child, left, top, page, &mut seen, &mut found);
+            // On a shrunk page, an anchor is where its node is drawn; margin boxes keep their
+            // size.
+            if child.page_margin {
+                continue;
+            }
+            for anchor in &mut found[start..] {
+                (anchor.left, anchor.top) = laid.map(anchor.left, anchor.top);
+                anchor.width *= laid.scale;
+                anchor.height *= laid.scale;
+            }
         }
     }
 
@@ -3080,5 +3101,51 @@ mod chromium_parity {
         let built = super::tree::build(tree.body.get("layout"), &LIMITS, None).expect("a tree");
         let pages = super::lay_out(built.pages, &LIMITS).expect("pages").pages;
         assert_eq!(pages[0].scale, 1.0);
+    }
+
+    #[test]
+    fn margin_boxes_keep_their_size_and_place_on_a_shrunk_page_as_in_chromium() {
+        use crate::layout::tree::Node;
+
+        /// The left edge and width of the text leaf holding `word`, laid out on the page.
+        fn find(node: &Node, x: f32, word: &str) -> Option<(f32, f32)> {
+            let left = x + node.frame.left;
+            if let Some(text) = &node.text
+                && text.spans().iter().any(|span| span.text.contains(word))
+            {
+                return Some((left, node.frame.width));
+            }
+            node.children.iter().find_map(|child| find(child, left, word))
+        }
+
+        let html = "<style>@page { size: A5; margin: 40pt; @top-center { content: 'Header' }
+                 @bottom-right { content: 'Page ' counter(page) } } body { margin: 0 }</style>
+             <p>Mark</p><div style='width: 500pt; height: 10pt'></div>";
+        let tree = compiled(html);
+        let built = super::tree::build(tree.body.get("layout"), &LIMITS, None).expect("a tree");
+        let pages = super::lay_out(built.pages, &LIMITS).expect("pages").pages;
+        let page = &pages[0];
+
+        assert!(page.scale < 0.7, "{}", page.scale);
+        // The header is centred on the page's own width, and drawn unscaled.
+        let (left, width) = find(&page.node, 0.0, "Header").expect("the header");
+        assert!((left + width / 2.0 - page.width / 2.0).abs() < 0.5, "{left} {width}");
+        let pdf = pdf(html).expect("a PDF");
+        let text = Document::load_mem(&pdf).expect("a PDF").extract_text(&[1]).expect("text");
+        assert!(text.contains("Header") && text.contains("Page 1"), "{text}");
+    }
+
+    #[test]
+    fn an_empty_field_draws_its_placeholder_but_holds_no_value() {
+        let pdf = pdf("<input name='when' type='date'><input name='who' placeholder='Your name'>")
+            .expect("a PDF");
+        let document = Document::load_mem(&pdf).expect("a PDF");
+        let text = document.extract_text(&[1]).unwrap_or_default();
+        let raw = String::from_utf8_lossy(&pdf);
+
+        // The masks are drawn in the widgets' appearances, which text extraction does not read,
+        // so they are looked for in the file; the fields' values stay empty.
+        assert!(raw.contains("mm/dd/yyyy") && raw.contains("Your name"), "{text}");
+        assert!(!raw.contains("/V (mm/dd/yyyy)") && !raw.contains("/V (Your name)"));
     }
 }

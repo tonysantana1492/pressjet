@@ -1359,16 +1359,17 @@ impl Inspector<'_> {
         let own = Rect { left: x, top: y, right: x + frame.width, bottom: y + frame.height }
             .mapped(self.matrix);
 
-        // A shrunk page's content is checked where it is drawn.
-        if node.kind == Kind::Page
-            && let Some(content) = self.page_content.take()
-        {
-            self.matrix = compose(self.matrix, content);
-        }
+        // A shrunk page's content is checked where it is drawn; its margin boxes keep their size.
+        let base = self.matrix;
+        let content = if node.kind == Kind::Page { self.page_content.take() } else { None };
         let saved = (self.in_grid, self.grid_row_holds);
         self.grid_row_holds = self.in_grid;
         self.in_grid = node.table_grid.is_some();
         for child in &node.children {
+            self.matrix = match content {
+                Some(content) if !child.page_margin => compose(base, content),
+                _ => base,
+            };
             self.visit(child, (x, y), Some((node, own)), outside, whole);
         }
         (self.in_grid, self.grid_row_holds) = saved;
@@ -2743,7 +2744,21 @@ mod tests {
             serde_json::from_str(&std::fs::read_to_string(path).expect("a fixture")).expect("JSON")
         };
 
-        assert_eq!(report(&fixture("defects.document.json")), fixture("defects.report.json"));
+        let found = report(&fixture("defects.document.json"));
+        // `PRESSJET_UPDATE_GOLDEN=1` writes the report again, for a change that moves it.
+        if std::env::var_os("PRESSJET_UPDATE_GOLDEN").is_some() {
+            let path =
+                format!("{}/../../spec/fixtures/defects.report.json", env!("CARGO_MANIFEST_DIR"));
+            // In the fixture's own layout: four spaces a level.
+            let mut text = Vec::new();
+            let formatter = serde_json::ser::PrettyFormatter::with_indent(b"    ");
+            let mut writer = serde_json::Serializer::with_formatter(&mut text, formatter);
+            serde::Serialize::serialize(&found, &mut writer).expect("JSON");
+            text.push(b'\n');
+            std::fs::write(path, text).expect("the fixture is written");
+        }
+
+        assert_eq!(found, fixture("defects.report.json"));
     }
 
     #[test]

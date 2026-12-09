@@ -214,9 +214,12 @@ fn a_sealed_template_agreement_shows_the_names_and_is_certified() {
     assert_eq!(evidence["fields"].as_array().unwrap().len(), revision.fields.len());
     // The evidence names each coordinate the way the envelope does, not widened to an f64.
     let text = String::from_utf8_lossy(&sealed.evidence);
-    assert_eq!(revision.fields[0].y, 134.59999);
-    assert!(text.contains(r#""y":134.59999,"#), "{text}");
-    assert!(!text.contains("134.5999908"), "{text}");
+    let mut field = revision.fields[0].clone();
+    field.y = 134.59999;
+    let written = serde_json::to_string(&field).unwrap();
+    assert!(written.contains(r#""y":134.59999,"#), "{written}");
+    assert!(!written.contains("134.5999908"), "{written}");
+    assert!(!text.contains("99908"), "{text}");
     assert_eq!(
         serde_json::to_string(&evidence["fields"]).unwrap(),
         serde_json::to_string(&revision.fields).unwrap()

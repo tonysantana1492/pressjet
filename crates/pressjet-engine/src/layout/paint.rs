@@ -1354,16 +1354,18 @@ fn paint_node(
             // Children are painted in the order they were written, whatever order layout used.
             children.sort_by_key(|child| child.paint_index);
 
-            // A shrunk page draws its content smaller about the corner of its content box.
+            // A shrunk page draws its content smaller about the corner of its content box, and
+            // its margin boxes at their own size.
             let content = if node.kind == Kind::Page { tags.page_content.take() } else { None };
-            if let Some(content) = &content {
-                surface.push_transform(content);
-            }
             for child in children {
+                let scaled = content.as_ref().filter(|_| !child.page_margin);
+                if let Some(content) = scaled {
+                    surface.push_transform(content);
+                }
                 paint_node(surface, child, bounds.x, bounds.y, tags, marking);
-            }
-            if content.is_some() {
-                surface.pop();
+                if scaled.is_some() {
+                    surface.pop();
+                }
             }
         }
     }

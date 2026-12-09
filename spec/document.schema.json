@@ -865,6 +865,15 @@
                 "maxLength": 200
               }
             },
+            "placeholder": {
+              "type": "string", "minLength": 1, "maxLength": 200,
+              "description": "Text and multiline fields: drawn while the field is empty, as a browser prints a placeholder or a date mask; never the field's value."
+            },
+            "placeholderColor": {
+              "type": "array", "minItems": 3, "maxItems": 3,
+              "items": {"type": "number", "minimum": 0, "maximum": 1},
+              "description": "The placeholder's RGB colour, 0 to 1 each; grey (#757575) when omitted."
+            },
             "option": {
               "type": "string",
               "pattern": "^(?!Off$)[a-zA-Z0-9_-]{1,64}$"
@@ -1356,6 +1365,10 @@
               "minimum": 1,
               "maximum": 64,
               "description": "The number of columns occupied by a table cell in the tagged structure."
+            },
+            "pageMargin": {
+              "type": "boolean",
+              "description": "A box in the page's margin, as a CSS @page margin box: when the document shrinks to fit, it keeps the page's own geometry and size."
             },
             "sharedColumns": {
               "type": "boolean",

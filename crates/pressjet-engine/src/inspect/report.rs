@@ -467,8 +467,13 @@ impl Boxes<'_> {
     ) {
         for child in &node.children {
             let listing = listing.as_mut().map(|(out, siblings)| (&mut **out, &mut **siblings));
-
+            // A margin box keeps its size when the page's content is drawn smaller.
+            let drawn = self.drawn;
+            if child.page_margin {
+                self.drawn = (1.0, 0.0, 0.0);
+            }
             self.node(listing, child, origin, false);
+            self.drawn = drawn;
         }
     }
 

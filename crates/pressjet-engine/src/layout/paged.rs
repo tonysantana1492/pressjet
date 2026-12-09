@@ -1,4 +1,4 @@
-use std::collections::{HashMap, HashSet};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::rc::Rc;
 
@@ -565,11 +565,9 @@ const LEAST_SHRINK: f32 = 2.0 / 3.0;
 /// Lays the pages out. A document that shrinks to fit, as a browser prints, is laid out once to
 /// find its widest content; when that passes the page, it is laid out again on pages whose
 /// content box is wider by the scale that brings it back, and its content is drawn at that
-/// scale. Margin boxes and running elements are laid out on the page's own geometry, so a
-/// document with them is not shrunk.
+/// scale. Margin boxes keep the page's own geometry and size, as in Chromium.
 pub(super) fn lay_out(sources: Vec<PageSource>, limits: &Limits) -> Result<Laid, String> {
-    let flags = sources.iter().fold(0, |flags, source| flags | source.node.paged_flags);
-    if !sources.iter().any(|source| source.shrink_to_fit) || flags & (MARGIN | RUNNING) != 0 {
+    if !sources.iter().any(|source| source.shrink_to_fit) {
         return lay_out_unscaled(sources, limits);
     }
 
@@ -596,8 +594,45 @@ pub(super) fn lay_out(sources: Vec<PageSource>, limits: &Limits) -> Result<Laid,
     for (page, source) in laid.pages.iter_mut().zip(&laid.sources) {
         (page.width, page.height) = sizes[*source];
         page.scale = scale;
+        place_page_margins(page)?;
     }
     Ok(laid)
+}
+
+/// Nodes with their places among a page's children.
+type Numbered = Vec<(usize, Node)>;
+
+/// Lays a shrunk page's margin boxes out again on the page's own size. They are absolutely
+/// placed, so the content, laid out on the wider page, keeps its frames.
+fn place_page_margins(page: &mut LaidPage) -> Result<(), String> {
+    if !page.node.children.iter().any(|child| child.page_margin) {
+        return Ok(());
+    }
+    let children = std::mem::take(&mut page.node.children);
+    let (margins, content): (Numbered, Numbered) =
+        children.into_iter().enumerate().partition(|(_, child)| child.page_margin);
+    let (places, boxes): (Vec<usize>, VecDeque<Node>) = margins.into_iter().unzip();
+    page.node.children = boxes;
+    page.node.window_end = page.node.children.len();
+    page.node.child_scan = super::engine::ChildScan::of(&page.node.children, &page.node.style);
+    layout_page(&mut page.node, page.width, page.height, Some(page.height))?;
+
+    let mut boxes = std::mem::take(&mut page.node.children).into_iter();
+    let mut content = content.into_iter().peekable();
+    let mut places = places.into_iter().peekable();
+    let mut children = VecDeque::new();
+    while places.peek().is_some() || content.peek().is_some() {
+        if places.peek().is_some_and(|place| content.peek().is_none_or(|(at, _)| place < at)) {
+            places.next();
+            children.extend(boxes.next());
+        } else if let Some((_, child)) = content.next() {
+            children.push_back(child);
+        }
+    }
+    page.node.children = children;
+    page.node.window_end = page.node.children.len();
+    page.node.child_scan = super::engine::ChildScan::of(&page.node.children, &page.node.style);
+    Ok(())
 }
 
 /// The page's margins in points, top, right, bottom and left, as its style sets them.
@@ -766,7 +801,11 @@ fn fill_margins(pages: &mut [LaidPage], labels: &[usize]) -> Result<(), String> 
         margins.collect(&page.node, &mut true);
         let number = labels.get(index).copied().unwrap_or(index + 1);
         if fill_margin_nodes(&mut page.node, &margins, number, total) {
-            layout_page(&mut page.node, page.width, page.height, Some(page.height))?;
+            if page.scale < 1.0 {
+                place_page_margins(page)?;
+            } else {
+                layout_page(&mut page.node, page.width, page.height, Some(page.height))?;
+            }
         }
         margins.advance();
     }

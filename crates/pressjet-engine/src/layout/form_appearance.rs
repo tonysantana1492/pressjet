@@ -98,6 +98,8 @@ pub(super) struct BoxSize {
 
 pub(super) enum Marks<'a> {
     Lines(Vec<&'a str>, bool),
+    /// An empty field's placeholder, in its own colour, at the top when the field is multiline.
+    Placeholder(&'a str, [f32; 3], bool),
     Check,
     Radio,
     Options(&'a [ChoiceOption], &'a [usize]),
@@ -225,6 +227,14 @@ pub(super) fn appearance(
                 }
                 draw_text(&mut operations, line, y, style);
             }
+        }
+        Marks::Placeholder(text, color, top) => {
+            let y = if top {
+                height - style.font_size - 2.0
+            } else {
+                (height - style.font_size) / 2.0 + 1.0
+            };
+            draw_text(&mut operations, text, y, &Appearance { text: color, ..style.clone() });
         }
         Marks::Options(options, selected) => {
             let row = style.font_size + 3.0;

@@ -43,7 +43,9 @@ the widest content passes a page's content box, every page's content is drawn sm
 same scale, to fit, though never below two thirds of its size. The content is laid out again
 on a content box wider by that scale, so text wraps and pages break as they do in Chromium; the
 page size and margins stay. Fields, links and signing boxes are placed where their nodes are
-drawn. A document with margin boxes or running elements is not shrunk. The HTML compiler sets it.
+drawn. A fixed view with `pageMargin: true`, as the HTML compiler writes each `@page` margin
+box, keeps the page's own geometry and size, as Chromium keeps margin boxes. The HTML compiler
+sets `shrinkToFit`.
 
 - **`page`** is a template, not a single sheet: its content flows onto as many pages of the same size
   and style as it needs. `size` is `LETTER` (default, 612 × 792 pt), `A4`, `LEGAL` or `A5`,
@@ -462,6 +464,10 @@ the widget is clipped in its initial appearance.
 
 Set `readOnly` and `required` to apply reader flags. `defaultValue` sets the reset
 value independently from `value`. Supplying just one uses it for both.
+A text or multiline field can carry a `placeholder`, one line drawn while the field is empty,
+in `placeholderColor` (three RGB components, grey `#757575` by default); it is never the
+field's value. The HTML compiler writes an input's `placeholder` attribute, and the mask
+Chromium prints in an empty date or time control (`mm/dd/yyyy`), in the text colour.
 `appearance` accepts `fontSize`, `borderWidth`, `backgroundColor`, `borderColor`
 and `textColor`. Colors are three RGB components between 0 and 1.
 On each page, positive `tabIndex` values sort widgets before unordered widgets. Pages

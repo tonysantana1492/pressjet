@@ -992,8 +992,12 @@ fn text_style(computed: &Computed, parent: Option<&Computed>, native: &mut Nativ
     }
 
     if changed("text-align") {
-        let align = match computed.get("text-align").unwrap_or("left") {
-            "right" | "end" => "right",
+        // `start` and `end` follow the writing direction.
+        let rtl = computed.get("direction") == Some("rtl");
+        let align = match computed.get("text-align").unwrap_or("start") {
+            "right" | "-webkit-right" => "right",
+            "end" if !rtl => "right",
+            "start" if rtl => "right",
             "center" | "-webkit-center" => "center",
             "justify" => "justify",
             _ => "left",
@@ -1353,6 +1357,24 @@ fn shown_value(control: &str, value: &str) -> String {
         _ => return value.to_owned(),
     };
     shown.unwrap_or_default()
+}
+
+/// What Chromium prints in an empty date or time control.
+fn empty_mask(control: &str) -> Option<&'static str> {
+    Some(match control {
+        "date" => "mm/dd/yyyy",
+        "time" => "--:-- --",
+        "datetime-local" => "mm/dd/yyyy, --:-- --",
+        "month" => "--------- ----",
+        "week" => "Week --, ----",
+        _ => return None,
+    })
+}
+
+/// A `placeholder` attribute as one line a field can show, if it has any text.
+fn placeholder(value: Option<&str>) -> Option<String> {
+    let text: String = value?.split_whitespace().collect::<Vec<_>>().join(" ");
+    (!text.is_empty()).then(|| text.chars().take(200).collect())
 }
 
 const MONTHS: [&str; 12] = [
@@ -1766,36 +1788,51 @@ pub fn scale_print_body(elements: &[Element], styles: &mut [Computed], scale: f3
     }
 }
 
-/// In quirks mode, browsers discard adjoining default content margins at the
-/// start of the body. A border, padding or non-block content ends the chain.
-pub fn discard_quirky_top_margins(
-    body: usize,
+/// An edge of a box, for the quirks-mode margins it drops.
+#[derive(Clone, Copy, PartialEq)]
+pub enum Edge {
+    Top,
+    Bottom,
+}
+
+/// In quirks mode, browsers discard the default content margins adjoining the top or bottom
+/// edge of the body or of a table cell, through nested blocks. A border, padding or non-block
+/// content of a nested block ends the chain; an author's margin stays.
+pub fn discard_quirky_margins(
+    container: usize,
+    edge: Edge,
     elements: &[Element],
     declared: &[HashMap<String, Declared>],
     before: &[Option<Generated>],
     computed: &mut [Computed],
 ) {
-    let mut parent = body;
+    let (padding, border, margin, side_break) = match edge {
+        Edge::Top => ("padding-top", "border-top-style", "margin-top", "break-before"),
+        Edge::Bottom => ("padding-bottom", "border-bottom-style", "margin-bottom", "break-after"),
+    };
+    let mut parent = container;
     loop {
         let style = &computed[parent];
-        let padding =
-            style.get("padding-top").and_then(|value| css::length(value, style.font_size, 12.0));
-        if style.display() != "block"
-            || padding
-                .is_some_and(|value| !matches!(value, Length::Points(0.0) | Length::Percent(0.0)))
+        // The container's own padding and border stand between its edge and nothing: its
+        // content starts there. A block nested inside must let the margin through.
+        let nested = parent != container;
+        let padded = style.get(padding).and_then(|value| css::length(value, style.font_size, 12.0));
+        if (nested
+            && (style.display() != "block"
+                || padded.is_some_and(|value| {
+                    !matches!(value, Length::Points(0.0) | Length::Percent(0.0))
+                })
+                || style.get(border).is_some_and(|value| !matches!(value, "none" | "hidden"))))
             || matches!(style.get("white-space"), Some("pre" | "pre-wrap" | "break-spaces"))
-            || style
-                .get("border-top-style")
-                .is_some_and(|value| !matches!(value, "none" | "hidden"))
             || declared[parent]
                 .get("overflow")
                 .is_some_and(|d| !matches!(d.value.as_str(), "visible" | "clip"))
-            || before[parent].is_some()
+            || (edge == Edge::Top && before[parent].is_some())
         {
             return;
         }
 
-        let first = elements[parent].children.iter().find(|child| match child {
+        let content = |child: &&Child| match child {
             Child::Text(text) => !text.chars().all(is_collapsible_space),
             Child::Element(index) => {
                 let style = &computed[*index];
@@ -1803,20 +1840,25 @@ pub fn discard_quirky_top_margins(
                     && is_in_flow(style)
                     && !style.get("position").is_some_and(|value| value.starts_with("running("))
             }
-        });
-        let Some(Child::Element(child)) = first else { return };
+        };
+        let children = &elements[parent].children;
+        let adjoining = match edge {
+            Edge::Top => children.iter().find(content),
+            Edge::Bottom => children.iter().rev().find(content),
+        };
+        let Some(Child::Element(child)) = adjoining else { return };
         let style = &mut computed[*child];
         if style.display() != "block"
             || style.get("float").is_some_and(|value| value != "none")
-            || is_forced_break(style.get("break-before"))
+            || is_forced_break(style.get(side_break))
         {
             return;
         }
-        if let Some(declaration) = declared[*child].get("margin-top") {
+        if let Some(declaration) = declared[*child].get(margin) {
             if declaration.rank.1 != 0 {
                 return;
             }
-            style.values.remove("margin-top");
+            style.values.remove(margin);
         }
         parent = *child;
     }
@@ -2965,11 +3007,26 @@ impl<'a> Context<'a> {
             "text" => {
                 let control = attr("type").unwrap_or("text").to_ascii_lowercase();
                 let value = shown_value(&control, attr("value").unwrap_or(""));
+                // An empty control shows what Chromium prints for it: a date or time control
+                // its mask, in the text colour, and any other its placeholder, in grey.
+                if value.is_empty() {
+                    if let Some(mask) = empty_mask(&control) {
+                        properties.insert("placeholder".into(), json!(mask));
+                        properties.insert("placeholderColor".into(), json!([0, 0, 0]));
+                    } else if let Some(placeholder) = placeholder(attr("placeholder")) {
+                        properties.insert("placeholder".into(), json!(placeholder));
+                    }
+                }
                 properties.insert("value".into(), Value::from(value));
             }
             "multiline" => {
-                properties
-                    .insert("value".into(), Value::String(element_text(self.elements, index)));
+                let value = element_text(self.elements, index);
+                if value.is_empty()
+                    && let Some(placeholder) = placeholder(attr("placeholder"))
+                {
+                    properties.insert("placeholder".into(), json!(placeholder));
+                }
+                properties.insert("value".into(), Value::String(value));
             }
             "checkbox" | "radio" => {
                 properties.insert("value".into(), Value::Bool(attr("checked").is_some()));

@@ -452,6 +452,8 @@ pub(crate) fn properties_of(kind: &str) -> Option<&'static [&'static str]> {
             "label",
             "value",
             "defaultValue",
+            "placeholder",
+            "placeholderColor",
             "readOnly",
             "required",
             "style",
@@ -474,6 +476,7 @@ pub(crate) fn properties_of(kind: &str) -> Option<&'static [&'static str]> {
             "tableColumns",
             "sharedColumns",
             "sharedColumn",
+            "pageMargin",
             "keepWithNext",
             "role",
             "lang",
@@ -735,6 +738,9 @@ pub struct Node {
     pub(super) shared_columns: Option<Rc<std::cell::OnceCell<Rc<[f32]>>>>,
     /// The shared column a child of such a row sits in.
     pub(super) shared_column: Option<u8>,
+    /// A box in the page's margin, as `@page` margin boxes are: laid out on the page's own
+    /// geometry and drawn unscaled when the page's content shrinks to fit.
+    pub(crate) page_margin: bool,
     pub frame: Frame,
     /// Shared with the text block that broke them and with copies of the node; a node whose
     /// lines change gets a new slice (see [`no_lines`]).
@@ -1736,6 +1742,7 @@ impl<'a> Builder<'a> {
                     );
                 }
             },
+            page_margin: flag("pageMargin").unwrap_or(false),
             shared_column: properties
                 .get("sharedColumn")
                 .map(|value| {

@@ -59,7 +59,9 @@ The server admits up to one in-flight binary upload or render per worker.
   cannot be copied or found.
 - **Wide content.** As in Chromium, content wider than the page, such as a table that a long
   URL widens, shrinks the whole document to fit, by one scale no smaller than two thirds; the
-  page size and margins stay. A document with margin boxes or running elements is not shrunk.
+  page size, margins and `@page` margin boxes stay as they are.
+- **Quirks mode.** Without a doctype, as in Chromium, tables start again from a medium,
+  normal font, and the default margins at the edges of the body and of table cells are dropped.
 - **Gradients and shadows.** `background-image` (and the image of the `background` shorthand,
   whose colour is read as before) takes one `linear-gradient()` or `radial-gradient()`, written as
   the native `backgroundImage`: angles in `deg`, `grad`, `rad` or `turn` become degrees, `to` a
@@ -334,7 +336,9 @@ a control without a `name` is named by its `id`, or else by its place in the doc
 Text inputs, checkboxes, radio groups, textareas, dropdowns and list boxes become
 AcroForm widgets. Number, date, time, month and week inputs become text fields that hold
 their `value`, with dates and times shown as Chromium shows them in English (`12/08/2026`,
-`02:30 PM`, `December 2026`); a value the control does not take is left out. Other input types, such as `color` or `range`, have no printed form and
+`02:30 PM`, `December 2026`); a value the control does not take is left out. An empty date or
+time control prints Chromium's mask (`mm/dd/yyyy`), and an empty control with a `placeholder`
+prints it in grey; neither becomes the field's value. Other input types, such as `color` or `range`, have no printed form and
 are reported as ignored. Use `<pressjet-signature name="approval" aria-label="Approval"></pressjet-signature>`
 for a blank signature field. Write a `label` with a matching `for` and `id`, or use
 `aria-label` to name a control. Radio widgets use their shared `name` as the group label
