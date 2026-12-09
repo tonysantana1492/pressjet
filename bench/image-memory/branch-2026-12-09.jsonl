@@ -1,0 +1,5 @@
+{"images": true, "pages": 1, "status": 200, "request_mib": 0.14, "pdf_mib": 0.12, "ram_before_mib": 5.633, "ram_peak_mib": 6.035, "max_peak_mib": 6.164, "ms": 4.2, "cpu_ms": 3.6}
+{"images": true, "pages": 50, "status": 200, "request_mib": 7.73, "pdf_mib": 5.82, "ram_before_mib": 5.883, "ram_peak_mib": 21.543, "max_peak_mib": 21.59, "ms": 157.9, "cpu_ms": 157.9}
+{"images": true, "pages": 100, "status": 200, "request_mib": 15.57, "pdf_mib": 11.69, "ram_before_mib": 5.941, "ram_peak_mib": 37.328, "max_peak_mib": 37.895, "ms": 240.0, "cpu_ms": 241.7}
+{"images": true, "pages": 200, "status": 200, "request_mib": 31.26, "pdf_mib": 23.47, "ram_before_mib": 5.812, "ram_peak_mib": 69.578, "max_peak_mib": 70.285, "ms": 494.4, "cpu_ms": 489.7}
+{"images": true, "pages": 500, "status": 200, "request_mib": 78.33, "pdf_mib": 58.79, "ram_before_mib": 5.914, "ram_peak_mib": 167.305, "max_peak_mib": 167.312, "ms": 1233.9, "cpu_ms": 1213.0}

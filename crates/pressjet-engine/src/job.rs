@@ -1,5 +1,7 @@
 //! One request: reading its body and running its operation.
 
+use std::borrow::Cow;
+
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
 use serde_json::Value;
@@ -49,19 +51,62 @@ pub fn run(
     limits: &Limits,
     signer: Option<&Signer>,
 ) -> Result<Vec<u8>, Error> {
+    run_body(operation, Cow::Borrowed(body), limits, signer)
+}
+
+/// Runs one request body as [`run`] does, taking the body over: it is released as soon as it is
+/// parsed, so a large request is not held while its document is laid out and written.
+pub fn run_owned(
+    operation: Operation,
+    body: Vec<u8>,
+    limits: &Limits,
+    signer: Option<&Signer>,
+) -> Result<Vec<u8>, Error> {
+    run_body(operation, Cow::Owned(body), limits, signer)
+}
+
+fn run_body(
+    operation: Operation,
+    body: Cow<'_, [u8]>,
+    limits: &Limits,
+    signer: Option<&Signer>,
+) -> Result<Vec<u8>, Error> {
     match operation {
-        Operation::TemplateRender => return render_template(body, limits),
-        Operation::PrepareSigning => return crate::signing_flow::prepare(body, limits),
+        Operation::TemplateRender => return render_template(&body, limits),
+        Operation::PrepareSigning => return crate::signing_flow::prepare(&body, limits),
         Operation::SealSigning => {
             let signer = signer.ok_or_else(|| Error::request("No signing certificate"))?;
-            return crate::signing_flow::seal(body, signer, limits).map_err(Error::from_reason);
+            return crate::signing_flow::seal(&body, signer, limits).map_err(Error::from_reason);
         }
         Operation::Signing => return Err(Error::request("Signing jobs need a key ring")),
         _ => {}
     }
 
-    let request: Value = serde_json::from_slice(body)
-        .map_err(|_| Error::request("The request body is not valid JSON"))?;
+    let request: Option<Value> = serde_json::from_slice(&body).ok();
+    // An owned body is released here: the parsed request holds everything rendering needs.
+    drop(body);
+    run_value(operation, request, limits, signer)
+}
+
+/// Runs a request that was parsed as it was read, as [`run`] runs its body; `None` is a body that
+/// is not JSON. For the operations that read their body as JSON (not templates or signing flows).
+pub fn run_value(
+    operation: Operation,
+    request: Option<Value>,
+    limits: &Limits,
+    signer: Option<&Signer>,
+) -> Result<Vec<u8>, Error> {
+    if matches!(
+        operation,
+        Operation::TemplateRender
+            | Operation::PrepareSigning
+            | Operation::SealSigning
+            | Operation::Signing
+    ) {
+        return Err(Error::request("This operation reads its body as sent"));
+    }
+
+    let request = request.ok_or_else(|| Error::request("The request body is not valid JSON"))?;
     request_fields(&request)?;
     let Value::Object(mut fields) = request else {
         unreachable!("request_fields accepts only an object")

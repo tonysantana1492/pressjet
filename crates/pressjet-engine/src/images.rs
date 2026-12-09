@@ -1,6 +1,7 @@
 //! Embedded images: PNG and JPEG only, measured before they are decoded, within a pixel budget.
 
 use std::collections::{HashMap, VecDeque};
+use std::hash::BuildHasher;
 use std::io::Cursor;
 use std::sync::{Arc, Mutex};
 
@@ -63,6 +64,52 @@ pub fn decode_base64(value: Option<&Value>) -> Result<Vec<u8>, String> {
     Ok(decoded)
 }
 
+/// Inline sources shorter than this are left in the layout: holding their text costs less than
+/// the reference that would replace it.
+const INLINE_IMAGE_MINIMUM_TEXT: usize = 4 * 1024;
+
+/// Decodes the base64 `src` of every image node in a layout handed over, one at a time, and
+/// replaces each with a reference to the decoded bytes, so the text of an image is released as
+/// soon as its bytes exist instead of when the whole tree is built. Identical images share one
+/// copy. A source that does not decode is left as it was, so the tree reports it as before.
+pub(crate) fn take_inline_images(root: &mut Value) -> ImageAssets {
+    let mut assets = ImageAssets::new();
+    let keys = std::hash::RandomState::new();
+    let mut pending = vec![root];
+
+    while let Some(value) = pending.pop() {
+        match value {
+            Value::Object(fields) => {
+                if fields.get("type").and_then(Value::as_str) == Some("image")
+                    && let Some(source) = fields
+                        .get_mut("properties")
+                        .and_then(Value::as_object_mut)
+                        .and_then(|properties| properties.get_mut("src"))
+                    && source.as_str().is_some_and(|text| text.len() >= INLINE_IMAGE_MINIMUM_TEXT)
+                    && let Ok(bytes) = decode_base64(Some(source))
+                {
+                    // A keyed hash with keys drawn for this request: a caller cannot craft two
+                    // images that share a reference, and hashing costs far less than SHA-256.
+                    let reference = format!(
+                        "pressjet-inline-image:{}:{:016x}",
+                        bytes.len(),
+                        keys.hash_one(bytes.as_slice())
+                    );
+
+                    assets.entry(reference.clone()).or_insert_with(|| Arc::new(bytes));
+                    // The text is dropped here, before the next image is decoded.
+                    *source = Value::String(reference);
+                }
+                pending.extend(fields.values_mut());
+            }
+            Value::Array(items) => pending.extend(items.iter_mut()),
+            _ => {}
+        }
+    }
+
+    assets
+}
+
 pub struct Picture {
     pub image: Image,
     /// The size as a viewer sees it, after the camera's orientation is applied.
@@ -110,8 +157,10 @@ impl PixelBudget {
         PixelBudget { used: 0, maximum, interpolate: true }
     }
 
+    /// For archival documents: images are not interpolated, and keep krilla's own objects.
     pub(crate) fn disable_interpolation(&mut self) {
         self.interpolate = false;
+        crate::passthrough::disable();
     }
 
     /// Reads the format and size from the header, charges the budget, and prepares the image for
@@ -153,6 +202,29 @@ impl PixelBudget {
         drop(decoder);
 
         self.charge(pixels)?;
+
+        let turned = matches!(
+            orientation,
+            Orientation::Rotate90
+                | Orientation::Rotate270
+                | Orientation::Rotate90FlipH
+                | Orientation::Rotate270FlipH
+        );
+        let (width, height) =
+            if turned { (stored_height, stored_width) } else { (stored_width, stored_height) };
+
+        // A JPEG the PDF can carry unchanged is written into it at the end, not held by krilla.
+        if format == ImageFormat::Jpeg
+            && let Some(image) = crate::passthrough::placeholder(&bytes, self.interpolate)
+        {
+            return Ok(Arc::new(Picture {
+                image,
+                width: width as f32,
+                height: height as f32,
+                orientation,
+                pixels,
+            }));
+        }
 
         let key = cost.map(|_| {
             let digest: [u8; 32] = Sha256::digest(bytes.as_slice()).into();
@@ -362,6 +434,39 @@ mod tests {
         let (width, height) = image::ImageDecoder::dimensions(&decoder);
         let pixels = u64::from(width) * u64::from(height);
         super::retained_bound(format, &mut decoder, bytes.len(), pixels).unwrap()
+    }
+
+    #[test]
+    fn inline_images_are_decoded_once_and_their_text_released() {
+        use base64::Engine;
+
+        let logo = logo();
+        let text = base64::engine::general_purpose::STANDARD.encode(&logo);
+        assert!(text.len() >= super::INLINE_IMAGE_MINIMUM_TEXT, "the fixture must be large enough");
+        let image =
+            |src: &str| json!({"type": "image", "properties": {"src": src}, "children": []});
+        let broken = format!("{}#", &text[..text.len() - 1]);
+        let mut layout = json!({"type": "document", "properties": {}, "children": [
+            {"type": "page", "properties": {}, "children": [
+                image(&text), image(&format!("data:image/png;base64,{text}")), image(&broken)
+            ]}
+        ]});
+
+        let assets = super::take_inline_images(&mut layout);
+        let sources: Vec<&str> = layout["children"][0]["children"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|node| node["properties"]["src"].as_str().unwrap())
+            .collect();
+
+        // The same image, plain and as a data URL, becomes one reference to one decoded copy.
+        assert_eq!(assets.len(), 1);
+        assert_eq!(sources[0], sources[1]);
+        assert!(sources[0].starts_with("pressjet-inline-image:"));
+        assert_eq!(assets[sources[0]].as_slice(), logo.as_slice());
+        // A source that does not decode is left for the tree to report where it is.
+        assert_eq!(sources[2], broken);
     }
 
     #[test]

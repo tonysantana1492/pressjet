@@ -346,6 +346,15 @@ fn count_pages(pdf: &[u8], limits: &Limits) -> Result<Vec<u8>, Error> {
     Ok(pages.to_le_bytes().to_vec())
 }
 
+/// Whether [`run_job`] would pass the body straight to the engine: every operation it does not
+/// rewrite first (signing stamps the request) or compile (HTML and checks).
+fn hands_body_over(operation: Operation) -> bool {
+    !matches!(
+        operation,
+        Operation::Sign | Operation::TemplateRender | Operation::Html | Operation::Check
+    )
+}
+
 pub fn run(heap_mb: Option<usize>) -> io::Result<()> {
     if let Some(megabytes) = heap_mb {
         limit(Limit::Memory(megabytes))?;
@@ -382,6 +391,22 @@ pub fn run(heap_mb: Option<usize>) -> io::Result<()> {
                     job.signer.as_deref(),
                     job.keys.as_deref().map(Vec::as_slice),
                 ))
+            } else if let Some(request) = job.request {
+                // Parsed as it was read: the body was never held.
+                pressjet_engine::run_value(
+                    job.operation,
+                    request,
+                    &job.limits,
+                    job.signer.as_deref(),
+                )
+            } else if hands_body_over(job.operation) {
+                // The body is released once parsed, before the document is laid out and written.
+                pressjet_engine::run_owned(
+                    job.operation,
+                    job.body,
+                    &job.limits,
+                    job.signer.as_deref(),
+                )
             } else {
                 run_job(job.operation, &job.body, &job.limits, job.signer.as_deref(), job.images)
             }

@@ -760,11 +760,13 @@ impl Worker {
 
     /// Sends one job and reads its result: `Ok(Ok(bytes))` done, `Ok(Err((status, reason)))`
     /// refused.
+    /// Sends one job and reads its result. The body and images are taken over and released once
+    /// written, so the server does not hold a large request while the worker renders it.
     async fn exchange(
         &mut self,
         header: &[u8],
-        body: &[u8],
-        images: &BTreeMap<String, Bytes>,
+        body: Bytes,
+        images: BTreeMap<String, Bytes>,
         trailer: &[u8],
         maximum: usize,
     ) -> std::io::Result<Result<Vec<u8>, (u8, Vec<u8>)>> {
@@ -774,7 +776,7 @@ impl Worker {
                 &mut self.input,
                 &mut [
                     IoSlice::new(header),
-                    IoSlice::new(body),
+                    IoSlice::new(&body),
                     IoSlice::new(&image_count),
                     IoSlice::new(trailer),
                 ],
@@ -783,10 +785,10 @@ impl Worker {
         } else {
             write_parts(
                 &mut self.input,
-                &mut [IoSlice::new(header), IoSlice::new(body), IoSlice::new(&image_count)],
+                &mut [IoSlice::new(header), IoSlice::new(&body), IoSlice::new(&image_count)],
             )
             .await?;
-            for (name, bytes) in images {
+            for (name, bytes) in &images {
                 let name_length = (name.len() as u32).to_le_bytes();
                 let image_length = (bytes.len() as u32).to_le_bytes();
                 write_parts(
@@ -803,6 +805,8 @@ impl Worker {
             self.input.write_all(trailer).await?;
         }
         self.input.flush().await?;
+        drop(body);
+        drop(images);
 
         read_result(&mut self.output, maximum).await
     }
@@ -977,9 +981,13 @@ impl Shared {
             encode_job_header(Operation::Generate, limits, None, [0; 8], WARM_UP.len(), false);
         let trailer = encode_job_trailer(None, None);
         let deadline = tokio::time::Instant::now() + WARM_UP_DEADLINE;
-        let images = BTreeMap::new();
-        let exchange =
-            worker.exchange(&header, WARM_UP, &images, &trailer, limits.maximum_response_bytes);
+        let exchange = worker.exchange(
+            &header,
+            Bytes::from_static(WARM_UP),
+            BTreeMap::new(),
+            &trailer,
+            limits.maximum_response_bytes,
+        );
 
         if let Ok(Ok(_)) = timeout_at(deadline, exchange).await {
             self.release(worker, AfterJob::Keep);
@@ -1266,8 +1274,8 @@ impl Pool {
                     self.run_on_worker(
                         Operation::Generate,
                         scopes,
-                        &layout,
-                        &BTreeMap::new(),
+                        layout,
+                        BTreeMap::new(),
                         Format::Json,
                         false,
                         deadline,
@@ -1278,16 +1286,10 @@ impl Pool {
                 Err(error) => Err(error),
             }
         } else {
-            self.run_on_worker(
-                operation,
-                scopes,
-                &payload.body,
-                &payload.images,
-                payload.format,
-                payload.certify,
-                deadline,
-            )
-            .await
+            // The request is handed over, so its body is released once the worker has it.
+            let Payload { body, images, format, certify, .. } = payload;
+
+            self.run_on_worker(operation, scopes, body, images, format, certify, deadline).await
         };
 
         shared.active.fetch_sub(1, Ordering::Relaxed);
@@ -1310,8 +1312,8 @@ impl Pool {
         &self,
         operation: Operation,
         (cache_scope, verification): Scopes,
-        body: &Bytes,
-        images: &BTreeMap<String, Bytes>,
+        body: Bytes,
+        images: BTreeMap<String, Bytes>,
         format: Format,
         certify: bool,
         deadline: tokio::time::Instant,
