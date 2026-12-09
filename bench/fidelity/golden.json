@@ -101,9 +101,11 @@
       "tree": "8c48dfc494b3e9527b81cf7d9a42a056a1faf3fdeab3128bb6837e54de2aa0b5"
     },
     "table-rowspan": {
-      "baseline": "7ed026a",
-      "pdf": "0db1c3ac9071ea273c5c17574e249b1117ee6f7c593bae3c4c6dcb9c1bdb86ea",
-      "tree": "bf4bf10c5da0dfeb23ef80eb7dc6b57b960c7cb0f0db54603c7a05ae04af7997"
+      "baseline": "d7c8b43",
+      "pdf": "bf4d94185b76449136ab429171064e3f87a62505d8f636866d2e960392f15672",
+      "baseline_pdf": "bf4d94185b76449136ab429171064e3f87a62505d8f636866d2e960392f15672",
+      "reason": "Columns keep their longest word (Room no longer one letter per line) and padded cells no longer overlap the next row; closer to Chromium in Gate B",
+      "tree": "e53c1cc91b667f83a1b51a95ed73cefb6d3e76030ff738d47bded6e2bbeeed14"
     },
     "table-page-break": {
       "baseline": "7ed026a",
@@ -116,9 +118,11 @@
       "tree": "c4bd201ac0658a5251a52a8bcad00b6d765568f29132ab09c57f176fe8877903"
     },
     "inline-image": {
-      "baseline": "7ed026a",
-      "pdf": "666fef8ce17a8dc2830c6ba160a83be8e83a536a55ef68a20029a0315c79416a",
-      "tree": "d2ca79a754b37b4a7e28c3ba0ffb7a90443c0a4bc6bfb83a3f167e93249e7787"
+      "baseline": "d7c8b43",
+      "pdf": "f489a0e5deb6cf710dd431199e12ccbb80f46603ccc19e35a7be52987018bcc1",
+      "baseline_pdf": "f489a0e5deb6cf710dd431199e12ccbb80f46603ccc19e35a7be52987018bcc1",
+      "reason": "The spaces around inline images are kept as margins, as Chromium draws them",
+      "tree": "907925c9dbbb231eee994f1fbcc3d951e43c15e71cea6589803437e065e1c8fe"
     },
     "inline-svg": {
       "baseline": "7ed026a",
@@ -138,9 +142,11 @@
       "tree": "e5b7c249ff89b58c99e91da15c3ca18de978166e0170f32060ae913684d2ff73"
     },
     "lists-nested": {
-      "baseline": "7ed026a",
-      "pdf": "f4a0302d4a5cbc16ae02492fe19693fbd29cdb86741d0aac5af0cec4db16331f",
-      "tree": "1f8537b9d09ec5d5d59676a45300e8d6f1f7eab6823c73597e9f4f18184c167f"
+      "baseline": "d7c8b43",
+      "pdf": "1666828ae8decca5e4692b02cc12c6ff3f311d73cc41e9ddb1b2e2dd770b42e2",
+      "baseline_pdf": "1666828ae8decca5e4692b02cc12c6ff3f311d73cc41e9ddb1b2e2dd770b42e2",
+      "reason": "The type attribute of ol sets the marker (a., i.), as in Chromium",
+      "tree": "c56a3257b154b70e48efe2a2b6c3ec4fed25570022a8307e816f073b4ff4aa32"
     },
     "justify-hyphenate": {
       "baseline": "e226025",
@@ -155,9 +161,11 @@
       "tree": "1effc8d6f196857167f100aa0f12fb1a18604d06af413095bf2d7f2dfa8fcd9d"
     },
     "borders-radius-backgrounds": {
-      "baseline": "7ed026a",
-      "pdf": "c49058282ac2d79b295ae0bdc421fe9a4b388ea3597e40139cd9c5d0f82bd0d0",
-      "tree": "f48f7dbe86ce1cd067cc6ef39cb9eb3dad48cc92527bedbf5f041c3958f4adf0"
+      "baseline": "d7c8b43",
+      "pdf": "958f30b04ea8198710073e6b4d4c7dbb13b0fa698500de6796cc26bf186d08db",
+      "baseline_pdf": "958f30b04ea8198710073e6b4d4c7dbb13b0fa698500de6796cc26bf186d08db",
+      "reason": "Inline-block boxes are drawn with their size, border, radius and background instead of as plain text",
+      "tree": "4ab7234383673064d8052928af01c6a91f50964e2d7e109f4d570f9631c66682"
     },
     "gradient-card": {
       "baseline": "e25f1e9",

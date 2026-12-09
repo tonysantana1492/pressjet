@@ -30,6 +30,9 @@ All notable changes are listed here. The format follows
   instead of refusing the document. A form control under 12 points is drawn at 12 points instead
   of failing the render, and an unnamed `<input>` is reported. A damaged embedded image is named
   in the error instead of "The PDF could not be written".
+- A table with rowspan or colspan keeps each column at least as wide as its longest word, and
+  pagination counts a text's top padding, splits a set height between its pages, and keeps a
+  box that ends in only its bottom border with its content.
 
 ## 0.1.0-beta.12
 
