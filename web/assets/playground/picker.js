@@ -54,7 +54,12 @@ export function createPicker(button, list, onPick) {
     else if (event.key === "Home") highlight(0);
     else if (event.key === "End") highlight(items.length - 1);
     else if (event.key === "Enter" || event.key === " ") pick(active);
-    else if (event.key === "Escape" || event.key === "Tab") close(event.key === "Escape");
+    else if (event.key === "Escape") close();
+    else if (event.key === "Tab") {
+      // Hand focus back to the button so Tab moves on from there.
+      close();
+      return;
+    }
     else if (event.key.length === 1) {
       const letter = event.key.toLowerCase();
       const start = active + 1;

@@ -27,6 +27,7 @@ const viewer = createViewer($("#pdf-pages"));
 const textarea = $("#source");
 let editor; // Monaco, once loaded; the textarea works until then.
 let state = parseLocation(location.search, catalog);
+const first = state;
 let originals = {};
 let texts = {};
 let file = "html";
@@ -88,29 +89,53 @@ function showEdited() {
   $("#reset").disabled = !drafts.has(state.mode, state.exampleId);
 }
 
+function showChoice({ mode, exampleId }) {
+  for (const button of modeButtons) button.setAttribute("aria-pressed", String(button.dataset.mode === mode));
+  picker.setItems(catalog[mode].map((item) => ({ ...item, edited: drafts.has(mode, item.id) })), exampleId);
+}
+
+// A different example starts with an empty preview: the last PDF only stays while you edit.
+function clearPdf() {
+  viewer.clear();
+  if (pdfUrl) URL.revokeObjectURL(pdfUrl);
+  pdfUrl = undefined;
+  $("#download").removeAttribute("href");
+  $("#download").setAttribute("aria-disabled", "true");
+  $("#open-pdf").hidden = true;
+  $("#pdf-summary").textContent = "";
+}
+
 async function open(mode, id) {
   const current = ++opening;
   clearTimeout(timer);
-  state = { mode, exampleId: id };
-  fileLabel = undefined;
-  history.replaceState(null, "", toSearch(state) + location.hash);
-  for (const button of modeButtons) button.setAttribute("aria-pressed", String(button.dataset.mode === mode));
-  picker.setItems(catalog[mode].map((item) => ({ ...item, edited: drafts.has(mode, item.id) })), id);
-  document.title = `${findExample(catalog, mode, id).title} · PressJet playground`;
+  const next = { mode, exampleId: id };
+  // The picker answers at once, but state, texts and drafts switch only once the example has
+  // loaded, so typing meanwhile still edits (and saves) the example on screen.
+  showChoice(next);
   setStatus("run", "Loading the example…");
+  let loaded;
   try {
-    originals = await loadExample(catalog, mode, id);
+    loaded = await loadExample(catalog, mode, id);
   } catch (error) {
-    if (current === opening) setStatus("err", error.message);
+    if (current !== opening) return;
+    if (state.mode) showChoice(state);
+    setStatus("err", error.message);
     return;
   }
   if (current !== opening) return;
+  const changed = next.mode !== state.mode || next.exampleId !== state.exampleId || !originals[FILES[mode][0]];
+  state = next;
+  originals = loaded;
+  fileLabel = undefined;
+  history.replaceState(null, "", toSearch(state) + location.hash);
+  document.title = `${findExample(catalog, mode, id).title} · PressJet playground`;
   texts = {};
   for (const name of FILES[mode]) texts[name] = drafts.get(mode, id, name) ?? originals[name];
   file = FILES[mode][0];
   setEditorText(texts[file], mode === "html" ? "html" : "json");
   showFiles();
   showEdited();
+  if (changed) clearPdf();
   render();
 }
 
@@ -327,7 +352,8 @@ textarea.addEventListener("keydown", (event) => {
   if ((event.metaKey || event.ctrlKey) && event.key === "Enter") render();
 });
 
-await open(state.mode, state.exampleId);
+state = { mode: "", exampleId: "" };
+await open(first.mode, first.exampleId);
 
 createEditor(textarea, { language: state.mode === "html" ? "html" : "json", minimap: false })
   .then((loaded) => {
