@@ -142,18 +142,18 @@
       "tree": "e5b7c249ff89b58c99e91da15c3ca18de978166e0170f32060ae913684d2ff73"
     },
     "lists-nested": {
-      "baseline": "d7c8b43",
-      "pdf": "1666828ae8decca5e4692b02cc12c6ff3f311d73cc41e9ddb1b2e2dd770b42e2",
-      "baseline_pdf": "1666828ae8decca5e4692b02cc12c6ff3f311d73cc41e9ddb1b2e2dd770b42e2",
-      "reason": "The type attribute of ol sets the marker (a., i.), as in Chromium",
-      "tree": "c56a3257b154b70e48efe2a2b6c3ec4fed25570022a8307e816f073b4ff4aa32"
+      "baseline": "404937e",
+      "pdf": "68aa196dc23a2d26608656c3b31b11abcaa226de6970c47927b470459a46eb46",
+      "baseline_pdf": "68aa196dc23a2d26608656c3b31b11abcaa226de6970c47927b470459a46eb46",
+      "reason": "List markers end with a space of their own font, as in Chromium: 'ii.' at 137.20 pt against Chromium's 137.17 (136.24 before); Gate B improves",
+      "tree": "8e6fd91445c6bdde8aef5dc5ae2abc938512187addc9f6c67e005c71b9e06d38"
     },
     "justify-hyphenate": {
-      "baseline": "64a7d3b",
-      "pdf": "65510244eb2629ae67f7ecd7afc6c5c08e87a28bcd51194776b7b43d04318ac8",
-      "baseline_pdf": "65510244eb2629ae67f7ecd7afc6c5c08e87a28bcd51194776b7b43d04318ac8",
-      "reason": "text-indent is read: the first line moves in 24pt as Chromium draws it (x 81.0 pt)",
-      "tree": "b3e6ac5d74536a0f8ce4a699529565069c9e2e930b0e199d38bb940a8621c1e2"
+      "baseline": "404937e",
+      "pdf": "79b93a8ca24dbe055ee3bb1b00f3e07a0175f6bcf3ca7851363138e63ffab908",
+      "baseline_pdf": "79b93a8ca24dbe055ee3bb1b00f3e07a0175f6bcf3ca7851363138e63ffab908",
+      "reason": "word-spacing is read: the spaced line's 'text.' sits at 327.48 pt against Chromium's 327.30 (297.48 before)",
+      "tree": "b68a3c5140cbed57af4f6580af014d4c9aed97754178c2cdb13c8a75351e251a"
     },
     "rtl-arabic-hebrew": {
       "baseline": "7ed026a",
