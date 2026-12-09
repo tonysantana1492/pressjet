@@ -1,0 +1,4 @@
+{"workers": 1, "pdfs": 240, "pdfs_per_second": 34.911016082772306, "elapsed_seconds": 6.874620877002599, "short": {"p50_ms": 119.41, "p95_ms": 753.61, "p99_ms": 1572.16}, "long": {"p50_ms": 118.33, "p95_ms": 921.84, "p99_ms": 1254.74}}
+{"workers": 2, "pdfs": 240, "pdfs_per_second": 67.49682771861949, "elapsed_seconds": 3.555722663004417, "short": {"p50_ms": 78.71, "p95_ms": 391.22, "p99_ms": 650.78}, "long": {"p50_ms": 101.3, "p95_ms": 326.42, "p99_ms": 403.41}}
+{"workers": 4, "pdfs": 240, "pdfs_per_second": 113.54276332680674, "elapsed_seconds": 2.113741051987745, "short": {"p50_ms": 17.11, "p95_ms": 153.5, "p99_ms": 170.84}, "long": {"p50_ms": 133.34, "p95_ms": 268.61, "p99_ms": 315.22}}
+{"workers": 8, "pdfs": 240, "pdfs_per_second": 148.19595085461356, "elapsed_seconds": 1.6194774460163899, "short": {"p50_ms": 5.72, "p95_ms": 16.88, "p99_ms": 21.47}, "long": {"p50_ms": 153.26, "p95_ms": 325.15, "p99_ms": 398.74}}

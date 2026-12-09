@@ -1,0 +1,4 @@
+fixture,baseline_instructions,candidate_instructions,instruction_delta_pct,baseline_seconds,candidate_seconds,baseline_rss_kib,candidate_rss_kib,rss_delta_pct
+lease10.html,120215877,120987219,0.6416307223712225,0.01,0.02,16156,18292,13.221094330279781
+lease50.html,422941472,425026644,0.49301667914940506,0.08,0.14,19340,21472,11.023784901758017
+invoice.document.json,7639000,7583536,-0.7260636208927918,0.0,0.0,14168,15728,11.010728402032743
