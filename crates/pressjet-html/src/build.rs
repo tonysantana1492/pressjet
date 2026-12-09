@@ -3753,6 +3753,8 @@ impl<'a> Context<'a> {
                         value["properties"].get_mut("style").and_then(Value::as_object_mut)
                     {
                         style.remove("width");
+                        // A grid cell keeps its column at least as wide as its longest word.
+                        style.entry("minWidth").or_insert_with(|| json!("auto"));
                     }
                 } else if spans == 1
                     && let Some(width) = &widths[column.min(columns - 1)]

@@ -1,7 +1,7 @@
 //! A group of HTML table rows whose cells share layout tracks.
 
 use serde_json::Value;
-use taffy::prelude::{GridTemplateComponent, flex, length, percent};
+use taffy::prelude::{GridTemplateComponent, auto, fr, length, minmax, percent};
 
 const MAX_COLUMNS: usize = 256;
 const MAX_ROWS: usize = 1024;
@@ -113,7 +113,9 @@ impl Grid {
             .map(|track| match *track {
                 Track::Points(points) => length(points),
                 Track::Fraction(fraction) => percent(fraction),
-                Track::Weight(weight) => flex(weight),
+                // As in a browser's automatic table layout, a weighted column shares the free
+                // space but is never narrower than its longest word.
+                Track::Weight(weight) => minmax(auto(), fr(weight)),
             })
             .collect()
     }

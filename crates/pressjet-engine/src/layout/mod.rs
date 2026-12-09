@@ -2886,4 +2886,18 @@ mod chromium_parity {
         let findings = findings(html);
         assert!(!findings.iter().any(|finding| finding.contains("outside_page")), "{findings:#?}");
     }
+
+    #[test]
+    fn a_spanned_table_column_is_never_narrower_than_its_longest_word() {
+        let html = "<style>@page { size: A4; margin: 20mm } body { font: 10pt Archivo }
+               table { width: 100%; border-collapse: collapse } th, td { border: 1pt solid; padding: 5pt }</style>
+             <table><thead><tr><th rowspan='2'>Day</th><th colspan='2'>Morning</th></tr>
+               <tr><th>Room</th><th>Topic</th></tr></thead>
+             <tbody><tr><td rowspan='2'>Monday</td><td>A</td><td>Opening remarks and a long topic title that takes the room</td></tr>
+               <tr><td>B</td><td>Break</td></tr></tbody></table>";
+        let pages = pages(html);
+
+        assert!(pages[0].iter().any(|line| line.contains("Room")), "{pages:#?}");
+        assert!(pages[0].iter().any(|line| line.contains("Monday")), "{pages:#?}");
+    }
 }
