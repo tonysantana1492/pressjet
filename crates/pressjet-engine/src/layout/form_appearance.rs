@@ -76,6 +76,15 @@ impl Appearance {
         })
     }
 
+    /// The appearance of a widget drawn at `scale`, as the page around it is.
+    pub(super) fn scaled(&self, scale: f32) -> Self {
+        Self {
+            font_size: self.font_size * scale,
+            border_width: self.border_width * scale,
+            ..self.clone()
+        }
+    }
+
     pub(super) fn default_appearance(&self) -> Object {
         let [r, g, b] = self.text;
         Object::string_literal(format!("/Helvetica {} Tf {r} {g} {b} rg", self.font_size))
@@ -89,6 +98,8 @@ pub(super) struct BoxSize {
 
 pub(super) enum Marks<'a> {
     Lines(Vec<&'a str>, bool),
+    /// An empty field's placeholder, in its own colour, at the top when the field is multiline.
+    Placeholder(&'a str, [f32; 3], bool),
     Check,
     Radio,
     Options(&'a [ChoiceOption], &'a [usize]),
@@ -216,6 +227,14 @@ pub(super) fn appearance(
                 }
                 draw_text(&mut operations, line, y, style);
             }
+        }
+        Marks::Placeholder(text, color, top) => {
+            let y = if top {
+                height - style.font_size - 2.0
+            } else {
+                (height - style.font_size) / 2.0 + 1.0
+            };
+            draw_text(&mut operations, text, y, &Appearance { text: color, ..style.clone() });
         }
         Marks::Options(options, selected) => {
             let row = style.font_size + 3.0;

@@ -541,6 +541,34 @@
           "minimum": 0,
           "maximum": 1
         },
+        "wordSpacing": {
+          "type": ["number", "string"],
+          "description": "Extra advance of each word separator, in points or a length; inherited."
+        },
+        "wordBreak": {
+          "enum": ["normal", "break-all", "keep-all"],
+          "description": "break-all breaks between any two letters; keep-all only between words, CJK text included. Inherited."
+        },
+        "textIndent": {
+          "type": ["number", "string"],
+          "description": "How far a text's first line moves in: a length or a percentage of the text's width; negative hangs it out. Inherited."
+        },
+        "zIndex": {
+          "type": "integer",
+          "description": "The paint order of a positioned box among its siblings: negative under the flow, positive over positioned boxes."
+        },
+        "whiteSpace": {
+          "enum": ["normal", "nowrap"],
+          "description": "nowrap: lines do not break at the spaces of this text; inherited."
+        },
+        "overflowWrap": {
+          "enum": ["normal", "break-word", "anywhere"],
+          "description": "Whether a word wider than its line is broken to fit (break-word, anywhere; the default) or kept whole to overflow its box (normal, as in CSS); inherited."
+        },
+        "visibility": {
+          "enum": ["visible", "hidden"],
+          "description": "Hidden text is left out of the page, so it cannot be copied or found; inherited, and a descendant may set visible."
+        },
         "transform": {
           "type": "string",
           "maxLength": 160,
@@ -650,6 +678,10 @@
               "type": "string",
               "maxLength": 64,
               "description": "When the document was made, ISO 8601. Needed for PDF/A-2b; the engine reads no clock."
+            },
+            "shrinkToFit": {
+              "type": "boolean",
+              "description": "Draw content wider than its page smaller, by one scale for the whole document and no less than two thirds, as Chromium prints it."
             },
             "facturX": {
               "type": "string", "minLength": 1, "maxLength": 2097152,
@@ -820,14 +852,16 @@
                   ],
                   "properties": {
                     "width": {
-                      "type": "number",
-                      "minimum": 12,
-                      "maximum": 750
+                      "oneOf": [
+                        { "type": "number", "minimum": 12, "maximum": 750 },
+                        { "type": "string", "pattern": "^\\s*(100(\\.0+)?|[0-9]{1,2}(\\.[0-9]+)?)%\\s*$" }
+                      ]
                     },
                     "height": {
-                      "type": "number",
-                      "minimum": 12,
-                      "maximum": 750
+                      "oneOf": [
+                        { "type": "number", "minimum": 12, "maximum": 750 },
+                        { "type": "string", "pattern": "^\\s*(100(\\.0+)?|[0-9]{1,2}(\\.[0-9]+)?)%\\s*$" }
+                      ]
                     }
                   }
                 }
@@ -846,6 +880,15 @@
                 "type": "string",
                 "maxLength": 200
               }
+            },
+            "placeholder": {
+              "type": "string", "minLength": 1, "maxLength": 200,
+              "description": "Text and multiline fields: drawn while the field is empty, as a browser prints a placeholder or a date mask; never the field's value."
+            },
+            "placeholderColor": {
+              "type": "array", "minItems": 3, "maxItems": 3,
+              "items": {"type": "number", "minimum": 0, "maximum": 1},
+              "description": "The placeholder's RGB colour, 0 to 1 each; grey (#757575) when omitted."
             },
             "option": {
               "type": "string",
@@ -1339,6 +1382,18 @@
               "maximum": 64,
               "description": "The number of columns occupied by a table cell in the tagged structure."
             },
+            "pageMargin": {
+              "type": "boolean",
+              "description": "A box in the page's margin, as a CSS @page margin box: when the document shrinks to fit, it keeps the page's own geometry and size."
+            },
+            "sharedColumns": {
+              "type": "boolean",
+              "description": "Children of this view's rows that name a sharedColumn start at the widest content of that column across every row, so the column lines up from row to row and page to page."
+            },
+            "sharedColumn": {
+              "type": "integer", "minimum": 0, "maximum": 255,
+              "description": "The content-sized column this child of a row sits in, when the rows' parent view sets sharedColumns."
+            },
             "tableColumns": {
               "type": "array", "minItems": 1, "maxItems": 256,
               "items": {"oneOf": [
@@ -1451,6 +1506,14 @@
                 "width": { "type": "number", "exclusiveMinimum": 0, "maximum": 2000 },
                 "height": { "type": "number", "exclusiveMinimum": 0, "maximum": 2000 }
               }
+            },
+            "sharedColumn": {
+              "type": "integer", "minimum": 0, "maximum": 255,
+              "description": "The content-sized column this child of a row sits in, when the rows' parent view sets sharedColumns."
+            },
+            "firstLine": {
+              "type": "object",
+              "description": "A style for the text's first line, as CSS ::first-line: the line is broken and drawn in it."
             },
             "pageNumberText": {
               "type": "string",

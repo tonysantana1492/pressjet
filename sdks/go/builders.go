@@ -230,12 +230,19 @@ type Properties struct {
 	Verification    *Verification    `json:"verification,omitempty"`
 	AssociatedFiles []AssociatedFile `json:"associatedFiles,omitempty"`
 	FacturX         string           `json:"facturX,omitempty"`
-	Kind            string           `json:"kind,omitempty"`
-	Name            string           `json:"name,omitempty"`
-	Label           string           `json:"label,omitempty"`
-	FieldValue      any              `json:"-"`
-	ReadOnly        bool             `json:"readOnly,omitempty"`
-	Required        bool             `json:"required,omitempty"`
+	// ShrinkToFit draws content wider than its page smaller, by one scale for the whole
+	// document and no less than two thirds, as Chromium prints it.
+	ShrinkToFit bool   `json:"shrinkToFit,omitempty"`
+	Kind        string `json:"kind,omitempty"`
+	Name        string `json:"name,omitempty"`
+	Label       string `json:"label,omitempty"`
+	FieldValue  any    `json:"-"`
+	ReadOnly    bool   `json:"readOnly,omitempty"`
+	Required    bool   `json:"required,omitempty"`
+	// Placeholder is drawn in a text field while it is empty; never the field's value.
+	Placeholder string `json:"placeholder,omitempty"`
+	// PlaceholderColor is the placeholder's RGB colour, 0 to 1 each; grey (#757575) when nil.
+	PlaceholderColor []float64 `json:"placeholderColor,omitempty"`
 	// Size applies to a page.
 	Size  PageSize `json:"size,omitempty"`
 	Style *Style   `json:"style,omitempty"`
@@ -436,6 +443,10 @@ type FieldProps struct {
 	Value    any
 	ReadOnly bool
 	Required bool
+	// Placeholder is drawn in a text field while it is empty; never the field's value.
+	Placeholder string
+	// PlaceholderColor is the placeholder's RGB colour, 0 to 1 each; grey (#757575) when nil.
+	PlaceholderColor []float64
 }
 
 // DocumentProps are the properties of [Document].
@@ -456,6 +467,8 @@ type DocumentProps struct {
 	Verification    *Verification
 	AssociatedFiles []AssociatedFile
 	FacturX         string
+	// ShrinkToFit draws content wider than its page smaller, as Chromium prints it.
+	ShrinkToFit bool
 }
 
 // PageProps are the properties of [Page].
@@ -630,7 +643,7 @@ func Document(props DocumentProps, pages ...any) *Node {
 			Title: props.Title, Author: props.Author, Lang: props.Lang, Created: props.Created,
 			Conformance: props.Conformance, Verification: props.Verification,
 			AssociatedFiles: props.AssociatedFiles, FacturX: props.FacturX,
-			HyphenationExceptions: props.HyphenationExceptions,
+			HyphenationExceptions: props.HyphenationExceptions, ShrinkToFit: props.ShrinkToFit,
 		},
 		Children: children(pages),
 	}
@@ -653,6 +666,7 @@ func Field(props FieldProps) *Node {
 		Properties: Properties{
 			Kind: props.Kind, Name: props.Name, Label: props.Label,
 			Style: props.Style, FieldValue: props.Value, ReadOnly: props.ReadOnly, Required: props.Required,
+			Placeholder: props.Placeholder, PlaceholderColor: props.PlaceholderColor,
 		},
 	}
 }

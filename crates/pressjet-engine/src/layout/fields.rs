@@ -13,6 +13,18 @@ use super::paginate::LaidPage;
 use super::tree::Node;
 
 const MULTILINE: i64 = 1 << 12;
+/// The grey Chromium prints placeholders in, #757575.
+const PLACEHOLDER_GREY: [f32; 3] = [117.0 / 255.0; 3];
+
+/// A colour as three numbers from 0 to 1, as field appearances write them.
+fn rgb(value: &Value) -> Option<[f32; 3]> {
+    let values = value.as_array().filter(|values| values.len() == 3)?;
+    let mut color = [0.0; 3];
+    for (component, value) in color.iter_mut().zip(values) {
+        *component = value.as_f64().filter(|n| (0.0..=1.0).contains(n))? as f32;
+    }
+    Some(color)
+}
 const RADIO: i64 = 1 << 15;
 const NO_TOGGLE_TO_OFF: i64 = 1 << 14;
 const COMBO: i64 = 1 << 17;
@@ -24,6 +36,9 @@ enum Kind {
         multiline: bool,
         value: String,
         default: String,
+        /// Drawn while the field is empty, as a browser prints a placeholder or a date mask;
+        /// never the field's value.
+        placeholder: Option<(String, [f32; 3])>,
     },
     Checkbox {
         value: bool,
@@ -85,10 +100,22 @@ impl Field {
             .ok_or("field label needs 1 to 150 printable characters")?;
         let style =
             properties.get("style").and_then(Value::as_object).ok_or("field needs a style")?;
+        // A percentage is a share of the containing box, resolved by layout as for any box; a
+        // widget that ends up degenerate is refused when it is placed.
+        let percentage = |value: &str| {
+            value
+                .strip_suffix('%')
+                .and_then(|number| number.trim().parse::<f64>().ok())
+                .is_some_and(|percent| percent > 0.0 && percent <= 100.0)
+        };
         for side in ["width", "height"] {
-            if !style.get(side).and_then(Value::as_f64).is_some_and(|n| (12.0..=750.0).contains(&n))
-            {
-                return Err("field width and height need 12 to 750 points");
+            let valid = match style.get(side) {
+                Some(Value::String(value)) => percentage(value),
+                Some(value) => value.as_f64().is_some_and(|n| (12.0..=750.0).contains(&n)),
+                None => false,
+            };
+            if !valid {
+                return Err("field width and height need 12 to 750 points or a percentage");
             }
         }
         if style.contains_key("transform") {
@@ -96,6 +123,8 @@ impl Field {
         }
         let kind = properties.get("kind").and_then(Value::as_str).ok_or("field needs a kind")?;
         for (property, applicable) in [
+            ("placeholder", matches!(kind, "text" | "multiline")),
+            ("placeholderColor", matches!(kind, "text" | "multiline")),
             ("option", kind == "radio"),
             ("optionLabel", kind == "radio"),
             ("options", matches!(kind, "dropdown" | "listbox")),
@@ -126,7 +155,35 @@ impl Field {
                         Ok(value)
                     })
                 };
-                Kind::Text { multiline, value: text(initial)?, default: text(default)? }
+                let placeholder = properties
+                    .get("placeholder")
+                    .map(|value| {
+                        let text = value.as_str().filter(|text| {
+                            !text.is_empty()
+                                && text.chars().count() <= 200
+                                && display_text(text, false)
+                        });
+                        let text = text.ok_or(
+                            "field placeholder needs one line of up to 200 WinAnsi characters",
+                        )?;
+                        let color = match properties.get("placeholderColor") {
+                            None => PLACEHOLDER_GREY,
+                            Some(value) => rgb(value).ok_or(
+                                "field placeholderColor needs three numbers between 0 and 1",
+                            )?,
+                        };
+                        Ok::<_, &'static str>((text.to_owned(), color))
+                    })
+                    .transpose()?;
+                if placeholder.is_none() && properties.contains_key("placeholderColor") {
+                    return Err("field placeholderColor needs a placeholder");
+                }
+                Kind::Text {
+                    multiline,
+                    value: text(initial)?,
+                    default: text(default)?,
+                    placeholder,
+                }
             }
             "checkbox" | "radio" => {
                 let checked = |value: Option<&Value>| {
@@ -430,6 +487,10 @@ pub(super) fn add_widgets(
         }
         let mut annotations = annotations(document, id)?;
         for Placed { id: node, field, x, top, size } in widgets {
+            // On a shrunk page, the widget is where its box is drawn, at the same scale.
+            let (x, top) = page.map(x, top);
+            let size = BoxSize { width: size.width * page.scale, height: size.height * page.scale };
+            let look_style = field.appearance.scaled(page.scale);
             let BoxSize { width, height } = size;
             if !seen.insert(node) {
                 return Err("A PDF field appears on more than one page".into());
@@ -445,7 +506,7 @@ pub(super) fn add_widgets(
             }
             let y = page.height - top - height;
             let appearance = |document: &mut Document, marks| {
-                appearance(document, &resources, &size, &field.appearance, marks)
+                appearance(document, &resources, &size, &look_style, marks)
             };
             let mut widget = dictionary! {
                 "Type" => name("Annot"), "Subtype" => name("Widget"), "F" => 4, "P" => id,
@@ -460,28 +521,35 @@ pub(super) fn add_widgets(
                 widget.set("Contents", text_string(widget_label));
             }
             let mut look = Dictionary::new();
-            if let Some(background) = field.appearance.background {
+            if let Some(background) = look_style.background {
                 look.set("BG", color(background));
             }
-            look.set("BC", color(field.appearance.border));
+            look.set("BC", color(look_style.border));
             widget.set("MK", look);
-            widget
-                .set("BS", dictionary! { "W" => field.appearance.border_width, "S" => name("S") });
+            widget.set("BS", dictionary! { "W" => look_style.border_width, "S" => name("S") });
             let mut parent = None;
             if !matches!(field.kind, Kind::Radio { .. }) {
                 with_identity(field, &mut widget);
             }
             let normal = match &field.kind {
-                Kind::Text { multiline, value, default } => {
+                Kind::Text { multiline, value, default, placeholder } => {
                     widget.set("FT", name("Tx"));
-                    widget.set("DA", field.appearance.default_appearance());
+                    widget.set("DA", look_style.default_appearance());
                     widget.set("V", text_string(value));
                     widget.set("DV", text_string(default));
                     widget.set("MaxLen", 200);
                     if *multiline {
                         widget.set("Ff", field.flags | MULTILINE);
                     }
-                    appearance(document, Marks::Lines(value.split('\n').collect(), *multiline))?
+                    match placeholder.as_ref().filter(|_| value.is_empty()) {
+                        Some((text, color)) => {
+                            appearance(document, Marks::Placeholder(text, *color, *multiline))?
+                        }
+                        None => appearance(
+                            document,
+                            Marks::Lines(value.split('\n').collect(), *multiline),
+                        )?,
+                    }
                 }
                 Kind::Checkbox { value, default } => {
                     let state = |checked| name(if checked { "Yes" } else { "Off" });
@@ -521,7 +589,7 @@ pub(super) fn add_widgets(
                 }
                 Kind::Choice { combo, multiple, options, value, default } => {
                     widget.set("FT", name("Ch"));
-                    widget.set("DA", field.appearance.default_appearance());
+                    widget.set("DA", look_style.default_appearance());
                     widget.set(
                         "Ff",
                         field.flags

@@ -247,6 +247,21 @@ export interface Style {
    * `lang`, the nearest view's, or the document's). Inherited.
    */
   hyphens?: "manual" | "auto";
+  /** Extra advance of each word separator. Inherited. */
+  wordSpacing?: Length;
+  /** `"break-all"` breaks between any two letters; `"keep-all"` only between words, CJK text included. Inherited. */
+  wordBreak?: "normal" | "break-all" | "keep-all";
+  /** How far a text's first line moves in: a length or a percentage of its width; negative hangs it out. Inherited. */
+  textIndent?: Length;
+  /** `"nowrap"`: lines do not break at the spaces of this text. Inherited. */
+  whiteSpace?: "normal" | "nowrap";
+  /**
+   * Whether a word wider than its line is broken to fit (`"break-word"`, `"anywhere"`; the
+   * default) or kept whole to overflow its box (`"normal"`, as in CSS). Inherited.
+   */
+  overflowWrap?: "normal" | "break-word" | "anywhere";
+  /** Hidden text is left out of the page, so it cannot be copied or found. Inherited; a descendant may set `"visible"`. */
+  visibility?: "visible" | "hidden";
   /**
    * OpenType features to switch on or set, by four-character tag: `{ tnum: 1 }` turns tabular
    * figures on, `{ liga: 0 }` turns ligatures off. At most 16 tags, each from 0 to 99. When
@@ -294,6 +309,8 @@ export interface Style {
   boxShadow?: string;
   /** `"absolute"` takes the node out of the flow and places it with `top`, `right`, `bottom` and `left`. */
   position?: "relative" | "absolute";
+  /** The paint order of a positioned box among its siblings: negative under the flow, positive over positioned boxes. */
+  zIndex?: number;
   /** Corner radius. */
   borderRadius?: Length;
   borderBottomLeftRadius?: Length;
@@ -367,6 +384,8 @@ export interface DocumentProperties {
   conformance?: PdfStandard | PdfStandard[];
   /** Factur-X CrossIndustryInvoice XML for PDF/A-3b. */
   facturX?: string;
+  /** Draw content wider than its page smaller, by one scale for the whole document and no less than two thirds, as Chromium prints it. */
+  shrinkToFit?: boolean;
   /**
    * Words `hyphens: "auto"` breaks only where a `-` marks them, such as `Press-jet`; a word without
    * one is never broken. Up to 256 words of letters, each once.
@@ -470,6 +489,12 @@ export interface ViewProperties extends TaggedBlockProperties {
   runningAlign?: "left" | "right" | "center" | "justify";
   footnoteArea?: boolean;
   endnoteArea?: boolean;
+  /** A box in the page's margin, as a CSS `@page` margin box: it keeps the page's geometry when the document shrinks to fit. */
+  pageMargin?: boolean;
+  /** Children of this view's rows that name a `sharedColumn` start at the widest content of that column across every row. */
+  sharedColumns?: boolean;
+  /** The content-sized column this child of a row sits in, 0 to 255. */
+  sharedColumn?: number;
   /** Column tracks for a group of table rows. Requires `wrap: false`. */
   tableColumns?: readonly (number | `${number}pt` | `${number}%`)[];
 }
@@ -484,6 +509,10 @@ export interface TextProperties extends TaggedBlockProperties {
   footnoteCall?: string;
   footnoteBlock?: boolean;
   endnoteReference?: boolean;
+  /** A style for the text's first line, as CSS `::first-line`. */
+  firstLine?: Style;
+  /** The content-sized column this child of a row sits in, 0 to 255. */
+  sharedColumn?: number;
   /** Space reserved beside the first lines of the text, in points. */
   floatExclusion?: { side: "left" | "right"; width: number; height: number };
   /** An HTTP(S) URL or a named destination starting with #. */
@@ -664,6 +693,10 @@ export interface FieldNode {
     label: string;
     required?: boolean;
     readOnly?: boolean;
+    /** Drawn in a text field while it is empty; never the field's value. */
+    placeholder?: string;
+    /** The placeholder's RGB colour, 0 to 1 each; grey (#757575) when omitted. */
+    placeholderColor?: readonly [number, number, number];
     style: Style & { width: number; height: number };
   } & (
     | { kind: "text"; value?: string }

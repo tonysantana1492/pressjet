@@ -507,10 +507,10 @@ fn tagged_lists_keep_list_items_in_l_and_lbody() {
     assert_eq!(reply.status, 200, "{}", String::from_utf8_lossy(&reply.body));
     // A default li and one whose CSS display is block or flex are each an LI with an LBody in
     // the L, as is the item of each one-item list; an li that holds only a paragraph keeps it as
-    // a P (veraPDF 7.2-17, -19, -20).
+    // a P (veraPDF 7.2-17, -19, -20). The spans of the flex li are its items, a P each.
     assert_eq!(
         tags(&reply.body),
-        "Document(H1 L(LI(LBody(P)) LI(LBody) LI(LBody(P)) LI(LBody(P)) LI(LBody(P))) \
+        "Document(H1 L(LI(LBody(P)) LI(LBody) LI(LBody(P P)) LI(LBody(P)) LI(LBody(P))) \
          L(LI(LBody)) L(LI(LBody)))"
     );
 

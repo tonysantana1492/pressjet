@@ -23,6 +23,8 @@ pub struct Nth {
     pub count: Count,
     pub a: i32,
     pub b: i32,
+    /// Marks the elements it does not match: `:not(:first-child)` and the like.
+    pub negated: bool,
 }
 
 /// The rules of a style sheet, by what they style.
@@ -35,6 +37,9 @@ pub struct Rewritten {
     pub footnote_marker: String,
     pub endnote_call: String,
     pub endnote_marker: String,
+    pub marker: String,
+    pub first_letter: String,
+    pub first_line: String,
 }
 
 fn parse_nth(text: &str) -> Option<(i32, i32)> {
@@ -68,10 +73,18 @@ pub const MAXIMUM_MARKERS: usize = 64;
 
 /// Rewrites one selector; `None` when it uses something that cannot be matched, with `capped`
 /// set when that is a structural pseudo-class past [`MAXIMUM_MARKERS`].
+/// A `:has()` the style sheets use: the selectors it holds, each with whether it asks for a child
+/// (`>`) rather than any descendant. The elements it matches carry `data-pj-has{index}`.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Has {
+    pub relatives: Vec<(String, bool)>,
+}
+
 fn selector(
     text: &str,
     nths: &mut Vec<Nth>,
     excluded_classes: &mut Vec<String>,
+    has: &mut Vec<Has>,
     capped: &mut bool,
 ) -> Option<String> {
     let mut out = String::with_capacity(text.len());
@@ -90,7 +103,7 @@ fn selector(
             after.chars().take_while(|c| c.is_ascii_alphanumeric() || *c == '-').collect();
         let mut consumed = name.len();
         let argument = if after[consumed..].starts_with('(') {
-            let end = after[consumed..].find(')')?;
+            let end = closing(&after[consumed..])?;
             let inside = after[consumed + 1..consumed + end].to_owned();
 
             consumed += end + 1;
@@ -98,9 +111,8 @@ fn selector(
         } else {
             None
         };
-        let mut nth = |count: Count| -> Option<String> {
-            let (a, b) = parse_nth(argument.as_deref()?)?;
-            let wanted = Nth { count, a, b };
+        let mut marker = |count: Count, a: i32, b: i32, negated: bool| -> Option<String> {
+            let wanted = Nth { count, a, b, negated };
             let index = match nths.iter().position(|nth| *nth == wanted) {
                 Some(index) => index,
                 None if nths.len() < MAXIMUM_MARKERS => {
@@ -115,17 +127,40 @@ fn selector(
 
             Some(format!("[data-pj-n{index}]"))
         };
+        let mut nth = |count: Count, argument: Option<&str>, negated: bool| -> Option<String> {
+            let (a, b) = parse_nth(argument?)?;
+            marker(count, a, b, negated)
+        };
 
         let replacement = match name.as_str() {
             "first-child" => ":first-child".to_owned(),
             "last-child" => "[data-pj-last]".to_owned(),
             "only-child" => "[data-pj-only]".to_owned(),
+            "empty" => format!("[{EMPTY}]"),
             "first-of-type" => "[data-pj-first-of-type]".to_owned(),
             "last-of-type" => "[data-pj-last-of-type]".to_owned(),
-            "nth-child" => nth(Count::Child)?,
-            "nth-last-child" => nth(Count::LastChild)?,
-            "nth-of-type" => nth(Count::OfType)?,
-            "nth-last-of-type" => nth(Count::LastOfType)?,
+            "nth-child" => nth(Count::Child, argument.as_deref(), false)?,
+            "nth-last-child" => nth(Count::LastChild, argument.as_deref(), false)?,
+            "nth-of-type" => nth(Count::OfType, argument.as_deref(), false)?,
+            "nth-last-of-type" => nth(Count::LastOfType, argument.as_deref(), false)?,
+            // A structural pseudo-class negated: the elements it does not match are marked.
+            "not" if argument.as_deref().is_some_and(|inner| inner.trim().starts_with(':')) => {
+                let inner = argument.as_deref()?.trim().strip_prefix(':')?;
+                let (name, rest) = inner.split_once('(').unwrap_or((inner, ""));
+                let inside = rest.strip_suffix(')');
+                match name.trim() {
+                    "first-child" => nth(Count::Child, Some("1"), true)?,
+                    "empty" => format!("[{FILLED}]"),
+                    "last-child" => nth(Count::LastChild, Some("1"), true)?,
+                    "first-of-type" => nth(Count::OfType, Some("1"), true)?,
+                    "last-of-type" => nth(Count::LastOfType, Some("1"), true)?,
+                    "nth-child" => nth(Count::Child, inside, true)?,
+                    "nth-last-child" => nth(Count::LastChild, inside, true)?,
+                    "nth-of-type" => nth(Count::OfType, inside, true)?,
+                    "nth-last-of-type" => nth(Count::LastOfType, inside, true)?,
+                    _ => return None,
+                }
+            }
             "not" => {
                 let class = argument.as_deref()?.trim().strip_prefix('.')?;
                 if class.is_empty()
@@ -148,6 +183,36 @@ fn selector(
                 };
                 format!("[data-pj-not-class-{index}]")
             }
+            "has" => {
+                // Each selector inside is rewritten as a whole one is; a marker stands for the
+                // elements with a child or descendant it matches.
+                let mut relatives = Vec::new();
+                for relative in selector_list(argument.as_deref()?) {
+                    let relative = relative.trim();
+                    let (child, relative) = match relative.strip_prefix('>') {
+                        Some(rest) => (true, rest.trim()),
+                        None => (false, relative),
+                    };
+                    if relative.is_empty() || relative.starts_with(['+', '~']) {
+                        return None;
+                    }
+                    let rewritten = selector(relative, nths, excluded_classes, has, capped)?;
+                    relatives.push((rewritten, child));
+                }
+                let wanted = Has { relatives };
+                let index = match has.iter().position(|known| *known == wanted) {
+                    Some(index) => index,
+                    None if has.len() < MAXIMUM_MARKERS => {
+                        has.push(wanted);
+                        has.len() - 1
+                    }
+                    None => {
+                        *capped = true;
+                        return None;
+                    }
+                };
+                format!("[data-pj-has{index}]")
+            }
             "link" | "visited" => String::new(),
             _ => return None,
         };
@@ -159,6 +224,61 @@ fn selector(
     out.push_str(rest);
 
     Some(out)
+}
+
+/// The index of the parenthesis that closes the one `text` starts with.
+fn closing(text: &str) -> Option<usize> {
+    let mut depth = 0usize;
+    for (index, byte) in text.bytes().enumerate() {
+        match byte {
+            b'(' => depth += 1,
+            b')' => {
+                depth = depth.checked_sub(1)?;
+                if depth == 0 {
+                    return Some(index);
+                }
+            }
+            _ => {}
+        }
+    }
+    None
+}
+
+/// The most selectors one selector with `:is()` or `:where()` expands to.
+const MAXIMUM_EXPANSION: usize = 32;
+
+/// Expands `:is(a, b)` and `:where(a, b)` into one selector for each argument, as long as each
+/// argument is a compound selector (no combinator). `None` when one is not, or the expansion is
+/// too large. The arguments keep their own specificity, also under `:where()`.
+fn expand_is(selector: &str) -> Option<Vec<String>> {
+    let mut done = Vec::new();
+    let mut pending = vec![selector.to_owned()];
+    while let Some(current) = pending.pop() {
+        let found = [":is(", ":where("]
+            .iter()
+            .filter_map(|name| current.find(name).map(|at| (at, name.len())))
+            .min();
+        let Some((at, length)) = found else {
+            done.push(current);
+            continue;
+        };
+        let open = at + length - 1;
+        let close = open + closing(&current[open..])?;
+        for alternative in selector_list(&current[open + 1..close]) {
+            let alternative = alternative.trim();
+            if alternative.is_empty()
+                || alternative.contains(|c: char| c.is_whitespace() || matches!(c, '>' | '+' | '~'))
+            {
+                return None;
+            }
+            pending.push(format!("{}{alternative}{}", &current[..at], &current[close + 1..]));
+        }
+        if done.len() + pending.len() > MAXIMUM_EXPANSION {
+            return None;
+        }
+    }
+    done.reverse();
+    Some(done)
 }
 
 /// Splits a selector list at its top-level commas.
@@ -188,6 +308,7 @@ pub fn rewrite(
     rules: &str,
     nths: &mut Vec<Nth>,
     excluded_classes: &mut Vec<String>,
+    has: &mut Vec<Has>,
     diagnostics: &mut Diagnostics,
 ) -> Rewritten {
     let mut rewritten = Rewritten::default();
@@ -200,7 +321,7 @@ pub fn rewrite(
 
         rest = &rest[(close + 1).min(rest.len())..];
 
-        let mut groups: [Vec<String>; 7] = Default::default();
+        let mut groups: [Vec<String>; 10] = Default::default();
 
         for part in selector_list(prelude) {
             let part = part.trim();
@@ -218,6 +339,11 @@ pub fn rewrite(
                 ("::footnote-marker", 4),
                 ("::endnote-call", 5),
                 ("::endnote-marker", 6),
+                ("::marker", 7),
+                ("::first-letter", 8),
+                (":first-letter", 8),
+                ("::first-line", 9),
+                (":first-line", 9),
             ]
             .iter()
             .find_map(|(suffix, bucket)| part.strip_suffix(suffix).map(|base| (base, *bucket)))
@@ -229,9 +355,20 @@ pub fn rewrite(
             };
 
             let mut capped = false;
+            let expanded = if base.contains(":is(") || base.contains(":where(") {
+                expand_is(&base)
+            } else {
+                Some(vec![base])
+            };
+            let rewritten = expanded.and_then(|selectors| {
+                selectors
+                    .iter()
+                    .map(|base| selector(base, nths, excluded_classes, has, &mut capped))
+                    .collect::<Option<Vec<_>>>()
+            });
 
-            match selector(&base, nths, excluded_classes, &mut capped) {
-                Some(selector) => groups[bucket].push(selector),
+            match rewritten {
+                Some(selectors) => groups[bucket].extend(selectors),
                 None if capped => diagnostics.warn(
                     "ignored_css",
                     format!(
@@ -255,6 +392,9 @@ pub fn rewrite(
             &mut rewritten.footnote_marker,
             &mut rewritten.endnote_call,
             &mut rewritten.endnote_marker,
+            &mut rewritten.marker,
+            &mut rewritten.first_letter,
+            &mut rewritten.first_line,
         ];
 
         for (selectors, target) in groups.iter().zip(targets) {
@@ -284,6 +424,61 @@ fn matches(a: i32, b: i32, index: i32) -> bool {
 /// the children of each element.
 /// Each attribute added is charged to the budget; once it is spent marking stops, and the caller
 /// refuses the document.
+/// Gives each element the `:has()` markers it matches: one of its children, or, for a selector
+/// without `>`, one of its descendants, matches a selector the `:has()` holds. Called after the
+/// structural markers, which those selectors may name, are set.
+pub fn mark_has(elements: &mut [Element], has: &[Has], budget: &mut StyleBudget) {
+    for (index, rule) in has.iter().enumerate() {
+        let mut found = vec![false; elements.len()];
+        for (relative, child) in &rule.relatives {
+            let Some(matched) = crate::css::matching(relative, elements) else { continue };
+            for (element, matches) in matched.into_iter().enumerate() {
+                if !matches {
+                    continue;
+                }
+                let mut ancestor = elements[element].parent;
+                while let Some(parent) = ancestor {
+                    if found[parent] && !child {
+                        break;
+                    }
+                    found[parent] = true;
+                    if *child {
+                        break;
+                    }
+                    ancestor = elements[parent].parent;
+                }
+            }
+        }
+        let name = format!("data-pj-has{index}");
+        for (element, matched) in elements.iter_mut().zip(found) {
+            if matched {
+                if budget.spent() {
+                    return;
+                }
+                budget.charge(PROPERTY_COST + name.len());
+                element.attributes.push((name.clone(), String::new()));
+            }
+        }
+    }
+}
+
+/// The markers `:empty` and `:not(:empty)` are rewritten to.
+pub const EMPTY: &str = "data-pj-empty";
+pub const FILLED: &str = "data-pj-filled";
+
+/// Marks each element as empty, with no element or text in it, not even a space, or as filled.
+/// Called only when a rule asks, since every element takes a marker.
+pub fn mark_empty(elements: &mut [Element], budget: &mut StyleBudget) {
+    for element in elements.iter_mut().filter(|element| !element.name.is_empty()) {
+        if budget.spent() {
+            return;
+        }
+        let name = if element.children.is_empty() { EMPTY } else { FILLED };
+        budget.charge(PROPERTY_COST + name.len());
+        element.attributes.push((name.to_owned(), String::new()));
+    }
+}
+
 pub fn mark(
     elements: &mut [Element],
     nths: &[Nth],
@@ -381,7 +576,7 @@ pub fn mark(
                     Count::LastOfType => type_count - type_position + 1,
                 };
 
-                if matches(nth.a, nth.b, place) {
+                if matches(nth.a, nth.b, place) != nth.negated {
                     added.push(format!("data-pj-n{index}"));
                 }
             }
@@ -455,7 +650,7 @@ fn mark_quadratic(elements: &mut [Element], nths: &[Nth], excluded_classes: &[St
                     Count::LastOfType => types - type_position + 1,
                 };
 
-                if matches(nth.a, nth.b, place) {
+                if matches(nth.a, nth.b, place) != nth.negated {
                     added.push(format!("data-pj-n{index}"));
                 }
             }
@@ -489,7 +684,9 @@ mod tests {
 
         for count in [Count::Child, Count::LastChild, Count::OfType, Count::LastOfType] {
             for (a, b) in [(0, 1), (0, 3), (2, 1), (2, 0), (-1, 3), (3, -1), (1, 5)] {
-                nths.push(Nth { count, a, b });
+                for negated in [false, true] {
+                    nths.push(Nth { count, a, b, negated });
+                }
             }
         }
         let classes = ["x".to_owned(), "z".to_owned()];

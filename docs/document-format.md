@@ -28,7 +28,7 @@ names it and its place (`invalid_document`, see [errors](errors.md)). Nothing is
 
 | Node | Properties | Children |
 | --- | --- | --- |
-| `document` | `title`, `author`, `lang`, `hyphenationExceptions`, `created`, `conformance`, `verification` | one or more `page` |
+| `document` | `title`, `author`, `lang`, `hyphenationExceptions`, `created`, `conformance`, `verification`, `shrinkToFit` | one or more `page` |
 | `page` | `size`, `style` | `view`, `text`, `image`, `svg`, `barcode`, `table`, `chart` |
 | `view` | `style`, `fixed`, `hideOnFirstPage`, `wrap`, `break`, `keepTogether`, `keepWithNext`, `role`, `level`, `alt`, `id` | `view`, `text`, `image`, `svg`, `barcode`, `table`, `chart` |
 | `text` | `style`, `fixed`, `hideOnFirstPage`, `wrap`, `break`, `keepTogether`, `keepWithNext`, `pageNumberText`, `role`, `level`, `alt`, `id` | strings, `text`, `image` |
@@ -38,13 +38,32 @@ names it and its place (`invalid_document`, see [errors](errors.md)). Nothing is
 | `table` | `columns` (required), `rows`, `style`, `headerStyle`, `rowStyle`, `repeatHeader`, `keepWithNext`, `break`, `id` | none |
 | `chart` | `kind` (required), `alt`, `categories`, `series`, `points`, `stacked`, `horizontal`, `legend`, `valueLabels`, `grid`, `dataTable`, `axis`, `style`, `keepWithNext`, `break`, `id` | none |
 
+`shrinkToFit: true` on the `document` prints content wider than its page as Chromium does: when
+the widest content passes a page's content box, every page's content is drawn smaller, by the
+same scale, to fit, though never below two thirds of its size. The content is laid out again
+on a content box wider by that scale, so text wraps and pages break as they do in Chromium; the
+page size and margins stay. Fields, links and signing boxes are placed where their nodes are
+drawn. A fixed view with `pageMargin: true`, as the HTML compiler writes each `@page` margin
+box, keeps the page's own geometry and size, as Chromium keeps margin boxes. The HTML compiler
+sets `shrinkToFit`.
+
 - **`page`** is a template, not a single sheet: its content flows onto as many pages of the same size
   and style as it needs. `size` is `LETTER` (default, 612 × 792 pt), `A4`, `LEGAL` or `A5`,
   optionally followed by `landscape`, or a width and a height (`"210mm 297mm"`).
+- A `text` node's `firstLine` is a style for its first line, as CSS `::first-line` gives one:
+  the first line is broken and drawn in it, and the rest of the text after it as before.
 - **`text`** children are strings, or nested `text` nodes that act as spans with their own style
   (bold words in a sentence). Text inherits `color`, `fontFamily`, `fontSize`, `fontWeight`,
   `letterSpacing`, `lineHeight`, `textAlign`, `textWrap`, `hyphens`, `fontFeatureSettings`,
-  `fontVariantNumeric` and `opacity` from its ancestors. An `image` inside a
+  `fontVariantNumeric`, `opacity`, `visibility`, `overflowWrap`, `whiteSpace`, `wordSpacing`, `wordBreak` and
+  `textIndent` from its ancestors. `textIndent` moves a text's first line in by a length or a
+  percentage of the text's width, or out when negative. `zIndex` orders positioned siblings as
+  CSS paints them: negative under the flow, positioned boxes over it, positive above those.
+  `whiteSpace: "nowrap"` keeps the words of a text on one line. A word
+  wider than its line is broken to fit, unless `overflowWrap: "normal"` keeps it whole to
+  overflow its box, as CSS does; `check` then reports the overflow. Text with
+  `visibility: "hidden"` takes its place but is left out of the page, so it cannot be copied or
+  found; text with `opacity: 0` is invisible but still written. An `image` inside a
   `text` node is accepted and checked, but not drawn yet; put images in a `view`.
   An optional `floatExclusion` names a rectangular exclusion with `side`, `width` and `height`.
   The dimensions are in points. Position the float separately from the text node.
@@ -328,6 +347,10 @@ your fonts cover the text. Check complex scripts and emoji with the fonts and re
   logical table and leaves cell sizing to the layout. Native row-spanning cells can similarly
   declare `rowSpan`. A `headerCell` can supply a `tableHeaderId`. Specify associations with
   `headers`, an array of IDs that must resolve inside the same logical table.
+- **`sharedColumns: true`** on a view whose children are rows lines up content-sized columns
+  across them: a child of a row with `sharedColumn: n` (a view or a text) starts at the widest
+  content of column `n` in any row, as a CSS grid sizes an `auto` track, while the rows still
+  break between pages. The HTML compiler writes it for `auto` grid tracks.
 - **`tableColumns`** on a view with `wrap: false` lays out its `row` children on shared tracks.
   Each row contains `cell` or `headerCell` children. Use positive weights, point lengths such
   as `"96pt"`, or percentages such as `"30%"` for the tracks. Cell spans determine their
@@ -430,7 +453,8 @@ When migrating, check these differences:
 ## Fillable fields
 
 Place a `field` inside a page or an untransformed, non-repeating view. Give it a name,
-a label, a kind and numeric width and height in points. Names use letters, digits, hyphens
+a label, a kind, and a width and height of 12 to 750 points or a percentage of the
+containing box. Names use letters, digits, hyphens
 or underscores. Field labels support Unicode. Text values and option labels use WinAnsi
 for editable appearances, including accents such as `é` and `ñ`. Text that does not fit
 the widget is clipped in its initial appearance.
@@ -445,6 +469,10 @@ the widget is clipped in its initial appearance.
 
 Set `readOnly` and `required` to apply reader flags. `defaultValue` sets the reset
 value independently from `value`. Supplying just one uses it for both.
+A text or multiline field can carry a `placeholder`, one line drawn while the field is empty,
+in `placeholderColor` (three RGB components, grey `#757575` by default); it is never the
+field's value. The HTML compiler writes an input's `placeholder` attribute, and the mask
+Chromium prints in an empty date or time control (`mm/dd/yyyy`), in the text colour.
 `appearance` accepts `fontSize`, `borderWidth`, `backgroundColor`, `borderColor`
 and `textColor`. Colors are three RGB components between 0 and 1.
 On each page, positive `tabIndex` values sort widgets before unordered widgets. Pages

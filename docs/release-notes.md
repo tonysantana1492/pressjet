@@ -25,7 +25,7 @@ Print HTML can take running headings from chapter titles, put footnotes on the c
 and update links and printed page references when content moves. Named pages, running elements,
 scoped counters, endnotes and caption indexes support longer manuals and reports.
 
-Edit the field guide or open your own HTML in the [paged-media Playground](https://pressjet.dev/playground/?example=paged-media#paged-media).
+Edit the field guide or open your own HTML in the [paged-media Playground](https://pressjet.dev/playground/?example=paged-media).
 The [HTML guide](html.md) documents the CSS and the [Beta 12 changelog](changelog.md#010-beta12) lists the release changes.
 
 ## Earlier release · Beta 11 { #pressjet-beta-11 }

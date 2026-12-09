@@ -110,6 +110,13 @@ pub(crate) const STYLE_KEYS: &[&str] = &[
     "objectFit",
     "objectPosition",
     "opacity",
+    "visibility",
+    "overflowWrap",
+    "whiteSpace",
+    "wordSpacing",
+    "wordBreak",
+    "textIndent",
+    "zIndex",
     "transform",
     "transformOrigin",
     "orphans",
@@ -265,6 +272,7 @@ impl Frame {
 /// that shows them; nothing edits them in place.
 struct Broken {
     width: u32,
+    indent: u32,
     align: TextAlign,
     wrap: TextWrap,
     clamp: Option<LineClamp>,
@@ -283,6 +291,8 @@ pub struct TextBlock {
     shaped: OnceCell<Shaped>,
     broken: RefCell<Vec<Broken>>,
     float: Option<super::text::FloatExclusion>,
+    /// A `::first-line` style, and the text shaped in it, made the first time it is needed.
+    first_line: Option<(Box<Style>, OnceCell<Rc<Shaped>>)>,
 }
 
 /// The spans of a text block, wherever the block keeps them. Shaping the block while this is
@@ -315,7 +325,29 @@ impl TextBlock {
             shaped: OnceCell::new(),
             broken: RefCell::new(Vec::new()),
             float,
+            first_line: None,
         }
+    }
+
+    /// The text with a `::first-line` style for the line it starts with.
+    fn with_first_line(
+        spans: Vec<Span>,
+        float: Option<super::text::FloatExclusion>,
+        style: Style,
+    ) -> Self {
+        Self {
+            first_line: Some((Box::new(style), OnceCell::new())),
+            ..Self::with_float(spans, float)
+        }
+    }
+
+    /// The text shaped as its first line shows it, for a text with a `::first-line` style.
+    fn first_line_shaped(&self) -> Option<&Rc<Shaped>> {
+        let (style, shaped) = self.first_line.as_ref()?;
+        Some(shaped.get_or_init(|| {
+            let spans = self.spans().iter().map(|span| span.on_first_line(style)).collect();
+            Rc::new(Shaped::new(spans))
+        }))
     }
 
     /// The narrowest width the text takes without breaking inside a word.
@@ -343,37 +375,74 @@ impl TextBlock {
     }
 
     /// Runs `read` on the lines at this width, breaking them the first time.
+    #[allow(clippy::too_many_arguments)]
     fn with_broken<T>(
         &self,
         width: f32,
+        indent: f32,
         align: TextAlign,
         wrap: TextWrap,
         clamp: Option<LineClamp>,
         read: impl FnOnce(&Broken) -> T,
     ) -> T {
         let key = width.to_bits();
+        let indent_key = indent.to_bits();
         let mut broken = self.broken.borrow_mut();
         let found = broken.iter().position(|entry| {
-            entry.width == key && entry.align == align && entry.wrap == wrap && entry.clamp == clamp
+            entry.width == key
+                && entry.indent == indent_key
+                && entry.align == align
+                && entry.wrap == wrap
+                && entry.clamp == clamp
         });
 
         let index = found.unwrap_or_else(|| {
-            let inset = |line: &Line| {
+            let inset = |index: usize, line: &Line| {
                 self.float
                     .filter(|float| width.is_finite() && line.y < float.height)
                     .map_or(0.0, |float| float.width)
+                    + if index == 0 { indent } else { 0.0 }
             };
-            let mut lines = self.shaped().lines_wrapped(width, align, wrap, self.float);
+            let mut lines = match self.first_line_shaped() {
+                // The first line is broken in its own style, and the rest of the text after it.
+                Some(styled) => {
+                    let first = styled.lines_wrapped(width, align, wrap, self.float, indent);
+                    match first.first() {
+                        Some(line) => {
+                            let shaped = self.shaped();
+                            let byte = styled
+                                .glyphs
+                                .get(line.glyphs.end)
+                                .map_or(shaped.text.len(), |glyph| glyph.start as usize);
+                            let end = shaped
+                                .glyphs
+                                .partition_point(|glyph| (glyph.start as usize) < byte);
+                            let mut lines = vec![Line::first_of(line, styled, end)];
+                            lines.extend(shaped.lines_after(
+                                width,
+                                align,
+                                self.float,
+                                (end, line.y + line.height),
+                            ));
+                            lines
+                        }
+                        None => Vec::new(),
+                    }
+                }
+                None => self.shaped().lines_wrapped(width, align, wrap, self.float, indent),
+            };
             if let Some(LineClamp { max, overflow }) = clamp {
                 // The ellipsis fits in the room the last line kept had beside a float.
-                let limit = lines
-                    .get(usize::from(max).saturating_sub(1))
-                    .map_or(width, |line| width - inset(line));
+                let last = usize::from(max).saturating_sub(1);
+                let limit = lines.get(last).map_or(width, |line| width - inset(last, line));
                 lines = self.shaped().clamp(lines, max, overflow, limit);
             }
             let lines: Rc<[Line]> = lines.into();
-            let natural_width =
-                lines.iter().map(|line| line.width + inset(line)).fold(0.0, f32::max);
+            let natural_width = lines
+                .iter()
+                .enumerate()
+                .map(|(index, line)| line.width + inset(index, line))
+                .fold(0.0, f32::max);
             let natural_height = lines.last().map_or(0.0, |line| line.y + line.height);
 
             // A shared paragraph can appear in many columns of different widths.
@@ -382,6 +451,7 @@ impl TextBlock {
             }
             broken.push(Broken {
                 width: key,
+                indent: indent_key,
                 align,
                 wrap,
                 clamp,
@@ -400,22 +470,24 @@ impl TextBlock {
     pub fn lines(
         &self,
         width: f32,
+        indent: f32,
         align: TextAlign,
         wrap: TextWrap,
         clamp: Option<LineClamp>,
     ) -> Rc<[Line]> {
-        self.with_broken(width, align, wrap, clamp, |broken| broken.lines.clone())
+        self.with_broken(width, indent, align, wrap, clamp, |broken| broken.lines.clone())
     }
 
     /// The widest line and the total height at this width, of the lines a `clamp` keeps.
     pub fn natural_size(
         &self,
         width: f32,
+        indent: f32,
         align: TextAlign,
         wrap: TextWrap,
         clamp: Option<LineClamp>,
     ) -> (f32, f32) {
-        self.with_broken(width, align, wrap, clamp, |broken| {
+        self.with_broken(width, indent, align, wrap, clamp, |broken| {
             (broken.natural_width, broken.natural_height)
         })
     }
@@ -423,7 +495,11 @@ impl TextBlock {
     /// Whether `other` takes exactly the room this text takes at every width (see
     /// [`Shaped::breaks_like`]).
     fn lays_out_like(&self, other: &TextBlock) -> bool {
-        self.float.is_none() && other.float.is_none() && self.shaped().breaks_like(other.shaped())
+        self.float.is_none()
+            && other.float.is_none()
+            && self.first_line.is_none()
+            && other.first_line.is_none()
+            && self.shaped().breaks_like(other.shaped())
     }
 }
 
@@ -440,6 +516,7 @@ pub(crate) fn properties_of(kind: &str) -> Option<&'static [&'static str]> {
             "verification",
             "associatedFiles",
             "facturX",
+            "shrinkToFit",
         ],
         "page" => &["size", "style", "pageReset", "pageGeometry"],
         "field" => &[
@@ -448,6 +525,8 @@ pub(crate) fn properties_of(kind: &str) -> Option<&'static [&'static str]> {
             "label",
             "value",
             "defaultValue",
+            "placeholder",
+            "placeholderColor",
             "readOnly",
             "required",
             "style",
@@ -468,6 +547,9 @@ pub(crate) fn properties_of(kind: &str) -> Option<&'static [&'static str]> {
             "style",
             "keepTogether",
             "tableColumns",
+            "sharedColumns",
+            "sharedColumn",
+            "pageMargin",
             "keepWithNext",
             "role",
             "lang",
@@ -494,6 +576,8 @@ pub(crate) fn properties_of(kind: &str) -> Option<&'static [&'static str]> {
             "break",
             "breakSide",
             "style",
+            "sharedColumn",
+            "firstLine",
             "pageNumberText",
             "namedStrings",
             "marginContent",
@@ -723,6 +807,14 @@ pub struct Node {
     pub(super) field: Option<Box<super::fields::Field>>,
     pub(super) table_grid: Option<Rc<super::table_grid::Grid>>,
     pub(super) has_table_grid: bool,
+    /// Set on a view whose rows share content-sized columns: the width of each, measured once
+    /// for every row and shared by the copies pagination makes.
+    pub(super) shared_columns: Option<Rc<std::cell::OnceCell<Rc<[f32]>>>>,
+    /// The shared column a child of such a row sits in.
+    pub(super) shared_column: Option<u8>,
+    /// A box in the page's margin, as `@page` margin boxes are: laid out on the page's own
+    /// geometry and drawn unscaled when the page's content shrinks to fit.
+    pub(crate) page_margin: bool,
     pub frame: Frame,
     /// Shared with the text block that broke them and with copies of the node; a node whose
     /// lines change gets a new slice (see [`no_lines`]).
@@ -746,6 +838,15 @@ pub(super) fn no_lines() -> Rc<[Line]> {
 impl Node {
     pub fn is_fixed(&self) -> bool {
         self.fixed == Some(true)
+    }
+
+    /// How far the first line moves in at this width: a length, or a share of the width.
+    pub fn text_indent(&self, width: f32) -> f32 {
+        match self.style.text_indent {
+            Some(Length::Points(points)) => points,
+            Some(Length::Fraction(fraction)) if width.is_finite() => fraction * width,
+            _ => 0.0,
+        }
     }
 
     pub fn text_align(&self) -> TextAlign {
@@ -909,7 +1010,9 @@ impl Node {
                         let (align, wrap, clamp) =
                             (self.text_align(), self.text_wrap(), self.line_clamp());
 
-                        text.natural_size(width, align, wrap, clamp).1.to_bits()
+                        text.natural_size(width, self.text_indent(width), align, wrap, clamp)
+                            .1
+                            .to_bits()
                     };
 
                     previous.lays_out_like(current)
@@ -994,6 +1097,8 @@ pub struct PageSource {
     pub width: f32,
     pub height: f32,
     pub node: Node,
+    /// The document's `shrinkToFit`: content wider than the page is drawn smaller to fit.
+    pub shrink_to_fit: bool,
 }
 
 fn utf16_length(text: &str) -> usize {
@@ -1135,6 +1240,11 @@ fn span(
         size,
         color: style.color.unwrap_or(Color::BLACK),
         opacity: style.opacity,
+        hidden: style.hidden.unwrap_or(false),
+        break_words: style.break_words.unwrap_or(true),
+        no_wrap: style.no_wrap.unwrap_or(false),
+        word_spacing: style.word_spacing.unwrap_or(0.0),
+        word_break: style.word_break.unwrap_or_default(),
         letter_spacing: style.letter_spacing.unwrap_or(0.0),
         line_height: style.line_height.and_then(|height| height.points(size)),
         background,
@@ -1710,6 +1820,27 @@ impl<'a> Builder<'a> {
             field,
             has_table_grid: table_grid.is_some(),
             table_grid,
+            shared_columns: match properties.get("sharedColumns") {
+                None | Some(Value::Bool(false)) => None,
+                Some(Value::Bool(true)) => Some(Rc::default()),
+                Some(_) => {
+                    return Err(
+                        self.at("sharedColumns is true or false", "/properties/sharedColumns")
+                    );
+                }
+            },
+            page_margin: flag("pageMargin").unwrap_or(false),
+            shared_column: properties
+                .get("sharedColumn")
+                .map(|value| {
+                    value.as_u64().and_then(|column| u8::try_from(column).ok()).ok_or_else(|| {
+                        self.at(
+                            "sharedColumn is a column from 0 to 255",
+                            "/properties/sharedColumn",
+                        )
+                    })
+                })
+                .transpose()?,
             frame: Frame::default(),
             lines: no_lines(),
             lines_kept: false,
@@ -1901,6 +2032,17 @@ impl<'a> Builder<'a> {
                             })
                     })
                     .transpose()?;
+                let first_line = properties
+                    .get("firstLine")
+                    .map(|value| {
+                        let container = Container { width: 0.0, height: 0.0 };
+                        value
+                            .as_object()
+                            .ok_or_else(|| "firstLine must be a style object".to_owned())
+                            .and_then(|style| Style::resolve(Some(style), container))
+                            .map_err(|reason| self.at(reason, "/properties/firstLine"))
+                    })
+                    .transpose()?;
                 node.text = Some(if let Some(float) = float {
                     if node.numbered {
                         return Err(self.at(
@@ -1908,7 +2050,12 @@ impl<'a> Builder<'a> {
                             "/properties/floatExclusion",
                         ));
                     }
-                    Rc::new(TextBlock::with_float(spans, Some(float)))
+                    Rc::new(match first_line {
+                        Some(style) => TextBlock::with_first_line(spans, Some(float), style),
+                        None => TextBlock::with_float(spans, Some(float)),
+                    })
+                } else if let Some(style) = first_line {
+                    Rc::new(TextBlock::with_first_line(spans, None, style))
                 } else {
                     self.text_block(spans)
                 });
@@ -2288,7 +2435,7 @@ impl<'a> Builder<'a> {
                         nested_style.background.or(style.background),
                         local_href.as_ref().or(style.href),
                         local_lang.as_ref().or(style.lang),
-                        None,
+                        self.hyphenation(&nested_style, local_lang.as_ref().or(style.lang)),
                     );
                     glyph.generated = Some(Rc::new(super::paged::GeneratedSpan::Leader));
                     spans.push(glyph);
@@ -2355,7 +2502,7 @@ impl<'a> Builder<'a> {
                         nested_style.background.or(style.background),
                         local_href.as_ref().or(style.href),
                         local_lang.as_ref().or(style.lang),
-                        None,
+                        self.hyphenation(&nested_style, local_lang.as_ref().or(style.lang)),
                     );
                     let generated = if endnote {
                         let id = note.id;
@@ -2402,7 +2549,7 @@ impl<'a> Builder<'a> {
                         nested_style.background.or(style.background),
                         local_href.as_ref().or(style.href),
                         local_lang.as_ref().or(style.lang),
-                        None,
+                        self.hyphenation(&nested_style, local_lang.as_ref().or(style.lang)),
                     );
                     reference.generated = Some(Rc::new(super::paged::GeneratedSpan::Target(
                         Rc::from(target),
@@ -2604,6 +2751,13 @@ fn build_with(
     } else {
         None
     };
+    let shrink_to_fit = match properties.get("shrinkToFit") {
+        None | Some(Value::Bool(false)) => false,
+        Some(Value::Bool(true)) => true,
+        Some(_) => {
+            return Err(builder.at("shrinkToFit is true or false", "/properties/shrinkToFit"));
+        }
+    };
     let mut pages = Vec::new();
 
     for (index, child) in children.iter().enumerate() {
@@ -2623,7 +2777,7 @@ fn build_with(
             builder.node(child, "document", &Style::default(), container, 1)
         })?;
 
-        pages.push(PageSource { width, height, node });
+        pages.push(PageSource { width, height, node, shrink_to_fit });
     }
 
     if pages.is_empty() {
@@ -2877,12 +3031,12 @@ mod validation_properties {
         assert!(!Rc::ptr_eq(block(0), block(3)));
 
         let (align, wrap) = (TextAlign::Left, TextWrap::Wrap);
-        let narrow = block(0).natural_size(72.0, align, wrap, None);
-        assert!(narrow.1 > block(1).natural_size(250.0, align, wrap, None).1);
+        let narrow = block(0).natural_size(72.0, 0.0, align, wrap, None);
+        assert!(narrow.1 > block(1).natural_size(250.0, 0.0, align, wrap, None).1);
         for width in 100..120 {
-            block(1).natural_size(width as f32, TextAlign::Right, wrap, None);
+            block(1).natural_size(width as f32, 0.0, TextAlign::Right, wrap, None);
         }
-        assert_eq!(narrow, block(0).natural_size(72.0, align, wrap, None));
+        assert_eq!(narrow, block(0).natural_size(72.0, 0.0, align, wrap, None));
     }
 
     #[test]

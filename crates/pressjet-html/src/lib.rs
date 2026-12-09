@@ -57,6 +57,8 @@ use crate::css::{Declared, Length};
 pub use crate::diagnostics::{Diagnostic, Diagnostics, Severity};
 
 thread_local! {
+    /// The quirks-mode additions to the user-agent sheet, parsed once per thread.
+    static QUIRKS: StyleSheet<'static> = StyleSheet::parse(css::QUIRKS);
     /// The user-agent sheet, parsed once per thread. It is the constant [`css::USER_AGENT`] and
     /// nothing else: no request changes it.
     static USER_AGENT: StyleSheet<'static> = StyleSheet::parse(css::USER_AGENT);
@@ -355,6 +357,16 @@ fn compile_within(
                     "Inline it in a <style> element or send it in stylesheets.",
                 );
             }
+            "input" => {
+                if let Some(kind) = build::dropped_input_type(element) {
+                    diagnostics.warn(
+                        "ignored_html",
+                        format!("an <input type=\"{kind}\"> has no printed form and is left out"),
+                        "Use a text, number, date, checkbox or radio input, or print the value as \
+                         text.",
+                    );
+                }
+            }
             "script" => diagnostics.warn(
                 "ignored_html",
                 "scripts are not run".into(),
@@ -370,14 +382,44 @@ fn compile_within(
         author_text.iter().map(|text| css::split(text, &mut diagnostics)).collect();
     let mut nths = Vec::new();
     let mut excluded_classes = Vec::new();
+    let mut has = Vec::new();
     let rewritten: Vec<selectors::Rewritten> = splits
         .iter()
         .map(|split| {
-            selectors::rewrite(&split.rules, &mut nths, &mut excluded_classes, &mut diagnostics)
+            selectors::rewrite(
+                &split.rules,
+                &mut nths,
+                &mut excluded_classes,
+                &mut has,
+                &mut diagnostics,
+            )
         })
         .collect();
 
     selectors::mark(&mut elements, &nths, &excluded_classes, &mut budget);
+    selectors::mark_has(&mut elements, &has, &mut budget);
+
+    let marked = |marker: &str| {
+        rewritten.iter().any(|sheet| {
+            [
+                &sheet.element,
+                &sheet.before,
+                &sheet.after,
+                &sheet.footnote_call,
+                &sheet.footnote_marker,
+                &sheet.endnote_call,
+                &sheet.endnote_marker,
+                &sheet.marker,
+                &sheet.first_letter,
+                &sheet.first_line,
+            ]
+            .iter()
+            .any(|text| text.contains(marker))
+        })
+    };
+    if marked(selectors::EMPTY) || marked(selectors::FILLED) {
+        selectors::mark_empty(&mut elements, &mut budget);
+    }
 
     if budget.spent() {
         too_many_styles(&mut diagnostics);
@@ -390,12 +432,20 @@ fn compile_within(
     };
     let mut before = pseudo(rewritten.iter().any(|sheet| !sheet.before.is_empty()));
     let mut after = pseudo(rewritten.iter().any(|sheet| !sheet.after.is_empty()));
+    let mut marker = pseudo(rewritten.iter().any(|sheet| !sheet.marker.is_empty()));
+    let mut first_letter = pseudo(rewritten.iter().any(|sheet| !sheet.first_letter.is_empty()));
+    let mut first_line = pseudo(rewritten.iter().any(|sheet| !sheet.first_line.is_empty()));
     let mut order = 0;
     let element_index = css::ElementIndex::new(&elements);
 
     USER_AGENT.with(|sheet| {
         css::cascade(sheet, 0, &element_index, &mut declared, &mut order, &mut budget)
     });
+    if quirks {
+        QUIRKS.with(|sheet| {
+            css::cascade(sheet, 0, &element_index, &mut declared, &mut order, &mut budget)
+        });
+    }
 
     let default_font_family = request.get("fontFamily").and_then(Value::as_str).unwrap_or("serif");
     if let Some(root) = elements.iter().position(|element| element.name == "html") {
@@ -413,7 +463,13 @@ fn compile_within(
             &mut order,
             &mut budget,
         );
-        for (rules, declared) in [(&sheet.before, &mut before), (&sheet.after, &mut after)] {
+        for (rules, declared) in [
+            (&sheet.before, &mut before),
+            (&sheet.after, &mut after),
+            (&sheet.marker, &mut marker),
+            (&sheet.first_letter, &mut first_letter),
+            (&sheet.first_line, &mut first_line),
+        ] {
             if !rules.is_empty() {
                 css::cascade(
                     &css::author_stylesheet(rules),
@@ -441,8 +497,66 @@ fn compile_within(
         return Err(diagnostics);
     }
 
-    let mut computed =
-        build::compute(&elements, &declared, default_font_family, &mut diagnostics, &mut budget);
+    // `::marker`, `::first-letter` and `::first-line` are computed as children of the element
+    // they belong to, so they inherit from it and read its units as an element's style does.
+    let pseudo_rules = [&marker, &first_letter, &first_line];
+    let virtual_children: Vec<(usize, usize)> = pseudo_rules
+        .iter()
+        .enumerate()
+        .flat_map(|(kind, rules)| {
+            rules
+                .iter()
+                .enumerate()
+                .filter(|(_, declared)| !declared.is_empty())
+                .map(move |(index, _)| (kind, index))
+        })
+        .collect();
+    let (mut computed, pseudo_styles) = if virtual_children.is_empty() {
+        let computed = build::compute(
+            &elements,
+            &declared,
+            default_font_family,
+            &mut diagnostics,
+            &mut budget,
+        );
+        (computed, Vec::new())
+    } else {
+        let mut all_elements = elements.clone();
+        let mut all_declared = declared.clone();
+        for &(kind, index) in &virtual_children {
+            all_elements.push(dom::Element {
+                name: String::new(),
+                attributes: Vec::new(),
+                parent: Some(index),
+                svg: None,
+                previous: None,
+                children: Vec::new(),
+                line: elements[index].line,
+            });
+            all_declared.push(pseudo_rules[kind][index].clone());
+        }
+        let mut computed = build::compute(
+            &all_elements,
+            &all_declared,
+            default_font_family,
+            &mut diagnostics,
+            &mut budget,
+        );
+        let virtual_styles = computed.split_off(elements.len());
+        (computed, virtual_styles)
+    };
+    let mut pseudo = build::PseudoStyles::default();
+    for (&(kind, index), style) in virtual_children.iter().zip(pseudo_styles) {
+        let content = pseudo_rules[kind][index]
+            .get("content")
+            .and_then(|content| build::generated(&content.value, &elements[index]));
+        let target = match kind {
+            0 => &mut pseudo.marker,
+            1 => &mut pseudo.first_letter,
+            _ => &mut pseudo.first_line,
+        };
+        target.insert(index, (style, content));
+    }
 
     if budget.spent() {
         too_many_styles(&mut diagnostics);
@@ -543,8 +657,27 @@ fn compile_within(
     } else {
         1.0
     };
-    if quirks && let Some(body) = body {
-        build::discard_quirky_top_margins(body, &elements, &declared, &before, &mut computed);
+    if quirks {
+        // The default margins at the edges of the body and of each table cell are dropped.
+        let containers: Vec<usize> = (0..elements.len())
+            .filter(|&index| {
+                Some(index) == body
+                    || (matches!(elements[index].name.as_str(), "td" | "th")
+                        && computed[index].get("display") == Some("table-cell"))
+            })
+            .collect();
+        for container in containers {
+            for edge in [build::Edge::Top, build::Edge::Bottom] {
+                build::discard_quirky_margins(
+                    container,
+                    edge,
+                    &elements,
+                    &declared,
+                    &before,
+                    &mut computed,
+                );
+            }
+        }
     }
     let mut notes = HashMap::new();
     let mut footnote_count = 0;
@@ -701,6 +834,7 @@ fn compile_within(
         svg_rasters: svg::Rasters::new(&elements),
         list_items_before: Default::default(),
         sources: recording.is_some(),
+        pseudo: &pseudo,
     };
     let built = build::NodeBudget::start(node_limit);
     let named = computed.iter().any(|style| style.get("page").is_some_and(|name| name != "auto"));
@@ -904,6 +1038,9 @@ fn compile_within(
         document.insert("created".into(), created.clone());
     }
 
+    // As Chromium prints, content wider than the page is drawn smaller to fit it.
+    document.insert("shrinkToFit".into(), Value::Bool(true));
+
     let mut layout = build::node("document", document, page_nodes);
 
     if let Some(recording) = recording.as_deref_mut() {
@@ -982,6 +1119,9 @@ fn inherit_root(root: &Computed, style: &mut Map<String, Value>) {
     if let Some(color) = root.get("color") {
         style.insert("color".into(), json!(color));
     }
+
+    // As in a browser, a word too wide for its line overflows unless CSS lets it break.
+    style.insert("overflowWrap".into(), json!(build::overflow_wrap(root)));
 }
 
 /// The page size and margins `@page` sets, in points: top, right, bottom, left.
@@ -1420,6 +1560,7 @@ fn margin_boxes(
             let mut placed = Map::new();
 
             placed.insert("fixed".into(), Value::Bool(true));
+            placed.insert("pageMargin".into(), Value::Bool(true));
             placed.insert("style".into(), Value::Object(place));
             if let Some((name, mode)) = dynamic {
                 placed.insert("runningContent".into(), json!([name, mode.unwrap_or("first")]));
@@ -1910,9 +2051,11 @@ mod tests {
              <ol><li>a<li style='display: block'>b<p style='display: list-item'>c</p><li>d</ol>
              <ol start=2><li>a<li><ol start=9><li>inner<li>inner</ol><li>c</ol>",
         );
+        // Each marker ends with a no-break space, the gap before its item.
         let numbers: Vec<&str> = all(&body, &|node| node["properties"]["role"] == "label")
             .iter()
             .filter_map(|label| label["children"][0].as_str())
+            .map(|number| number.trim_end_matches('\u{a0}'))
             .collect();
 
         assert_eq!(
@@ -2015,6 +2158,40 @@ mod tests {
                 None => assert_eq!(top(0), None),
             }
             assert!((top(1).unwrap() - 15.96).abs() < 0.01);
+        }
+    }
+
+    #[test]
+    fn quirks_mode_cells_drop_default_edge_margins() {
+        let markup = "<body style='font-size:10pt'><div style='font-size:14pt; font-weight:bold'>\
+             <table><tr><td><p>One</p><p>Two</p></td><td><p style='margin-top:9pt'>Own</p></td>\
+             </tr></table></div></body>";
+        for (html, quirks) in
+            [(markup.to_owned(), true), (format!("<!doctype html>{markup}"), false)]
+        {
+            let (body, _) = compiled(&html);
+            let texts = |word: &str| {
+                all(&body, &|node| {
+                    node["type"] == "text"
+                        && node["children"].as_array().is_some_and(|children| {
+                            children.iter().any(|child| child.as_str() == Some(word))
+                        })
+                })
+            };
+            let one = &texts("One")[0]["properties"]["style"];
+            let two = &texts("Two")[0]["properties"]["style"];
+            let own = &texts("Own")[0]["properties"]["style"];
+            if quirks {
+                // The default margins at a cell's edges are dropped; the ones between paragraphs
+                // and an author's own stay.
+                assert_eq!(one.get("marginTop"), None, "{one}");
+                assert_eq!(two.get("marginBottom"), None, "{two}");
+                assert_eq!(one["marginBottom"], json!(14.0), "{one}");
+                assert_eq!(own["marginTop"], json!(9.0), "{own}");
+            } else {
+                assert_eq!(one["marginTop"], json!(14.0), "{one}");
+                assert_eq!(two["marginBottom"], json!(14.0), "{two}");
+            }
         }
     }
 
@@ -2217,7 +2394,11 @@ mod tests {
         assert_eq!(cells[0]["properties"]["style"]["minWidth"], "auto");
         assert_eq!(cells[1]["properties"]["style"]["minWidth"], "auto");
         assert_eq!(cells[2]["properties"]["style"].get("minWidth"), None);
-        assert!(body.to_string().contains("1\u{a0}010,00\u{a0}EUR"), "{body}");
+        // The words keep plain spaces, which copy as Chromium's do; the style keeps them on one
+        // line.
+        assert!(body.to_string().contains("1 010,00 EUR"), "{body}");
+        let kept = all(&body, &|node| node["properties"]["style"]["whiteSpace"] == "nowrap");
+        assert_eq!(kept.len(), 1, "{body}");
     }
 
     #[test]
@@ -3317,7 +3498,10 @@ mod tests {
         };
 
         assert_eq!(style_of("Clamp inherited"), clamp(2));
-        assert_eq!(style_of("Overflow inherited"), clamp(1));
+        // The last paragraph of a quirks-mode body drops its default bottom margin.
+        let mut last = clamp(1);
+        last.as_object_mut().expect("a style").shift_remove("marginBottom");
+        assert_eq!(style_of("Overflow inherited"), last);
         // The box that holds the paragraphs takes no clamp of its own.
         assert_eq!(ignored(&codes).len(), 1, "{codes:?}");
         assert!(ignored(&codes)[0].contains("line-clamp: 2 has no effect here"), "{codes:?}");
@@ -3854,5 +4038,458 @@ mod tests {
         assert_eq!(around[0]["properties"]["style"]["marginTop"], json!(9.0));
         assert_eq!(around[0]["properties"]["break"], json!(true));
         assert!(ignored_html(&codes).is_empty(), "{codes:?}");
+    }
+
+    #[test]
+    fn date_time_and_number_inputs_become_text_fields() {
+        // Each prints its value as Chromium shows it in an en-US locale.
+        for (kind, value, shown) in [
+            ("date", "2026-12-08", "12/08/2026"),
+            ("time", "14:30", "02:30 PM"),
+            ("time", "00:05:09", "12:05:09 AM"),
+            ("datetime-local", "2026-12-08T09:15", "12/08/2026, 09:15 AM"),
+            ("month", "2026-12", "December 2026"),
+            ("week", "2026-W49", "Week 49, 2026"),
+            ("number", "1250.5", "1250.5"),
+            // A value the control does not take is dropped, as the browser sanitizes it.
+            ("date", "8 Dec", ""),
+            ("time", "2026-12-08", ""),
+        ] {
+            let (body, codes) =
+                compiled(&format!("<input name='when' type='{kind}' value='{value}'>"));
+            let fields = all(&body, &|node| node["type"] == "field");
+
+            assert_eq!(fields.len(), 1, "{kind}: {body}");
+            assert_eq!(fields[0]["properties"]["kind"], "text", "{kind}");
+            assert_eq!(fields[0]["properties"]["value"], shown, "{kind} {value}");
+            assert!(ignored_html(&codes).is_empty(), "{kind}: {codes:?}");
+        }
+    }
+
+    #[test]
+    fn empty_controls_print_chromium_masks_and_placeholders_without_a_value() {
+        let (body, _) = compiled(
+            "<input name='d' type='date'><input name='t' type='time'>\
+             <input name='l' type='datetime-local'><input name='m' type='month'>\
+             <input name='w' type='week'><input name='n' placeholder='Your name'>\
+             <textarea name='x' placeholder='Notes'></textarea><input name='f' type='date' value='2026-12-08' placeholder='p'>",
+        );
+        let fields = all(&body, &|node| node["type"] == "field");
+        let shown: Vec<(Value, Value, Value)> = fields
+            .iter()
+            .map(|field| {
+                let properties = &field["properties"];
+                (
+                    properties["value"].clone(),
+                    properties["placeholder"].clone(),
+                    properties["placeholderColor"].clone(),
+                )
+            })
+            .collect();
+
+        // Date and time controls show their masks in the text colour; a placeholder is grey,
+        // the engine's default. Neither is the field's value.
+        let mask = |text: &str| (json!(""), json!(text), json!([0, 0, 0]));
+        assert_eq!(shown[0], mask("mm/dd/yyyy"));
+        assert_eq!(shown[1], mask("--:-- --"));
+        assert_eq!(shown[2], mask("mm/dd/yyyy, --:-- --"));
+        assert_eq!(shown[3], mask("--------- ----"));
+        assert_eq!(shown[4], mask("Week --, ----"));
+        assert_eq!(shown[5], (json!(""), json!("Your name"), Value::Null));
+        assert_eq!(shown[6], (json!(""), json!("Notes"), Value::Null));
+        // A control with a value shows the value alone.
+        assert_eq!(shown[7], (json!("12/08/2026"), Value::Null, Value::Null));
+    }
+
+    #[test]
+    fn an_input_with_no_printed_form_is_reported() {
+        let (body, codes) = compiled("<input name='shade' type='color' value='#ff0000'>");
+
+        assert!(all(&body, &|node| node["type"] == "field").is_empty(), "{body}");
+        assert_eq!(ignored_html(&codes).len(), 1, "{codes:?}");
+        assert!(ignored_html(&codes)[0].contains("type=\"color\""), "{codes:?}");
+
+        // Hidden values and passwords stay out on purpose, without a finding.
+        let (_, codes) = compiled(
+            "<input name='token' type='hidden' value='1'><input name='p' type='password'>",
+        );
+
+        assert!(ignored_html(&codes).is_empty(), "{codes:?}");
+    }
+
+    #[test]
+    fn inline_children_of_flex_and_grid_containers_are_items_of_their_own() {
+        let (body, _) = compiled(
+            "<div style='display:flex; justify-content:space-between'>\
+             <span>Left</span><span style='display:inline-block'>Right</span></div>",
+        );
+        let rows =
+            all(&body, &|node| node["properties"]["style"]["justifyContent"] == "space-between");
+
+        assert_eq!(rows.len(), 1, "{body}");
+        let items = rows[0]["children"].as_array().expect("items");
+        assert_eq!(items.len(), 2, "{body}");
+        assert_eq!(items[0]["children"], json!(["Left"]), "{body}");
+        assert_eq!(items[1]["children"], json!(["Right"]), "{body}");
+
+        let (body, _) = compiled(
+            "<div style='display:grid; grid-template-columns: 1fr 1fr'>\
+             <span>One</span><span>Two</span><span>Three</span><span>Four</span></div>",
+        );
+        let rows = all(&body, &|node| node["properties"]["style"]["flexDirection"] == "row");
+
+        assert_eq!(rows.len(), 2, "{body}");
+        assert_eq!(rows[1]["children"][0]["children"], json!(["Three"]), "{body}");
+
+        // A link that becomes an item keeps its target.
+        let (body, _) = compiled(
+            "<nav style='display:flex'><a href='https://example.org'>Home</a><a href='#x'>Next</a></nav>",
+        );
+        let links = all(&body, &|node| node["properties"]["href"] == "https://example.org");
+
+        assert_eq!(links.len(), 1, "{body}");
+    }
+
+    #[test]
+    fn auto_grid_tracks_take_their_content_width_beside_fr_tracks() {
+        let (body, _) = compiled(
+            "<div style='display:grid; grid-template-columns: 1fr auto'><div>Description</div><div>12.00</div></div>",
+        );
+        let rows = all(&body, &|node| node["properties"]["style"]["flexDirection"] == "row");
+
+        assert_eq!(rows.len(), 1, "{body}");
+        assert_eq!(rows[0]["children"][0]["properties"]["style"]["flex"], json!("1 1 0"));
+        assert_eq!(rows[0]["children"][1]["properties"]["style"]["flex"], json!("0 1 auto"));
+
+        // With no fr track, auto tracks share the free space, sized from their content.
+        let (body, _) = compiled(
+            "<div style='display:grid; grid-template-columns: repeat(2, auto)'><div>a</div><div>b</div></div>",
+        );
+        let rows = all(&body, &|node| node["properties"]["style"]["flexDirection"] == "row");
+
+        assert_eq!(rows[0]["children"][1]["properties"]["style"]["flex"], json!("1 1 auto"));
+    }
+
+    /// The strings of a compiled body, in order.
+    fn strings(body: &Value) -> Vec<String> {
+        fn walk(value: &Value, out: &mut Vec<String>) {
+            match value {
+                Value::String(text) => out.push(text.clone()),
+                Value::Array(items) => items.iter().for_each(|item| walk(item, out)),
+                Value::Object(map) => {
+                    if let Some(children) = map.get("children") {
+                        walk(children, out);
+                    }
+                }
+                _ => {}
+            }
+        }
+        let mut out = Vec::new();
+        walk(&body["layout"], &mut out);
+        out
+    }
+
+    #[test]
+    fn inline_blocks_with_a_box_keep_their_border_width_and_padding() {
+        let (body, codes) = compiled(
+            "<p>Status: <span style='display:inline-block; width:80pt; border:1pt solid black; \
+             padding:2pt'>Paid</span> today</p>",
+        );
+        let boxes = all(&body, &|node| node["properties"]["style"]["width"] == json!(80.0));
+
+        assert_eq!(boxes.len(), 1, "{body}");
+        let style = &boxes[0]["properties"]["style"];
+        assert!(style.get("borderTop").or(style.get("border")).is_some(), "{style}");
+        assert_eq!(style["paddingTop"], json!(2.0), "{style}");
+        assert!(codes.iter().all(|code| !code.contains("inline-block")), "{codes:?}");
+        assert_eq!(strings(&body), ["Status:", "Paid", "today"], "{body}");
+        // The spaces around the box are kept as its margins.
+        assert!(style["marginLeft"].as_f64().is_some_and(|margin| margin > 0.0), "{style}");
+        assert!(style["marginRight"].as_f64().is_some_and(|margin| margin > 0.0), "{style}");
+    }
+
+    #[test]
+    fn a_list_type_attribute_sets_the_marker_below_author_rules() {
+        let (body, _) = compiled(
+            "<ol type='a'><li>x</li><li>y</li></ol><ol type='I'><li>z</li></ol>\
+             <style>ol.c { list-style-type: decimal }</style><ol type='a' class='c'><li>w</li></ol>",
+        );
+        let text = strings(&body).join("|");
+
+        assert!(text.contains("a.") && text.contains("b."), "{text}");
+        assert!(text.contains("I."), "{text}");
+        assert!(text.contains("1.|w") || text.contains("1. |w") || text.contains("1."), "{text}");
+        assert!(!text.contains("a.|w"), "{text}");
+    }
+
+    #[test]
+    fn a_table_footer_written_before_the_body_is_drawn_after_it() {
+        let (body, _) = compiled(
+            "<table><thead><tr><th>Head</th></tr></thead><tfoot><tr><td>Total</td></tr></tfoot>\
+             <tbody><tr><td>Row one</td></tr><tr><td>Row two</td></tr></tbody></table>",
+        );
+        let text: Vec<String> =
+            strings(&body).into_iter().filter(|text| !text.trim().is_empty()).collect();
+
+        assert_eq!(text, ["Head", "Row one", "Row two", "Total"], "{body}");
+    }
+
+    #[test]
+    fn a_control_smaller_than_a_widget_is_drawn_at_the_least_size() {
+        let (body, _) = compiled(
+            "<input type='checkbox' name='tiny' style='width:8pt;height:8pt'>\
+             <input name='huge' style='width:2000pt'>",
+        );
+        let fields = all(&body, &|node| node["type"] == "field");
+
+        assert_eq!(fields[0]["properties"]["style"]["width"], json!(12.0), "{body}");
+        assert_eq!(fields[0]["properties"]["style"]["height"], json!(12.0), "{body}");
+        assert_eq!(fields[1]["properties"]["style"]["width"], json!(750.0), "{body}");
+    }
+
+    #[test]
+    fn controls_without_a_name_print_as_fields_of_their_own() {
+        let (body, codes) = compiled(
+            "<label>Name <input type='text' value='Jane'></label><input id='city' value='Rome'>\
+             <input type='text' value='Ann'><textarea>Notes</textarea><input type='checkbox' checked>",
+        );
+        let fields = all(&body, &|node| node["type"] == "field");
+        let names: Vec<&str> =
+            fields.iter().filter_map(|field| field["properties"]["name"].as_str()).collect();
+
+        assert_eq!(fields.len(), 5, "{body}");
+        assert_eq!(fields[0]["properties"]["value"], "Jane", "{body}");
+        // An id names the field; otherwise each control takes a name no other has.
+        assert_eq!(names[1], "city", "{names:?}");
+        let mut unique = names.clone();
+        unique.sort_unstable();
+        unique.dedup();
+        assert_eq!(unique.len(), 5, "{names:?}");
+        assert!(ignored_html(&codes).is_empty(), "{codes:?}");
+
+        let (body, _) =
+            compiled("<input type='submit' value='Send'><input type='hidden' value='1'>");
+        assert!(all(&body, &|node| node["type"] == "field").is_empty(), "{body}");
+    }
+
+    #[test]
+    fn common_font_names_stand_for_the_standard_families() {
+        for family in ["Times", "Times New Roman", "Arial", "Courier New"] {
+            let (_, codes) = compiled(&format!("<p style=\"font-family: '{family}'\">x</p>"));
+
+            assert!(
+                codes.iter().all(|code| !code.starts_with("font_substituted")),
+                "{family}: {codes:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn not_takes_structural_pseudo_classes_and_is_and_where_expand() {
+        let (body, codes) = compiled(
+            "<style>li:not(:last-child) { color: #ff0000 } p:not(:nth-child(2n)) { color: #0000ff }
+               :is(h2, h3) { color: #00ff00 } ul:where(.a, .b) li { font-weight: bold }</style>
+             <ul class='b'><li>a</li><li>b</li><li>c</li></ul><div><p>1</p><p>2</p><p>3</p></div>
+             <h2>Two</h2><h3>Three</h3>",
+        );
+        let colored = |color: &str| {
+            all(&body, &|node| node["properties"]["style"]["color"] == color)
+                .iter()
+                .flat_map(|node| strings(&json!({ "layout": node })))
+                .collect::<Vec<_>>()
+        };
+
+        assert!(codes.iter().all(|code| !code.starts_with("ignored_css")), "{codes:?}");
+        assert_eq!(colored("#ff0000"), ["a", "b"], "{body}");
+        assert_eq!(colored("#0000ff"), ["1", "3"], "{body}");
+        assert_eq!(colored("#00ff00"), ["Two", "Three"], "{body}");
+        let bold: Vec<String> =
+            all(&body, &|node| node["properties"]["style"]["fontWeight"] == 700)
+                .iter()
+                .flat_map(|node| strings(&json!({ "layout": node })))
+                .collect();
+        assert_eq!(bold, ["a", "b", "c", "Two", "Three"], "{body}");
+    }
+
+    #[test]
+    fn empty_matches_elements_with_no_children_and_not_empty_the_others() {
+        let (body, codes) = compiled(
+            "<style>td:empty { background-color: #eeeeee } p:not(:empty) { color: #ff0000 }</style>
+             <table><tr><td>One</td><td></td><td> </td></tr></table><p>Full</p><p></p>",
+        );
+
+        assert!(codes.iter().all(|code| !code.starts_with("ignored_css")), "{codes:?}");
+        // Only the cell with nothing in it, not even a space, is empty.
+        let shaded =
+            all(&body, &|node| node["properties"]["style"]["backgroundColor"] == "#eeeeee");
+        assert_eq!(shaded.len(), 1, "{body}");
+        let red: Vec<String> =
+            all(&body, &|node| node["properties"]["style"]["color"] == "#ff0000")
+                .iter()
+                .flat_map(|node| strings(&json!({ "layout": node })))
+                .collect();
+        assert_eq!(red, ["Full"], "{body}");
+    }
+
+    #[test]
+    fn text_indent_moves_the_first_line_of_a_block_in() {
+        let (body, codes) = compiled(
+            "<style>p { text-indent: 2em; font-size: 10pt }</style>\
+             <p>First paragraph</p><div style='text-indent: -15pt'>Block<p>Nested</p></div>\
+             <p style='text-indent: 10%'>Share</p>",
+        );
+        let indents: Vec<Value> =
+            all(&body, &|node| node["properties"]["style"].get("textIndent").is_some())
+                .iter()
+                .map(|node| node["properties"]["style"]["textIndent"].clone())
+                .collect();
+
+        assert!(codes.iter().all(|code| !code.contains("text-indent")), "{codes:?}");
+        // Written where it changes, and inherited by the native tree below: the nested
+        // paragraph's own rule wins over the hanging indent of its block.
+        assert_eq!(indents, [json!(20.0), json!(-15.0), json!(20.0), json!("10%")], "{body}");
+    }
+
+    #[test]
+    fn grid_template_rows_set_the_height_of_each_row() {
+        let (body, codes) = compiled(
+            "<div style='display:grid; grid-template-columns: 1fr 1fr; grid-template-rows: 40pt repeat(2, 20pt)'>\
+             <div>a</div><div>b</div><div>c</div><div>d</div><div>e</div><div>f</div></div>",
+        );
+        let heights: Vec<Value> =
+            all(&body, &|node| node["properties"]["style"]["flexDirection"] == "row")
+                .iter()
+                .map(|row| row["properties"]["style"]["height"].clone())
+                .collect();
+
+        assert!(codes.iter().all(|code| !code.contains("grid-template-rows")), "{codes:?}");
+        assert_eq!(heights, [json!(40.0), json!(20.0), json!(20.0)], "{body}");
+    }
+
+    #[test]
+    fn aspect_ratio_sets_the_height_of_a_box_with_a_width() {
+        let (body, codes) = compiled(
+            "<div style='width: 160pt; aspect-ratio: 16 / 9; background-color: #eeeeee'></div>\
+             <div style='width: 50pt; aspect-ratio: 1; background-color: #dddddd'></div>",
+        );
+
+        assert!(codes.iter().all(|code| !code.contains("aspect-ratio")), "{codes:?}");
+        let wide = all(&body, &|node| node["properties"]["style"]["backgroundColor"] == "#eeeeee");
+        assert_eq!(wide[0]["properties"]["style"]["height"], json!(90.0), "{body}");
+        let square =
+            all(&body, &|node| node["properties"]["style"]["backgroundColor"] == "#dddddd");
+        assert_eq!(square[0]["properties"]["style"]["height"], json!(50.0), "{body}");
+    }
+
+    #[test]
+    fn wrapping_and_flow_values_the_engine_follows_are_not_reported() {
+        let (_, codes) = compiled(
+            "<p style='overflow-wrap: break-word; word-break: normal'>x</p>\
+             <p style='overflow-wrap: anywhere; word-break: break-word'>y</p>\
+             <div style='display:grid; grid-auto-flow: row'><div>z</div></div>",
+        );
+
+        assert!(codes.iter().all(|code| !code.starts_with("ignored_css")), "{codes:?}");
+
+        // Breaking between any two letters, or only between words, is read too.
+        let (body, codes) =
+            compiled("<p style='word-break: break-all'>x</p><p style='word-break: keep-all'>y</p>");
+        assert!(codes.iter().all(|code| !code.contains("word-break")), "{codes:?}");
+        let rules: Vec<Value> =
+            all(&body, &|node| node["properties"]["style"].get("wordBreak").is_some())
+                .iter()
+                .map(|node| node["properties"]["style"]["wordBreak"].clone())
+                .collect();
+        assert_eq!(rules, [json!("break-all"), json!("keep-all")], "{body}");
+    }
+
+    #[test]
+    fn grid_items_span_columns_and_flex_items_follow_their_order() {
+        let (body, codes) = compiled(
+            "<div style='display:grid; grid-template-columns: 1fr 1fr 1fr; gap: 6pt'>\
+             <div style='grid-column: 1 / -1'>Full</div><div style='grid-column: span 2'>Two</div>\
+             <div>One</div><div>Last</div></div>\
+             <div style='display:flex'><div style='order:2'>C</div><div>A</div><div style='order:1'>B</div></div>",
+        );
+        let rows = all(&body, &|node| node["properties"]["style"]["flexDirection"] == "row");
+
+        assert!(codes.iter().all(|code| !code.starts_with("ignored_css")), "{codes:?}");
+        assert_eq!(rows[0]["children"][0]["properties"]["style"]["flex"], json!("3 1 12"));
+        assert_eq!(rows[1]["children"][0]["properties"]["style"]["flex"], json!("2 1 6"));
+        // The last row keeps the two tracks it does not fill.
+        assert_eq!(rows[2]["children"].as_array().map(Vec::len), Some(2), "{body}");
+        assert_eq!(rows[2]["children"][1]["properties"]["style"]["flex"], json!("2 1 6"));
+        let text: Vec<String> = strings(&body).into_iter().skip(4).collect();
+        assert_eq!(text, ["A", "B", "C"], "{body}");
+        assert!(!body.to_string().contains("pjOrder") && !body.to_string().contains("pjGridSpan"));
+    }
+
+    #[test]
+    fn elements_with_the_hidden_attribute_are_not_printed() {
+        let (body, _) = compiled("<p>Shown</p><p hidden>Secret</p><div hidden><p>Also</p></div>");
+
+        assert_eq!(strings(&body), ["Shown"], "{body}");
+    }
+
+    #[test]
+    fn marker_pseudo_elements_style_and_replace_list_markers() {
+        let (body, codes) = compiled(
+            "<style>ol li::marker { color: #ff0000; font-weight: bold } \
+             ul li::marker { content: '→ '; color: #0000ff }</style>\
+             <ol><li>One</li></ol><ul><li>Two</li></ul>",
+        );
+        let labels = all(&body, &|node| node["properties"]["role"] == "label");
+
+        assert!(codes.iter().all(|code| !code.contains("marker")), "{codes:?}");
+        assert_eq!(labels.len(), 2, "{body}");
+        assert_eq!(labels[0]["properties"]["style"]["color"], "#ff0000", "{body}");
+        assert_eq!(labels[0]["properties"]["style"]["fontWeight"], json!(700), "{body}");
+        // A marker with content is that text, in its own colour, in place of the bullet.
+        assert_eq!(labels[1]["children"], json!(["→\u{a0}"]), "{body}");
+        assert_eq!(labels[1]["properties"]["style"]["color"], "#0000ff", "{body}");
+    }
+
+    #[test]
+    fn first_letter_styles_the_first_letter_and_first_line_is_written_for_the_engine() {
+        let (body, codes) = compiled(
+            "<style>p { font-size: 12pt } p.drop::first-letter { font-size: 2em; color: #0000ff } \
+             p.lead::first-line { font-weight: bold; color: #ff0000 }</style>\
+             <p class='drop'>“Hello world</p><p class='lead'>First line of text</p>",
+        );
+
+        assert!(codes.iter().all(|code| !code.contains("first-")), "{codes:?}");
+        // The letter, with the punctuation before it, is a span of its own.
+        let letters = all(&body, &|node| node["properties"]["style"]["color"] == "#0000ff");
+        assert_eq!(letters.len(), 1, "{body}");
+        assert_eq!(letters[0]["children"], json!(["“H"]), "{body}");
+        assert_eq!(letters[0]["properties"]["style"]["fontSize"], json!(24.0), "{body}");
+        // The first line's style goes to the engine, which knows where the line ends.
+        let lead = all(&body, &|node| node["properties"].get("firstLine").is_some());
+        assert_eq!(lead.len(), 1, "{body}");
+        assert_eq!(lead[0]["properties"]["firstLine"]["fontWeight"], json!(700), "{body}");
+        assert_eq!(lead[0]["properties"]["firstLine"]["color"], "#ff0000", "{body}");
+    }
+
+    #[test]
+    fn has_matches_elements_by_their_children_and_descendants() {
+        let (body, codes) = compiled(
+            "<style>div:has(> b) { color: #ff0000 } li:has(.done) { color: #00ff00 } \
+             section:has(h2) p { color: #0000ff }</style>\
+             <div><b>Bold</b></div><div><i><b>Deep</b></i></div>\
+             <ul><li>Open</li><li><span class='done'>Closed</span></li></ul>\
+             <section><h2>Title</h2><p>Para</p></section><section><p>Plain</p></section>",
+        );
+        let colored = |color: &str| {
+            all(&body, &|node| node["properties"]["style"]["color"] == color)
+                .iter()
+                .flat_map(|node| strings(&json!({ "layout": node })))
+                .collect::<Vec<_>>()
+        };
+
+        assert!(codes.iter().all(|code| !code.starts_with("ignored_css")), "{codes:?}");
+        // `>` asks for a child; without it any descendant counts.
+        assert_eq!(colored("#ff0000"), ["Bold"], "{body}");
+        assert_eq!(colored("#00ff00"), ["Closed"], "{body}");
+        assert_eq!(colored("#0000ff"), ["Para"], "{body}");
     }
 }

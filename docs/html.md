@@ -47,12 +47,24 @@ The server admits up to one in-flight binary upload or render per worker.
   headings, `body { margin: 8px }`), `<style>` elements, `stylesheets`, `style` attributes,
   specificity, `!important`, inheritance, `inherit`. Selectors: type, class, id, attribute,
   descendant, child, `:first-child`, `:last-child`, `:only-child`, `:first-of-type`,
-  `:last-of-type` and `:nth-*(an+b)`.
+  `:last-of-type`, `:nth-*(an+b)`, `:empty`, `:not()` with a class or one of those
+  pseudo-classes, `:is()` and `:where()` lists of compound selectors, and `:has()` with
+  descendant or child (`>`) selectors. Pseudo-elements: `::before`, `::after`, `::marker`
+  (style and `content` of list markers), `::first-letter` and `::first-line` (the first line is
+  set in its own style and broken there, as Chromium does).
 - **Boxes.** Block flow with collapsing margins, inline formatting with nested spans, `<br>`,
   white-space collapsing, `display: flex` with its properties, `display: grid` with explicit
-  `grid-template-columns` (`fr`, lengths, percentages, `repeat()`) and `gap`, `position`
+  `grid-template-columns` (`fr`, lengths, percentages, `auto`, `repeat()`), row heights in
+  `grid-template-rows`, `grid-column` spans and `gap`, flex `order`, `display: inline-block` boxes in a line, `position`
   (`absolute`; `fixed` repeats on every page), widths, heights, `box-sizing`, margins, padding,
-  borders on each side, radius, background colour, opacity, `visibility`, `transform`.
+  borders on each side, radius, background colour, opacity, `visibility`, `transform`, and
+  `aspect-ratio` on a box with a width in points. Hidden text is left out of the page, so it
+  cannot be copied or found.
+- **Wide content.** As in Chromium, content wider than the page, such as a table that a long
+  URL widens, shrinks the whole document to fit, by one scale no smaller than two thirds; the
+  page size, margins and `@page` margin boxes stay as they are.
+- **Quirks mode.** Without a doctype, as in Chromium, the default margins at the edges of the
+  body and of table cells are dropped.
 - **Gradients and shadows.** `background-image` (and the image of the `background` shorthand,
   whose colour is read as before) takes one `linear-gradient()` or `radial-gradient()`, written as
   the native `backgroundImage`: angles in `deg`, `grad`, `rad` or `turn` become degrees, `to` a
@@ -75,7 +87,13 @@ The server admits up to one in-flight binary upload or render per worker.
   `inline-block` element, which is set as one) they are reported as `ignored_css` too.
 - **Text.** Font family lists, sizes (keywords, `em`, `rem`, `%`), weights, `italic`,
   `text-decoration`, `text-transform`, `letter-spacing`, `line-height`, `text-align: justify`,
-  `orphans`, `widows`, `white-space: pre`.
+  `text-indent` (lengths, percentages and hanging negative values), `word-spacing`,
+  `word-break` (`break-all`, `keep-all`), `z-index` on positioned boxes, `orphans`, `widows`,
+  `white-space: pre` and `nowrap`. As in
+  Chromium, a word too long for its line stays whole and overflows its box (the check reports
+  it), unless `overflow-wrap: break-word` or `anywhere` (or `word-wrap`, or
+  `word-break: break-word`) lets it break; a slash before a letter, as in a path or URL, is no
+  place to break a line.
 - **Typography.** `text-wrap` (`wrap`, `pretty`, `balance`); `hyphens` (`auto` breaks words at the
   syllables of their `lang`, `manual` only at soft hyphens, `none` also removes the soft hyphens
   from that element's text); `font-feature-settings` (`"tnum" 1`, `"liga" off`, a bare `"smcp"`
@@ -319,14 +337,21 @@ document": the profile requires alternative text, and a chart cannot supply it f
 
 ## Fillable controls
 
-Use named `input`, `textarea` and `select` controls in the native HTML renderer.
+Use `input`, `textarea` and `select` controls in the native HTML renderer. Name them:
+a control without a `name` is named by its `id`, or else by its place in the document.
 Text inputs, checkboxes, radio groups, textareas, dropdowns and list boxes become
-AcroForm widgets. Use `<pressjet-signature name="approval" aria-label="Approval"></pressjet-signature>`
+AcroForm widgets. Number, date, time, month and week inputs become text fields that hold
+their `value`, with dates and times shown as Chromium shows them in English (`12/08/2026`,
+`02:30 PM`, `December 2026`); a value the control does not take is left out. An empty date or
+time control prints Chromium's mask (`mm/dd/yyyy`), and an empty control with a `placeholder`
+prints it in grey; neither becomes the field's value. Other input types, such as `color` or `range`, have no printed form and
+are reported as ignored. Use `<pressjet-signature name="approval" aria-label="Approval"></pressjet-signature>`
 for a blank signature field. Write a `label` with a matching `for` and `id`, or use
 `aria-label` to name a control. Radio widgets use their shared `name` as the group label
 unless they share an explicit `aria-label`. Set `required`, `readonly`, `checked`,
 `selected`, `multiple` and positive `tabindex` as needed. CSS can set widget dimensions
-in points. The PDF carries form values and appearances. Form actions and JavaScript are
+in points, or as a percentage of the containing block. The PDF carries form values and
+appearances. Form actions and JavaScript are
 ignored by the renderer. For `pdf-ua-1` and `pdf-ua-2`, keyboard traversal follows the
 logical order of the form in the document. If you supply `tabindex`, use values that
 follow that order.

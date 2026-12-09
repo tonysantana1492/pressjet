@@ -44,6 +44,8 @@ use crate::layout::tree::{Kind, Node, PageSource, Renumbered};
 
 /// Keeps a node from being cut by a rounding error.
 const SAFETY_THRESHOLD: f32 = 0.001;
+/// How far a last line kept whole may reach into the bottom edge it sits on, beyond that edge.
+const EDGE_SLACK: f32 = 1.0;
 const DEFAULT_WIDOWS: usize = 2;
 const DEFAULT_ORPHANS: usize = 2;
 
@@ -135,7 +137,8 @@ fn line_top(node: &Node, index: usize) -> f32 {
 /// instead of moving on to an identical page.
 fn line_break(node: &Node, height: f32, can_move: bool) -> (usize, bool) {
     let count = node.lines.len();
-    let available = height - node.frame.top;
+    // The lines start below the text's own top padding and border.
+    let available = height - node.frame.top - node.frame.padding[TOP] - node.frame.border[TOP];
     let orphans = node.style.orphans.map_or(DEFAULT_ORPHANS, usize::from);
     let widows = node.style.widows.map_or(DEFAULT_WIDOWS, usize::from);
 
@@ -170,8 +173,11 @@ fn open_top(node: &mut Node) {
     node.frame.top = 0.0;
     // Its size is no longer the one its frame records.
     node.measured = false;
-    // What moves on starts at an unforced cut, whatever break the node started with.
+    // What moves on starts at an unforced cut, whatever break the node started with: a break
+    // re-armed when the node moved on whole was spent on the page it started on, and its side
+    // (`break-before: right`) must not add a blank page before the continuation.
     node.page_break = false;
+    node.forced_start = false;
 }
 
 fn has_content(node: &Node) -> bool {
@@ -204,6 +210,49 @@ fn kept_has_content(node: &Node, cut: &Cut) -> bool {
 
 /// A row is torn when, after the cut, a cell with content keeps none of it on this page while
 /// another cell does.
+/// The bottom padding and border at the end of a node, with those of the boxes inside it that end
+/// there: what may reach past a cut when all the content is above it. A view with a set height
+/// ends in space of its own, which a cut divides like content.
+fn trailing_edge(node: &Node) -> f32 {
+    let frame = &node.frame;
+    let own = frame.padding[BOTTOM] + frame.border[BOTTOM];
+    if node.kind != Kind::View || node.style.height.is_some() || node.style.min_height.is_some() {
+        return own;
+    }
+    let inner_bottom = frame.height - own;
+    let inside = node
+        .children
+        .iter()
+        .filter(|child| flows(child))
+        .map(|child| trailing_edge(child) - (inner_bottom - (child.frame.top + child.frame.height)))
+        .fold(0.0, f32::max);
+    own + inside
+}
+
+/// Whether a view's cut keeps all its children whole on this page, at least one of them content
+/// that flows, so that nothing but the view's bottom edge would move on.
+fn keeps_every_child(view: &Node, cut: &Cut) -> bool {
+    let Cut::View { plan, .. } = cut else { return false };
+
+    // A child cut below all its content (a text cut after its last line, a view by this same
+    // rule) is whole as well: only its own bottom edge would move on.
+    let whole = |fate: &Fate, child: &Node| match fate {
+        Fate::Stays | Fate::Repeats => true,
+        Fate::Cut(Cut::Text { kept }) => *kept >= child.lines.len(),
+        Fate::Cut(cut @ Cut::View { .. }) => keeps_every_child(child, cut),
+        Fate::MovesOn { .. } => false,
+    };
+
+    plan.fates.len() >= view.children.len()
+        && plan.repeated_after.is_empty()
+        && plan.fates.iter().zip(&view.children).all(|(fate, child)| whole(fate, child))
+        && plan
+            .fates
+            .iter()
+            .zip(&view.children)
+            .any(|(fate, child)| !matches!(fate, Fate::Repeats) && flows(child))
+}
+
 fn tears_row(row: &Node, cut: &Cut) -> bool {
     let Cut::View { plan, .. } = cut else { return false };
 
@@ -470,6 +519,20 @@ fn plan_fits(
             let (cut, relaxed) =
                 plan_split(child, height, content_area, can_move, page_has_content);
 
+            // Every child stays: only the view's own bottom padding and border reach past the
+            // cut. Chromium does not start a fragment for that edge alone; a piece holding no
+            // content would carry a table's repeated header onto a page of its own.
+            if keeps_every_child(child, &cut)
+                && top + node_height - height <= trailing_edge(child) + EDGE_SLACK
+            {
+                plan.note(index, Reason::ViewChildren, remaining, node_height);
+                plan.fates.push(Fate::Stays);
+                page_has_flow = true;
+                page_has_content |= flows(child);
+
+                continue;
+            }
+
             // A cut that keeps nothing here moves the node whole: a text cut above its first
             // line, or a view whose children all move on. Cutting it would leave an empty
             // piece on this page and drop its top padding and border on the next.
@@ -582,6 +645,17 @@ fn cut_text(mut node: Node, kept: usize) -> (Node, Node) {
     staying.frame.height = kept_height;
     staying.lines = node.lines[..kept].into();
     staying.lines_kept = true;
+
+    // A set height is divided: the kept lines end the first piece, and the rest of the height
+    // goes on with the rest of the text, so neither piece reaches past its page.
+    if let Some(set) = node.style.height {
+        let used = kept_height + node.frame.padding[TOP] + node.frame.border[TOP];
+        staying.style.height = None;
+        node.style.height = match set {
+            Length::Points(points) => Some(Length::Points((points - used).max(0.0))),
+            _ => None,
+        };
+    }
 
     open_top(&mut node);
     node.frame.height -= kept_height;
@@ -972,6 +1046,33 @@ pub struct LaidPage {
     pub width: f32,
     pub height: f32,
     pub node: Node,
+    /// The scale the page's content is drawn at, about the corner of its content box: below 1
+    /// when the document shrinks content wider than the page to fit.
+    pub scale: f32,
+}
+
+impl LaidPage {
+    /// The corner of the page's content box, which a shrunk page scales about.
+    pub(crate) fn content_origin(&self) -> (f32, f32) {
+        let frame = &self.node.frame;
+        (frame.padding[LEFT] + frame.border[LEFT], frame.padding[TOP] + frame.border[TOP])
+    }
+
+    /// Where a point laid out on the page is drawn.
+    pub fn map(&self, x: f32, y: f32) -> (f32, f32) {
+        let (left, top) = self.content_origin();
+        (left + (x - left) * self.scale, top + (y - top) * self.scale)
+    }
+
+    /// The matrix that draws the page's content, `[a, b, c, d, e, f]`, when it is scaled.
+    pub fn content_matrix(&self) -> Option<[f32; 6]> {
+        if self.scale == 1.0 {
+            return None;
+        }
+        let (left, top) = self.content_origin();
+        let scale = self.scale;
+        Some([scale, 0.0, 0.0, scale, left * (1.0 - scale), top * (1.0 - scale)])
+    }
 }
 
 /// Lays out one source page and returns the pages it becomes.
@@ -1000,7 +1101,7 @@ fn paginate_untimed(
     maximum_pages: usize,
     reach: Reach,
 ) -> Result<Vec<LaidPage>, String> {
-    let PageSource { width, height, mut node } = source;
+    let PageSource { width, height, mut node, .. } = source;
     let base_geometry = (width, height, node.style.padding);
     let template_index =
         node.children.iter().position(|child| child.paged_flags & super::paged::FOOTNOTE_AREA != 0);
@@ -1039,7 +1140,7 @@ fn paginate_untimed(
             blank.child_scan = ChildScan::of(&blank.children, &blank.style);
             blank.resolve_page_numbers(page_number, page_number, false);
             layout_page(&mut blank, width, height, Some(height))?;
-            pages.push(LaidPage { width, height, node: blank });
+            pages.push(LaidPage { width, height, node: blank, scale: 1.0 });
             if pages.len() >= maximum_pages {
                 return Err("PDF page budget exceeded".into());
             }
@@ -1055,7 +1156,7 @@ fn paginate_untimed(
         if !page.wrap {
             page.resolve_page_numbers(page_number, page_number, false);
             layout_page(&mut page, width, height, Some(height))?;
-            pages.push(LaidPage { width, height, node: page });
+            pages.push(LaidPage { width, height, node: page, scale: 1.0 });
 
             break;
         }
@@ -1086,7 +1187,7 @@ fn paginate_untimed(
         } else {
             None
         };
-        pages.push(LaidPage { width, height, node: current });
+        pages.push(LaidPage { width, height, node: current, scale: 1.0 });
 
         if let Some(mut note) = continuation {
             let template = template.as_ref().ok_or("Missing footnote area")?;
@@ -1120,7 +1221,7 @@ fn paginate_untimed(
                 continuation_page.children.push_back(part.node);
                 continuation_page.child_scan =
                     ChildScan::of(&continuation_page.children, &continuation_page.style);
-                pages.push(LaidPage { width, height, node: continuation_page });
+                pages.push(LaidPage { width, height, node: continuation_page, scale: 1.0 });
                 let Some(rest) = part.remainder else { break };
                 note = rest;
             }
@@ -1955,7 +2056,7 @@ mod tests {
         let whole = pages(vec![paragraph.clone()]);
         let alone = &whole[0].node.children[0];
         let block = alone.text.as_ref().expect("a text block");
-        let all = block.lines(text_width(alone), alone.text_align(), alone.text_wrap(), None);
+        let all = block.lines(text_width(alone), 0.0, alone.text_align(), alone.text_wrap(), None);
         let last = alone.lines.last().expect("the kept lines");
 
         assert!(all.len() > 5);
@@ -1992,6 +2093,7 @@ mod tests {
         let block = first.text.as_ref().expect("a text block");
         let shared = block.lines(
             text_width(first),
+            0.0,
             first.text_align(),
             first.text_wrap(),
             first.line_clamp(),
@@ -2006,8 +2108,13 @@ mod tests {
         let (staying, moved) = (&laid[0].node.children[1], &laid[1].node.children[0]);
         let copy = &laid[1].node.children[1];
         let block = staying.text.as_ref().expect("a text block");
-        let shared =
-            block.lines(text_width(copy), copy.text_align(), copy.text_wrap(), copy.line_clamp());
+        let shared = block.lines(
+            text_width(copy),
+            0.0,
+            copy.text_align(),
+            copy.text_wrap(),
+            copy.line_clamp(),
+        );
         let kept = staying.lines.len();
 
         assert!(kept >= 2 && moved.lines.len() >= 2);

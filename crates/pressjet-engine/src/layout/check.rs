@@ -856,6 +856,11 @@ struct Inspector<'a> {
     /// Barcodes and everything else that puts ink on the page being visited, by node id.
     barcodes: Vec<(Rect, u32)>,
     marks: Vec<(Rect, u32)>,
+    /// Set while visiting the rows of a table grid, and then the cells of one such row.
+    in_grid: bool,
+    grid_row_holds: bool,
+    /// The scale a shrunk page draws its content at, taken by its page node.
+    page_content: Option<[f32; 6]>,
 }
 
 const IDENTITY: [f32; 6] = [1.0, 0.0, 0.0, 1.0, 0.0, 0.0];
@@ -1274,7 +1279,12 @@ impl Inspector<'_> {
                 // chart's own view, which takes the width of the view that holds the chart.
                 let chart_box = generated && self.pointers.chart(holder.id) == Some(holder.id);
 
-                holder.kind == Kind::View && !node.style.absolute && (!generated || chart_box)
+                // The cells of a table grid's row are placed on the grid, and one that spans rows
+                // reaches past the row that holds it by design.
+                holder.kind == Kind::View
+                    && !node.style.absolute
+                    && (!generated || chart_box)
+                    && !self.grid_row_holds
             }) {
                 let over = rect.beyond(&holder_rect);
                 let passes = over.map(|amount| amount > TOLERANCE);
@@ -1349,9 +1359,20 @@ impl Inspector<'_> {
         let own = Rect { left: x, top: y, right: x + frame.width, bottom: y + frame.height }
             .mapped(self.matrix);
 
+        // A shrunk page's content is checked where it is drawn; its margin boxes keep their size.
+        let base = self.matrix;
+        let content = if node.kind == Kind::Page { self.page_content.take() } else { None };
+        let saved = (self.in_grid, self.grid_row_holds);
+        self.grid_row_holds = self.in_grid;
+        self.in_grid = node.table_grid.is_some();
         for child in &node.children {
+            self.matrix = match content {
+                Some(content) if !child.page_margin => compose(base, content),
+                _ => base,
+            };
             self.visit(child, (x, y), Some((node, own)), outside, whole);
         }
+        (self.in_grid, self.grid_row_holds) = saved;
 
         self.matrix = outer;
     }
@@ -1469,6 +1490,9 @@ fn inspect(
         matrix: IDENTITY,
         barcodes: Vec::new(),
         marks: Vec::new(),
+        in_grid: false,
+        grid_row_holds: false,
+        page_content: None,
     };
     let mut summaries = Vec::new();
     // The shadow masks of the pages so far, as the painter counts them, and the shadows it leaves
@@ -1485,6 +1509,7 @@ fn inspect(
 
         inspector.page = number;
         inspector.sheet = Rect { left: 0.0, top: 0.0, right: page.width, bottom: page.height };
+        inspector.page_content = page.content_matrix();
         inspector.visit(&page.node, (0.0, 0.0), None, [false; 4], false);
         inspector.covered_barcodes();
         if blurred_shadows {
@@ -2719,7 +2744,21 @@ mod tests {
             serde_json::from_str(&std::fs::read_to_string(path).expect("a fixture")).expect("JSON")
         };
 
-        assert_eq!(report(&fixture("defects.document.json")), fixture("defects.report.json"));
+        let found = report(&fixture("defects.document.json"));
+        // `PRESSJET_UPDATE_GOLDEN=1` writes the report again, for a change that moves it.
+        if std::env::var_os("PRESSJET_UPDATE_GOLDEN").is_some() {
+            let path =
+                format!("{}/../../spec/fixtures/defects.report.json", env!("CARGO_MANIFEST_DIR"));
+            // In the fixture's own layout: four spaces a level.
+            let mut text = Vec::new();
+            let formatter = serde_json::ser::PrettyFormatter::with_indent(b"    ");
+            let mut writer = serde_json::Serializer::with_formatter(&mut text, formatter);
+            serde::Serialize::serialize(&found, &mut writer).expect("JSON");
+            text.push(b'\n');
+            std::fs::write(path, text).expect("the fixture is written");
+        }
+
+        assert_eq!(found, fixture("defects.report.json"));
     }
 
     #[test]

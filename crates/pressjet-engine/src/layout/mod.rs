@@ -105,7 +105,35 @@ pub(crate) fn anchors(pages: &[LaidPage]) -> Vec<Anchor> {
     let mut found = Vec::new();
 
     for (page, laid) in pages.iter().enumerate() {
-        visit(&laid.node, 0.0, 0.0, page, &mut seen, &mut found);
+        let node = &laid.node;
+        let (left, top) = (node.frame.left, node.frame.top);
+        if let Some(name) = &node.anchor
+            && seen.insert(name.clone())
+        {
+            found.push(Anchor {
+                node_id: node.id,
+                name: name.clone(),
+                page,
+                left,
+                top,
+                width: node.frame.width,
+                height: node.frame.height,
+            });
+        }
+        for child in &node.children {
+            let start = found.len();
+            visit(child, left, top, page, &mut seen, &mut found);
+            // On a shrunk page, an anchor is where its node is drawn; margin boxes keep their
+            // size.
+            if child.page_margin {
+                continue;
+            }
+            for anchor in &mut found[start..] {
+                (anchor.left, anchor.top) = laid.map(anchor.left, anchor.top);
+                anchor.width *= laid.scale;
+                anchor.height *= laid.scale;
+            }
+        }
     }
 
     found
@@ -192,7 +220,14 @@ fn signing_boxes(pages: &[LaidPage]) -> Result<Vec<SigningField>, String> {
 
     let mut fields = Vec::new();
     for (index, page) in pages.iter().enumerate() {
+        let start = fields.len();
         visit(&page.node, (0.0, 0.0), index + 1, false, &mut fields)?;
+        // On a shrunk page, a signing box is where its node is drawn.
+        for (_, field) in &mut fields[start..] {
+            (field.x, field.y) = page.map(field.x, field.y);
+            field.width *= page.scale;
+            field.height *= page.scale;
+        }
     }
     let sizes: Vec<(f32, f32)> = pages.iter().map(|page| (page.width, page.height)).collect();
     validate_signing_fields(fields, &sizes)
@@ -2693,5 +2728,569 @@ mod tests {
         let image = image::load_from_memory(&preview.pages[0].png).expect("a PNG").to_rgb8();
 
         assert_eq!(image.get_pixel(x as u32, y as u32).0, [0x25, 0x63, 0xeb]);
+    }
+}
+
+/// HTML that Chromium lays out one way and the compiler and engine once did another.
+#[cfg(test)]
+mod chromium_parity {
+    use lopdf::{Document, Object};
+    use serde_json::json;
+
+    use crate::limits::Limits;
+
+    const LIMITS: Limits = Limits {
+        maximum_pages: 40,
+        maximum_pixels: 4_000_000,
+        maximum_nodes: 20_000,
+        maximum_response_bytes: 1 << 26,
+    };
+
+    fn compiled(html: &str) -> pressjet_html::Compiled {
+        let request = json!({ "version": 1, "html": html });
+        pressjet_html::compile(request.as_object().expect("an object"), &crate::font_families())
+            .expect("compiled")
+    }
+
+    fn pdf(html: &str) -> Result<Vec<u8>, String> {
+        let compiled = compiled(html);
+        super::generate(compiled.body.get("layout"), compiled.body.get("fonts"), &LIMITS)
+    }
+
+    /// The width of each widget annotation on the first page.
+    fn widget_widths(pdf: &[u8]) -> Vec<f32> {
+        let document = Document::load_mem(pdf).expect("a PDF");
+        let page = *document.get_pages().values().next().expect("a page");
+        let page = document.get_dictionary(page).expect("page dictionary");
+        let (_, annotations) =
+            document.dereference(page.get(b"Annots").expect("annotations")).expect("array");
+        annotations
+            .as_array()
+            .expect("annotations")
+            .iter()
+            .map(|annotation| {
+                let (_, annotation) = document.dereference(annotation).expect("annotation");
+                let rect = annotation.as_dict().expect("widget").get(b"Rect").expect("rect");
+                let rect: Vec<f32> = rect
+                    .as_array()
+                    .expect("rect")
+                    .iter()
+                    .map(|n| match n {
+                        Object::Real(n) => *n,
+                        Object::Integer(n) => *n as f32,
+                        _ => panic!("rect number"),
+                    })
+                    .collect();
+                rect[2] - rect[0]
+            })
+            .collect()
+    }
+
+    #[test]
+    fn a_percentage_field_width_is_a_share_of_its_container() {
+        let pdf = pdf("<style>@page { size: A5; margin: 30pt } .box { width: 200pt }
+                 input, select { width: 100%; display: block; box-sizing: border-box }</style>
+             <div class='box'><input name='customer'><select name='plan'>
+               <option>A</option><option>B</option></select></div>")
+        .expect("a PDF");
+        let widths = widget_widths(&pdf);
+
+        assert_eq!(widths.len(), 2, "{widths:?}");
+        for width in widths {
+            assert!((width - 200.0).abs() < 0.5, "{width}");
+        }
+    }
+
+    /// The text of each page, line by line.
+    fn pages(html: &str) -> Vec<Vec<String>> {
+        let compiled = compiled(html);
+        super::page_lines(compiled.body.get("layout"), compiled.body.get("fonts"), &LIMITS)
+            .expect("pages")
+    }
+
+    /// The codes `check` reports for the HTML.
+    fn findings(html: &str) -> Vec<String> {
+        let compiled = compiled(html);
+        let report =
+            super::check_layout(compiled.body.get("layout"), compiled.body.get("fonts"), &LIMITS);
+        let list = report.get("findings").or_else(|| report.get("diagnostics"));
+        list.and_then(serde_json::Value::as_array)
+            .expect("a list of findings")
+            .iter()
+            .map(|finding| format!("{}: {}", finding["code"], finding["message"]))
+            .collect()
+    }
+
+    #[test]
+    fn a_chapter_that_breaks_to_a_right_page_continues_on_the_next_page() {
+        let paragraphs: String = (0..14)
+            .map(|index| format!("<p>Paragraph {index} of the chapter, long enough to take a line or two of the page.</p>"))
+            .collect();
+        let html = format!(
+            "<style>@page {{ size: 300pt 300pt; margin: 30pt }}
+             @page :blank {{ @top-center {{ content: 'Blank' }} }}
+             body {{ font: 10pt/1.5 Archivo }} .chapter {{ break-before: right }}</style>
+             <p>Front matter.</p><section class='chapter'><h1>Chapter</h1>{paragraphs}</section>"
+        );
+        let pages = pages(&html);
+
+        // Front matter on page 1, a blank page 2, then the chapter on pages 3 and following.
+        assert!(pages.len() >= 4, "{pages:#?}");
+        assert!(pages[1].iter().any(|line| line.contains("Blank")), "{pages:#?}");
+        for page in &pages[2..] {
+            assert!(!page.iter().any(|line| line.contains("Blank")), "{pages:#?}");
+        }
+    }
+
+    #[test]
+    fn a_table_whose_last_row_ends_at_the_page_bottom_adds_no_page() {
+        let rows: String = (0..19)
+            .map(|index| {
+                format!("<tr><td>E-{index}</td><td>Fault {index}</td><td>Check the cable and restart the sensor.</td></tr>")
+            })
+            .collect();
+        // Moves the table down a little at a time, so that for some spacers its last row ends
+        // at the bottom of the page with only the cells' bottom borders past it.
+        for half_points in 0..=12_u8 {
+            let spacer = f32::from(half_points) / 2.0;
+            let html = format!(
+                "<style>@page {{ size: A5; margin: 50pt 40pt; @bottom-center {{ content: counter(page) }} }}
+                 body {{ margin: 0; font: 9.5pt/1.55 Archivo }}
+                 h2 {{ font-size: 11.5pt; line-height: 1.2; margin: 14pt 0 5pt; break-after: avoid }}
+                 p {{ margin: 0 0 8pt }}
+                 table {{ width: 100%; border-collapse: collapse }}
+                 th {{ text-align: left; font-size: 7pt; border-bottom: 1pt solid black; padding: 0 5pt 3pt }}
+                 td {{ padding: 3.5pt 5pt; border-bottom: 0.5pt solid #e5e5e5; vertical-align: top }}</style>
+                 <section><div style='height: {spacer}pt'></div>
+                 <p>Inspect the sensor every twelve months, or every six months on equipment that is washed down.</p>
+                 <h2>Fault codes</h2>
+                 <table><thead><tr><th>Code</th><th>Fault</th><th>Action</th></tr></thead>
+                 <tbody>{rows}</tbody></table></section>"
+            );
+            let pages = pages(&html);
+
+            // Every page holds rows: none is left with only the repeated header.
+            for page in &pages {
+                assert!(
+                    page.iter().any(|line| line.starts_with("E-")),
+                    "spacer {spacer}: {pages:#?}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn generated_text_and_footnotes_take_the_document_language_for_hyphens() {
+        let html = "<html lang='en'><style>@page { size: A5; margin: 40pt }
+               body { hyphens: auto; font: 10pt/1.5 Archivo }
+               .note { float: footnote }
+               a.see::after { content: ' (page ' target-counter(attr(href), page) ')' }
+               a.toc::before { content: target-text(attr(href)) }
+               a.toc::after { content: leader(dotted) target-counter(attr(href), page) }</style>
+             <p><a class='toc' href='#intro'></a></p>
+             <h1 id='intro'>Introduction</h1>
+             <p>Installation instructions follow.<span class='note'>A supporting footnote with
+               considerably elaborate vocabulary.</span> See <a class='see' href='#intro'>the
+               introduction</a>.</p></html>";
+        let findings = findings(html);
+
+        assert!(
+            !findings.iter().any(|finding| finding.contains("hyphens_without_language")),
+            "{findings:#?}"
+        );
+    }
+
+    #[test]
+    fn a_padded_table_cell_that_wraps_fits_in_its_row() {
+        let html = "<style>@page { size: A5 }
+               body { margin: 0; font: 9.5pt/1.55 Archivo, sans-serif }
+               table { width: 100%; border-collapse: collapse }
+               td { padding: 3.5pt 5pt; border-bottom: 0.5pt solid #e5e5e5; vertical-align: top }</style>
+             <table><tbody>
+               <tr><td>E-302</td><td>No bus termination</td>
+                 <td>Enable DIP switch 4 on the last sensor, then restart.</td></tr>
+               <tr><td>E-401</td><td>Battery fault</td><td>Replace the battery pack.</td></tr>
+             </tbody></table>";
+        let findings = findings(html);
+
+        assert!(
+            !findings.iter().any(|finding| finding.contains("overflows_parent")),
+            "{findings:#?}"
+        );
+        // The cell wraps, so its row is two lines tall and the next row starts below both.
+        let pages = pages(html);
+        assert_eq!(pages[0][1], "termination", "{pages:#?}");
+    }
+
+    #[test]
+    fn a_damaged_image_is_named_when_the_pdf_cannot_be_written() {
+        // A PNG whose header reads but whose pixel data does not inflate.
+        let png = "iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAFklEQVR42mP8z8DwnwEEGBlh9BgPAAZsCf/8a1zRAAAAAElFTkSuQmCC";
+        let error =
+            pdf(&format!("<img alt='x' style='width:50pt' src='data:image/png;base64,{png}'>"))
+                .expect_err("a damaged image");
+
+        assert!(error.contains("image is damaged"), "{error}");
+    }
+
+    #[test]
+    fn common_font_names_resolve_to_the_standard_families() {
+        use crate::fonts::Family;
+
+        assert_eq!(Family::from_name("Arial"), Family::from_name("Helvetica"));
+        assert_eq!(Family::from_name("'Courier New'"), Family::from_name("Courier"));
+        assert_eq!(Family::from_name("Times New Roman"), Family::from_name("Times-Roman"));
+        let pdf =
+            pdf("<p style=\"font-family: Times\">Serif</p><p style='font-family: Arial'>Sans</p>");
+        assert!(pdf.is_ok(), "{pdf:?}");
+    }
+
+    #[test]
+    fn a_padded_text_keeps_its_last_line_inside_the_page() {
+        let html = "<style>@page { size: 200pt 120pt; margin: 10pt }
+               body { margin: 0; font: 10pt/12pt Archivo }
+               p { margin: 0; padding: 30pt 4pt 4pt; border-top: 2pt solid black }</style>
+             <p>{}</p>"
+            .replace("{}", &"One line after another in a narrow page. ".repeat(12));
+        let findings = findings(&html);
+
+        assert!(!findings.iter().any(|finding| finding.contains("outside_page")), "{findings:#?}");
+    }
+
+    #[test]
+    fn a_tall_box_with_little_content_continues_on_the_next_page() {
+        let html = "<style>@page { size: 300pt 300pt; margin: 20pt } body { margin: 0 }
+               .box { height: 240pt; border: 1pt solid black }</style>
+             <div class='box'>One</div><div class='box'>Two</div><div class='box'>Three</div>";
+
+        assert_eq!(pages(html).len(), 3, "{:#?}", pages(html));
+        let findings = findings(html);
+        assert!(!findings.iter().any(|finding| finding.contains("outside_page")), "{findings:#?}");
+    }
+
+    #[test]
+    fn a_spanned_table_column_is_never_narrower_than_its_longest_word() {
+        let html = "<style>@page { size: A4; margin: 20mm } body { font: 10pt Archivo }
+               table { width: 100%; border-collapse: collapse } th, td { border: 1pt solid; padding: 5pt }</style>
+             <table><thead><tr><th rowspan='2'>Day</th><th colspan='2'>Morning</th></tr>
+               <tr><th>Room</th><th>Topic</th></tr></thead>
+             <tbody><tr><td rowspan='2'>Monday</td><td>A</td><td>Opening remarks and a long topic title that takes the room</td></tr>
+               <tr><td>B</td><td>Break</td></tr></tbody></table>";
+        let pages = pages(html);
+
+        assert!(pages[0].iter().any(|line| line.contains("Room")), "{pages:#?}");
+        assert!(pages[0].iter().any(|line| line.contains("Monday")), "{pages:#?}");
+    }
+
+    #[test]
+    fn hidden_text_is_left_out_of_the_text_layer() {
+        let pdf = pdf("<p style='visibility:hidden'>Secretword</p>
+             <div style='visibility:hidden'><p>Innerword</p>
+               <p style='visibility:visible'>Visibleword</p></div>
+             <p>Shownword</p>")
+        .expect("a PDF");
+        let text = Document::load_mem(&pdf).expect("a PDF").extract_text(&[1]).expect("text");
+
+        assert!(text.contains("Shownword"), "{text}");
+        assert!(text.contains("Visibleword"), "{text}");
+        for hidden in ["Secretword", "Innerword"] {
+            assert!(!text.contains(hidden), "{hidden} in {text}");
+        }
+    }
+
+    #[test]
+    fn cells_that_span_rows_and_columns_are_not_reported_as_overflowing() {
+        let findings = findings(
+            "<style>@page { size: A5; margin: 30pt } td, th { border: 1px solid #999; padding: 4pt }
+             </style><table><tr><th>Room</th><th>Monday</th><th>Tuesday</th></tr>
+             <tr><td rowspan='3'>Hall A with a long name</td><td>Talk</td><td>Panel</td></tr>
+             <tr><td>Lunch</td><td rowspan='2'>Workshop all afternoon</td></tr>
+             <tr><td>Demo</td></tr><tr><td colspan='3'>Closing words for everyone</td></tr></table>",
+        );
+
+        assert!(
+            findings.iter().all(|finding| !finding.contains("overflows_parent")),
+            "{findings:#?}"
+        );
+    }
+
+    /// Each text leaf of the laid-out pages, with its left edge on its page and its page.
+    fn placed_texts(html: &str) -> Vec<(usize, String, f32)> {
+        use crate::layout::tree::Node;
+
+        fn walk(node: &Node, x: f32, page: usize, out: &mut Vec<(usize, String, f32)>) {
+            let left = x + node.frame.left;
+            if let Some(text) = &node.text {
+                let words: String = text.spans().iter().map(|span| span.text.as_str()).collect();
+                out.push((page, words.trim().to_owned(), left));
+            }
+            for child in &node.children {
+                walk(child, left, page, out);
+            }
+        }
+
+        let compiled = compiled(html);
+        let built = super::tree::build(compiled.body.get("layout"), &LIMITS, None).expect("a tree");
+        let pages = super::lay_out(built.pages, &LIMITS).expect("pages").pages;
+        let mut out = Vec::new();
+        for (index, page) in pages.iter().enumerate() {
+            walk(&page.node, 0.0, index, &mut out);
+        }
+        out
+    }
+
+    #[test]
+    fn an_auto_grid_column_lines_up_across_rows_and_pages() {
+        let rows: String = (0..60)
+            .map(|index| {
+                let value = if index == 3 { "A much longer amount" } else { "12" };
+                format!("<div>Item {index}</div><div>{value}</div>")
+            })
+            .collect();
+        let texts = placed_texts(&format!(
+            "<style>@page {{ size: A5; margin: 30pt }} .g {{ display: grid; \
+             grid-template-columns: 1fr auto; column-gap: 10pt }}</style><div class='g'>{rows}</div>"
+        ));
+        let lefts: Vec<(usize, f32)> = texts
+            .iter()
+            .filter(|(_, text, _)| text == "12" || text.starts_with("A much"))
+            .map(|(page, _, left)| (*page, *left))
+            .collect();
+
+        assert_eq!(lefts.len(), 60, "{texts:?}");
+        assert!(lefts.iter().any(|(page, _)| *page > 0), "the grid spans pages: {lefts:?}");
+        // Every value starts where the widest one does, on every page, as Chromium sizes the
+        // track once for the whole grid.
+        let first = lefts[0].1;
+        assert!(lefts.iter().all(|(_, left)| (left - first).abs() < 0.01), "{lefts:?}");
+    }
+
+    #[test]
+    fn a_word_wider_than_its_box_overflows_as_in_chromium_unless_css_lets_it_break() {
+        let text = |html: &str| {
+            let pdf = pdf(html).expect("a PDF");
+            Document::load_mem(&pdf).expect("a PDF").extract_text(&[1]).expect("text")
+        };
+        let long = "Pneumonoultramicroscopicsilicovolcanoconiosis";
+        let style = "<style>@page { size: A5; margin: 30pt } div { width: 90pt }</style>";
+
+        // overflow-wrap: normal, the default, keeps the word whole on its own line.
+        let whole = text(&format!("{style}<div><p>Lung {long} disease</p></div>"));
+        assert!(whole.contains(long), "{whole}");
+        // The check names the word that passes its box instead of a broken word.
+        let found = findings(&format!("{style}<div><p>Lung {long} disease</p></div>"));
+        assert!(found.iter().any(|finding| finding.contains("overflows_parent")), "{found:?}");
+        assert!(found.iter().all(|finding| !finding.contains("word_broken")), "{found:?}");
+
+        // white-space: nowrap keeps the whole text on one line.
+        let one_line = text(&format!(
+            "{style}<div><p style='white-space: nowrap'>one two three four five six seven</p></div>"
+        ));
+        assert!(
+            one_line.lines().any(|line| line.contains("one two three four five six seven")),
+            "{one_line}"
+        );
+        // Copied, it reads with the spaces Chromium writes, not no-break spaces.
+        assert!(!one_line.contains('\u{a0}'), "{one_line:?}");
+
+        // overflow-wrap: break-word breaks the word to fit, as before.
+        let broken =
+            text(&format!("{style}<div style='overflow-wrap: break-word'><p>{long}</p></div>"));
+        assert!(!broken.contains(long), "{broken}");
+    }
+
+    #[test]
+    fn a_slash_before_a_letter_is_no_place_to_break_a_line_as_in_chromium() {
+        let pdf = pdf("<style>@page { size: A5; margin: 30pt } div { width: 40pt }</style>
+             <div>alpha/beta/gamma</div><div>see http://x.org/alpha/beta now</div>
+             <div>alpha-beta-gamma</div>")
+        .expect("a PDF");
+        let text = Document::load_mem(&pdf).expect("a PDF").extract_text(&[1]).expect("text");
+        let lines: Vec<&str> = text.lines().map(str::trim).collect();
+
+        assert!(lines.contains(&"alpha/beta/gamma"), "{lines:?}");
+        assert!(lines.contains(&"http://x.org/alpha/beta"), "{lines:?}");
+        // A hyphen is still a place to break.
+        assert!(lines.contains(&"alpha-"), "{lines:?}");
+    }
+
+    #[test]
+    fn content_wider_than_the_page_shrinks_the_whole_document_to_fit_as_in_chromium() {
+        let html = "<style>@page { size: A5; margin: 30pt } body { margin: 0 }</style>
+             <p>Mark</p><div style='width: 500pt; height: 20pt'>Wide</div>
+             <input name='code' style='width: 100pt; height: 20pt'>";
+        let tree = compiled(html);
+        let built = super::tree::build(tree.body.get("layout"), &LIMITS, None).expect("a tree");
+        let pages = super::lay_out(built.pages, &LIMITS).expect("pages").pages;
+        let content = pages[0].width - 60.0;
+
+        // The page keeps its size and margins; its content is drawn at the scale that fits the
+        // widest box, as Chromium prints it.
+        assert!((pages[0].width - 419.53).abs() < 0.1, "{}", pages[0].width);
+        assert!((pages[0].scale - content / 500.0).abs() < 0.002, "{}", pages[0].scale);
+
+        // The form field is placed where its box is drawn, at the same scale.
+        let pdf = pdf(html).expect("a PDF");
+        let widths = widget_widths(&pdf);
+        assert!((widths[0] - 100.0 * pages[0].scale).abs() < 0.1, "{widths:?}");
+
+        // Chromium shrinks no further than two thirds.
+        let html =
+            "<style>@page { size: A5; margin: 30pt }</style><div style='width: 1000pt'>x</div>";
+        let tree = compiled(html);
+        let built = super::tree::build(tree.body.get("layout"), &LIMITS, None).expect("a tree");
+        let pages = super::lay_out(built.pages, &LIMITS).expect("pages").pages;
+        assert!((pages[0].scale - 2.0 / 3.0).abs() < 0.001, "{}", pages[0].scale);
+
+        // Content that fits is not scaled.
+        let tree = compiled("<p>Narrow</p>");
+        let built = super::tree::build(tree.body.get("layout"), &LIMITS, None).expect("a tree");
+        let pages = super::lay_out(built.pages, &LIMITS).expect("pages").pages;
+        assert_eq!(pages[0].scale, 1.0);
+    }
+
+    #[test]
+    fn margin_boxes_keep_their_size_and_place_on_a_shrunk_page_as_in_chromium() {
+        use crate::layout::tree::Node;
+
+        /// The left edge and width of the text leaf holding `word`, laid out on the page.
+        fn find(node: &Node, x: f32, word: &str) -> Option<(f32, f32)> {
+            let left = x + node.frame.left;
+            if let Some(text) = &node.text
+                && text.spans().iter().any(|span| span.text.contains(word))
+            {
+                return Some((left, node.frame.width));
+            }
+            node.children.iter().find_map(|child| find(child, left, word))
+        }
+
+        let html = "<style>@page { size: A5; margin: 40pt; @top-center { content: 'Header' }
+                 @bottom-right { content: 'Page ' counter(page) } } body { margin: 0 }</style>
+             <p>Mark</p><div style='width: 500pt; height: 10pt'></div>";
+        let tree = compiled(html);
+        let built = super::tree::build(tree.body.get("layout"), &LIMITS, None).expect("a tree");
+        let pages = super::lay_out(built.pages, &LIMITS).expect("pages").pages;
+        let page = &pages[0];
+
+        assert!(page.scale < 0.7, "{}", page.scale);
+        // The header is centred on the page's own width, and drawn unscaled.
+        let (left, width) = find(&page.node, 0.0, "Header").expect("the header");
+        assert!((left + width / 2.0 - page.width / 2.0).abs() < 0.5, "{left} {width}");
+        let pdf = pdf(html).expect("a PDF");
+        let text = Document::load_mem(&pdf).expect("a PDF").extract_text(&[1]).expect("text");
+        assert!(text.contains("Header") && text.contains("Page 1"), "{text}");
+    }
+
+    #[test]
+    fn an_empty_field_draws_its_placeholder_but_holds_no_value() {
+        let pdf = pdf("<input name='when' type='date'><input name='who' placeholder='Your name'>")
+            .expect("a PDF");
+        let document = Document::load_mem(&pdf).expect("a PDF");
+        let text = document.extract_text(&[1]).unwrap_or_default();
+        let raw = String::from_utf8_lossy(&pdf);
+
+        // The masks are drawn in the widgets' appearances, which text extraction does not read,
+        // so they are looked for in the file; the fields' values stay empty.
+        assert!(raw.contains("mm/dd/yyyy") && raw.contains("Your name"), "{text}");
+        assert!(!raw.contains("/V (mm/dd/yyyy)") && !raw.contains("/V (Your name)"));
+    }
+
+    /// The lines of each text leaf on the first page, with their text.
+    fn text_lines(html: &str) -> Vec<(String, Vec<(f32, f32)>)> {
+        use crate::layout::tree::Node;
+
+        fn walk(node: &Node, out: &mut Vec<(String, Vec<(f32, f32)>)>) {
+            if let Some(text) = &node.text {
+                let words: String = text.spans().iter().map(|span| span.text.as_str()).collect();
+                let lines = node.lines.iter().map(|line| (line.x, line.width)).collect();
+                out.push((words.trim().to_owned(), lines));
+            }
+            for child in &node.children {
+                walk(child, out);
+            }
+        }
+
+        let tree = compiled(html);
+        let built = super::tree::build(tree.body.get("layout"), &LIMITS, None).expect("a tree");
+        let pages = super::lay_out(built.pages, &LIMITS).expect("pages").pages;
+        let mut out = Vec::new();
+        walk(&pages[0].node, &mut out);
+        out
+    }
+
+    #[test]
+    fn text_indent_takes_lengths_percentages_and_hanging_values() {
+        let lines = text_lines(
+            "<!doctype html><style>body { margin: 0; font: 10pt Archivo } div { width: 200pt }
+             p { margin: 0 }</style>
+             <div><p style='text-indent: 10%'>Words that wrap onto a second line in this narrow box of text</p>
+             <p style='text-indent: -15pt; padding-left: 15pt'>Hanging words that wrap onto a second line in this box</p></div>",
+        );
+
+        // A percentage is of the box's width; a negative indent hangs the first line out.
+        assert!((lines[0].1[0].0 - 20.0).abs() < 0.01, "{lines:?}");
+        assert_eq!(lines[0].1[1].0, 0.0, "{lines:?}");
+        assert!((lines[1].1[0].0 + 15.0).abs() < 0.01, "{lines:?}");
+        assert_eq!(lines[1].1[1].0, 0.0, "{lines:?}");
+    }
+
+    #[test]
+    fn word_spacing_widens_each_space_and_word_break_sets_where_lines_break() {
+        let lines = text_lines(
+            "<!doctype html><style>body { margin: 0; font: 10pt Archivo } div { width: 60pt }
+             p { margin: 0 }</style>
+             <p>a b c</p><p style='word-spacing: 10pt'>a b c</p>
+             <div><p style='word-break: break-all'>Supercalifragilistic</p>
+             <p lang='ja' style='word-break: keep-all'>日本語のテキストです 次</p></div>",
+        );
+
+        // Two spaces, each 10pt wider.
+        assert!((lines[1].1[0].1 - lines[0].1[0].1 - 20.0).abs() < 0.01, "{lines:?}");
+        // break-all breaks between any two letters, filling each line.
+        assert!(lines[2].1.len() > 1 && lines[2].1[0].1 > 50.0, "{lines:?}");
+        // keep-all keeps the CJK word whole: it breaks only at the space.
+        assert_eq!(lines[3].1.len(), 2, "{lines:?}");
+    }
+
+    #[test]
+    fn positioned_boxes_paint_by_z_index_over_and_under_the_flow() {
+        let pdf = pdf("<!doctype html><style>body { margin: 0; font: 10pt Archivo }</style>
+             <div style='position: absolute; top: 0; z-index: 2'>Top</div>
+             <div style='position: absolute; top: 0'>Over</div>
+             <div style='position: absolute; top: 0; z-index: -1'>Under</div><p>Flow</p>")
+        .expect("a PDF");
+        let text = Document::load_mem(&pdf).expect("a PDF").extract_text(&[1]).expect("text");
+        let order: Vec<&str> = ["Under", "Flow", "Over", "Top"]
+            .into_iter()
+            .filter(|word| text.contains(word))
+            .collect();
+        let at = |word: &str| text.find(word).unwrap_or(usize::MAX);
+
+        // Painted in CSS order: negative z-index, the flow, positioned boxes, positive z-index.
+        assert_eq!(order.len(), 4, "{text}");
+        assert!(
+            at("Under") < at("Flow") && at("Flow") < at("Over") && at("Over") < at("Top"),
+            "{text}"
+        );
+    }
+
+    #[test]
+    fn first_line_sets_the_first_line_in_its_own_style_and_breaks_it_there() {
+        let html =
+            "<!doctype html><style>body { margin: 0; font: 10pt Archivo } div { width: 150pt }
+             p { margin: 0 } p.lead::first-line { font-size: 15pt; color: #ff0000 }</style>
+             <div><p class='lead'>Words that wrap onto several lines in this narrow box</p>
+             <p>Words that wrap onto several lines in this narrow box</p></div>";
+        // As Chromium sets them: the larger first line holds one word fewer, and the rest of the
+        // text follows at its own size.
+        assert_eq!(
+            pages(html)[0],
+            [
+                "Words that wrap onto",
+                "several lines in this narrow box",
+                "Words that wrap onto several",
+                "lines in this narrow box",
+            ]
+        );
     }
 }

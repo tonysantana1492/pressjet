@@ -58,6 +58,7 @@ const PROPERTIES: Record<Kind, readonly string[]> = {
     "conformance",
     "verification",
     "facturX",
+    "shrinkToFit",
   ],
   page: ["size", "style", "pageReset", "pageGeometry"],
   view: [
@@ -70,6 +71,9 @@ const PROPERTIES: Record<Kind, readonly string[]> = {
     "runningAlign",
     "footnoteArea",
     "endnoteArea",
+    "pageMargin",
+    "sharedColumns",
+    "sharedColumn",
   ],
   text: [
     ...BOX_KEYS,
@@ -85,6 +89,8 @@ const PROPERTIES: Record<Kind, readonly string[]> = {
     "footnoteCall",
     "footnoteBlock",
     "endnoteReference",
+    "firstLine",
+    "sharedColumn",
   ],
   image: [...BOX_KEYS, "src", "inlineBaseline", "href"],
   barcode: [...BOX_KEYS, "format", "value", "errorCorrection", "columns"],
@@ -119,6 +125,9 @@ const VERIFICATION_KEYS: Readonly<Record<string, "string" | "number" | "boolean"
   caption: "boolean",
 };
 const BOOLEAN_KEYS: ReadonlySet<string> = new Set([
+  "shrinkToFit",
+  "pageMargin",
+  "sharedColumns",
   "footnoteArea",
   "endnoteArea",
   "footnoteBlock",
@@ -178,6 +187,12 @@ const STYLE_KEYS: ReadonlySet<string> = new Set<keyof Style>([
   "textAlign",
   "textWrap",
   "hyphens",
+  "wordSpacing",
+  "wordBreak",
+  "textIndent",
+  "whiteSpace",
+  "overflowWrap",
+  "visibility",
   "fontFeatureSettings",
   "fontVariantNumeric",
   "maxLines",
@@ -190,6 +205,7 @@ const STYLE_KEYS: ReadonlySet<string> = new Set<keyof Style>([
   "backgroundImage",
   "boxShadow",
   "position",
+  "zIndex",
   "top",
   "bottom",
   "left",
@@ -528,8 +544,8 @@ function readProperties(
   for (const key of Object.keys(input)) {
     if (!PROPERTIES[kind].includes(key)) fail(path, `unknown ${kind} property ${key.slice(0, 80)}`);
     const value = own(input, key, path);
-    if (key === "style") {
-      if (!record(value)) fail(path, "style must be an object");
+    if (key === "style" || key === "firstLine") {
+      if (!record(value)) fail(path, `${key} must be an object`);
       const style: RecordValue = {};
       for (const name of Object.keys(value)) {
         if (!STYLE_KEYS.has(name)) fail(path, `unknown style property ${name.slice(0, 80)}`);
@@ -543,7 +559,11 @@ function readProperties(
         style[name] = scalar;
         units += name.length + String(scalar).length;
       }
-      props.style = style;
+      props[key] = style;
+    } else if (key === "sharedColumn") {
+      if (!inRange(value, 0, 255) || !Number.isInteger(value)) fail(path, "invalid sharedColumn");
+      props[key] = value;
+      units += String(value).length;
     } else if (
       kind === "chart" &&
       (key === "categories" || key === "series" || key === "points" || key === "axis")

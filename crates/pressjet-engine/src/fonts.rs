@@ -167,6 +167,9 @@ impl Family {
                 "serif" => "times-roman",
                 "monospace" => "courier",
                 "times" | "times new roman" => "times-roman",
+                // Metric-compatible stand-ins, as browsers substitute them.
+                "arial" => "helvetica",
+                "courier new" => "courier",
                 other => other,
             };
 
@@ -779,6 +782,11 @@ impl Fonts {
     }
 
     /// The family, weight and style a face is registered under, without reading it.
+    /// The family, weight and italic a face was registered with.
+    pub fn face_style(&self, id: FaceId) -> (Family, f32, bool) {
+        self.style(id)
+    }
+
     fn style(&self, id: FaceId) -> (Family, f32, bool) {
         match id.checked_sub(BUILT_IN_FACES) {
             None => (SOURCES[id].family, SOURCES[id].weight, SOURCES[id].italic),

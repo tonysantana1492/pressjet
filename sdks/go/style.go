@@ -220,6 +220,54 @@ const (
 	TextAlignJustify TextAlign = "justify"
 )
 
+// WordBreak decides where a word may break across lines.
+type WordBreak string
+
+// Word break values.
+const (
+	// WordBreakNormal breaks lines only between words.
+	WordBreakNormal WordBreak = "normal"
+	// WordBreakBreakAll breaks between any two letters.
+	WordBreakBreakAll WordBreak = "break-all"
+	// WordBreakKeepAll breaks only between words, CJK text included.
+	WordBreakKeepAll WordBreak = "keep-all"
+)
+
+// WhiteSpace decides whether lines break at a text's spaces.
+type WhiteSpace string
+
+// White space values.
+const (
+	// WhiteSpaceNormal breaks lines at spaces.
+	WhiteSpaceNormal WhiteSpace = "normal"
+	// WhiteSpaceNowrap keeps the text on one line.
+	WhiteSpaceNowrap WhiteSpace = "nowrap"
+)
+
+// OverflowWrap decides whether a word wider than its line is broken to fit.
+type OverflowWrap string
+
+// Overflow wrap values.
+const (
+	// OverflowWrapNormal keeps a long word whole, so it overflows its box, as in CSS.
+	OverflowWrapNormal OverflowWrap = "normal"
+	// OverflowWrapBreakWord, the default, breaks a word wider than its line.
+	OverflowWrapBreakWord OverflowWrap = "break-word"
+	// OverflowWrapAnywhere breaks a word wider than its line, as break-word.
+	OverflowWrapAnywhere OverflowWrap = "anywhere"
+)
+
+// Visibility decides whether text is drawn.
+type Visibility string
+
+// Visibility values.
+const (
+	// VisibilityVisible draws the text.
+	VisibilityVisible Visibility = "visible"
+	// VisibilityHidden leaves the text out of the page, so it cannot be copied or found.
+	VisibilityHidden Visibility = "hidden"
+)
+
 // TextWrap decides how text breaks into lines.
 type TextWrap string
 
@@ -368,6 +416,20 @@ type Style struct {
 	TextWrap TextWrap `json:"textWrap,omitempty"`
 	// Hyphens decides where words may break across lines; it is inherited.
 	Hyphens Hyphens `json:"hyphens,omitempty"`
+	// WordSpacing is the extra advance of each word separator; it is inherited.
+	WordSpacing *Length `json:"wordSpacing,omitempty"`
+	// WordBreak decides where a word may break across lines; it is inherited.
+	WordBreak WordBreak `json:"wordBreak,omitempty"`
+	// TextIndent moves a text's first line in: a length or a percentage of the text's width;
+	// negative hangs it out. It is inherited.
+	TextIndent *Length `json:"textIndent,omitempty"`
+	// WhiteSpace nowrap keeps a text from breaking at its spaces; it is inherited.
+	WhiteSpace WhiteSpace `json:"whiteSpace,omitempty"`
+	// OverflowWrap decides whether a word wider than its line is broken; it is inherited.
+	OverflowWrap OverflowWrap `json:"overflowWrap,omitempty"`
+	// Visibility hidden leaves text out of the page; it is inherited, and a descendant may set
+	// it visible.
+	Visibility Visibility `json:"visibility,omitempty"`
 	// FontFeatureSettings switches OpenType features on or sets them, by four-character tag:
 	// {"tnum": 1} turns tabular figures on, {"liga": 0} turns ligatures off. At most 16 tags,
 	// each from 0 to 99. It wins over FontVariantNumeric for the same tag, and is inherited.
@@ -398,6 +460,9 @@ type Style struct {
 	BoxShadow string `json:"boxShadow,omitempty"`
 
 	Position Position `json:"position,omitempty"`
+	// ZIndex is a positioned box's paint order among its siblings: negative under the flow,
+	// positive over other positioned boxes. Use [Int] to set it.
+	ZIndex *int `json:"zIndex,omitempty"`
 
 	BorderRadius            *Length `json:"borderRadius,omitempty"`
 	BorderBottomLeftRadius  *Length `json:"borderBottomLeftRadius,omitempty"`
@@ -452,3 +517,8 @@ func Bool(v bool) *bool { return new(v) }
 //
 //go:fix inline
 func Float(v float64) *float64 { return new(v) }
+
+// Int returns a pointer to v, for optional integers such as Style.ZIndex.
+//
+//go:fix inline
+func Int(v int) *int { return new(v) }

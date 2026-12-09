@@ -33,6 +33,15 @@ pub struct Span {
     pub color: Color,
     /// Overrides the color alpha when present.
     pub opacity: Option<f32>,
+    /// Left out of the page: `visibility: hidden`.
+    pub hidden: bool,
+    /// Whether a word wider than the line is broken to fit, or left whole to overflow.
+    pub break_words: bool,
+    /// Lines do not break at the spaces of this span: `white-space: nowrap`.
+    pub no_wrap: bool,
+    /// Extra advance of each word separator, in points.
+    pub word_spacing: f32,
+    pub word_break: crate::layout::style::WordBreak,
     pub letter_spacing: f32,
     pub line_height: Option<f32>,
     pub background: Option<Color>,
@@ -48,6 +57,50 @@ pub struct Span {
 }
 
 impl Span {
+    /// The span as the first line of its text shows it: the properties `over` sets, from a
+    /// `::first-line` style, in place of its own.
+    pub(crate) fn on_first_line(&self, over: &crate::layout::style::Style) -> Span {
+        let mut span = self.clone();
+        let fonts = fonts();
+        let (family, _, italic) = fonts.face_style(self.face);
+        let italic = italic || self.slanted;
+        if over.font_family.is_some() || over.font_weight.is_some() || over.italic.is_some() {
+            let weight = over.font_weight.unwrap_or(self.requested_weight);
+            let (face, slanted) = fonts.resolve(
+                over.font_family.unwrap_or(family),
+                weight,
+                over.italic.unwrap_or(italic),
+            );
+            (span.face, span.slanted, span.requested_weight) = (face, slanted, weight);
+        }
+        if let Some(size) = over.font_size {
+            // A line height set as a multiple keeps its ratio to the size.
+            span.line_height = over
+                .line_height
+                .and_then(|height| height.points(size))
+                .or_else(|| self.line_height.map(|height| height * size / self.size));
+            span.size = size;
+        } else if let Some(height) = over.line_height {
+            span.line_height = height.points(self.size);
+        }
+        if let Some(color) = over.color {
+            span.color = color;
+        }
+        if let Some(decoration) = over.decoration {
+            span.decoration = decoration;
+        }
+        if let Some(spacing) = over.letter_spacing {
+            span.letter_spacing = spacing;
+        }
+        if let Some(spacing) = over.word_spacing {
+            span.word_spacing = spacing;
+        }
+        if over.background.is_some() {
+            span.background = over.background;
+        }
+        span
+    }
+
     pub(super) fn is_leader(&self) -> bool {
         matches!(self.generated.as_deref(), Some(super::paged::GeneratedSpan::Leader))
     }
@@ -71,10 +124,21 @@ pub struct Glyph {
     pub start: u32,
     pub end: u32,
     pub whitespace: bool,
+    /// A no-break space: it is a space to justification, but ink to the end of a line, where
+    /// it stays, as CSS keeps it.
+    pub no_break: bool,
     pub discretionary: bool,
     /// Stands for a control or bidi formatting character: painted as a space, with no advance.
     pub control: bool,
     unsafe_to_break: bool,
+}
+
+impl Glyph {
+    /// Whether the glyph hangs past the end of a line, left out of its width: a space other
+    /// than a no-break one.
+    pub(crate) fn hangs(&self) -> bool {
+        self.whitespace && !self.no_break
+    }
 }
 
 // Paragraphs keep every glyph: the flags must fit in the padding of the numeric fields.
@@ -133,13 +197,27 @@ pub struct Line {
     align: TextAlign,
 }
 
-#[derive(Debug)]
 struct LineShape {
     glyphs: Vec<Glyph>,
     runs: Vec<Run>,
+    /// The text shaped as its first line shows it, whose spans the runs name, for a text with
+    /// a `::first-line` style.
+    styled: Option<Rc<Shaped>>,
     /// The text the glyphs of the last run stand for when that run is an ellipsis: its glyphs'
     /// byte ranges index this text, not the paragraph's.
     ellipsis: Option<&'static str>,
+}
+
+impl std::fmt::Debug for LineShape {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("LineShape")
+            .field("glyphs", &self.glyphs)
+            .field("runs", &self.runs)
+            .field("styled", &self.styled.is_some())
+            .field("ellipsis", &self.ellipsis)
+            .finish()
+    }
 }
 
 impl Line {
@@ -151,6 +229,36 @@ impl Line {
             || (paragraph.glyphs.as_slice(), paragraph.runs.as_slice(), self.glyphs.clone()),
             |shape| (shape.glyphs.as_slice(), shape.runs.as_slice(), 0..shape.glyphs.len()),
         )
+    }
+
+    /// The spans the line's runs name: the paragraph's, or, for a first line drawn in its
+    /// `::first-line` style, those of the text shaped in that style.
+    pub(super) fn spans<'a>(&'a self, paragraph: &'a Shaped) -> &'a [Span] {
+        self.reshaped
+            .as_ref()
+            .and_then(|shape| shape.styled.as_deref())
+            .map_or(&paragraph.spans, |styled| &styled.spans)
+    }
+
+    /// The first line of `styled`, the text shaped in its `::first-line` style, made the first
+    /// line of the paragraph: it covers the paragraph's glyphs up to `end`, and draws its own.
+    pub(super) fn first_of(line: &Line, styled: &Rc<Shaped>, end: usize) -> Line {
+        let (glyphs, runs, range) = line.content(styled);
+        let first = runs.partition_point(|run| run.glyphs.end <= range.start);
+        let mut shape = LineShape {
+            glyphs: glyphs[range.clone()].to_vec(),
+            runs: Vec::new(),
+            styled: Some(Rc::clone(styled)),
+            ellipsis: None,
+        };
+        for run in &runs[first..] {
+            let (start, stop) = (range.start.max(run.glyphs.start), range.end.min(run.glyphs.end));
+            if start >= stop {
+                break;
+            }
+            shape.runs.push(Run { glyphs: start - range.start..stop - range.start, ..run.clone() });
+        }
+        Line { glyphs: 0..end, reshaped: Some(Rc::new(shape)), ..line.clone() }
     }
 
     /// The text the ellipsis that ends the line draws: U+2026, or three periods in a face
@@ -324,7 +432,21 @@ impl Shaped {
             }
         }
 
-        let breaks = find_breaks(&text, &glyphs);
+        // The bytes of the spans whose rules move the break opportunities.
+        let mut rules = Vec::new();
+        let mut start = 0;
+        for (index, span) in spans.iter().enumerate() {
+            let end = start + source_of(index).len();
+            if span.no_wrap || span.word_break != crate::layout::style::WordBreak::Normal {
+                rules.push(BreakRule {
+                    bytes: start..end,
+                    no_wrap: span.no_wrap,
+                    word_break: span.word_break,
+                });
+            }
+            start = end;
+        }
+        let breaks = find_breaks(&text, &glyphs, &rules);
         let paragraphs = bidi.map_or_else(Vec::new, |info| info.paragraphs);
 
         let has_leaders = spans.iter().any(|span| span.is_leader());
@@ -377,21 +499,22 @@ impl Shaped {
         align: TextAlign,
         wrap: TextWrap,
         float: Option<FloatExclusion>,
+        indent: f32,
     ) -> Vec<Line> {
-        let measured = width.is_finite() && width > 0.0 && float.is_none();
+        let measured = width.is_finite() && width > 0.0 && float.is_none() && indent == 0.0;
 
         match wrap {
             TextWrap::Pretty if measured => {
                 let mut planner = optimal::Planner::new(align == TextAlign::Justify);
 
-                self.break_lines(width, align, None, |start, limit, next_break| {
+                self.break_lines(width, align, None, 0.0, |start, limit, next_break| {
                     planner.next(&self.glyphs, &self.breaks, start, limit, next_break)
                 })
             }
             TextWrap::Balance if measured => {
                 let mut narrowed = None;
 
-                self.break_lines(width, align, None, |start, limit, next_break| {
+                self.break_lines(width, align, None, 0.0, |start, limit, next_break| {
                     let limit = *narrowed.get_or_insert_with(|| {
                         optimal::balanced(&self.glyphs, &self.breaks, limit)
                     });
@@ -399,8 +522,30 @@ impl Shaped {
                     greedy::next(&self.glyphs, &self.breaks, start, limit, next_break)
                 })
             }
-            _ => self.lines_with_float(width, align, float),
+            _ => self.break_lines(width, align, float, indent, |start, limit, next_break| {
+                greedy::next(&self.glyphs, &self.breaks, start, limit, next_break)
+            }),
         }
+    }
+
+    /// Whether the span that glyph `index` belongs to lets a word too wide for its line break.
+    fn breaks_words_at(&self, index: usize) -> bool {
+        let run = self.runs.partition_point(|run| run.glyphs.end <= index);
+        self.runs
+            .get(run)
+            .filter(|run| run.glyphs.contains(&index))
+            .and_then(|run| self.spans.get(run.span))
+            .is_none_or(|span| span.break_words)
+    }
+
+    /// Where the word starting at glyph `start` ends: at the next break opportunity that is
+    /// not a hyphenation point, or at the end of the text.
+    fn word_end(&self, start: usize) -> usize {
+        self.breaks
+            .iter()
+            .skip(self.breaks.partition_point(|opportunity| opportunity.glyph <= start))
+            .find(|opportunity| !opportunity.hyphen)
+            .map_or(self.glyphs.len(), |opportunity| opportunity.glyph)
     }
 
     pub(super) fn lines_with_float(
@@ -409,7 +554,7 @@ impl Shaped {
         align: TextAlign,
         float: Option<FloatExclusion>,
     ) -> Vec<Line> {
-        self.break_lines(width, align, float, |start, limit, next_break| {
+        self.break_lines(width, align, float, 0.0, |start, limit, next_break| {
             greedy::next(&self.glyphs, &self.breaks, start, limit, next_break)
         })
     }
@@ -422,6 +567,33 @@ impl Shaped {
         width: f32,
         align: TextAlign,
         float: Option<FloatExclusion>,
+        indent: f32,
+        choose: impl FnMut(usize, f32, &mut usize) -> Chosen,
+    ) -> Vec<Line> {
+        self.break_lines_from(width, align, float, indent, None, choose)
+    }
+
+    /// The lines of the text from glyph `from.0` on, the first at `from.1` down its box, as
+    /// [`Shaped::break_lines`] breaks them: what follows a first line set apart.
+    pub(super) fn lines_after(
+        &self,
+        width: f32,
+        align: TextAlign,
+        float: Option<FloatExclusion>,
+        from: (usize, f32),
+    ) -> Vec<Line> {
+        self.break_lines_from(width, align, float, 0.0, Some(from), |start, limit, next_break| {
+            greedy::next(&self.glyphs, &self.breaks, start, limit, next_break)
+        })
+    }
+
+    fn break_lines_from(
+        &self,
+        width: f32,
+        align: TextAlign,
+        float: Option<FloatExclusion>,
+        indent: f32,
+        from: Option<(usize, f32)>,
         mut choose: impl FnMut(usize, f32, &mut usize) -> Chosen,
     ) -> Vec<Line> {
         if self.runs.is_empty() {
@@ -433,16 +605,40 @@ impl Shaped {
         let mut lines = Vec::new();
         let mut start = 0;
         let mut next_break = 0;
+        if let Some((glyph, top)) = from {
+            (start, y) = (glyph.min(self.glyphs.len()), top);
+            next_break = self.breaks.partition_point(|opportunity| opportunity.glyph <= start);
+        }
 
+        // Only a text's first line moves in by its indent.
+        let indent = if from.is_some() {
+            0.0
+        } else {
+            indent.clamp(-width.abs().min(100_000.0), width.abs().min(100_000.0))
+        };
         while start < self.glyphs.len() {
-            let inset = float.filter(|float| y < float.height).map_or(0.0, |float| float.width);
+            let inset = float.filter(|float| y < float.height).map_or(0.0, |float| float.width)
+                + if lines.is_empty() { indent } else { 0.0 };
             let limit = width - inset + 0.01;
             let Chosen { mut end, mut inked, mut broken_word, mut hyphen } =
                 choose(start, limit, &mut next_break);
+            // A word that may not be broken keeps its line to itself and overflows the box,
+            // as a browser leaves a word with `overflow-wrap: normal`.
+            let overflowing = broken_word && !self.breaks_words_at(start);
+            if overflowing {
+                end = self.word_end(start);
+                inked = line_width(&self.glyphs[start..end], false);
+                broken_word = false;
+                hyphen = false;
+                next_break = self.breaks.partition_point(|opportunity| opportunity.glyph <= end);
+            }
             let mut reshaped = self.reshape_at_breaks(start..end);
             while let Some(shape) = &reshaped {
                 let width = line_width(&shape.glyphs, hyphen);
-                if width <= limit || self.glyphs[start].start == self.glyphs[end - 1].start {
+                if width <= limit
+                    || overflowing
+                    || self.glyphs[start].start == self.glyphs[end - 1].start
+                {
                     inked = width;
                     break;
                 }
@@ -485,7 +681,10 @@ impl Shaped {
             lines.push(Line {
                 glyphs: start..end,
                 reshaped: reshaped.map(Rc::new),
-                x: float.filter(|float| float.left).map_or(0.0, |_| inset),
+                x: float
+                    .filter(|float| float.left && y < float.height)
+                    .map_or(0.0, |float| float.width)
+                    + if lines.is_empty() { indent } else { 0.0 },
                 y,
                 width: inked,
                 height,
@@ -506,7 +705,8 @@ impl Shaped {
 
         for (index, line) in lines.iter_mut().enumerate() {
             let inset =
-                float.filter(|float| line.y < float.height).map_or(0.0, |float| float.width);
+                float.filter(|float| line.y < float.height).map_or(0.0, |float| float.width)
+                    + if index == 0 { indent } else { 0.0 };
             let free = (width - inset - line.width).max(0.0);
 
             if !width.is_finite() {
@@ -585,7 +785,7 @@ impl Shaped {
         let (kept, inked) = loop {
             // Neither the spaces nor the hyphen that ended the line stay before the ellipsis.
             while end > start
-                && (self.glyphs[end - 1].whitespace || self.glyphs[end - 1].discretionary)
+                && (self.glyphs[end - 1].hangs() || self.glyphs[end - 1].discretionary)
             {
                 end -= 1;
             }
@@ -630,6 +830,7 @@ impl Shaped {
                     ..run.clone()
                 })
                 .collect(),
+            styled: None,
             ellipsis: None,
         });
         let first = shape.glyphs.len();
@@ -704,7 +905,8 @@ impl Shaped {
         let left = self.glyphs[range.start].start as usize;
         let right = self.glyphs[range.end - 1].end as usize;
         let first = self.runs.partition_point(|run| run.glyphs.end <= range.start);
-        let mut shape = LineShape { glyphs: Vec::new(), runs: Vec::new(), ellipsis: None };
+        let mut shape =
+            LineShape { glyphs: Vec::new(), runs: Vec::new(), styled: None, ellipsis: None };
         for run in &self.runs[first..] {
             let start = range.start.max(run.glyphs.start);
             let end = range.end.min(run.glyphs.end);
@@ -748,7 +950,7 @@ impl Shaped {
         let start = runs.partition_point(|run| run.glyphs.end <= range.start);
         let end = runs.partition_point(|run| run.glyphs.start < range.end);
         let whitespace =
-            glyphs[range.clone()].iter().rev().take_while(|glyph| glyph.whitespace).count();
+            glyphs[range.clone()].iter().rev().take_while(|glyph| glyph.hangs()).count();
         let trailing_start = range.end - whitespace;
         let levels = runs[start..end]
             .iter()
@@ -837,7 +1039,7 @@ pub(super) fn line_width(glyphs: &[Glyph], hyphen: bool) -> f32 {
     } else {
         glyphs
             .iter()
-            .rposition(|glyph| !glyph.whitespace && !glyph.discretionary)
+            .rposition(|glyph| !glyph.hangs() && !glyph.discretionary)
             .map_or(0, |last| last + 1)
     };
     glyphs[..end]
@@ -850,8 +1052,7 @@ pub(super) fn line_width(glyphs: &[Glyph], hyphen: bool) -> f32 {
 
 /// Spaces followed by ink are the only ones justification stretches.
 fn inner_spaces(glyphs: &[Glyph]) -> usize {
-    let Some(last_inked) =
-        glyphs.iter().rposition(|glyph| !glyph.whitespace && !glyph.discretionary)
+    let Some(last_inked) = glyphs.iter().rposition(|glyph| !glyph.hangs() && !glyph.discretionary)
     else {
         return 0;
     };
@@ -913,13 +1114,17 @@ fn shape_segment(
             advance: if control {
                 0.0
             } else {
-                position.x_advance as f32 * scale + span.letter_spacing
+                let separator = matches!(character, ' ' | '\u{a0}' | '\u{1361}');
+                position.x_advance as f32 * scale
+                    + span.letter_spacing
+                    + if separator { span.word_spacing } else { 0.0 }
             },
             x_offset: position.x_offset as f32 * scale,
             y_offset: position.y_offset as f32 * scale,
             start: (base + start) as u32,
             end: 0,
             whitespace: character.is_whitespace(),
+            no_break: matches!(character, '\u{a0}' | '\u{2007}' | '\u{202f}'),
             discretionary: false,
             control,
             unsafe_to_break: info.unsafe_to_break(),
@@ -942,11 +1147,42 @@ fn shape_segment(
 }
 
 /// Maps the Unicode break opportunities of the text onto glyph positions.
-fn find_breaks(text: &str, glyphs: &[Glyph]) -> Vec<Opportunity> {
+/// The bytes of a span whose `white-space` or `word-break` moves its break opportunities.
+struct BreakRule {
+    bytes: Range<usize>,
+    no_wrap: bool,
+    word_break: crate::layout::style::WordBreak,
+}
+
+fn find_breaks(text: &str, glyphs: &[Glyph], rules: &[BreakRule]) -> Vec<Opportunity> {
+    use crate::layout::style::WordBreak;
+
     let mut breaks = Vec::new();
     let mut glyph = 0usize;
+    let rule_at = |offset: usize| rules.iter().find(|rule| rule.bytes.contains(&offset));
 
-    for (offset, opportunity) in linebreaks(text) {
+    let mut opportunities: Vec<(usize, BreakOpportunity)> = linebreaks(text).collect();
+    let unicode = opportunities.len();
+    // `word-break: break-all` breaks between any two clusters of letters.
+    if rules.iter().any(|rule| rule.word_break == WordBreak::BreakAll) {
+        let letters = glyphs.windows(2).filter_map(|pair| {
+            let offset = pair[1].start as usize;
+            let before = text[..offset].chars().next_back()?;
+            let after = text[offset..].chars().next()?;
+            (pair[0].start != pair[1].start
+                && !before.is_whitespace()
+                && !after.is_whitespace()
+                && rule_at(offset).is_some_and(|rule| rule.word_break == WordBreak::BreakAll))
+            .then_some((offset, BreakOpportunity::Allowed))
+        });
+        opportunities.extend(letters);
+    }
+    if opportunities.len() > unicode {
+        opportunities.sort_by_key(|(offset, _)| *offset);
+        opportunities.dedup_by_key(|(offset, _)| *offset);
+    }
+
+    for (offset, opportunity) in opportunities {
         if offset >= text.len() && opportunity != BreakOpportunity::Mandatory {
             continue;
         }
@@ -956,6 +1192,29 @@ fn find_breaks(text: &str, glyphs: &[Glyph]) -> Vec<Opportunity> {
         }
 
         let mandatory = opportunity == BreakOpportunity::Mandatory && offset < text.len();
+
+        // A space in `nowrap` text, which comes before the break, is no place to break.
+        if !mandatory && offset > 0 && rule_at(offset - 1).is_some_and(|rule| rule.no_wrap) {
+            continue;
+        }
+
+        // `word-break: keep-all` breaks only between words, CJK text included.
+        if !mandatory
+            && offset > 0
+            && rule_at(offset - 1).is_some_and(|rule| rule.word_break == WordBreak::KeepAll)
+            && text[..offset].chars().next_back().is_some_and(char::is_alphanumeric)
+            && text[offset..].chars().next().is_some_and(char::is_alphanumeric)
+        {
+            continue;
+        }
+
+        // Browsers keep a slash with the letter after it, so a path or URL is one word.
+        if !mandatory
+            && text[..offset].ends_with('/')
+            && text[offset..].chars().next().is_some_and(char::is_alphanumeric)
+        {
+            continue;
+        }
 
         if glyph > 0 && (glyph < glyphs.len() || mandatory) {
             let hyphen = text[..offset].ends_with('\u{00ad}');
@@ -999,6 +1258,11 @@ pub(super) mod tests {
             size: 10.0,
             color: Color::BLACK,
             opacity: None,
+            hidden: false,
+            break_words: true,
+            no_wrap: false,
+            word_spacing: 0.0,
+            word_break: crate::layout::style::WordBreak::Normal,
             letter_spacing: 0.0,
             line_height: None,
             background: None,
@@ -1492,7 +1756,7 @@ pub(super) mod tests {
                 .into_iter()
                 .flat_map(|width| wraps.map(|wrap| (width, wrap)))
             {
-                let lines = shaped.lines_wrapped(width, TextAlign::Justify, wrap, None);
+                let lines = shaped.lines_wrapped(width, TextAlign::Justify, wrap, None, 0.0);
                 let mut end = 0;
                 for line in &lines {
                     assert!(

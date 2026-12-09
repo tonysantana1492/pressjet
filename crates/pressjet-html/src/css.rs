@@ -52,6 +52,17 @@ big { font-size: 1.2em }
 sub, sup { font-size: 0.83em }
 hr { border-top: 1px solid #808080; margin-top: 0.5em; margin-bottom: 0.5em }
 center { text-align: center }
+[hidden] { display: none }
+";
+
+/// The rules Chromium adds to its user-agent sheet in quirks mode, for a document without a
+/// doctype: text fields and forms take their old sizes. Its reset of a table's font comes with
+/// Chromium's line metrics, which this sheet does not set yet.
+pub const QUIRKS: &str = "
+input, textarea { box-sizing: border-box }
+form { margin-bottom: 1em }
+img[align=left] { margin-right: 3px }
+img[align=right] { margin-left: 3px }
 ";
 
 /// One author or user-agent declaration with where it stands in the cascade.
@@ -1216,6 +1227,19 @@ pub fn cell_width_hint(value: &str) -> Option<Length> {
 }
 
 /// The element interface simplecss matches selectors against.
+/// Which elements a selector, as the rewritten style sheets write it, matches; `None` when the
+/// selector cannot be read.
+pub fn matching(selector: &str, elements: &[crate::dom::Element]) -> Option<Vec<bool>> {
+    let selector = Selector::parse(selector)?;
+    Some(
+        (0..elements.len())
+            .map(|index| {
+                !elements[index].name.is_empty() && selector.matches(&Matched { index, elements })
+            })
+            .collect(),
+    )
+}
+
 #[derive(Clone)]
 pub struct Matched<'a> {
     pub index: usize,

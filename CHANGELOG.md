@@ -19,6 +19,64 @@ All notable changes are listed here. The format follows
 - Workers return large freed blocks to the system after their first large job, and the HTTP
   process does so from the start.
 
+### Fixed
+
+- HTML-to-PDF follows Chromium in more layouts. Form controls with a percentage width or height
+  take a share of their container instead of failing the render. Number, date and time inputs
+  become text fields, and other unprintable inputs are reported. Inline children of flex and grid
+  containers become items of their own. `auto` grid tracks take their content width beside `fr`
+  tracks. Wrapped text in a padded table cell keeps its row tall enough to hold it.
+- Pagination adds no blank page before the continuation of a section that starts on a right-hand
+  page, and no page holding only a table's repeated header when its last row ends at the bottom
+  of a page.
+- Footnote calls and generated text such as `target-counter()` take the document language, so
+  `hyphens: auto` no longer reports them as having none.
+- Inline-block elements with a size, padding, border or background are drawn as boxes in their
+  line instead of plain text. Elements with the `hidden` attribute are not printed. A `<tfoot>`
+  written before the body is drawn after it. The `type` attribute of `ol`, `ul` and `li` sets
+  the marker.
+- `grid-column` spans (`span 2`, `1 / -1`) and flex `order` are laid out, and a grid's last row
+  keeps its empty tracks instead of stretching its items. `:not()` takes structural
+  pseudo-classes such as `:last-child`, and `:is()` and `:where()` lists of compound selectors
+  apply.
+- `font-family: Times`, `Times New Roman`, `Arial` and `Courier New` use the standard families
+  instead of refusing the document. A form control under 12 points is drawn at 12 points instead
+  of failing the render. A damaged embedded image is named
+  in the error instead of "The PDF could not be written".
+- A table with rowspan or colspan keeps each column at least as wide as its longest word, and
+  pagination counts a text's top padding, splits a set height between its pages, and keeps a
+  box that ends in only its bottom border with its content.
+- Text with `visibility: hidden` or no opacity is left out of the page, so it cannot be copied or
+  found, and a visible child of a hidden element is drawn. Controls without a name print as
+  fields, named by their `id`. Date, time, month and week inputs show their value as Chromium
+  does. Cells that span rows are no longer reported as overflowing their row.
+- `text-indent`, `aspect-ratio`, `grid-template-rows` in lengths and `:empty` are read. The
+  wrapping values the engine follows (`overflow-wrap: break-word` and `anywhere`,
+  `word-break: normal`) and `grid-auto-flow: row` are no longer reported as ignored.
+- A word too long for its line stays whole and overflows its box, as in Chromium, and
+  `white-space: nowrap` text stays on one line; `overflow-wrap: break-word` or `anywhere` still
+  breaks it. The native style takes this as `overflowWrap` (the native default still breaks).
+  `nowrap` text keeps plain spaces, so copied text matches Chromium's, through the new native
+  `whiteSpace` style.
+  A slash before a letter, as in a path or URL, is no longer a place to break a line.
+- Content wider than the page shrinks the whole document to fit, as Chromium prints it (one
+  scale, no smaller than two thirds; page size, margins and `@page` margin boxes stay), through
+  the new document property `shrinkToFit`, which the HTML compiler sets, and the view property
+  `pageMargin`.
+- `:has()`, `::marker`, `::first-letter` and `::first-line` are read, as Chromium sets them; the
+  engine breaks and draws a text's first line in its own style (native `firstLine`). A no-break
+  space at the end of a line keeps its width, as CSS keeps it, so list markers sit where
+  Chromium puts them.
+- `word-spacing`, `word-break: break-all` and `keep-all`, `text-indent` in percentages and
+  hanging negative values, and `z-index` on positioned boxes are read, through the new native
+  styles `wordSpacing`, `wordBreak`, `textIndent` and `zIndex`.
+- Without a doctype, the body and table cells drop their default edge margins, as in Chromium's
+  quirks mode; `text-align: start` and `end` follow the writing direction. Empty date and time
+  controls print Chromium's mask and empty controls their `placeholder`, through the new field
+  properties `placeholder` and `placeholderColor`, without becoming the field's value.
+- An `auto` grid column lines up across rows and pages, as wide as its widest content, as
+  Chromium sizes it, through the new native `sharedColumns` and `sharedColumn` properties.
+
 ## 0.1.0-beta.12
 
 ### Added
