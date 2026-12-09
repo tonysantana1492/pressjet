@@ -44,7 +44,9 @@ names it and its place (`invalid_document`, see [errors](errors.md)). Nothing is
 - **`text`** children are strings, or nested `text` nodes that act as spans with their own style
   (bold words in a sentence). Text inherits `color`, `fontFamily`, `fontSize`, `fontWeight`,
   `letterSpacing`, `lineHeight`, `textAlign`, `textWrap`, `hyphens`, `fontFeatureSettings`,
-  `fontVariantNumeric`, `opacity` and `visibility` from its ancestors. Text with
+  `fontVariantNumeric`, `opacity`, `visibility` and `overflowWrap` from its ancestors. A word
+  wider than its line is broken to fit, unless `overflowWrap: "normal"` keeps it whole to
+  overflow its box, as CSS does; `check` then reports the overflow. Text with
   `visibility: "hidden"` takes its place but is left out of the page, so it cannot be copied or
   found; text with `opacity: 0` is invisible but still written. An `image` inside a
   `text` node is accepted and checked, but not drawn yet; put images in a `view`.

@@ -40,6 +40,10 @@ All notable changes are listed here. The format follows
 - `text-indent`, `aspect-ratio`, `grid-template-rows` in lengths and `:empty` are read. The
   wrapping values the engine follows (`overflow-wrap: break-word` and `anywhere`,
   `word-break: normal`) and `grid-auto-flow: row` are no longer reported as ignored.
+- A word too long for its line stays whole and overflows its box, as in Chromium, and
+  `white-space: nowrap` text stays on one line; `overflow-wrap: break-word` or `anywhere` still
+  breaks it. The native style takes this as `overflowWrap` (the native default still breaks).
+  A slash before a letter, as in a path or URL, is no longer a place to break a line.
 - An `auto` grid column lines up across rows and pages, as wide as its widest content, as
   Chromium sizes it, through the new native `sharedColumns` and `sharedColumn` properties.
 

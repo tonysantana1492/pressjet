@@ -341,6 +341,9 @@ pub struct Style {
     /// Whether text is left out of the page, from `visibility`; inherited. Unlike an opacity of
     /// 0, which keeps invisible text readable, hidden text is not written at all.
     pub hidden: Option<bool>,
+    /// Whether a word wider than its line is broken to fit, from `overflowWrap`; inherited, and
+    /// broken when no ancestor sets it. `normal` lets the word overflow its box, as CSS does.
+    pub break_words: Option<bool>,
     /// The fewest lines of a paragraph left at the bottom of a page and carried to the top of
     /// the next; inherited, 2 when no ancestor sets them.
     pub orphans: Option<u16>,
@@ -399,6 +402,7 @@ impl Default for Style {
             text_overflow: None,
             opacity: None,
             hidden: None,
+            break_words: None,
             orphans: None,
             widows: None,
         }
@@ -843,6 +847,13 @@ impl Style {
                 self.transform_origin = [horizontal, vertical];
             }
             "opacity" => self.opacity = number(value),
+            "overflowWrap" => {
+                self.break_words = match value.as_str() {
+                    Some("normal") => Some(false),
+                    Some("break-word" | "anywhere") => Some(true),
+                    _ => return Err("overflowWrap must be normal, break-word or anywhere".into()),
+                }
+            }
             "visibility" => {
                 self.hidden = match value.as_str() {
                     Some("hidden") => Some(true),
@@ -965,6 +976,7 @@ impl Style {
         self.font_variant_numeric = self.font_variant_numeric.or(parent.font_variant_numeric);
         self.opacity = self.opacity.or(parent.opacity);
         self.hidden = self.hidden.or(parent.hidden);
+        self.break_words = self.break_words.or(parent.break_words);
         self.orphans = self.orphans.or(parent.orphans);
         self.widows = self.widows.or(parent.widows);
     }

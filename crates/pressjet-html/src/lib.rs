@@ -1011,6 +1011,9 @@ fn inherit_root(root: &Computed, style: &mut Map<String, Value>) {
     if let Some(color) = root.get("color") {
         style.insert("color".into(), json!(color));
     }
+
+    // As in a browser, a word too wide for its line overflows unless CSS lets it break.
+    style.insert("overflowWrap".into(), json!(build::overflow_wrap(root)));
 }
 
 /// The page size and margins `@page` sets, in points: top, right, bottom, left.

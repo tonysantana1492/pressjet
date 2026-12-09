@@ -35,6 +35,8 @@ pub struct Span {
     pub opacity: Option<f32>,
     /// Left out of the page: `visibility: hidden`.
     pub hidden: bool,
+    /// Whether a word wider than the line is broken to fit, or left whole to overflow.
+    pub break_words: bool,
     pub letter_spacing: f32,
     pub line_height: Option<f32>,
     pub background: Option<Color>,
@@ -405,6 +407,26 @@ impl Shaped {
         }
     }
 
+    /// Whether the span that glyph `index` belongs to lets a word too wide for its line break.
+    fn breaks_words_at(&self, index: usize) -> bool {
+        let run = self.runs.partition_point(|run| run.glyphs.end <= index);
+        self.runs
+            .get(run)
+            .filter(|run| run.glyphs.contains(&index))
+            .and_then(|run| self.spans.get(run.span))
+            .is_none_or(|span| span.break_words)
+    }
+
+    /// Where the word starting at glyph `start` ends: at the next break opportunity that is
+    /// not a hyphenation point, or at the end of the text.
+    fn word_end(&self, start: usize) -> usize {
+        self.breaks
+            .iter()
+            .skip(self.breaks.partition_point(|opportunity| opportunity.glyph <= start))
+            .find(|opportunity| !opportunity.hyphen)
+            .map_or(self.glyphs.len(), |opportunity| opportunity.glyph)
+    }
+
     pub(super) fn lines_with_float(
         &self,
         width: f32,
@@ -441,10 +463,23 @@ impl Shaped {
             let limit = width - inset + 0.01;
             let Chosen { mut end, mut inked, mut broken_word, mut hyphen } =
                 choose(start, limit, &mut next_break);
+            // A word that may not be broken keeps its line to itself and overflows the box,
+            // as a browser leaves a word with `overflow-wrap: normal`.
+            let overflowing = broken_word && !self.breaks_words_at(start);
+            if overflowing {
+                end = self.word_end(start);
+                inked = line_width(&self.glyphs[start..end], false);
+                broken_word = false;
+                hyphen = false;
+                next_break = self.breaks.partition_point(|opportunity| opportunity.glyph <= end);
+            }
             let mut reshaped = self.reshape_at_breaks(start..end);
             while let Some(shape) = &reshaped {
                 let width = line_width(&shape.glyphs, hyphen);
-                if width <= limit || self.glyphs[start].start == self.glyphs[end - 1].start {
+                if width <= limit
+                    || overflowing
+                    || self.glyphs[start].start == self.glyphs[end - 1].start
+                {
                     inked = width;
                     break;
                 }
@@ -959,6 +994,14 @@ fn find_breaks(text: &str, glyphs: &[Glyph]) -> Vec<Opportunity> {
 
         let mandatory = opportunity == BreakOpportunity::Mandatory && offset < text.len();
 
+        // Browsers keep a slash with the letter after it, so a path or URL is one word.
+        if !mandatory
+            && text[..offset].ends_with('/')
+            && text[offset..].chars().next().is_some_and(char::is_alphanumeric)
+        {
+            continue;
+        }
+
         if glyph > 0 && (glyph < glyphs.len() || mandatory) {
             let hyphen = text[..offset].ends_with('\u{00ad}');
             breaks.push(Opportunity { glyph, mandatory, hyphen });
@@ -1002,6 +1045,7 @@ pub(super) mod tests {
             color: Color::BLACK,
             opacity: None,
             hidden: false,
+            break_words: true,
             letter_spacing: 0.0,
             line_height: None,
             background: None,

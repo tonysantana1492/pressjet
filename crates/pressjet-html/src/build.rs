@@ -15,8 +15,11 @@ use crate::dom::{Child, Element, Svg};
 use crate::{chart, paint};
 
 /// Properties every element takes from its parent unless it sets its own, with [`TYPOGRAPHY`].
-const INHERITED: [&str; 17] = [
+const INHERITED: [&str; 20] = [
     "color",
+    "overflow-wrap",
+    "word-wrap",
+    "word-break",
     "text-indent",
     "font-family",
     "font-size",
@@ -896,7 +899,26 @@ fn text_clamp(computed: &Computed) -> Map<String, Value> {
 }
 
 /// The inherited text properties an element sets differently from its parent.
+/// The native `overflowWrap` of an element: whether a word wider than its line breaks to fit
+/// (`break-word`, `anywhere`, or the older `word-wrap` and `word-break: break-word`) or
+/// overflows its box (`normal`, the default).
+pub fn overflow_wrap(computed: &Computed) -> &'static str {
+    let value = computed.get("overflow-wrap").or_else(|| computed.get("word-wrap"));
+    match value {
+        Some("anywhere") => "anywhere",
+        Some("break-word") => "break-word",
+        _ if computed.get("word-break") == Some("break-word") => "break-word",
+        _ => "normal",
+    }
+}
+
 fn text_style(computed: &Computed, parent: Option<&Computed>, native: &mut Native<'_>) {
+    if let Some(parent) = parent
+        && overflow_wrap(parent) != overflow_wrap(computed)
+    {
+        native.set("overflowWrap", json!(overflow_wrap(computed)));
+    }
+
     let changed = |name: &str| {
         let own = computed.get(name);
 

@@ -541,6 +541,10 @@
           "minimum": 0,
           "maximum": 1
         },
+        "overflowWrap": {
+          "enum": ["normal", "break-word", "anywhere"],
+          "description": "Whether a word wider than its line is broken to fit (break-word, anywhere; the default) or kept whole to overflow its box (normal, as in CSS); inherited."
+        },
         "visibility": {
           "enum": ["visible", "hidden"],
           "description": "Hidden text is left out of the page, so it cannot be copied or found; inherited, and a descendant may set visible."

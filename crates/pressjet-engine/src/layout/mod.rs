@@ -2983,4 +2983,54 @@ mod chromium_parity {
         let first = lefts[0].1;
         assert!(lefts.iter().all(|(_, left)| (left - first).abs() < 0.01), "{lefts:?}");
     }
+
+    #[test]
+    fn a_word_wider_than_its_box_overflows_as_in_chromium_unless_css_lets_it_break() {
+        let text = |html: &str| {
+            let pdf = pdf(html).expect("a PDF");
+            Document::load_mem(&pdf).expect("a PDF").extract_text(&[1]).expect("text")
+        };
+        let long = "Pneumonoultramicroscopicsilicovolcanoconiosis";
+        let style = "<style>@page { size: A5; margin: 30pt } div { width: 90pt }</style>";
+
+        // overflow-wrap: normal, the default, keeps the word whole on its own line.
+        let whole = text(&format!("{style}<div><p>Lung {long} disease</p></div>"));
+        assert!(whole.contains(long), "{whole}");
+        // The check names the word that passes its box instead of a broken word.
+        let found = findings(&format!("{style}<div><p>Lung {long} disease</p></div>"));
+        assert!(found.iter().any(|finding| finding.contains("overflows_parent")), "{found:?}");
+        assert!(found.iter().all(|finding| !finding.contains("word_broken")), "{found:?}");
+
+        // white-space: nowrap keeps the whole text on one line.
+        let one_line = text(&format!(
+            "{style}<div><p style='white-space: nowrap'>one two three four five six seven</p></div>"
+        ));
+        assert!(
+            one_line
+                .replace('\u{a0}', " ")
+                .lines()
+                .any(|line| line.contains("one two three four five six seven")),
+            "{one_line}"
+        );
+
+        // overflow-wrap: break-word breaks the word to fit, as before.
+        let broken =
+            text(&format!("{style}<div style='overflow-wrap: break-word'><p>{long}</p></div>"));
+        assert!(!broken.contains(long), "{broken}");
+    }
+
+    #[test]
+    fn a_slash_before_a_letter_is_no_place_to_break_a_line_as_in_chromium() {
+        let pdf = pdf("<style>@page { size: A5; margin: 30pt } div { width: 40pt }</style>
+             <div>alpha/beta/gamma</div><div>see http://x.org/alpha/beta now</div>
+             <div>alpha-beta-gamma</div>")
+        .expect("a PDF");
+        let text = Document::load_mem(&pdf).expect("a PDF").extract_text(&[1]).expect("text");
+        let lines: Vec<&str> = text.lines().map(str::trim).collect();
+
+        assert!(lines.contains(&"alpha/beta/gamma"), "{lines:?}");
+        assert!(lines.contains(&"http://x.org/alpha/beta"), "{lines:?}");
+        // A hyphen is still a place to break.
+        assert!(lines.contains(&"alpha-"), "{lines:?}");
+    }
 }

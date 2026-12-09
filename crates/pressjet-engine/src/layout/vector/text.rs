@@ -433,6 +433,7 @@ fn span(text: String, properties: &Properties) -> Span {
         color: ink,
         opacity: Some(opacity),
         hidden: false,
+        break_words: true,
         letter_spacing: 0.0,
         line_height: None,
         background: None,
