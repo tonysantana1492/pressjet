@@ -47,6 +47,16 @@ const printedHtml = await render({
 }, 2);
 assert.match(printedHtml, /\/MediaBox\s*\[0(?:\.0)? 0(?:\.0)? 419\.\d+ 595\.\d+\]/);
 
+// Render the same sample offered by the paged-media Playground.
+const pagedMedia = await readFile(new URL("../../web/assets/samples/paged-media.html.txt", import.meta.url), "utf8");
+const fieldGuide = await render({ html: pagedMedia }, 3);
+assert.match(fieldGuide, /\/MediaBox\s*\[0(?:\.0)? 0(?:\.0)? 360(?:\.0)? 400(?:\.0)?\]/);
+assert.match(fieldGuide, /\/MediaBox\s*\[0(?:\.0)? 0(?:\.0)? 480(?:\.0)? 300(?:\.0)?\]/);
+const extendedGuide = pagedMedia.replace('<section class="appendix">', `
+  <section class="chapter"><h1>Maintenance</h1><p>Inspect the cable.</p></section>
+  <section class="appendix">`);
+await render({ html: extendedGuide }, 4);
+
 // The homepage accepts HTML files above the old 2 MiB worker limit.
 await render({ html: `<!--${" ".repeat(2_550_000)}--><h1>Large HTML file</h1>` }, 1);
 let oversized;

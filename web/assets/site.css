@@ -2571,6 +2571,20 @@ a.card:hover {
   color: var(--cream);
   font: 400 13px/1 var(--mono);
 }
+.pg-example {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 20px;
+  padding: 14px 24px;
+  background: var(--paper);
+  scroll-margin-top: 76px;
+}
+.pg-example[hidden] { display: none; }
+.pg-example > div { flex: 1 1 320px; }
+.pg-example h2 { margin: 0 0 4px; font-size: 16px; }
+.pg-example p { margin: 0; font-size: 14px; color: var(--muted); }
 .pg-feedback {
   display: flex;
   flex-wrap: wrap;
