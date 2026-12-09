@@ -33,6 +33,8 @@ pub struct Span {
     pub color: Color,
     /// Overrides the color alpha when present.
     pub opacity: Option<f32>,
+    /// Left out of the page: `visibility: hidden`.
+    pub hidden: bool,
     pub letter_spacing: f32,
     pub line_height: Option<f32>,
     pub background: Option<Color>,
@@ -999,6 +1001,7 @@ pub(super) mod tests {
             size: 10.0,
             color: Color::BLACK,
             opacity: None,
+            hidden: false,
             letter_spacing: 0.0,
             line_height: None,
             background: None,

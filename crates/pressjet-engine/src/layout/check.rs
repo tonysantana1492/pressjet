@@ -856,6 +856,9 @@ struct Inspector<'a> {
     /// Barcodes and everything else that puts ink on the page being visited, by node id.
     barcodes: Vec<(Rect, u32)>,
     marks: Vec<(Rect, u32)>,
+    /// Set while visiting the rows of a table grid, and then the cells of one such row.
+    in_grid: bool,
+    grid_row_holds: bool,
 }
 
 const IDENTITY: [f32; 6] = [1.0, 0.0, 0.0, 1.0, 0.0, 0.0];
@@ -1274,7 +1277,12 @@ impl Inspector<'_> {
                 // chart's own view, which takes the width of the view that holds the chart.
                 let chart_box = generated && self.pointers.chart(holder.id) == Some(holder.id);
 
-                holder.kind == Kind::View && !node.style.absolute && (!generated || chart_box)
+                // The cells of a table grid's row are placed on the grid, and one that spans rows
+                // reaches past the row that holds it by design.
+                holder.kind == Kind::View
+                    && !node.style.absolute
+                    && (!generated || chart_box)
+                    && !self.grid_row_holds
             }) {
                 let over = rect.beyond(&holder_rect);
                 let passes = over.map(|amount| amount > TOLERANCE);
@@ -1349,9 +1357,13 @@ impl Inspector<'_> {
         let own = Rect { left: x, top: y, right: x + frame.width, bottom: y + frame.height }
             .mapped(self.matrix);
 
+        let saved = (self.in_grid, self.grid_row_holds);
+        self.grid_row_holds = self.in_grid;
+        self.in_grid = node.table_grid.is_some();
         for child in &node.children {
             self.visit(child, (x, y), Some((node, own)), outside, whole);
         }
+        (self.in_grid, self.grid_row_holds) = saved;
 
         self.matrix = outer;
     }
@@ -1469,6 +1481,8 @@ fn inspect(
         matrix: IDENTITY,
         barcodes: Vec::new(),
         marks: Vec::new(),
+        in_grid: false,
+        grid_row_holds: false,
     };
     let mut summaries = Vec::new();
     // The shadow masks of the pages so far, as the painter counts them, and the shadows it leaves

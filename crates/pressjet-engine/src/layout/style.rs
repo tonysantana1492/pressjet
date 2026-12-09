@@ -338,6 +338,9 @@ pub struct Style {
     /// What marks text cut short by `max_lines`. Not inherited.
     pub text_overflow: Option<TextOverflow>,
     pub opacity: Option<f32>,
+    /// Whether text is left out of the page, from `visibility`; inherited. Unlike an opacity of
+    /// 0, which keeps invisible text readable, hidden text is not written at all.
+    pub hidden: Option<bool>,
     /// The fewest lines of a paragraph left at the bottom of a page and carried to the top of
     /// the next; inherited, 2 when no ancestor sets them.
     pub orphans: Option<u16>,
@@ -395,6 +398,7 @@ impl Default for Style {
             max_lines: None,
             text_overflow: None,
             opacity: None,
+            hidden: None,
             orphans: None,
             widows: None,
         }
@@ -839,6 +843,13 @@ impl Style {
                 self.transform_origin = [horizontal, vertical];
             }
             "opacity" => self.opacity = number(value),
+            "visibility" => {
+                self.hidden = match value.as_str() {
+                    Some("hidden") => Some(true),
+                    Some("visible") => Some(false),
+                    _ => return Err("visibility must be visible or hidden".into()),
+                }
+            }
             _ => {}
         }
 
@@ -953,6 +964,7 @@ impl Style {
             self.font_feature_settings.take().or_else(|| parent.font_feature_settings.clone());
         self.font_variant_numeric = self.font_variant_numeric.or(parent.font_variant_numeric);
         self.opacity = self.opacity.or(parent.opacity);
+        self.hidden = self.hidden.or(parent.hidden);
         self.orphans = self.orphans.or(parent.orphans);
         self.widows = self.widows.or(parent.widows);
     }

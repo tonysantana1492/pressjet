@@ -788,7 +788,9 @@ fn paint_text(surface: &mut Surface, node: &Node, bounds: Bounds, tags: &mut Tag
                 pen += spare;
             }
 
-            if drawn.is_empty() {
+            // Hidden text is not written at all: Chromium leaves it out of the page, and it must
+            // not be found by copying or search.
+            if drawn.is_empty() || span.hidden {
                 continue;
             }
             let tagged_run = tagged_runs_needed.then(|| {

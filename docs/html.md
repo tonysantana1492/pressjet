@@ -47,14 +47,16 @@ The server admits up to one in-flight binary upload or render per worker.
   headings, `body { margin: 8px }`), `<style>` elements, `stylesheets`, `style` attributes,
   specificity, `!important`, inheritance, `inherit`. Selectors: type, class, id, attribute,
   descendant, child, `:first-child`, `:last-child`, `:only-child`, `:first-of-type`,
-  `:last-of-type`, `:nth-*(an+b)`, `:not()` with a class or one of those pseudo-classes, and
-  `:is()` and `:where()` lists of compound selectors.
+  `:last-of-type`, `:nth-*(an+b)`, `:empty`, `:not()` with a class or one of those
+  pseudo-classes, and `:is()` and `:where()` lists of compound selectors.
 - **Boxes.** Block flow with collapsing margins, inline formatting with nested spans, `<br>`,
   white-space collapsing, `display: flex` with its properties, `display: grid` with explicit
-  `grid-template-columns` (`fr`, lengths, percentages, `auto`, `repeat()`), `grid-column`
-  spans and `gap`, flex `order`, `display: inline-block` boxes in a line, `position`
+  `grid-template-columns` (`fr`, lengths, percentages, `auto`, `repeat()`), row heights in
+  `grid-template-rows`, `grid-column` spans and `gap`, flex `order`, `display: inline-block` boxes in a line, `position`
   (`absolute`; `fixed` repeats on every page), widths, heights, `box-sizing`, margins, padding,
-  borders on each side, radius, background colour, opacity, `visibility`, `transform`.
+  borders on each side, radius, background colour, opacity, `visibility`, `transform`, and
+  `aspect-ratio` on a box with a width in points. Hidden text is left out of the page, so it
+  cannot be copied or found.
 - **Gradients and shadows.** `background-image` (and the image of the `background` shorthand,
   whose colour is read as before) takes one `linear-gradient()` or `radial-gradient()`, written as
   the native `backgroundImage`: angles in `deg`, `grad`, `rad` or `turn` become degrees, `to` a
@@ -77,7 +79,8 @@ The server admits up to one in-flight binary upload or render per worker.
   `inline-block` element, which is set as one) they are reported as `ignored_css` too.
 - **Text.** Font family lists, sizes (keywords, `em`, `rem`, `%`), weights, `italic`,
   `text-decoration`, `text-transform`, `letter-spacing`, `line-height`, `text-align: justify`,
-  `orphans`, `widows`, `white-space: pre`.
+  `text-indent` in lengths, `orphans`, `widows`, `white-space: pre`. A word too long for its
+  line is broken, which is what `overflow-wrap: break-word` and `anywhere` ask for.
 - **Typography.** `text-wrap` (`wrap`, `pretty`, `balance`); `hyphens` (`auto` breaks words at the
   syllables of their `lang`, `manual` only at soft hyphens, `none` also removes the soft hyphens
   from that element's text); `font-feature-settings` (`"tnum" 1`, `"liga" off`, a bare `"smcp"`
@@ -320,10 +323,12 @@ document": the profile requires alternative text, and a chart cannot supply it f
 
 ## Fillable controls
 
-Use named `input`, `textarea` and `select` controls in the native HTML renderer.
+Use `input`, `textarea` and `select` controls in the native HTML renderer. Name them:
+a control without a `name` is named by its `id`, or else by its place in the document.
 Text inputs, checkboxes, radio groups, textareas, dropdowns and list boxes become
 AcroForm widgets. Number, date, time, month and week inputs become text fields that hold
-their `value`. Other input types, such as `color` or `range`, have no printed form and
+their `value`, with dates and times shown as Chromium shows them in English (`12/08/2026`,
+`02:30 PM`, `December 2026`); a value the control does not take is left out. Other input types, such as `color` or `range`, have no printed form and
 are reported as ignored. Use `<pressjet-signature name="approval" aria-label="Approval"></pressjet-signature>`
 for a blank signature field. Write a `label` with a matching `for` and `id`, or use
 `aria-label` to name a control. Radio widgets use their shared `name` as the group label

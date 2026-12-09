@@ -28,11 +28,18 @@ All notable changes are listed here. The format follows
   apply.
 - `font-family: Times`, `Times New Roman`, `Arial` and `Courier New` use the standard families
   instead of refusing the document. A form control under 12 points is drawn at 12 points instead
-  of failing the render, and an unnamed `<input>` is reported. A damaged embedded image is named
+  of failing the render. A damaged embedded image is named
   in the error instead of "The PDF could not be written".
 - A table with rowspan or colspan keeps each column at least as wide as its longest word, and
   pagination counts a text's top padding, splits a set height between its pages, and keeps a
   box that ends in only its bottom border with its content.
+- Text with `visibility: hidden` or no opacity is left out of the page, so it cannot be copied or
+  found, and a visible child of a hidden element is drawn. Controls without a name print as
+  fields, named by their `id`. Date, time, month and week inputs show their value as Chromium
+  does. Cells that span rows are no longer reported as overflowing their row.
+- `text-indent`, `aspect-ratio`, `grid-template-rows` in lengths and `:empty` are read. The
+  wrapping values the engine follows (`overflow-wrap: break-word` and `anywhere`,
+  `word-break: normal`) and `grid-auto-flow: row` are no longer reported as ignored.
 
 ## 0.1.0-beta.12
 

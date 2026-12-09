@@ -35,6 +35,7 @@ fn shape(text: &str, family: &str) -> Option<Shaped> {
         size: MIN_SIZE,
         color: Color::BLACK,
         opacity: None,
+        hidden: false,
         letter_spacing: 0.0,
         line_height: None,
         background: None,

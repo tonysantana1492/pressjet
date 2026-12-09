@@ -541,6 +541,10 @@
           "minimum": 0,
           "maximum": 1
         },
+        "visibility": {
+          "enum": ["visible", "hidden"],
+          "description": "Hidden text is left out of the page, so it cannot be copied or found; inherited, and a descendant may set visible."
+        },
         "transform": {
           "type": "string",
           "maxLength": 160,

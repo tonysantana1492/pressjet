@@ -44,7 +44,9 @@ names it and its place (`invalid_document`, see [errors](errors.md)). Nothing is
 - **`text`** children are strings, or nested `text` nodes that act as spans with their own style
   (bold words in a sentence). Text inherits `color`, `fontFamily`, `fontSize`, `fontWeight`,
   `letterSpacing`, `lineHeight`, `textAlign`, `textWrap`, `hyphens`, `fontFeatureSettings`,
-  `fontVariantNumeric` and `opacity` from its ancestors. An `image` inside a
+  `fontVariantNumeric`, `opacity` and `visibility` from its ancestors. Text with
+  `visibility: "hidden"` takes its place but is left out of the page, so it cannot be copied or
+  found; text with `opacity: 0` is invisible but still written. An `image` inside a
   `text` node is accepted and checked, but not drawn yet; put images in a `view`.
   An optional `floatExclusion` names a rectangular exclusion with `side`, `width` and `height`.
   The dimensions are in points. Position the float separately from the text node.

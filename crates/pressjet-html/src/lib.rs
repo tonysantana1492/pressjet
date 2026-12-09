@@ -356,13 +356,6 @@ fn compile_within(
                 );
             }
             "input" => {
-                if build::unnamed_input(element) {
-                    diagnostics.warn(
-                        "ignored_html",
-                        "an <input> without a name becomes no field and prints nothing".into(),
-                        "Give the input a name attribute, or print its value as text.",
-                    );
-                }
                 if let Some(kind) = build::dropped_input_type(element) {
                     diagnostics.warn(
                         "ignored_html",
@@ -395,6 +388,25 @@ fn compile_within(
         .collect();
 
     selectors::mark(&mut elements, &nths, &excluded_classes, &mut budget);
+
+    let marked = |marker: &str| {
+        rewritten.iter().any(|sheet| {
+            [
+                &sheet.element,
+                &sheet.before,
+                &sheet.after,
+                &sheet.footnote_call,
+                &sheet.footnote_marker,
+                &sheet.endnote_call,
+                &sheet.endnote_marker,
+            ]
+            .iter()
+            .any(|text| text.contains(marker))
+        })
+    };
+    if marked(selectors::EMPTY) || marked(selectors::FILLED) {
+        selectors::mark_empty(&mut elements, &mut budget);
+    }
 
     if budget.spent() {
         too_many_styles(&mut diagnostics);
@@ -3875,14 +3887,26 @@ mod tests {
 
     #[test]
     fn date_time_and_number_inputs_become_text_fields() {
-        for kind in ["date", "time", "datetime-local", "month", "week", "number"] {
+        // Each prints its value as Chromium shows it in an en-US locale.
+        for (kind, value, shown) in [
+            ("date", "2026-12-08", "12/08/2026"),
+            ("time", "14:30", "02:30 PM"),
+            ("time", "00:05:09", "12:05:09 AM"),
+            ("datetime-local", "2026-12-08T09:15", "12/08/2026, 09:15 AM"),
+            ("month", "2026-12", "December 2026"),
+            ("week", "2026-W49", "Week 49, 2026"),
+            ("number", "1250.5", "1250.5"),
+            // A value the control does not take is dropped, as the browser sanitizes it.
+            ("date", "8 Dec", ""),
+            ("time", "2026-12-08", ""),
+        ] {
             let (body, codes) =
-                compiled(&format!("<input name='when' type='{kind}' value='2026-12-08'>"));
+                compiled(&format!("<input name='when' type='{kind}' value='{value}'>"));
             let fields = all(&body, &|node| node["type"] == "field");
 
             assert_eq!(fields.len(), 1, "{kind}: {body}");
             assert_eq!(fields[0]["properties"]["kind"], "text", "{kind}");
-            assert_eq!(fields[0]["properties"]["value"], "2026-12-08", "{kind}");
+            assert_eq!(fields[0]["properties"]["value"], shown, "{kind} {value}");
             assert!(ignored_html(&codes).is_empty(), "{kind}: {codes:?}");
         }
     }
@@ -4034,18 +4058,28 @@ mod tests {
     }
 
     #[test]
-    fn an_input_without_a_name_is_reported() {
-        let (_, codes) = compiled("<label>Name <input type='text' value='Jane'></label>");
-
-        assert_eq!(ignored_html(&codes).len(), 1, "{codes:?}");
-        assert!(ignored_html(&codes)[0].contains("without a name"), "{codes:?}");
-
-        let (_, codes) =
-            compiled("<input type='submit' value='Send'><input type='hidden' value='1'>");
-        assert!(
-            ignored_html(&codes).iter().all(|code| !code.contains("without a name")),
-            "{codes:?}"
+    fn controls_without_a_name_print_as_fields_of_their_own() {
+        let (body, codes) = compiled(
+            "<label>Name <input type='text' value='Jane'></label><input id='city' value='Rome'>\
+             <input type='text' value='Ann'><textarea>Notes</textarea><input type='checkbox' checked>",
         );
+        let fields = all(&body, &|node| node["type"] == "field");
+        let names: Vec<&str> =
+            fields.iter().filter_map(|field| field["properties"]["name"].as_str()).collect();
+
+        assert_eq!(fields.len(), 5, "{body}");
+        assert_eq!(fields[0]["properties"]["value"], "Jane", "{body}");
+        // An id names the field; otherwise each control takes a name no other has.
+        assert_eq!(names[1], "city", "{names:?}");
+        let mut unique = names.clone();
+        unique.sort_unstable();
+        unique.dedup();
+        assert_eq!(unique.len(), 5, "{names:?}");
+        assert!(ignored_html(&codes).is_empty(), "{codes:?}");
+
+        let (body, _) =
+            compiled("<input type='submit' value='Send'><input type='hidden' value='1'>");
+        assert!(all(&body, &|node| node["type"] == "field").is_empty(), "{body}");
     }
 
     #[test]
@@ -4085,6 +4119,101 @@ mod tests {
                 .flat_map(|node| strings(&json!({ "layout": node })))
                 .collect();
         assert_eq!(bold, ["a", "b", "c", "Two", "Three"], "{body}");
+    }
+
+    #[test]
+    fn empty_matches_elements_with_no_children_and_not_empty_the_others() {
+        let (body, codes) = compiled(
+            "<style>td:empty { background-color: #eeeeee } p:not(:empty) { color: #ff0000 }</style>
+             <table><tr><td>One</td><td></td><td> </td></tr></table><p>Full</p><p></p>",
+        );
+
+        assert!(codes.iter().all(|code| !code.starts_with("ignored_css")), "{codes:?}");
+        // Only the cell with nothing in it, not even a space, is empty.
+        let shaded =
+            all(&body, &|node| node["properties"]["style"]["backgroundColor"] == "#eeeeee");
+        assert_eq!(shaded.len(), 1, "{body}");
+        let red: Vec<String> =
+            all(&body, &|node| node["properties"]["style"]["color"] == "#ff0000")
+                .iter()
+                .flat_map(|node| strings(&json!({ "layout": node })))
+                .collect();
+        assert_eq!(red, ["Full"], "{body}");
+    }
+
+    #[test]
+    fn text_indent_moves_the_first_line_of_a_block_in() {
+        let (body, codes) = compiled(
+            "<style>p { text-indent: 2em; font-size: 10pt }</style>\
+             <p>First paragraph</p><div style='text-indent: 15pt'>Block<p>Nested</p></div>",
+        );
+        let indents: Vec<(String, Value)> =
+            all(&body, &|node| node["properties"].get("floatExclusion").is_some())
+                .iter()
+                .map(|node| {
+                    (
+                        strings(&json!({ "layout": node })).join(" "),
+                        node["properties"]["floatExclusion"].clone(),
+                    )
+                })
+                .collect();
+
+        assert!(codes.iter().all(|code| !code.contains("text-indent")), "{codes:?}");
+        assert_eq!(indents.len(), 3, "{body}");
+        assert_eq!(indents[0].0, "First paragraph");
+        assert_eq!(indents[0].1["side"], "left");
+        assert_eq!(indents[0].1["width"], json!(20.0));
+        // Only the first line moves in.
+        assert!(indents[0].1["height"].as_f64().is_some_and(|height| height < 1.0), "{indents:?}");
+        assert_eq!(indents[1].1["width"], json!(15.0), "{indents:?}");
+        // The nested paragraph's own rule wins over the inherited indent.
+        assert_eq!(indents[2].1["width"], json!(20.0), "{indents:?}");
+    }
+
+    #[test]
+    fn grid_template_rows_set_the_height_of_each_row() {
+        let (body, codes) = compiled(
+            "<div style='display:grid; grid-template-columns: 1fr 1fr; grid-template-rows: 40pt repeat(2, 20pt)'>\
+             <div>a</div><div>b</div><div>c</div><div>d</div><div>e</div><div>f</div></div>",
+        );
+        let heights: Vec<Value> =
+            all(&body, &|node| node["properties"]["style"]["flexDirection"] == "row")
+                .iter()
+                .map(|row| row["properties"]["style"]["height"].clone())
+                .collect();
+
+        assert!(codes.iter().all(|code| !code.contains("grid-template-rows")), "{codes:?}");
+        assert_eq!(heights, [json!(40.0), json!(20.0), json!(20.0)], "{body}");
+    }
+
+    #[test]
+    fn aspect_ratio_sets_the_height_of_a_box_with_a_width() {
+        let (body, codes) = compiled(
+            "<div style='width: 160pt; aspect-ratio: 16 / 9; background-color: #eeeeee'></div>\
+             <div style='width: 50pt; aspect-ratio: 1; background-color: #dddddd'></div>",
+        );
+
+        assert!(codes.iter().all(|code| !code.contains("aspect-ratio")), "{codes:?}");
+        let wide = all(&body, &|node| node["properties"]["style"]["backgroundColor"] == "#eeeeee");
+        assert_eq!(wide[0]["properties"]["style"]["height"], json!(90.0), "{body}");
+        let square =
+            all(&body, &|node| node["properties"]["style"]["backgroundColor"] == "#dddddd");
+        assert_eq!(square[0]["properties"]["style"]["height"], json!(50.0), "{body}");
+    }
+
+    #[test]
+    fn wrapping_and_flow_values_the_engine_follows_are_not_reported() {
+        let (_, codes) = compiled(
+            "<p style='overflow-wrap: break-word; word-break: normal'>x</p>\
+             <p style='overflow-wrap: anywhere; word-break: break-word'>y</p>\
+             <div style='display:grid; grid-auto-flow: row'><div>z</div></div>",
+        );
+
+        assert!(codes.iter().all(|code| !code.starts_with("ignored_css")), "{codes:?}");
+
+        // Breaking between any two letters is not what the engine does, so it is still named.
+        let (_, codes) = compiled("<p style='word-break: break-all'>x</p>");
+        assert!(codes.iter().any(|code| code.contains("word-break")), "{codes:?}");
     }
 
     #[test]

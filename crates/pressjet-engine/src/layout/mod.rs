@@ -2900,4 +2900,36 @@ mod chromium_parity {
         assert!(pages[0].iter().any(|line| line.contains("Room")), "{pages:#?}");
         assert!(pages[0].iter().any(|line| line.contains("Monday")), "{pages:#?}");
     }
+
+    #[test]
+    fn hidden_text_is_left_out_of_the_text_layer() {
+        let pdf = pdf("<p style='visibility:hidden'>Secretword</p>
+             <div style='visibility:hidden'><p>Innerword</p>
+               <p style='visibility:visible'>Visibleword</p></div>
+             <p>Shownword</p>")
+        .expect("a PDF");
+        let text = Document::load_mem(&pdf).expect("a PDF").extract_text(&[1]).expect("text");
+
+        assert!(text.contains("Shownword"), "{text}");
+        assert!(text.contains("Visibleword"), "{text}");
+        for hidden in ["Secretword", "Innerword"] {
+            assert!(!text.contains(hidden), "{hidden} in {text}");
+        }
+    }
+
+    #[test]
+    fn cells_that_span_rows_and_columns_are_not_reported_as_overflowing() {
+        let findings = findings(
+            "<style>@page { size: A5; margin: 30pt } td, th { border: 1px solid #999; padding: 4pt }
+             </style><table><tr><th>Room</th><th>Monday</th><th>Tuesday</th></tr>
+             <tr><td rowspan='3'>Hall A with a long name</td><td>Talk</td><td>Panel</td></tr>
+             <tr><td>Lunch</td><td rowspan='2'>Workshop all afternoon</td></tr>
+             <tr><td>Demo</td></tr><tr><td colspan='3'>Closing words for everyone</td></tr></table>",
+        );
+
+        assert!(
+            findings.iter().all(|finding| !finding.contains("overflows_parent")),
+            "{findings:#?}"
+        );
+    }
 }

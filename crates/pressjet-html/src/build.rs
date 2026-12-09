@@ -15,8 +15,9 @@ use crate::dom::{Child, Element, Svg};
 use crate::{chart, paint};
 
 /// Properties every element takes from its parent unless it sets its own, with [`TYPOGRAPHY`].
-const INHERITED: [&str; 16] = [
+const INHERITED: [&str; 17] = [
     "color",
+    "text-indent",
     "font-family",
     "font-size",
     "font-style",
@@ -66,7 +67,13 @@ fn group(name: &str) -> Group {
 }
 
 /// Properties the compiler reads; any other is reported once as ignored.
-const KNOWN: [&str; 103] = [
+const KNOWN: [&str; 109] = [
+    "text-indent",
+    "aspect-ratio",
+    "grid-template-rows",
+    "grid-auto-flow",
+    "overflow-wrap",
+    "word-break",
     "display",
     "float",
     "footnote-policy",
@@ -564,8 +571,27 @@ fn unsupported_value(name: &str, value: &str) -> bool {
         "hyphens" => is(&["auto", "manual", "none"]),
         "font-variant-numeric" => is(&["normal", "tabular-nums", "oldstyle-nums", "slashed-zero"]),
         "font-feature-settings" => css::font_feature_settings(value).is_none(),
+        // The engine breaks a word too long for its line, as these ask; breaking between any
+        // two letters it does not do.
+        "overflow-wrap" => is(&["normal", "break-word", "anywhere"]),
+        "word-break" => is(&["normal", "break-word"]),
+        "grid-auto-flow" => is(&["row"]),
+        // A hanging or negative indent, or one in percent of a width not known yet, is not read.
+        "text-indent" => value.starts_with('-') || value.contains(['%', ' ']),
+        "aspect-ratio" => aspect_ratio(value).is_none(),
         _ => false,
     }
+}
+
+/// The width over the height that an `aspect-ratio` value asks for, `auto` read as the ratio.
+fn aspect_ratio(value: &str) -> Option<f32> {
+    let value = value.trim();
+    let value = value.strip_prefix("auto").map_or(value, str::trim);
+    let value = value.strip_suffix("auto").map_or(value, str::trim);
+    let (width, height) = value.split_once('/').unwrap_or((value, "1"));
+    let (width, height) = (width.trim().parse::<f32>().ok()?, height.trim().parse::<f32>().ok()?);
+    (width > 0.0 && height > 0.0 && width.is_finite() && height.is_finite())
+        .then_some(width / height)
 }
 
 /// The most lines `line-clamp` may keep, as the native style allows.
@@ -730,6 +756,23 @@ fn color_of(value: &str, computed: &Computed) -> String {
 }
 
 /// The box and paint properties of an element as native styles, for a view or a text.
+/// The opacity and native `visibility` that stand for `visibility`. A hidden element paints
+/// nothing and writes no text; a visible one inside a hidden parent paints again, so it takes
+/// back its own opacity in place of the parent's, which the native style inherits.
+fn visibility_opacity(
+    computed: &Computed,
+    parent: Option<&Computed>,
+) -> Option<(f32, &'static str)> {
+    if computed.get("visibility") == Some("hidden") {
+        return Some((0.0, "hidden"));
+    }
+    parent.filter(|parent| parent.get("visibility") == Some("hidden")).map(|_| {
+        let opacity =
+            computed.get("opacity").and_then(|value| value.parse::<f32>().ok()).unwrap_or(1.0);
+        (opacity, "visible")
+    })
+}
+
 fn box_style(computed: &Computed, root: f32, parent: Option<&Computed>) -> Map<String, Value> {
     let mut native = Native { style: Map::new(), computed, root_size: root };
 
@@ -799,8 +842,9 @@ fn box_style(computed: &Computed, root: f32, parent: Option<&Computed>) -> Map<S
         native.set("opacity", json!(opacity));
     }
 
-    if computed.get("visibility") == Some("hidden") {
-        native.set("opacity", json!(0));
+    if let Some((opacity, visibility)) = visibility_opacity(computed, parent) {
+        native.set("opacity", json!(opacity));
+        native.set("visibility", json!(visibility));
     }
 
     if computed.get("box-sizing") != Some("border-box")
@@ -826,6 +870,14 @@ fn box_style(computed: &Computed, root: f32, parent: Option<&Computed>) -> Map<S
     }
 
     text_style(computed, parent, &mut native);
+
+    // A box with a width in points and no height takes its height from its aspect ratio.
+    if let Some(ratio) = computed.get("aspect-ratio").and_then(aspect_ratio)
+        && computed.get("height").is_none_or(|height| height == "auto")
+        && let Some(width) = native.style.get("width").and_then(Value::as_f64)
+    {
+        native.style.insert("height".into(), json!(round(width as f32 / ratio)));
+    }
     native.style
 }
 
@@ -1220,7 +1272,6 @@ pub fn field_labels(elements: &[Element]) -> HashMap<&str, String> {
 }
 
 fn field_kind(element: &Element) -> Option<&'static str> {
-    element.attribute("name").filter(|value| !value.is_empty())?;
     match element.name.as_str() {
         "textarea" => Some("multiline"),
         "select"
@@ -1248,26 +1299,104 @@ fn field_kind(element: &Element) -> Option<&'static str> {
     }
 }
 
-/// The type of a named `<input>` that prints nothing and becomes no field, for a diagnostic.
+/// The text a control prints for its value. Date and time controls show it as Chromium does
+/// in an en-US locale, and drop a value they do not take, as the browser sanitizes it.
+fn shown_value(control: &str, value: &str) -> String {
+    let shown = match control {
+        "date" => shown_date(value),
+        "time" => shown_time(value),
+        "datetime-local" => value
+            .split_once(['T', ' '])
+            .and_then(|(date, time)| Some(format!("{}, {}", shown_date(date)?, shown_time(time)?))),
+        "month" => {
+            year_month(value).map(|(year, month)| format!("{} {year}", MONTHS[month as usize - 1]))
+        }
+        "week" => value.split_once("-W").and_then(|(year, week)| {
+            let year = digits(year, 4)?;
+            let week = digits(week, 2)?;
+            (1..=53).contains(&week).then(|| format!("Week {week}, {year}"))
+        }),
+        _ => return value.to_owned(),
+    };
+    shown.unwrap_or_default()
+}
+
+const MONTHS: [&str; 12] = [
+    "January",
+    "February",
+    "March",
+    "April",
+    "May",
+    "June",
+    "July",
+    "August",
+    "September",
+    "October",
+    "November",
+    "December",
+];
+
+/// A number written with exactly `width` digits, or with at least four for a year.
+fn digits(text: &str, width: usize) -> Option<u32> {
+    let fits = if width == 4 { text.len() >= 4 } else { text.len() == width };
+    (fits && text.bytes().all(|byte| byte.is_ascii_digit())).then(|| text.parse().ok()).flatten()
+}
+
+fn year_month(value: &str) -> Option<(u32, u32)> {
+    let (year, month) = value.split_once('-')?;
+    let (year, month) = (digits(year, 4)?, digits(month, 2)?);
+    (1..=12).contains(&month).then_some((year, month))
+}
+
+fn shown_date(value: &str) -> Option<String> {
+    let (year_month_text, day) = value.rsplit_once('-')?;
+    let (year, month) = year_month(year_month_text)?;
+    let day = digits(day, 2)?;
+    let leap = year % 4 == 0 && (year % 100 != 0 || year % 400 == 0);
+    let days = match month {
+        2 if leap => 29,
+        2 => 28,
+        4 | 6 | 9 | 11 => 30,
+        _ => 31,
+    };
+    (1..=days).contains(&day).then(|| format!("{month:02}/{day:02}/{year}"))
+}
+
+fn shown_time(value: &str) -> Option<String> {
+    let mut parts = value.splitn(3, ':');
+    let hour = digits(parts.next()?, 2)?;
+    let minute = digits(parts.next()?, 2)?;
+    let second = match parts.next() {
+        Some(second) => Some(digits(second.split('.').next()?, 2)?),
+        None => None,
+    };
+    if hour > 23 || minute > 59 || second.is_some_and(|second| second > 59) {
+        return None;
+    }
+    let (clock, half) = match hour {
+        0 => (12, "AM"),
+        1..=11 => (hour, "AM"),
+        12 => (12, "PM"),
+        _ => (hour - 12, "PM"),
+    };
+    Some(match second {
+        Some(second) => format!("{clock:02}:{minute:02}:{second:02} {half}"),
+        None => format!("{clock:02}:{minute:02} {half}"),
+    })
+}
+
+/// The type of an `<input>` that prints nothing and becomes no field, for a diagnostic.
 /// Hidden inputs, and passwords and files, which a printed form must not carry, are left out
 /// on purpose and not reported.
 pub fn dropped_input_type(element: &Element) -> Option<String> {
     if element.name != "input" || field_kind(element).is_some() {
         return None;
     }
-    element.attribute("name").filter(|value| !value.is_empty())?;
     let kind = element.attribute("type").unwrap_or("text").to_ascii_lowercase();
-    (!matches!(kind.as_str(), "hidden" | "password" | "file")).then_some(kind)
-}
-
-/// Whether an `<input>` would be a field but has no name, so that it prints nothing.
-pub fn unnamed_input(element: &Element) -> bool {
-    element.name == "input"
-        && element.attribute("name").is_none_or(str::is_empty)
-        && !matches!(
-            element.attribute("type").unwrap_or("text").to_ascii_lowercase().as_str(),
-            "hidden" | "password" | "file" | "submit" | "reset" | "button" | "image"
-        )
+    let named = element.attribute("name").is_some_and(|name| !name.is_empty());
+    // A button without a name is page furniture, left out as before without a finding.
+    let button = matches!(kind.as_str(), "submit" | "reset" | "button" | "image");
+    (!matches!(kind.as_str(), "hidden" | "password" | "file") && (named || !button)).then_some(kind)
 }
 
 /// Stand-ins for the page counters in generated text, replaced when the text is written.
@@ -2321,8 +2450,9 @@ impl<'a> Context<'a> {
 
         let mut style = native.style;
 
-        if computed.get("visibility") == Some("hidden") {
-            style.insert("opacity".into(), json!(0));
+        if let Some((opacity, visibility)) = visibility_opacity(computed, parent) {
+            style.insert("opacity".into(), json!(opacity));
+            style.insert("visibility".into(), json!(visibility));
         }
 
         self.check_family(index);
@@ -2396,6 +2526,8 @@ impl<'a> Context<'a> {
         if run.is_empty() {
             return;
         }
+        // Whether this text opens its block, so that its first line is the block's.
+        let first = output.is_empty();
 
         if run.iter().any(contains_image) {
             let items = std::mem::take(run);
@@ -2491,8 +2623,27 @@ impl<'a> Context<'a> {
                 properties.insert("pageNumberText".into(), Value::String(template));
                 output.push(node("text", properties, Vec::new()));
             } else {
-                output.push(node("text", Map::new(), children));
+                let mut properties = Map::new();
+                // The first line of a block moves in by its indent, kept clear as a float
+                // would keep it.
+                if first && let Some(indent) = self.text_indent(parent) {
+                    properties.insert(
+                        "floatExclusion".into(),
+                        json!({ "side": "left", "width": indent, "height": 0.01 }),
+                    );
+                }
+                output.push(node("text", properties, children));
             }
+        }
+    }
+
+    /// The `text-indent` of a block in points, when it moves the first line in.
+    fn text_indent(&self, index: usize) -> Option<f32> {
+        let style = self.style_of(index);
+        let value = style.get("text-indent")?;
+        match css::length(value, style.font_size, self.root_size)? {
+            Length::Points(points) if points > 0.0 && points <= 2_000.0 => Some(round(points)),
+            _ => None,
         }
     }
 
@@ -2738,7 +2889,13 @@ impl<'a> Context<'a> {
     fn form_field(&self, index: usize, kind: &str) -> Value {
         let element = &self.elements[index];
         let attr = |name| element.attribute(name);
-        let name = attr("name").expect("named field");
+        // A control without a name prints all the same, as Chromium does: its id names the
+        // field, or else a name no other control takes.
+        let generated = format!("field-{}", index + 1);
+        let name = attr("name")
+            .or_else(|| attr("id"))
+            .filter(|name| !name.is_empty())
+            .unwrap_or(&generated);
         let explicit_label = attr("aria-label").filter(|label| !label.trim().is_empty());
         let linked_label = attr("id")
             .and_then(|id| self.labels.get(id).map(String::as_str))
@@ -2782,7 +2939,9 @@ impl<'a> Context<'a> {
         }
         match kind {
             "text" => {
-                properties.insert("value".into(), Value::from(attr("value").unwrap_or("")));
+                let control = attr("type").unwrap_or("text").to_ascii_lowercase();
+                let value = shown_value(&control, attr("value").unwrap_or(""));
+                properties.insert("value".into(), Value::from(value));
             }
             "multiline" => {
                 properties
@@ -3497,6 +3656,19 @@ impl<'a> Context<'a> {
         };
         let (row_gap, column_gap) = (gap("row-gap"), gap("column-gap"));
         let (items, _) = self.block_children(index);
+        // Rows sized in points keep their height; auto, fr and others size to their content.
+        let row_heights: Vec<Option<f32>> = computed
+            .get("grid-template-rows")
+            .map(|value| {
+                track_tokens(value)
+                    .iter()
+                    .map(|token| match css::length(token, computed.font_size, self.root_size) {
+                        Some(Length::Points(points)) if points >= 0.0 => Some(round(points)),
+                        _ => None,
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
 
         style.insert("display".into(), json!("flex"));
         style.insert("flexDirection".into(), json!("column"));
@@ -3539,6 +3711,10 @@ impl<'a> Context<'a> {
             let mut row = Map::new();
 
             row.insert("flexDirection".into(), json!("row"));
+
+            if let Some(Some(height)) = row_heights.get(rows.len()) {
+                row.insert("height".into(), json!(height));
+            }
 
             if column_gap > 0.0 {
                 row.insert("gap".into(), Value::String(format!("0 {column_gap}")));
@@ -4232,8 +4408,8 @@ fn grid_tracks(value: &str) -> Vec<Map<String, Value>> {
     tracks
 }
 
-/// The tracks of a `grid-template-columns` value, `repeat()` expanded.
-fn track_list(value: &str) -> Vec<Map<String, Value>> {
+/// The tracks of a grid template, one token each, `repeat()` expanded.
+fn track_tokens(value: &str) -> Vec<String> {
     let mut tracks = Vec::new();
 
     for token in tokens(value) {
@@ -4243,12 +4419,21 @@ fn track_list(value: &str) -> Vec<Map<String, Value>> {
             let count: usize = count.trim().parse().unwrap_or(1).min(64);
 
             for _ in 0..count {
-                tracks.extend(track_list(track.trim()));
+                tracks.extend(track_tokens(track.trim()));
             }
-
-            continue;
+        } else {
+            tracks.push(token.to_owned());
         }
+    }
 
+    tracks
+}
+
+/// The tracks of a `grid-template-columns` value, `repeat()` expanded.
+fn track_list(value: &str) -> Vec<Map<String, Value>> {
+    let mut tracks = Vec::new();
+
+    for token in track_tokens(value) {
         let mut style = Map::new();
 
         if let Some(fraction) =

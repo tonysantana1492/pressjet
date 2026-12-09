@@ -125,6 +125,7 @@ fn selector(
             "first-child" => ":first-child".to_owned(),
             "last-child" => "[data-pj-last]".to_owned(),
             "only-child" => "[data-pj-only]".to_owned(),
+            "empty" => format!("[{EMPTY}]"),
             "first-of-type" => "[data-pj-first-of-type]".to_owned(),
             "last-of-type" => "[data-pj-last-of-type]".to_owned(),
             "nth-child" => nth(Count::Child, argument.as_deref(), false)?,
@@ -138,6 +139,7 @@ fn selector(
                 let inside = rest.strip_suffix(')');
                 match name.trim() {
                     "first-child" => nth(Count::Child, Some("1"), true)?,
+                    "empty" => format!("[{FILLED}]"),
                     "last-child" => nth(Count::LastChild, Some("1"), true)?,
                     "first-of-type" => nth(Count::OfType, Some("1"), true)?,
                     "last-of-type" => nth(Count::LastOfType, Some("1"), true)?,
@@ -372,6 +374,23 @@ fn matches(a: i32, b: i32, index: i32) -> bool {
 /// the children of each element.
 /// Each attribute added is charged to the budget; once it is spent marking stops, and the caller
 /// refuses the document.
+/// The markers `:empty` and `:not(:empty)` are rewritten to.
+pub const EMPTY: &str = "data-pj-empty";
+pub const FILLED: &str = "data-pj-filled";
+
+/// Marks each element as empty, with no element or text in it, not even a space, or as filled.
+/// Called only when a rule asks, since every element takes a marker.
+pub fn mark_empty(elements: &mut [Element], budget: &mut StyleBudget) {
+    for element in elements.iter_mut().filter(|element| !element.name.is_empty()) {
+        if budget.spent() {
+            return;
+        }
+        let name = if element.children.is_empty() { EMPTY } else { FILLED };
+        budget.charge(PROPERTY_COST + name.len());
+        element.attributes.push((name.to_owned(), String::new()));
+    }
+}
+
 pub fn mark(
     elements: &mut [Element],
     nths: &[Nth],
