@@ -52,6 +52,7 @@ big { font-size: 1.2em }
 sub, sup { font-size: 0.83em }
 hr { border-top: 1px solid #808080; margin-top: 0.5em; margin-bottom: 0.5em }
 center { text-align: center }
+[hidden] { display: none }
 ";
 
 /// One author or user-agent declaration with where it stands in the cascade.

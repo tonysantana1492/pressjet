@@ -47,10 +47,12 @@ The server admits up to one in-flight binary upload or render per worker.
   headings, `body { margin: 8px }`), `<style>` elements, `stylesheets`, `style` attributes,
   specificity, `!important`, inheritance, `inherit`. Selectors: type, class, id, attribute,
   descendant, child, `:first-child`, `:last-child`, `:only-child`, `:first-of-type`,
-  `:last-of-type` and `:nth-*(an+b)`.
+  `:last-of-type`, `:nth-*(an+b)`, `:not()` with a class or one of those pseudo-classes, and
+  `:is()` and `:where()` lists of compound selectors.
 - **Boxes.** Block flow with collapsing margins, inline formatting with nested spans, `<br>`,
   white-space collapsing, `display: flex` with its properties, `display: grid` with explicit
-  `grid-template-columns` (`fr`, lengths, percentages, `auto`, `repeat()`) and `gap`, `position`
+  `grid-template-columns` (`fr`, lengths, percentages, `auto`, `repeat()`), `grid-column`
+  spans and `gap`, flex `order`, `display: inline-block` boxes in a line, `position`
   (`absolute`; `fixed` repeats on every page), widths, heights, `box-sizing`, margins, padding,
   borders on each side, radius, background colour, opacity, `visibility`, `transform`.
 - **Gradients and shadows.** `background-image` (and the image of the `background` shorthand,

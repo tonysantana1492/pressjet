@@ -2840,4 +2840,50 @@ mod chromium_parity {
         let pages = pages(html);
         assert_eq!(pages[0][1], "termination", "{pages:#?}");
     }
+
+    #[test]
+    fn a_damaged_image_is_named_when_the_pdf_cannot_be_written() {
+        // A PNG whose header reads but whose pixel data does not inflate.
+        let png = "iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAFklEQVR42mP8z8DwnwEEGBlh9BgPAAZsCf/8a1zRAAAAAElFTkSuQmCC";
+        let error =
+            pdf(&format!("<img alt='x' style='width:50pt' src='data:image/png;base64,{png}'>"))
+                .expect_err("a damaged image");
+
+        assert!(error.contains("image is damaged"), "{error}");
+    }
+
+    #[test]
+    fn common_font_names_resolve_to_the_standard_families() {
+        use crate::fonts::Family;
+
+        assert_eq!(Family::from_name("Arial"), Family::from_name("Helvetica"));
+        assert_eq!(Family::from_name("'Courier New'"), Family::from_name("Courier"));
+        assert_eq!(Family::from_name("Times New Roman"), Family::from_name("Times-Roman"));
+        let pdf =
+            pdf("<p style=\"font-family: Times\">Serif</p><p style='font-family: Arial'>Sans</p>");
+        assert!(pdf.is_ok(), "{pdf:?}");
+    }
+
+    #[test]
+    fn a_padded_text_keeps_its_last_line_inside_the_page() {
+        let html = "<style>@page { size: 200pt 120pt; margin: 10pt }
+               body { margin: 0; font: 10pt/12pt Archivo }
+               p { margin: 0; padding: 30pt 4pt 4pt; border-top: 2pt solid black }</style>
+             <p>{}</p>"
+            .replace("{}", &"One line after another in a narrow page. ".repeat(12));
+        let findings = findings(&html);
+
+        assert!(!findings.iter().any(|finding| finding.contains("outside_page")), "{findings:#?}");
+    }
+
+    #[test]
+    fn a_tall_box_with_little_content_continues_on_the_next_page() {
+        let html = "<style>@page { size: 300pt 300pt; margin: 20pt } body { margin: 0 }
+               .box { height: 240pt; border: 1pt solid black }</style>
+             <div class='box'>One</div><div class='box'>Two</div><div class='box'>Three</div>";
+
+        assert_eq!(pages(html).len(), 3, "{:#?}", pages(html));
+        let findings = findings(html);
+        assert!(!findings.iter().any(|finding| finding.contains("outside_page")), "{findings:#?}");
+    }
 }

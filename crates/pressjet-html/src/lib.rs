@@ -356,6 +356,13 @@ fn compile_within(
                 );
             }
             "input" => {
+                if build::unnamed_input(element) {
+                    diagnostics.warn(
+                        "ignored_html",
+                        "an <input> without a name becomes no field and prints nothing".into(),
+                        "Give the input a name attribute, or print its value as text.",
+                    );
+                }
                 if let Some(kind) = build::dropped_input_type(element) {
                     diagnostics.warn(
                         "ignored_html",
@@ -3947,5 +3954,164 @@ mod tests {
         let rows = all(&body, &|node| node["properties"]["style"]["flexDirection"] == "row");
 
         assert_eq!(rows[0]["children"][1]["properties"]["style"]["flex"], json!("1 1 auto"));
+    }
+
+    /// The strings of a compiled body, in order.
+    fn strings(body: &Value) -> Vec<String> {
+        fn walk(value: &Value, out: &mut Vec<String>) {
+            match value {
+                Value::String(text) => out.push(text.clone()),
+                Value::Array(items) => items.iter().for_each(|item| walk(item, out)),
+                Value::Object(map) => {
+                    if let Some(children) = map.get("children") {
+                        walk(children, out);
+                    }
+                }
+                _ => {}
+            }
+        }
+        let mut out = Vec::new();
+        walk(&body["layout"], &mut out);
+        out
+    }
+
+    #[test]
+    fn inline_blocks_with_a_box_keep_their_border_width_and_padding() {
+        let (body, codes) = compiled(
+            "<p>Status: <span style='display:inline-block; width:80pt; border:1pt solid black; \
+             padding:2pt'>Paid</span> today</p>",
+        );
+        let boxes = all(&body, &|node| node["properties"]["style"]["width"] == json!(80.0));
+
+        assert_eq!(boxes.len(), 1, "{body}");
+        let style = &boxes[0]["properties"]["style"];
+        assert!(style.get("borderTop").or(style.get("border")).is_some(), "{style}");
+        assert_eq!(style["paddingTop"], json!(2.0), "{style}");
+        assert!(codes.iter().all(|code| !code.contains("inline-block")), "{codes:?}");
+        assert_eq!(strings(&body), ["Status:", "Paid", "today"], "{body}");
+        // The spaces around the box are kept as its margins.
+        assert!(style["marginLeft"].as_f64().is_some_and(|margin| margin > 0.0), "{style}");
+        assert!(style["marginRight"].as_f64().is_some_and(|margin| margin > 0.0), "{style}");
+    }
+
+    #[test]
+    fn a_list_type_attribute_sets_the_marker_below_author_rules() {
+        let (body, _) = compiled(
+            "<ol type='a'><li>x</li><li>y</li></ol><ol type='I'><li>z</li></ol>\
+             <style>ol.c { list-style-type: decimal }</style><ol type='a' class='c'><li>w</li></ol>",
+        );
+        let text = strings(&body).join("|");
+
+        assert!(text.contains("a.") && text.contains("b."), "{text}");
+        assert!(text.contains("I."), "{text}");
+        assert!(text.contains("1.|w") || text.contains("1. |w") || text.contains("1."), "{text}");
+        assert!(!text.contains("a.|w"), "{text}");
+    }
+
+    #[test]
+    fn a_table_footer_written_before_the_body_is_drawn_after_it() {
+        let (body, _) = compiled(
+            "<table><thead><tr><th>Head</th></tr></thead><tfoot><tr><td>Total</td></tr></tfoot>\
+             <tbody><tr><td>Row one</td></tr><tr><td>Row two</td></tr></tbody></table>",
+        );
+        let text: Vec<String> =
+            strings(&body).into_iter().filter(|text| !text.trim().is_empty()).collect();
+
+        assert_eq!(text, ["Head", "Row one", "Row two", "Total"], "{body}");
+    }
+
+    #[test]
+    fn a_control_smaller_than_a_widget_is_drawn_at_the_least_size() {
+        let (body, _) = compiled(
+            "<input type='checkbox' name='tiny' style='width:8pt;height:8pt'>\
+             <input name='huge' style='width:2000pt'>",
+        );
+        let fields = all(&body, &|node| node["type"] == "field");
+
+        assert_eq!(fields[0]["properties"]["style"]["width"], json!(12.0), "{body}");
+        assert_eq!(fields[0]["properties"]["style"]["height"], json!(12.0), "{body}");
+        assert_eq!(fields[1]["properties"]["style"]["width"], json!(750.0), "{body}");
+    }
+
+    #[test]
+    fn an_input_without_a_name_is_reported() {
+        let (_, codes) = compiled("<label>Name <input type='text' value='Jane'></label>");
+
+        assert_eq!(ignored_html(&codes).len(), 1, "{codes:?}");
+        assert!(ignored_html(&codes)[0].contains("without a name"), "{codes:?}");
+
+        let (_, codes) =
+            compiled("<input type='submit' value='Send'><input type='hidden' value='1'>");
+        assert!(
+            ignored_html(&codes).iter().all(|code| !code.contains("without a name")),
+            "{codes:?}"
+        );
+    }
+
+    #[test]
+    fn common_font_names_stand_for_the_standard_families() {
+        for family in ["Times", "Times New Roman", "Arial", "Courier New"] {
+            let (_, codes) = compiled(&format!("<p style=\"font-family: '{family}'\">x</p>"));
+
+            assert!(
+                codes.iter().all(|code| !code.starts_with("font_substituted")),
+                "{family}: {codes:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn not_takes_structural_pseudo_classes_and_is_and_where_expand() {
+        let (body, codes) = compiled(
+            "<style>li:not(:last-child) { color: #ff0000 } p:not(:nth-child(2n)) { color: #0000ff }
+               :is(h2, h3) { color: #00ff00 } ul:where(.a, .b) li { font-weight: bold }</style>
+             <ul class='b'><li>a</li><li>b</li><li>c</li></ul><div><p>1</p><p>2</p><p>3</p></div>
+             <h2>Two</h2><h3>Three</h3>",
+        );
+        let colored = |color: &str| {
+            all(&body, &|node| node["properties"]["style"]["color"] == color)
+                .iter()
+                .flat_map(|node| strings(&json!({ "layout": node })))
+                .collect::<Vec<_>>()
+        };
+
+        assert!(codes.iter().all(|code| !code.starts_with("ignored_css")), "{codes:?}");
+        assert_eq!(colored("#ff0000"), ["a", "b"], "{body}");
+        assert_eq!(colored("#0000ff"), ["1", "3"], "{body}");
+        assert_eq!(colored("#00ff00"), ["Two", "Three"], "{body}");
+        let bold: Vec<String> =
+            all(&body, &|node| node["properties"]["style"]["fontWeight"] == 700)
+                .iter()
+                .flat_map(|node| strings(&json!({ "layout": node })))
+                .collect();
+        assert_eq!(bold, ["a", "b", "c", "Two", "Three"], "{body}");
+    }
+
+    #[test]
+    fn grid_items_span_columns_and_flex_items_follow_their_order() {
+        let (body, codes) = compiled(
+            "<div style='display:grid; grid-template-columns: 1fr 1fr 1fr; gap: 6pt'>\
+             <div style='grid-column: 1 / -1'>Full</div><div style='grid-column: span 2'>Two</div>\
+             <div>One</div><div>Last</div></div>\
+             <div style='display:flex'><div style='order:2'>C</div><div>A</div><div style='order:1'>B</div></div>",
+        );
+        let rows = all(&body, &|node| node["properties"]["style"]["flexDirection"] == "row");
+
+        assert!(codes.iter().all(|code| !code.starts_with("ignored_css")), "{codes:?}");
+        assert_eq!(rows[0]["children"][0]["properties"]["style"]["flex"], json!("3 1 12"));
+        assert_eq!(rows[1]["children"][0]["properties"]["style"]["flex"], json!("2 1 6"));
+        // The last row keeps the two tracks it does not fill.
+        assert_eq!(rows[2]["children"].as_array().map(Vec::len), Some(2), "{body}");
+        assert_eq!(rows[2]["children"][1]["properties"]["style"]["flex"], json!("2 1 6"));
+        let text: Vec<String> = strings(&body).into_iter().skip(4).collect();
+        assert_eq!(text, ["A", "B", "C"], "{body}");
+        assert!(!body.to_string().contains("pjOrder") && !body.to_string().contains("pjGridSpan"));
+    }
+
+    #[test]
+    fn elements_with_the_hidden_attribute_are_not_printed() {
+        let (body, _) = compiled("<p>Shown</p><p hidden>Secret</p><div hidden><p>Also</p></div>");
+
+        assert_eq!(strings(&body), ["Shown"], "{body}");
     }
 }

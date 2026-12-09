@@ -44,6 +44,8 @@ use crate::layout::tree::{Kind, Node, PageSource, Renumbered};
 
 /// Keeps a node from being cut by a rounding error.
 const SAFETY_THRESHOLD: f32 = 0.001;
+/// How far a last line kept whole may reach into the bottom edge it sits on, beyond that edge.
+const EDGE_SLACK: f32 = 1.0;
 const DEFAULT_WIDOWS: usize = 2;
 const DEFAULT_ORPHANS: usize = 2;
 
@@ -135,7 +137,8 @@ fn line_top(node: &Node, index: usize) -> f32 {
 /// instead of moving on to an identical page.
 fn line_break(node: &Node, height: f32, can_move: bool) -> (usize, bool) {
     let count = node.lines.len();
-    let available = height - node.frame.top;
+    // The lines start below the text's own top padding and border.
+    let available = height - node.frame.top - node.frame.padding[TOP] - node.frame.border[TOP];
     let orphans = node.style.orphans.map_or(DEFAULT_ORPHANS, usize::from);
     let widows = node.style.widows.map_or(DEFAULT_WIDOWS, usize::from);
 
@@ -207,6 +210,25 @@ fn kept_has_content(node: &Node, cut: &Cut) -> bool {
 
 /// A row is torn when, after the cut, a cell with content keeps none of it on this page while
 /// another cell does.
+/// The bottom padding and border at the end of a node, with those of the boxes inside it that end
+/// there: what may reach past a cut when all the content is above it. A view with a set height
+/// ends in space of its own, which a cut divides like content.
+fn trailing_edge(node: &Node) -> f32 {
+    let frame = &node.frame;
+    let own = frame.padding[BOTTOM] + frame.border[BOTTOM];
+    if node.kind != Kind::View || node.style.height.is_some() || node.style.min_height.is_some() {
+        return own;
+    }
+    let inner_bottom = frame.height - own;
+    let inside = node
+        .children
+        .iter()
+        .filter(|child| flows(child))
+        .map(|child| trailing_edge(child) - (inner_bottom - (child.frame.top + child.frame.height)))
+        .fold(0.0, f32::max);
+    own + inside
+}
+
 /// Whether a view's cut keeps all its children whole on this page, at least one of them content
 /// that flows, so that nothing but the view's bottom edge would move on.
 fn keeps_every_child(view: &Node, cut: &Cut) -> bool {
@@ -500,7 +522,9 @@ fn plan_fits(
             // Every child stays: only the view's own bottom padding and border reach past the
             // cut. Chromium does not start a fragment for that edge alone; a piece holding no
             // content would carry a table's repeated header onto a page of its own.
-            if keeps_every_child(child, &cut) {
+            if keeps_every_child(child, &cut)
+                && top + node_height - height <= trailing_edge(child) + EDGE_SLACK
+            {
                 plan.note(index, Reason::ViewChildren, remaining, node_height);
                 plan.fates.push(Fate::Stays);
                 page_has_flow = true;
@@ -621,6 +645,17 @@ fn cut_text(mut node: Node, kept: usize) -> (Node, Node) {
     staying.frame.height = kept_height;
     staying.lines = node.lines[..kept].into();
     staying.lines_kept = true;
+
+    // A set height is divided: the kept lines end the first piece, and the rest of the height
+    // goes on with the rest of the text, so neither piece reaches past its page.
+    if let Some(set) = node.style.height {
+        let used = kept_height + node.frame.padding[TOP] + node.frame.border[TOP];
+        staying.style.height = None;
+        node.style.height = match set {
+            Length::Points(points) => Some(Length::Points((points - used).max(0.0))),
+            _ => None,
+        };
+    }
 
     open_top(&mut node);
     node.frame.height -= kept_height;

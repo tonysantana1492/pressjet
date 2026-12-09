@@ -18,6 +18,18 @@ All notable changes are listed here. The format follows
   of a page.
 - Footnote calls and generated text such as `target-counter()` take the document language, so
   `hyphens: auto` no longer reports them as having none.
+- Inline-block elements with a size, padding, border or background are drawn as boxes in their
+  line instead of plain text. Elements with the `hidden` attribute are not printed. A `<tfoot>`
+  written before the body is drawn after it. The `type` attribute of `ol`, `ul` and `li` sets
+  the marker.
+- `grid-column` spans (`span 2`, `1 / -1`) and flex `order` are laid out, and a grid's last row
+  keeps its empty tracks instead of stretching its items. `:not()` takes structural
+  pseudo-classes such as `:last-child`, and `:is()` and `:where()` lists of compound selectors
+  apply.
+- `font-family: Times`, `Times New Roman`, `Arial` and `Courier New` use the standard families
+  instead of refusing the document. A form control under 12 points is drawn at 12 points instead
+  of failing the render, and an unnamed `<input>` is reported. A damaged embedded image is named
+  in the error instead of "The PDF could not be written".
 
 ## 0.1.0-beta.12
 

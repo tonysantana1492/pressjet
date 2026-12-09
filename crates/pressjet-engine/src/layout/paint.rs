@@ -1588,8 +1588,16 @@ fn configuration(conformance: Conformance) -> Result<Configuration, String> {
 
 /// Why krilla refused to write a document to the standards it asked for, in the caller's terms.
 fn refusal(error: KrillaError) -> String {
-    let KrillaError::Validation(problems) = error else {
-        return "The PDF could not be written".to_string();
+    let problems = match error {
+        KrillaError::Validation(problems) => problems,
+        // The image header was read when the layout was built; its pixel data only when the PDF
+        // is written.
+        KrillaError::Image(..) => {
+            return "An embedded image is damaged and its pixels cannot be decoded: export it \
+                    again as PNG or JPEG"
+                .to_string();
+        }
+        _ => return "The PDF could not be written".to_string(),
     };
     let mut reasons: Vec<String> = problems
         .iter()

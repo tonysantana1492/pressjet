@@ -167,6 +167,9 @@ impl Family {
                 "serif" => "times-roman",
                 "monospace" => "courier",
                 "times" | "times new roman" => "times-roman",
+                // Metric-compatible stand-ins, as browsers substitute them.
+                "arial" => "helvetica",
+                "courier new" => "courier",
                 other => other,
             };
 
