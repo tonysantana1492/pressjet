@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Table with long cells</title>
+<style>
+@page { size: A4; margin: 15mm; }
+body { font: 11px "Liberation Sans"; }
+table { border-collapse: collapse; width: 100%; }
+th, td { border: 1px solid #777; padding: 3px 5px; vertical-align: top; text-align: left; }
+thead th { background: #e8e8e8; }
+tfoot td { background: #f4f4f4; font-weight: bold; }
+</style></head><body>
+<h1>Statement with long rows</h1>
+<table>
+<thead><tr><th>#</th><th>Row</th><th>Description</th><th>Amount</th></tr></thead>
+<tfoot><tr><td colspan="3">Total carried</td><td>—</td></tr></tfoot>
+<tbody>
+<tr><td>1</td><td>Row 1</td><td>layout depends on how each</td><td>2.25</td></tr>
+<tr><td>2</td><td>Row 2</td><td>depends on how each line</td><td>4.25</td></tr>
+<tr><td>3</td><td>Row 3</td><td>on how each line box</td><td>6.25</td></tr>
+<tr><td>4</td><td>Row 4</td><td>how each line box is</td><td>8.25</td></tr>
+<tr><td>5</td><td>Row 5</td><td>each line box is measured,</td><td>10.25</td></tr>
+<tr><td>6</td><td>Row 6</td><td>line box is measured, where</td><td>12.25</td></tr>
+<tr><td>7</td><td>Row 7</td><td>box is measured, where words</td><td>14.25</td></tr>
+<tr><td>8</td><td>Row 8</td><td>is measured, where words may</td><td>16.25</td></tr>
+<tr><td>9</td><td>Row 9</td><td>measured, where words may break,</td><td>18.25</td></tr>
+<tr><td>10</td><td>Row 10</td><td>where words may break, and how blocks share the width of the page. Small differences add up across a document, so every paragraph here is long enough to show a drift of a fraction of a point per line. Print layout depends on how each line box is measured, where words may break, and how blocks share the width of the page. Small differences add up across a document, so every paragraph here is long enough to show a drift of a fraction of a point per line. Print layout</td><td>20.25</td></tr>
+<tr><td>11</td><td>Row 11</td><td>words may break, and how</td><td>22.25</td></tr>
+<tr><td>12</td><td>Row 12</td><td>may break, and how blocks</td><td>24.25</td></tr>
+<tr><td>13</td><td>Row 13</td><td>break, and how blocks share</td><td>26.25</td></tr>
+<tr><td>14</td><td>Row 14</td><td>and how blocks share the</td><td>28.25</td></tr>
+<tr><td>15</td><td>Row 15</td><td>how blocks share the width</td><td>30.25</td></tr>
+<tr><td>16</td><td>Row 16</td><td>blocks share the width of</td><td>32.25</td></tr>
+<tr><td>17</td><td>Row 17</td><td>share the width of the</td><td>34.25</td></tr>
+<tr><td>18</td><td>Row 18</td><td>the width of the page.</td><td>36.25</td></tr>
+<tr><td>19</td><td>Row 19</td><td>width of the page. Small</td><td>38.25</td></tr>
+<tr><td>20</td><td>Row 20</td><td>of the page. Small differences add up across a document, so every paragraph here is long enough to show a drift of a fraction of a point per line. Print layout depends on how each line box is measured, where words may break, and how blocks share the width of the page. Small differences add up across a document, so every paragraph here is long enough to show a drift of a fraction of a point per line. Print layout depends on how each line box is measured, where words</td><td>40.25</td></tr>
+<tr><td>21</td><td>Row 21</td><td>the page. Small differences add</td><td>42.25</td></tr>
+<tr><td>22</td><td>Row 22</td><td>page. Small differences add up</td><td>44.25</td></tr>
+<tr><td>23</td><td>Row 23</td><td>Small differences add up across</td><td>46.25</td></tr>
+<tr><td>24</td><td>Row 24</td><td>differences add up across a</td><td>48.25</td></tr>
+<tr><td>25</td><td>Row 25</td><td>add up across a document,</td><td>50.25</td></tr>
+<tr><td>26</td><td>Row 26</td><td>up across a document, so</td><td>52.25</td></tr>
+<tr><td>27</td><td>Row 27</td><td>across a document, so every</td><td>54.25</td></tr>
+<tr><td>28</td><td>Row 28</td><td>a document, so every paragraph</td><td>56.25</td></tr>
+<tr><td>29</td><td>Row 29</td><td>document, so every paragraph here</td><td>58.25</td></tr>
+<tr><td>30</td><td>Row 30</td><td>so every paragraph here is long enough to show a drift of a fraction of a point per line. Print layout depends on how each line box is measured, where words may break, and how blocks share the width of the page. Small differences add up across a document, so every paragraph here is long enough to show a drift of a fraction of a point per line. Print layout depends on how each line box is measured, where words may break, and how blocks share the width of the</td><td>60.25</td></tr>
+<tr><td>31</td><td>Row 31</td><td>every paragraph here is long</td><td>62.25</td></tr>
+<tr><td>32</td><td>Row 32</td><td>paragraph here is long enough</td><td>64.25</td></tr>
+<tr><td>33</td><td>Row 33</td><td>here is long enough to</td><td>66.25</td></tr>
+<tr><td>34</td><td>Row 34</td><td>is long enough to show</td><td>68.25</td></tr>
+<tr><td>35</td><td>Row 35</td><td>long enough to show a</td><td>70.25</td></tr>
+<tr><td>36</td><td>Row 36</td><td>enough to show a drift</td><td>72.25</td></tr>
+<tr><td>37</td><td>Row 37</td><td>to show a drift of</td><td>74.25</td></tr>
+<tr><td>38</td><td>Row 38</td><td>show a drift of a</td><td>76.25</td></tr>
+<tr><td>39</td><td>Row 39</td><td>a drift of a fraction</td><td>78.25</td></tr>
+<tr><td>40</td><td>Row 40</td><td>drift of a fraction of a point per line. Print layout depends on how each line box is measured, where words may break, and how blocks share the width of the page. Small differences add up across a document, so every paragraph here is long enough to show a drift of a fraction of a point per line. Print layout depends on how each line box is measured, where words may break, and how blocks share the width of the page. Small differences add up across a document, so every</td><td>80.25</td></tr>
+<tr><td>41</td><td>Row 41</td><td>of a fraction of a</td><td>82.25</td></tr>
+<tr><td>42</td><td>Row 42</td><td>a fraction of a point</td><td>84.25</td></tr>
+<tr><td>43</td><td>Row 43</td><td>fraction of a point per</td><td>86.25</td></tr>
+<tr><td>44</td><td>Row 44</td><td>of a point per line.</td><td>88.25</td></tr>
+<tr><td>45</td><td>Row 45</td><td>a point per line. Print</td><td>90.25</td></tr>
+<tr><td>46</td><td>Row 46</td><td>point per line. Print layout</td><td>92.25</td></tr>
+<tr><td>47</td><td>Row 47</td><td>per line. Print layout depends</td><td>94.25</td></tr>
+<tr><td>48</td><td>Row 48</td><td>line. Print layout depends on</td><td>96.25</td></tr>
+<tr><td>49</td><td>Row 49</td><td>Print layout depends on how</td><td>98.25</td></tr>
+<tr><td>50</td><td>Row 50</td><td>layout depends on how each line box is measured, where words may break, and how blocks share the width of the page. Small differences add up across a document, so every paragraph here is long enough to show a drift of a fraction of a point per line. Print layout depends on how each line box is measured, where words may break, and how blocks share the width of the page. Small differences add up across a document, so every paragraph here is long enough to show a drift of</td><td>100.25</td></tr>
+<tr><td>51</td><td>Row 51</td><td>depends on how each line</td><td>102.25</td></tr>
+<tr><td>52</td><td>Row 52</td><td>on how each line box</td><td>104.25</td></tr>
+<tr><td>53</td><td>Row 53</td><td>how each line box is</td><td>106.25</td></tr>
+<tr><td>54</td><td>Row 54</td><td>each line box is measured,</td><td>108.25</td></tr>
+<tr><td>55</td><td>Row 55</td><td>line box is measured, where</td><td>110.25</td></tr>
+<tr><td>56</td><td>Row 56</td><td>box is measured, where words</td><td>112.25</td></tr>
+<tr><td>57</td><td>Row 57</td><td>is measured, where words may</td><td>114.25</td></tr>
+<tr><td>58</td><td>Row 58</td><td>measured, where words may break,</td><td>116.25</td></tr>
+<tr><td>59</td><td>Row 59</td><td>where words may break, and</td><td>118.25</td></tr>
+<tr><td>60</td><td>Row 60</td><td>words may break, and how blocks share the width of the page. Small differences add up across a document, so every paragraph here is long enough to show a drift of a fraction of a point per line. Print layout depends on how each line box is measured, where words may break, and how blocks share the width of the page. Small differences add up across a document, so every paragraph here is long enough to show a drift of a fraction of a point per line. Print layout depends</td><td>120.25</td></tr>
+</tbody>
+</table>
+</body></html>

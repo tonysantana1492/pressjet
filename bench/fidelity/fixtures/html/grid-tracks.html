@@ -1,0 +1,15 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Grid tracks</title>
+<style>
+@page { size: A4; margin: 15mm; }
+body { font: 11px "Liberation Sans"; }
+.g { display: grid; grid-template-columns: 120px 1fr auto minmax(80px, 2fr); gap: 8px 12px; }
+.i { border: 1px solid #579; background: #eef3fa; padding: 4px; }
+.wide { grid-column: 2 / 4; background: #fae8d8; }
+.tall { grid-row: span 2; background: #e0f2e0; }
+</style></head><body>
+<div class="g">
+<div class="i">Fixed 120</div><div class="i wide">Spans columns two to four on how each line box is measured, where words may break, and</div><div class="i tall">Tall item spanning two rows each line box is measured, where words may</div>
+<div class="i">Cell 1 layout depends on how</div><div class="i">Cell 2 depends on how each line</div><div class="i">Cell 3 on how each line box is</div><div class="i">Cell 4 how each line</div><div class="i">Cell 5 each line box is</div><div class="i">Cell 6 line box is measured, where</div><div class="i">Cell 7 box is measured, where words may</div><div class="i">Cell 8 is measured, where</div><div class="i">Cell 9 measured, where words may</div><div class="i">Cell 10 where words may break, and</div>
+</div>
+</body></html>

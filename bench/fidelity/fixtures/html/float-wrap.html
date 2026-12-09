@@ -1,0 +1,14 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Text wrapping floats</title>
+<style>
+@page { size: A4; margin: 15mm; }
+body { font: 12px/1.4 "Liberation Serif"; }
+.l { float: left; width: 130px; height: 90px; margin: 0 10px 6px 0; background: #cde; border: 1px solid #468; }
+.r { float: right; width: 110px; height: 160px; margin: 40px 0 6px 10px; background: #edc; border: 1px solid #864; }
+p { margin: 0 0 8px; text-align: justify; }
+</style></head><body>
+<div class="l">Float 1 left</div>
+<div class="r">Float 2 right, lower</div>
+<p>layout depends on how each line box is measured, where words may break, and how blocks share the width of the page. Small differences add up across a document, so every paragraph here is long enough to show a drift of a fraction of a point per line. Print layout depends on how each line box is measured, where words may break, and how blocks share the width of the page. Small differences add up across a document, so every paragraph here is long enough to show a drift of a fraction of a point per line. Print layout depends on how each line box is measured, where words may break, and how blocks share the width of the page. Small differences add up across a document, so every paragraph here is long enough to show a drift of a fraction of a point per line. Print layout depends on how each line box is measured, where words may break, and how blocks share the width of the page. Small differences add up across a document, so every paragraph here is long enough to show a drift of a fraction of a point per line. Print layout depends on how each line box is measured, where words may break, and how blocks share the width of the page. Small differences</p>
+<p>box is measured, where words may break, and how blocks share the width of the page. Small differences add up across a document, so every paragraph here is long enough to show a drift of a fraction of a point per line. Print layout depends on how each line box is measured, where words may break, and how blocks share the width of the page. Small differences add up across a document, so every paragraph here is long enough to show a drift of a fraction of a point per</p>
+</body></html>

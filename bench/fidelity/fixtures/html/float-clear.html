@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Floats and clearance</title>
+<style>
+@page { size: A4; margin: 15mm; }
+body { font: 11px "Liberation Sans"; }
+.f { float: left; margin: 0 8px 8px 0; background: #dde; border: 1px solid #66a; }
+.fr { float: right; width: 120px; height: 70px; background: #ede; border: 1px solid #a6a; margin: 0 0 8px 8px; }
+.cl { clear: left; background: #efe; }
+.cb { clear: both; background: #fee; }
+.root { display: flow-root; border: 1px solid #999; padding: 4px; }
+p { margin: 0 0 6px; }
+</style></head><body>
+<div class="f" style="width:150px;height:40px">Float 1</div><div class="f" style="width:120px;height:60px">Float 2</div><div class="f" style="width:180px;height:30px">Float 3</div><div class="f" style="width:140px;height:50px">Float 4</div><div class="f" style="width:160px;height:45px">Float 5</div>
+<p>Text after five floats depends on how each line box is measured, where words may break, and how blocks share the width of the page. Small differences add up across a document, so every paragraph here is long enough to show a drift of</p>
+<div class="fr">Float 6 right</div>
+<p class="cl">Cleared left each line box is measured, where words may break, and how blocks share the width of the page. Small differences add up across a document, so every paragraph here is</p>
+<p class="cb">Cleared both is measured, where words may break, and how blocks share the width of the page. Small differences add up across</p>
+<div class="f" style="width:100px;height:80px">Float 7</div>
+<div class="root">A flow-root box beside a float: on how each line box is measured, where words may break, and how blocks share the width of the page. Small differences add up across a document, so every paragraph here is long enough to show a drift of a fraction of a point per line. Print layout depends on</div>
+<p>measured, where words may break, and how blocks share the width of the page. Small differences add up across a document, so every paragraph here is long enough to show</p>
+</body></html>
