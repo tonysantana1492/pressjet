@@ -21,6 +21,8 @@ pub(super) const PAGE_VARIANT: u16 = 32;
 pub(super) const BLANK_PAGE: u16 = 64;
 pub(super) const BREAK_SIDE: u16 = 128;
 pub(super) const ENDNOTE: u16 = 256;
+/// This flag identifies the template itself, so parents must not inherit it.
+pub(super) const FOOTNOTE_AREA: u16 = 512;
 
 pub(crate) enum GeneratedSpan {
     Target(Rc<str>, bool, Option<CounterStyle>),

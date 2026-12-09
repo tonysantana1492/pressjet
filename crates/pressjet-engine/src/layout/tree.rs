@@ -716,7 +716,6 @@ pub struct Node {
     pub page_number_text: Option<Rc<str>>,
     pub(super) paged: Option<Rc<super::paged::PagedNode>>,
     pub(super) paged_flags: u16,
-    pub(super) footnote_area: bool,
     pub picture: Option<Arc<Picture>>,
     pub(super) vector: Option<Rc<super::vector::Vector>>,
     pub(super) image_link: Option<Rc<ImageLink>>,
@@ -1699,8 +1698,11 @@ impl<'a> Builder<'a> {
             page_number_text: None,
             paged: super::paged::PagedNode::read(properties)
                 .map_err(|reason| self.at(reason, "/properties"))?,
-            paged_flags: 0,
-            footnote_area: flag("footnoteArea").unwrap_or(false),
+            paged_flags: if flag("footnoteArea").unwrap_or(false) {
+                super::paged::FOOTNOTE_AREA
+            } else {
+                0
+            },
             picture: None,
             vector: None,
             image_link: None,
@@ -1715,7 +1717,7 @@ impl<'a> Builder<'a> {
             style,
         };
 
-        if node.footnote_area
+        if node.paged_flags & super::paged::FOOTNOTE_AREA != 0
             && !(parent == "page" && node.is_fixed() && node.style.absolute && children.is_empty())
         {
             return Err(self.at(
@@ -1932,7 +1934,7 @@ impl<'a> Builder<'a> {
                             "/children",
                         ));
                     }
-                    node.paged_flags |= child.paged_flags;
+                    node.paged_flags |= child.paged_flags & !super::paged::FOOTNOTE_AREA;
                     node.has_table_grid |= child.has_table_grid;
                     node.children.push_back(child);
                 }

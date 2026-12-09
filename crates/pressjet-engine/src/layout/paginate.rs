@@ -816,8 +816,7 @@ fn measure_footnote_area(
 ) -> Result<Node, String> {
     let mut area = template.clone();
     area.fixed = None;
-    area.footnote_area = false;
-    area.paged_flags |= FOOTNOTE;
+    area.paged_flags = (area.paged_flags & !super::paged::FOOTNOTE_AREA) | FOOTNOTE;
     area.children = notes.into_iter().collect();
     area.window_end = area.children.len();
     area.child_scan = ChildScan::of(&area.children, &area.style);
@@ -1003,7 +1002,8 @@ fn paginate_untimed(
 ) -> Result<Vec<LaidPage>, String> {
     let PageSource { width, height, mut node } = source;
     let base_geometry = (width, height, node.style.padding);
-    let template_index = node.children.iter().position(|child| child.footnote_area);
+    let template_index =
+        node.children.iter().position(|child| child.paged_flags & super::paged::FOOTNOTE_AREA != 0);
     let template = template_index.and_then(|index| node.children.remove(index));
     if node.paged_flags & FOOTNOTE != 0 {
         if template.is_none() {
