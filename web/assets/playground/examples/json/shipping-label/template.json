@@ -1,0 +1,75 @@
+{
+  "v": 1,
+  "root": ["document", {"title": "Shipping label", "lang": "en"},
+    ["each", "labels",
+      ["page", {"size": "4in 6in", "style": {"padding": 12, "fontFamily": "Helvetica", "fontSize": 8, "lineHeight": 1.3, "color": "#000000"}},
+
+        ["view", {"style": {"flexDirection": "row", "gap": 10, "paddingBottom": 8, "borderBottom": "1.5 solid #000000"}},
+          ["view", {"style": {"flex": 1}},
+            ["text", {"style": {"fontSize": 6.5, "fontWeight": "bold", "letterSpacing": 0.6}}, "FROM"],
+            ["text", {"style": {"fontSize": 8, "fontWeight": "bold"}}, ["field", "fromName"]],
+            ["each", "fromAddress", ["text", {"style": {"fontSize": 7.5}}, ["field", "line"]]],
+            ["text", {"style": {"fontSize": 7.5}}, ["field", "fromPhone"]]
+          ],
+          ["view", {"style": {"width": 86, "alignItems": "flex-end", "gap": 4}},
+            ["view", {"style": {"flexDirection": "row", "gap": 5, "alignItems": "center"}},
+              ["image", {"src": ["field", "logo"], "style": {"width": 18, "height": 18}}],
+              ["text", {"style": {"fontSize": 9, "fontWeight": "bold", "letterSpacing": 0.4}}, ["field", "carrier"]]
+            ],
+            ["text", {"style": {"fontSize": 7}}, "SHIP DATE ", ["field", "shipDate"]],
+            ["text", {"style": {"fontSize": 7}}, "ACCT ", ["field", "account"]]
+          ],
+          ["view", {"style": {"width": 46, "height": 46, "backgroundColor": "#ffffff", "borderWidth": "2.5 solid #000000", "alignItems": "center", "justifyContent": "center"}},
+            ["text", {"style": {"fontSize": 32, "fontWeight": "bold", "color": "#000000", "lineHeight": 1}}, ["field", "serviceCode"]]
+          ]
+        ],
+
+        ["view", {"style": {"flexDirection": "row", "gap": 8, "paddingTop": 7, "paddingBottom": 8, "borderBottom": "1.5 solid #000000"}},
+          ["text", {"style": {"width": 26, "fontSize": 6.5, "fontWeight": "bold", "letterSpacing": 0.6, "paddingTop": 2}}, "SHIP\nTO"],
+          ["view", {"style": {"flex": 1}},
+            ["text", {"style": {"fontSize": 11, "fontWeight": "bold"}}, ["field", "toName"]],
+            ["each", "toAddress", ["text", {"style": {"fontSize": 11}}, ["field", "line"]]],
+            ["text", {"style": {"fontSize": 20, "fontWeight": "bold", "letterSpacing": -0.3, "lineHeight": 1.15, "marginTop": 2}}, ["field", "toCity"]],
+            ["text", {"style": {"fontSize": 7.5, "marginTop": 1}}, ["field", "toPhone"]]
+          ]
+        ],
+
+        ["view", {"style": {"flexDirection": "row", "gap": 10, "alignItems": "center", "paddingVertical": 7, "borderBottom": "1.5 solid #000000"}},
+          ["barcode", {"format": "datamatrix", "value": ["field", "routingData"], "alt": "Data Matrix routing code for sortation", "style": {"width": 64, "height": 64}}],
+          ["view", {"style": {"flex": 1}},
+            ["text", {"style": {"fontSize": 6.5, "fontWeight": "bold", "letterSpacing": 0.6}}, "ROUTE"],
+            ["text", {"style": {"fontSize": 28, "fontWeight": "bold", "letterSpacing": -0.3, "lineHeight": 1.1}}, ["field", "route"]],
+            ["text", {"style": {"fontSize": 8}}, ["field", "routeDetail"]]
+          ],
+          ["view", {"style": {"width": 58, "paddingVertical": 5, "borderWidth": "1.5 solid #000000", "alignItems": "center"}},
+            ["text", {"style": {"fontSize": 6.5, "fontWeight": "bold", "letterSpacing": 0.6}}, "PACKAGE"],
+            ["text", {"style": {"fontSize": 16, "fontWeight": "bold", "lineHeight": 1.15}}, ["field", "package"]]
+          ]
+        ],
+
+        ["view", {"style": {"flexDirection": "row", "justifyContent": "space-between", "alignItems": "center", "padding": "6 8", "marginTop": 6, "backgroundColor": "#c8102e", "color": "#ffffff"}},
+          ["text", {"style": {"fontSize": 14, "fontWeight": "bold", "letterSpacing": 0.4}}, ["field", "service"]],
+          ["text", {"style": {"fontSize": 8, "fontWeight": "bold", "textAlign": "right"}}, ["field", "deliverBy"]]
+        ],
+
+        ["view", {"style": {"flexDirection": "row", "borderBottom": "1.5 solid #000000"}},
+          ["each", "metrics", ["view", {"style": {"flex": 1, "paddingVertical": 5, "paddingRight": 6}},
+            ["text", {"style": {"fontSize": 6, "fontWeight": "bold", "letterSpacing": 0.6}}, ["field", "label"]],
+            ["text", {"style": {"fontSize": 9, "fontWeight": "bold"}}, ["field", "value"]]
+          ]]
+        ],
+
+        ["view", {"style": {"paddingTop": 6, "alignItems": "center"}},
+          ["text", {"style": {"alignSelf": "flex-start", "fontSize": 6.5, "fontWeight": "bold", "letterSpacing": 0.6, "marginBottom": 3}}, "TRACKING NUMBER"],
+          ["barcode", {"format": "code128", "value": ["field", "trackingValue"], "alt": "Code 128 barcode of the tracking number", "style": {"width": 256, "height": 60}}],
+          ["text", {"style": {"fontFamily": "Courier", "fontSize": 11, "fontWeight": "bold", "letterSpacing": 1, "marginTop": 3}}, ["field", "trackingNumber"]]
+        ],
+
+        ["view", {"style": {"position": "absolute", "left": 12, "right": 12, "bottom": 9, "flexDirection": "row", "justifyContent": "space-between", "fontSize": 6.5}},
+          ["text", {}, "REF ", ["field", "reference"]],
+          ["text", {}, ["field", "footer"]]
+        ]
+      ]
+    ]
+  ]
+}

@@ -1,0 +1,77 @@
+{
+  "company": "Aldermoor Industries",
+  "companyUpper": "ALDERMOOR INDUSTRIES",
+  "year": "2026",
+  "priorYear": "2025",
+  "coverImage": "asset:photo-facade.jpg",
+  "logo": "asset:logo-grid.png",
+  "coverTagline": "Building materials for the next generation of cities, made closer to where they are used.",
+  "exchange": "Fiscal year ended September 30, 2026",
+  "pullQuote": "We grew faster than our markets for the fourth year running, and we did it while cutting the carbon in every ton we ship.",
+  "ceoLetter": [
+    {"paragraph": "Dear shareholders,"},
+    {"paragraph": "2026 was the strongest year in Aldermoor's history. Revenue rose 8.8% to $1.09 billion, operating income grew 15% to $146 million and earnings per share reached $2.00. Every segment grew, and our operating margin improved for the fifth consecutive year."},
+    {"paragraph": "Those results came from decisions made several years ago. The regional plants we opened in Ohio and Texas now supply customers within a day's drive, which lowered freight costs and let us bid on projects we could not have served before. Our precast line in Fort Worth reached full capacity in April, eight months ahead of plan."},
+    {"paragraph": "We also kept our promise on emissions. The carbon intensity of our products fell 14% against 2024, mostly from low-clinker cement blends and electric kilns at two plants. We will publish the full figures, verified by an independent auditor, in our sustainability report in January."},
+    {"paragraph": "None of this happens without the 4,020 people who make and deliver our products. Recordable injuries fell by a third, and employee ownership of Aldermoor shares passed 60% of eligible staff for the first time."},
+    {"paragraph": "For 2027 we expect mid-single-digit revenue growth and further margin gains, and the board has raised the dividend by 11% to $0.60 per share. Thank you for your continued trust."}
+  ],
+  "ceoSignature": "asset:signature-a.png",
+  "ceoName": "Catherine Aldous",
+  "ceoTitle": "President and Chief Executive Officer",
+  "highlights": [
+    {"label": "REVENUE", "value": "$1,092M", "change": "+8.8%", "note": "from $1,004M"},
+    {"label": "OPERATING MARGIN", "value": "13.4%", "change": "+0.8 pts", "note": "from 12.6%"},
+    {"label": "NET INCOME", "value": "$104M", "change": "+16.9%", "note": "from $89M"},
+    {"label": "EARNINGS PER SHARE", "value": "$2.00", "change": "+17.0%", "note": "from $1.71"},
+    {"label": "FREE CASH FLOW", "value": "$91M", "change": "+15.2%", "note": "from $79M"},
+    {"label": "EMPLOYEES", "value": "4,020", "change": "+4.7%", "note": "from 3,840"}
+  ],
+  "years": ["2022", "2023", "2024", "2025", "2026"],
+  "revenueByYear": [812, 868, 931, 1004, 1092],
+  "revenueNotes": [
+    {"value": "7.7%", "label": "Compound annual revenue growth since 2022"},
+    {"value": "$684M", "label": "Order backlog at year end, a record"},
+    {"value": "13.4%", "label": "Share of revenue from recurring services"}
+  ],
+  "mixCategories": ["2025", "2026"],
+  "mixEnvelope": [381, 412],
+  "mixPiping": [270, 298],
+  "mixPrecast": [224, 236],
+  "mixServices": [129, 146],
+  "segments": [
+    {"name": "Building envelope", "description": "Facade panels, cladding and insulation systems", "revenue": "412", "share": "37.7%", "growth": "+8.1%", "margin": "14.6%"},
+    {"name": "Industrial piping", "description": "Ductile iron and HDPE pipe for water and industry", "revenue": "298", "share": "27.3%", "growth": "+10.4%", "margin": "12.9%"},
+    {"name": "Precast concrete", "description": "Structural elements, vaults and retaining walls", "revenue": "236", "share": "21.6%", "growth": "+5.4%", "margin": "11.2%"},
+    {"name": "Services", "description": "Installation, inspection and maintenance contracts", "revenue": "146", "share": "13.4%", "growth": "+13.2%", "margin": "15.8%"},
+    {"name": "Total", "description": "All segments", "revenue": "1,092", "share": "100.0%", "growth": "+8.8%", "margin": "13.4%"}
+  ],
+  "segmentNotes": [
+    {"title": "WHAT GREW", "text": "Services grew fastest as maintenance contracts renewed at higher rates, and industrial piping benefited from municipal water projects funded in 2025."},
+    {"title": "WHAT HELD BACK", "text": "Precast concrete grew more slowly while the Fort Worth line ramped up; the segment margin should recover as utilization stays near full capacity in 2027."}
+  ],
+  "summaryYears": [{"year": "2022"}, {"year": "2023"}, {"year": "2024"}, {"year": "2025"}, {"year": "2026"}],
+  "summary": [
+    {"metric": "Revenue", "values": [{"v": "812"}, {"v": "868"}, {"v": "931"}, {"v": "1,004"}, {"v": "1,092"}]},
+    {"metric": "Gross profit", "values": [{"v": "268"}, {"v": "290"}, {"v": "318"}, {"v": "349"}, {"v": "386"}]},
+    {"metric": "Operating income", "values": [{"v": "89"}, {"v": "98"}, {"v": "112"}, {"v": "127"}, {"v": "146"}]},
+    {"metric": "Operating margin", "values": [{"v": "11.0%"}, {"v": "11.3%"}, {"v": "12.0%"}, {"v": "12.6%"}, {"v": "13.4%"}]},
+    {"metric": "Net income", "values": [{"v": "61"}, {"v": "67"}, {"v": "78"}, {"v": "89"}, {"v": "104"}]},
+    {"metric": "Earnings per share, diluted", "values": [{"v": "1.17"}, {"v": "1.29"}, {"v": "1.50"}, {"v": "1.71"}, {"v": "2.00"}]},
+    {"metric": "Dividend per share", "values": [{"v": "0.40"}, {"v": "0.44"}, {"v": "0.48"}, {"v": "0.54"}, {"v": "0.60"}]},
+    {"metric": "Free cash flow", "values": [{"v": "52"}, {"v": "58"}, {"v": "66"}, {"v": "79"}, {"v": "91"}]},
+    {"metric": "Capital expenditure", "values": [{"v": "47"}, {"v": "71"}, {"v": "88"}, {"v": "62"}, {"v": "58"}]},
+    {"metric": "Net debt", "values": [{"v": "214"}, {"v": "238"}, {"v": "251"}, {"v": "219"}, {"v": "176"}]},
+    {"metric": "Employees at year end", "values": [{"v": "3,410"}, {"v": "3,520"}, {"v": "3,690"}, {"v": "3,840"}, {"v": "4,020"}]}
+  ],
+  "closingImage": "asset:photo-hall.jpg",
+  "closingCaption": "The Fort Worth precast hall reached full capacity in April 2026.",
+  "shareholderInfo": [
+    {"label": "ANNUAL MEETING", "value": "February 18, 2027, 10:00 am, Columbus, Ohio"},
+    {"label": "DIVIDEND", "value": "$0.60 per share, payable January 15, 2027"},
+    {"label": "LISTING", "value": "Common shares, ticker ALDM"},
+    {"label": "TRANSFER AGENT", "value": "Keystone Registry Services, (800) 555-0117"},
+    {"label": "INVESTORS", "value": "investors@aldermoor.example"}
+  ],
+  "summaryNote": "Figures are unaudited extracts of the consolidated financial statements. Per-share data is based on 52.0 million diluted shares in every year presented. Free cash flow is cash from operations less capital expenditure."
+}

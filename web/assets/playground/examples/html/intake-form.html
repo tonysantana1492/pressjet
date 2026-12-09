@@ -1,0 +1,219 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>New patient intake · Riverside Physiotherapy</title>
+<style>
+/* Every input, checkbox, radio button and dropdown below becomes a real PDF form field.
+   Download the PDF and fill it in your PDF reader. Try this: add a field with a
+   <label for="…">, mark one "required", or pre-fill one with value="…". */
+@page {
+  size: Letter;
+  margin: 48pt 54pt 56pt;
+  @bottom-left { content: "Riverside Physiotherapy · Form RP-101 · Rev. 11/2026"; font: 7.5pt Helvetica; color: #8c8c8c; }
+  @bottom-right { content: "Page " counter(page) " of " counter(pages); font: 7.5pt Helvetica; color: #5c5c5c; }
+}
+body { margin: 0; font: 9pt/1.4 Helvetica, sans-serif; color: #262626; }
+header { display: grid; grid-template-columns: 1fr auto; align-items: end; border-bottom: 1pt solid #111111; padding-bottom: 10pt; margin-bottom: 14pt; }
+header h1 { margin: 0; font-size: 18pt; color: #111111; }
+header p { margin: 2pt 0 0; color: #5c5c5c; }
+header .office { text-align: right; font-size: 8pt; color: #5c5c5c; }
+.intro { background: #f2f2f2; padding: 9pt 11pt; margin-bottom: 16pt; border-radius: 3pt; }
+fieldset { border: none; padding: 0; margin: 0 0 16pt; }
+.row, .q, .checks { break-inside: avoid; }
+legend { break-after: avoid; }
+legend, h2 { display: block; font-size: 8pt; font-weight: bold; text-transform: uppercase; letter-spacing: 0.8pt; color: #111111; margin: 0 0 8pt; padding-bottom: 4pt; border-bottom: 0.5pt solid #cfcfcf; width: 100%; }
+.row { display: grid; gap: 8pt 14pt; margin-bottom: 8pt; }
+.c2 { grid-template-columns: 1fr 1fr; }
+.c3 { grid-template-columns: 2fr 1fr 1fr; }
+.c4 { grid-template-columns: 1fr 1fr 1fr 1fr; }
+.field label { display: block; font-size: 7.5pt; color: #5c5c5c; margin-bottom: 2pt; }
+.field input, .field select { height: 18pt; border: 0.5pt solid #9e9e9e; background: #ffffff; font: 9pt Helvetica; }
+textarea { width: 502pt; height: 54pt; border: 0.5pt solid #9e9e9e; font: 9pt Helvetica; }
+/* Form fields take their width in points: the page is 504pt wide between the margins. */
+.c2 input, .c2 select, .c2 textarea { width: 243pt; }
+.c3 input, .c3 select { width: 117pt; }
+.c3 .field:first-child input, .c3 .field:first-child select { width: 236pt; }
+.c4 input, .c4 select { width: 113pt; }
+.sign input { width: 150pt; }
+.req { color: #5c5c5c; }
+.checks { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 5pt 14pt; }
+.check { display: grid; grid-template-columns: 13pt 1fr; gap: 6pt; align-items: center; }
+.check input { width: 12pt; height: 12pt; }
+.scale { display: grid; grid-template-columns: repeat(11, 1fr); gap: 4pt; text-align: center; margin: 4pt 0 2pt; }
+.scale label { display: block; font-size: 7.5pt; color: #5c5c5c; }
+.scale input { width: 12pt; height: 12pt; }
+.ends { display: grid; grid-template-columns: 1fr 1fr; font-size: 7.5pt; color: #8c8c8c; }
+.ends span { display: block; }
+.ends span + span { text-align: right; }
+.q { margin-bottom: 9pt; }
+.q p { margin: 0 0 4pt; }
+.consent .check { margin-bottom: 5pt; }
+.inline { display: grid; grid-template-columns: repeat(4, auto) 1fr; gap: 14pt; }
+.consent p { margin: 0 0 6pt; font-size: 8.5pt; }
+.sign { display: grid; grid-template-columns: 336pt 1fr; gap: 14pt; margin-top: 10pt; }
+pressjet-signature { display: block; width: 330pt; height: 40pt; border-bottom: 1pt solid #111111; background: #f5f5f5; }
+.office-use { border: 0.5pt dashed #9e9e9e; padding: 9pt 11pt; margin-top: 18pt; break-inside: avoid; }
+.office-use h2 { border: none; padding: 0; margin-bottom: 6pt; color: #5c5c5c; }
+</style>
+</head>
+<body>
+<header>
+  <div>
+    <h1>New patient intake</h1>
+    <p>Please complete before your first appointment. Fields marked * are required.</p>
+  </div>
+  <div class="office">Riverside Physiotherapy<br>210 Water Street, Suite 3<br>Portland, ME 04101 · (207) 555-0192</div>
+</header>
+
+<div class="intro">This form is fillable: type in the boxes and tick the options in any PDF reader, then email it to intake@riverside.example or bring it to reception. Your answers are confidential and are kept in your clinical record.</div>
+
+<fieldset>
+  <legend>1 · About you</legend>
+  <div class="row c3">
+    <div class="field"><label for="name">Full name *</label><input id="name" name="full_name" required></div>
+    <div class="field"><label for="dob">Date of birth *</label><input id="dob" name="date_of_birth" placeholder="MM/DD/YYYY" required></div>
+    <div class="field"><label for="pronouns">Pronouns</label><input id="pronouns" name="pronouns"></div>
+  </div>
+  <div class="row c2">
+    <div class="field"><label for="email">Email *</label><input id="email" name="email" type="email" required></div>
+    <div class="field"><label for="phone">Mobile phone *</label><input id="phone" name="phone" type="tel" required></div>
+  </div>
+  <div class="row c3">
+    <div class="field"><label for="street">Street address</label><input id="street" name="street"></div>
+    <div class="field"><label for="city">City</label><input id="city" name="city" value="Portland"></div>
+    <div class="field"><label for="zip">ZIP code</label><input id="zip" name="zip"></div>
+  </div>
+  <div class="row c2">
+    <div class="field"><label for="contact">Emergency contact (name and relationship)</label><input id="contact" name="emergency_contact"></div>
+    <div class="field"><label for="contact-phone">Emergency contact phone</label><input id="contact-phone" name="emergency_phone" type="tel"></div>
+  </div>
+</fieldset>
+
+<fieldset>
+  <legend>2 · Coverage</legend>
+  <div class="row c3">
+    <div class="field">
+      <label for="insurer">Insurance provider *</label>
+      <select id="insurer" name="insurer" required>
+        <option value="">Choose one</option>
+        <option>Anthem Blue Cross</option>
+        <option>Harvard Pilgrim</option>
+        <option>MaineCare</option>
+        <option>Medicare</option>
+        <option>Workers’ compensation</option>
+        <option>Self-pay</option>
+      </select>
+    </div>
+    <div class="field"><label for="member">Member ID</label><input id="member" name="member_id"></div>
+    <div class="field"><label for="group">Group number</label><input id="group" name="group_number"></div>
+  </div>
+  <div class="row c2">
+    <div class="field"><label for="referrer">Referring physician</label><input id="referrer" name="referring_physician"></div>
+    <div class="field"><label for="referral">Referral date</label><input id="referral" name="referral_date" placeholder="MM/DD/YYYY"></div>
+  </div>
+</fieldset>
+
+<fieldset>
+  <legend>3 · Reason for your visit</legend>
+  <div class="field" style="margin-bottom:8pt"><label for="complaint">Describe the problem, when it started and what makes it better or worse *</label>
+    <textarea id="complaint" name="complaint" required></textarea></div>
+  <div class="q">
+    <p>Where is the pain or problem? Tick all that apply.</p>
+    <div class="checks">
+      <div class="check"><input type="checkbox" id="a-neck" name="area_neck"><label for="a-neck">Neck</label></div>
+      <div class="check"><input type="checkbox" id="a-shoulder" name="area_shoulder"><label for="a-shoulder">Shoulder</label></div>
+      <div class="check"><input type="checkbox" id="a-upper" name="area_upper_back"><label for="a-upper">Upper back</label></div>
+      <div class="check"><input type="checkbox" id="a-lower" name="area_lower_back"><label for="a-lower">Lower back</label></div>
+      <div class="check"><input type="checkbox" id="a-hip" name="area_hip"><label for="a-hip">Hip</label></div>
+      <div class="check"><input type="checkbox" id="a-knee" name="area_knee"><label for="a-knee">Knee</label></div>
+      <div class="check"><input type="checkbox" id="a-ankle" name="area_ankle"><label for="a-ankle">Ankle or foot</label></div>
+      <div class="check"><input type="checkbox" id="a-elbow" name="area_elbow"><label for="a-elbow">Elbow, wrist or hand</label></div>
+      <div class="check"><input type="checkbox" id="a-other" name="area_other"><label for="a-other">Other</label></div>
+    </div>
+  </div>
+  <div class="q">
+    <p>How strong is the pain today, from 0 (none) to 10 (worst imaginable)?</p>
+    <div class="scale">
+      <div><input type="radio" name="pain" value="0" id="p0" aria-label="Pain 0"><label for="p0">0</label></div>
+      <div><input type="radio" name="pain" value="1" id="p1" aria-label="Pain 1"><label for="p1">1</label></div>
+      <div><input type="radio" name="pain" value="2" id="p2" aria-label="Pain 2"><label for="p2">2</label></div>
+      <div><input type="radio" name="pain" value="3" id="p3" aria-label="Pain 3"><label for="p3">3</label></div>
+      <div><input type="radio" name="pain" value="4" id="p4" aria-label="Pain 4"><label for="p4">4</label></div>
+      <div><input type="radio" name="pain" value="5" id="p5" aria-label="Pain 5"><label for="p5">5</label></div>
+      <div><input type="radio" name="pain" value="6" id="p6" aria-label="Pain 6"><label for="p6">6</label></div>
+      <div><input type="radio" name="pain" value="7" id="p7" aria-label="Pain 7"><label for="p7">7</label></div>
+      <div><input type="radio" name="pain" value="8" id="p8" aria-label="Pain 8"><label for="p8">8</label></div>
+      <div><input type="radio" name="pain" value="9" id="p9" aria-label="Pain 9"><label for="p9">9</label></div>
+      <div><input type="radio" name="pain" value="10" id="p10" aria-label="Pain 10"><label for="p10">10</label></div>
+    </div>
+    <div class="ends"><span>No pain</span><span>Worst imaginable</span></div>
+  </div>
+  <div class="q">
+    <p>Is this the result of an accident or injury at work?</p>
+    <div class="inline">
+      <div class="check"><input type="radio" name="injury" value="no" id="i-no" checked><label for="i-no">No</label></div>
+      <div class="check"><input type="radio" name="injury" value="work" id="i-work"><label for="i-work">At work</label></div>
+      <div class="check"><input type="radio" name="injury" value="vehicle" id="i-car"><label for="i-car">Vehicle</label></div>
+      <div class="check"><input type="radio" name="injury" value="sport" id="i-sport"><label for="i-sport">Sport</label></div>
+    </div>
+  </div>
+</fieldset>
+
+<fieldset>
+  <legend>4 · Health history</legend>
+  <div class="q">
+    <p>Have you been diagnosed with any of the following?</p>
+    <div class="checks">
+      <div class="check"><input type="checkbox" id="h-heart" name="history_heart"><label for="h-heart">Heart condition</label></div>
+      <div class="check"><input type="checkbox" id="h-bp" name="history_blood_pressure"><label for="h-bp">High blood pressure</label></div>
+      <div class="check"><input type="checkbox" id="h-diabetes" name="history_diabetes"><label for="h-diabetes">Diabetes</label></div>
+      <div class="check"><input type="checkbox" id="h-osteo" name="history_osteoporosis"><label for="h-osteo">Osteoporosis</label></div>
+      <div class="check"><input type="checkbox" id="h-arthritis" name="history_arthritis"><label for="h-arthritis">Arthritis</label></div>
+      <div class="check"><input type="checkbox" id="h-cancer" name="history_cancer"><label for="h-cancer">Cancer</label></div>
+      <div class="check"><input type="checkbox" id="h-pacemaker" name="history_pacemaker"><label for="h-pacemaker">Pacemaker or implant</label></div>
+      <div class="check"><input type="checkbox" id="h-pregnant" name="history_pregnancy"><label for="h-pregnant">Currently pregnant</label></div>
+      <div class="check"><input type="checkbox" id="h-surgery" name="history_surgery"><label for="h-surgery">Surgery in the last year</label></div>
+    </div>
+  </div>
+  <div class="row c2">
+    <div class="field"><label for="meds">Current medications</label><textarea id="meds" name="medications" style="height:40pt"></textarea></div>
+    <div class="field"><label for="allergies">Allergies (medicines, latex, adhesives)</label><textarea id="allergies" name="allergies" style="height:40pt"></textarea></div>
+  </div>
+  <div class="row c2">
+    <div class="field">
+      <label for="activity">How active are you in a typical week?</label>
+      <select id="activity" name="activity">
+        <option>Mostly sitting</option>
+        <option selected>Light activity (walking)</option>
+        <option>Moderate exercise 2–3 times</option>
+        <option>Training 4 or more times</option>
+      </select>
+    </div>
+    <div class="field"><label for="goal">Your main goal for treatment</label><input id="goal" name="goal"></div>
+  </div>
+</fieldset>
+
+<fieldset class="consent">
+  <legend>5 · Consent</legend>
+  <p>I consent to assessment and treatment by the physiotherapists of Riverside Physiotherapy. Treatment may include manual therapy, exercise, dry needling and electrotherapy; each will be explained before it is used and I may decline any of them.</p>
+  <p>I understand that appointments cancelled with less than 24 hours’ notice may be charged at the full fee, and that I am responsible for any amount my insurance does not cover.</p>
+  <div class="check"><input type="checkbox" id="c-treat" name="consent_treatment" required><label for="c-treat">I have read and agree to the above. *</label></div>
+  <div class="check"><input type="checkbox" id="c-sms" name="consent_reminders"><label for="c-sms">Send me appointment reminders by text message.</label></div>
+  <div class="sign">
+    <div><pressjet-signature name="patient_signature" aria-label="Patient signature"></pressjet-signature><label style="font-size:7.5pt;color:#5c5c5c">Signature of patient or guardian</label></div>
+    <div class="field"><label for="signed">Date</label><input id="signed" name="signed_date" placeholder="MM/DD/YYYY"></div>
+  </div>
+</fieldset>
+
+<section class="office-use">
+  <h2>Office use only</h2>
+  <div class="row c4">
+    <div class="field"><label for="o-received">Received</label><input id="o-received" name="office_received"></div>
+    <div class="field"><label for="o-clinician">Clinician</label><select id="o-clinician" name="office_clinician"><option>—</option><option>A. Moreau, DPT</option><option>J. Okafor, DPT</option><option>S. Lindqvist, PT</option></select></div>
+    <div class="field"><label for="o-auth">Authorisation no.</label><input id="o-auth" name="office_authorisation"></div>
+    <div class="field"><label for="o-visits">Visits approved</label><input id="o-visits" name="office_visits"></div>
+  </div>
+</section>
+</body>
+</html>

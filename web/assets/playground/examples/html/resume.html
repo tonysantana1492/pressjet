@@ -1,0 +1,164 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Résumé · Inés Varela</title>
+<style>
+/* A two-column résumé on a CSS grid. Try this: lengthen a project summary (it stops at
+   three lines with an ellipsis), remove "break-inside: avoid" from .job to let a role
+   split across pages, or change the sidebar width in grid-template-columns. */
+@page {
+  size: A4;
+  margin: 46pt 44pt 52pt;
+  @bottom-left { content: "Inés Varela · Senior Backend Engineer"; font: 7.5pt Archivo; color: #8c8c8c; }
+  @bottom-right { content: counter(page) " / " counter(pages); font: 7.5pt Archivo; color: #8c8c8c; }
+}
+body { margin: 0; font: 9pt/1.5 Archivo, sans-serif; color: #262626; font-variant-numeric: oldstyle-nums; }
+h1, h2, h3 { margin: 0; color: #111111; line-height: 1.15; text-wrap: balance; }
+header { display: grid; grid-template-columns: 1fr auto; align-items: end; padding-bottom: 14pt; border-bottom: 1pt solid #111111; margin-bottom: 18pt; }
+header h1 { font-size: 28pt; letter-spacing: -0.8pt; }
+header .role { font-size: 12pt; color: #5c5c5c; margin-top: 2pt; }
+header .contact { text-align: right; font-size: 8pt; color: #5c5c5c; line-height: 1.6; }
+.layout { display: grid; grid-template-columns: 1fr 2.3fr; gap: 26pt; }
+aside h2, main h2 { font-size: 7.5pt; font-weight: 700; text-transform: uppercase; letter-spacing: 1pt; color: #5c5c5c; margin: 0 0 8pt; }
+aside section { margin-bottom: 18pt; break-inside: avoid; }
+aside p { margin: 0 0 6pt; }
+.skill { margin-bottom: 7pt; }
+.skill b { display: block; color: #111111; font-weight: 600; }
+.bar { height: 3pt; background: #e5e5e5; border-radius: 2pt; margin-top: 2pt; }
+.bar div { height: 3pt; background: #5c5c5c; border-radius: 2pt; }
+.tags { display: flex; flex-wrap: wrap; gap: 4pt; }
+.tags div { background: #f2f2f2; padding: 1pt 5pt; border-radius: 2pt; font-size: 8pt; }
+.lang { display: grid; grid-template-columns: 1fr auto; margin-bottom: 3pt; }
+.lang div + div { color: #5c5c5c; text-align: right; }
+main section { margin-bottom: 18pt; }
+.summary { font-size: 10pt; color: #111111; margin: 0 0 18pt; text-wrap: pretty; }
+.job { break-inside: avoid; margin-bottom: 14pt; padding-left: 12pt; border-left: 1pt solid #cfcfcf; }
+.job h3 { font-size: 11pt; }
+.job .meta { display: grid; grid-template-columns: 1fr auto; color: #5c5c5c; font-size: 8.5pt; margin: 1pt 0 5pt; }
+.job .meta div + div { font-variant-numeric: tabular-nums; text-align: right; }
+.job ul { margin: 0; padding-left: 12pt; }
+.job li { margin-bottom: 3pt; }
+.project { break-inside: avoid; margin-bottom: 10pt; }
+.project h3 { font-size: 10pt; }
+.project p { margin: 2pt 0 0; line-clamp: 3; color: #262626; }
+.project .stack { font-size: 8pt; color: #5c5c5c; margin-top: 2pt; }
+.edu { margin-bottom: 7pt; }
+.edu b { display: block; color: #111111; }
+.edu div { color: #5c5c5c; font-size: 8pt; }
+</style>
+</head>
+<body>
+<header>
+  <div>
+    <h1>Inés Varela</h1>
+    <div class="role">Senior Backend Engineer · distributed systems and document pipelines</div>
+  </div>
+  <div class="contact">Valencia, Spain · open to remote<br>ines.varela@mail.example<br>+34 600 555 218<br>github.com/ivarela-example</div>
+</header>
+
+<div class="layout">
+  <aside>
+    <section>
+      <h2>Profile</h2>
+      <p>Twelve years building backends that turn data into documents: invoices, statements and contracts at millions of pages a month. I care about predictable latency, boring deploys and on-call that lets people sleep.</p>
+    </section>
+    <section>
+      <h2>Core skills</h2>
+      <div class="skill"><b>Rust</b><div class="bar"><div style="width:92%"></div></div></div>
+      <div class="skill"><b>Go</b><div class="bar"><div style="width:85%"></div></div></div>
+      <div class="skill"><b>PostgreSQL</b><div class="bar"><div style="width:88%"></div></div></div>
+      <div class="skill"><b>Kubernetes</b><div class="bar"><div style="width:74%"></div></div></div>
+      <div class="skill"><b>TypeScript</b><div class="bar"><div style="width:70%"></div></div></div>
+    </section>
+    <section>
+      <h2>Tools</h2>
+      <div class="tags"><div>Kafka</div><div>gRPC</div><div>Terraform</div><div>OpenTelemetry</div><div>Grafana</div><div>Redis</div><div>S3</div><div>WebAssembly</div><div>PDF/A</div><div>PAdES</div></div>
+    </section>
+    <section>
+      <h2>Languages</h2>
+      <div class="lang"><div>Spanish</div><div>native</div></div>
+      <div class="lang"><div>Catalan</div><div>native</div></div>
+      <div class="lang"><div>English</div><div>C2</div></div>
+      <div class="lang"><div>German</div><div>B1</div></div>
+    </section>
+    <section>
+      <h2>Education</h2>
+      <div class="edu"><b>MSc Computer Science</b>Universitat Politècnica de València<div>2012 – 2014</div></div>
+      <div class="edu"><b>BSc Telecommunications</b>Universitat de València<div>2008 – 2012</div></div>
+    </section>
+    <section>
+      <h2>Talks</h2>
+      <p>“A billion pages later”, RustConf 2025.<br>“Backpressure you can explain”, GopherCon EU 2023.<br>“Fonts are a supply chain”, FOSDEM 2022.</p>
+    </section>
+  </aside>
+
+  <main>
+    <p class="summary">I lead the backend of a billing platform that renders 38 million documents a month across 14 countries. Before that I scaled a payments ledger from one Postgres box to a sharded cluster without a minute of downtime.</p>
+
+    <section>
+      <h2>Experience</h2>
+      <div class="job">
+        <h3>Staff Engineer, Document Platform</h3>
+        <div class="meta"><div>Ledgerline · Remote</div><div>2022 – present</div></div>
+        <ul>
+          <li>Led the move from headless Chrome to a native PDF renderer: p99 render time fell from 2.4 s to 180 ms and the fleet from 140 to 22 nodes.</li>
+          <li>Designed the template versioning model so finance teams can change a layout without a deploy; 300+ templates migrated in a quarter.</li>
+          <li>Introduced PAdES long-term signatures for invoices in Spain, Italy and Portugal, with timestamping through a qualified provider.</li>
+          <li>Mentor four engineers; two promoted to senior in 2025.</li>
+        </ul>
+      </div>
+      <div class="job">
+        <h3>Senior Engineer, Payments Ledger</h3>
+        <div class="meta"><div>Mercado Sur · Barcelona</div><div>2018 – 2022</div></div>
+        <ul>
+          <li>Sharded the ledger by merchant with an online migration (dual writes, shadow reads) across 1.9 billion rows.</li>
+          <li>Built the reconciliation service that matches bank files with ledger entries; unmatched items fell from 0.8% to 0.03%.</li>
+          <li>Owned on-call for the ledger: wrote the runbooks and cut pages per week from 11 to 2.</li>
+        </ul>
+      </div>
+      <div class="job">
+        <h3>Backend Engineer</h3>
+        <div class="meta"><div>Fjord Studio · Valencia</div><div>2015 – 2018</div></div>
+        <ul>
+          <li>Built the order and invoicing API for 600 independent shops, in Go and PostgreSQL.</li>
+          <li>Replaced nightly batch exports with change data capture into the warehouse.</li>
+        </ul>
+      </div>
+      <div class="job">
+        <h3>Software Developer</h3>
+        <div class="meta"><div>Telefónica I+D · Madrid</div><div>2012 – 2015</div></div>
+        <ul>
+          <li>Network monitoring tools in C++ and Python for the mobile core team.</li>
+          <li>First job: learned that every alert needs an owner and a runbook.</li>
+        </ul>
+      </div>
+    </section>
+
+    <section>
+      <h2>Selected projects</h2>
+      <div class="project">
+        <h3>pdf-diff</h3>
+        <p>Open-source tool that compares two PDFs page by page, text first and pixels second, and writes a report a reviewer can read. Used in CI by several invoicing teams to catch layout regressions before release. Supports masking dynamic regions like dates and invoice numbers, tolerances per page, and a JSON output for bots that comment on pull requests.</p>
+        <div class="stack">Rust · WebAssembly · 1.8k stars</div>
+      </div>
+      <div class="project">
+        <h3>Ledger load generator</h3>
+        <p>Replays a day of production traffic at ten times the rate against a staging ledger to find the next bottleneck before customers do. It found the lock contention on merchant balances that led to the sharding project, and is still run before every Black Friday. Written to be safe by default: it refuses to point at production endpoints.</p>
+        <div class="stack">Go · Kafka · k6</div>
+      </div>
+      <div class="project">
+        <h3>Font subsetting service</h3>
+        <p>Small internal service that subsets and caches fonts per document so PDFs stay small, which cut average invoice size from 410 KB to 38 KB and storage costs by two thirds across the archive of signed documents kept for ten years.</p>
+        <div class="stack">Rust · HarfBuzz · S3</div>
+      </div>
+    </section>
+
+    <section>
+      <h2>Volunteering</h2>
+      <p>Organiser of Valencia Rust meetup since 2019 (40 events). Mentor at Django Girls Valencia.</p>
+    </section>
+  </main>
+</div>
+</body>
+</html>

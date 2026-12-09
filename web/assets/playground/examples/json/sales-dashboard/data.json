@@ -1,0 +1,51 @@
+{
+  "logo": "asset:logo-ring.png",
+  "companyName": "Meridian Outdoor Co.",
+  "department": "Revenue Operations",
+  "title": "Quarterly sales performance",
+  "period": "Q3 2026",
+  "periodRange": "Jul 1 – Sep 30, 2026",
+  "preparedOn": "Oct 6, 2026",
+  "preparedBy": "Dana Whitcombe, RevOps",
+  "headlineLabel": "REVENUE, Q3",
+  "headlineValue": "$5.76M",
+  "headlineNote": "+14.1% vs Q2  ·  +22.7% year over year",
+  "kpis": [
+    {"label": "QUOTA ATTAINMENT", "value": "103.8%", "note": "Target $5.55M"},
+    {"label": "GROSS MARGIN", "value": "41.2%", "note": "+1.3 pts vs Q2"},
+    {"label": "WIN RATE", "value": "31.4%", "note": "184 of 586 opportunities"},
+    {"label": "AVG SALES CYCLE", "value": "38 days", "note": "4 days faster than Q2"}
+  ],
+  "months": ["Oct", "Nov", "Dec", "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep"],
+  "revenue": [1420, 1510, 1780, 1290, 1340, 1560, 1610, 1690, 1750, 1820, 1905, 2035],
+  "target": [1450, 1500, 1700, 1350, 1400, 1500, 1600, 1650, 1700, 1800, 1850, 1900],
+  "channels": ["Direct", "Partners", "Online", "Retail", "Market"],
+  "channelPrevious": [1920, 1190, 1010, 640, 290],
+  "channelCurrent": [2140, 1380, 1210, 690, 340],
+  "quarters": ["Q4 '25", "Q1 '26", "Q2 '26", "Q3 '26"],
+  "mixTents": [38, 37, 36, 35],
+  "mixPacks": [26, 26, 25, 25],
+  "mixApparel": [20, 22, 24, 26],
+  "mixFootwear": [16, 15, 15, 14],
+  "wonDeals": [[64, 412], [52, 356], [71, 298], [45, 264], [39, 232], [33, 198], [58, 177], [29, 154], [12, 18], [16, 22], [18, 24], [21, 35], [22, 30], [25, 42], [27, 61], [31, 58], [35, 88], [40, 96], [44, 120], [48, 140]],
+  "lostDeals": [[20, 40], [28, 55], [34, 75], [42, 110], [50, 160], [62, 210], [66, 250], [75, 300], [80, 180], [90, 320]],
+  "topDeals": [
+    {"account": "Ridgeline Expeditions", "detail": "M. Ortega  ·  West", "days": "64", "value": "$412,000"},
+    {"account": "Cascade Rental Group", "detail": "J. Lindqvist  ·  Northwest", "days": "52", "value": "$356,500"},
+    {"account": "Summit Schools District", "detail": "A. Brennan  ·  Mountain", "days": "71", "value": "$298,200"},
+    {"account": "Harbor Light Resorts", "detail": "P. Achebe  ·  Southeast", "days": "45", "value": "$264,000"},
+    {"account": "Northpass Outfitters", "detail": "M. Ortega  ·  West", "days": "39", "value": "$231,750"},
+    {"account": "Pinecrest Camps", "detail": "R. Delgado  ·  Northeast", "days": "33", "value": "$198,400"},
+    {"account": "Bluewater Scouts Council", "detail": "S. Kowalski  ·  Midwest", "days": "58", "value": "$176,900"},
+    {"account": "Trailhead Co-op", "detail": "J. Lindqvist  ·  Northwest", "days": "29", "value": "$154,300"}
+  ],
+  "topDealsLabel": "Top 8 deals, 36% of revenue",
+  "topDealsTotal": "$2,092,050",
+  "highlights": [
+    {"line": "September was the best month on record at $2.04M."},
+    {"line": "Partners grew 16% on the new reseller program."},
+    {"line": "Apparel reached a 26% share, up 6 points since Q4 2025."}
+  ],
+  "source": "Source: CRM and ERP exports, Oct 3, 2026  ·  All figures in USD",
+  "confidentiality": "Internal  ·  Meridian Outdoor Co."
+}

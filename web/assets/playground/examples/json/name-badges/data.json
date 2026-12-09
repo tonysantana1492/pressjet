@@ -1,0 +1,126 @@
+{
+  "attendees": [
+    {
+      "logo": "asset:logo-grid.png",
+      "eventName": "Fieldwork Design Summit",
+      "eventDates": "March 9\u201311, 2027 \u00b7 Denver, CO",
+      "firstName": "Amara",
+      "lastName": "Okonkwo",
+      "pronouns": "she/her",
+      "jobTitle": "Principal Product Designer",
+      "company": "Brightline Health",
+      "access": "All access",
+      "attendeeId": "FDS27-S-0142",
+      "photo": [
+        {
+          "src": "asset:portrait.jpg"
+        }
+      ],
+      "roleSolid": [
+        {
+          "role": "SPEAKER"
+        }
+      ],
+      "roleOutline": []
+    },
+    {
+      "logo": "asset:logo-grid.png",
+      "eventName": "Fieldwork Design Summit",
+      "eventDates": "March 9\u201311, 2027 \u00b7 Denver, CO",
+      "firstName": "Lucas",
+      "lastName": "Ferreira",
+      "pronouns": "he/him",
+      "jobTitle": "Engineering Manager",
+      "company": "Coastal Freight Co.",
+      "access": "Conference",
+      "attendeeId": "FDS27-A-2087",
+      "photo": [],
+      "roleSolid": [],
+      "roleOutline": [
+        {
+          "role": "ATTENDEE"
+        }
+      ]
+    },
+    {
+      "logo": "asset:logo-grid.png",
+      "eventName": "Fieldwork Design Summit",
+      "eventDates": "March 9\u201311, 2027 \u00b7 Denver, CO",
+      "firstName": "Naomi",
+      "lastName": "Sterling",
+      "pronouns": "she/her",
+      "jobTitle": "Head of Research",
+      "company": "Parallel Labs",
+      "access": "All access",
+      "attendeeId": "FDS27-S-0151",
+      "photo": [
+        {
+          "src": "asset:portrait.jpg"
+        }
+      ],
+      "roleSolid": [
+        {
+          "role": "SPEAKER"
+        }
+      ],
+      "roleOutline": []
+    },
+    {
+      "logo": "asset:logo-grid.png",
+      "eventName": "Fieldwork Design Summit",
+      "eventDates": "March 9\u201311, 2027 \u00b7 Denver, CO",
+      "firstName": "Theo",
+      "lastName": "Lindqvist",
+      "pronouns": "he/him",
+      "jobTitle": "Event Operations",
+      "company": "Fieldwork Summit",
+      "access": "All access",
+      "attendeeId": "FDS27-T-0009",
+      "photo": [],
+      "roleSolid": [
+        {
+          "role": "STAFF"
+        }
+      ],
+      "roleOutline": []
+    },
+    {
+      "logo": "asset:logo-grid.png",
+      "eventName": "Fieldwork Design Summit",
+      "eventDates": "March 9\u201311, 2027 \u00b7 Denver, CO",
+      "firstName": "Isabel",
+      "lastName": "Navarro",
+      "pronouns": "she/her",
+      "jobTitle": "UX Writer",
+      "company": "Orchard Financial",
+      "access": "Full program",
+      "attendeeId": "FDS27-A-2114",
+      "photo": [],
+      "roleSolid": [],
+      "roleOutline": [
+        {
+          "role": "ATTENDEE"
+        }
+      ]
+    },
+    {
+      "logo": "asset:logo-grid.png",
+      "eventName": "Fieldwork Design Summit",
+      "eventDates": "March 9\u201311, 2027 \u00b7 Denver, CO",
+      "firstName": "Kenji",
+      "lastName": "Mori",
+      "pronouns": "he/him",
+      "jobTitle": "Design Systems Lead",
+      "company": "Tessellate Software",
+      "access": "Conference",
+      "attendeeId": "FDS27-A-2131",
+      "photo": [],
+      "roleSolid": [],
+      "roleOutline": [
+        {
+          "role": "ATTENDEE"
+        }
+      ]
+    }
+  ]
+}
