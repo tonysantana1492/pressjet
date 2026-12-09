@@ -3678,6 +3678,7 @@ impl<'a> Context<'a> {
         }
 
         let columns = tracks.len().max(1);
+        let mut shared = false;
         let mut items = items.into_iter().peekable();
         let mut rows: Vec<Value> = Vec::new();
 
@@ -3697,6 +3698,16 @@ impl<'a> Context<'a> {
                     properties.shift_remove(SPAN);
                 }
                 set_style(&mut item, spanned_track(&tracks[used..used + span], column_gap));
+                // An item alone in a content-sized track shares the track's width with the
+                // same track in every other row, measured by the engine.
+                if span == 1
+                    && is_content_track(&tracks[used])
+                    && matches!(item["type"].as_str(), Some("view" | "text"))
+                    && used <= usize::from(u8::MAX)
+                {
+                    set_property(&mut item, "sharedColumn", json!(used));
+                    shared = true;
+                }
                 cells.push(item);
                 used += span;
                 if used == columns {
@@ -3723,7 +3734,18 @@ impl<'a> Context<'a> {
             rows.push(node("view", with_style(row), cells));
         }
 
-        Some(node("view", with_style(style), rows))
+        let mut properties = with_style(style);
+        if shared && rows.len() > 1 {
+            properties.insert("sharedColumns".into(), json!(true));
+        } else if shared {
+            for cell in rows.iter_mut().flat_map(|row| row["children"].as_array_mut()).flatten() {
+                if let Some(properties) = cell["properties"].as_object_mut() {
+                    properties.shift_remove("sharedColumn");
+                }
+            }
+        }
+
+        Some(node("view", properties, rows))
     }
 
     /// A table as a column of rows: header rows repeat on each page, columns share the width in
@@ -4387,6 +4409,12 @@ fn list_type_hint(value: &str) -> Option<&'static str> {
 
 /// A content-sized grid track before [`grid_tracks`] knows whether an fr track shares the row.
 const CONTENT_TRACK: &str = "content";
+
+/// Whether a track is sized by its content (`auto`), as `grid_tracks` writes one.
+fn is_content_track(track: &Map<String, Value>) -> bool {
+    matches!(track.get("flex").and_then(Value::as_str), Some("0 1 auto" | "1 1 auto"))
+        && !track.contains_key("width")
+}
 
 fn grid_tracks(value: &str) -> Vec<Map<String, Value>> {
     let mut tracks = track_list(value);

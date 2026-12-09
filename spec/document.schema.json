@@ -1345,6 +1345,14 @@
               "maximum": 64,
               "description": "The number of columns occupied by a table cell in the tagged structure."
             },
+            "sharedColumns": {
+              "type": "boolean",
+              "description": "Children of this view's rows that name a sharedColumn start at the widest content of that column across every row, so the column lines up from row to row and page to page."
+            },
+            "sharedColumn": {
+              "type": "integer", "minimum": 0, "maximum": 255,
+              "description": "The content-sized column this child of a row sits in, when the rows' parent view sets sharedColumns."
+            },
             "tableColumns": {
               "type": "array", "minItems": 1, "maxItems": 256,
               "items": {"oneOf": [
@@ -1457,6 +1465,10 @@
                 "width": { "type": "number", "exclusiveMinimum": 0, "maximum": 2000 },
                 "height": { "type": "number", "exclusiveMinimum": 0, "maximum": 2000 }
               }
+            },
+            "sharedColumn": {
+              "type": "integer", "minimum": 0, "maximum": 255,
+              "description": "The content-sized column this child of a row sits in, when the rows' parent view sets sharedColumns."
             },
             "pageNumberText": {
               "type": "string",

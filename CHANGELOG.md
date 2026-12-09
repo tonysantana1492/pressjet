@@ -40,6 +40,8 @@ All notable changes are listed here. The format follows
 - `text-indent`, `aspect-ratio`, `grid-template-rows` in lengths and `:empty` are read. The
   wrapping values the engine follows (`overflow-wrap: break-word` and `anywhere`,
   `word-break: normal`) and `grid-auto-flow: row` are no longer reported as ignored.
+- An `auto` grid column lines up across rows and pages, as wide as its widest content, as
+  Chromium sizes it, through the new native `sharedColumns` and `sharedColumn` properties.
 
 ## 0.1.0-beta.12
 

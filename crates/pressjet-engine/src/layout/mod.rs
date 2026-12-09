@@ -2932,4 +2932,55 @@ mod chromium_parity {
             "{findings:#?}"
         );
     }
+
+    /// Each text leaf of the laid-out pages, with its left edge on its page and its page.
+    fn placed_texts(html: &str) -> Vec<(usize, String, f32)> {
+        use crate::layout::tree::Node;
+
+        fn walk(node: &Node, x: f32, page: usize, out: &mut Vec<(usize, String, f32)>) {
+            let left = x + node.frame.left;
+            if let Some(text) = &node.text {
+                let words: String = text.spans().iter().map(|span| span.text.as_str()).collect();
+                out.push((page, words.trim().to_owned(), left));
+            }
+            for child in &node.children {
+                walk(child, left, page, out);
+            }
+        }
+
+        let compiled = compiled(html);
+        let built = super::tree::build(compiled.body.get("layout"), &LIMITS, None).expect("a tree");
+        let pages = super::lay_out(built.pages, &LIMITS).expect("pages").pages;
+        let mut out = Vec::new();
+        for (index, page) in pages.iter().enumerate() {
+            walk(&page.node, 0.0, index, &mut out);
+        }
+        out
+    }
+
+    #[test]
+    fn an_auto_grid_column_lines_up_across_rows_and_pages() {
+        let rows: String = (0..60)
+            .map(|index| {
+                let value = if index == 3 { "A much longer amount" } else { "12" };
+                format!("<div>Item {index}</div><div>{value}</div>")
+            })
+            .collect();
+        let texts = placed_texts(&format!(
+            "<style>@page {{ size: A5; margin: 30pt }} .g {{ display: grid; \
+             grid-template-columns: 1fr auto; column-gap: 10pt }}</style><div class='g'>{rows}</div>"
+        ));
+        let lefts: Vec<(usize, f32)> = texts
+            .iter()
+            .filter(|(_, text, _)| text == "12" || text.starts_with("A much"))
+            .map(|(page, _, left)| (*page, *left))
+            .collect();
+
+        assert_eq!(lefts.len(), 60, "{texts:?}");
+        assert!(lefts.iter().any(|(page, _)| *page > 0), "the grid spans pages: {lefts:?}");
+        // Every value starts where the widest one does, on every page, as Chromium sizes the
+        // track once for the whole grid.
+        let first = lefts[0].1;
+        assert!(lefts.iter().all(|(_, left)| (left - first).abs() < 0.01), "{lefts:?}");
+    }
 }

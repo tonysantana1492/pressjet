@@ -469,6 +469,8 @@ pub(crate) fn properties_of(kind: &str) -> Option<&'static [&'static str]> {
             "style",
             "keepTogether",
             "tableColumns",
+            "sharedColumns",
+            "sharedColumn",
             "keepWithNext",
             "role",
             "lang",
@@ -495,6 +497,7 @@ pub(crate) fn properties_of(kind: &str) -> Option<&'static [&'static str]> {
             "break",
             "breakSide",
             "style",
+            "sharedColumn",
             "pageNumberText",
             "namedStrings",
             "marginContent",
@@ -724,6 +727,11 @@ pub struct Node {
     pub(super) field: Option<Box<super::fields::Field>>,
     pub(super) table_grid: Option<Rc<super::table_grid::Grid>>,
     pub(super) has_table_grid: bool,
+    /// Set on a view whose rows share content-sized columns: the width of each, measured once
+    /// for every row and shared by the copies pagination makes.
+    pub(super) shared_columns: Option<Rc<std::cell::OnceCell<Rc<[f32]>>>>,
+    /// The shared column a child of such a row sits in.
+    pub(super) shared_column: Option<u8>,
     pub frame: Frame,
     /// Shared with the text block that broke them and with copies of the node; a node whose
     /// lines change gets a new slice (see [`no_lines`]).
@@ -1712,6 +1720,26 @@ impl<'a> Builder<'a> {
             field,
             has_table_grid: table_grid.is_some(),
             table_grid,
+            shared_columns: match properties.get("sharedColumns") {
+                None | Some(Value::Bool(false)) => None,
+                Some(Value::Bool(true)) => Some(Rc::default()),
+                Some(_) => {
+                    return Err(
+                        self.at("sharedColumns is true or false", "/properties/sharedColumns")
+                    );
+                }
+            },
+            shared_column: properties
+                .get("sharedColumn")
+                .map(|value| {
+                    value.as_u64().and_then(|column| u8::try_from(column).ok()).ok_or_else(|| {
+                        self.at(
+                            "sharedColumn is a column from 0 to 255",
+                            "/properties/sharedColumn",
+                        )
+                    })
+                })
+                .transpose()?,
             frame: Frame::default(),
             lines: no_lines(),
             lines_kept: false,

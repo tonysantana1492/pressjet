@@ -330,6 +330,10 @@ your fonts cover the text. Check complex scripts and emoji with the fonts and re
   logical table and leaves cell sizing to the layout. Native row-spanning cells can similarly
   declare `rowSpan`. A `headerCell` can supply a `tableHeaderId`. Specify associations with
   `headers`, an array of IDs that must resolve inside the same logical table.
+- **`sharedColumns: true`** on a view whose children are rows lines up content-sized columns
+  across them: a child of a row with `sharedColumn: n` (a view or a text) starts at the widest
+  content of column `n` in any row, as a CSS grid sizes an `auto` track, while the rows still
+  break between pages. The HTML compiler writes it for `auto` grid tracks.
 - **`tableColumns`** on a view with `wrap: false` lays out its `row` children on shared tracks.
   Each row contains `cell` or `headerCell` children. Use positive weights, point lengths such
   as `"96pt"`, or percentages such as `"30%"` for the tracks. Cell spans determine their

@@ -527,9 +527,18 @@ impl<'a> Pass<'a> {
         } else {
             let end = laid_out(node, self.windowed);
             let mut children = Vec::with_capacity(end);
+            let shared = node
+                .shared_columns
+                .as_ref()
+                .map(|widths| widths.get_or_init(|| shared_widths(node)).clone());
 
             for child in node.children.iter().take(end) {
-                children.push(self.add(child, taffy_style(&child.style))?);
+                children.push(match &shared {
+                    Some(widths) if child.kind == Kind::View && child.table_grid.is_none() => {
+                        self.add_row(child, widths)?
+                    }
+                    _ => self.add(child, taffy_style(&child.style))?,
+                });
             }
 
             self.tree.new_with_children(style, &children)
@@ -538,6 +547,31 @@ impl<'a> Pass<'a> {
 
         self.order[slot] = id;
 
+        Ok(id)
+    }
+
+    /// A row whose children in shared columns all start at the column's shared width, so the
+    /// column lines up from row to row as a grid track does.
+    fn add_row(&mut self, row: &'a Node, widths: &[f32]) -> Result<NodeId, String> {
+        let slot = self.order.len();
+        self.order.push(NodeId::new(0));
+
+        let end = laid_out(row, self.windowed);
+        let mut children = Vec::with_capacity(end);
+
+        for cell in row.children.iter().take(end) {
+            let mut style = taffy_style(&cell.style);
+            if let Some(width) = cell.shared_column.and_then(|column| widths.get(column as usize)) {
+                style.flex_basis = length(*width);
+            }
+            children.push(self.add(cell, style)?);
+        }
+
+        let id = self
+            .tree
+            .new_with_children(taffy_style(&row.style), &children)
+            .map_err(|_| "Layout failed")?;
+        self.order[slot] = id;
         Ok(id)
     }
 
@@ -568,6 +602,54 @@ impl<'a> Pass<'a> {
             }
         }
         Ok(children)
+    }
+}
+
+/// The widest content of each shared column across every row of `node`: the width each takes
+/// laid out with no limit, as a grid sizes a content track for all its rows.
+fn shared_widths(node: &Node) -> Rc<[f32]> {
+    let mut widths: Vec<f32> = Vec::new();
+
+    for cell in node.children.iter().flat_map(|row| row.children.iter()) {
+        let Some(column) = cell.shared_column.map(usize::from) else { continue };
+        if widths.len() <= column {
+            widths.resize(column + 1, 0.0);
+        }
+        widths[column] = widths[column].max(max_content_width(cell));
+    }
+
+    widths.into()
+}
+
+/// The width a node takes when nothing limits it.
+fn max_content_width(node: &Node) -> f32 {
+    let mut pass =
+        Pass { tree: TaffyTree::new(), leaves: Vec::new(), order: Vec::new(), windowed: false };
+    pass.tree.disable_rounding();
+
+    let Ok(id) = pass.add(node, taffy_style(&node.style)) else { return 0.0 };
+    let leaves = &pass.leaves;
+    let space = Size { width: AvailableSpace::MaxContent, height: AvailableSpace::MaxContent };
+    let measured = pass.tree.compute_layout_with_measure(id, space, |input, _, context, style| {
+        compute_leaf_layout(
+            input,
+            style,
+            |_, _| 0.0,
+            |known, available| {
+                let Some(leaf) = context.map(|leaf| *leaf) else { return Size::ZERO };
+                let node = leaves[leaf];
+
+                match node.kind {
+                    Kind::Image | Kind::Barcode => measure_image(node, known, available, None, 0.0),
+                    _ => measure_text(node, known, available),
+                }
+            },
+        )
+    });
+
+    match measured {
+        Ok(()) => pass.tree.layout(id).map_or(0.0, |layout| layout.size.width),
+        Err(_) => 0.0,
     }
 }
 
