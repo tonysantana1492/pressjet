@@ -830,7 +830,7 @@ fn run_pass(
     let (tree, order) = {
         // Reserve from the window plan on large passes to avoid moving the entire layout tree
         // when its backing storage grows. Small passes use Taffy's default allocation.
-        let tree = if planned_nodes >= 1024 {
+        let tree = if planned_nodes >= 32 * 1024 {
             TaffyTree::with_capacity(planned_nodes)
         } else {
             TaffyTree::new()
