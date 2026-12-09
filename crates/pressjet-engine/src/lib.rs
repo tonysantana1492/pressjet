@@ -39,6 +39,7 @@ mod merge;
 mod operation;
 mod overlay;
 mod page_paint;
+mod passthrough;
 mod pdf_signature;
 mod raster;
 mod redact;
@@ -58,7 +59,10 @@ pub use error::{Error, ErrorKind};
 pub use form_flatten::flatten_form;
 pub use images::ImageAssets;
 pub use inspect::{FontSource, FontUse, HtmlNode, HtmlSources, InspectOptions, Inspected};
-pub use job::{check_and_generate, generate_request, inspect, render_parsed_template, run};
+pub use job::{
+    check_and_generate, generate_request, inspect, render_parsed_template, run, run_owned,
+    run_value,
+};
 pub use layout::{
     check_layout, generate, generate_with_images, generate_with_images_owned,
     generate_with_resources,

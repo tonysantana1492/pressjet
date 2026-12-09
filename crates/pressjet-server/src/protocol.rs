@@ -49,7 +49,11 @@ pub struct Job {
     /// digest (the key's credential digest for requests, the digest of the key id for durable and
     /// signing jobs), sent for every caller whether or not it may sign verification codes.
     pub cache_scope: [u8; 8],
+    /// The body as sent, empty when it was parsed as it was read (see `request`).
     pub body: Vec<u8>,
+    /// For a large `/v1/generate` body: the request parsed from the frame as it arrived, or
+    /// `None` when it is not JSON. The body is then not kept.
+    pub request: Option<Option<serde_json::Value>>,
     pub images: BTreeMap<String, Vec<u8>>,
     pub signer: Option<FrameSigner>,
     /// The envelope key ring as raw JSON, sent with `Operation::Signing` jobs only. Its secrets
@@ -311,7 +315,21 @@ pub fn read_job(source: &mut impl Read) -> io::Result<Option<Job>> {
 
     source.read_exact(&mut cache_scope)?;
 
-    let body = read_bytes(source)?;
+    let length = read_u32(source)? as usize;
+    // A large job frees large blocks while it renders: from its first one on, the worker returns
+    // them to the system (small jobs keep glibc's defaults, which cost less CPU).
+    if length >= PARSE_AS_READ_BYTES {
+        crate::return_large_blocks_when_freed();
+    }
+    // A large native document is parsed as it arrives: its text is never held next to its tree.
+    let (body, request) = if operation == Operation::Generate
+        && !(mcp || page_count || batch_merge)
+        && length >= PARSE_AS_READ_BYTES
+    {
+        (Vec::new(), Some(read_json(source, length)?))
+    } else {
+        (read_length(source, length)?, None)
+    };
     let count = read_u32(source)? as usize;
     if count > crate::html::MAX_ATTACHMENTS || (count > 0 && !mcp && operation != Operation::Html) {
         return Err(io::ErrorKind::InvalidData.into());
@@ -380,10 +398,35 @@ pub fn read_job(source: &mut impl Read) -> io::Result<Option<Job>> {
         verification,
         cache_scope,
         body,
+        request,
         images,
         signer,
         keys,
     }))
+}
+
+/// Bodies of at least this many bytes are parsed while they are read (see [`Job::request`]).
+const PARSE_AS_READ_BYTES: usize = 1 << 20;
+
+/// Parses `length` bytes of JSON from the frame. Whatever the parser leaves unread, after an
+/// error or before trailing bytes, is read and dropped, so the next field is found where it is.
+fn read_json(source: &mut impl Read, length: usize) -> io::Result<Option<serde_json::Value>> {
+    let mut body = Read::take(&mut *source, length as u64);
+    let parsed = serde_json::from_reader(&mut body);
+
+    if body.limit() > 0 {
+        io::copy(&mut body, &mut io::sink())?;
+    }
+    if body.limit() > 0 {
+        return Err(io::ErrorKind::UnexpectedEof.into());
+    }
+
+    match parsed {
+        Ok(value) => Ok(Some(value)),
+        // A stream cut short is a broken frame, not a document that is not JSON.
+        Err(error) if error.is_io() => Err(io::ErrorKind::UnexpectedEof.into()),
+        Err(_) => Ok(None),
+    }
 }
 
 /// Writes one result frame: the status byte and the payload length, then the payload.
