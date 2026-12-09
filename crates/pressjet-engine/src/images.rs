@@ -16,11 +16,13 @@ use krilla::image::Image;
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 
+pub use crate::image_data::ImageData;
+
 /// Immutable compressed images supplied separately from a native layout.
-pub type ImageAssets = HashMap<String, Arc<Vec<u8>>>;
+pub type ImageAssets = HashMap<String, ImageData>;
 
 /// Accepts what Node's base64 decoder accepts once the text has passed the strict shape check.
-const LENIENT: GeneralPurpose = GeneralPurpose::new(
+pub(crate) const LENIENT: GeneralPurpose = GeneralPurpose::new(
     &STANDARD,
     GeneralPurposeConfig::new()
         .with_decode_padding_mode(DecodePaddingMode::Indifferent)
@@ -96,7 +98,7 @@ pub(crate) fn take_inline_images(root: &mut Value) -> ImageAssets {
                         keys.hash_one(bytes.as_slice())
                     );
 
-                    assets.entry(reference.clone()).or_insert_with(|| Arc::new(bytes));
+                    assets.entry(reference.clone()).or_insert_with(|| bytes.into());
                     // The text is dropped here, before the next image is decoded.
                     *source = Value::String(reference);
                 }
@@ -119,7 +121,32 @@ pub struct Picture {
     pixels: u64,
 }
 
+/// Decoded bytes read for a header kept in text: room for the camera's EXIF segment and a colour
+/// profile before the frame.
+const HEADER_BYTES: usize = 64 * 1024;
+
 impl Picture {
+    /// A picture of a stored image `stored_width` by `stored_height`, sized as a viewer sees it.
+    fn new(
+        image: Image,
+        stored_width: u32,
+        stored_height: u32,
+        orientation: Orientation,
+        pixels: u64,
+    ) -> Picture {
+        let turned = matches!(
+            orientation,
+            Orientation::Rotate90
+                | Orientation::Rotate270
+                | Orientation::Rotate90FlipH
+                | Orientation::Rotate270FlipH
+        );
+        let (width, height) =
+            if turned { (stored_height, stored_width) } else { (stored_width, stored_height) };
+
+        Picture { image, width: width as f32, height: height as f32, orientation, pixels }
+    }
+
     /// How to draw the stored pixels so the upright picture fills the box at `(x, y)`: the
     /// transform to push and the size to draw. A photo taken with the camera turned is stored
     /// sideways with a note of its orientation; the note is honoured here, without re-encoding.
@@ -169,14 +196,46 @@ impl PixelBudget {
     /// cache scope and with the same interpolation, is reused instead (see [`IMAGES`]). The header
     /// checks and the budget charge run on every call, reused or not.
     pub fn admit(&mut self, bytes: Vec<u8>) -> Result<Arc<Picture>, String> {
-        self.admit_shared(Arc::new(bytes))
+        self.admit_shared(bytes.into())
     }
 
-    pub fn admit_shared(&mut self, bytes: Arc<Vec<u8>>) -> Result<Arc<Picture>, String> {
-        crate::inspect::span(crate::inspect::Phase::Images, || self.admit_untimed(bytes))
+    pub fn admit_shared(&mut self, data: ImageData) -> Result<Arc<Picture>, String> {
+        crate::inspect::span(crate::inspect::Phase::Images, || self.admit_untimed(data))
     }
 
-    fn admit_untimed(&mut self, bytes: Arc<Vec<u8>>) -> Result<Arc<Picture>, String> {
+    /// A JPEG still in its request's text, admitted from its header alone when the PDF can carry
+    /// it unchanged: it is decoded only while it is written (see `passthrough`). `None` when it
+    /// has to be decoded first, as every other image is.
+    fn admit_from_header(&mut self, data: &ImageData) -> Result<Option<Arc<Picture>>, String> {
+        let head = data.prefix(HEADER_BYTES);
+        let Ok(mut decoder) =
+            ImageReader::with_format(Cursor::new(&*head), ImageFormat::Jpeg).into_decoder()
+        else {
+            return Ok(None);
+        };
+        let (stored_width, stored_height) = decoder.dimensions();
+        let orientation = decoder.orientation().unwrap_or(Orientation::NoTransforms);
+        drop(decoder);
+
+        let Some(image) = crate::passthrough::placeholder(data, self.interpolate) else {
+            return Ok(None);
+        };
+        let pixels = u64::from(stored_width) * u64::from(stored_height);
+        self.charge(pixels)?;
+
+        Ok(Some(Arc::new(Picture::new(image, stored_width, stored_height, orientation, pixels))))
+    }
+
+    fn admit_untimed(&mut self, data: ImageData) -> Result<Arc<Picture>, String> {
+        if matches!(data, ImageData::Base64(_))
+            && data.prefix(2).as_ref() == [0xFF, 0xD8]
+            && let Some(picture) = self.admit_from_header(&data)?
+        {
+            return Ok(picture);
+        }
+
+        let bytes = data.bytes()?;
+        drop(data);
         let unreadable = || "Unreadable image".to_string();
         let reader = ImageReader::new(Cursor::new(bytes.as_slice()))
             .with_guessed_format()
@@ -203,27 +262,18 @@ impl PixelBudget {
 
         self.charge(pixels)?;
 
-        let turned = matches!(
-            orientation,
-            Orientation::Rotate90
-                | Orientation::Rotate270
-                | Orientation::Rotate90FlipH
-                | Orientation::Rotate270FlipH
-        );
-        let (width, height) =
-            if turned { (stored_height, stored_width) } else { (stored_width, stored_height) };
-
         // A JPEG the PDF can carry unchanged is written into it at the end, not held by krilla.
         if format == ImageFormat::Jpeg
-            && let Some(image) = crate::passthrough::placeholder(&bytes, self.interpolate)
+            && let Some(image) =
+                crate::passthrough::placeholder(&ImageData::Bytes(bytes.clone()), self.interpolate)
         {
-            return Ok(Arc::new(Picture {
+            return Ok(Arc::new(Picture::new(
                 image,
-                width: width as f32,
-                height: height as f32,
+                stored_width,
+                stored_height,
                 orientation,
                 pixels,
-            }));
+            )));
         }
 
         let key = cost.map(|_| {
@@ -464,7 +514,7 @@ mod tests {
         assert_eq!(assets.len(), 1);
         assert_eq!(sources[0], sources[1]);
         assert!(sources[0].starts_with("pressjet-inline-image:"));
-        assert_eq!(assets[sources[0]].as_slice(), logo.as_slice());
+        assert_eq!(assets[sources[0]].bytes().unwrap().as_slice(), logo.as_slice());
         // A source that does not decode is left for the tree to report where it is.
         assert_eq!(sources[2], broken);
     }

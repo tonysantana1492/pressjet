@@ -237,6 +237,14 @@ When a mixed workload needs a latency target, `PRESSJET_SHORT_JOB_WAIT_MS` lets 
   caches of request fonts and decoded images go with it, and those caches count toward its resident
   memory, so heavy use of large request fonts or images can by itself bring a worker to the
   threshold and have it replaced.
+- A `/v1/generate` body of at least `PRESSJET_SPOOL_BYTES` (default 1 MiB, `0` turns this off)
+  is written to a file while it arrives, in a private directory under `PRESSJET_SPOOL_DIR`
+  (default the system temporary directory). The worker reads it from there, keeps its photos in
+  the file until they are written into the PDF, and writes the PDF straight to the server, which
+  keeps large answers in files too. A document's private memory then stays near its size without
+  photos: 500 pages with a photo each took about 11 MiB. The files live only as long as the
+  request, and the kernel reclaims their page cache under pressure. Give a read-only container a
+  writable volume there; without a writable directory, large bodies stay in memory as before.
 - On the [page-count benchmark](performance.md#startup-scale-and-concurrency) a page cost
   1.3–2.6 ms of CPU, and one pinned CPU served 593 one-page documents per second to one client
   (p95 2.2 ms) and 791 to eight clients (p95 13.7 ms). Heavy images and very dense pages cost

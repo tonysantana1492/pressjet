@@ -10,14 +10,14 @@ use std::time::{Duration, SystemTime};
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use pressjet_engine::envelope::{EnvelopeError, KeyRing};
 use pressjet_engine::{
-    Error, ErrorKind, ImageAssets, Limits, Operation, Signer, generate_with_images_owned,
+    Error, ErrorKind, ImageAssets, Limits, Operation, Output, Signer, generate_with_images_owned,
     run as render,
 };
 use serde_json::Value;
 use serde_json::value::RawValue;
 use sha2::{Digest, Sha256};
 
-use crate::protocol::{decode_merge_body, read_job, write_result};
+use crate::protocol::{decode_merge_body, read_job, write_output};
 
 /// Parsed templates a worker keeps, keyed by the SHA-256 of their text; the one used least
 /// recently is dropped to make room. A batch renders one template for every record, and the
@@ -238,7 +238,7 @@ pub fn run_job(
             let reference =
                 format!("pressjet-image:{}", URL_SAFE_NO_PAD.encode(Sha256::digest(&bytes)));
             references.insert(name, reference.clone());
-            assets.entry(reference).or_insert_with(|| Arc::new(bytes));
+            assets.entry(reference).or_insert_with(|| bytes.into());
         }
         // The parser stops at the elements a document within the node budget can hold.
         pressjet_html::compile_with_node_limit(
@@ -346,6 +346,23 @@ fn count_pages(pdf: &[u8], limits: &Limits) -> Result<Vec<u8>, Error> {
     Ok(pages.to_le_bytes().to_vec())
 }
 
+/// The request in a spooled job's file, parsed where it lies, with the images left in the file:
+/// `None` when it is not JSON or the file cannot be read. The mapping lives as long as the images
+/// read from it, until the job ends.
+fn read_spooled(spool: &crate::protocol::Spooled) -> Option<(Value, ImageAssets)> {
+    let map = crate::spool::map(&spool.path).ok()?;
+    let (mut request, images) = pressjet_engine::parse_request_in_place(Arc::new(map))?;
+
+    if spool.strip_storage
+        && let Some(fields) = request.as_object_mut()
+    {
+        fields.remove("store");
+        fields.remove("metadata");
+    }
+
+    Some((request, images))
+}
+
 /// Whether [`run_job`] would pass the body straight to the engine: every operation it does not
 /// rewrite first (signing stamps the request) or compile (HTML and checks).
 fn hands_body_over(operation: Operation) -> bool {
@@ -370,7 +387,17 @@ pub fn run(heap_mb: Option<usize>) -> io::Result<()> {
         // Verification codes are signed only for the key scope the server sent with the job, and
         // the fonts and images it caches are found again only by jobs of the same key.
         let (cache_scope, verification) = (job.cache_scope, job.verification);
-        let render = || {
+        let render = || -> Result<Output, Error> {
+            // A spooled request's PDF is written straight to the output, JPEGs and all.
+            if let Some(spool) = &job.spool {
+                let (request, images) = read_spooled(spool).unzip();
+                return pressjet_engine::generate_value_output(
+                    request,
+                    images.unwrap_or_default(),
+                    &job.limits,
+                );
+            }
+
             if job.page_count {
                 count_pages(&job.body, &job.limits)
             } else if job.batch_merge {
@@ -410,22 +437,23 @@ pub fn run(heap_mb: Option<usize>) -> io::Result<()> {
             } else {
                 run_job(job.operation, &job.body, &job.limits, job.signer.as_deref(), job.images)
             }
+            .map(Output::Bytes)
         };
         let result = pressjet_engine::with_cache_scope(cache_scope, || {
             pressjet_engine::with_verification_scope(verification, render)
         })
-        .and_then(|bytes| {
-            if bytes.len() > limit {
+        .and_then(|pdf| {
+            if pdf.len() > limit {
                 Err(Error {
                     kind: ErrorKind::Limit,
                     message: "Output byte budget exceeded".to_string(),
                 })
             } else {
-                Ok(bytes)
+                Ok(pdf)
             }
         });
 
-        write_result(&mut output, &result)?;
+        write_output(&mut output, result)?;
     }
 
     Ok(())

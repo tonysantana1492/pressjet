@@ -58,6 +58,17 @@ binary digest. [Driver and reproduction](../bench/competitors/README.md#paired-f
 [signing load experiments](../bench/signing) and [agent results](agents/README.md#what-is-measured)
 are separate workload families.
 
+## Memory with many photos
+
+A document's private memory stays near its size without photos. With one 640×480 JPEG on each of
+500 pages (a 78 MiB request, a 59 MiB PDF), a render took 10.6 MiB of private memory and 609 ms of
+CPU on one core, against about 500 MiB and 1.56 s in Beta 12. At 50, 100 and 200 pages it took
+4.7, 5.5 and 6.5 MiB. The request and the answer are kept in files while they are handled (see
+`PRESSJET_SPOOL_BYTES` in [server configuration](guides/server-configuration.md)), so the
+container's page cache holds them, and the kernel reclaims it under pressure. JPEGs are written
+into the PDF unchanged; PNGs are still decoded, so a document of large PNGs takes memory in
+proportion to their pixels. [Method, scripts and raw data](../bench/image-memory/README.md)
+
 ## Scaling across workers
 
 The December 6, 2026 run moved one workload across 1, 2 and 4 one-CPU `worker` processes, with two

@@ -54,6 +54,7 @@ mod report;
 mod server;
 mod signatures;
 mod signing;
+mod spool;
 mod template;
 mod template_registry;
 mod tenancy;

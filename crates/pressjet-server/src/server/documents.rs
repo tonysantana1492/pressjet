@@ -108,6 +108,17 @@ pub(super) fn idempotency(
     path: &str,
     body: &[u8],
 ) -> Result<Option<Idempotency>, Failure> {
+    idempotency_with(headers, || {
+        Sha256::new().chain_update(path).chain_update([0]).chain_update(body).finalize().into()
+    })
+}
+
+/// As [`idempotency`], for a body hashed as it arrived: `hash` is SHA-256 of the path, a zero
+/// byte and the body (see `spool::Spooled::idempotency`).
+pub(super) fn idempotency_with(
+    headers: &HeaderMap,
+    hash: impl FnOnce() -> [u8; 32],
+) -> Result<Option<Idempotency>, Failure> {
     let Some(value) = headers.get("idempotency-key") else { return Ok(None) };
     let key = value
         .to_str()
@@ -117,8 +128,7 @@ pub(super) fn idempotency(
                 && key.bytes().all(|c| c.is_ascii_alphanumeric() || b"._-".contains(&c))
         })
         .ok_or(Failure::new(400, "invalid_idempotency_key"))?;
-    let hash = Sha256::new().chain_update(path).chain_update([0]).chain_update(body).finalize();
-    Ok(Some(Idempotency { key: key.to_owned(), hash: hash.into() }))
+    Ok(Some(Idempotency { key: key.to_owned(), hash: hash() }))
 }
 
 fn idempotency_conflict(detail: &str) -> Failure {
@@ -196,6 +206,33 @@ impl<'de> Deserialize<'de> for Members {
     }
 }
 
+/// The members of a JSON object in their order, each value as its exact text where it lies.
+struct BorrowedMembers<'a>(Vec<(&'a str, &'a RawValue)>);
+
+impl<'de> Deserialize<'de> for BorrowedMembers<'de> {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        struct Read;
+
+        impl<'de> Visitor<'de> for Read {
+            type Value = BorrowedMembers<'de>;
+
+            fn expecting(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+                formatter.write_str("a JSON object with plain member names")
+            }
+
+            fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<Self::Value, A::Error> {
+                let mut members = Vec::new();
+                while let Some(member) = map.next_entry::<&'de str, &'de RawValue>()? {
+                    members.push(member);
+                }
+                Ok(BorrowedMembers(members))
+            }
+        }
+
+        deserializer.deserialize_map(Read)
+    }
+}
+
 /// Takes `store` and `metadata` out of a render request, so the engine reads the request it
 /// always did. A body without a top-level `store` is left byte for byte as it is; `"store": false`
 /// is a plain render. Answers what to keep with a stored render.
@@ -207,34 +244,16 @@ pub(super) fn take_storage(body: &mut Bytes) -> Result<Option<Storage>, Failure>
     let Ok(Members(members)) = serde_json::from_slice::<Members>(body.as_ref()) else {
         return Ok(None);
     };
-    let named = |name: &str| members.iter().filter(|(member, _)| member == name).count();
-    if named("store") == 0 {
+    let Some(storage) =
+        storage_request(members.iter().map(|(name, value)| (name.as_str(), &**value)))?
+    else {
         return Ok(None);
-    }
-    if named("store") > 1 || named("metadata") > 1 {
-        return Err(invalid("`store` and `metadata` may each appear once"));
-    }
-
-    let mut store = false;
-    let mut metadata = None;
-    let mut kept = Vec::with_capacity(members.len());
-    for (name, value) in members {
-        if name == "store" {
-            store = serde_json::from_str(value.get())
-                .map_err(|_| invalid("`store` must be true or false"))?;
-        } else if name == "metadata" {
-            metadata = Some(read_metadata(&value)?);
-        } else {
-            kept.push((name, value));
-        }
-    }
-    if !store && metadata.is_some() {
-        return Err(invalid("`metadata` is kept only with `\"store\": true`"));
-    }
+    };
+    let kept = members.iter().filter(|(name, _)| name != "store" && name != "metadata");
 
     let mut rebuilt = Vec::with_capacity(body.len());
     rebuilt.push(b'{');
-    for (index, (name, value)) in kept.iter().enumerate() {
+    for (index, (name, value)) in kept.enumerate() {
         if index > 0 {
             rebuilt.push(b',');
         }
@@ -246,7 +265,48 @@ pub(super) fn take_storage(body: &mut Bytes) -> Result<Option<Storage>, Failure>
     rebuilt.push(b'}');
     *body = rebuilt.into();
 
-    Ok(store.then(|| Storage { metadata: metadata.unwrap_or_default() }))
+    Ok(storage)
+}
+
+/// What [`take_storage`] would take from a body that is not rewritten (a spooled one), read
+/// without copying it: `None` without a top-level `store`, otherwise the storage asked for
+/// (`None` for `"store": false`). The worker drops `store` and `metadata` before rendering.
+pub(super) fn read_storage(body: &[u8]) -> Result<Option<Option<Storage>>, Failure> {
+    // Anything but an object is the engine's to refuse, as before.
+    let Ok(BorrowedMembers(members)) = serde_json::from_slice::<BorrowedMembers>(body) else {
+        return Ok(None);
+    };
+    storage_request(members.into_iter())
+}
+
+/// What a request's top-level members ask to keep: `None` without a `store` member, otherwise
+/// the storage asked for (`None` for `"store": false`).
+fn storage_request<'a>(
+    members: impl Iterator<Item = (&'a str, &'a RawValue)> + Clone,
+) -> Result<Option<Option<Storage>>, Failure> {
+    let named = |name: &str| members.clone().filter(|(member, _)| *member == name).count();
+    if named("store") == 0 {
+        return Ok(None);
+    }
+    if named("store") > 1 || named("metadata") > 1 {
+        return Err(invalid("`store` and `metadata` may each appear once"));
+    }
+
+    let mut store = false;
+    let mut metadata = None;
+    for (name, value) in members {
+        if name == "store" {
+            store = serde_json::from_str(value.get())
+                .map_err(|_| invalid("`store` must be true or false"))?;
+        } else if name == "metadata" {
+            metadata = Some(read_metadata(value)?);
+        }
+    }
+    if !store && metadata.is_some() {
+        return Err(invalid("`metadata` is kept only with `\"store\": true`"));
+    }
+
+    Ok(Some(store.then(|| Storage { metadata: metadata.unwrap_or_default() })))
 }
 
 /// The caller's metadata: an object of at most 16 keys of 1 to 64 characters, each with a string
@@ -606,6 +666,8 @@ impl App {
             format: Format::PageCount,
             certify: false,
             engine: None,
+            spool: None,
+            strip_storage: false,
         };
         let tenant = crate::pool::Tenant::new(&key.id, self.running_share());
         let (count, _) = self

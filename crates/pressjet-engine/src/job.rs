@@ -8,6 +8,7 @@ use serde_json::Value;
 
 use crate::error::Error;
 use crate::flow::draw_flow;
+use crate::images::ImageAssets;
 use crate::images::decode_base64;
 use crate::inspect::{InspectOptions, Inspected};
 use crate::layout::{check, generate, generate_with_images_owned};
@@ -96,6 +97,37 @@ pub fn run_value(
     limits: &Limits,
     signer: Option<&Signer>,
 ) -> Result<Vec<u8>, Error> {
+    run_value_with_images(operation, request, ImageAssets::new(), limits, signer)
+}
+
+/// Generates the PDF of a parsed `/v1/generate` request, with the images
+/// [`crate::parse_request_in_place`] left in its text, as a PDF that is written straight to an
+/// output (see [`crate::Output`]). Refuses what [`run_value`] refuses for the same request.
+pub fn generate_value_output(
+    request: Option<Value>,
+    images: ImageAssets,
+    limits: &Limits,
+) -> Result<crate::Output, Error> {
+    let request = request.ok_or_else(|| Error::request("The request body is not valid JSON"))?;
+    request_fields(&request)?;
+    let Value::Object(fields) = request else {
+        unreachable!("request_fields accepts only an object")
+    };
+    let (layout, fonts) = layout_and_fonts(fields);
+    let images = (!images.is_empty()).then_some(&images);
+
+    crate::layout::generate_owned_output(layout, fonts, limits, images).map_err(Error::from_reason)
+}
+
+/// Runs a parsed request as [`run_value`] does, with the images [`crate::parse_request_in_place`]
+/// left in its text. Only `/v1/generate` reads them; they are released with the request.
+pub fn run_value_with_images(
+    operation: Operation,
+    request: Option<Value>,
+    images: ImageAssets,
+    limits: &Limits,
+    signer: Option<&Signer>,
+) -> Result<Vec<u8>, Error> {
     if matches!(
         operation,
         Operation::TemplateRender
@@ -116,8 +148,9 @@ pub fn run_value(
         // The layout and fonts are handed over: the request is released once its tree is built.
         Operation::Generate => {
             let (layout, fonts) = layout_and_fonts(fields);
+            let images = (!images.is_empty()).then_some(&images);
 
-            generate_with_images_owned(layout, fonts, limits, None)
+            generate_with_images_owned(layout, fonts, limits, images)
         }
         Operation::Preview => {
             let options = fields.remove("options");

@@ -88,7 +88,12 @@ impl Claims {
 
     /// Whether `body` is the one the ticket pinned, or it pinned none.
     pub fn accepts_body(&self, body: &[u8]) -> bool {
-        self.sha256.as_deref().is_none_or(|expected| expected == hex(&Sha256::digest(body)))
+        self.accepts_digest(&Sha256::digest(body).into())
+    }
+
+    /// As [`Self::accepts_body`], for a body hashed as it arrived.
+    pub fn accepts_digest(&self, sha256: &[u8; 32]) -> bool {
+        self.sha256.as_deref().is_none_or(|expected| expected == hex(sha256))
     }
 }
 
