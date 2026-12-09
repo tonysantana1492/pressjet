@@ -28,6 +28,14 @@ final class View extends Node
         'headers',
         'alt',
         'id',
+        'breakSide',
+        'namedStrings',
+        'pageMask',
+        'runningName',
+        'runningContent',
+        'runningAlign',
+        'footnoteArea',
+        'endnoteArea',
     ];
 
     /**

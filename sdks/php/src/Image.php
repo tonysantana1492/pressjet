@@ -9,7 +9,7 @@ namespace Pressjet;
  */
 final class Image extends Node
 {
-    public const PROPERTIES = ['src', 'style', 'fixed', 'hideOnFirstPage', 'wrap', 'break', 'keepWithNext', 'role', 'alt', 'id', 'inlineBaseline', 'href'];
+    public const PROPERTIES = ['src', 'style', 'fixed', 'hideOnFirstPage', 'wrap', 'break', 'keepWithNext', 'role', 'alt', 'id', 'inlineBaseline', 'href', 'breakSide'];
 
     /**
      * Give exactly one source.
@@ -40,6 +40,7 @@ final class Image extends Node
         ?bool $hideOnFirstPage = null,
         ?bool $inlineBaseline = null,
         ?string $href = null,
+        ?string $breakSide = null,
     ) {
         if (($src === null) === ($bytes === null)) {
             throw new \InvalidArgumentException(
@@ -56,6 +57,7 @@ final class Image extends Node
                 'hideOnFirstPage' => $hideOnFirstPage,
                 'wrap' => $wrap,
                 'break' => $break,
+                'breakSide' => $breakSide,
                 'keepWithNext' => $keepWithNext,
                 'role' => $role,
                 'alt' => $alt,

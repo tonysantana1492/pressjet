@@ -24,6 +24,7 @@ final class Barcode extends Node
         'role',
         'alt',
         'id',
+        'breakSide',
     ];
 
     /**
@@ -57,6 +58,7 @@ final class Barcode extends Node
         ?string $alt = null,
         ?string $id = null,
         ?bool $hideOnFirstPage = null,
+        ?string $breakSide = null,
     ) {
         parent::__construct(
             'barcode',
@@ -70,6 +72,7 @@ final class Barcode extends Node
                 'hideOnFirstPage' => $hideOnFirstPage,
                 'wrap' => $wrap,
                 'break' => $break,
+                'breakSide' => $breakSide,
                 'keepWithNext' => $keepWithNext,
                 'role' => $role,
                 'alt' => $alt,

@@ -145,6 +145,7 @@ function boxProperties(options: BoxOptions): BoxProperties {
   if (options.hideOnFirstPage !== undefined) properties.hideOnFirstPage = options.hideOnFirstPage;
   if (options.wrap !== undefined) properties.wrap = options.wrap;
   if (options.break !== undefined) properties.break = options.break;
+  if (options.breakSide !== undefined) properties.breakSide = options.breakSide;
   if (options.style !== undefined) properties.style = options.style;
   if (options.keepWithNext !== undefined) properties.keepWithNext = options.keepWithNext;
   if (options.role !== undefined) properties.role = options.role;
@@ -181,6 +182,8 @@ export function page(
   ...children: readonly Children<BlockNode | FieldNode>[]
 ): PageNode {
   const properties: PageProperties = {};
+  if (options.pageReset !== undefined) properties.pageReset = options.pageReset;
+  if (options.pageGeometry !== undefined) properties.pageGeometry = options.pageGeometry;
   if (options.size !== undefined) properties.size = options.size;
   if (options.style !== undefined) properties.style = options.style;
   return { type: "page", properties, children: flattenChildren(children) };
@@ -193,6 +196,7 @@ export function field(properties: FieldNode["properties"]): FieldNode {
 
 function taggedBlockProperties(options: ViewOptions): ViewProperties {
   const properties: ViewProperties = boxProperties(options);
+  if (options.namedStrings !== undefined) properties.namedStrings = options.namedStrings;
   if (options.keepTogether !== undefined) properties.keepTogether = options.keepTogether;
   if (options.level !== undefined) properties.level = options.level;
   if (options.lang !== undefined) properties.lang = options.lang;
@@ -207,6 +211,12 @@ function taggedBlockProperties(options: ViewOptions): ViewProperties {
 /** Builds a flexbox container. */
 export function view(options: ViewOptions = {}, ...children: readonly Children<BlockNode>[]): ViewNode {
   const properties = taggedBlockProperties(options);
+  if (options.pageMask !== undefined) properties.pageMask = options.pageMask;
+  if (options.runningName !== undefined) properties.runningName = options.runningName;
+  if (options.runningContent !== undefined) properties.runningContent = options.runningContent;
+  if (options.runningAlign !== undefined) properties.runningAlign = options.runningAlign;
+  if (options.footnoteArea !== undefined) properties.footnoteArea = options.footnoteArea;
+  if (options.endnoteArea !== undefined) properties.endnoteArea = options.endnoteArea;
   if (options.tableColumns !== undefined) properties.tableColumns = options.tableColumns;
   return { type: "view", properties, children: flattenChildren(children) };
 }
@@ -217,6 +227,14 @@ export function text(options: TextOptions = {}, ...children: readonly Children<T
     typeof child === "number" ? String(child) : child,
   );
   const properties: TextProperties = taggedBlockProperties(options);
+  if (options.marginContent !== undefined) properties.marginContent = options.marginContent;
+  if (options.pageTarget !== undefined) properties.pageTarget = options.pageTarget;
+  if (options.textTarget !== undefined) properties.textTarget = options.textTarget;
+  if (options.targetStyle !== undefined) properties.targetStyle = options.targetStyle;
+  if (options.leader !== undefined) properties.leader = options.leader;
+  if (options.footnoteCall !== undefined) properties.footnoteCall = options.footnoteCall;
+  if (options.footnoteBlock !== undefined) properties.footnoteBlock = options.footnoteBlock;
+  if (options.endnoteReference !== undefined) properties.endnoteReference = options.endnoteReference;
   if (options.href !== undefined) properties.href = options.href;
   if (options.floatExclusion !== undefined) properties.floatExclusion = options.floatExclusion;
   return { type: "text", properties, children: inline };

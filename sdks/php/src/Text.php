@@ -30,6 +30,16 @@ final class Text extends Node
         'alt',
         'id',
         'href',
+        'breakSide',
+        'namedStrings',
+        'marginContent',
+        'pageTarget',
+        'textTarget',
+        'targetStyle',
+        'leader',
+        'footnoteCall',
+        'footnoteBlock',
+        'endnoteReference',
     ];
 
     /**

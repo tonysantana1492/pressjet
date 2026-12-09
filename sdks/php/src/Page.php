@@ -9,7 +9,7 @@ namespace Pressjet;
  */
 final class Page extends Node
 {
-    public const PROPERTIES = ['size', 'style'];
+    public const PROPERTIES = ['size', 'style', 'pageReset', 'pageGeometry'];
 
     /**
      * @param array<mixed> $properties
