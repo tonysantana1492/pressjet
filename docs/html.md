@@ -57,6 +57,9 @@ The server admits up to one in-flight binary upload or render per worker.
   borders on each side, radius, background colour, opacity, `visibility`, `transform`, and
   `aspect-ratio` on a box with a width in points. Hidden text is left out of the page, so it
   cannot be copied or found.
+- **Wide content.** As in Chromium, content wider than the page, such as a table that a long
+  URL widens, shrinks the whole document to fit, by one scale no smaller than two thirds; the
+  page size and margins stay. A document with margin boxes or running elements is not shrunk.
 - **Gradients and shadows.** `background-image` (and the image of the `background` shorthand,
   whose colour is read as before) takes one `linear-gradient()` or `radial-gradient()`, written as
   the native `backgroundImage`: angles in `deg`, `grad`, `rad` or `turn` become degrees, `to` a

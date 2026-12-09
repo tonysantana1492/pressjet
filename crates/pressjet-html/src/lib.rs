@@ -933,6 +933,9 @@ fn compile_within(
         document.insert("created".into(), created.clone());
     }
 
+    // As Chromium prints, content wider than the page is drawn smaller to fit it.
+    document.insert("shrinkToFit".into(), Value::Bool(true));
+
     let mut layout = build::node("document", document, page_nodes);
 
     if let Some(recording) = recording.as_deref_mut() {

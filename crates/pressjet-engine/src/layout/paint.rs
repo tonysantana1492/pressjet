@@ -1172,6 +1172,8 @@ pub struct Tags {
     links: Vec<Link>,
     tagged_footnote_calls: HashSet<FootnoteTarget>,
     footnote_positions: HashMap<FootnoteTarget, (usize, f32, f32)>,
+    /// The scale the content of the page being painted is drawn at, taken by its page node.
+    page_content: Option<Transform>,
     /// The glyphs of the text run being painted, kept to reuse its allocation.
     glyphs: Vec<KrillaGlyph>,
     /// The shadow masks drawn so far, shared by every page.
@@ -1352,8 +1354,16 @@ fn paint_node(
             // Children are painted in the order they were written, whatever order layout used.
             children.sort_by_key(|child| child.paint_index);
 
+            // A shrunk page draws its content smaller about the corner of its content box.
+            let content = if node.kind == Kind::Page { tags.page_content.take() } else { None };
+            if let Some(content) = &content {
+                surface.push_transform(content);
+            }
             for child in children {
                 paint_node(surface, child, bounds.x, bounds.y, tags, marking);
+            }
+            if content.is_some() {
+                surface.pop();
             }
         }
     }
@@ -1657,6 +1667,7 @@ pub fn write(
         links: Vec::new(),
         tagged_footnote_calls: HashSet::new(),
         footnote_positions: footnote_positions(pages),
+        page_content: None,
         glyphs: Vec::new(),
         shadows: ShadowCache::default(),
         refusal: None,
@@ -1673,6 +1684,8 @@ pub fn write(
 
         tags.page_index = index;
         tags.page_height = page.height;
+        tags.page_content =
+            page.content_matrix().map(|[a, b, c, d, e, f]| Transform::from_row(a, b, c, d, e, f));
         paint_node(&mut surface, &page.node, 0.0, 0.0, &mut tags, tagged);
         surface.finish();
         if let Some(refusal) = tags.refusal.take() {

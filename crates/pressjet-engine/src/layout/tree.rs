@@ -443,6 +443,7 @@ pub(crate) fn properties_of(kind: &str) -> Option<&'static [&'static str]> {
             "verification",
             "associatedFiles",
             "facturX",
+            "shrinkToFit",
         ],
         "page" => &["size", "style", "pageReset", "pageGeometry"],
         "field" => &[
@@ -1005,6 +1006,8 @@ pub struct PageSource {
     pub width: f32,
     pub height: f32,
     pub node: Node,
+    /// The document's `shrinkToFit`: content wider than the page is drawn smaller to fit.
+    pub shrink_to_fit: bool,
 }
 
 fn utf16_length(text: &str) -> usize {
@@ -2638,6 +2641,13 @@ fn build_with(
     } else {
         None
     };
+    let shrink_to_fit = match properties.get("shrinkToFit") {
+        None | Some(Value::Bool(false)) => false,
+        Some(Value::Bool(true)) => true,
+        Some(_) => {
+            return Err(builder.at("shrinkToFit is true or false", "/properties/shrinkToFit"));
+        }
+    };
     let mut pages = Vec::new();
 
     for (index, child) in children.iter().enumerate() {
@@ -2657,7 +2667,7 @@ fn build_with(
             builder.node(child, "document", &Style::default(), container, 1)
         })?;
 
-        pages.push(PageSource { width, height, node });
+        pages.push(PageSource { width, height, node, shrink_to_fit });
     }
 
     if pages.is_empty() {

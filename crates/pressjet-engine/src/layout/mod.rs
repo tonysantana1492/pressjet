@@ -105,7 +105,14 @@ pub(crate) fn anchors(pages: &[LaidPage]) -> Vec<Anchor> {
     let mut found = Vec::new();
 
     for (page, laid) in pages.iter().enumerate() {
+        let start = found.len();
         visit(&laid.node, 0.0, 0.0, page, &mut seen, &mut found);
+        // On a shrunk page, an anchor is where its node is drawn.
+        for anchor in &mut found[start..] {
+            (anchor.left, anchor.top) = laid.map(anchor.left, anchor.top);
+            anchor.width *= laid.scale;
+            anchor.height *= laid.scale;
+        }
     }
 
     found
@@ -192,7 +199,14 @@ fn signing_boxes(pages: &[LaidPage]) -> Result<Vec<SigningField>, String> {
 
     let mut fields = Vec::new();
     for (index, page) in pages.iter().enumerate() {
+        let start = fields.len();
         visit(&page.node, (0.0, 0.0), index + 1, false, &mut fields)?;
+        // On a shrunk page, a signing box is where its node is drawn.
+        for (_, field) in &mut fields[start..] {
+            (field.x, field.y) = page.map(field.x, field.y);
+            field.width *= page.scale;
+            field.height *= page.scale;
+        }
     }
     let sizes: Vec<(f32, f32)> = pages.iter().map(|page| (page.width, page.height)).collect();
     validate_signing_fields(fields, &sizes)
@@ -3031,5 +3045,40 @@ mod chromium_parity {
         assert!(lines.contains(&"http://x.org/alpha/beta"), "{lines:?}");
         // A hyphen is still a place to break.
         assert!(lines.contains(&"alpha-"), "{lines:?}");
+    }
+
+    #[test]
+    fn content_wider_than_the_page_shrinks_the_whole_document_to_fit_as_in_chromium() {
+        let html = "<style>@page { size: A5; margin: 30pt } body { margin: 0 }</style>
+             <p>Mark</p><div style='width: 500pt; height: 20pt'>Wide</div>
+             <input name='code' style='width: 100pt; height: 20pt'>";
+        let tree = compiled(html);
+        let built = super::tree::build(tree.body.get("layout"), &LIMITS, None).expect("a tree");
+        let pages = super::lay_out(built.pages, &LIMITS).expect("pages").pages;
+        let content = pages[0].width - 60.0;
+
+        // The page keeps its size and margins; its content is drawn at the scale that fits the
+        // widest box, as Chromium prints it.
+        assert!((pages[0].width - 419.53).abs() < 0.1, "{}", pages[0].width);
+        assert!((pages[0].scale - content / 500.0).abs() < 0.002, "{}", pages[0].scale);
+
+        // The form field is placed where its box is drawn, at the same scale.
+        let pdf = pdf(html).expect("a PDF");
+        let widths = widget_widths(&pdf);
+        assert!((widths[0] - 100.0 * pages[0].scale).abs() < 0.1, "{widths:?}");
+
+        // Chromium shrinks no further than two thirds.
+        let html =
+            "<style>@page { size: A5; margin: 30pt }</style><div style='width: 1000pt'>x</div>";
+        let tree = compiled(html);
+        let built = super::tree::build(tree.body.get("layout"), &LIMITS, None).expect("a tree");
+        let pages = super::lay_out(built.pages, &LIMITS).expect("pages").pages;
+        assert!((pages[0].scale - 2.0 / 3.0).abs() < 0.001, "{}", pages[0].scale);
+
+        // Content that fits is not scaled.
+        let tree = compiled("<p>Narrow</p>");
+        let built = super::tree::build(tree.body.get("layout"), &LIMITS, None).expect("a tree");
+        let pages = super::lay_out(built.pages, &LIMITS).expect("pages").pages;
+        assert_eq!(pages[0].scale, 1.0);
     }
 }

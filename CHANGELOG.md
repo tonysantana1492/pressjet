@@ -46,6 +46,9 @@ All notable changes are listed here. The format follows
   `nowrap` text keeps plain spaces, so copied text matches Chromium's, through the new native
   `whiteSpace` style.
   A slash before a letter, as in a path or URL, is no longer a place to break a line.
+- Content wider than the page shrinks the whole document to fit, as Chromium prints it (one
+  scale, no smaller than two thirds; page size and margins stay), through the new document
+  property `shrinkToFit`, which the HTML compiler sets.
 - An `auto` grid column lines up across rows and pages, as wide as its widest content, as
   Chromium sizes it, through the new native `sharedColumns` and `sharedColumn` properties.
 

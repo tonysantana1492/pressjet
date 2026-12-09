@@ -442,6 +442,10 @@ pub(super) fn add_widgets(
         }
         let mut annotations = annotations(document, id)?;
         for Placed { id: node, field, x, top, size } in widgets {
+            // On a shrunk page, the widget is where its box is drawn, at the same scale.
+            let (x, top) = page.map(x, top);
+            let size = BoxSize { width: size.width * page.scale, height: size.height * page.scale };
+            let look_style = field.appearance.scaled(page.scale);
             let BoxSize { width, height } = size;
             if !seen.insert(node) {
                 return Err("A PDF field appears on more than one page".into());
@@ -457,7 +461,7 @@ pub(super) fn add_widgets(
             }
             let y = page.height - top - height;
             let appearance = |document: &mut Document, marks| {
-                appearance(document, &resources, &size, &field.appearance, marks)
+                appearance(document, &resources, &size, &look_style, marks)
             };
             let mut widget = dictionary! {
                 "Type" => name("Annot"), "Subtype" => name("Widget"), "F" => 4, "P" => id,
@@ -472,13 +476,12 @@ pub(super) fn add_widgets(
                 widget.set("Contents", text_string(widget_label));
             }
             let mut look = Dictionary::new();
-            if let Some(background) = field.appearance.background {
+            if let Some(background) = look_style.background {
                 look.set("BG", color(background));
             }
-            look.set("BC", color(field.appearance.border));
+            look.set("BC", color(look_style.border));
             widget.set("MK", look);
-            widget
-                .set("BS", dictionary! { "W" => field.appearance.border_width, "S" => name("S") });
+            widget.set("BS", dictionary! { "W" => look_style.border_width, "S" => name("S") });
             let mut parent = None;
             if !matches!(field.kind, Kind::Radio { .. }) {
                 with_identity(field, &mut widget);
@@ -486,7 +489,7 @@ pub(super) fn add_widgets(
             let normal = match &field.kind {
                 Kind::Text { multiline, value, default } => {
                     widget.set("FT", name("Tx"));
-                    widget.set("DA", field.appearance.default_appearance());
+                    widget.set("DA", look_style.default_appearance());
                     widget.set("V", text_string(value));
                     widget.set("DV", text_string(default));
                     widget.set("MaxLen", 200);
@@ -533,7 +536,7 @@ pub(super) fn add_widgets(
                 }
                 Kind::Choice { combo, multiple, options, value, default } => {
                     widget.set("FT", name("Ch"));
-                    widget.set("DA", field.appearance.default_appearance());
+                    widget.set("DA", look_style.default_appearance());
                     widget.set(
                         "Ff",
                         field.flags

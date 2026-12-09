@@ -7,8 +7,8 @@ use serde_json::{Map, Value};
 use super::anchors;
 use super::engine::layout_page;
 use super::paginate::LaidPage;
-use super::style::{Length, TextAlign};
-use super::tree::{Node, PageSource};
+use super::style::{BOTTOM, LEFT, Length, RIGHT, TOP, TextAlign};
+use super::tree::{Kind, Node, PageSource};
 use super::{Laid, lay_out_once};
 use crate::limits::Limits;
 
@@ -145,7 +145,13 @@ pub(super) fn footnote_positions(pages: &[LaidPage]) -> HashMap<FootnoteTarget, 
 
     let mut positions = HashMap::new();
     for (page, layout) in pages.iter().enumerate() {
-        visit(&layout.node, (0.0, 0.0), page, &mut positions);
+        let mut found = HashMap::new();
+        visit(&layout.node, (0.0, 0.0), page, &mut found);
+        // On a shrunk page, a note is where its line is drawn.
+        for (target, (page, x, y)) in found {
+            let (x, y) = layout.map(x, y);
+            positions.entry(target).or_insert((page, x, y));
+        }
     }
     positions
 }
@@ -553,7 +559,85 @@ fn target_text(
     Ok(())
 }
 
-pub(super) fn lay_out(mut sources: Vec<PageSource>, limits: &Limits) -> Result<Laid, String> {
+/// Chromium prints content no smaller than this share of its size to fit a page.
+const LEAST_SHRINK: f32 = 2.0 / 3.0;
+
+/// Lays the pages out. A document that shrinks to fit, as a browser prints, is laid out once to
+/// find its widest content; when that passes the page, it is laid out again on pages whose
+/// content box is wider by the scale that brings it back, and its content is drawn at that
+/// scale. Margin boxes and running elements are laid out on the page's own geometry, so a
+/// document with them is not shrunk.
+pub(super) fn lay_out(sources: Vec<PageSource>, limits: &Limits) -> Result<Laid, String> {
+    let flags = sources.iter().fold(0, |flags, source| flags | source.node.paged_flags);
+    if !sources.iter().any(|source| source.shrink_to_fit) || flags & (MARGIN | RUNNING) != 0 {
+        return lay_out_unscaled(sources, limits);
+    }
+
+    let first = lay_out_unscaled(sources.clone(), limits)?;
+    let widest = first.pages.iter().map(widest_content).fold(1.0_f32, f32::max);
+    let scale = (1.0 / widest).clamp(LEAST_SHRINK, 1.0);
+    if scale > 0.999 {
+        return Ok(first);
+    }
+    drop(first);
+
+    let sizes: Vec<(f32, f32)> =
+        sources.iter().map(|source| (source.width, source.height)).collect();
+    let widened = sources
+        .into_iter()
+        .map(|mut source| {
+            let [top, right, bottom, left] = page_margins(&source.node);
+            source.width = left + right + (source.width - left - right) / scale;
+            source.height = top + bottom + (source.height - top - bottom) / scale;
+            source
+        })
+        .collect();
+    let mut laid = lay_out_unscaled(widened, limits)?;
+    for (page, source) in laid.pages.iter_mut().zip(&laid.sources) {
+        (page.width, page.height) = sizes[*source];
+        page.scale = scale;
+    }
+    Ok(laid)
+}
+
+/// The page's margins in points, top, right, bottom and left, as its style sets them.
+fn page_margins(page: &Node) -> [f32; 4] {
+    let points = |length: Length| match length {
+        Length::Points(points) => points,
+        _ => 0.0,
+    };
+    [TOP, RIGHT, BOTTOM, LEFT].map(|side| points(page.style.padding[side]))
+}
+
+/// How many times wider than its content box the widest content of a page reaches, measured
+/// from the box's left edge: 1 or less when everything fits.
+fn widest_content(page: &LaidPage) -> f32 {
+    fn reach(node: &Node, x: f32, right: &mut f32) {
+        let left = x + node.frame.left;
+        let mut edge = left + node.frame.width;
+        if node.kind == Kind::Text {
+            let inner = left + node.frame.padding[LEFT] + node.frame.border[LEFT];
+            for line in node.lines.iter() {
+                edge = edge.max(inner + line.x + line.width);
+            }
+        }
+        *right = right.max(edge);
+        for child in &node.children {
+            reach(child, left, right);
+        }
+    }
+
+    let frame = &page.node.frame;
+    let start = frame.padding[LEFT] + frame.border[LEFT];
+    let content = page.width - start - frame.padding[RIGHT] - frame.border[RIGHT];
+    let mut right = start;
+    for child in &page.node.children {
+        reach(child, 0.0, &mut right);
+    }
+    if content <= 0.0 { 1.0 } else { (right - start) / content }
+}
+
+fn lay_out_unscaled(mut sources: Vec<PageSource>, limits: &Limits) -> Result<Laid, String> {
     let flags = sources.iter().fold(0, |flags, source| flags | source.node.paged_flags);
     let mut laid = if flags & (TARGET | TARGET_TEXT) == 0 {
         lay_out_once(sources, limits)?

@@ -76,6 +76,15 @@ impl Appearance {
         })
     }
 
+    /// The appearance of a widget drawn at `scale`, as the page around it is.
+    pub(super) fn scaled(&self, scale: f32) -> Self {
+        Self {
+            font_size: self.font_size * scale,
+            border_width: self.border_width * scale,
+            ..self.clone()
+        }
+    }
+
     pub(super) fn default_appearance(&self) -> Object {
         let [r, g, b] = self.text;
         Object::string_literal(format!("/Helvetica {} Tf {r} {g} {b} rg", self.font_size))

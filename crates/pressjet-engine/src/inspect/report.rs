@@ -111,6 +111,7 @@ pub(crate) fn assemble(
         styles: HashMap::new(),
         scratch: Vec::new(),
         mentioned: vec![false; paths.count()],
+        drawn: (1.0, 0.0, 0.0),
     };
     let mut out = Vec::with_capacity(4096);
 
@@ -396,6 +397,9 @@ struct Boxes<'a> {
     scratch: Vec<u8>,
     /// The ids the report names, which `nodes` lists.
     mentioned: Vec<bool>,
+    /// The scale the page being written draws its content at, and the corner it scales about:
+    /// boxes are reported where they are drawn.
+    drawn: (f32, f32, f32),
 }
 
 impl Boxes<'_> {
@@ -412,8 +416,15 @@ impl Boxes<'_> {
         points(out, page.width);
         out.extend_from_slice(b",\"height\":");
         points(out, page.height);
+        let scale = page.scale;
+        let (left, top) = page.content_origin();
+        self.drawn = (scale, left, top);
+        if scale < 1.0 {
+            out.extend_from_slice(b",\"scale\":");
+            points(out, scale);
+        }
         out.extend_from_slice(b",\"remaining\":");
-        points(out, remaining(page));
+        points(out, remaining(page) * scale);
         out.extend_from_slice(b",\"repeated\":[");
         self.repeated(out, &page.node, &mut 0);
         out.extend_from_slice(b"],\"boxes\":[");
@@ -516,17 +527,19 @@ impl Boxes<'_> {
             integer(out, count as u64);
             out.push(b'}');
         }
+        let (scale, left, top) = self.drawn;
         out.extend_from_slice(b",\"x\":");
-        points(out, x);
+        points(out, left + (x - left) * scale);
         out.extend_from_slice(b",\"y\":");
-        points(out, y);
+        points(out, top + (y - top) * scale);
         out.extend_from_slice(b",\"width\":");
-        points(out, frame.width);
+        points(out, frame.width * scale);
         out.extend_from_slice(b",\"height\":");
-        points(out, frame.height);
+        points(out, frame.height * scale);
         for (key, sides) in
             [("margin", frame.margin), ("border", frame.border), ("padding", frame.padding)]
         {
+            let sides = sides.map(|side| side * scale);
             if sides.iter().any(|side| round(*side) != 0.0) {
                 key_after(out, key);
                 numbers(out, sides);

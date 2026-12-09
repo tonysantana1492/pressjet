@@ -1046,6 +1046,33 @@ pub struct LaidPage {
     pub width: f32,
     pub height: f32,
     pub node: Node,
+    /// The scale the page's content is drawn at, about the corner of its content box: below 1
+    /// when the document shrinks content wider than the page to fit.
+    pub scale: f32,
+}
+
+impl LaidPage {
+    /// The corner of the page's content box, which a shrunk page scales about.
+    pub(crate) fn content_origin(&self) -> (f32, f32) {
+        let frame = &self.node.frame;
+        (frame.padding[LEFT] + frame.border[LEFT], frame.padding[TOP] + frame.border[TOP])
+    }
+
+    /// Where a point laid out on the page is drawn.
+    pub fn map(&self, x: f32, y: f32) -> (f32, f32) {
+        let (left, top) = self.content_origin();
+        (left + (x - left) * self.scale, top + (y - top) * self.scale)
+    }
+
+    /// The matrix that draws the page's content, `[a, b, c, d, e, f]`, when it is scaled.
+    pub fn content_matrix(&self) -> Option<[f32; 6]> {
+        if self.scale == 1.0 {
+            return None;
+        }
+        let (left, top) = self.content_origin();
+        let scale = self.scale;
+        Some([scale, 0.0, 0.0, scale, left * (1.0 - scale), top * (1.0 - scale)])
+    }
 }
 
 /// Lays out one source page and returns the pages it becomes.
@@ -1074,7 +1101,7 @@ fn paginate_untimed(
     maximum_pages: usize,
     reach: Reach,
 ) -> Result<Vec<LaidPage>, String> {
-    let PageSource { width, height, mut node } = source;
+    let PageSource { width, height, mut node, .. } = source;
     let base_geometry = (width, height, node.style.padding);
     let template_index =
         node.children.iter().position(|child| child.paged_flags & super::paged::FOOTNOTE_AREA != 0);
@@ -1113,7 +1140,7 @@ fn paginate_untimed(
             blank.child_scan = ChildScan::of(&blank.children, &blank.style);
             blank.resolve_page_numbers(page_number, page_number, false);
             layout_page(&mut blank, width, height, Some(height))?;
-            pages.push(LaidPage { width, height, node: blank });
+            pages.push(LaidPage { width, height, node: blank, scale: 1.0 });
             if pages.len() >= maximum_pages {
                 return Err("PDF page budget exceeded".into());
             }
@@ -1129,7 +1156,7 @@ fn paginate_untimed(
         if !page.wrap {
             page.resolve_page_numbers(page_number, page_number, false);
             layout_page(&mut page, width, height, Some(height))?;
-            pages.push(LaidPage { width, height, node: page });
+            pages.push(LaidPage { width, height, node: page, scale: 1.0 });
 
             break;
         }
@@ -1160,7 +1187,7 @@ fn paginate_untimed(
         } else {
             None
         };
-        pages.push(LaidPage { width, height, node: current });
+        pages.push(LaidPage { width, height, node: current, scale: 1.0 });
 
         if let Some(mut note) = continuation {
             let template = template.as_ref().ok_or("Missing footnote area")?;
@@ -1194,7 +1221,7 @@ fn paginate_untimed(
                 continuation_page.children.push_back(part.node);
                 continuation_page.child_scan =
                     ChildScan::of(&continuation_page.children, &continuation_page.style);
-                pages.push(LaidPage { width, height, node: continuation_page });
+                pages.push(LaidPage { width, height, node: continuation_page, scale: 1.0 });
                 let Some(rest) = part.remainder else { break };
                 note = rest;
             }

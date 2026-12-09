@@ -155,6 +155,12 @@
           "type": "number",
           "description": "Points."
         },
+        "scale": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "exclusiveMaximum": 1,
+          "description": "Present when the document shrinks to fit and this page's content is drawn smaller: the boxes are given where they are drawn."
+        },
         "remaining": {
           "type": "number",
           "minimum": 0,

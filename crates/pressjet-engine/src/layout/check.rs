@@ -859,6 +859,8 @@ struct Inspector<'a> {
     /// Set while visiting the rows of a table grid, and then the cells of one such row.
     in_grid: bool,
     grid_row_holds: bool,
+    /// The scale a shrunk page draws its content at, taken by its page node.
+    page_content: Option<[f32; 6]>,
 }
 
 const IDENTITY: [f32; 6] = [1.0, 0.0, 0.0, 1.0, 0.0, 0.0];
@@ -1357,6 +1359,12 @@ impl Inspector<'_> {
         let own = Rect { left: x, top: y, right: x + frame.width, bottom: y + frame.height }
             .mapped(self.matrix);
 
+        // A shrunk page's content is checked where it is drawn.
+        if node.kind == Kind::Page
+            && let Some(content) = self.page_content.take()
+        {
+            self.matrix = compose(self.matrix, content);
+        }
         let saved = (self.in_grid, self.grid_row_holds);
         self.grid_row_holds = self.in_grid;
         self.in_grid = node.table_grid.is_some();
@@ -1483,6 +1491,7 @@ fn inspect(
         marks: Vec::new(),
         in_grid: false,
         grid_row_holds: false,
+        page_content: None,
     };
     let mut summaries = Vec::new();
     // The shadow masks of the pages so far, as the painter counts them, and the shadows it leaves
@@ -1499,6 +1508,7 @@ fn inspect(
 
         inspector.page = number;
         inspector.sheet = Rect { left: 0.0, top: 0.0, right: page.width, bottom: page.height };
+        inspector.page_content = page.content_matrix();
         inspector.visit(&page.node, (0.0, 0.0), None, [false; 4], false);
         inspector.covered_barcodes();
         if blurred_shadows {
