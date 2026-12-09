@@ -39,6 +39,9 @@ pub struct Span {
     pub break_words: bool,
     /// Lines do not break at the spaces of this span: `white-space: nowrap`.
     pub no_wrap: bool,
+    /// Extra advance of each word separator, in points.
+    pub word_spacing: f32,
+    pub word_break: crate::layout::style::WordBreak,
     pub letter_spacing: f32,
     pub line_height: Option<f32>,
     pub background: Option<Color>,
@@ -330,17 +333,21 @@ impl Shaped {
             }
         }
 
-        // The bytes of the spans whose spaces are no place to break.
-        let mut kept = Vec::new();
+        // The bytes of the spans whose rules move the break opportunities.
+        let mut rules = Vec::new();
         let mut start = 0;
         for (index, span) in spans.iter().enumerate() {
             let end = start + source_of(index).len();
-            if span.no_wrap {
-                kept.push(start..end);
+            if span.no_wrap || span.word_break != crate::layout::style::WordBreak::Normal {
+                rules.push(BreakRule {
+                    bytes: start..end,
+                    no_wrap: span.no_wrap,
+                    word_break: span.word_break,
+                });
             }
             start = end;
         }
-        let breaks = find_breaks(&text, &glyphs, &kept);
+        let breaks = find_breaks(&text, &glyphs, &rules);
         let paragraphs = bidi.map_or_else(Vec::new, |info| info.paragraphs);
 
         let has_leaders = spans.iter().any(|span| span.is_leader());
@@ -393,21 +400,22 @@ impl Shaped {
         align: TextAlign,
         wrap: TextWrap,
         float: Option<FloatExclusion>,
+        indent: f32,
     ) -> Vec<Line> {
-        let measured = width.is_finite() && width > 0.0 && float.is_none();
+        let measured = width.is_finite() && width > 0.0 && float.is_none() && indent == 0.0;
 
         match wrap {
             TextWrap::Pretty if measured => {
                 let mut planner = optimal::Planner::new(align == TextAlign::Justify);
 
-                self.break_lines(width, align, None, |start, limit, next_break| {
+                self.break_lines(width, align, None, 0.0, |start, limit, next_break| {
                     planner.next(&self.glyphs, &self.breaks, start, limit, next_break)
                 })
             }
             TextWrap::Balance if measured => {
                 let mut narrowed = None;
 
-                self.break_lines(width, align, None, |start, limit, next_break| {
+                self.break_lines(width, align, None, 0.0, |start, limit, next_break| {
                     let limit = *narrowed.get_or_insert_with(|| {
                         optimal::balanced(&self.glyphs, &self.breaks, limit)
                     });
@@ -415,7 +423,9 @@ impl Shaped {
                     greedy::next(&self.glyphs, &self.breaks, start, limit, next_break)
                 })
             }
-            _ => self.lines_with_float(width, align, float),
+            _ => self.break_lines(width, align, float, indent, |start, limit, next_break| {
+                greedy::next(&self.glyphs, &self.breaks, start, limit, next_break)
+            }),
         }
     }
 
@@ -445,7 +455,7 @@ impl Shaped {
         align: TextAlign,
         float: Option<FloatExclusion>,
     ) -> Vec<Line> {
-        self.break_lines(width, align, float, |start, limit, next_break| {
+        self.break_lines(width, align, float, 0.0, |start, limit, next_break| {
             greedy::next(&self.glyphs, &self.breaks, start, limit, next_break)
         })
     }
@@ -458,6 +468,7 @@ impl Shaped {
         width: f32,
         align: TextAlign,
         float: Option<FloatExclusion>,
+        indent: f32,
         mut choose: impl FnMut(usize, f32, &mut usize) -> Chosen,
     ) -> Vec<Line> {
         if self.runs.is_empty() {
@@ -470,8 +481,11 @@ impl Shaped {
         let mut start = 0;
         let mut next_break = 0;
 
+        // Only a text's first line moves in by its indent.
+        let indent = indent.clamp(-width.abs().min(100_000.0), width.abs().min(100_000.0));
         while start < self.glyphs.len() {
-            let inset = float.filter(|float| y < float.height).map_or(0.0, |float| float.width);
+            let inset = float.filter(|float| y < float.height).map_or(0.0, |float| float.width)
+                + if lines.is_empty() { indent } else { 0.0 };
             let limit = width - inset + 0.01;
             let Chosen { mut end, mut inked, mut broken_word, mut hyphen } =
                 choose(start, limit, &mut next_break);
@@ -534,7 +548,10 @@ impl Shaped {
             lines.push(Line {
                 glyphs: start..end,
                 reshaped: reshaped.map(Rc::new),
-                x: float.filter(|float| float.left).map_or(0.0, |_| inset),
+                x: float
+                    .filter(|float| float.left && y < float.height)
+                    .map_or(0.0, |float| float.width)
+                    + if lines.is_empty() { indent } else { 0.0 },
                 y,
                 width: inked,
                 height,
@@ -555,7 +572,8 @@ impl Shaped {
 
         for (index, line) in lines.iter_mut().enumerate() {
             let inset =
-                float.filter(|float| line.y < float.height).map_or(0.0, |float| float.width);
+                float.filter(|float| line.y < float.height).map_or(0.0, |float| float.width)
+                    + if index == 0 { indent } else { 0.0 };
             let free = (width - inset - line.width).max(0.0);
 
             if !width.is_finite() {
@@ -962,7 +980,10 @@ fn shape_segment(
             advance: if control {
                 0.0
             } else {
-                position.x_advance as f32 * scale + span.letter_spacing
+                let separator = matches!(character, ' ' | '\u{a0}' | '\u{1361}');
+                position.x_advance as f32 * scale
+                    + span.letter_spacing
+                    + if separator { span.word_spacing } else { 0.0 }
             },
             x_offset: position.x_offset as f32 * scale,
             y_offset: position.y_offset as f32 * scale,
@@ -991,11 +1012,42 @@ fn shape_segment(
 }
 
 /// Maps the Unicode break opportunities of the text onto glyph positions.
-fn find_breaks(text: &str, glyphs: &[Glyph], kept: &[Range<usize>]) -> Vec<Opportunity> {
+/// The bytes of a span whose `white-space` or `word-break` moves its break opportunities.
+struct BreakRule {
+    bytes: Range<usize>,
+    no_wrap: bool,
+    word_break: crate::layout::style::WordBreak,
+}
+
+fn find_breaks(text: &str, glyphs: &[Glyph], rules: &[BreakRule]) -> Vec<Opportunity> {
+    use crate::layout::style::WordBreak;
+
     let mut breaks = Vec::new();
     let mut glyph = 0usize;
+    let rule_at = |offset: usize| rules.iter().find(|rule| rule.bytes.contains(&offset));
 
-    for (offset, opportunity) in linebreaks(text) {
+    let mut opportunities: Vec<(usize, BreakOpportunity)> = linebreaks(text).collect();
+    let unicode = opportunities.len();
+    // `word-break: break-all` breaks between any two clusters of letters.
+    if rules.iter().any(|rule| rule.word_break == WordBreak::BreakAll) {
+        let letters = glyphs.windows(2).filter_map(|pair| {
+            let offset = pair[1].start as usize;
+            let before = text[..offset].chars().next_back()?;
+            let after = text[offset..].chars().next()?;
+            (pair[0].start != pair[1].start
+                && !before.is_whitespace()
+                && !after.is_whitespace()
+                && rule_at(offset).is_some_and(|rule| rule.word_break == WordBreak::BreakAll))
+            .then_some((offset, BreakOpportunity::Allowed))
+        });
+        opportunities.extend(letters);
+    }
+    if opportunities.len() > unicode {
+        opportunities.sort_by_key(|(offset, _)| *offset);
+        opportunities.dedup_by_key(|(offset, _)| *offset);
+    }
+
+    for (offset, opportunity) in opportunities {
         if offset >= text.len() && opportunity != BreakOpportunity::Mandatory {
             continue;
         }
@@ -1007,7 +1059,17 @@ fn find_breaks(text: &str, glyphs: &[Glyph], kept: &[Range<usize>]) -> Vec<Oppor
         let mandatory = opportunity == BreakOpportunity::Mandatory && offset < text.len();
 
         // A space in `nowrap` text, which comes before the break, is no place to break.
-        if !mandatory && offset > 0 && kept.iter().any(|range| range.contains(&(offset - 1))) {
+        if !mandatory && offset > 0 && rule_at(offset - 1).is_some_and(|rule| rule.no_wrap) {
+            continue;
+        }
+
+        // `word-break: keep-all` breaks only between words, CJK text included.
+        if !mandatory
+            && offset > 0
+            && rule_at(offset - 1).is_some_and(|rule| rule.word_break == WordBreak::KeepAll)
+            && text[..offset].chars().next_back().is_some_and(char::is_alphanumeric)
+            && text[offset..].chars().next().is_some_and(char::is_alphanumeric)
+        {
             continue;
         }
 
@@ -1064,6 +1126,8 @@ pub(super) mod tests {
             hidden: false,
             break_words: true,
             no_wrap: false,
+            word_spacing: 0.0,
+            word_break: crate::layout::style::WordBreak::Normal,
             letter_spacing: 0.0,
             line_height: None,
             background: None,
@@ -1557,7 +1621,7 @@ pub(super) mod tests {
                 .into_iter()
                 .flat_map(|width| wraps.map(|wrap| (width, wrap)))
             {
-                let lines = shaped.lines_wrapped(width, TextAlign::Justify, wrap, None);
+                let lines = shaped.lines_wrapped(width, TextAlign::Justify, wrap, None, 0.0);
                 let mut end = 0;
                 for line in &lines {
                     assert!(

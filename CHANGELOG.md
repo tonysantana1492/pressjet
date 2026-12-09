@@ -50,6 +50,9 @@ All notable changes are listed here. The format follows
   scale, no smaller than two thirds; page size, margins and `@page` margin boxes stay), through
   the new document property `shrinkToFit`, which the HTML compiler sets, and the view property
   `pageMargin`.
+- `word-spacing`, `word-break: break-all` and `keep-all`, `text-indent` in percentages and
+  hanging negative values, and `z-index` on positioned boxes are read, through the new native
+  styles `wordSpacing`, `wordBreak`, `textIndent` and `zIndex`.
 - Without a doctype, tables reset their font and cells drop their edge margins, as in Chromium's
   quirks mode; `text-align: start` and `end` follow the writing direction. Empty date and time
   controls print Chromium's mask and empty controls their `placeholder`, through the new field

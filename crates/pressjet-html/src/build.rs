@@ -15,8 +15,9 @@ use crate::dom::{Child, Element, Svg};
 use crate::{chart, paint};
 
 /// Properties every element takes from its parent unless it sets its own, with [`TYPOGRAPHY`].
-const INHERITED: [&str; 20] = [
+const INHERITED: [&str; 21] = [
     "color",
+    "word-spacing",
     "overflow-wrap",
     "word-wrap",
     "word-break",
@@ -70,8 +71,10 @@ fn group(name: &str) -> Group {
 }
 
 /// Properties the compiler reads; any other is reported once as ignored.
-const KNOWN: [&str; 109] = [
+const KNOWN: [&str; 111] = [
     "text-indent",
+    "word-spacing",
+    "z-index",
     "aspect-ratio",
     "grid-template-rows",
     "grid-auto-flow",
@@ -577,10 +580,11 @@ fn unsupported_value(name: &str, value: &str) -> bool {
         // The engine breaks a word too long for its line, as these ask; breaking between any
         // two letters it does not do.
         "overflow-wrap" => is(&["normal", "break-word", "anywhere"]),
-        "word-break" => is(&["normal", "break-word"]),
+        "word-break" => is(&["normal", "break-word", "break-all", "keep-all"]),
         "grid-auto-flow" => is(&["row"]),
-        // A hanging or negative indent, or one in percent of a width not known yet, is not read.
-        "text-indent" => value.starts_with('-') || value.contains(['%', ' ']),
+        // A length or a percentage, negative included; the `hanging` and `each-line` keywords
+        // are not read.
+        "text-indent" => value.contains(' '),
         "aspect-ratio" => aspect_ratio(value).is_none(),
         _ => false,
     }
@@ -860,6 +864,13 @@ fn box_style(computed: &Computed, root: f32, parent: Option<&Computed>) -> Map<S
         native.set("position", json!("absolute"));
     }
 
+    // A positioned box takes its place among its siblings' layers by its z-index.
+    if computed.get("position").is_some_and(|position| position != "static")
+        && let Some(index) = computed.get("z-index").and_then(|value| value.parse::<i32>().ok())
+    {
+        native.set("zIndex", json!(index));
+    }
+
     for (css, key) in [("transform", "transform"), ("transform-origin", "transformOrigin")] {
         if let Some(value) = computed.get(css).filter(|value| *value != "none") {
             native.set(key, json!(value));
@@ -1013,6 +1024,29 @@ fn text_style(computed: &Computed, parent: Option<&Computed>, native: &mut Nativ
         } else {
             native.set_length("letter-spacing", "letterSpacing");
         }
+    }
+
+    if changed("word-spacing") {
+        if computed.get("word-spacing").is_some_and(|value| value.eq_ignore_ascii_case("normal")) {
+            native.set("wordSpacing", json!(0));
+        } else {
+            native.set_length("word-spacing", "wordSpacing");
+        }
+    }
+
+    // `break-word` is `overflow-wrap: anywhere`, written with the wrapping above.
+    if changed("word-break") {
+        let rule = match computed.get("word-break") {
+            Some("break-all") => "break-all",
+            Some("keep-all") => "keep-all",
+            _ => "normal",
+        };
+        native.set("wordBreak", json!(rule));
+    }
+
+    // A length, a percentage of the block's width, or a negative value that hangs the line.
+    if changed("text-indent") {
+        native.set_length("text-indent", "textIndent");
     }
 
     // An inherited property reset with `initial` is gone from the element but not from its
@@ -2602,8 +2636,6 @@ impl<'a> Context<'a> {
         if run.is_empty() {
             return;
         }
-        // Whether this text opens its block, so that its first line is the block's.
-        let first = output.is_empty();
 
         if run.iter().any(contains_image) {
             let items = std::mem::take(run);
@@ -2699,27 +2731,8 @@ impl<'a> Context<'a> {
                 properties.insert("pageNumberText".into(), Value::String(template));
                 output.push(node("text", properties, Vec::new()));
             } else {
-                let mut properties = Map::new();
-                // The first line of a block moves in by its indent, kept clear as a float
-                // would keep it.
-                if first && let Some(indent) = self.text_indent(parent) {
-                    properties.insert(
-                        "floatExclusion".into(),
-                        json!({ "side": "left", "width": indent, "height": 0.01 }),
-                    );
-                }
-                output.push(node("text", properties, children));
+                output.push(node("text", Map::new(), children));
             }
-        }
-    }
-
-    /// The `text-indent` of a block in points, when it moves the first line in.
-    fn text_indent(&self, index: usize) -> Option<f32> {
-        let style = self.style_of(index);
-        let value = style.get("text-indent")?;
-        match css::length(value, style.font_size, self.root_size)? {
-            Length::Points(points) if points > 0.0 && points <= 2_000.0 => Some(round(points)),
-            _ => None,
         }
     }
 

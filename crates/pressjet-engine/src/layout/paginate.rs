@@ -2056,7 +2056,7 @@ mod tests {
         let whole = pages(vec![paragraph.clone()]);
         let alone = &whole[0].node.children[0];
         let block = alone.text.as_ref().expect("a text block");
-        let all = block.lines(text_width(alone), alone.text_align(), alone.text_wrap(), None);
+        let all = block.lines(text_width(alone), 0.0, alone.text_align(), alone.text_wrap(), None);
         let last = alone.lines.last().expect("the kept lines");
 
         assert!(all.len() > 5);
@@ -2093,6 +2093,7 @@ mod tests {
         let block = first.text.as_ref().expect("a text block");
         let shared = block.lines(
             text_width(first),
+            0.0,
             first.text_align(),
             first.text_wrap(),
             first.line_clamp(),
@@ -2107,8 +2108,13 @@ mod tests {
         let (staying, moved) = (&laid[0].node.children[1], &laid[1].node.children[0]);
         let copy = &laid[1].node.children[1];
         let block = staying.text.as_ref().expect("a text block");
-        let shared =
-            block.lines(text_width(copy), copy.text_align(), copy.text_wrap(), copy.line_clamp());
+        let shared = block.lines(
+            text_width(copy),
+            0.0,
+            copy.text_align(),
+            copy.text_wrap(),
+            copy.line_clamp(),
+        );
         let kept = staying.lines.len();
 
         assert!(kept >= 2 && moved.lines.len() >= 2);

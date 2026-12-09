@@ -4260,29 +4260,19 @@ mod tests {
     fn text_indent_moves_the_first_line_of_a_block_in() {
         let (body, codes) = compiled(
             "<style>p { text-indent: 2em; font-size: 10pt }</style>\
-             <p>First paragraph</p><div style='text-indent: 15pt'>Block<p>Nested</p></div>",
+             <p>First paragraph</p><div style='text-indent: -15pt'>Block<p>Nested</p></div>\
+             <p style='text-indent: 10%'>Share</p>",
         );
-        let indents: Vec<(String, Value)> =
-            all(&body, &|node| node["properties"].get("floatExclusion").is_some())
+        let indents: Vec<Value> =
+            all(&body, &|node| node["properties"]["style"].get("textIndent").is_some())
                 .iter()
-                .map(|node| {
-                    (
-                        strings(&json!({ "layout": node })).join(" "),
-                        node["properties"]["floatExclusion"].clone(),
-                    )
-                })
+                .map(|node| node["properties"]["style"]["textIndent"].clone())
                 .collect();
 
         assert!(codes.iter().all(|code| !code.contains("text-indent")), "{codes:?}");
-        assert_eq!(indents.len(), 3, "{body}");
-        assert_eq!(indents[0].0, "First paragraph");
-        assert_eq!(indents[0].1["side"], "left");
-        assert_eq!(indents[0].1["width"], json!(20.0));
-        // Only the first line moves in.
-        assert!(indents[0].1["height"].as_f64().is_some_and(|height| height < 1.0), "{indents:?}");
-        assert_eq!(indents[1].1["width"], json!(15.0), "{indents:?}");
-        // The nested paragraph's own rule wins over the inherited indent.
-        assert_eq!(indents[2].1["width"], json!(20.0), "{indents:?}");
+        // Written where it changes, and inherited by the native tree below: the nested
+        // paragraph's own rule wins over the hanging indent of its block.
+        assert_eq!(indents, [json!(20.0), json!(-15.0), json!(20.0), json!("10%")], "{body}");
     }
 
     #[test]
@@ -4326,9 +4316,16 @@ mod tests {
 
         assert!(codes.iter().all(|code| !code.starts_with("ignored_css")), "{codes:?}");
 
-        // Breaking between any two letters is not what the engine does, so it is still named.
-        let (_, codes) = compiled("<p style='word-break: break-all'>x</p>");
-        assert!(codes.iter().any(|code| code.contains("word-break")), "{codes:?}");
+        // Breaking between any two letters, or only between words, is read too.
+        let (body, codes) =
+            compiled("<p style='word-break: break-all'>x</p><p style='word-break: keep-all'>y</p>");
+        assert!(codes.iter().all(|code| !code.contains("word-break")), "{codes:?}");
+        let rules: Vec<Value> =
+            all(&body, &|node| node["properties"]["style"].get("wordBreak").is_some())
+                .iter()
+                .map(|node| node["properties"]["style"]["wordBreak"].clone())
+                .collect();
+        assert_eq!(rules, [json!("break-all"), json!("keep-all")], "{body}");
     }
 
     #[test]

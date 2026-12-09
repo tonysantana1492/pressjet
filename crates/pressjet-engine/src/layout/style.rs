@@ -115,6 +115,17 @@ pub enum TextWrap {
     Balance,
 }
 
+/// Where lines may break inside words, as CSS `word-break`.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum WordBreak {
+    #[default]
+    Normal,
+    /// Between any two letters, as CJK text breaks.
+    BreakAll,
+    /// Only between words, CJK text included.
+    KeepAll,
+}
+
 /// Where words may break, as CSS `hyphens`.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Hyphens {
@@ -347,6 +358,15 @@ pub struct Style {
     /// Whether the spaces of the text are no place to break a line, from `whiteSpace: nowrap`;
     /// inherited.
     pub no_wrap: Option<bool>,
+    /// Extra advance of each word separator, in points; inherited.
+    pub word_spacing: Option<f32>,
+    /// Where lines may break inside words; inherited.
+    pub word_break: Option<WordBreak>,
+    /// How far the first line of a text moves in, in points or as a share of its width;
+    /// negative hangs it out. Inherited.
+    pub text_indent: Option<Length>,
+    /// The paint order of a positioned box among its siblings. Not inherited.
+    pub z_index: Option<i32>,
     /// The fewest lines of a paragraph left at the bottom of a page and carried to the top of
     /// the next; inherited, 2 when no ancestor sets them.
     pub orphans: Option<u16>,
@@ -407,6 +427,10 @@ impl Default for Style {
             hidden: None,
             break_words: None,
             no_wrap: None,
+            word_spacing: None,
+            word_break: None,
+            text_indent: None,
+            z_index: None,
             orphans: None,
             widows: None,
         }
@@ -851,6 +875,28 @@ impl Style {
                 self.transform_origin = [horizontal, vertical];
             }
             "opacity" => self.opacity = number(value),
+            "wordSpacing" => self.word_spacing = points(value, container),
+            "wordBreak" => {
+                self.word_break = match value.as_str() {
+                    Some("normal") => Some(WordBreak::Normal),
+                    Some("break-all") => Some(WordBreak::BreakAll),
+                    Some("keep-all") => Some(WordBreak::KeepAll),
+                    _ => return Err("wordBreak must be normal, break-all or keep-all".into()),
+                }
+            }
+            "textIndent" => {
+                self.text_indent = match length(value, container) {
+                    Some(length @ (Length::Points(_) | Length::Fraction(_))) => Some(length),
+                    _ => return Err("textIndent must be a length or a percentage".into()),
+                }
+            }
+            "zIndex" => {
+                self.z_index = value
+                    .as_i64()
+                    .and_then(|index| i32::try_from(index).ok())
+                    .map(Some)
+                    .ok_or("zIndex must be an integer")?
+            }
             "whiteSpace" => {
                 self.no_wrap = match value.as_str() {
                     Some("nowrap") => Some(true),
@@ -989,6 +1035,9 @@ impl Style {
         self.hidden = self.hidden.or(parent.hidden);
         self.break_words = self.break_words.or(parent.break_words);
         self.no_wrap = self.no_wrap.or(parent.no_wrap);
+        self.word_spacing = self.word_spacing.or(parent.word_spacing);
+        self.word_break = self.word_break.or(parent.word_break);
+        self.text_indent = self.text_indent.or(parent.text_indent);
         self.orphans = self.orphans.or(parent.orphans);
         self.widows = self.widows.or(parent.widows);
     }

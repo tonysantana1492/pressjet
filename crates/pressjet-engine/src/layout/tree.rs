@@ -113,6 +113,10 @@ pub(crate) const STYLE_KEYS: &[&str] = &[
     "visibility",
     "overflowWrap",
     "whiteSpace",
+    "wordSpacing",
+    "wordBreak",
+    "textIndent",
+    "zIndex",
     "transform",
     "transformOrigin",
     "orphans",
@@ -268,6 +272,7 @@ impl Frame {
 /// that shows them; nothing edits them in place.
 struct Broken {
     width: u32,
+    indent: u32,
     align: TextAlign,
     wrap: TextWrap,
     clamp: Option<LineClamp>,
@@ -346,37 +351,47 @@ impl TextBlock {
     }
 
     /// Runs `read` on the lines at this width, breaking them the first time.
+    #[allow(clippy::too_many_arguments)]
     fn with_broken<T>(
         &self,
         width: f32,
+        indent: f32,
         align: TextAlign,
         wrap: TextWrap,
         clamp: Option<LineClamp>,
         read: impl FnOnce(&Broken) -> T,
     ) -> T {
         let key = width.to_bits();
+        let indent_key = indent.to_bits();
         let mut broken = self.broken.borrow_mut();
         let found = broken.iter().position(|entry| {
-            entry.width == key && entry.align == align && entry.wrap == wrap && entry.clamp == clamp
+            entry.width == key
+                && entry.indent == indent_key
+                && entry.align == align
+                && entry.wrap == wrap
+                && entry.clamp == clamp
         });
 
         let index = found.unwrap_or_else(|| {
-            let inset = |line: &Line| {
+            let inset = |index: usize, line: &Line| {
                 self.float
                     .filter(|float| width.is_finite() && line.y < float.height)
                     .map_or(0.0, |float| float.width)
+                    + if index == 0 { indent } else { 0.0 }
             };
-            let mut lines = self.shaped().lines_wrapped(width, align, wrap, self.float);
+            let mut lines = self.shaped().lines_wrapped(width, align, wrap, self.float, indent);
             if let Some(LineClamp { max, overflow }) = clamp {
                 // The ellipsis fits in the room the last line kept had beside a float.
-                let limit = lines
-                    .get(usize::from(max).saturating_sub(1))
-                    .map_or(width, |line| width - inset(line));
+                let last = usize::from(max).saturating_sub(1);
+                let limit = lines.get(last).map_or(width, |line| width - inset(last, line));
                 lines = self.shaped().clamp(lines, max, overflow, limit);
             }
             let lines: Rc<[Line]> = lines.into();
-            let natural_width =
-                lines.iter().map(|line| line.width + inset(line)).fold(0.0, f32::max);
+            let natural_width = lines
+                .iter()
+                .enumerate()
+                .map(|(index, line)| line.width + inset(index, line))
+                .fold(0.0, f32::max);
             let natural_height = lines.last().map_or(0.0, |line| line.y + line.height);
 
             // A shared paragraph can appear in many columns of different widths.
@@ -385,6 +400,7 @@ impl TextBlock {
             }
             broken.push(Broken {
                 width: key,
+                indent: indent_key,
                 align,
                 wrap,
                 clamp,
@@ -403,22 +419,24 @@ impl TextBlock {
     pub fn lines(
         &self,
         width: f32,
+        indent: f32,
         align: TextAlign,
         wrap: TextWrap,
         clamp: Option<LineClamp>,
     ) -> Rc<[Line]> {
-        self.with_broken(width, align, wrap, clamp, |broken| broken.lines.clone())
+        self.with_broken(width, indent, align, wrap, clamp, |broken| broken.lines.clone())
     }
 
     /// The widest line and the total height at this width, of the lines a `clamp` keeps.
     pub fn natural_size(
         &self,
         width: f32,
+        indent: f32,
         align: TextAlign,
         wrap: TextWrap,
         clamp: Option<LineClamp>,
     ) -> (f32, f32) {
-        self.with_broken(width, align, wrap, clamp, |broken| {
+        self.with_broken(width, indent, align, wrap, clamp, |broken| {
             (broken.natural_width, broken.natural_height)
         })
     }
@@ -766,6 +784,15 @@ impl Node {
         self.fixed == Some(true)
     }
 
+    /// How far the first line moves in at this width: a length, or a share of the width.
+    pub fn text_indent(&self, width: f32) -> f32 {
+        match self.style.text_indent {
+            Some(Length::Points(points)) => points,
+            Some(Length::Fraction(fraction)) if width.is_finite() => fraction * width,
+            _ => 0.0,
+        }
+    }
+
     pub fn text_align(&self) -> TextAlign {
         self.style.text_align.unwrap_or(TextAlign::Left)
     }
@@ -927,7 +954,9 @@ impl Node {
                         let (align, wrap, clamp) =
                             (self.text_align(), self.text_wrap(), self.line_clamp());
 
-                        text.natural_size(width, align, wrap, clamp).1.to_bits()
+                        text.natural_size(width, self.text_indent(width), align, wrap, clamp)
+                            .1
+                            .to_bits()
                     };
 
                     previous.lays_out_like(current)
@@ -1158,6 +1187,8 @@ fn span(
         hidden: style.hidden.unwrap_or(false),
         break_words: style.break_words.unwrap_or(true),
         no_wrap: style.no_wrap.unwrap_or(false),
+        word_spacing: style.word_spacing.unwrap_or(0.0),
+        word_break: style.word_break.unwrap_or_default(),
         letter_spacing: style.letter_spacing.unwrap_or(0.0),
         line_height: style.line_height.and_then(|height| height.points(size)),
         background,
@@ -2928,12 +2959,12 @@ mod validation_properties {
         assert!(!Rc::ptr_eq(block(0), block(3)));
 
         let (align, wrap) = (TextAlign::Left, TextWrap::Wrap);
-        let narrow = block(0).natural_size(72.0, align, wrap, None);
-        assert!(narrow.1 > block(1).natural_size(250.0, align, wrap, None).1);
+        let narrow = block(0).natural_size(72.0, 0.0, align, wrap, None);
+        assert!(narrow.1 > block(1).natural_size(250.0, 0.0, align, wrap, None).1);
         for width in 100..120 {
-            block(1).natural_size(width as f32, TextAlign::Right, wrap, None);
+            block(1).natural_size(width as f32, 0.0, TextAlign::Right, wrap, None);
         }
-        assert_eq!(narrow, block(0).natural_size(72.0, align, wrap, None));
+        assert_eq!(narrow, block(0).natural_size(72.0, 0.0, align, wrap, None));
     }
 
     #[test]

@@ -1351,8 +1351,20 @@ fn paint_node(
         Kind::Page | Kind::View => {
             let mut children: Vec<&Node> = node.children.iter().collect();
 
-            // Children are painted in the order they were written, whatever order layout used.
-            children.sort_by_key(|child| child.paint_index);
+            // Children are painted in the order they were written, whatever order layout used,
+            // and in CSS's order of layers: boxes with a negative z-index under the flow, then
+            // the flow, then positioned boxes, then those with a positive z-index.
+            children.sort_by_key(|child| {
+                let positioned = child.style.absolute || child.style.z_index.is_some();
+                let z = child.style.z_index.unwrap_or(0);
+                let layer = match (positioned, z) {
+                    (_, z) if z < 0 => 0,
+                    (false, _) => 1,
+                    (true, 0) => 2,
+                    (true, _) => 3,
+                };
+                (layer, z, child.paint_index)
+            });
 
             // A shrunk page draws its content smaller about the corner of its content box, and
             // its margin boxes at their own size.

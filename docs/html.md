@@ -84,7 +84,9 @@ The server admits up to one in-flight binary upload or render per worker.
   `inline-block` element, which is set as one) they are reported as `ignored_css` too.
 - **Text.** Font family lists, sizes (keywords, `em`, `rem`, `%`), weights, `italic`,
   `text-decoration`, `text-transform`, `letter-spacing`, `line-height`, `text-align: justify`,
-  `text-indent` in lengths, `orphans`, `widows`, `white-space: pre` and `nowrap`. As in
+  `text-indent` (lengths, percentages and hanging negative values), `word-spacing`,
+  `word-break` (`break-all`, `keep-all`), `z-index` on positioned boxes, `orphans`, `widows`,
+  `white-space: pre` and `nowrap`. As in
   Chromium, a word too long for its line stays whole and overflows its box (the check reports
   it), unless `overflow-wrap: break-word` or `anywhere` (or `word-wrap`, or
   `word-break: break-word`) lets it break; a slash before a letter, as in a path or URL, is no

@@ -3148,4 +3148,83 @@ mod chromium_parity {
         assert!(raw.contains("mm/dd/yyyy") && raw.contains("Your name"), "{text}");
         assert!(!raw.contains("/V (mm/dd/yyyy)") && !raw.contains("/V (Your name)"));
     }
+
+    /// The lines of each text leaf on the first page, with their text.
+    fn text_lines(html: &str) -> Vec<(String, Vec<(f32, f32)>)> {
+        use crate::layout::tree::Node;
+
+        fn walk(node: &Node, out: &mut Vec<(String, Vec<(f32, f32)>)>) {
+            if let Some(text) = &node.text {
+                let words: String = text.spans().iter().map(|span| span.text.as_str()).collect();
+                let lines = node.lines.iter().map(|line| (line.x, line.width)).collect();
+                out.push((words.trim().to_owned(), lines));
+            }
+            for child in &node.children {
+                walk(child, out);
+            }
+        }
+
+        let tree = compiled(html);
+        let built = super::tree::build(tree.body.get("layout"), &LIMITS, None).expect("a tree");
+        let pages = super::lay_out(built.pages, &LIMITS).expect("pages").pages;
+        let mut out = Vec::new();
+        walk(&pages[0].node, &mut out);
+        out
+    }
+
+    #[test]
+    fn text_indent_takes_lengths_percentages_and_hanging_values() {
+        let lines = text_lines(
+            "<!doctype html><style>body { margin: 0; font: 10pt Archivo } div { width: 200pt }
+             p { margin: 0 }</style>
+             <div><p style='text-indent: 10%'>Words that wrap onto a second line in this narrow box of text</p>
+             <p style='text-indent: -15pt; padding-left: 15pt'>Hanging words that wrap onto a second line in this box</p></div>",
+        );
+
+        // A percentage is of the box's width; a negative indent hangs the first line out.
+        assert!((lines[0].1[0].0 - 20.0).abs() < 0.01, "{lines:?}");
+        assert_eq!(lines[0].1[1].0, 0.0, "{lines:?}");
+        assert!((lines[1].1[0].0 + 15.0).abs() < 0.01, "{lines:?}");
+        assert_eq!(lines[1].1[1].0, 0.0, "{lines:?}");
+    }
+
+    #[test]
+    fn word_spacing_widens_each_space_and_word_break_sets_where_lines_break() {
+        let lines = text_lines(
+            "<!doctype html><style>body { margin: 0; font: 10pt Archivo } div { width: 60pt }
+             p { margin: 0 }</style>
+             <p>a b c</p><p style='word-spacing: 10pt'>a b c</p>
+             <div><p style='word-break: break-all'>Supercalifragilistic</p>
+             <p lang='ja' style='word-break: keep-all'>日本語のテキストです 次</p></div>",
+        );
+
+        // Two spaces, each 10pt wider.
+        assert!((lines[1].1[0].1 - lines[0].1[0].1 - 20.0).abs() < 0.01, "{lines:?}");
+        // break-all breaks between any two letters, filling each line.
+        assert!(lines[2].1.len() > 1 && lines[2].1[0].1 > 50.0, "{lines:?}");
+        // keep-all keeps the CJK word whole: it breaks only at the space.
+        assert_eq!(lines[3].1.len(), 2, "{lines:?}");
+    }
+
+    #[test]
+    fn positioned_boxes_paint_by_z_index_over_and_under_the_flow() {
+        let pdf = pdf("<!doctype html><style>body { margin: 0; font: 10pt Archivo }</style>
+             <div style='position: absolute; top: 0; z-index: 2'>Top</div>
+             <div style='position: absolute; top: 0'>Over</div>
+             <div style='position: absolute; top: 0; z-index: -1'>Under</div><p>Flow</p>")
+        .expect("a PDF");
+        let text = Document::load_mem(&pdf).expect("a PDF").extract_text(&[1]).expect("text");
+        let order: Vec<&str> = ["Under", "Flow", "Over", "Top"]
+            .into_iter()
+            .filter(|word| text.contains(word))
+            .collect();
+        let at = |word: &str| text.find(word).unwrap_or(usize::MAX);
+
+        // Painted in CSS order: negative z-index, the flow, positioned boxes, positive z-index.
+        assert_eq!(order.len(), 4, "{text}");
+        assert!(
+            at("Under") < at("Flow") && at("Flow") < at("Over") && at("Over") < at("Top"),
+            "{text}"
+        );
+    }
 }

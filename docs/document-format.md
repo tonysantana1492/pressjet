@@ -53,7 +53,10 @@ sets `shrinkToFit`.
 - **`text`** children are strings, or nested `text` nodes that act as spans with their own style
   (bold words in a sentence). Text inherits `color`, `fontFamily`, `fontSize`, `fontWeight`,
   `letterSpacing`, `lineHeight`, `textAlign`, `textWrap`, `hyphens`, `fontFeatureSettings`,
-  `fontVariantNumeric`, `opacity`, `visibility`, `overflowWrap` and `whiteSpace` from its ancestors.
+  `fontVariantNumeric`, `opacity`, `visibility`, `overflowWrap`, `whiteSpace`, `wordSpacing`, `wordBreak` and
+  `textIndent` from its ancestors. `textIndent` moves a text's first line in by a length or a
+  percentage of the text's width, or out when negative. `zIndex` orders positioned siblings as
+  CSS paints them: negative under the flow, positioned boxes over it, positive above those.
   `whiteSpace: "nowrap"` keeps the words of a text on one line. A word
   wider than its line is broken to fit, unless `overflowWrap: "normal"` keeps it whole to
   overflow its box, as CSS does; `check` then reports the overflow. Text with

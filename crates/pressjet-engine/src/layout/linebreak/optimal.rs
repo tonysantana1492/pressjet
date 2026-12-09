@@ -310,7 +310,7 @@ mod tests {
 
     fn widths(paragraph: &Shaped, wrap: TextWrap, width: f32) -> Vec<f32> {
         paragraph
-            .lines_wrapped(width, TextAlign::Left, wrap, None)
+            .lines_wrapped(width, TextAlign::Left, wrap, None, 0.0)
             .iter()
             .map(|line| line.width)
             .collect()
@@ -321,7 +321,7 @@ mod tests {
         // First fit puts "a" alone at the end of line one and leaves line two short.
         let paragraph = shaped("at a day out a to load at freight");
         let greedy = paragraph.lines(60.0, TextAlign::Justify);
-        let pretty = paragraph.lines_wrapped(60.0, TextAlign::Justify, TextWrap::Pretty, None);
+        let pretty = paragraph.lines_wrapped(60.0, TextAlign::Justify, TextWrap::Pretty, None, 0.0);
         let worst = |lines: &[Line]| {
             lines[..lines.len() - 1].iter().map(|line| line.space_stretch).fold(0.0, f32::max)
         };
@@ -345,6 +345,7 @@ mod tests {
             TextAlign::Left,
             TextWrap::Pretty,
             None,
+            0.0,
         );
         assert!(lines.len() > 1 && lines[0].broken_word);
     }
@@ -368,7 +369,7 @@ mod tests {
         let consecutive = |lines: &[Line]| {
             lines.windows(2).filter(|pair| pair[0].hyphen && pair[1].hyphen).count()
         };
-        let pretty = paragraph.lines_wrapped(82.0, TextAlign::Left, TextWrap::Pretty, None);
+        let pretty = paragraph.lines_wrapped(82.0, TextAlign::Left, TextWrap::Pretty, None, 0.0);
         assert!(consecutive(&paragraph.lines(82.0, TextAlign::Left)) > 0);
         assert_eq!(consecutive(&pretty), 0);
         assert!(pretty.iter().all(|line| line.width <= 82.01));
@@ -377,12 +378,14 @@ mod tests {
     #[test]
     fn an_unplannable_paragraph_leaves_the_others_pretty() {
         let first = "at a day out a to load at freight";
-        let alone = shaped(first).lines_wrapped(60.0, TextAlign::Justify, TextWrap::Pretty, None);
+        let alone =
+            shaped(first).lines_wrapped(60.0, TextAlign::Justify, TextWrap::Pretty, None, 0.0);
         let both = shaped(&format!("{first}\nPneumonoultramicroscopic")).lines_wrapped(
             60.0,
             TextAlign::Justify,
             TextWrap::Pretty,
             None,
+            0.0,
         );
         let greedy = shaped(first).lines(60.0, TextAlign::Justify);
         let shape = |lines: &[Line]| {
@@ -400,14 +403,15 @@ mod tests {
         let paragraph = shaped("Pneumonoultramicroscopic is");
         let width = word + 2.0;
         assert!(paragraph.lines(width, TextAlign::Left).iter().all(|line| !line.broken_word));
-        let balanced = paragraph.lines_wrapped(width, TextAlign::Left, TextWrap::Balance, None);
+        let balanced =
+            paragraph.lines_wrapped(width, TextAlign::Left, TextWrap::Balance, None, 0.0);
         assert!(balanced.iter().all(|line| !line.broken_word));
     }
 
     #[test]
     fn balance_evens_a_two_line_heading() {
         let lines = shaped("Statement of account for the fourth quarter of the year")
-            .lines_wrapped(200.0, TextAlign::Left, TextWrap::Balance, None);
+            .lines_wrapped(200.0, TextAlign::Left, TextWrap::Balance, None, 0.0);
         assert!((lines[0].width - lines[1].width).abs() < 0.25 * 200.0);
     }
 }

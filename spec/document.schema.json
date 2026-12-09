@@ -541,6 +541,22 @@
           "minimum": 0,
           "maximum": 1
         },
+        "wordSpacing": {
+          "type": ["number", "string"],
+          "description": "Extra advance of each word separator, in points or a length; inherited."
+        },
+        "wordBreak": {
+          "enum": ["normal", "break-all", "keep-all"],
+          "description": "break-all breaks between any two letters; keep-all only between words, CJK text included. Inherited."
+        },
+        "textIndent": {
+          "type": ["number", "string"],
+          "description": "How far a text's first line moves in: a length or a percentage of the text's width; negative hangs it out. Inherited."
+        },
+        "zIndex": {
+          "type": "integer",
+          "description": "The paint order of a positioned box among its siblings: negative under the flow, positive over positioned boxes."
+        },
         "whiteSpace": {
           "enum": ["normal", "nowrap"],
           "description": "nowrap: lines do not break at the spaces of this text; inherited."
