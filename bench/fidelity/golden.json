@@ -149,11 +149,11 @@
       "tree": "c56a3257b154b70e48efe2a2b6c3ec4fed25570022a8307e816f073b4ff4aa32"
     },
     "justify-hyphenate": {
-      "baseline": "e226025",
-      "pdf": "642cd4cbdf350cf1fc3ea690831815882cd63a740666d206f43f42ea63230a73",
-      "baseline_pdf": "642cd4cbdf350cf1fc3ea690831815882cd63a740666d206f43f42ea63230a73",
-      "reason": "HTML hyphens:auto with lang is now honored, as in Chromium",
-      "tree": "0970a75d0838f91f44ae9fff1bb1a106f3b7690a3a34a67e0ab8f78461524035"
+      "baseline": "64a7d3b",
+      "pdf": "65510244eb2629ae67f7ecd7afc6c5c08e87a28bcd51194776b7b43d04318ac8",
+      "baseline_pdf": "65510244eb2629ae67f7ecd7afc6c5c08e87a28bcd51194776b7b43d04318ac8",
+      "reason": "text-indent is read: the first line moves in 24pt as Chromium draws it (x 81.0 pt)",
+      "tree": "b3e6ac5d74536a0f8ce4a699529565069c9e2e930b0e199d38bb940a8621c1e2"
     },
     "rtl-arabic-hebrew": {
       "baseline": "7ed026a",
