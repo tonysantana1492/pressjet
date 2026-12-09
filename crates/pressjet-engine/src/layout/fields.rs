@@ -85,10 +85,22 @@ impl Field {
             .ok_or("field label needs 1 to 150 printable characters")?;
         let style =
             properties.get("style").and_then(Value::as_object).ok_or("field needs a style")?;
+        // A percentage is a share of the containing box, resolved by layout as for any box; a
+        // widget that ends up degenerate is refused when it is placed.
+        let percentage = |value: &str| {
+            value
+                .strip_suffix('%')
+                .and_then(|number| number.trim().parse::<f64>().ok())
+                .is_some_and(|percent| percent > 0.0 && percent <= 100.0)
+        };
         for side in ["width", "height"] {
-            if !style.get(side).and_then(Value::as_f64).is_some_and(|n| (12.0..=750.0).contains(&n))
-            {
-                return Err("field width and height need 12 to 750 points");
+            let valid = match style.get(side) {
+                Some(Value::String(value)) => percentage(value),
+                Some(value) => value.as_f64().is_some_and(|n| (12.0..=750.0).contains(&n)),
+                None => false,
+            };
+            if !valid {
+                return Err("field width and height need 12 to 750 points or a percentage");
             }
         }
         if style.contains_key("transform") {

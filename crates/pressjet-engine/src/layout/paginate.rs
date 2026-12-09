@@ -170,8 +170,11 @@ fn open_top(node: &mut Node) {
     node.frame.top = 0.0;
     // Its size is no longer the one its frame records.
     node.measured = false;
-    // What moves on starts at an unforced cut, whatever break the node started with.
+    // What moves on starts at an unforced cut, whatever break the node started with: a break
+    // re-armed when the node moved on whole was spent on the page it started on, and its side
+    // (`break-before: right`) must not add a blank page before the continuation.
     node.page_break = false;
+    node.forced_start = false;
 }
 
 fn has_content(node: &Node) -> bool {
@@ -204,6 +207,30 @@ fn kept_has_content(node: &Node, cut: &Cut) -> bool {
 
 /// A row is torn when, after the cut, a cell with content keeps none of it on this page while
 /// another cell does.
+/// Whether a view's cut keeps all its children whole on this page, at least one of them content
+/// that flows, so that nothing but the view's bottom edge would move on.
+fn keeps_every_child(view: &Node, cut: &Cut) -> bool {
+    let Cut::View { plan, .. } = cut else { return false };
+
+    // A child cut below all its content (a text cut after its last line, a view by this same
+    // rule) is whole as well: only its own bottom edge would move on.
+    let whole = |fate: &Fate, child: &Node| match fate {
+        Fate::Stays | Fate::Repeats => true,
+        Fate::Cut(Cut::Text { kept }) => *kept >= child.lines.len(),
+        Fate::Cut(cut @ Cut::View { .. }) => keeps_every_child(child, cut),
+        Fate::MovesOn { .. } => false,
+    };
+
+    plan.fates.len() >= view.children.len()
+        && plan.repeated_after.is_empty()
+        && plan.fates.iter().zip(&view.children).all(|(fate, child)| whole(fate, child))
+        && plan
+            .fates
+            .iter()
+            .zip(&view.children)
+            .any(|(fate, child)| !matches!(fate, Fate::Repeats) && flows(child))
+}
+
 fn tears_row(row: &Node, cut: &Cut) -> bool {
     let Cut::View { plan, .. } = cut else { return false };
 
@@ -469,6 +496,18 @@ fn plan_fits(
             }
             let (cut, relaxed) =
                 plan_split(child, height, content_area, can_move, page_has_content);
+
+            // Every child stays: only the view's own bottom padding and border reach past the
+            // cut. Chromium does not start a fragment for that edge alone; a piece holding no
+            // content would carry a table's repeated header onto a page of its own.
+            if keeps_every_child(child, &cut) {
+                plan.note(index, Reason::ViewChildren, remaining, node_height);
+                plan.fates.push(Fate::Stays);
+                page_has_flow = true;
+                page_has_content |= flows(child);
+
+                continue;
+            }
 
             // A cut that keeps nothing here moves the node whole: a text cut above its first
             // line, or a view whose children all move on. Cutting it would leave an empty

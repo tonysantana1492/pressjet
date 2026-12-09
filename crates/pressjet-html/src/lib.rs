@@ -355,6 +355,16 @@ fn compile_within(
                     "Inline it in a <style> element or send it in stylesheets.",
                 );
             }
+            "input" => {
+                if let Some(kind) = build::dropped_input_type(element) {
+                    diagnostics.warn(
+                        "ignored_html",
+                        format!("an <input type=\"{kind}\"> has no printed form and is left out"),
+                        "Use a text, number, date, checkbox or radio input, or print the value as \
+                         text.",
+                    );
+                }
+            }
             "script" => diagnostics.warn(
                 "ignored_html",
                 "scripts are not run".into(),
@@ -3854,5 +3864,88 @@ mod tests {
         assert_eq!(around[0]["properties"]["style"]["marginTop"], json!(9.0));
         assert_eq!(around[0]["properties"]["break"], json!(true));
         assert!(ignored_html(&codes).is_empty(), "{codes:?}");
+    }
+
+    #[test]
+    fn date_time_and_number_inputs_become_text_fields() {
+        for kind in ["date", "time", "datetime-local", "month", "week", "number"] {
+            let (body, codes) =
+                compiled(&format!("<input name='when' type='{kind}' value='2026-12-08'>"));
+            let fields = all(&body, &|node| node["type"] == "field");
+
+            assert_eq!(fields.len(), 1, "{kind}: {body}");
+            assert_eq!(fields[0]["properties"]["kind"], "text", "{kind}");
+            assert_eq!(fields[0]["properties"]["value"], "2026-12-08", "{kind}");
+            assert!(ignored_html(&codes).is_empty(), "{kind}: {codes:?}");
+        }
+    }
+
+    #[test]
+    fn an_input_with_no_printed_form_is_reported() {
+        let (body, codes) = compiled("<input name='shade' type='color' value='#ff0000'>");
+
+        assert!(all(&body, &|node| node["type"] == "field").is_empty(), "{body}");
+        assert_eq!(ignored_html(&codes).len(), 1, "{codes:?}");
+        assert!(ignored_html(&codes)[0].contains("type=\"color\""), "{codes:?}");
+
+        // Hidden values and passwords stay out on purpose, without a finding.
+        let (_, codes) = compiled(
+            "<input name='token' type='hidden' value='1'><input name='p' type='password'>",
+        );
+
+        assert!(ignored_html(&codes).is_empty(), "{codes:?}");
+    }
+
+    #[test]
+    fn inline_children_of_flex_and_grid_containers_are_items_of_their_own() {
+        let (body, _) = compiled(
+            "<div style='display:flex; justify-content:space-between'>\
+             <span>Left</span><span style='display:inline-block'>Right</span></div>",
+        );
+        let rows =
+            all(&body, &|node| node["properties"]["style"]["justifyContent"] == "space-between");
+
+        assert_eq!(rows.len(), 1, "{body}");
+        let items = rows[0]["children"].as_array().expect("items");
+        assert_eq!(items.len(), 2, "{body}");
+        assert_eq!(items[0]["children"], json!(["Left"]), "{body}");
+        assert_eq!(items[1]["children"], json!(["Right"]), "{body}");
+
+        let (body, _) = compiled(
+            "<div style='display:grid; grid-template-columns: 1fr 1fr'>\
+             <span>One</span><span>Two</span><span>Three</span><span>Four</span></div>",
+        );
+        let rows = all(&body, &|node| node["properties"]["style"]["flexDirection"] == "row");
+
+        assert_eq!(rows.len(), 2, "{body}");
+        assert_eq!(rows[1]["children"][0]["children"], json!(["Three"]), "{body}");
+
+        // A link that becomes an item keeps its target.
+        let (body, _) = compiled(
+            "<nav style='display:flex'><a href='https://example.org'>Home</a><a href='#x'>Next</a></nav>",
+        );
+        let links = all(&body, &|node| node["properties"]["href"] == "https://example.org");
+
+        assert_eq!(links.len(), 1, "{body}");
+    }
+
+    #[test]
+    fn auto_grid_tracks_take_their_content_width_beside_fr_tracks() {
+        let (body, _) = compiled(
+            "<div style='display:grid; grid-template-columns: 1fr auto'><div>Description</div><div>12.00</div></div>",
+        );
+        let rows = all(&body, &|node| node["properties"]["style"]["flexDirection"] == "row");
+
+        assert_eq!(rows.len(), 1, "{body}");
+        assert_eq!(rows[0]["children"][0]["properties"]["style"]["flex"], json!("1 1 0"));
+        assert_eq!(rows[0]["children"][1]["properties"]["style"]["flex"], json!("0 1 auto"));
+
+        // With no fr track, auto tracks share the free space, sized from their content.
+        let (body, _) = compiled(
+            "<div style='display:grid; grid-template-columns: repeat(2, auto)'><div>a</div><div>b</div></div>",
+        );
+        let rows = all(&body, &|node| node["properties"]["style"]["flexDirection"] == "row");
+
+        assert_eq!(rows[0]["children"][1]["properties"]["style"]["flex"], json!("1 1 auto"));
     }
 }

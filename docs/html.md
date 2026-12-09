@@ -50,7 +50,7 @@ The server admits up to one in-flight binary upload or render per worker.
   `:last-of-type` and `:nth-*(an+b)`.
 - **Boxes.** Block flow with collapsing margins, inline formatting with nested spans, `<br>`,
   white-space collapsing, `display: flex` with its properties, `display: grid` with explicit
-  `grid-template-columns` (`fr`, lengths, percentages, `repeat()`) and `gap`, `position`
+  `grid-template-columns` (`fr`, lengths, percentages, `auto`, `repeat()`) and `gap`, `position`
   (`absolute`; `fixed` repeats on every page), widths, heights, `box-sizing`, margins, padding,
   borders on each side, radius, background colour, opacity, `visibility`, `transform`.
 - **Gradients and shadows.** `background-image` (and the image of the `background` shorthand,
@@ -320,12 +320,15 @@ document": the profile requires alternative text, and a chart cannot supply it f
 
 Use named `input`, `textarea` and `select` controls in the native HTML renderer.
 Text inputs, checkboxes, radio groups, textareas, dropdowns and list boxes become
-AcroForm widgets. Use `<pressjet-signature name="approval" aria-label="Approval"></pressjet-signature>`
+AcroForm widgets. Number, date, time, month and week inputs become text fields that hold
+their `value`. Other input types, such as `color` or `range`, have no printed form and
+are reported as ignored. Use `<pressjet-signature name="approval" aria-label="Approval"></pressjet-signature>`
 for a blank signature field. Write a `label` with a matching `for` and `id`, or use
 `aria-label` to name a control. Radio widgets use their shared `name` as the group label
 unless they share an explicit `aria-label`. Set `required`, `readonly`, `checked`,
 `selected`, `multiple` and positive `tabindex` as needed. CSS can set widget dimensions
-in points. The PDF carries form values and appearances. Form actions and JavaScript are
+in points, or as a percentage of the containing block. The PDF carries form values and
+appearances. Form actions and JavaScript are
 ignored by the renderer. For `pdf-ua-1` and `pdf-ua-2`, keyboard traversal follows the
 logical order of the form in the document. If you supply `tabindex`, use values that
 follow that order.

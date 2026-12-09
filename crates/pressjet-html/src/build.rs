@@ -368,6 +368,24 @@ pub fn compute(
             values.insert(name.clone(), value.to_owned());
         }
 
+        // The children of a flex or grid container are its items, blockified as CSS Display
+        // says: an inline span is laid out as a block of its own, not as text in a run.
+        if parent.is_some_and(|parent| {
+            matches!(parent.display(), "flex" | "inline-flex" | "grid" | "inline-grid")
+        }) {
+            let blockified = match values.get("display").map_or("inline", String::as_str) {
+                "inline" | "inline-block" => Some("block"),
+                "inline-flex" => Some("flex"),
+                "inline-grid" => Some("grid"),
+                "inline-table" => Some("table"),
+                _ => None,
+            };
+            if let Some(display) = blockified {
+                budget.charge(cost("display", display));
+                values.insert("display".to_owned(), display.to_owned());
+            }
+        }
+
         let (used_overflow, clamp) = if clamp_declared {
             clamp_text(&declared[index], &mut values, &mut ignored_values, budget)
         } else {
@@ -1203,16 +1221,29 @@ fn field_kind(element: &Element) -> Option<&'static str> {
         "select" => Some("dropdown"),
         "input" => {
             match element.attribute("type").unwrap_or("text").to_ascii_lowercase().as_str() {
-                "text" | "email" | "search" | "tel" | "url" => Some("text"),
+                // Date, time and number controls print as the text they hold.
+                "text" | "email" | "search" | "tel" | "url" | "number" | "date" | "time"
+                | "datetime-local" | "month" | "week" => Some("text"),
                 "checkbox" => Some("checkbox"),
                 "radio" => Some("radio"),
-                "hidden" | "password" | "file" => None,
                 _ => None,
             }
         }
         "pressjet-signature" => Some("signature"),
         _ => None,
     }
+}
+
+/// The type of a named `<input>` that prints nothing and becomes no field, for a diagnostic.
+/// Hidden inputs, and passwords and files, which a printed form must not carry, are left out
+/// on purpose and not reported.
+pub fn dropped_input_type(element: &Element) -> Option<String> {
+    if element.name != "input" || field_kind(element).is_some() {
+        return None;
+    }
+    element.attribute("name").filter(|value| !value.is_empty())?;
+    let kind = element.attribute("type").unwrap_or("text").to_ascii_lowercase();
+    (!matches!(kind.as_str(), "hidden" | "password" | "file")).then_some(kind)
 }
 
 /// Stand-ins for the page counters in generated text, replaced when the text is written.
@@ -2987,6 +3018,14 @@ impl<'a> Context<'a> {
             }
 
             style.remove("display");
+            // A link laid out as a block (a flex or grid item, say) keeps its target.
+            if self.elements[index].name == "a"
+                && let Some(href) =
+                    self.elements[index].attribute("href").filter(|href| supported_href(href))
+                && let Some(object) = text["properties"].as_object_mut()
+            {
+                object.entry("href").or_insert_with(|| Value::String(href.to_owned()));
+            }
             if !clamp.is_empty() {
                 self.clamped.insert(index);
             }
@@ -3914,7 +3953,31 @@ fn image_attribute_length(element: &Element, attribute: &str) -> Option<f32> {
         .map(|pixels| pixels * 0.75)
 }
 
+/// A content-sized grid track before [`grid_tracks`] knows whether an fr track shares the row.
+const CONTENT_TRACK: &str = "content";
+
 fn grid_tracks(value: &str) -> Vec<Map<String, Value>> {
+    let mut tracks = track_list(value);
+
+    // Content-sized tracks share the free space only when no fr track takes it.
+    let fractions = tracks.iter().any(|track| {
+        track.get("flex").and_then(Value::as_str).is_some_and(|flex| flex.ends_with(" 1 0"))
+    });
+    for track in &mut tracks {
+        if track.get("flex").and_then(Value::as_str) == Some(CONTENT_TRACK) {
+            track.insert("flex".into(), json!(if fractions { "0 1 auto" } else { "1 1 auto" }));
+        }
+    }
+
+    if tracks.is_empty() {
+        tracks.push([("flex".to_owned(), json!("1 1 0"))].into_iter().collect());
+    }
+
+    tracks
+}
+
+/// The tracks of a `grid-template-columns` value, `repeat()` expanded.
+fn track_list(value: &str) -> Vec<Map<String, Value>> {
     let mut tracks = Vec::new();
 
     for token in tokens(value) {
@@ -3924,7 +3987,7 @@ fn grid_tracks(value: &str) -> Vec<Map<String, Value>> {
             let count: usize = count.trim().parse().unwrap_or(1).min(64);
 
             for _ in 0..count {
-                tracks.extend(grid_tracks(track.trim()));
+                tracks.extend(track_list(track.trim()));
             }
 
             continue;
@@ -3940,15 +4003,16 @@ fn grid_tracks(value: &str) -> Vec<Map<String, Value>> {
             style.insert("width".into(), json!(round(points)));
         } else if let Some(Length::Percent(percent)) = css::length(&token, 12.0, 12.0) {
             style.insert("width".into(), Value::String(format!("{percent}%")));
+        } else if matches!(token.as_str(), "auto" | "min-content" | "max-content")
+            || token.starts_with("fit-content(")
+        {
+            // Sized by its content; grid_tracks settles whether it also takes free space.
+            style.insert("flex".into(), json!(CONTENT_TRACK));
         } else {
             style.insert("flex".into(), json!("1 1 0"));
         }
 
         tracks.push(style);
-    }
-
-    if tracks.is_empty() {
-        tracks.push([("flex".to_owned(), json!("1 1 0"))].into_iter().collect());
     }
 
     tracks

@@ -2288,7 +2288,7 @@ impl<'a> Builder<'a> {
                         nested_style.background.or(style.background),
                         local_href.as_ref().or(style.href),
                         local_lang.as_ref().or(style.lang),
-                        None,
+                        self.hyphenation(&nested_style, local_lang.as_ref().or(style.lang)),
                     );
                     glyph.generated = Some(Rc::new(super::paged::GeneratedSpan::Leader));
                     spans.push(glyph);
@@ -2355,7 +2355,7 @@ impl<'a> Builder<'a> {
                         nested_style.background.or(style.background),
                         local_href.as_ref().or(style.href),
                         local_lang.as_ref().or(style.lang),
-                        None,
+                        self.hyphenation(&nested_style, local_lang.as_ref().or(style.lang)),
                     );
                     let generated = if endnote {
                         let id = note.id;
@@ -2402,7 +2402,7 @@ impl<'a> Builder<'a> {
                         nested_style.background.or(style.background),
                         local_href.as_ref().or(style.href),
                         local_lang.as_ref().or(style.lang),
-                        None,
+                        self.hyphenation(&nested_style, local_lang.as_ref().or(style.lang)),
                     );
                     reference.generated = Some(Rc::new(super::paged::GeneratedSpan::Target(
                         Rc::from(target),

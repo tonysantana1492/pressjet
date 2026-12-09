@@ -820,14 +820,16 @@
                   ],
                   "properties": {
                     "width": {
-                      "type": "number",
-                      "minimum": 12,
-                      "maximum": 750
+                      "oneOf": [
+                        { "type": "number", "minimum": 12, "maximum": 750 },
+                        { "type": "string", "pattern": "^\\s*(100(\\.0+)?|[0-9]{1,2}(\\.[0-9]+)?)%\\s*$" }
+                      ]
                     },
                     "height": {
-                      "type": "number",
-                      "minimum": 12,
-                      "maximum": 750
+                      "oneOf": [
+                        { "type": "number", "minimum": 12, "maximum": 750 },
+                        { "type": "string", "pattern": "^\\s*(100(\\.0+)?|[0-9]{1,2}(\\.[0-9]+)?)%\\s*$" }
+                      ]
                     }
                   }
                 }

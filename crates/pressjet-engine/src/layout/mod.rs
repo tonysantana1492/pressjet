@@ -2649,3 +2649,195 @@ mod tests {
         assert_eq!(image.get_pixel(x as u32, y as u32).0, [0x25, 0x63, 0xeb]);
     }
 }
+
+/// HTML that Chromium lays out one way and the compiler and engine once did another.
+#[cfg(test)]
+mod chromium_parity {
+    use lopdf::{Document, Object};
+    use serde_json::json;
+
+    use crate::limits::Limits;
+
+    const LIMITS: Limits = Limits {
+        maximum_pages: 40,
+        maximum_pixels: 4_000_000,
+        maximum_nodes: 20_000,
+        maximum_response_bytes: 1 << 26,
+    };
+
+    fn compiled(html: &str) -> pressjet_html::Compiled {
+        let request = json!({ "version": 1, "html": html });
+        pressjet_html::compile(request.as_object().expect("an object"), &crate::font_families())
+            .expect("compiled")
+    }
+
+    fn pdf(html: &str) -> Result<Vec<u8>, String> {
+        let compiled = compiled(html);
+        super::generate(compiled.body.get("layout"), compiled.body.get("fonts"), &LIMITS)
+    }
+
+    /// The width of each widget annotation on the first page.
+    fn widget_widths(pdf: &[u8]) -> Vec<f32> {
+        let document = Document::load_mem(pdf).expect("a PDF");
+        let page = *document.get_pages().values().next().expect("a page");
+        let page = document.get_dictionary(page).expect("page dictionary");
+        let (_, annotations) =
+            document.dereference(page.get(b"Annots").expect("annotations")).expect("array");
+        annotations
+            .as_array()
+            .expect("annotations")
+            .iter()
+            .map(|annotation| {
+                let (_, annotation) = document.dereference(annotation).expect("annotation");
+                let rect = annotation.as_dict().expect("widget").get(b"Rect").expect("rect");
+                let rect: Vec<f32> = rect
+                    .as_array()
+                    .expect("rect")
+                    .iter()
+                    .map(|n| match n {
+                        Object::Real(n) => *n,
+                        Object::Integer(n) => *n as f32,
+                        _ => panic!("rect number"),
+                    })
+                    .collect();
+                rect[2] - rect[0]
+            })
+            .collect()
+    }
+
+    #[test]
+    fn a_percentage_field_width_is_a_share_of_its_container() {
+        let pdf = pdf("<style>@page { size: A5; margin: 30pt } .box { width: 200pt }
+                 input, select { width: 100%; display: block; box-sizing: border-box }</style>
+             <div class='box'><input name='customer'><select name='plan'>
+               <option>A</option><option>B</option></select></div>")
+        .expect("a PDF");
+        let widths = widget_widths(&pdf);
+
+        assert_eq!(widths.len(), 2, "{widths:?}");
+        for width in widths {
+            assert!((width - 200.0).abs() < 0.5, "{width}");
+        }
+    }
+
+    /// The text of each page, line by line.
+    fn pages(html: &str) -> Vec<Vec<String>> {
+        let compiled = compiled(html);
+        super::page_lines(compiled.body.get("layout"), compiled.body.get("fonts"), &LIMITS)
+            .expect("pages")
+    }
+
+    /// The codes `check` reports for the HTML.
+    fn findings(html: &str) -> Vec<String> {
+        let compiled = compiled(html);
+        let report =
+            super::check_layout(compiled.body.get("layout"), compiled.body.get("fonts"), &LIMITS);
+        let list = report.get("findings").or_else(|| report.get("diagnostics"));
+        list.and_then(serde_json::Value::as_array)
+            .expect("a list of findings")
+            .iter()
+            .map(|finding| format!("{}: {}", finding["code"], finding["message"]))
+            .collect()
+    }
+
+    #[test]
+    fn a_chapter_that_breaks_to_a_right_page_continues_on_the_next_page() {
+        let paragraphs: String = (0..14)
+            .map(|index| format!("<p>Paragraph {index} of the chapter, long enough to take a line or two of the page.</p>"))
+            .collect();
+        let html = format!(
+            "<style>@page {{ size: 300pt 300pt; margin: 30pt }}
+             @page :blank {{ @top-center {{ content: 'Blank' }} }}
+             body {{ font: 10pt/1.5 Archivo }} .chapter {{ break-before: right }}</style>
+             <p>Front matter.</p><section class='chapter'><h1>Chapter</h1>{paragraphs}</section>"
+        );
+        let pages = pages(&html);
+
+        // Front matter on page 1, a blank page 2, then the chapter on pages 3 and following.
+        assert!(pages.len() >= 4, "{pages:#?}");
+        assert!(pages[1].iter().any(|line| line.contains("Blank")), "{pages:#?}");
+        for page in &pages[2..] {
+            assert!(!page.iter().any(|line| line.contains("Blank")), "{pages:#?}");
+        }
+    }
+
+    #[test]
+    fn a_table_whose_last_row_ends_at_the_page_bottom_adds_no_page() {
+        let rows: String = (0..19)
+            .map(|index| {
+                format!("<tr><td>E-{index}</td><td>Fault {index}</td><td>Check the cable and restart the sensor.</td></tr>")
+            })
+            .collect();
+        // Moves the table down a little at a time, so that for some spacers its last row ends
+        // at the bottom of the page with only the cells' bottom borders past it.
+        for half_points in 0..=12_u8 {
+            let spacer = f32::from(half_points) / 2.0;
+            let html = format!(
+                "<style>@page {{ size: A5; margin: 50pt 40pt; @bottom-center {{ content: counter(page) }} }}
+                 body {{ margin: 0; font: 9.5pt/1.55 Archivo }}
+                 h2 {{ font-size: 11.5pt; line-height: 1.2; margin: 14pt 0 5pt; break-after: avoid }}
+                 p {{ margin: 0 0 8pt }}
+                 table {{ width: 100%; border-collapse: collapse }}
+                 th {{ text-align: left; font-size: 7pt; border-bottom: 1pt solid black; padding: 0 5pt 3pt }}
+                 td {{ padding: 3.5pt 5pt; border-bottom: 0.5pt solid #e5e5e5; vertical-align: top }}</style>
+                 <section><div style='height: {spacer}pt'></div>
+                 <p>Inspect the sensor every twelve months, or every six months on equipment that is washed down.</p>
+                 <h2>Fault codes</h2>
+                 <table><thead><tr><th>Code</th><th>Fault</th><th>Action</th></tr></thead>
+                 <tbody>{rows}</tbody></table></section>"
+            );
+            let pages = pages(&html);
+
+            // Every page holds rows: none is left with only the repeated header.
+            for page in &pages {
+                assert!(
+                    page.iter().any(|line| line.starts_with("E-")),
+                    "spacer {spacer}: {pages:#?}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn generated_text_and_footnotes_take_the_document_language_for_hyphens() {
+        let html = "<html lang='en'><style>@page { size: A5; margin: 40pt }
+               body { hyphens: auto; font: 10pt/1.5 Archivo }
+               .note { float: footnote }
+               a.see::after { content: ' (page ' target-counter(attr(href), page) ')' }
+               a.toc::before { content: target-text(attr(href)) }
+               a.toc::after { content: leader(dotted) target-counter(attr(href), page) }</style>
+             <p><a class='toc' href='#intro'></a></p>
+             <h1 id='intro'>Introduction</h1>
+             <p>Installation instructions follow.<span class='note'>A supporting footnote with
+               considerably elaborate vocabulary.</span> See <a class='see' href='#intro'>the
+               introduction</a>.</p></html>";
+        let findings = findings(html);
+
+        assert!(
+            !findings.iter().any(|finding| finding.contains("hyphens_without_language")),
+            "{findings:#?}"
+        );
+    }
+
+    #[test]
+    fn a_padded_table_cell_that_wraps_fits_in_its_row() {
+        let html = "<style>@page { size: A5 }
+               body { margin: 0; font: 9.5pt/1.55 Archivo, sans-serif }
+               table { width: 100%; border-collapse: collapse }
+               td { padding: 3.5pt 5pt; border-bottom: 0.5pt solid #e5e5e5; vertical-align: top }</style>
+             <table><tbody>
+               <tr><td>E-302</td><td>No bus termination</td>
+                 <td>Enable DIP switch 4 on the last sensor, then restart.</td></tr>
+               <tr><td>E-401</td><td>Battery fault</td><td>Replace the battery pack.</td></tr>
+             </tbody></table>";
+        let findings = findings(html);
+
+        assert!(
+            !findings.iter().any(|finding| finding.contains("overflows_parent")),
+            "{findings:#?}"
+        );
+        // The cell wraps, so its row is two lines tall and the next row starts below both.
+        let pages = pages(html);
+        assert_eq!(pages[0][1], "termination", "{pages:#?}");
+    }
+}

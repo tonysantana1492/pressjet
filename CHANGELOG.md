@@ -6,6 +6,19 @@ All notable changes are listed here. The format follows
 
 ## Unreleased
 
+### Fixed
+
+- HTML-to-PDF follows Chromium in more layouts. Form controls with a percentage width or height
+  take a share of their container instead of failing the render. Number, date and time inputs
+  become text fields, and other unprintable inputs are reported. Inline children of flex and grid
+  containers become items of their own. `auto` grid tracks take their content width beside `fr`
+  tracks. Wrapped text in a padded table cell keeps its row tall enough to hold it.
+- Pagination adds no blank page before the continuation of a section that starts on a right-hand
+  page, and no page holding only a table's repeated header when its last row ends at the bottom
+  of a page.
+- Footnote calls and generated text such as `target-counter()` take the document language, so
+  `hyphens: auto` no longer reports them as having none.
+
 ## 0.1.0-beta.12
 
 ### Added

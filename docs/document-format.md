@@ -430,7 +430,8 @@ When migrating, check these differences:
 ## Fillable fields
 
 Place a `field` inside a page or an untransformed, non-repeating view. Give it a name,
-a label, a kind and numeric width and height in points. Names use letters, digits, hyphens
+a label, a kind, and a width and height of 12 to 750 points or a percentage of the
+containing box. Names use letters, digits, hyphens
 or underscores. Field labels support Unicode. Text values and option labels use WinAnsi
 for editable appearances, including accents such as `é` and `ñ`. Text that does not fit
 the widget is clipped in its initial appearance.

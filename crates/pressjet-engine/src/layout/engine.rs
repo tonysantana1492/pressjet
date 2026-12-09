@@ -586,16 +586,18 @@ fn measure_text(
     known: Size<Option<f32>>,
     available: Size<AvailableSpace>,
 ) -> Size<f32> {
-    // The min-content width is the widest piece between two break opportunities, so text
-    // set at it breaks between words and never inside one.
-    let width = known.width.unwrap_or(match available.width {
+    // Taffy passes the known size of the border box but the space available to the content
+    // box, already less padding and border: the text breaks at the latter, as break_lines
+    // breaks it once the frame is known. The min-content width is the widest piece between two
+    // break opportunities, so text set at it breaks between words and never inside one.
+    let width = match available.width {
         AvailableSpace::Definite(width) => width,
         AvailableSpace::MaxContent => f32::INFINITY,
         AvailableSpace::MinContent if !node.lines_kept => {
             node.text.as_ref().map_or(0.0, |text| text.min_content_width())
         }
         AvailableSpace::MinContent => 0.0,
-    });
+    };
 
     let (natural_width, natural_height) = if node.lines_kept {
         let widest = node.lines.iter().map(|line| line.width).fold(0.0, f32::max);
