@@ -80,6 +80,8 @@ describe("document templates", () => {
       textTarget: "terms.title",
       footnoteCall: "1",
       columnSpan: 2,
+      sharedColumn: 1,
+      firstLine: { fontWeight: "bold" },
       rowSpan: 1,
       tableColumns: [1, "30%", "25pt"],
       tableHeaderId: "date",

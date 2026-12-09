@@ -157,6 +157,22 @@ class Style(TypedDict, total=False):
     """Where words may break across lines: ``manual`` (the default) only at the soft hyphens
     (U+00AD) the text holds, ``auto`` also at the syllables of the text's language (its own
     ``lang``, the nearest view's, or the document's). Inherited."""
+    wordSpacing: Length
+    """Extra advance of each word separator. Inherited."""
+    wordBreak: Literal["normal", "break-all", "keep-all"]
+    """``break-all`` breaks between any two letters; ``keep-all`` only between words, CJK text
+    included. Inherited."""
+    textIndent: Length
+    """How far a text's first line moves in: a length or a percentage of the text's width;
+    negative hangs it out. Inherited."""
+    whiteSpace: Literal["normal", "nowrap"]
+    """``nowrap``: lines do not break at the spaces of this text. Inherited."""
+    overflowWrap: Literal["normal", "break-word", "anywhere"]
+    """Whether a word wider than its line is broken to fit (``break-word``, ``anywhere``; the
+    default) or kept whole to overflow its box (``normal``, as in CSS). Inherited."""
+    visibility: Literal["visible", "hidden"]
+    """Hidden text is left out of the page, so it cannot be copied or found. Inherited, and a
+    descendant may set ``visible``."""
     fontFeatureSettings: dict[str, int]
     """OpenType features to switch on or set, by four-character tag: ``{"tnum": 1}`` turns
     tabular figures on, ``{"liga": 0}`` turns ligatures off. At most 16 tags, each from 0 to 99.
@@ -193,6 +209,9 @@ class Style(TypedDict, total=False):
     shadow past the document's mask budget is left out and reported as ``shadow_budget``. Not
     inherited."""
     position: Literal["relative", "absolute"]
+    zIndex: int
+    """The paint order of a positioned box among its siblings: negative under the flow,
+    positive over positioned boxes."""
     borderRadius: Length
     borderBottomLeftRadius: Length
     borderBottomRightRadius: Length
@@ -285,6 +304,9 @@ class DocumentProperties(TypedDict, total=False):
     facturX: str
     verification: VerificationSettings
     """A verification code in the margin of every page; it never covers content."""
+    shrinkToFit: bool
+    """Draw content wider than its page smaller, by one scale for the whole document and no less
+    than two thirds, as Chromium prints it."""
 
 
 PageSide = Literal["left", "right"]
@@ -361,6 +383,14 @@ class ViewProperties(BlockProperties, total=False):
     runningAlign: Literal["left", "right", "center", "justify"]
     footnoteArea: bool
     endnoteArea: bool
+    pageMargin: bool
+    """A box in the page's margin, as a CSS ``@page`` margin box: it keeps the page's own
+    geometry when the document shrinks to fit."""
+    sharedColumns: bool
+    """Children of this view's rows that name a ``sharedColumn`` start at the widest content of
+    that column across every row."""
+    sharedColumn: int
+    """The content-sized column this child of a row sits in, 0 to 255."""
     keepTogether: bool
     level: int
     """A heading's level, 1 to 6."""
@@ -378,6 +408,10 @@ class TextProperties(BlockProperties, total=False):
     footnoteCall: str
     footnoteBlock: bool
     endnoteReference: bool
+    firstLine: Style
+    """A style for the text's first line, as CSS ``::first-line``."""
+    sharedColumn: int
+    """The content-sized column this child of a row sits in, 0 to 255."""
     href: str
     pageNumberText: str
     keepTogether: bool
@@ -656,6 +690,10 @@ class FieldProperties(TypedDict, total=False):
     value: str | bool
     readOnly: bool
     required: bool
+    placeholder: str
+    """Drawn in a text field while it is empty; never the field's value."""
+    placeholderColor: tuple[float, float, float]
+    """The placeholder's RGB colour, 0 to 1 each; grey (#757575) when omitted."""
 
 
 class FieldNode(TypedDict):

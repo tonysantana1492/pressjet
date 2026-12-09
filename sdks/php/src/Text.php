@@ -17,6 +17,8 @@ final class Text extends Node
         'break',
         'pageNumberText',
         'floatExclusion',
+        'firstLine',
+        'sharedColumn',
         'keepWithNext',
         'keepTogether',
         'role',
