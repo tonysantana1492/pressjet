@@ -57,6 +57,50 @@ pub struct Span {
 }
 
 impl Span {
+    /// The span as the first line of its text shows it: the properties `over` sets, from a
+    /// `::first-line` style, in place of its own.
+    pub(crate) fn on_first_line(&self, over: &crate::layout::style::Style) -> Span {
+        let mut span = self.clone();
+        let fonts = fonts();
+        let (family, _, italic) = fonts.face_style(self.face);
+        let italic = italic || self.slanted;
+        if over.font_family.is_some() || over.font_weight.is_some() || over.italic.is_some() {
+            let weight = over.font_weight.unwrap_or(self.requested_weight);
+            let (face, slanted) = fonts.resolve(
+                over.font_family.unwrap_or(family),
+                weight,
+                over.italic.unwrap_or(italic),
+            );
+            (span.face, span.slanted, span.requested_weight) = (face, slanted, weight);
+        }
+        if let Some(size) = over.font_size {
+            // A line height set as a multiple keeps its ratio to the size.
+            span.line_height = over
+                .line_height
+                .and_then(|height| height.points(size))
+                .or_else(|| self.line_height.map(|height| height * size / self.size));
+            span.size = size;
+        } else if let Some(height) = over.line_height {
+            span.line_height = height.points(self.size);
+        }
+        if let Some(color) = over.color {
+            span.color = color;
+        }
+        if let Some(decoration) = over.decoration {
+            span.decoration = decoration;
+        }
+        if let Some(spacing) = over.letter_spacing {
+            span.letter_spacing = spacing;
+        }
+        if let Some(spacing) = over.word_spacing {
+            span.word_spacing = spacing;
+        }
+        if over.background.is_some() {
+            span.background = over.background;
+        }
+        span
+    }
+
     pub(super) fn is_leader(&self) -> bool {
         matches!(self.generated.as_deref(), Some(super::paged::GeneratedSpan::Leader))
     }
@@ -80,10 +124,21 @@ pub struct Glyph {
     pub start: u32,
     pub end: u32,
     pub whitespace: bool,
+    /// A no-break space: it is a space to justification, but ink to the end of a line, where
+    /// it stays, as CSS keeps it.
+    pub no_break: bool,
     pub discretionary: bool,
     /// Stands for a control or bidi formatting character: painted as a space, with no advance.
     pub control: bool,
     unsafe_to_break: bool,
+}
+
+impl Glyph {
+    /// Whether the glyph hangs past the end of a line, left out of its width: a space other
+    /// than a no-break one.
+    pub(crate) fn hangs(&self) -> bool {
+        self.whitespace && !self.no_break
+    }
 }
 
 // Paragraphs keep every glyph: the flags must fit in the padding of the numeric fields.
@@ -142,13 +197,27 @@ pub struct Line {
     align: TextAlign,
 }
 
-#[derive(Debug)]
 struct LineShape {
     glyphs: Vec<Glyph>,
     runs: Vec<Run>,
+    /// The text shaped as its first line shows it, whose spans the runs name, for a text with
+    /// a `::first-line` style.
+    styled: Option<Rc<Shaped>>,
     /// The text the glyphs of the last run stand for when that run is an ellipsis: its glyphs'
     /// byte ranges index this text, not the paragraph's.
     ellipsis: Option<&'static str>,
+}
+
+impl std::fmt::Debug for LineShape {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("LineShape")
+            .field("glyphs", &self.glyphs)
+            .field("runs", &self.runs)
+            .field("styled", &self.styled.is_some())
+            .field("ellipsis", &self.ellipsis)
+            .finish()
+    }
 }
 
 impl Line {
@@ -160,6 +229,36 @@ impl Line {
             || (paragraph.glyphs.as_slice(), paragraph.runs.as_slice(), self.glyphs.clone()),
             |shape| (shape.glyphs.as_slice(), shape.runs.as_slice(), 0..shape.glyphs.len()),
         )
+    }
+
+    /// The spans the line's runs name: the paragraph's, or, for a first line drawn in its
+    /// `::first-line` style, those of the text shaped in that style.
+    pub(super) fn spans<'a>(&'a self, paragraph: &'a Shaped) -> &'a [Span] {
+        self.reshaped
+            .as_ref()
+            .and_then(|shape| shape.styled.as_deref())
+            .map_or(&paragraph.spans, |styled| &styled.spans)
+    }
+
+    /// The first line of `styled`, the text shaped in its `::first-line` style, made the first
+    /// line of the paragraph: it covers the paragraph's glyphs up to `end`, and draws its own.
+    pub(super) fn first_of(line: &Line, styled: &Rc<Shaped>, end: usize) -> Line {
+        let (glyphs, runs, range) = line.content(styled);
+        let first = runs.partition_point(|run| run.glyphs.end <= range.start);
+        let mut shape = LineShape {
+            glyphs: glyphs[range.clone()].to_vec(),
+            runs: Vec::new(),
+            styled: Some(Rc::clone(styled)),
+            ellipsis: None,
+        };
+        for run in &runs[first..] {
+            let (start, stop) = (range.start.max(run.glyphs.start), range.end.min(run.glyphs.end));
+            if start >= stop {
+                break;
+            }
+            shape.runs.push(Run { glyphs: start - range.start..stop - range.start, ..run.clone() });
+        }
+        Line { glyphs: 0..end, reshaped: Some(Rc::new(shape)), ..line.clone() }
     }
 
     /// The text the ellipsis that ends the line draws: U+2026, or three periods in a face
@@ -469,6 +568,32 @@ impl Shaped {
         align: TextAlign,
         float: Option<FloatExclusion>,
         indent: f32,
+        choose: impl FnMut(usize, f32, &mut usize) -> Chosen,
+    ) -> Vec<Line> {
+        self.break_lines_from(width, align, float, indent, None, choose)
+    }
+
+    /// The lines of the text from glyph `from.0` on, the first at `from.1` down its box, as
+    /// [`Shaped::break_lines`] breaks them: what follows a first line set apart.
+    pub(super) fn lines_after(
+        &self,
+        width: f32,
+        align: TextAlign,
+        float: Option<FloatExclusion>,
+        from: (usize, f32),
+    ) -> Vec<Line> {
+        self.break_lines_from(width, align, float, 0.0, Some(from), |start, limit, next_break| {
+            greedy::next(&self.glyphs, &self.breaks, start, limit, next_break)
+        })
+    }
+
+    fn break_lines_from(
+        &self,
+        width: f32,
+        align: TextAlign,
+        float: Option<FloatExclusion>,
+        indent: f32,
+        from: Option<(usize, f32)>,
         mut choose: impl FnMut(usize, f32, &mut usize) -> Chosen,
     ) -> Vec<Line> {
         if self.runs.is_empty() {
@@ -480,9 +605,17 @@ impl Shaped {
         let mut lines = Vec::new();
         let mut start = 0;
         let mut next_break = 0;
+        if let Some((glyph, top)) = from {
+            (start, y) = (glyph.min(self.glyphs.len()), top);
+            next_break = self.breaks.partition_point(|opportunity| opportunity.glyph <= start);
+        }
 
         // Only a text's first line moves in by its indent.
-        let indent = indent.clamp(-width.abs().min(100_000.0), width.abs().min(100_000.0));
+        let indent = if from.is_some() {
+            0.0
+        } else {
+            indent.clamp(-width.abs().min(100_000.0), width.abs().min(100_000.0))
+        };
         while start < self.glyphs.len() {
             let inset = float.filter(|float| y < float.height).map_or(0.0, |float| float.width)
                 + if lines.is_empty() { indent } else { 0.0 };
@@ -652,7 +785,7 @@ impl Shaped {
         let (kept, inked) = loop {
             // Neither the spaces nor the hyphen that ended the line stay before the ellipsis.
             while end > start
-                && (self.glyphs[end - 1].whitespace || self.glyphs[end - 1].discretionary)
+                && (self.glyphs[end - 1].hangs() || self.glyphs[end - 1].discretionary)
             {
                 end -= 1;
             }
@@ -697,6 +830,7 @@ impl Shaped {
                     ..run.clone()
                 })
                 .collect(),
+            styled: None,
             ellipsis: None,
         });
         let first = shape.glyphs.len();
@@ -771,7 +905,8 @@ impl Shaped {
         let left = self.glyphs[range.start].start as usize;
         let right = self.glyphs[range.end - 1].end as usize;
         let first = self.runs.partition_point(|run| run.glyphs.end <= range.start);
-        let mut shape = LineShape { glyphs: Vec::new(), runs: Vec::new(), ellipsis: None };
+        let mut shape =
+            LineShape { glyphs: Vec::new(), runs: Vec::new(), styled: None, ellipsis: None };
         for run in &self.runs[first..] {
             let start = range.start.max(run.glyphs.start);
             let end = range.end.min(run.glyphs.end);
@@ -815,7 +950,7 @@ impl Shaped {
         let start = runs.partition_point(|run| run.glyphs.end <= range.start);
         let end = runs.partition_point(|run| run.glyphs.start < range.end);
         let whitespace =
-            glyphs[range.clone()].iter().rev().take_while(|glyph| glyph.whitespace).count();
+            glyphs[range.clone()].iter().rev().take_while(|glyph| glyph.hangs()).count();
         let trailing_start = range.end - whitespace;
         let levels = runs[start..end]
             .iter()
@@ -904,7 +1039,7 @@ pub(super) fn line_width(glyphs: &[Glyph], hyphen: bool) -> f32 {
     } else {
         glyphs
             .iter()
-            .rposition(|glyph| !glyph.whitespace && !glyph.discretionary)
+            .rposition(|glyph| !glyph.hangs() && !glyph.discretionary)
             .map_or(0, |last| last + 1)
     };
     glyphs[..end]
@@ -917,8 +1052,7 @@ pub(super) fn line_width(glyphs: &[Glyph], hyphen: bool) -> f32 {
 
 /// Spaces followed by ink are the only ones justification stretches.
 fn inner_spaces(glyphs: &[Glyph]) -> usize {
-    let Some(last_inked) =
-        glyphs.iter().rposition(|glyph| !glyph.whitespace && !glyph.discretionary)
+    let Some(last_inked) = glyphs.iter().rposition(|glyph| !glyph.hangs() && !glyph.discretionary)
     else {
         return 0;
     };
@@ -990,6 +1124,7 @@ fn shape_segment(
             start: (base + start) as u32,
             end: 0,
             whitespace: character.is_whitespace(),
+            no_break: matches!(character, '\u{a0}' | '\u{2007}' | '\u{202f}'),
             discretionary: false,
             control,
             unsafe_to_break: info.unsafe_to_break(),

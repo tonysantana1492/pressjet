@@ -48,7 +48,10 @@ The server admits up to one in-flight binary upload or render per worker.
   specificity, `!important`, inheritance, `inherit`. Selectors: type, class, id, attribute,
   descendant, child, `:first-child`, `:last-child`, `:only-child`, `:first-of-type`,
   `:last-of-type`, `:nth-*(an+b)`, `:empty`, `:not()` with a class or one of those
-  pseudo-classes, and `:is()` and `:where()` lists of compound selectors.
+  pseudo-classes, `:is()` and `:where()` lists of compound selectors, and `:has()` with
+  descendant or child (`>`) selectors. Pseudo-elements: `::before`, `::after`, `::marker`
+  (style and `content` of list markers), `::first-letter` and `::first-line` (the first line is
+  set in its own style and broken there, as Chromium does).
 - **Boxes.** Block flow with collapsing margins, inline formatting with nested spans, `<br>`,
   white-space collapsing, `display: flex` with its properties, `display: grid` with explicit
   `grid-template-columns` (`fr`, lengths, percentages, `auto`, `repeat()`), row heights in

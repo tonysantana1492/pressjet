@@ -713,6 +713,15 @@ impl Native<'_> {
     }
 }
 
+/// The computed style of a pseudo-element by the element it belongs to, with the text its
+/// `content` generates, if any.
+#[derive(Default)]
+pub struct PseudoStyles {
+    pub marker: HashMap<usize, (Computed, Option<String>)>,
+    pub first_letter: HashMap<usize, (Computed, Option<String>)>,
+    pub first_line: HashMap<usize, (Computed, Option<String>)>,
+}
+
 /// Runs one level of the recursive build on a stack that grows on demand. Nested markup is built
 /// level by level, and a caller's thread (an embedding application's, or a 2 MiB default one)
 /// may not have room for the deepest document the compiler accepts. The red zone is large
@@ -1249,6 +1258,8 @@ pub struct Context<'a> {
     pub clears_floats: &'a [bool],
     /// Elements taken out of the flow with `position: running(name)`, by name.
     pub notes: &'a HashMap<usize, usize>,
+    /// The `::marker`, `::first-letter` and `::first-line` styles by element.
+    pub pseudo: &'a PseudoStyles,
     pub note_calls: &'a [HashMap<String, Declared>],
     pub note_markers: &'a [HashMap<String, Declared>],
     pub endnote_calls: &'a [HashMap<String, Declared>],
@@ -1391,6 +1402,56 @@ fn shown_value(control: &str, value: &str) -> String {
         _ => return value.to_owned(),
     };
     shown.unwrap_or_default()
+}
+
+/// Sets the first letter of a run, with any punctuation before it, in a span of `style`, as
+/// `::first-letter` styles it. Returns whether the run starts with text to split.
+fn split_first_letter(run: &mut Vec<Inline>, style: &Map<String, Value>, source: usize) -> bool {
+    for index in 0..run.len() {
+        match &mut run[index] {
+            Inline::Text(text) => {
+                let Some(start) = text.find(|c: char| !c.is_whitespace()) else { continue };
+                let mut end = start;
+                for character in text[start..].chars() {
+                    end += character.len_utf8();
+                    if character.is_alphanumeric() {
+                        break;
+                    }
+                }
+                let (before, rest) = (text[..start].to_owned(), text[end..].to_owned());
+                let letter = Inline::Span {
+                    style: style.clone(),
+                    href: None,
+                    lang: None,
+                    children: vec![Inline::Text(text[start..end].to_owned())],
+                    source,
+                };
+                let parts: Vec<Inline> = [
+                    (!before.is_empty()).then(|| Inline::Text(before)),
+                    Some(letter),
+                    (!rest.is_empty()).then(|| Inline::Text(rest)),
+                ]
+                .into_iter()
+                .flatten()
+                .collect();
+                run.splice(index..=index, parts);
+                return true;
+            }
+            Inline::Span { children, .. } => {
+                if split_first_letter(children, style, source) {
+                    return true;
+                }
+                if children
+                    .iter()
+                    .any(|child| !matches!(child, Inline::Text(text) if text.trim().is_empty()))
+                {
+                    return false;
+                }
+            }
+            _ => return false,
+        }
+    }
+    false
 }
 
 /// What Chromium prints in an empty date or time control.
@@ -2636,6 +2697,20 @@ impl<'a> Context<'a> {
         if run.is_empty() {
             return;
         }
+        // Whether this text opens its block, so that its first letter and line are the block's.
+        let first = output.is_empty();
+
+        if first && let Some((letter, _)) = self.pseudo.first_letter.get(&parent) {
+            let mut native =
+                Native { style: Map::new(), computed: letter, root_size: self.root_size };
+            text_style(letter, Some(&self.computed[parent]), &mut native);
+            if let Some(background) =
+                letter.get("background-color").filter(|color| *color != "transparent")
+            {
+                native.set("backgroundColor", json!(background));
+            }
+            split_first_letter(run, &native.style, parent);
+        }
 
         if run.iter().any(contains_image) {
             let items = std::mem::take(run);
@@ -2731,7 +2806,17 @@ impl<'a> Context<'a> {
                 properties.insert("pageNumberText".into(), Value::String(template));
                 output.push(node("text", properties, Vec::new()));
             } else {
-                output.push(node("text", Map::new(), children));
+                let mut properties = Map::new();
+                // The engine knows where the first line ends: it is given the line's style.
+                if first && let Some((line, _)) = self.pseudo.first_line.get(&parent) {
+                    let mut native =
+                        Native { style: Map::new(), computed: line, root_size: self.root_size };
+                    text_style(line, Some(&self.computed[parent]), &mut native);
+                    if !native.style.is_empty() {
+                        properties.insert("firstLine".into(), Value::Object(native.style));
+                    }
+                }
+                output.push(node("text", properties, children));
             }
         }
     }
@@ -3627,15 +3712,23 @@ impl<'a> Context<'a> {
 
         let kind = computed.get("list-style-type").unwrap_or("disc").to_owned();
         let number = self.item_number(index);
-        let marker = list_marker(&kind).map(|marker| marker(number));
+        // `::marker` styles the marker, and its `content` replaces it with text.
+        let pseudo = self.pseudo.marker.get(&index);
+        let content = pseudo.and_then(|(_, content)| content.clone());
+        let marker_style = pseudo.map_or_else(Map::new, |(style, _)| {
+            let mut native =
+                Native { style: Map::new(), computed: style, root_size: self.root_size };
+            text_style(style, Some(&computed), &mut native);
+            native.style
+        });
+        let shape = content.is_none() && matches!(kind.as_str(), "disc" | "circle" | "square");
+        let marker = content.clone().or_else(|| list_marker(&kind).map(|marker| marker(number)));
         let mut children = Vec::new();
 
         if let Some(marker) = marker {
             if computed.get("list-style-position") == Some("inside") {
-                body.insert(
-                    0,
-                    node("text", with_style(Map::new()), vec![Value::String(format!("{marker} "))]),
-                );
+                let text = if content.is_some() { marker } else { format!("{marker} ") };
+                body.insert(0, node("text", with_style(marker_style), vec![Value::String(text)]));
             } else {
                 // The marker sits outside the item, right-aligned, a space before the content.
                 let indent = parent
@@ -3646,8 +3739,8 @@ impl<'a> Context<'a> {
                         Length::Points(points) => points,
                         _ => 30.0,
                     });
-                let size = computed.font_size;
-                let shape = matches!(kind.as_str(), "disc" | "circle" | "square");
+                let marker_computed = pseudo.map_or(&computed, |(style, _)| style);
+                let size = marker_computed.font_size;
                 let mut label = Map::new();
                 let mut properties;
 
@@ -3658,7 +3751,7 @@ impl<'a> Context<'a> {
                     // the x-height of the first line, seven tenths of an em before the content.
                     let line = line_height(&computed);
                     let diameter = round(size * 0.32);
-                    let color = computed.get("color").unwrap_or("#000000").to_owned();
+                    let color = marker_computed.get("color").unwrap_or("#000000").to_owned();
 
                     label.insert("left".into(), json!(round(-(size * 0.7) - diameter)));
                     label.insert(
@@ -3693,11 +3786,19 @@ impl<'a> Context<'a> {
                     label.insert("left".into(), json!(round(-indent.max(size))));
                     label.insert("top".into(), json!(0));
                     label.insert("width".into(), json!(round(indent.max(size))));
-                    label.insert("paddingRight".into(), json!(round(size * 0.3)));
                     label.insert("textAlign".into(), json!("right"));
+                    label.extend(marker_style);
                     properties = with_style(label);
                     properties.insert("role".into(), json!("label"));
-                    children.push(node("text", properties, vec![Value::String(marker)]));
+                    // As in Chromium, the marker ends with a space of its own font, kept at the
+                    // end of the right-aligned line as a no-break space.
+                    let text = if content.is_some() {
+                        let kept = marker.trim_end().len();
+                        format!("{}{}", &marker[..kept], "\u{a0}".repeat(marker.len() - kept))
+                    } else {
+                        format!("{marker}\u{a0}")
+                    };
+                    children.push(node("text", properties, vec![Value::String(text)]));
                 }
             }
         }

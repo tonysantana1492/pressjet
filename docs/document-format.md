@@ -50,6 +50,8 @@ sets `shrinkToFit`.
 - **`page`** is a template, not a single sheet: its content flows onto as many pages of the same size
   and style as it needs. `size` is `LETTER` (default, 612 × 792 pt), `A4`, `LEGAL` or `A5`,
   optionally followed by `landscape`, or a width and a height (`"210mm 297mm"`).
+- A `text` node's `firstLine` is a style for its first line, as CSS `::first-line` gives one:
+  the first line is broken and drawn in it, and the rest of the text after it as before.
 - **`text`** children are strings, or nested `text` nodes that act as spans with their own style
   (bold words in a sentence). Text inherits `color`, `fontFamily`, `fontSize`, `fontWeight`,
   `letterSpacing`, `lineHeight`, `textAlign`, `textWrap`, `hyphens`, `fontFeatureSettings`,

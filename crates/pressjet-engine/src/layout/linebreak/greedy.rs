@@ -19,7 +19,7 @@ pub(in crate::layout) fn next(
     let mut last_break = None;
     for (cursor, glyph) in glyphs.iter().enumerate().skip(start) {
         let next_advance = advance + if glyph.discretionary { 0.0 } else { glyph.advance };
-        let next_inked = if glyph.whitespace || glyph.discretionary { inked } else { next_advance };
+        let next_inked = if glyph.hangs() || glyph.discretionary { inked } else { next_advance };
         if next_inked > limit && cursor > start && glyphs[cursor - 1].start != glyph.start {
             if let Some((end, width, hyphen, resume)) = last_break {
                 *next_break = resume;

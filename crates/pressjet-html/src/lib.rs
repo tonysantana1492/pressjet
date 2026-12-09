@@ -382,14 +382,22 @@ fn compile_within(
         author_text.iter().map(|text| css::split(text, &mut diagnostics)).collect();
     let mut nths = Vec::new();
     let mut excluded_classes = Vec::new();
+    let mut has = Vec::new();
     let rewritten: Vec<selectors::Rewritten> = splits
         .iter()
         .map(|split| {
-            selectors::rewrite(&split.rules, &mut nths, &mut excluded_classes, &mut diagnostics)
+            selectors::rewrite(
+                &split.rules,
+                &mut nths,
+                &mut excluded_classes,
+                &mut has,
+                &mut diagnostics,
+            )
         })
         .collect();
 
     selectors::mark(&mut elements, &nths, &excluded_classes, &mut budget);
+    selectors::mark_has(&mut elements, &has, &mut budget);
 
     let marked = |marker: &str| {
         rewritten.iter().any(|sheet| {
@@ -401,6 +409,9 @@ fn compile_within(
                 &sheet.footnote_marker,
                 &sheet.endnote_call,
                 &sheet.endnote_marker,
+                &sheet.marker,
+                &sheet.first_letter,
+                &sheet.first_line,
             ]
             .iter()
             .any(|text| text.contains(marker))
@@ -421,6 +432,9 @@ fn compile_within(
     };
     let mut before = pseudo(rewritten.iter().any(|sheet| !sheet.before.is_empty()));
     let mut after = pseudo(rewritten.iter().any(|sheet| !sheet.after.is_empty()));
+    let mut marker = pseudo(rewritten.iter().any(|sheet| !sheet.marker.is_empty()));
+    let mut first_letter = pseudo(rewritten.iter().any(|sheet| !sheet.first_letter.is_empty()));
+    let mut first_line = pseudo(rewritten.iter().any(|sheet| !sheet.first_line.is_empty()));
     let mut order = 0;
     let element_index = css::ElementIndex::new(&elements);
 
@@ -449,7 +463,13 @@ fn compile_within(
             &mut order,
             &mut budget,
         );
-        for (rules, declared) in [(&sheet.before, &mut before), (&sheet.after, &mut after)] {
+        for (rules, declared) in [
+            (&sheet.before, &mut before),
+            (&sheet.after, &mut after),
+            (&sheet.marker, &mut marker),
+            (&sheet.first_letter, &mut first_letter),
+            (&sheet.first_line, &mut first_line),
+        ] {
             if !rules.is_empty() {
                 css::cascade(
                     &css::author_stylesheet(rules),
@@ -477,8 +497,66 @@ fn compile_within(
         return Err(diagnostics);
     }
 
-    let mut computed =
-        build::compute(&elements, &declared, default_font_family, &mut diagnostics, &mut budget);
+    // `::marker`, `::first-letter` and `::first-line` are computed as children of the element
+    // they belong to, so they inherit from it and read its units as an element's style does.
+    let pseudo_rules = [&marker, &first_letter, &first_line];
+    let virtual_children: Vec<(usize, usize)> = pseudo_rules
+        .iter()
+        .enumerate()
+        .flat_map(|(kind, rules)| {
+            rules
+                .iter()
+                .enumerate()
+                .filter(|(_, declared)| !declared.is_empty())
+                .map(move |(index, _)| (kind, index))
+        })
+        .collect();
+    let (mut computed, pseudo_styles) = if virtual_children.is_empty() {
+        let computed = build::compute(
+            &elements,
+            &declared,
+            default_font_family,
+            &mut diagnostics,
+            &mut budget,
+        );
+        (computed, Vec::new())
+    } else {
+        let mut all_elements = elements.clone();
+        let mut all_declared = declared.clone();
+        for &(kind, index) in &virtual_children {
+            all_elements.push(dom::Element {
+                name: String::new(),
+                attributes: Vec::new(),
+                parent: Some(index),
+                svg: None,
+                previous: None,
+                children: Vec::new(),
+                line: elements[index].line,
+            });
+            all_declared.push(pseudo_rules[kind][index].clone());
+        }
+        let mut computed = build::compute(
+            &all_elements,
+            &all_declared,
+            default_font_family,
+            &mut diagnostics,
+            &mut budget,
+        );
+        let virtual_styles = computed.split_off(elements.len());
+        (computed, virtual_styles)
+    };
+    let mut pseudo = build::PseudoStyles::default();
+    for (&(kind, index), style) in virtual_children.iter().zip(pseudo_styles) {
+        let content = pseudo_rules[kind][index]
+            .get("content")
+            .and_then(|content| build::generated(&content.value, &elements[index]));
+        let target = match kind {
+            0 => &mut pseudo.marker,
+            1 => &mut pseudo.first_letter,
+            _ => &mut pseudo.first_line,
+        };
+        target.insert(index, (style, content));
+    }
 
     if budget.spent() {
         too_many_styles(&mut diagnostics);
@@ -756,6 +834,7 @@ fn compile_within(
         svg_rasters: svg::Rasters::new(&elements),
         list_items_before: Default::default(),
         sources: recording.is_some(),
+        pseudo: &pseudo,
     };
     let built = build::NodeBudget::start(node_limit);
     let named = computed.iter().any(|style| style.get("page").is_some_and(|name| name != "auto"));
@@ -1972,9 +2051,11 @@ mod tests {
              <ol><li>a<li style='display: block'>b<p style='display: list-item'>c</p><li>d</ol>
              <ol start=2><li>a<li><ol start=9><li>inner<li>inner</ol><li>c</ol>",
         );
+        // Each marker ends with a no-break space, the gap before its item.
         let numbers: Vec<&str> = all(&body, &|node| node["properties"]["role"] == "label")
             .iter()
             .filter_map(|label| label["children"][0].as_str())
+            .map(|number| number.trim_end_matches('\u{a0}'))
             .collect();
 
         assert_eq!(
@@ -4354,5 +4435,67 @@ mod tests {
         let (body, _) = compiled("<p>Shown</p><p hidden>Secret</p><div hidden><p>Also</p></div>");
 
         assert_eq!(strings(&body), ["Shown"], "{body}");
+    }
+
+    #[test]
+    fn marker_pseudo_elements_style_and_replace_list_markers() {
+        let (body, codes) = compiled(
+            "<style>ol li::marker { color: #ff0000; font-weight: bold } \
+             ul li::marker { content: '→ '; color: #0000ff }</style>\
+             <ol><li>One</li></ol><ul><li>Two</li></ul>",
+        );
+        let labels = all(&body, &|node| node["properties"]["role"] == "label");
+
+        assert!(codes.iter().all(|code| !code.contains("marker")), "{codes:?}");
+        assert_eq!(labels.len(), 2, "{body}");
+        assert_eq!(labels[0]["properties"]["style"]["color"], "#ff0000", "{body}");
+        assert_eq!(labels[0]["properties"]["style"]["fontWeight"], json!(700), "{body}");
+        // A marker with content is that text, in its own colour, in place of the bullet.
+        assert_eq!(labels[1]["children"], json!(["→\u{a0}"]), "{body}");
+        assert_eq!(labels[1]["properties"]["style"]["color"], "#0000ff", "{body}");
+    }
+
+    #[test]
+    fn first_letter_styles_the_first_letter_and_first_line_is_written_for_the_engine() {
+        let (body, codes) = compiled(
+            "<style>p { font-size: 12pt } p.drop::first-letter { font-size: 2em; color: #0000ff } \
+             p.lead::first-line { font-weight: bold; color: #ff0000 }</style>\
+             <p class='drop'>“Hello world</p><p class='lead'>First line of text</p>",
+        );
+
+        assert!(codes.iter().all(|code| !code.contains("first-")), "{codes:?}");
+        // The letter, with the punctuation before it, is a span of its own.
+        let letters = all(&body, &|node| node["properties"]["style"]["color"] == "#0000ff");
+        assert_eq!(letters.len(), 1, "{body}");
+        assert_eq!(letters[0]["children"], json!(["“H"]), "{body}");
+        assert_eq!(letters[0]["properties"]["style"]["fontSize"], json!(24.0), "{body}");
+        // The first line's style goes to the engine, which knows where the line ends.
+        let lead = all(&body, &|node| node["properties"].get("firstLine").is_some());
+        assert_eq!(lead.len(), 1, "{body}");
+        assert_eq!(lead[0]["properties"]["firstLine"]["fontWeight"], json!(700), "{body}");
+        assert_eq!(lead[0]["properties"]["firstLine"]["color"], "#ff0000", "{body}");
+    }
+
+    #[test]
+    fn has_matches_elements_by_their_children_and_descendants() {
+        let (body, codes) = compiled(
+            "<style>div:has(> b) { color: #ff0000 } li:has(.done) { color: #00ff00 } \
+             section:has(h2) p { color: #0000ff }</style>\
+             <div><b>Bold</b></div><div><i><b>Deep</b></i></div>\
+             <ul><li>Open</li><li><span class='done'>Closed</span></li></ul>\
+             <section><h2>Title</h2><p>Para</p></section><section><p>Plain</p></section>",
+        );
+        let colored = |color: &str| {
+            all(&body, &|node| node["properties"]["style"]["color"] == color)
+                .iter()
+                .flat_map(|node| strings(&json!({ "layout": node })))
+                .collect::<Vec<_>>()
+        };
+
+        assert!(codes.iter().all(|code| !code.starts_with("ignored_css")), "{codes:?}");
+        // `>` asks for a child; without it any descendant counts.
+        assert_eq!(colored("#ff0000"), ["Bold"], "{body}");
+        assert_eq!(colored("#00ff00"), ["Closed"], "{body}");
+        assert_eq!(colored("#0000ff"), ["Para"], "{body}");
     }
 }

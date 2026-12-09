@@ -291,6 +291,8 @@ pub struct TextBlock {
     shaped: OnceCell<Shaped>,
     broken: RefCell<Vec<Broken>>,
     float: Option<super::text::FloatExclusion>,
+    /// A `::first-line` style, and the text shaped in it, made the first time it is needed.
+    first_line: Option<(Box<Style>, OnceCell<Rc<Shaped>>)>,
 }
 
 /// The spans of a text block, wherever the block keeps them. Shaping the block while this is
@@ -323,7 +325,29 @@ impl TextBlock {
             shaped: OnceCell::new(),
             broken: RefCell::new(Vec::new()),
             float,
+            first_line: None,
         }
+    }
+
+    /// The text with a `::first-line` style for the line it starts with.
+    fn with_first_line(
+        spans: Vec<Span>,
+        float: Option<super::text::FloatExclusion>,
+        style: Style,
+    ) -> Self {
+        Self {
+            first_line: Some((Box::new(style), OnceCell::new())),
+            ..Self::with_float(spans, float)
+        }
+    }
+
+    /// The text shaped as its first line shows it, for a text with a `::first-line` style.
+    fn first_line_shaped(&self) -> Option<&Rc<Shaped>> {
+        let (style, shaped) = self.first_line.as_ref()?;
+        Some(shaped.get_or_init(|| {
+            let spans = self.spans().iter().map(|span| span.on_first_line(style)).collect();
+            Rc::new(Shaped::new(spans))
+        }))
     }
 
     /// The narrowest width the text takes without breaking inside a word.
@@ -379,7 +403,34 @@ impl TextBlock {
                     .map_or(0.0, |float| float.width)
                     + if index == 0 { indent } else { 0.0 }
             };
-            let mut lines = self.shaped().lines_wrapped(width, align, wrap, self.float, indent);
+            let mut lines = match self.first_line_shaped() {
+                // The first line is broken in its own style, and the rest of the text after it.
+                Some(styled) => {
+                    let first = styled.lines_wrapped(width, align, wrap, self.float, indent);
+                    match first.first() {
+                        Some(line) => {
+                            let shaped = self.shaped();
+                            let byte = styled
+                                .glyphs
+                                .get(line.glyphs.end)
+                                .map_or(shaped.text.len(), |glyph| glyph.start as usize);
+                            let end = shaped
+                                .glyphs
+                                .partition_point(|glyph| (glyph.start as usize) < byte);
+                            let mut lines = vec![Line::first_of(line, styled, end)];
+                            lines.extend(shaped.lines_after(
+                                width,
+                                align,
+                                self.float,
+                                (end, line.y + line.height),
+                            ));
+                            lines
+                        }
+                        None => Vec::new(),
+                    }
+                }
+                None => self.shaped().lines_wrapped(width, align, wrap, self.float, indent),
+            };
             if let Some(LineClamp { max, overflow }) = clamp {
                 // The ellipsis fits in the room the last line kept had beside a float.
                 let last = usize::from(max).saturating_sub(1);
@@ -444,7 +495,11 @@ impl TextBlock {
     /// Whether `other` takes exactly the room this text takes at every width (see
     /// [`Shaped::breaks_like`]).
     fn lays_out_like(&self, other: &TextBlock) -> bool {
-        self.float.is_none() && other.float.is_none() && self.shaped().breaks_like(other.shaped())
+        self.float.is_none()
+            && other.float.is_none()
+            && self.first_line.is_none()
+            && other.first_line.is_none()
+            && self.shaped().breaks_like(other.shaped())
     }
 }
 
@@ -522,6 +577,7 @@ pub(crate) fn properties_of(kind: &str) -> Option<&'static [&'static str]> {
             "breakSide",
             "style",
             "sharedColumn",
+            "firstLine",
             "pageNumberText",
             "namedStrings",
             "marginContent",
@@ -1976,6 +2032,17 @@ impl<'a> Builder<'a> {
                             })
                     })
                     .transpose()?;
+                let first_line = properties
+                    .get("firstLine")
+                    .map(|value| {
+                        let container = Container { width: 0.0, height: 0.0 };
+                        value
+                            .as_object()
+                            .ok_or_else(|| "firstLine must be a style object".to_owned())
+                            .and_then(|style| Style::resolve(Some(style), container))
+                            .map_err(|reason| self.at(reason, "/properties/firstLine"))
+                    })
+                    .transpose()?;
                 node.text = Some(if let Some(float) = float {
                     if node.numbered {
                         return Err(self.at(
@@ -1983,7 +2050,12 @@ impl<'a> Builder<'a> {
                             "/properties/floatExclusion",
                         ));
                     }
-                    Rc::new(TextBlock::with_float(spans, Some(float)))
+                    Rc::new(match first_line {
+                        Some(style) => TextBlock::with_first_line(spans, Some(float), style),
+                        None => TextBlock::with_float(spans, Some(float)),
+                    })
+                } else if let Some(style) = first_line {
+                    Rc::new(TextBlock::with_first_line(spans, None, style))
                 } else {
                     self.text_block(spans)
                 });

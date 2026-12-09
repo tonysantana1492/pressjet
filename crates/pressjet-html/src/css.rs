@@ -1229,6 +1229,19 @@ pub fn cell_width_hint(value: &str) -> Option<Length> {
 }
 
 /// The element interface simplecss matches selectors against.
+/// Which elements a selector, as the rewritten style sheets write it, matches; `None` when the
+/// selector cannot be read.
+pub fn matching(selector: &str, elements: &[crate::dom::Element]) -> Option<Vec<bool>> {
+    let selector = Selector::parse(selector)?;
+    Some(
+        (0..elements.len())
+            .map(|index| {
+                !elements[index].name.is_empty() && selector.matches(&Matched { index, elements })
+            })
+            .collect(),
+    )
+}
+
 #[derive(Clone)]
 pub struct Matched<'a> {
     pub index: usize,

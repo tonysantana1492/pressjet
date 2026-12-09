@@ -112,7 +112,7 @@ fn segment(
         } else {
             (range.start..glyph)
                 .rev()
-                .find(|&index| !glyphs[index].whitespace && !glyphs[index].discretionary)
+                .find(|&index| !glyphs[index].hangs() && !glyphs[index].discretionary)
                 .map_or(range.start, |last| last + 1)
         };
         Node { glyph, hyphen, inked_end, demerits: f64::INFINITY, previous: 0 }

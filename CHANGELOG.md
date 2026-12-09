@@ -50,6 +50,10 @@ All notable changes are listed here. The format follows
   scale, no smaller than two thirds; page size, margins and `@page` margin boxes stay), through
   the new document property `shrinkToFit`, which the HTML compiler sets, and the view property
   `pageMargin`.
+- `:has()`, `::marker`, `::first-letter` and `::first-line` are read, as Chromium sets them; the
+  engine breaks and draws a text's first line in its own style (native `firstLine`). A no-break
+  space at the end of a line keeps its width, as CSS keeps it, so list markers sit where
+  Chromium puts them.
 - `word-spacing`, `word-break: break-all` and `keep-all`, `text-indent` in percentages and
   hanging negative values, and `z-index` on positioned boxes are read, through the new native
   styles `wordSpacing`, `wordBreak`, `textIndent` and `zIndex`.

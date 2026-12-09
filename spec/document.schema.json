@@ -1511,6 +1511,10 @@
               "type": "integer", "minimum": 0, "maximum": 255,
               "description": "The content-sized column this child of a row sits in, when the rows' parent view sets sharedColumns."
             },
+            "firstLine": {
+              "type": "object",
+              "description": "A style for the text's first line, as CSS ::first-line: the line is broken and drawn in it."
+            },
             "pageNumberText": {
               "type": "string",
               "description": "Replaces the children with this template; {pageNumber} and {totalPages} are filled in."

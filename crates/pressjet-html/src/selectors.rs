@@ -37,6 +37,9 @@ pub struct Rewritten {
     pub footnote_marker: String,
     pub endnote_call: String,
     pub endnote_marker: String,
+    pub marker: String,
+    pub first_letter: String,
+    pub first_line: String,
 }
 
 fn parse_nth(text: &str) -> Option<(i32, i32)> {
@@ -70,10 +73,18 @@ pub const MAXIMUM_MARKERS: usize = 64;
 
 /// Rewrites one selector; `None` when it uses something that cannot be matched, with `capped`
 /// set when that is a structural pseudo-class past [`MAXIMUM_MARKERS`].
+/// A `:has()` the style sheets use: the selectors it holds, each with whether it asks for a child
+/// (`>`) rather than any descendant. The elements it matches carry `data-pj-has{index}`.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Has {
+    pub relatives: Vec<(String, bool)>,
+}
+
 fn selector(
     text: &str,
     nths: &mut Vec<Nth>,
     excluded_classes: &mut Vec<String>,
+    has: &mut Vec<Has>,
     capped: &mut bool,
 ) -> Option<String> {
     let mut out = String::with_capacity(text.len());
@@ -172,6 +183,36 @@ fn selector(
                 };
                 format!("[data-pj-not-class-{index}]")
             }
+            "has" => {
+                // Each selector inside is rewritten as a whole one is; a marker stands for the
+                // elements with a child or descendant it matches.
+                let mut relatives = Vec::new();
+                for relative in selector_list(argument.as_deref()?) {
+                    let relative = relative.trim();
+                    let (child, relative) = match relative.strip_prefix('>') {
+                        Some(rest) => (true, rest.trim()),
+                        None => (false, relative),
+                    };
+                    if relative.is_empty() || relative.starts_with(['+', '~']) {
+                        return None;
+                    }
+                    let rewritten = selector(relative, nths, excluded_classes, has, capped)?;
+                    relatives.push((rewritten, child));
+                }
+                let wanted = Has { relatives };
+                let index = match has.iter().position(|known| *known == wanted) {
+                    Some(index) => index,
+                    None if has.len() < MAXIMUM_MARKERS => {
+                        has.push(wanted);
+                        has.len() - 1
+                    }
+                    None => {
+                        *capped = true;
+                        return None;
+                    }
+                };
+                format!("[data-pj-has{index}]")
+            }
             "link" | "visited" => String::new(),
             _ => return None,
         };
@@ -267,6 +308,7 @@ pub fn rewrite(
     rules: &str,
     nths: &mut Vec<Nth>,
     excluded_classes: &mut Vec<String>,
+    has: &mut Vec<Has>,
     diagnostics: &mut Diagnostics,
 ) -> Rewritten {
     let mut rewritten = Rewritten::default();
@@ -279,7 +321,7 @@ pub fn rewrite(
 
         rest = &rest[(close + 1).min(rest.len())..];
 
-        let mut groups: [Vec<String>; 7] = Default::default();
+        let mut groups: [Vec<String>; 10] = Default::default();
 
         for part in selector_list(prelude) {
             let part = part.trim();
@@ -297,6 +339,11 @@ pub fn rewrite(
                 ("::footnote-marker", 4),
                 ("::endnote-call", 5),
                 ("::endnote-marker", 6),
+                ("::marker", 7),
+                ("::first-letter", 8),
+                (":first-letter", 8),
+                ("::first-line", 9),
+                (":first-line", 9),
             ]
             .iter()
             .find_map(|(suffix, bucket)| part.strip_suffix(suffix).map(|base| (base, *bucket)))
@@ -316,7 +363,7 @@ pub fn rewrite(
             let rewritten = expanded.and_then(|selectors| {
                 selectors
                     .iter()
-                    .map(|base| selector(base, nths, excluded_classes, &mut capped))
+                    .map(|base| selector(base, nths, excluded_classes, has, &mut capped))
                     .collect::<Option<Vec<_>>>()
             });
 
@@ -345,6 +392,9 @@ pub fn rewrite(
             &mut rewritten.footnote_marker,
             &mut rewritten.endnote_call,
             &mut rewritten.endnote_marker,
+            &mut rewritten.marker,
+            &mut rewritten.first_letter,
+            &mut rewritten.first_line,
         ];
 
         for (selectors, target) in groups.iter().zip(targets) {
@@ -374,6 +424,44 @@ fn matches(a: i32, b: i32, index: i32) -> bool {
 /// the children of each element.
 /// Each attribute added is charged to the budget; once it is spent marking stops, and the caller
 /// refuses the document.
+/// Gives each element the `:has()` markers it matches: one of its children, or, for a selector
+/// without `>`, one of its descendants, matches a selector the `:has()` holds. Called after the
+/// structural markers, which those selectors may name, are set.
+pub fn mark_has(elements: &mut [Element], has: &[Has], budget: &mut StyleBudget) {
+    for (index, rule) in has.iter().enumerate() {
+        let mut found = vec![false; elements.len()];
+        for (relative, child) in &rule.relatives {
+            let Some(matched) = crate::css::matching(relative, elements) else { continue };
+            for (element, matches) in matched.into_iter().enumerate() {
+                if !matches {
+                    continue;
+                }
+                let mut ancestor = elements[element].parent;
+                while let Some(parent) = ancestor {
+                    if found[parent] && !child {
+                        break;
+                    }
+                    found[parent] = true;
+                    if *child {
+                        break;
+                    }
+                    ancestor = elements[parent].parent;
+                }
+            }
+        }
+        let name = format!("data-pj-has{index}");
+        for (element, matched) in elements.iter_mut().zip(found) {
+            if matched {
+                if budget.spent() {
+                    return;
+                }
+                budget.charge(PROPERTY_COST + name.len());
+                element.attributes.push((name.clone(), String::new()));
+            }
+        }
+    }
+}
+
 /// The markers `:empty` and `:not(:empty)` are rewritten to.
 pub const EMPTY: &str = "data-pj-empty";
 pub const FILLED: &str = "data-pj-filled";

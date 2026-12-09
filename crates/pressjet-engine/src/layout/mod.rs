@@ -3227,4 +3227,24 @@ mod chromium_parity {
             "{text}"
         );
     }
+
+    #[test]
+    fn first_line_sets_the_first_line_in_its_own_style_and_breaks_it_there() {
+        let html =
+            "<!doctype html><style>body { margin: 0; font: 10pt Archivo } div { width: 150pt }
+             p { margin: 0 } p.lead::first-line { font-size: 15pt; color: #ff0000 }</style>
+             <div><p class='lead'>Words that wrap onto several lines in this narrow box</p>
+             <p>Words that wrap onto several lines in this narrow box</p></div>";
+        // As Chromium sets them: the larger first line holds one word fewer, and the rest of the
+        // text follows at its own size.
+        assert_eq!(
+            pages(html)[0],
+            [
+                "Words that wrap onto",
+                "several lines in this narrow box",
+                "Words that wrap onto several",
+                "lines in this narrow box",
+            ]
+        );
+    }
 }
