@@ -1,6 +1,6 @@
 {
   "name": "pressjet",
-  "version": "0.1.0-beta.11",
+  "version": "0.1.0-beta.12",
   "description": "Create, check, preview, merge and sign PDFs (invoices, reports, contracts, statements) from JSON documents or reusable templates, with a local MCP server and skill.",
   "author": {
     "name": "PressJet",
@@ -28,7 +28,7 @@
       "args": [
         "--yes",
         "--ignore-scripts",
-        "--package=pressjet@0.1.0-beta.11",
+        "--package=pressjet@0.1.0-beta.12",
         "pressjet",
         "mcp"
       ]

@@ -11,12 +11,12 @@
 #      and the pressjet-pdf Agent Skill.
 #
 # Settings, as environment variables:
-#   PRESSJET_VERSION    release tag to install (default v0.1.0-beta.11)
+#   PRESSJET_VERSION    release tag to install (default v0.1.0-beta.12)
 #   PRESSJET_BIN_DIR    where the pressjet link goes (default ~/.local/bin)
 #   PRESSJET_NO_AGENTS  set to 1 to skip step 3
 set -eu
 
-version=${PRESSJET_VERSION:-v0.1.0-beta.11}
+version=${PRESSJET_VERSION:-v0.1.0-beta.12}
 repo=tonysantana1492/pressjet
 bin_dir=${PRESSJET_BIN_DIR:-$HOME/.local/bin}
 share_dir=$HOME/.local/share/pressjet
