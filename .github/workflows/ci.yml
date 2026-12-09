@@ -309,6 +309,8 @@ jobs:
         with:
           path: target/fidelity/bin
           key: fidelity-baselines-${{ steps.baselines.outputs.key }}
+          # Each binary is stored by commit, so reuse unchanged baselines when the list grows.
+          restore-keys: fidelity-baselines-
       - name: Build the baseline binaries that are not cached
         env:
           COMMITS: ${{ steps.baselines.outputs.commits }}
