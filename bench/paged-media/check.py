@@ -91,6 +91,12 @@ def check(binary, out):
     assert "Sources and notes" in text(notes[1])
     assert "[1] Supporting detail" in text(notes[1])
 
+    formatted = fixture("formatted-notes")
+    assert len(formatted) == 1
+    assert "First call[1]. Second call[2]." in text(formatted[0])
+    assert "[1] Safety alert in the manual." in text(formatted[0])
+    assert "[2] Revision note." in text(formatted[0])
+
     pages = fixture("running-element-control")
     assert len(pages) == 2 and all("Operator Guide" in text(page) for page in pages)
 
