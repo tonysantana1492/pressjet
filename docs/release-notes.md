@@ -9,17 +9,26 @@ updates ship separately. Pin deployments and SDKs to an artifact version.
 
 | Channel | Availability | Installation or evidence |
 | --- | --- | --- |
-| GitHub binary and SDK archives, skill ZIP and release OCI image | Beta 11 prerelease | [Release assets](https://github.com/tonysantana1492/pressjet/releases/tag/v0.1.0-beta.11) · [Install](beta.md) |
-| npm `pressjet` | `0.1.0-beta.11` (`latest` tag), with native packages for Linux glibc, Linux musl and macOS | `npm install pressjet@0.1.0-beta.11`. [Registry metadata](https://registry.npmjs.org/pressjet) |
-| npm `@pressjet/wasm` | `0.1.0-beta.11` (`latest` tag) | `npm install @pressjet/wasm@0.1.0-beta.11`. [Registry metadata](https://registry.npmjs.org/@pressjet%2fwasm) |
-| PyPI | `0.1.0b11` | `python -m pip install pressjet==0.1.0b11`. [Files and provenance](https://pypi.org/project/pressjet/0.1.0b11/) |
-| Go | `sdks/go/v0.1.0-beta.11` | [Module proxy metadata](https://proxy.golang.org/github.com/tonysantana1492/pressjet/sdks/go/@v/v0.1.0-beta.11.info) · [Install](beta.md#choose-an-sdk) |
-| PHP | Beta 11 ZIP through GitHub Releases | Use the Composer path repository in the [install guide](beta.md#choose-an-sdk). |
-| crates.io | `pressjet`, `pressjet-engine`, `pressjet-html` and `pressjet-pades` at `0.1.0-beta.11` | [Rust facade](https://docs.rs/pressjet/0.1.0-beta.11/pressjet/) · [Engine](https://docs.rs/pressjet-engine/0.1.0-beta.11/pressjet_engine/) · [HTML](https://docs.rs/pressjet-html/0.1.0-beta.11/pressjet_html/) · [PAdES](https://docs.rs/pressjet-pades/0.1.0-beta.11/pressjet_pades/) · [Rust guide](guides/rust.md) |
+| GitHub binary and SDK archives, skill ZIP and release OCI image | Beta 12 prerelease | [Release assets](https://github.com/tonysantana1492/pressjet/releases/tag/v0.1.0-beta.12) · [Install](beta.md) |
+| npm `pressjet` | `0.1.0-beta.12` (`latest` tag), with native packages for Linux glibc, Linux musl and macOS | `npm install pressjet@0.1.0-beta.12`. [Registry metadata](https://registry.npmjs.org/pressjet) |
+| npm `@pressjet/wasm` | `0.1.0-beta.12` (`latest` tag) | `npm install @pressjet/wasm@0.1.0-beta.12`. [Registry metadata](https://registry.npmjs.org/@pressjet%2fwasm) |
+| PyPI | `0.1.0b12` | `python -m pip install pressjet==0.1.0b12`. [Files and provenance](https://pypi.org/project/pressjet/0.1.0b12/) |
+| Go | `sdks/go/v0.1.0-beta.12` | [Module proxy metadata](https://proxy.golang.org/github.com/tonysantana1492/pressjet/sdks/go/@v/v0.1.0-beta.12.info) · [Install](beta.md#choose-an-sdk) |
+| PHP | Beta 12 ZIP through GitHub Releases | Use the Composer path repository in the [install guide](beta.md#choose-an-sdk). |
+| crates.io | `pressjet`, `pressjet-engine`, `pressjet-html` and `pressjet-pades` at `0.1.0-beta.12` | [Rust facade](https://docs.rs/pressjet/0.1.0-beta.12/pressjet/) · [Engine](https://docs.rs/pressjet-engine/0.1.0-beta.12/pressjet_engine/) · [HTML](https://docs.rs/pressjet-html/0.1.0-beta.12/pressjet_html/) · [PAdES](https://docs.rs/pressjet-pades/0.1.0-beta.12/pressjet_pades/) · [Rust guide](guides/rust.md) |
 | MCP Registry | `dev.pressjet/pressjet` | [Registry record](https://registry.modelcontextprotocol.io/v0.1/servers?search=dev.pressjet%2Fpressjet) |
 | `main` | Source build | [Rust build](guides/rust.md) · [Deployment](self-hosting.md) · [Capability catalog](capabilities.md) |
 
-## Beta 11 { #pressjet-beta-11 }
+## Beta 12 { #pressjet-beta-12 }
+
+Print HTML can take running headings from chapter titles, put footnotes on the citing page,
+and update links and printed page references when content moves. Named pages, running elements,
+scoped counters, endnotes and caption indexes support longer manuals and reports.
+
+Edit the field guide or open your own HTML in the [paged-media Playground](https://pressjet.dev/playground/?example=paged-media#paged-media).
+The [HTML guide](html.md) documents the CSS and the [Beta 12 changelog](changelog.md#010-beta12) lists the release changes.
+
+## Earlier release · Beta 11 { #pressjet-beta-11 }
 
 Use one `pressjet-pdf` skill to turn local data into verified reports. Save a recipe
 for your next close. CSV, TSV and JSONL use Python's standard library. Add packages

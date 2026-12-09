@@ -14,7 +14,7 @@ This page lists all 58 capabilities, each with the guide that explains it. The
 ## Generate documents
 
 - **[Native JSON documents, Flexbox and pagination](document-format.md)**. Describe a document as a typed JSON tree of pages, views, text, images and tables, laid out with Flexbox and absolute positioning and paginated with repeated headers, footers, page numbers and keep-together rules.
-- **[HTML and print CSS to PDF](html.md)**. Render HTML with print CSS (paged media, @page, running headers, CSS Grid, Flexbox, tables with colspan and rowspan, custom properties and SVG) through a native compiler, without a headless browser.
+- **[HTML and print CSS to PDF](html.md)**. Render HTML with CSS Grid, Flexbox, tables, custom properties and SVG. Print long documents with named pages, running headings, same-page footnotes and generated page references.
 - **[Typography: OpenType shaping, bidi text and hyphenation](typography.md)**. Shape text with OpenType features, lay out right-to-left and mixed-direction paragraphs, hyphenate by language and choose greedy, balanced or total-fit line breaking.
 - **[Layout inspection and live preview](layout-report.md#inspection-report)**. Inspect the laid-out box tree, source map, resolved fonts, page-break decisions and timings as JSON, and preview a document or template live while you edit it.
 - **[SVG and vector graphics](document-format.md#nodes)**. Draw inline SVG, vector paths, gradients and shadows as resolution-independent PDF graphics.

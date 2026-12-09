@@ -53,7 +53,7 @@ if ! command -v npx >/dev/null || ! command -v node >/dev/null ||
 fi
 
 # Keep the fallback on a published build even while the next release is being prepared.
-version=${2-0.1.0-beta.11}
+version=${2-0.1.0-beta.12}
 if [ "$#" -eq 0 ]; then
   echo "PressJet is missing. Ask before downloading pressjet@$version into the npm cache." >&2
   exit 3

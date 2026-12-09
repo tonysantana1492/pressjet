@@ -1,4 +1,4 @@
-FROM ghcr.io/tonysantana1492/pressjet:0.1.0-beta.11@sha256:b59c1121980832694f3c052607cc353f30ce520e376f8687c51e12274425534a AS pressjet
+FROM ghcr.io/tonysantana1492/pressjet:0.1.0-beta.12@sha256:9703826af18c6ad9ec29cea3efd323b62bd7049196875d366ae1e28a711a0d90 AS pressjet
 
 FROM debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0
 RUN mkdir -p /etc/postgresql-common/createcluster.d \

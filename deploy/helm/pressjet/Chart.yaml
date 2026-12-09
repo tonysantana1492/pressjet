@@ -3,9 +3,9 @@ name: pressjet
 description: PressJet PDF rendering server, with optional durable jobs, stored templates, signing and the reference HTML service.
 type: application
 # The chart's own version; bump it with every change to the chart.
-version: 0.1.3
+version: 0.1.4
 # The server release the chart deploys by default (image.tag overrides it).
-appVersion: "0.1.0-beta.11"
+appVersion: "0.1.0-beta.12"
 kubeVersion: ">=1.29.0-0"
 home: https://pressjet.dev
 sources:

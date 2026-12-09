@@ -3,11 +3,11 @@
 The `pressjet` crate renders HTML and JSON to PDF inside your Rust process, with no server or browser, and fills forms, overlays, redacts, merges and signs PDFs, including sequential approvals and Signing API agreements.
 
 The in-process SDK is distributed separately from the HTTP server. It is published on crates.io
-([API reference](https://docs.rs/pressjet/0.1.0-beta.11/pressjet/)):
+([API reference](https://docs.rs/pressjet/0.1.0-beta.12/pressjet/)):
 
 ```toml
 [dependencies]
-pressjet = "0.1.0-beta.11"
+pressjet = "0.1.0-beta.12"
 ```
 
 ```rust
@@ -122,7 +122,7 @@ an output directory. The script writes the source commit and SHA-256 checksums w
 the archives.
 
 ```sh
-scripts/package-rust-sdk.sh 0.1.0-beta.11 ./dist/rust-sdk
+scripts/package-rust-sdk.sh 0.1.0-beta.12 ./dist/rust-sdk
 ```
 
 Append `--publish` for a registry release after authenticating Cargo with the
