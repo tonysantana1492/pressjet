@@ -131,9 +131,11 @@
       "tree": "e87143acf061190455a04f36417d3ed98f85410ec294c628baeb13312a73a10f"
     },
     "margin-boxes": {
-      "baseline": "7ed026a",
-      "pdf": "991075f5aef282c71f8806c7e57b736541b901e3f7df92c70bd5bf9ee252cae7",
-      "tree": "5f1e061d6ed8502d2e01c5a8abd4acf7551d6ab3a22584fb5bf7624ffc38b500"
+      "baseline": "ce85b63",
+      "pdf": "3a6c6baa5996dce942180e79d8be2c2d61315c94daf4f6f339745320e74fee44",
+      "baseline_pdf": "3a6c6baa5996dce942180e79d8be2c2d61315c94daf4f6f339745320e74fee44",
+      "reason": "Render the authored running string, and apply the first-page margin override once with its inherited style.",
+      "tree": "e5b7c249ff89b58c99e91da15c3ca18de978166e0170f32060ae913684d2ff73"
     },
     "lists-nested": {
       "baseline": "7ed026a",
