@@ -463,7 +463,7 @@ impl PagedNode {
 }
 
 pub(super) fn is_right(page_number: usize) -> bool {
-    page_number % 2 != 0
+    !page_number.is_multiple_of(2)
 }
 
 fn page_state(page_number: usize, blank: bool) -> u8 {

@@ -3,6 +3,7 @@
 import argparse
 import json
 import re
+import shutil
 from pathlib import Path
 import subprocess
 import tempfile
@@ -269,15 +270,23 @@ td, th { padding: 6pt; border-bottom: 1px solid #ddd; }
 
 def validate_profiles(image, out):
     names = ("footnote-ua2.pdf", "endnotes-ua2.pdf", "figure-table-index-ua2.pdf")
-    for profile in ("ua2", "4"):
-        result = subprocess.run(
-            ["docker", "run", "--rm", "--network", "none", "-v", f"{out.resolve()}:/pdf:ro",
-             image, "--flavour", profile, "--format", "text",
-             *(f"/pdf/{name}" for name in names)],
-            stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, check=True,
-        )
-        print(result.stdout, end="")
-        assert sum(line.startswith("PASS ") for line in result.stdout.splitlines()) == len(names), result.stdout
+    with tempfile.TemporaryDirectory() as folder:
+        fixtures = Path(folder)
+        # The validator uses an unprivileged container user. Only stage the synthetic inputs.
+        fixtures.chmod(0o755)
+        for name in names:
+            shutil.copyfile(out / name, fixtures / name)
+            (fixtures / name).chmod(0o644)
+        for profile in ("ua2", "4"):
+            result = subprocess.run(
+                ["docker", "run", "--rm", "--network", "none", "-v", f"{fixtures}:/pdf:ro",
+                 image, "--flavour", profile, "--format", "text",
+                 *(f"/pdf/{name}" for name in names)],
+                stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=300,
+            )
+            print(result.stdout, end="")
+            assert result.returncode == 0, result.stdout
+            assert sum(line.startswith("PASS ") for line in result.stdout.splitlines()) == len(names), result.stdout
 
 
 def main():
