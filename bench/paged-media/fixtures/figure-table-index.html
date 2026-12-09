@@ -1,0 +1,24 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><title>List of figures and tables</title>
+<style>
+@page { size: 360pt 250pt; margin: 28pt; }
+body { margin: 0; font: 11pt sans-serif; counter-reset: figure table; }
+figure { counter-increment: figure; }
+table { counter-increment: table; }
+figcaption::before { content: "Figure " counter(figure) " — "; }
+caption::before { content: "Table " counter(table) " — "; }
+.entry::before { content: target-text(attr(href)); }
+.entry::after { content: leader(dotted) target-counter(attr(href), page); }
+.new-page { break-before: page; }
+</style>
+<h1>Figures and tables</h1>
+<p><a class="entry" href="#diagram"></a></p>
+<p><a class="entry" href="#ratings"></a></p>
+<section class="new-page"><h2>Diagrams</h2>
+<figure><figcaption id="diagram">Connection diagram</figcaption><p>Connector 1.</p></figure>
+</section>
+<section class="new-page"><h2>Ratings</h2>
+<table><caption id="ratings">Supply voltage</caption>
+<thead><tr><th>Input</th><th>Volts</th></tr></thead>
+<tbody><tr><td>AC adapter</td><td>24</td></tr></tbody></table>
+</section>
+</html>

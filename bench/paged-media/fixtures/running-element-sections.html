@@ -1,0 +1,18 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><title>Running section elements</title>
+<style>
+@page {
+  size: 420pt 280pt; margin: 36pt;
+  @top-left { content: element(section, first); }
+  @top-right { content: element(section, last); }
+  @bottom-left { content: element(section, first-except); }
+}
+body { margin: 0; font: 12pt sans-serif; }
+.running { position: running(section); color: #174b98; font-weight: bold; }
+.new { break-before: page; }
+</style>
+<section><div class="running">Front banner</div><h1>Front matter</h1>
+<div class="running">Second banner</div><p>More introductory material.</p></section>
+<section class="new"><div class="running">Chapter banner</div><h1>Chapter start</h1></section>
+<section class="new"><h1>Chapter continued</h1></section>
+</html>

@@ -441,7 +441,7 @@ pub(crate) fn properties_of(kind: &str) -> Option<&'static [&'static str]> {
             "associatedFiles",
             "facturX",
         ],
-        "page" => &["size", "style"],
+        "page" => &["size", "style", "pageReset", "pageGeometry"],
         "field" => &[
             "kind",
             "name",
@@ -464,6 +464,7 @@ pub(crate) fn properties_of(kind: &str) -> Option<&'static [&'static str]> {
             "hideOnFirstPage",
             "wrap",
             "break",
+            "breakSide",
             "style",
             "keepTogether",
             "tableColumns",
@@ -480,21 +481,29 @@ pub(crate) fn properties_of(kind: &str) -> Option<&'static [&'static str]> {
             "id",
             "namedStrings",
             "footnoteArea",
+            "endnoteArea",
+            "runningName",
+            "runningContent",
+            "runningAlign",
+            "pageMask",
         ],
         "text" => &[
             "fixed",
             "hideOnFirstPage",
             "wrap",
             "break",
+            "breakSide",
             "style",
             "pageNumberText",
             "namedStrings",
             "marginContent",
             "pageTarget",
+            "targetStyle",
             "textTarget",
             "leader",
             "footnoteCall",
             "footnoteBlock",
+            "endnoteReference",
             "floatExclusion",
             "keepWithNext",
             "keepTogether",
@@ -515,6 +524,7 @@ pub(crate) fn properties_of(kind: &str) -> Option<&'static [&'static str]> {
             "hideOnFirstPage",
             "wrap",
             "break",
+            "breakSide",
             "style",
             "src",
             "keepWithNext",
@@ -528,6 +538,7 @@ pub(crate) fn properties_of(kind: &str) -> Option<&'static [&'static str]> {
             "hideOnFirstPage",
             "wrap",
             "break",
+            "breakSide",
             "style",
             "src",
             "keepWithNext",
@@ -545,6 +556,7 @@ pub(crate) fn properties_of(kind: &str) -> Option<&'static [&'static str]> {
             "hideOnFirstPage",
             "wrap",
             "break",
+            "breakSide",
             "style",
             "format",
             "value",
@@ -579,6 +591,7 @@ pub enum Role {
     Section,
     Quote,
     Note,
+    Endnote,
     /// Decoration with no meaning of its own: left out of the structure.
     Artifact,
 }
@@ -603,6 +616,7 @@ impl Role {
             "section" => Role::Section,
             "quote" => Role::Quote,
             "note" => Role::Note,
+            "endnote" => Role::Endnote,
             "artifact" => Role::Artifact,
             _ => return None,
         })
@@ -610,7 +624,7 @@ impl Role {
 }
 
 /// The roles a node may name.
-pub(crate) const ROLES: [&str; 18] = [
+pub(crate) const ROLES: [&str; 19] = [
     "heading",
     "paragraph",
     "list",
@@ -628,6 +642,7 @@ pub(crate) const ROLES: [&str; 18] = [
     "section",
     "quote",
     "note",
+    "endnote",
     "artifact",
 ];
 
@@ -700,7 +715,7 @@ pub struct Node {
     /// Text that names the page: `{pageNumber}` and `{totalPages}` are filled in per page.
     pub page_number_text: Option<Rc<str>>,
     pub(super) paged: Option<Rc<super::paged::PagedNode>>,
-    pub(super) paged_flags: u8,
+    pub(super) paged_flags: u16,
     pub(super) footnote_area: bool,
     pub picture: Option<Arc<Picture>>,
     pub(super) vector: Option<Rc<super::vector::Vector>>,
@@ -801,7 +816,7 @@ impl Node {
             let spans = block.spans();
             let mut replacement = None;
             for (index, span) in spans.iter().enumerate() {
-                let Some(super::paged::GeneratedSpan::Target(target, text)) =
+                let Some(super::paged::GeneratedSpan::Target(target, text, style)) =
                     span.generated.as_deref()
                 else {
                     continue;
@@ -809,10 +824,15 @@ impl Node {
                 let page = pages.get(target).ok_or_else(|| {
                     format!("Page reference has no rendered destination: {target}")
                 })?;
+                let formatted;
                 let value = if *text {
                     texts.get(target).ok_or_else(|| {
                         format!("Generated reference has no target text: {target}")
                     })?
+                } else if let Some(style) = style {
+                    let number = page.parse().map_err(|_| "Invalid generated page label")?;
+                    formatted = style.format(number);
+                    &formatted
                 } else {
                     page
                 };
@@ -1140,6 +1160,7 @@ type Inspected<'v> = (&'v str, &'v Map<String, Value>, &'v Vec<Value>);
 struct Builder<'a> {
     limits: &'a Limits,
     in_footnote: bool,
+    endnotes: Vec<Node>,
     assets: Option<&'a ImageAssets>,
     budget: PixelBudget,
     pictures: HashMap<String, Arc<Picture>>,
@@ -1185,6 +1206,7 @@ impl<'a> Builder<'a> {
         Builder {
             limits,
             in_footnote: false,
+            endnotes: Vec::new(),
             assets,
             budget: PixelBudget::new(limits.maximum_pixels),
             pictures: HashMap::new(),
@@ -1377,6 +1399,8 @@ impl<'a> Builder<'a> {
             "required",
             "footnoteArea",
             "footnoteBlock",
+            "endnoteReference",
+            "endnoteArea",
         ] {
             if properties.get(name).is_some_and(|value| !value.is_boolean()) {
                 return Err(self.at("expected a boolean", &format!("/properties/{name}")));
@@ -1479,9 +1503,14 @@ impl<'a> Builder<'a> {
 
         if self.ua2
             && properties.contains_key("id")
-            && properties.get("role").and_then(Value::as_str) != Some("heading")
+            && !matches!(
+                properties.get("role").and_then(Value::as_str),
+                Some("heading" | "caption")
+            )
         {
-            return Err(self.at("PDF/UA-2 named destinations need a heading", "/properties/id"));
+            return Err(
+                self.at("PDF/UA-2 named destinations need a heading or caption", "/properties/id")
+            );
         }
 
         let hierarchy = match parent {
@@ -1694,6 +1723,27 @@ impl<'a> Builder<'a> {
                 "/properties/footnoteArea",
             ));
         }
+        if let Some(paged) = &node.paged {
+            if kind == "page" && !paged.validate_geometry(container.width, &node.style.padding) {
+                return Err(self.at(
+                    "pageGeometry must keep the same printable width",
+                    "/properties/pageGeometry",
+                ));
+            }
+            if paged.page_mask.is_some() {
+                if parent != "page" || !node.is_fixed() || !node.style.absolute {
+                    return Err(self.at(
+                        "pageMask needs a fixed absolute page margin",
+                        "/properties/pageMask",
+                    ));
+                }
+                node.paged_flags |= super::paged::PAGE_VARIANT;
+            }
+            if paged.break_right.is_some() {
+                node.page_break = true;
+                node.paged_flags |= super::paged::BREAK_SIDE;
+            }
+        }
         let mut note_ids = Vec::new();
         match node.kind {
             Kind::Barcode => {
@@ -1783,7 +1833,7 @@ impl<'a> Builder<'a> {
                         ));
                     }
                     for span in &spans {
-                        if let Some(super::paged::GeneratedSpan::Target(_, text)) =
+                        if let Some(super::paged::GeneratedSpan::Target(_, text, _)) =
                             span.generated.as_deref()
                         {
                             node.paged_flags |= if *text {
@@ -1798,6 +1848,20 @@ impl<'a> Builder<'a> {
                     Some(super::paged::GeneratedSpan::Footnote(note, _)) => Some(note.id),
                     _ => None,
                 }));
+                if spans.iter().any(|span| {
+                    matches!(
+                        span.generated.as_deref(),
+                        Some(super::paged::GeneratedSpan::Endnote(_))
+                    )
+                }) {
+                    if template.is_some() {
+                        return Err(self.at(
+                            "pageNumberText cannot contain an endnote",
+                            "/properties/pageNumberText",
+                        ));
+                    }
+                    node.paged_flags |= super::paged::ENDNOTE;
+                }
                 if !note_ids.is_empty() {
                     if template.is_some() {
                         return Err(self.at(
@@ -1871,6 +1935,49 @@ impl<'a> Builder<'a> {
                     node.paged_flags |= child.paged_flags;
                     node.has_table_grid |= child.has_table_grid;
                     node.children.push_back(child);
+                }
+
+                if flag("endnoteArea").unwrap_or(false) {
+                    if !children.is_empty() || node.is_fixed() || node.style.absolute {
+                        return Err(self.at(
+                            "endnoteArea needs an empty in-flow view",
+                            "/properties/endnoteArea",
+                        ));
+                    }
+                    node.children.extend(self.endnotes.drain(..));
+                    node.paged_flags |= super::paged::ENDNOTE;
+                }
+                if let Some(paged) = node.paged.as_mut().and_then(Rc::get_mut) {
+                    if paged.running_margin.is_some() {
+                        if !node.style.absolute
+                            || !node.fixed.unwrap_or(false)
+                            || !children.is_empty()
+                            || paged.running_name.is_some()
+                        {
+                            return Err(self.at(
+                                "runningContent needs an empty fixed absolute margin box",
+                                "/properties/runningContent",
+                            ));
+                        }
+                        node.paged_flags |= super::paged::RUNNING;
+                    }
+                    if paged.running_name.is_some() {
+                        let Some(block) = node.children.pop_front() else {
+                            return Err(self.at("runningName needs one artwork node", "/children"));
+                        };
+                        if !node.children.is_empty()
+                            || node.style.absolute
+                            || node.fixed.unwrap_or(false)
+                            || block.paged_flags != 0
+                        {
+                            return Err(self.at(
+                                "runningName needs in-flow placement and ordinary artwork",
+                                "/properties/runningName",
+                            ));
+                        }
+                        paged.running_block = Some(Rc::new(block));
+                        node.paged_flags |= super::paged::RUNNING;
+                    }
                 }
 
                 out_of_flow_first(&mut node.children);
@@ -2186,6 +2293,10 @@ impl<'a> Builder<'a> {
                     return Ok(());
                 }
                 if let Some(call) = properties.get("footnoteCall") {
+                    let endnote = properties
+                        .get("endnoteReference")
+                        .and_then(Value::as_bool)
+                        .unwrap_or(false);
                     let call = call
                         .as_str()
                         .filter(|text| !text.trim().is_empty() && text.len() <= 256)
@@ -2205,7 +2316,7 @@ impl<'a> Builder<'a> {
                         builder.node(body, "view", &nested_style, container, depth + 2)
                     });
                     self.in_footnote = false;
-                    let note = note?;
+                    let mut note = note?;
                     if note.paged_flags != 0
                         || note.numbered
                         || note.is_fixed()
@@ -2213,6 +2324,29 @@ impl<'a> Builder<'a> {
                     {
                         return Err(self.at("footnote body needs ordinary text", "/children"));
                     }
+                    if let Some(text) = &note.text {
+                        let mut spans = text.spans().to_vec();
+                        if let Some(marker) =
+                            spans.iter_mut().find(|span| !span.text.trim().is_empty())
+                        {
+                            marker.generated = Some(Rc::new(
+                                super::paged::GeneratedSpan::FootnoteBack(note.id, endnote),
+                            ));
+                            note.text = Some(TextBlock::new(spans));
+                        }
+                    }
+                    note.role = Some(if endnote { Role::Endnote } else { Role::Note });
+                    if let Some(entry) = self
+                        .structure
+                        .as_mut()
+                        .and_then(|structure| structure.get_mut(note.id as usize))
+                        .and_then(Option::as_mut)
+                    {
+                        entry.role = note.role;
+                    }
+                    note.paged_flags |=
+                        if endnote { super::paged::ENDNOTE } else { super::paged::FOOTNOTE };
+
                     let mut marker = span(
                         &nested_style,
                         call.to_owned(),
@@ -2221,10 +2355,17 @@ impl<'a> Builder<'a> {
                         local_lang.as_ref().or(style.lang),
                         None,
                     );
-                    marker.generated = Some(Rc::new(super::paged::GeneratedSpan::Footnote(
-                        Rc::new(note),
-                        properties["footnoteBlock"] == Value::Bool(true),
-                    )));
+                    let generated = if endnote {
+                        let id = note.id;
+                        self.endnotes.push(note);
+                        super::paged::GeneratedSpan::Endnote(id)
+                    } else {
+                        super::paged::GeneratedSpan::Footnote(
+                            Rc::new(note),
+                            properties["footnoteBlock"] == Value::Bool(true),
+                        )
+                    };
+                    marker.generated = Some(Rc::new(generated));
                     spans.push(marker);
                     return Ok(());
                 }
@@ -2232,6 +2373,15 @@ impl<'a> Builder<'a> {
                     properties.get("pageTarget").or_else(|| properties.get("textTarget"))
                 {
                     let text = properties.contains_key("textTarget");
+                    let target_style = properties
+                        .get("targetStyle")
+                        .map(|value| {
+                            value.as_str().and_then(super::paged::CounterStyle::read).ok_or_else(
+                                || self.at("invalid targetStyle", "/properties/targetStyle"),
+                            )
+                        })
+                        .transpose()?;
+
                     let target = target
                         .as_str()
                         .filter(|id| {
@@ -2252,8 +2402,11 @@ impl<'a> Builder<'a> {
                         local_lang.as_ref().or(style.lang),
                         None,
                     );
-                    reference.generated =
-                        Some(Rc::new(super::paged::GeneratedSpan::Target(Rc::from(target), text)));
+                    reference.generated = Some(Rc::new(super::paged::GeneratedSpan::Target(
+                        Rc::from(target),
+                        text,
+                        target_style,
+                    )));
                     spans.push(reference);
                     return Ok(());
                 }
@@ -2484,6 +2637,10 @@ fn build_with(
     if let Some(structure) = builder.structure.as_mut() {
         super::table_tags::resolve(structure, pages.iter().map(|page| page.node.id))?;
     }
+    if !builder.endnotes.is_empty() {
+        return Err(format!("{INVALID}: rendered endnotes need an endnoteArea"));
+    }
+
     let document = Document {
         title: text("title"),
         author: text("author"),

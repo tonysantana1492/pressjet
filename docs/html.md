@@ -188,6 +188,31 @@ Use `footnote-policy: block` to move the citing text block as a unit when possib
 Long text notes can continue on a dedicated page. Keep note bodies to inline text and
 links. The footnote area supports a top border and vertical padding.
 
+Use `position: running(name)` with `element(name, first)`, `start`, `last`, or
+`first-except` to update styled artwork and text in a margin. The renderer selects
+the first assignment by default when several elements share the name. A single
+element used through `element(name)` keeps its original repeated placement.
+
+A `page` name on a block starts a new page when the name changes. An `@page name`
+rule can set the named section's size, margins and margin boxes independently.
+Combine names with `:first`, `:left`, `:right` and `:blank`. Page selectors may
+change geometry when the printable width stays the same. Use named pages for
+changes of printable width. `break-before: left` and `break-before: right` insert a
+blank page when needed, and `:blank` styles that page.
+
+For section numbering, set `counter-reset: page` with its initial number in the
+named `@page` rule. Use `counter(page, lower-roman)` in front matter and an optional
+style argument on `target-counter()` for a matching printed reference. Ordinary
+element counters accept reset, increment and set. Use `counters()` and
+`target-counters()` for hierarchical numbering. For a list of figures or tables,
+link to caption IDs and combine `target-text()`, `leader()`, and
+`target-counter()`. Headings and captions are tagged destinations in PDF/UA-2.
+
+PressJet also accepts `float: endnote`, `::endnote-call`, and `::endnote-marker`
+as HTML print extensions. It adds a notes section at the end, styled by
+`@page endnotes`. Set `data-endnote-title` on `html` to change its heading. Calls
+and note markers link to each other for both footnotes and endnotes.
+
 ## How close it is to Chrome
 
 A synthetic lease set (a notice, an addendum and three leases of 10 to 47 pages, in

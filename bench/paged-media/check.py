@@ -47,6 +47,50 @@ def check(binary, out):
         margin_words = {word for word, top, _ in page if top < 36 or top > 244}
         assert set(expected) == margin_words, (expected, margin_words)
 
+    headings = fixture("running-element-sections")
+    assert len(headings) == 3
+    assert " ".join(word for word, top, _ in headings[0] if top < 36) == "Front banner Second banner"
+    assert text(headings[1]).count("Chapter banner") == 2
+    assert text(headings[2]).count("Chapter banner") == 3
+
+    scoped = " ".join(text(page) for page in fixture("counters"))
+    for value in (
+        "I. Introduction", "II. Operations", "Figure 1.1 Diagram A",
+        "Figure 1.2 Diagram B", "Figure 2.1 Diagram C", "(figure 2)",
+        "(section 1.1)", "1.1 Child entry", "2 Second entry",
+    ):
+        assert value in scoped, (value, scoped)
+
+    layouts = fixture("named-pages")
+    assert len(layouts) == 3
+    assert " ".join(word for word, top, _ in layouts[0] if top < 30) == "Portrait FIRST"
+    assert "Appendix (page II)" in text(layouts[0])
+    assert "BLANK" in text(layouts[1]) and "Wiring diagram" not in text(layouts[1])
+    assert "Wiring diagram" in text(layouts[2])
+    assert "Appendix page 2" in text(layouts[2])
+    sizes = ET.fromstring(subprocess.check_output(
+        ["pdftotext", "-bbox", out / "named-pages.pdf", "-"],
+    )).findall(".//{*}page")
+    assert [round(float(page.attrib["width"])) for page in sizes] == [360, 480, 480]
+
+    index_pages = fixture("figure-table-index")
+    assert len(index_pages) == 3
+    index_text = text(index_pages[0])
+    assert "Figure 1" in index_text and "Connection diagram" in index_text
+    assert "Table 1" in index_text and "Supply voltage" in index_text
+    assert any(word.endswith("2") for word, *_ in index_pages[0])
+    assert any(word.endswith("3") for word, *_ in index_pages[0])
+    assert next(top for word, top, _ in layouts[0] if word == "Cover") > 45
+
+    notes = fixture("endnotes")
+    assert len(notes) == 2
+    assert "Quoted sentence.[1]" in text(notes[0])
+    assert "Supporting detail" not in text(notes[0])
+    assert "(1) Local detail" in text(notes[0])
+    assert "Local detail" not in text(notes[1])
+    assert "Sources and notes" in text(notes[1])
+    assert "[1] Supporting detail" in text(notes[1])
+
     pages = fixture("running-element-control")
     assert len(pages) == 2 and all("Operator Guide" in text(page) for page in pages)
 
@@ -62,6 +106,45 @@ def check(binary, out):
         assert len(pages) == destination
         assert f"(see page {destination})" in text(pages[0]), text(pages[0])
         assert "Supply voltage" in text(pages[-1])
+
+    rtl = fixture("rtl-paged-media")
+    assert len(rtl) == 2
+    for page, title in zip(rtl, ("دليل", "נספח"), strict=True):
+        assert any(word in {title, title[::-1]} and top < 30 for word, top, _ in page)
+    assert any(word in {"[2]", "]2["} for word, _, _ in rtl[0])
+    assert any(word in {"הערה", "הרעה"} and top > 200 for word, top, _ in rtl[0])
+
+    # Two-digit physical pages, a self-reference and a reference inside a table.
+    digits = out / "reference-digits.html"
+    for destination in (9, 10, 9):
+        digits.write_text("""<!doctype html><meta charset="utf-8"><style>
+@page { size: 420pt 280pt; margin: 26pt; }
+body { margin: 0; font: 10pt sans-serif; font-variant-numeric: proportional-nums; }
+.new { break-before: page; }
+a::after { content: " [" target-counter(attr(href), page) "]"; }
+</style><p id="start"><a href="#start">Self</a></p>
+<table><tbody><tr><td><a href="#end">Table</a></td></tr></tbody></table>"""
+                          + '<div class="new">Spacer</div>' * (destination - 2)
+                          + '<h2 class="new" id="end">Destination</h2>')
+        pages = render(binary, digits, out / f"reference-digits-{destination}.pdf")
+        assert len(pages) == destination and "Destination" in text(pages[-1])
+        assert "Self [1]" in text(pages[0]) and f"Table [{destination}]" in text(pages[0])
+
+    repeated_targets = out / "many-to-one.html"
+    repeated_targets.write_text("""<!doctype html><meta charset="utf-8"><style>
+@page { size: 420pt 280pt; margin: 26pt; }
+body { margin: 0; font: 10pt sans-serif; }
+h2 { break-before: page; margin: 0; }
+a::after { content: " [" target-counter(attr(href), page) "]"; }
+</style>"""
+                                + "".join("<h2>Index</h2><p>" + " ".join(
+                                    f'<a href="#end">Ref-{i}-{j}</a>' for j in range(20))
+                                    + "</p>" for i in range(100))
+                                + '<h2 id="end">Destination</h2>')
+    pages = render(binary, repeated_targets, out / "many-to-one.pdf")
+    assert len(pages) == 101 and "Destination" in text(pages[-1])
+    for i, page in enumerate(pages[:-1]):
+        assert text(page).count("[101]") == 20, (i + 1, text(page))
 
     pages = fixture("index")
     assert len(pages) == 3
@@ -138,29 +221,70 @@ td, th { padding: 6pt; border-bottom: 1px solid #ddd; }
     pages = render(binary, pdf_ua2, out / "footnote-ua2.pdf")
     assert any(word == "Rated" and top > 170 for word, top, _ in pages[1])
 
+    for name in ("endnotes", "figure-table-index"):
+        tagged = json.loads(subprocess.check_output([binary, "compile", FIXTURES / f"{name}.html"]))
+        tagged["layout"]["properties"].update(
+            conformance=["pdf-ua-2", "pdf-a-4"], created="2026-12-08T17:00:00Z",
+        )
+        source = out / f"{name}-ua2.json"
+        source.write_text(json.dumps(tagged))
+        assert len(render(binary, source, out / f"{name}-ua2.pdf")) >= 2
+
+    repeated = out / "repeated-destination.html"
+    repeated.write_text((FIXTURES / "target-counter-extra-page.html").read_text()
+                        .replace('class="new-page">Safety', 'class="new-page" id="specs">Safety'))
+    result = subprocess.run([binary, "check", repeated, "--json"], text=True, capture_output=True)
+    assert "duplicate_generated_destination" in (result.stdout + result.stderr), result
+
     missing = out / "missing.html"
     missing.write_text((FIXTURES / "target-counter.html").read_text().replace('id="specs"', 'id="other"'))
     result = subprocess.run([binary, "check", missing, "--json"], text=True, capture_output=True)
     assert result.returncode and "no rendered destination" in (result.stdout + result.stderr), result
 
+    hidden = out / "hidden-destination.html"
+    hidden.write_text((FIXTURES / "target-counter.html").read_text()
+                      .replace('id="specs"', 'id="specs" style="visibility:hidden"'))
+    result = subprocess.run([binary, "check", hidden, "--json"], text=True, capture_output=True)
+    assert "hidden_generated_destination" in (result.stdout + result.stderr), result
+
     supported = (FIXTURES / "target-counter.html").read_text()
     unsupported = out / "unsupported.html"
-    unsupported.write_text(supported.replace("attr(href), page", "attr(href), chapter"))
+    unsupported.write_text(supported.replace("attr(href), page", "attr(href), page, invalid-format"))
     result = subprocess.run([binary, "check", unsupported, "--json"], text=True, capture_output=True)
     assert "unsupported_generated_content" in (result.stdout + result.stderr), result
+
+
+def validate_profiles(image, out):
+    names = ("footnote-ua2.pdf", "endnotes-ua2.pdf", "figure-table-index-ua2.pdf")
+    for profile in ("ua2", "4"):
+        result = subprocess.run(
+            ["docker", "run", "--rm", "--network", "none", "-v", f"{out.resolve()}:/pdf:ro",
+             image, "--flavour", profile, "--format", "text",
+             *(f"/pdf/{name}" for name in names)],
+            stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, check=True,
+        )
+        print(result.stdout, end="")
+        assert sum(line.startswith("PASS ") for line in result.stdout.splitlines()) == len(names), result.stdout
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("binary", type=lambda value: Path(value).resolve())
     parser.add_argument("--out", type=Path)
+    parser.add_argument("--verapdf", metavar="DOCKER_IMAGE", help="Validate PDF/UA-2 and PDF/A-4")
     args = parser.parse_args()
+
+    def run(out):
+        check(args.binary, out)
+        if args.verapdf:
+            validate_profiles(args.verapdf, out)
+
     if args.out:
         args.out.mkdir(parents=True, exist_ok=True)
-        check(args.binary, args.out)
+        run(args.out)
     else:
         with tempfile.TemporaryDirectory() as folder:
-            check(args.binary, Path(folder))
+            run(Path(folder))
     print("Paged-media PDF text, positions, controls and diagnostics passed.")
 
 

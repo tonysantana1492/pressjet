@@ -1,4 +1,5 @@
 use std::collections::{HashMap, HashSet};
+use std::hash::{DefaultHasher, Hash, Hasher};
 use std::rc::Rc;
 
 use serde_json::{Map, Value};
@@ -6,26 +7,38 @@ use serde_json::{Map, Value};
 use super::anchors;
 use super::engine::layout_page;
 use super::paginate::LaidPage;
+use super::style::{Length, TextAlign};
 use super::tree::{Node, PageSource};
 use super::{Laid, lay_out_once};
 use crate::limits::Limits;
 
-pub(super) const MARGIN: u8 = 1;
-pub(super) const TARGET: u8 = 2;
-pub(super) const FOOTNOTE: u8 = 4;
-pub(super) const TARGET_TEXT: u8 = 8;
+pub(super) const MARGIN: u16 = 1;
+pub(super) const TARGET: u16 = 2;
+pub(super) const FOOTNOTE: u16 = 4;
+pub(super) const TARGET_TEXT: u16 = 8;
+pub(super) const RUNNING: u16 = 16;
+pub(super) const PAGE_VARIANT: u16 = 32;
+pub(super) const BLANK_PAGE: u16 = 64;
+pub(super) const BREAK_SIDE: u16 = 128;
+pub(super) const ENDNOTE: u16 = 256;
 
 pub(crate) enum GeneratedSpan {
-    Target(Rc<str>, bool),
+    Target(Rc<str>, bool, Option<CounterStyle>),
     Footnote(Rc<Node>, bool),
+    FootnoteBack(u32, bool),
+    Endnote(u32),
     Leader,
 }
 
 impl std::fmt::Debug for GeneratedSpan {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            Self::Target(name, _) => formatter.debug_tuple("Target").field(name).finish(),
+            Self::Target(name, ..) => formatter.debug_tuple("Target").field(name).finish(),
             Self::Leader => formatter.write_str("Leader"),
+            Self::FootnoteBack(note, _) => {
+                formatter.debug_tuple("FootnoteBack").field(note).finish()
+            }
+            Self::Endnote(note) => formatter.debug_tuple("Endnote").field(note).finish(),
             Self::Footnote(note, _) => formatter.debug_tuple("Footnote").field(&note.id).finish(),
         }
     }
@@ -34,8 +47,12 @@ impl std::fmt::Debug for GeneratedSpan {
 impl PartialEq for GeneratedSpan {
     fn eq(&self, other: &Self) -> bool {
         match (self, other) {
-            (Self::Target(left, a), Self::Target(right, b)) => left == right && a == b,
+            (Self::Target(left, a, style), Self::Target(right, b, other_style)) => {
+                left == right && a == b && style == other_style
+            }
             (Self::Leader, Self::Leader) => true,
+            (Self::FootnoteBack(left, a), Self::FootnoteBack(right, b)) => left == right && a == b,
+            (Self::Endnote(left), Self::Endnote(right)) => left == right,
             (Self::Footnote(left, a), Self::Footnote(right, b)) => {
                 Rc::ptr_eq(left, right) && a == b
             }
@@ -43,13 +60,164 @@ impl PartialEq for GeneratedSpan {
         }
     }
 }
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+pub(super) struct FootnoteTarget {
+    pub(super) id: u32,
+    pub(super) citation: bool,
+    pub(super) endnote: bool,
+}
+
+impl FootnoteTarget {
+    pub(super) fn tag_id(self) -> krilla::tagging::TagId {
+        krilla::tagging::TagId::from(
+            format!("pj-note-{}-{}-{}", self.id, u8::from(self.citation), u8::from(self.endnote))
+                .bytes(),
+        )
+    }
+
+    pub(super) fn from_tag_id(value: &[u8]) -> Option<Self> {
+        let mut parts = std::str::from_utf8(value).ok()?.strip_prefix("Upj-note-")?.split('-');
+        let id = parts.next()?.parse().ok()?;
+        let binary = |part| match part {
+            "0" => Some(false),
+            "1" => Some(true),
+            _ => None,
+        };
+        let citation = binary(parts.next()?)?;
+        let endnote = binary(parts.next()?)?;
+        parts.next().is_none().then_some(Self { id, citation, endnote })
+    }
+}
+
+impl GeneratedSpan {
+    pub(super) fn footnote_target(&self) -> Option<FootnoteTarget> {
+        match self {
+            Self::Footnote(body, _) => {
+                Some(FootnoteTarget { id: body.id, citation: false, endnote: false })
+            }
+            Self::FootnoteBack(id, endnote) => {
+                Some(FootnoteTarget { id: *id, citation: true, endnote: *endnote })
+            }
+            Self::Endnote(id) => Some(FootnoteTarget { id: *id, citation: false, endnote: true }),
+            _ => None,
+        }
+    }
+}
+
+pub(super) fn footnote_positions(pages: &[LaidPage]) -> HashMap<FootnoteTarget, (usize, f32, f32)> {
+    use super::style::{LEFT, TOP};
+
+    fn visit(
+        node: &Node,
+        origin: (f32, f32),
+        page: usize,
+        positions: &mut HashMap<FootnoteTarget, (usize, f32, f32)>,
+    ) {
+        if node.paged_flags & (FOOTNOTE | ENDNOTE) == 0 {
+            return;
+        }
+        let (left, top) = (origin.0 + node.frame.left, origin.1 + node.frame.top);
+        if let Some(text) = node.text.as_ref().filter(|_| !node.lines.is_empty()) {
+            let shaped = text.shaped();
+            let left = left + node.frame.padding[LEFT] + node.frame.border[LEFT];
+            let top = top + node.frame.padding[TOP] + node.frame.border[TOP];
+            for line in node.lines.iter() {
+                let (_, runs, glyphs) = line.content(shaped);
+                let first = runs.partition_point(|run| run.glyphs.end <= glyphs.start);
+                for run in runs[first..].iter().take_while(|run| run.glyphs.start < glyphs.end) {
+                    if let Some(mut target) = shaped.spans[run.span]
+                        .generated
+                        .as_deref()
+                        .and_then(GeneratedSpan::footnote_target)
+                    {
+                        target.citation = !target.citation;
+                        positions.entry(target).or_insert((page, left + line.x, top + line.y));
+                    }
+                }
+            }
+        }
+        for child in &node.children {
+            visit(child, (left, top), page, positions);
+        }
+    }
+
+    let mut positions = HashMap::new();
+    for (page, layout) in pages.iter().enumerate() {
+        visit(&layout.node, (0.0, 0.0), page, &mut positions);
+    }
+    positions
+}
+
 const MAX_PASSES: usize = 8;
 
 pub(super) enum MarginPart {
     Text(Rc<str>),
-    Page,
-    Pages,
+    Page(CounterStyle),
+    Pages(CounterStyle),
     String(Rc<str>, Selection),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum CounterStyle {
+    Decimal,
+    Padded,
+    Roman(bool),
+    Alpha(bool),
+}
+
+impl CounterStyle {
+    pub(super) fn read(value: &str) -> Option<Self> {
+        match value {
+            "decimal" => Some(Self::Decimal),
+            "decimal-leading-zero" => Some(Self::Padded),
+            "lower-roman" => Some(Self::Roman(false)),
+            "upper-roman" => Some(Self::Roman(true)),
+            "lower-alpha" | "lower-latin" => Some(Self::Alpha(false)),
+            "upper-alpha" | "upper-latin" => Some(Self::Alpha(true)),
+            _ => None,
+        }
+    }
+
+    pub(super) fn format(self, mut value: usize) -> String {
+        match self {
+            Self::Padded => format!("{value:02}"),
+            Self::Roman(upper) if (1..=3999).contains(&value) => {
+                let mut text = String::new();
+                for (number, letter) in [
+                    (1000, "M"),
+                    (900, "CM"),
+                    (500, "D"),
+                    (400, "CD"),
+                    (100, "C"),
+                    (90, "XC"),
+                    (50, "L"),
+                    (40, "XL"),
+                    (10, "X"),
+                    (9, "IX"),
+                    (5, "V"),
+                    (4, "IV"),
+                    (1, "I"),
+                ] {
+                    while value >= number {
+                        text.push_str(letter);
+                        value -= number;
+                    }
+                }
+                if upper { text } else { text.to_ascii_lowercase() }
+            }
+            Self::Alpha(upper) if value > 0 => {
+                let base = if upper { b'A' } else { b'a' };
+                let mut letters = Vec::new();
+                while value > 0 {
+                    value -= 1;
+                    letters.push(char::from(base + (value % 26) as u8));
+                    value /= 26;
+                }
+                letters.into_iter().rev().collect()
+            }
+            _ => value.to_string(),
+        }
+    }
 }
 
 pub(super) enum Selection {
@@ -59,19 +227,88 @@ pub(super) enum Selection {
     FirstExcept,
 }
 
+impl Selection {
+    fn read(value: &str) -> Option<Self> {
+        match value {
+            "first" => Some(Self::First),
+            "start" => Some(Self::Start),
+            "last" => Some(Self::Last),
+            "first-except" => Some(Self::FirstExcept),
+            _ => None,
+        }
+    }
+}
+
+pub(super) struct RunningMargin {
+    name: Rc<str>,
+    mode: Selection,
+    alignment: TextAlign,
+}
+
+struct PageGeometry {
+    mask: u64,
+    width: f32,
+    height: f32,
+    padding: [Length; 4],
+}
+
+impl PageGeometry {
+    fn read(value: &Value) -> Option<Self> {
+        let mask = value["mask"].as_u64().filter(|mask| (1..=32767).contains(mask))?;
+        let positive = |value: &Value| {
+            value.as_f64().filter(|value| (1.0..=14400.0).contains(value)).map(|value| value as f32)
+        };
+        let width = positive(&value["width"])?;
+        let height = positive(&value["height"])?;
+        let sides = value["padding"].as_array()?;
+        let [top, right, bottom, left] = <&[Value; 4]>::try_from(sides.as_slice()).ok()?;
+        let [top, right, bottom, left] = [top, right, bottom, left].map(|side| {
+            side.as_f64()
+                .filter(|points| (0.0..=14400.0).contains(points))
+                .map(|points| Length::Points(points as f32))
+        });
+        Some(Self { mask, width, height, padding: [top?, right?, bottom?, left?] })
+    }
+}
+
 #[derive(Default)]
 pub(super) struct PagedNode {
     strings: Vec<(Rc<str>, Rc<str>)>,
     margin: Vec<MarginPart>,
+    pub(super) running_margin: Option<RunningMargin>,
+    pub(super) running_name: Option<Rc<str>>,
+    pub(super) running_block: Option<Rc<Node>>,
+    pub(super) page_mask: Option<u64>,
+    pub(super) break_right: Option<bool>,
+    pub(super) page_reset: Option<usize>,
+    geometries: Vec<PageGeometry>,
 }
 
 impl PagedNode {
     pub(super) fn read(properties: &Map<String, Value>) -> Result<Option<Rc<Self>>, &'static str> {
-        let strings = properties.get("namedStrings");
-        let margin = properties.get("marginContent");
-        if strings.is_none() && margin.is_none() {
+        if !properties.keys().any(|key| {
+            matches!(
+                key.as_str(),
+                "namedStrings"
+                    | "marginContent"
+                    | "runningContent"
+                    | "runningName"
+                    | "pageMask"
+                    | "breakSide"
+                    | "pageReset"
+                    | "pageGeometry"
+            )
+        }) {
             return Ok(None);
         }
+        let strings = properties.get("namedStrings");
+        let margin = properties.get("marginContent");
+        let running_margin = properties.get("runningContent");
+        let running_name = properties.get("runningName");
+        let page_mask = properties.get("pageMask");
+        let break_side = properties.get("breakSide");
+        let page_reset = properties.get("pageReset");
+        let page_geometry = properties.get("pageGeometry");
         let mut result = Self::default();
         if let Some(strings) = strings {
             let strings = strings
@@ -106,30 +343,161 @@ impl PagedNode {
                 } else if let Some(name) =
                     part["string"].as_str().filter(|name| !name.is_empty() && name.len() <= 256)
                 {
-                    let selection = match part["select"].as_str() {
-                        Some("first") => Selection::First,
-                        Some("start") => Selection::Start,
-                        Some("last") => Selection::Last,
-                        Some("first-except") => Selection::FirstExcept,
-                        _ => return Err("invalid marginContent string selection"),
-                    };
+                    let selection = part["select"]
+                        .as_str()
+                        .and_then(Selection::read)
+                        .ok_or("invalid marginContent string selection")?;
                     MarginPart::String(Rc::from(name), selection)
                 } else {
+                    let style = match part.get("style") {
+                        None => CounterStyle::Decimal,
+                        Some(value) => value
+                            .as_str()
+                            .and_then(CounterStyle::read)
+                            .ok_or("unsupported marginContent counter style")?,
+                    };
                     match part["counter"].as_str() {
-                        Some("page") => MarginPart::Page,
-                        Some("pages") => MarginPart::Pages,
+                        Some("page") => MarginPart::Page(style),
+                        Some("pages") => MarginPart::Pages(style),
                         _ => return Err("invalid marginContent part"),
                     }
                 };
                 result.margin.push(part);
             }
         }
+        let valid_name = |value: &Value| {
+            value.as_str().filter(|text| !text.is_empty() && text.len() <= 256).map(Rc::from)
+        };
+        if let Some(name) = running_name {
+            result.running_name = Some(valid_name(name).ok_or("invalid runningName")?);
+        }
+        if let Some(running) = running_margin {
+            let Some([name, mode]) =
+                running.as_array().and_then(|parts| <&[Value; 2]>::try_from(parts.as_slice()).ok())
+            else {
+                return Err("runningContent needs a name and a selection");
+            };
+            let name = valid_name(name).ok_or("invalid runningContent name")?;
+            let mode = mode
+                .as_str()
+                .and_then(Selection::read)
+                .ok_or("invalid runningContent selection")?;
+            let alignment = match properties.get("runningAlign").and_then(Value::as_str) {
+                None | Some("center") => TextAlign::Center,
+                Some("left") => TextAlign::Left,
+                Some("right") => TextAlign::Right,
+                Some("justify") => TextAlign::Justify,
+                _ => return Err("invalid runningAlign"),
+            };
+            result.running_margin = Some(RunningMargin { name, mode, alignment });
+        }
+        if let Some(mask) = page_mask {
+            result.page_mask = Some(
+                mask.as_u64()
+                    .filter(|mask| (1..=32767).contains(mask))
+                    .ok_or("invalid pageMask")?,
+            );
+        }
+        if let Some(side) = break_side {
+            result.break_right = Some(match side.as_str() {
+                Some("right") => true,
+                Some("left") => false,
+                _ => return Err("breakSide needs left or right"),
+            });
+        }
+        if let Some(reset) = page_reset {
+            result.page_reset = Some(
+                reset
+                    .as_u64()
+                    .filter(|value| *value <= 1_000_000)
+                    .ok_or("pageReset must be an integer from 0 to 1000000")?
+                    as usize,
+            );
+        }
+        if let Some(geometry) = page_geometry {
+            result.geometries = geometry
+                .as_array()
+                .filter(|items| items.len() <= 8)
+                .and_then(|items| items.iter().map(PageGeometry::read).collect())
+                .ok_or("invalid pageGeometry")?;
+        }
         Ok(Some(Rc::new(result)))
+    }
+
+    pub(super) fn validate_geometry(&self, width: f32, padding: &[Length; 4]) -> bool {
+        use super::style::{BOTTOM, LEFT, RIGHT, TOP};
+        let points = |length: Length| match length {
+            Length::Points(points) => Some(points),
+            _ => None,
+        };
+        self.geometries.iter().all(|geometry| {
+            let Some(base_width) = points(padding[LEFT])
+                .zip(points(padding[RIGHT]))
+                .map(|(left, right)| width - left - right)
+            else {
+                return false;
+            };
+            let Some(content_width) = points(geometry.padding[LEFT])
+                .zip(points(geometry.padding[RIGHT]))
+                .map(|(left, right)| geometry.width - left - right)
+            else {
+                return false;
+            };
+            let Some(content_height) = points(geometry.padding[TOP])
+                .zip(points(geometry.padding[BOTTOM]))
+                .map(|(top, bottom)| geometry.height - top - bottom)
+            else {
+                return false;
+            };
+            content_width > 0.0
+                && content_height > 0.0
+                && (content_width - base_width).abs() <= 0.05
+        })
     }
 
     pub(super) fn is_margin(&self) -> bool {
         !self.margin.is_empty()
     }
+}
+
+pub(super) fn is_right(page_number: usize) -> bool {
+    page_number % 2 != 0
+}
+
+fn page_state(page_number: usize, blank: bool) -> u8 {
+    let side = if is_right(page_number) { 1 } else { 2 };
+    side | if page_number == 1 { 4 } else { 0 } | if blank { 8 } else { 0 }
+}
+
+pub(super) fn apply_geometry(
+    page: &mut Node,
+    number: usize,
+    base: (f32, f32, [Length; 4]),
+) -> (f32, f32) {
+    let state = page_state(number, page.paged_flags & BLANK_PAGE != 0);
+    let geometry = page.paged.as_ref().and_then(|paged| {
+        paged.geometries.iter().find(|geometry| geometry.mask & (1 << state) != 0)
+    });
+    let (width, height, padding) =
+        geometry.map_or(base, |geometry| (geometry.width, geometry.height, geometry.padding));
+    page.style.padding = padding;
+    (width, height)
+}
+
+/// Discards the margin boxes for other :first, :left, :right and :blank variants.
+pub(super) fn select_page_margins(page: &mut LaidPage, page_number: usize) {
+    if page.node.paged_flags & PAGE_VARIANT == 0 {
+        return;
+    }
+    let state = page_state(page_number, page.node.paged_flags & BLANK_PAGE != 0);
+    page.node.children.retain(|node| {
+        node.paged
+            .as_ref()
+            .and_then(|paged| paged.page_mask)
+            .is_none_or(|mask| mask & (1 << state) != 0)
+    });
+    page.node.window_end = page.node.children.len();
+    page.node.child_scan = super::engine::ChildScan::of(&page.node.children, &page.node.style);
 }
 
 fn target_names(node: &Node, names: &mut HashSet<Rc<str>>) {
@@ -138,7 +506,7 @@ fn target_names(node: &Node, names: &mut HashSet<Rc<str>>) {
     }
     if let Some(block) = &node.text {
         for span in block.spans().iter() {
-            if let Some(GeneratedSpan::Target(name, true)) = span.generated.as_deref() {
+            if let Some(GeneratedSpan::Target(name, true, _)) = span.generated.as_deref() {
                 names.insert(name.clone());
             }
         }
@@ -199,11 +567,17 @@ pub(super) fn lay_out(mut sources: Vec<PageSource>, limits: &Limits) -> Result<L
             }
         }
         let mut result = None;
+        let mut layouts = HashSet::new();
         for _ in 0..MAX_PASSES {
             let laid = lay_out_once(sources.clone(), limits)?;
+            let mut fingerprint = DefaultHasher::new();
             let targets = anchors(&laid.pages)
                 .into_iter()
-                .map(|anchor| (anchor.name, (anchor.page + 1).to_string()))
+                .map(|anchor| {
+                    let label = laid.page_label(anchor.page);
+                    (&anchor.name, label).hash(&mut fingerprint);
+                    (anchor.name, label.to_string())
+                })
                 .collect();
             let mut changed = false;
             for source in &mut sources {
@@ -213,82 +587,108 @@ pub(super) fn lay_out(mut sources: Vec<PageSource>, limits: &Limits) -> Result<L
                 result = Some(laid);
                 break;
             }
+            if !layouts.insert(fingerprint.finish()) {
+                return Err("Generated page references caused a pagination cycle".into());
+            }
         }
         result.ok_or("Generated page references did not stabilize within eight layout passes")?
     };
 
-    if flags & MARGIN != 0 {
-        fill_margins(&mut laid.pages)?;
+    if flags & (MARGIN | RUNNING) != 0 {
+        fill_margins(&mut laid.pages, &laid.labels)?;
     }
 
     Ok(laid)
 }
 
-#[derive(Default)]
-struct Assignments {
-    first: Option<Rc<str>>,
+struct Assignments<T> {
+    first: T,
     starts_page: bool,
-    last: Option<Rc<str>>,
+    last: T,
 }
 
-/// Walk the flow in its layout order. Continuations share an id with their first fragment.
-fn page_strings(
-    node: &Node,
-    at_start: &mut bool,
-    seen: &mut HashSet<u32>,
-    values: &mut HashMap<Rc<str>, Assignments>,
-) {
-    if node.style.absolute || node.is_fixed() {
-        return;
+impl<T: Clone> Assignments<T> {
+    fn assign(values: &mut HashMap<Rc<str>, Self>, name: &Rc<str>, value: &T, starts_page: bool) {
+        values
+            .entry(name.clone())
+            .and_modify(|entry| entry.last = value.clone())
+            .or_insert_with(|| Self { first: value.clone(), starts_page, last: value.clone() });
     }
-    if let Some(paged) = &node.paged
-        && !paged.strings.is_empty()
-        && seen.insert(node.id)
-    {
-        for (name, text) in &paged.strings {
-            let entry = values.entry(name.clone()).or_default();
-            if entry.first.is_none() {
-                entry.first = Some(text.clone());
-                entry.starts_page = *at_start;
-            }
-            entry.last = Some(text.clone());
+
+    fn select<'a>(
+        values: &'a HashMap<Rc<str>, Self>,
+        carried: &'a HashMap<Rc<str>, T>,
+        name: &str,
+        selection: &Selection,
+    ) -> Option<&'a T> {
+        match (selection, values.get(name)) {
+            (Selection::First, Some(value)) => Some(&value.first),
+            (Selection::Start, Some(value)) if value.starts_page => Some(&value.first),
+            (Selection::Last, Some(value)) => Some(&value.last),
+            (Selection::FirstExcept, Some(_)) => None,
+            _ => carried.get(name),
         }
     }
-    for child in &node.children {
-        page_strings(child, at_start, seen, values);
+}
+
+#[derive(Default)]
+struct Margins {
+    seen: HashSet<u32>,
+    strings: HashMap<Rc<str>, Assignments<Rc<str>>>,
+    running: HashMap<Rc<str>, Assignments<Rc<Node>>>,
+    carried_strings: HashMap<Rc<str>, Rc<str>>,
+    carried_running: HashMap<Rc<str>, Rc<Node>>,
+}
+
+impl Margins {
+    /// Continuations share an id with their first fragment.
+    fn collect(&mut self, node: &Node, at_start: &mut bool) {
+        if node.style.absolute || node.is_fixed() {
+            return;
+        }
+        if let Some(paged) = &node.paged
+            && (!paged.strings.is_empty() || paged.running_name.is_some())
+            && self.seen.insert(node.id)
+        {
+            for (name, text) in &paged.strings {
+                Assignments::assign(&mut self.strings, name, text, *at_start);
+            }
+            if let (Some(name), Some(block)) = (&paged.running_name, &paged.running_block) {
+                Assignments::assign(&mut self.running, name, block, *at_start);
+            }
+        }
+        for child in &node.children {
+            self.collect(child, at_start);
+        }
+        if node.frame.height > 0.0 {
+            *at_start = false;
+        }
     }
-    if node.frame.height > 0.0 {
-        *at_start = false;
+
+    fn advance(&mut self) {
+        self.carried_strings
+            .extend(self.strings.drain().map(|(name, assignment)| (name, assignment.last)));
+        self.carried_running
+            .extend(self.running.drain().map(|(name, assignment)| (name, assignment.last)));
     }
 }
 
-fn fill_margins(pages: &mut [LaidPage]) -> Result<(), String> {
-    let mut seen = HashSet::new();
-    let mut carried = HashMap::new();
-    let mut values = HashMap::new();
+fn fill_margins(pages: &mut [LaidPage], labels: &[usize]) -> Result<(), String> {
+    let mut margins = Margins::default();
     let total = pages.len();
     for (index, page) in pages.iter_mut().enumerate() {
-        page_strings(&page.node, &mut true, &mut seen, &mut values);
-        if fill_margin_nodes(&mut page.node, &carried, &values, index + 1, total) {
+        margins.collect(&page.node, &mut true);
+        let number = labels.get(index).copied().unwrap_or(index + 1);
+        if fill_margin_nodes(&mut page.node, &margins, number, total) {
             layout_page(&mut page.node, page.width, page.height, Some(page.height))?;
         }
-        for (name, assignment) in values.drain() {
-            if let Some(last) = assignment.last {
-                carried.insert(name, last);
-            }
-        }
+        margins.advance();
     }
     Ok(())
 }
 
-fn fill_margin_nodes(
-    node: &mut Node,
-    carried: &HashMap<Rc<str>, Rc<str>>,
-    values: &HashMap<Rc<str>, Assignments>,
-    page: usize,
-    total: usize,
-) -> bool {
-    if node.paged_flags & MARGIN == 0 {
+fn fill_margin_nodes(node: &mut Node, margins: &Margins, page: usize, total: usize) -> bool {
+    if node.paged_flags & (MARGIN | RUNNING) == 0 {
         return false;
     }
     let mut changed = false;
@@ -299,27 +699,37 @@ fn fill_margin_nodes(
         for part in &paged.margin {
             match part {
                 MarginPart::Text(value) => text.push_str(value),
-                MarginPart::Page => text.push_str(&page.to_string()),
-                MarginPart::Pages => text.push_str(&total.to_string()),
+                MarginPart::Page(style) => text.push_str(&style.format(page)),
+                MarginPart::Pages(style) => text.push_str(&style.format(total)),
                 MarginPart::String(name, mode) => {
-                    let assignment = values.get(name);
-                    let value = match (mode, assignment) {
-                        (Selection::First, Some(value)) => value.first.as_deref(),
-                        (Selection::Start, Some(value)) if value.starts_page => {
-                            value.first.as_deref()
-                        }
-                        (Selection::Last, Some(value)) => value.last.as_deref(),
-                        (Selection::FirstExcept, Some(_)) => None,
-                        _ => carried.get(name).map(Rc::as_ref),
-                    };
-                    text.push_str(value.unwrap_or_default());
+                    if let Some(value) =
+                        Assignments::select(&margins.strings, &margins.carried_strings, name, mode)
+                    {
+                        text.push_str(value);
+                    }
                 }
             }
         }
         changed = node.set_page_number_text(&text);
     }
+    if let Some(running) = node.paged.as_ref().and_then(|paged| paged.running_margin.as_ref())
+        && let Some(block) = Assignments::select(
+            &margins.running,
+            &margins.carried_running,
+            &running.name,
+            &running.mode,
+        )
+    {
+        let mut block = (**block).clone();
+        block.style.text_align.get_or_insert(running.alignment);
+        block.resolve_page_numbers(page, total, false);
+        node.children.push_back(block);
+        node.window_end = node.children.len();
+        node.child_scan = super::engine::ChildScan::of(&node.children, &node.style);
+        changed = true;
+    }
     for child in &mut node.children {
-        changed |= fill_margin_nodes(child, carried, values, page, total);
+        changed |= fill_margin_nodes(child, margins, page, total);
     }
     if changed {
         node.measured = false;

@@ -380,6 +380,18 @@ same engine. See [HTML](html.md) for what the compiler reads.
   Use `footnoteBlock: true` to keep the citing block together. Use
   `role: "note"` on the body for tagged PDFs.
 
+A page can set `pageReset` to initialize the logical page counter. Its
+`pageGeometry` overrides can change physical dimensions and padding
+for matching margin masks while keeping the printable width fixed.
+A fixed margin view can use `pageMask` and `runningContent`. An in-flow
+zero-height view with `runningName` holds the styled element to place
+in that margin. Use `breakSide` on a block to require its first fragment
+on a left or right page.
+
+An inline note reference can set `endnoteReference: true`. Add one
+empty `endnoteArea: true` view after the citing pages to place the deferred
+bodies. PressJet tags and links the calls and bodies in both directions.
+
 ## Text layout
 
 Lines break at Unicode line-break opportunities. By default each line is filled in turn

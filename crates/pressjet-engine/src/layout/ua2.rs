@@ -5,7 +5,10 @@ use std::collections::{HashMap, HashSet};
 
 use lopdf::{Dictionary, Document, Object, ObjectId, dictionary, text_string};
 
+use super::paged::FootnoteTarget;
+
 const HEADING: &str = "pressjet-ua2-heading-";
+const CAPTION: &str = "pj-caption-";
 const NAMESPACE_17: &str = "http://iso.org/pdf/ssn";
 const NAMESPACE_20: &str = "http://iso.org/pdf2/ssn";
 const INVALID: &str = "Could not build the PDF/UA-2 structure";
@@ -13,7 +16,17 @@ const INVALID: &str = "Could not build the PDF/UA-2 structure";
 pub(super) struct LinkAnnotation {
     pub page: usize,
     pub index: usize,
-    pub heading: Option<u32>,
+    pub target: Option<StructureTarget>,
+}
+
+#[derive(Clone, Copy)]
+pub(super) enum StructureTarget {
+    Heading(u32),
+    Footnote(FootnoteTarget),
+}
+
+pub(super) fn caption_tag_id(id: u32) -> krilla::tagging::TagId {
+    krilla::tagging::TagId::from(format!("{CAPTION}{id}").bytes())
 }
 
 pub(super) fn heading_token(id: u32) -> String {
@@ -60,6 +73,7 @@ pub(super) fn finish(
     let legacy = namespace(pdf, NAMESPACE_17);
     let mut uses_legacy = false;
     let mut targets = HashMap::new();
+    let mut footnotes = HashMap::new();
 
     for (&id, object) in &mut pdf.objects {
         let Ok(tag) = object.as_dict_mut() else { continue };
@@ -75,11 +89,20 @@ pub(super) fn finish(
             | b"Link" | b"Form" => standard,
             // Krilla writes the PDF 1.7 Note role. The PDF 2.0 namespace uses FENote.
             b"Note" => {
+                let endnote = tag
+                    .get(b"ID")
+                    .ok()
+                    .and_then(|value| value.as_str().ok())
+                    .and_then(FootnoteTarget::from_tag_id)
+                    .is_some_and(|note| note.endnote);
                 tag.set("S", Object::Name(b"FENote".to_vec()));
-                tag.set("A", dictionary! {
-                    "O" => Object::Name(b"FENote".to_vec()),
-                    "NoteType" => Object::Name(b"Footnote".to_vec()),
-                });
+                tag.set(
+                    "A",
+                    dictionary! {
+                        "O" => Object::Name(b"FENote".to_vec()),
+                        "NoteType" => Object::Name(if endnote { b"Endnote".to_vec() } else { b"Footnote".to_vec() }),
+                    },
+                );
                 standard
             }
             b"BlockQuote" => {
@@ -94,6 +117,23 @@ pub(super) fn finish(
             }
         };
         tag.set("NS", assigned);
+        if let Some(note) = tag
+            .get(b"ID")
+            .ok()
+            .and_then(|value| value.as_str().ok())
+            .and_then(FootnoteTarget::from_tag_id)
+        {
+            footnotes.insert(note, id);
+        }
+        if let Some(caption) = tag
+            .get(b"ID")
+            .ok()
+            .and_then(|value| value.as_str().ok())
+            .and_then(|bytes| std::str::from_utf8(bytes).ok())
+            .and_then(|value| value.strip_prefix('U')?.strip_prefix(CAPTION)?.parse().ok())
+        {
+            targets.insert(caption, id);
+        }
         if let Some(node_id) = heading_id(tag, b"T") {
             let title = headings.get(&node_id).ok_or(INVALID)?;
             if targets.insert(node_id, id).is_some() {
@@ -114,7 +154,7 @@ pub(super) fn finish(
     if let Some(outline) = outline {
         structure_bookmarks(pdf, outline, headings, &targets)?;
     }
-    structure_links(pdf, anchors, links, &targets)?;
+    structure_links(pdf, anchors, links, &targets, &footnotes)?;
 
     let stream =
         pdf.get_object_mut(metadata).and_then(Object::as_stream_mut).map_err(|_| INVALID)?;
@@ -199,8 +239,9 @@ fn structure_action(pdf: &mut Document, id: ObjectId, target: ObjectId) -> Resul
 }
 
 fn destination(heading: u32, targets: &HashMap<u32, ObjectId>) -> Result<Object, String> {
-    let target =
-        *targets.get(&heading).ok_or("A PDF/UA-2 destination needs a visible tagged heading")?;
+    let target = *targets
+        .get(&heading)
+        .ok_or("A PDF/UA-2 destination needs a visible tagged heading or caption")?;
     Ok(Object::Array(vec![Object::Reference(target), Object::Name(b"Fit".to_vec())]))
 }
 
@@ -209,6 +250,7 @@ fn structure_links(
     anchors: &[super::Anchor],
     links: &[LinkAnnotation],
     targets: &HashMap<u32, ObjectId>,
+    footnotes: &HashMap<FootnoteTarget, ObjectId>,
 ) -> Result<(), String> {
     if !anchors.is_empty() {
         let mut ordered: Vec<_> = anchors.iter().collect();
@@ -241,11 +283,16 @@ fn structure_links(
                 .map_err(|_| INVALID)?;
             let annotation =
                 annotation.get(link.index).ok_or(INVALID)?.as_reference().map_err(|_| INVALID)?;
-            if let Some(heading) = link.heading {
-                let target = *targets
-                    .get(&heading)
-                    .ok_or("A PDF/UA-2 destination needs a visible tagged heading")?;
-                structure_action(pdf, annotation, target)?;
+            if let Some(destination) = link.target {
+                let target = match destination {
+                    StructureTarget::Heading(heading) => targets.get(&heading).ok_or(
+                        "A PDF/UA-2 destination needs a visible tagged heading or caption",
+                    )?,
+                    StructureTarget::Footnote(note) => footnotes
+                        .get(&note)
+                        .ok_or("A PDF/UA-2 footnote destination needs visible tagged content")?,
+                };
+                structure_action(pdf, annotation, *target)?;
             }
             pdf.get_dictionary_mut(page)
                 .map_err(|_| INVALID)?

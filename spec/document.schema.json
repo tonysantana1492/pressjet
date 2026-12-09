@@ -1106,6 +1106,55 @@
         }
       }
     },
+    "pagedName": { "type": "string", "minLength": 1, "maxLength": 256 },
+    "pagedSelection": { "enum": ["first", "start", "last", "first-except"] },
+    "pagedCounterStyle": {
+      "enum": ["decimal", "decimal-leading-zero", "lower-roman", "upper-roman",
+               "lower-alpha", "upper-alpha", "lower-latin", "upper-latin"]
+    },
+    "pagedTarget": { "type": "string", "pattern": "^[A-Za-z0-9_.:-]{1,64}$" },
+    "pageMask": { "type": "integer", "minimum": 1, "maximum": 32767 },
+    "namedStrings": {
+      "type": "array",
+      "maxItems": 16,
+      "items": {
+        "type": "array",
+        "minItems": 2,
+        "items": false,
+        "prefixItems": [
+          { "$ref": "#/$defs/pagedName" },
+          { "type": "string", "maxLength": 4096 }
+        ]
+      }
+    },
+    "marginContent": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 32,
+      "items": {
+        "oneOf": [
+          { "type": "string", "maxLength": 4096 },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["string", "select"],
+            "properties": {
+              "string": { "$ref": "#/$defs/pagedName" },
+              "select": { "$ref": "#/$defs/pagedSelection" }
+            }
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["counter"],
+            "properties": {
+              "counter": { "enum": ["page", "pages"] },
+              "style": { "$ref": "#/$defs/pagedCounterStyle" }
+            }
+          }
+        ]
+      }
+    },
     "page": {
       "type": "object",
       "description": "A page template. Content that does not fit continues on new pages of the same size and style.",
@@ -1123,6 +1172,27 @@
           "type": "object",
           "additionalProperties": false,
           "properties": {
+            "pageReset": { "type": "integer", "minimum": 0, "maximum": 1000000 },
+            "pageGeometry": {
+              "type": "array",
+              "maxItems": 8,
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["mask", "width", "height", "padding"],
+                "properties": {
+                  "mask": { "$ref": "#/$defs/pageMask" },
+                  "width": { "type": "number", "minimum": 1, "maximum": 14400 },
+                  "height": { "type": "number", "minimum": 1, "maximum": 14400 },
+                  "padding": {
+                    "type": "array",
+                    "minItems": 4,
+                    "maxItems": 4,
+                    "items": { "type": "number", "minimum": 0, "maximum": 14400 }
+                  }
+                }
+              }
+            },
             "style": {
               "$ref": "#/$defs/style"
             },
@@ -1187,6 +1257,22 @@
           "type": "object",
           "additionalProperties": false,
           "properties": {
+            "namedStrings": { "$ref": "#/$defs/namedStrings" },
+            "pageMask": { "$ref": "#/$defs/pageMask" },
+            "runningName": { "$ref": "#/$defs/pagedName" },
+            "runningContent": {
+              "type": "array",
+              "minItems": 2,
+              "items": false,
+              "prefixItems": [
+                { "$ref": "#/$defs/pagedName" },
+                { "$ref": "#/$defs/pagedSelection" }
+              ]
+            },
+            "runningAlign": { "enum": ["left", "right", "center", "justify"] },
+            "footnoteArea": { "type": "boolean" },
+            "endnoteArea": { "type": "boolean" },
+            "breakSide": { "enum": ["left", "right"] },
             "style": {
               "$ref": "#/$defs/style"
             },
@@ -1237,6 +1323,8 @@
                 "caption",
                 "section",
                 "quote",
+                "note",
+                "endnote",
                 "artifact"
               ],
               "description": "The node's place in the logical structure of a tagged (PDF/UA) document; artifact leaves decoration out of it."
@@ -1322,6 +1410,16 @@
           "type": "object",
           "additionalProperties": false,
           "properties": {
+            "namedStrings": { "$ref": "#/$defs/namedStrings" },
+            "marginContent": { "$ref": "#/$defs/marginContent" },
+            "pageTarget": { "$ref": "#/$defs/pagedTarget" },
+            "textTarget": { "$ref": "#/$defs/pagedTarget" },
+            "targetStyle": { "$ref": "#/$defs/pagedCounterStyle" },
+            "leader": { "type": "string", "pattern": "^[ -~]$" },
+            "footnoteCall": { "type": "string", "minLength": 1, "maxLength": 256 },
+            "footnoteBlock": { "type": "boolean" },
+            "endnoteReference": { "type": "boolean" },
+            "breakSide": { "enum": ["left", "right"] },
             "style": {
               "$ref": "#/$defs/style"
             },
@@ -1393,6 +1491,8 @@
                 "caption",
                 "section",
                 "quote",
+                "note",
+                "endnote",
                 "artifact"
               ],
               "description": "The node's place in the logical structure of a tagged (PDF/UA) document; artifact leaves decoration out of it."
@@ -1484,6 +1584,7 @@
             "src"
           ],
           "properties": {
+            "breakSide": { "enum": ["left", "right"] },
             "style": {
               "$ref": "#/$defs/style"
             },
@@ -1540,6 +1641,8 @@
                 "caption",
                 "section",
                 "quote",
+                "note",
+                "endnote",
                 "artifact"
               ],
               "description": "The node's place in the logical structure of a tagged (PDF/UA) document; artifact leaves decoration out of it."
@@ -1582,6 +1685,7 @@
             "src"
           ],
           "properties": {
+            "breakSide": { "enum": ["left", "right"] },
             "style": {
               "$ref": "#/$defs/style"
             },
@@ -1642,6 +1746,8 @@
                 "caption",
                 "section",
                 "quote",
+                "note",
+                "endnote",
                 "artifact"
               ],
               "description": "The node's place in the logical structure of a tagged (PDF/UA) document; artifact leaves decoration out of it."
@@ -1685,6 +1791,7 @@
             "value"
           ],
           "properties": {
+            "breakSide": { "enum": ["left", "right"] },
             "style": {
               "$ref": "#/$defs/style"
             },
@@ -1769,6 +1876,8 @@
                 "caption",
                 "section",
                 "quote",
+                "note",
+                "endnote",
                 "artifact"
               ],
               "description": "The node's place in the logical structure of a tagged (PDF/UA) document; artifact leaves decoration out of it."

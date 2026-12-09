@@ -486,19 +486,19 @@
         3
       ],
       "text": false,
-      "strict": 0.00894675,
-      "tolerant": 0.00723774,
+      "strict": 0.00887645,
+      "tolerant": 0.00714999,
       "tolerant_pages": [
-        0.01636033,
-        0.00336401,
-        0.00198889
+        0.01613696,
+        0.00332163,
+        0.00199138
       ],
       "word_delta_pt": "inf",
-      "words_close": 4,
+      "words_close": 6,
       "word_mean_pages": [
-        22.6354,
+        22.3516,
         2.1966,
-        1.8479
+        2.2111
       ]
     },
     "lists-nested": {

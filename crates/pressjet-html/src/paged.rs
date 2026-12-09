@@ -75,8 +75,23 @@ pub fn margin_content(value: &str) -> Option<Vec<Value>> {
                 return Some(json!(text));
             }
             if let Some(counter) = function(token, "counter") {
-                let counter = counter.trim();
-                return matches!(counter, "page" | "pages").then(|| json!({ "counter": counter }));
+                let mut parts = arguments(counter);
+                let counter = parts.next()?;
+                let style = parts.next().unwrap_or("decimal");
+                return (parts.next().is_none()
+                    && matches!(counter, "page" | "pages")
+                    && matches!(
+                        style,
+                        "decimal"
+                            | "decimal-leading-zero"
+                            | "lower-roman"
+                            | "upper-roman"
+                            | "lower-alpha"
+                            | "upper-alpha"
+                            | "lower-latin"
+                            | "upper-latin"
+                    ))
+                .then(|| json!({ "counter": counter, "style": style }));
             }
             let args = function(token, "string")?;
             let (key, mode) = args.split_once(',').unwrap_or((args, "first"));
@@ -87,21 +102,78 @@ pub fn margin_content(value: &str) -> Option<Vec<Value>> {
         .collect()
 }
 
-pub fn target(token: &str, element: &Element) -> Option<(String, bool)> {
-    let (url, text) = if let Some(args) = function(token, "target-counter") {
-        let (url, counter) = args.split_once(',')?;
-        if counter.trim() != "page" {
+pub(crate) fn arguments(mut value: &str) -> impl Iterator<Item = &str> {
+    std::iter::from_fn(move || {
+        let mut quote = None;
+        let mut escape = false;
+        let mut depth = 0_usize;
+        if value.is_empty() {
             return None;
         }
-        (url, false)
+        for (index, ch) in value.char_indices() {
+            if escape {
+                escape = false;
+            } else if ch == '\\' {
+                escape = true;
+            } else if let Some(open) = quote {
+                if ch == open {
+                    quote = None;
+                }
+            } else {
+                match ch {
+                    '\'' | '"' => quote = Some(ch),
+                    '(' => depth += 1,
+                    ')' => depth = depth.saturating_sub(1),
+                    ',' if depth == 0 => {
+                        let result = value[..index].trim();
+                        value = &value[index + 1..];
+                        return Some(result);
+                    }
+                    _ => {}
+                }
+            }
+        }
+        Some(std::mem::take(&mut value).trim())
+    })
+}
+
+pub fn target(token: &str, element: &Element) -> Option<(String, bool, Option<String>)> {
+    if let Some(args) = function(token, "target-counter") {
+        let mut args = arguments(args);
+        let url = args.next()?;
+        if args.next()? != "page" {
+            return None;
+        }
+        let style = args.next();
+        if args.next().is_some() || !style.is_none_or(valid_counter_style) {
+            return None;
+        }
+        Some((target_id(url, element)?, false, style.map(str::to_owned)))
     } else {
         let args = function(token, "target-text")?;
         let (url, mode) = args.split_once(',').unwrap_or((args, "content"));
         if mode.trim() != "content" {
             return None;
         }
-        (url, true)
-    };
+        Some((target_id(url, element)?, true, None))
+    }
+}
+
+pub(crate) fn valid_counter_style(style: &str) -> bool {
+    matches!(
+        style,
+        "decimal"
+            | "decimal-leading-zero"
+            | "lower-roman"
+            | "upper-roman"
+            | "lower-alpha"
+            | "upper-alpha"
+            | "lower-latin"
+            | "upper-latin"
+    )
+}
+
+pub(crate) fn target_id(url: &str, element: &Element) -> Option<String> {
     let url = url.trim();
     let fragment = if let Some(attr) = function(url, "attr") {
         element.attribute(attr.trim())?.trim().to_owned()
@@ -112,13 +184,13 @@ pub fn target(token: &str, element: &Element) -> Option<(String, bool)> {
         literal(url)?
     };
     let id = fragment.strip_prefix('#')?;
-    super::build::valid_id(id).then(|| (id.to_owned(), text))
+    super::build::valid_id(id).then(|| id.to_owned())
 }
 
 pub fn note_content(value: &str, number: usize) -> Option<String> {
     let mut text = String::new();
     for token in tokens(value) {
-        if token == "counter(footnote)" {
+        if matches!(token, "counter(footnote)" | "counter(endnote)") {
             text.push_str(&number.to_string());
         } else {
             text.push_str(&literal(token)?);
@@ -194,4 +266,121 @@ pub fn leader(token: &str) -> Option<char> {
             (first.is_ascii() && !first.is_control() && chars.next().is_none()).then_some(first)
         }
     }
+}
+
+/// A margin's element name and optional selection mode.
+pub fn running_element(value: &str) -> Option<(&str, Option<&str>)> {
+    let args = function(value.trim(), "element")?;
+    let (key, mode) =
+        args.split_once(',').map_or((args, None), |(key, mode)| (key, Some(mode.trim())));
+    let key = key.trim();
+    (name(key)
+        && mode.is_none_or(|mode| matches!(mode, "first" | "start" | "last" | "first-except")))
+    .then_some((key, mode))
+}
+
+const RIGHT: u8 = 1;
+const LEFT: u8 = 2;
+const FIRST: u8 = 4;
+const BLANK: u8 = 8;
+pub(crate) const PAGE_STATES: [u8; 8] = [1, 2, 5, 6, 9, 10, 13, 14];
+
+#[derive(Clone, Debug, Default)]
+pub(crate) struct PageSelector {
+    name: Option<String>,
+    classes: u8,
+}
+
+impl PageSelector {
+    pub(crate) fn parse(value: &str) -> Option<Self> {
+        let mut parts = value.split(':');
+        let key = parts.next()?.trim();
+        if !key.is_empty() && !name(key) {
+            return None;
+        }
+        let mut classes = 0;
+        for part in parts {
+            let flag = match part.trim() {
+                "right" => RIGHT,
+                "left" => LEFT,
+                "first" => FIRST,
+                "blank" => BLANK,
+                _ => return None,
+            };
+            classes |= flag;
+        }
+        if classes & (RIGHT | LEFT) == (RIGHT | LEFT) {
+            return None;
+        }
+        Some(Self { name: (!key.is_empty()).then(|| key.to_owned()), classes })
+    }
+
+    pub(crate) fn is_global(&self) -> bool {
+        self.classes == 0 && self.name.is_none()
+    }
+
+    pub(crate) fn matches(&self, key: &str, state: u8) -> bool {
+        self.name.as_deref().is_none_or(|name| name == key) && self.classes & state == self.classes
+    }
+
+    pub(crate) fn specificity(&self) -> (bool, u32, u32) {
+        (
+            self.name.is_some(),
+            (self.classes & (FIRST | BLANK)).count_ones(),
+            (self.classes & (LEFT | RIGHT)).count_ones(),
+        )
+    }
+}
+
+pub(crate) fn split_named(mut node: Value, inherited: &str) -> Vec<(String, Value)> {
+    let key = node
+        .get_mut("properties")
+        .and_then(Value::as_object_mut)
+        .and_then(|properties| properties.shift_remove("__pageName"))
+        .and_then(|value| value.as_str().map(str::to_owned))
+        .unwrap_or_else(|| inherited.to_owned());
+    if node["type"] != "view" {
+        return vec![(key, node)];
+    }
+    let Some(children) = node.get_mut("children").map(Value::take) else {
+        return vec![(key, node)];
+    };
+    let Value::Array(children) = children else {
+        return vec![(key, node)];
+    };
+    if children.is_empty() {
+        node["children"] = json!([]);
+        return vec![(key, node)];
+    }
+
+    let mut groups: Vec<(String, Vec<Value>)> = Vec::new();
+    for child in children {
+        for (name, child) in split_named(child, &key) {
+            if let Some((last_name, group)) =
+                groups.last_mut().filter(|(last_name, _)| last_name == &name)
+            {
+                let _ = last_name;
+                group.push(child);
+            } else {
+                groups.push((name, vec![child]));
+            }
+        }
+    }
+    groups
+        .into_iter()
+        .enumerate()
+        .map(|(index, (key, children))| {
+            let mut fragment = node.clone();
+            if index > 0
+                && let Some(properties) = fragment["properties"].as_object_mut()
+            {
+                properties.shift_remove("id");
+                properties.shift_remove("break");
+                properties.shift_remove("breakSide");
+                properties.shift_remove("namedStrings");
+            }
+            fragment["children"] = Value::Array(children);
+            (key, fragment)
+        })
+        .collect()
 }

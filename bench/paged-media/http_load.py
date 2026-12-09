@@ -21,7 +21,17 @@ def percentile(values, quantile):
     return statistics.quantiles(values, n=100, method="inclusive")[quantile - 1]
 
 
-def load(binary, count, requests, log):
+def memory_sample(server):
+    children = {int(pid) for task in Path(f"/proc/{server.pid}/task").iterdir()
+                for pid in (task / "children").read_text().split()}
+    processes = sorted(children | {server.pid})
+    anon_kib = sum(int(line.split()[1]) for pid in processes
+                   for line in Path(f"/proc/{pid}/status").read_text().splitlines()
+                   if line.startswith("RssAnon:"))
+    return {"processes": processes, "anon_kib": anon_kib}
+
+
+def load(binary, count, requests, log, rounds=1):
     with socket.socket() as listener:
         listener.bind(("127.0.0.1", 0))
         port = listener.getsockname()[1]
@@ -57,8 +67,14 @@ def load(binary, count, requests, log):
             request(-4)
             request(-3)
             start = time.monotonic()
+            samples = []
+            memory = []
             with ThreadPoolExecutor(max_workers=8) as client:
-                samples = list(client.map(request, range(requests)))
+                for round_number in range(rounds):
+                    first = round_number * requests
+                    samples.extend(client.map(request, range(first, first + requests)))
+                    if rounds > 1:
+                        memory.append(memory_sample(server))
             elapsed = time.monotonic() - start
         finally:
             server.terminate()
@@ -72,7 +88,7 @@ def load(binary, count, requests, log):
         latencies = [value for label, value in samples if label == kind]
         stats[kind] = {f"p{p}_ms": round(percentile(latencies, p), 2) for p in (50, 95, 99)}
     return {"workers": count, "pdfs": len(samples), "pdfs_per_second": len(samples) / elapsed,
-            "elapsed_seconds": elapsed, **stats}
+            "elapsed_seconds": elapsed, **stats, **({"memory": memory} if memory else {})}
 
 
 def main():
@@ -80,13 +96,20 @@ def main():
     parser.add_argument("binary", type=lambda path: Path(path).resolve())
     parser.add_argument("output", type=Path)
     parser.add_argument("--requests", type=int, default=96)
+    parser.add_argument("--endurance-rounds", type=int, default=1,
+                        help="Repeat a fixed-size load on one worker and sample its memory (Linux)")
     args = parser.parse_args()
+    if args.endurance_rounds < 1:
+        parser.error("--endurance-rounds must be positive")
     if args.requests < 8:
         parser.error("--requests must be at least 8")
     args.output.mkdir(parents=True, exist_ok=True)
-    with (args.output / "http-load.jsonl").open("w") as report:
-        for count in (1, 2, 4, 8):
-            result = load(args.binary, count, args.requests, args.output / f"http-{count}.log")
+    endurance = args.endurance_rounds > 1
+    name = "endurance" if endurance else "http-load"
+    with (args.output / f"{name}.jsonl").open("w") as report:
+        for count in ((1,) if endurance else (1, 2, 4, 8)):
+            result = load(args.binary, count, args.requests, args.output / f"http-{count}.log",
+                          args.endurance_rounds)
             line = json.dumps(result)
             print(line, flush=True)
             print(line, file=report, flush=True)

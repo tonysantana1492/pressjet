@@ -1,0 +1,16 @@
+<!doctype html>
+<html lang="en" data-endnote-title="Sources and notes">
+<meta charset="utf-8"><title>Endnotes</title>
+<style>
+@page { size: 360pt 230pt; margin: 30pt; @bottom-right { content: counter(page); } }
+.note { float: endnote; }
+.note.local { float: footnote; }
+.note::footnote-call { content: "(" counter(footnote) ")"; }
+.note::footnote-marker { content: "(" counter(footnote) ") "; }
+.note::endnote-call { content: "[" counter(endnote) "]"; }
+.note::endnote-marker { content: "[" counter(endnote) "] "; }
+</style>
+<h1>Report</h1>
+<p>Quoted sentence.<span class="note">Supporting detail.</span></p>
+<p>Page note.<span class="note local">Local detail.</span></p>
+</html>

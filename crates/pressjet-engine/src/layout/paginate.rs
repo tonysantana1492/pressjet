@@ -298,7 +298,10 @@ fn plan_cut(
 
 /// Whether a node takes part in the flow of its column, where a cut falls between siblings.
 fn flows(node: &Node) -> bool {
-    !node.is_fixed() && !node.style.absolute
+    !node.is_fixed()
+        && !node.style.absolute
+        && (node.paged_flags & super::paged::RUNNING == 0
+            || !node.paged.as_ref().is_some_and(|paged| paged.running_name.is_some()))
 }
 
 /// Whether no cut may follow the node: its own `keepWithNext`, or that of the last child that
@@ -559,7 +562,9 @@ fn plan_fits(
         }
 
         plan.fates.push(Fate::Stays);
-        page_has_flow = true;
+        let marker = child.paged_flags & super::paged::RUNNING != 0
+            && child.paged.as_ref().is_some_and(|paged| paged.running_name.is_some());
+        page_has_flow |= !marker;
         page_has_content |= flows(child);
     }
 
@@ -812,6 +817,7 @@ fn measure_footnote_area(
     let mut area = template.clone();
     area.fixed = None;
     area.footnote_area = false;
+    area.paged_flags |= FOOTNOTE;
     area.children = notes.into_iter().collect();
     area.window_end = area.children.len();
     area.child_scan = ChildScan::of(&area.children, &area.style);
@@ -951,6 +957,18 @@ fn drop_margins_at_cut(parent: &mut Node) -> bool {
     changed
 }
 
+fn required_side(node: &Node) -> Option<bool> {
+    if node.paged_flags & super::paged::BREAK_SIDE == 0 {
+        return None;
+    }
+    if (node.page_break || node.forced_start)
+        && let Some(side) = node.paged.as_ref().and_then(|data| data.break_right)
+    {
+        return Some(side);
+    }
+    node.children.iter().find(|child| flows(child)).and_then(required_side)
+}
+
 pub struct LaidPage {
     pub width: f32,
     pub height: f32,
@@ -984,21 +1002,20 @@ fn paginate_untimed(
     reach: Reach,
 ) -> Result<Vec<LaidPage>, String> {
     let PageSource { width, height, mut node } = source;
-    let template = if node.paged_flags & FOOTNOTE != 0 {
-        let index = node
-            .children
-            .iter()
-            .position(|child| child.footnote_area)
-            .ok_or("Page with footnotes is missing its footnote area")?;
-        let area = node.children.remove(index);
-        node.child_scan = ChildScan::of(&node.children, &node.style);
+    let base_geometry = (width, height, node.style.padding);
+    let template_index = node.children.iter().position(|child| child.footnote_area);
+    let template = template_index.and_then(|index| node.children.remove(index));
+    if node.paged_flags & FOOTNOTE != 0 {
+        if template.is_none() {
+            return Err("Page with footnotes is missing its footnote area".into());
+        }
         if !node.wrap {
             return Err("A page needs pagination to place footnotes".into());
         }
-        area
-    } else {
-        None
-    };
+    }
+    if template_index.is_some() {
+        node.child_scan = ChildScan::of(&node.children, &node.style);
+    }
     let mut pages = Vec::new();
     let mut pending = Some(node);
 
@@ -1007,7 +1024,29 @@ fn paginate_untimed(
             return Err("PDF page budget exceeded".into());
         }
 
-        let page_number = first_page_number + pages.len();
+        let mut page_number = first_page_number + pages.len();
+        if let Some(right) = required_side(&page)
+            && right != super::paged::is_right(page_number)
+        {
+            // Replace the flow before cloning so a large pending column is never copied.
+            let children = std::mem::take(&mut page.children);
+            let mut blank = page.clone();
+            page.children = children;
+            blank.paged_flags |= super::paged::BLANK_PAGE;
+            let (width, height) =
+                super::paged::apply_geometry(&mut blank, page_number, base_geometry);
+            blank.children.extend(page.children.iter().filter(|child| child.is_fixed()).cloned());
+            blank.child_scan = ChildScan::of(&blank.children, &blank.style);
+            blank.resolve_page_numbers(page_number, page_number, false);
+            layout_page(&mut blank, width, height, Some(height))?;
+            pages.push(LaidPage { width, height, node: blank });
+            if pages.len() >= maximum_pages {
+                return Err("PDF page budget exceeded".into());
+            }
+            page_number += 1;
+        }
+
+        let (width, height) = super::paged::apply_geometry(&mut page, page_number, base_geometry);
 
         if crate::inspect::is_on() {
             crate::inspect::set_page(page_number);
@@ -1062,6 +1101,8 @@ fn paginate_untimed(
                 continuation_page.child_scan =
                     ChildScan::of(&continuation_page.children, &continuation_page.style);
                 let number = first_page_number + pages.len();
+                let (width, height) =
+                    super::paged::apply_geometry(&mut continuation_page, number, base_geometry);
                 continuation_page.resolve_page_numbers(number, number, false);
                 layout_page(&mut continuation_page, width, height, Some(height))?;
                 let frame = &continuation_page.frame;
@@ -1100,11 +1141,19 @@ fn paginate_untimed(
 /// take a different size; otherwise the texts that changed are broken into lines again in the
 /// frames they have. A page that lost a node since it was laid out (a header left off the first
 /// page, which leaves the page unmeasured) is laid out again when it has numbers to fill in.
+#[cfg(test)]
 pub fn number_pages(pages: &mut [LaidPage]) -> Result<(), String> {
-    crate::inspect::span(crate::inspect::Phase::Pagination, || number_pages_untimed(pages))
+    number_pages_with_labels(pages, &[])
 }
 
-fn number_pages_untimed(pages: &mut [LaidPage]) -> Result<(), String> {
+pub(super) fn number_pages_with_labels(
+    pages: &mut [LaidPage],
+    labels: &[usize],
+) -> Result<(), String> {
+    crate::inspect::span(crate::inspect::Phase::Pagination, || number_pages_untimed(pages, labels))
+}
+
+fn number_pages_untimed(pages: &mut [LaidPage], labels: &[usize]) -> Result<(), String> {
     #[cfg(test)]
     if NUMBER_WITH_REFERENCE.get() {
         return number_pages_reference(pages);
@@ -1116,7 +1165,7 @@ fn number_pages_untimed(pages: &mut [LaidPage]) -> Result<(), String> {
         let stale = !page.node.measured;
         let mut renumbered = Renumbered::default();
 
-        page.node.renumber(index + 1, total, &mut renumbered);
+        page.node.renumber(labels.get(index).copied().unwrap_or(index + 1), total, &mut renumbered);
 
         if renumbered.resized || (stale && renumbered.filled) {
             layout_page(&mut page.node, page.width, page.height, Some(page.height))?;

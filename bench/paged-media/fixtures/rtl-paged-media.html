@@ -1,0 +1,14 @@
+<!doctype html><html lang="ar" dir="rtl"><meta charset="utf-8"><title>دليل</title>
+<style>
+@page { size: 360pt 270pt; margin: 30pt; @top-right { content: string(running); } }
+body { margin: 0; font: 13pt sans-serif; direction: rtl; }
+h1 { margin: 0; string-set: running content(); }
+section { break-before: page; }
+a::after { content: " [" target-counter(attr(href), page) "]"; }
+.note { float: footnote; }
+</style>
+<h1>دليل</h1>
+<p><a href="#title">الباب</a></p>
+<p>جملة<span class="note" lang="he" dir="rtl">הערה</span></p>
+<section><h1 id="title" lang="he" dir="rtl">נספח</h1></section>
+</html>
