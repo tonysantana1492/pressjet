@@ -75,3 +75,18 @@ bar, line, area, pie, donut or scatter chart and never splits across pages.
 - Fonts: Helvetica (default), Times-Roman, Courier, Archivo, with bold and italic. Latin, Greek,
   Cyrillic, Arabic, Hebrew, arrows, math and technical symbols are covered (Arabic and Hebrew by
   the bundled DejaVu Sans fallback); emoji and CJK are not.
+
+
+## Print HTML with paged media
+
+For manuals and reports, use `string-set` on headings and `string()` in the page margin.
+Use `float: footnote` on an inline note and `target-counter(attr(href), page)` on a link’s
+`::after` content to print the destination page. Use unique IDs on the destination headings.
+A named `@page` rule can change the printable width for an appendix.
+
+Use a build that supports these print CSS features. Run `pressjet check guide.html` and
+`pressjet render guide.html -o guide.pdf --text`. Check that the heading changes, the
+note is on the citation page, and the printed reference points to its actual destination.
+Edit a page break and render again when testing whether references follow pagination.
+The [paged-media Playground](https://pressjet.dev/playground/?example=paged-media#paged-media)
+has an editable example and opens a local HTML file in the browser.
