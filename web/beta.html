@@ -5,9 +5,9 @@
     <meta name="viewport" content="width=device-width,initial-scale=1" />
     <meta
       name="description"
-      content="Download PressJet Beta 11 for Linux or macOS and install its TypeScript, Python, Go or PHP SDK."
+      content="Download PressJet Beta 12 for Linux or macOS and install its TypeScript, Python, Go or PHP SDK."
     />
-    <title>Install Beta 11 · PressJet</title>
+    <title>Install Beta 12 · PressJet</title>
     <link rel="icon" href="pressjet-icon.svg" />
     <link rel="preload" href="assets/fonts/Geist-Variable.woff2" as="font" type="font/woff2" crossorigin />
     <link rel="stylesheet" href="assets/site.css" />
@@ -25,10 +25,10 @@
       property="og:url"
       content="https://pressjet.dev/beta.html"
     />
-    <meta property="og:title" content="Install Beta 11 · PressJet" />
+    <meta property="og:title" content="Install Beta 12 · PressJet" />
     <meta
       property="og:description"
-      content="Download PressJet Beta 11 for Linux or macOS and install its TypeScript, Python, Go or PHP SDK."
+      content="Download PressJet Beta 12 for Linux or macOS and install its TypeScript, Python, Go or PHP SDK."
     />
     <meta property="og:site_name" content="PressJet" />
     <meta property="og:locale" content="en_US" />
@@ -44,10 +44,10 @@
       content="PressJet logo and an invoice rendering benchmark."
     />
     <meta name="twitter:card" content="summary_large_image" />
-    <meta name="twitter:title" content="Install Beta 11 · PressJet" />
+    <meta name="twitter:title" content="Install Beta 12 · PressJet" />
     <meta
       name="twitter:description"
-      content="Download PressJet Beta 11 for Linux or macOS and install its TypeScript, Python, Go or PHP SDK."
+      content="Download PressJet Beta 12 for Linux or macOS and install its TypeScript, Python, Go or PHP SDK."
     />
     <meta
       name="twitter:image"
@@ -82,18 +82,18 @@
       </nav>
 
       <div class="storyhead">
-        <div class="kicker"><span class="dot"></span>v0.1.0-beta.11</div>
-        <h1>Install PressJet Beta 11.</h1>
+        <div class="kicker"><span class="dot"></span>v0.1.0-beta.12</div>
+        <h1>Install PressJet Beta 12.</h1>
         <p class="lead">
           One native executable renders a file or serves your application. Choose
           a binary, run the API with Docker, or add PDF export to your app with an SDK.
         </p>
         <div class="quick-actions">
-          <a class="btn ink" href="https://github.com/tonysantana1492/pressjet/releases/download/v0.1.0-beta.11/pressjet-v0.1.0-beta.11-x86_64-unknown-linux-gnu.tar.gz">Download Linux x86-64</a>
-          <a class="btn" href="https://github.com/tonysantana1492/pressjet/releases/download/v0.1.0-beta.11/pressjet-v0.1.0-beta.11-aarch64-unknown-linux-gnu.tar.gz">Download Linux ARM64</a>
-          <a class="btn" href="https://github.com/tonysantana1492/pressjet/releases/download/v0.1.0-beta.11/pressjet-v0.1.0-beta.11-aarch64-apple-darwin.tar.gz">Download macOS Apple silicon</a>
-          <a class="btn" href="https://github.com/tonysantana1492/pressjet/releases/download/v0.1.0-beta.11/pressjet-v0.1.0-beta.11-x86_64-apple-darwin.tar.gz">Download macOS Intel</a>
-          <a class="btn" href="https://github.com/tonysantana1492/pressjet/releases/download/v0.1.0-beta.11/pressjet-pdf-skill-v0.1.0-beta.11.zip">Download the Agent Skill</a>
+          <a class="btn ink" href="https://github.com/tonysantana1492/pressjet/releases/download/v0.1.0-beta.12/pressjet-v0.1.0-beta.12-x86_64-unknown-linux-gnu.tar.gz">Download Linux x86-64</a>
+          <a class="btn" href="https://github.com/tonysantana1492/pressjet/releases/download/v0.1.0-beta.12/pressjet-v0.1.0-beta.12-aarch64-unknown-linux-gnu.tar.gz">Download Linux ARM64</a>
+          <a class="btn" href="https://github.com/tonysantana1492/pressjet/releases/download/v0.1.0-beta.12/pressjet-v0.1.0-beta.12-aarch64-apple-darwin.tar.gz">Download macOS Apple silicon</a>
+          <a class="btn" href="https://github.com/tonysantana1492/pressjet/releases/download/v0.1.0-beta.12/pressjet-v0.1.0-beta.12-x86_64-apple-darwin.tar.gz">Download macOS Intel</a>
+          <a class="btn" href="https://github.com/tonysantana1492/pressjet/releases/download/v0.1.0-beta.12/pressjet-pdf-skill-v0.1.0-beta.12.zip">Download the Agent Skill</a>
           <a class="btn" href="get-started/#local">Run with Docker</a>
           <a class="btn" href="#vercel">Deploy the API to Vercel</a>
         </div>
@@ -101,7 +101,7 @@
       <div class="columns">
         <article class="prose">
           <h2 id="binary">Print a PDF locally</h2>
-          <p>Download your archive above (the Linux builds need glibc 2.28 or later; the static <code>unknown-linux-musl</code> archives on the release run on Alpine and older glibc), then get its matching checksum from the <a href="https://github.com/tonysantana1492/pressjet/releases/tag/v0.1.0-beta.11">Beta 11 release</a>. Verify the checksum, extract the archive and run these commands from the extracted folder.</p>
+          <p>Download your archive above (the Linux builds need glibc 2.28 or later; the static <code>unknown-linux-musl</code> archives on the release run on Alpine and older glibc), then get its matching checksum from the <a href="https://github.com/tonysantana1492/pressjet/releases/tag/v0.1.0-beta.12">Beta 12 release</a>. Verify the checksum, extract the archive and run these commands from the extracted folder.</p>
           <pre
             data-language="bash"
           ><code>printf '%s\n' '{"type":"document","properties":{},"children":[{"type":"page","properties":{},"children":[{"type":"text","properties":{},"children":["First print"]}]}]}' &gt; hello.json
@@ -118,7 +118,7 @@
               <strong>Go 1.26+.</strong> Pin the module with
               <code
                 >go get
-                github.com/tonysantana1492/pressjet/sdks/go@v0.1.0-beta.11</code
+                github.com/tonysantana1492/pressjet/sdks/go@v0.1.0-beta.12</code
               >.
             </li>
             <li>
@@ -127,7 +127,7 @@
             </li>
             <li>
               <strong>Browser and edge workers.</strong> Install the
-              <a href="https://www.npmjs.com/package/@pressjet/wasm/v/0.1.0-beta.11">WebAssembly SDK</a>
+              <a href="https://www.npmjs.com/package/@pressjet/wasm/v/0.1.0-beta.12">WebAssembly SDK</a>
               for React, Preact, Vue or Svelte.
             </li>
           </ul>
@@ -166,11 +166,11 @@
             data-language="bash"
           ><code>export PRESSJET_API_KEY="$(openssl rand -hex 32)"
 docker run --rm -p 127.0.0.1:8080:8080 \
-  -e PRESSJET_API_KEY ghcr.io/tonysantana1492/pressjet:0.1.0-beta.11</code></pre>
+  -e PRESSJET_API_KEY ghcr.io/tonysantana1492/pressjet:0.1.0-beta.12</code></pre>
           <p>
             For an offline install, download the matching Docker image archive
             from the release and use <code>docker load -i FILE.tar.gz</code>.
-            Beta 11 compiles print HTML inside the API. Requests with
+            Beta 12 compiles print HTML inside the API. Requests with
             <code>"engine": "reference"</code> use the optional isolated HTML worker. The deployment guide also
             covers configuring signing certificates, API keys and
             Prometheus metrics.
@@ -237,7 +237,7 @@ docker run --rm -p 127.0.0.1:8080:8080 \
           <p>
             One Vercel project runs the full PDF API, the sender dashboard and
             PressJet Sign with a sample agreement for two signers. Both use the same deployment URL
-            and API key. PressJet Beta 11 creates a temporary database and a
+            and API key. PressJet Beta 12 creates a temporary database and a
             test signing certificate automatically.
           </p>
           <p>

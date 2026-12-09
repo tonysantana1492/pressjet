@@ -3,8 +3,9 @@ export async function pdfViewer() {
   const { getDocument, GlobalWorkerOptions } = await import("./runtime/pdfjs/pdf.mjs");
   const assets = new URL("./runtime/pdfjs/", import.meta.url).href;
   GlobalWorkerOptions.workerSrc = assets + "pdf.worker.mjs";
-  return (url) => getDocument({
-    url,
+  // A string is fetched as a URL; bytes (a Uint8Array) are read directly.
+  return (source) => getDocument({
+    ...(typeof source === "string" ? { url: source } : { data: source }),
     cMapUrl: assets + "cmaps/",
     standardFontDataUrl: assets + "standard_fonts/",
     wasmUrl: assets + "wasm/",

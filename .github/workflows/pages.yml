@@ -36,6 +36,8 @@ jobs:
           cp llms.txt web/llms.txt
           python3 bench/competitors/forme_table.py --check
           node tools/site/check-render.mjs
+          python3 scripts/build-playground-examples.py --check
+          npm test --prefix tools/site
           node tools/site/check-builder.mjs
       - name: Build documentation
         env:

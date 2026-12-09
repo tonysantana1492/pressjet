@@ -263,6 +263,8 @@ async fn worker_job(
         format: Format::Json,
         certify: false,
         engine: None,
+        spool: None,
+        strip_storage: false,
     };
     let tenant = crate::pool::Tenant::counted(project);
     let scope = crate::keys::digest(project);

@@ -6,6 +6,19 @@ All notable changes are listed here. The format follows
 
 ## Unreleased
 
+### Changed
+
+- Documents with many photos no longer take memory in proportion to their photos. A
+  `/v1/generate` body of at least `PRESSJET_SPOOL_BYTES` (1 MiB) is written to a file in
+  `PRESSJET_SPOOL_DIR` as it arrives; the worker reads it in place, decodes each JPEG only while
+  writing it into the PDF, and writes the PDF straight back. 500 pages with a
+  photo each take about 11 MiB of private memory instead of about 500 MiB, and half the CPU.
+- JPEGs a PDF can carry unchanged (8-bit gray or RGB) are written into the finished PDF once,
+  instead of being copied by the PDF writer; inline images are decoded one at a time and their
+  base64 text released at once; identical images are kept once.
+- Workers return large freed blocks to the system after their first large job, and the HTTP
+  process does so from the start.
+
 ### Fixed
 
 - HTML-to-PDF follows Chromium in more layouts. Form controls with a percentage width or height

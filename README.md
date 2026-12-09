@@ -15,7 +15,7 @@
 <p align="center">
   <a href="https://pressjet.dev/playground/"><img src="https://img.shields.io/badge/Playground-Try_it_in_your_browser-ff6038?style=for-the-badge&labelColor=172822" alt="Try PressJet in the browser playground"></a>
   <a href="https://pressjet.dev/docs/"><img src="https://img.shields.io/badge/Docs-pressjet.dev-ff6038?style=for-the-badge&labelColor=172822" alt="Read the documentation"></a>
-  <a href="docs/beta.md"><img src="https://img.shields.io/badge/Install-Beta_11-ff6038?style=for-the-badge&labelColor=172822" alt="Install PressJet Beta 11"></a>
+  <a href="docs/beta.md"><img src="https://img.shields.io/badge/Install-Beta_12-ff6038?style=for-the-badge&labelColor=172822" alt="Install PressJet Beta 12"></a>
 </p>
 
 <p align="center">
@@ -106,12 +106,12 @@ records each acceptance. (Signed here with the repository's throwaway test certi
 
 ## Generate a PDF
 
-Start the Beta 11 server with Docker:
+Start the Beta 12 server with Docker:
 
 ```sh
 export PRESSJET_API_KEY="$(openssl rand -hex 32)"
 docker run --rm -p 127.0.0.1:8080:8080 -e PRESSJET_API_KEY \
-  ghcr.io/tonysantana1492/pressjet:0.1.0-beta.11
+  ghcr.io/tonysantana1492/pressjet:0.1.0-beta.12
 ```
 
 In a shell with the same key, render a print document:
@@ -155,7 +155,7 @@ See [Agent Skills](skills/README.md) for npm sync, offline installation and upda
 | 🔌 Any HTTP client | [OpenAPI 3.1](spec/openapi.yaml) and [self-hosted Docker or Kubernetes](docs/self-hosting.md) |
 | 🧰 Local tools and agents | [CLI, Agent Skill and MCP](docs/agents/README.md) |
 
-GitHub Releases, the server image, PyPI, npm, crates.io and the Go module are at **Beta 11**. Check the [release notes](docs/release-notes.md) and
+GitHub Releases, the server image, PyPI, npm, crates.io and the Go module are at **Beta 12**. Check the [release notes](docs/release-notes.md) and
 [capability matrix](docs/capabilities.md) before choosing an install path.
 
 ## Benchmarks

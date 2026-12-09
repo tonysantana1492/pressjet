@@ -1,0 +1,158 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Badge sheet · Print Systems Summit 2027</title>
+<style>
+/* A print-shop sheet: eight 85 × 54 mm badges per A4 page, placed on an exact grid
+   with crop marks for the guillotine. Try this: make a name longer and watch it end
+   with an ellipsis, add a ninth badge to start a new sheet, or change the gap. */
+@page { size: A4; margin: 22mm 12mm 20mm; @bottom-center { content: "Sheet " counter(page) " of " counter(pages) " · cut on the marks · 85 × 54 mm"; font: 7pt Helvetica; color: #8c8c8c; } }
+body { margin: 0; font: 8pt/1.3 Helvetica, sans-serif; color: #262626; }
+.sheet { display: grid; grid-template-columns: 85mm 85mm; gap: 8mm 10mm; justify-content: center; }
+.badge {
+  position: relative; box-sizing: border-box; width: 85mm; height: 54mm;
+  border-radius: 3mm; border: 0.5pt solid #cfcfcf; break-inside: avoid;
+  background: linear-gradient(180deg, #f5f5f5 0%, #ffffff 42%);
+}
+.crop { position: absolute; width: 4mm; height: 4mm; border-color: #9e9e9e; border-style: solid; border-width: 0; }
+.crop.tl { left: 1.5mm; top: 1.5mm; border-left-width: 0.4pt; border-top-width: 0.4pt; }
+.crop.tr { right: 1.5mm; top: 1.5mm; border-right-width: 0.4pt; border-top-width: 0.4pt; }
+.crop.bl { left: 1.5mm; bottom: 1.5mm; border-left-width: 0.4pt; border-bottom-width: 0.4pt; }
+.crop.br { right: 1.5mm; bottom: 1.5mm; border-right-width: 0.4pt; border-bottom-width: 0.4pt; }
+.top { position: absolute; left: 5mm; right: 5mm; top: 4.5mm; display: grid; grid-template-columns: 6mm 1fr 14mm; gap: 2mm; align-items: center; }
+.top svg { width: 6mm; height: 6mm; }
+.event { font-weight: bold; font-size: 7.5pt; color: #111111; }
+.event small { display: block; font-weight: normal; font-size: 6.5pt; color: #5c5c5c; }
+.ref { text-align: right; font-family: Courier, monospace; font-size: 6.5pt; color: #8c8c8c; }
+.who { position: absolute; left: 5mm; right: 5mm; top: 15mm; }
+.first, .last, .title, .company { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.first { font-size: 17pt; font-weight: bold; color: #111111; line-height: 1.05; letter-spacing: -0.3pt; }
+.last { font-size: 11pt; color: #111111; margin-bottom: 2.5mm; }
+.title { font-size: 7.5pt; color: #262626; }
+.company { font-size: 7.5pt; color: #5c5c5c; }
+.track { position: absolute; left: 5mm; bottom: 9.5mm; font-size: 6.5pt; color: #5c5c5c; background: #ebebeb; padding: 1pt 4pt; border-radius: 2pt; }
+.role { position: absolute; left: 0; right: 0; bottom: 0; height: 7mm; box-sizing: border-box; padding: 1.8mm 5mm 0; font-size: 7pt; font-weight: bold; letter-spacing: 1.2pt; text-transform: uppercase; border-radius: 0 0 3mm 3mm; }
+.speaker .role { background: #262626; color: #ffffff; }
+.sponsor .role { background: #9e9e9e; color: #111111; }
+.volunteer .role { background: #ffffff; color: #111111; border-top: 1pt dashed #5c5c5c; }
+.attendee .role { background: #ebebeb; color: #5c5c5c; }
+</style>
+</head>
+<body>
+<section class="sheet">
+  <article class="badge speaker">
+    <span class="crop tl"></span><span class="crop tr"></span><span class="crop bl"></span><span class="crop br"></span>
+    <div class="top"><svg viewBox="0 0 20 20" aria-hidden="true"><rect x="1" y="1" width="18" height="18" rx="4" fill="none" stroke="#111111" stroke-width="2.4"/><rect x="6" y="6" width="8" height="8" rx="1.5" fill="#111111"/></svg><div class="event">Print Systems Summit<small>Lisbon · 12–13 March 2027</small></div><div class="ref">A-014</div></div>
+    <div class="who"><div class="first">Amara</div><div class="last">Okonkwo</div><div class="title">Staff Engineer</div><div class="company">Lumen Grid</div></div>
+    <div class="track">Rendering at scale</div>
+    <div class="role">Speaker</div>
+  </article>
+  <article class="badge attendee">
+    <span class="crop tl"></span><span class="crop tr"></span><span class="crop bl"></span><span class="crop br"></span>
+    <div class="top"><svg viewBox="0 0 20 20" aria-hidden="true"><rect x="1" y="1" width="18" height="18" rx="4" fill="none" stroke="#111111" stroke-width="2.4"/><rect x="6" y="6" width="8" height="8" rx="1.5" fill="#111111"/></svg><div class="event">Print Systems Summit<small>Lisbon · 12–13 March 2027</small></div><div class="ref">A-102</div></div>
+    <div class="who"><div class="first">Jonas</div><div class="last">Lindqvist</div><div class="title">Product Designer</div><div class="company">Fjord Studio</div></div>
+    <div class="track">Design systems</div>
+    <div class="role">Attendee</div>
+  </article>
+  <article class="badge speaker">
+    <span class="crop tl"></span><span class="crop tr"></span><span class="crop bl"></span><span class="crop br"></span>
+    <div class="top"><svg viewBox="0 0 20 20" aria-hidden="true"><rect x="1" y="1" width="18" height="18" rx="4" fill="none" stroke="#111111" stroke-width="2.4"/><rect x="6" y="6" width="8" height="8" rx="1.5" fill="#111111"/></svg><div class="event">Print Systems Summit<small>Lisbon · 12–13 March 2027</small></div><div class="ref">A-021</div></div>
+    <div class="who"><div class="first">María José</div><div class="last">Fernández-Castellanos</div><div class="title">Head of Platform Engineering</div><div class="company">Banco Atlántico</div></div>
+    <div class="track">Payments infrastructure</div>
+    <div class="role">Speaker</div>
+  </article>
+  <article class="badge sponsor">
+    <span class="crop tl"></span><span class="crop tr"></span><span class="crop bl"></span><span class="crop br"></span>
+    <div class="top"><svg viewBox="0 0 20 20" aria-hidden="true"><rect x="1" y="1" width="18" height="18" rx="4" fill="none" stroke="#111111" stroke-width="2.4"/><rect x="6" y="6" width="8" height="8" rx="1.5" fill="#111111"/></svg><div class="event">Print Systems Summit<small>Lisbon · 12–13 March 2027</small></div><div class="ref">S-003</div></div>
+    <div class="who"><div class="first">Wei</div><div class="last">Zhang</div><div class="title">Developer Advocate</div><div class="company">Northwind Cloud</div></div>
+    <div class="track">Expo hall, booth 12</div>
+    <div class="role">Sponsor</div>
+  </article>
+  <article class="badge attendee">
+    <span class="crop tl"></span><span class="crop tr"></span><span class="crop bl"></span><span class="crop br"></span>
+    <div class="top"><svg viewBox="0 0 20 20" aria-hidden="true"><rect x="1" y="1" width="18" height="18" rx="4" fill="none" stroke="#111111" stroke-width="2.4"/><rect x="6" y="6" width="8" height="8" rx="1.5" fill="#111111"/></svg><div class="event">Print Systems Summit<small>Lisbon · 12–13 March 2027</small></div><div class="ref">A-187</div></div>
+    <div class="who"><div class="first">Priya</div><div class="last">Raghunathan</div><div class="title">Engineering Manager</div><div class="company">Coral Health</div></div>
+    <div class="track">Accessibility</div>
+    <div class="role">Attendee</div>
+  </article>
+  <article class="badge attendee">
+    <span class="crop tl"></span><span class="crop tr"></span><span class="crop bl"></span><span class="crop br"></span>
+    <div class="top"><svg viewBox="0 0 20 20" aria-hidden="true"><rect x="1" y="1" width="18" height="18" rx="4" fill="none" stroke="#111111" stroke-width="2.4"/><rect x="6" y="6" width="8" height="8" rx="1.5" fill="#111111"/></svg><div class="event">Print Systems Summit<small>Lisbon · 12–13 March 2027</small></div><div class="ref">A-211</div></div>
+    <div class="who"><div class="first">Tomás</div><div class="last">Oliveira</div><div class="title">Founder</div><div class="company">Paperplane</div></div>
+    <div class="track">Startups</div>
+    <div class="role">Attendee</div>
+  </article>
+  <article class="badge volunteer">
+    <span class="crop tl"></span><span class="crop tr"></span><span class="crop bl"></span><span class="crop br"></span>
+    <div class="top"><svg viewBox="0 0 20 20" aria-hidden="true"><rect x="1" y="1" width="18" height="18" rx="4" fill="none" stroke="#111111" stroke-width="2.4"/><rect x="6" y="6" width="8" height="8" rx="1.5" fill="#111111"/></svg><div class="event">Print Systems Summit<small>Lisbon · 12–13 March 2027</small></div><div class="ref">V-007</div></div>
+    <div class="who"><div class="first">Hannah</div><div class="last">Becker</div><div class="title">Senior Developer</div><div class="company">Stadtwerke Digital</div></div>
+    <div class="track">Registration desk</div>
+    <div class="role">Volunteer</div>
+  </article>
+  <article class="badge speaker">
+    <span class="crop tl"></span><span class="crop tr"></span><span class="crop bl"></span><span class="crop br"></span>
+    <div class="top"><svg viewBox="0 0 20 20" aria-hidden="true"><rect x="1" y="1" width="18" height="18" rx="4" fill="none" stroke="#111111" stroke-width="2.4"/><rect x="6" y="6" width="8" height="8" rx="1.5" fill="#111111"/></svg><div class="event">Print Systems Summit<small>Lisbon · 12–13 March 2027</small></div><div class="ref">A-033</div></div>
+    <div class="who"><div class="first">Kwame</div><div class="last">Mensah</div><div class="title">CTO</div><div class="company">Ledgerline</div></div>
+    <div class="track">Documents as code</div>
+    <div class="role">Speaker</div>
+  </article>
+  <article class="badge attendee">
+    <span class="crop tl"></span><span class="crop tr"></span><span class="crop bl"></span><span class="crop br"></span>
+    <div class="top"><svg viewBox="0 0 20 20" aria-hidden="true"><rect x="1" y="1" width="18" height="18" rx="4" fill="none" stroke="#111111" stroke-width="2.4"/><rect x="6" y="6" width="8" height="8" rx="1.5" fill="#111111"/></svg><div class="event">Print Systems Summit<small>Lisbon · 12–13 March 2027</small></div><div class="ref">A-240</div></div>
+    <div class="who"><div class="first">Sofia</div><div class="last">Rossi</div><div class="title">Frontend Engineer</div><div class="company">Atelier Nove</div></div>
+    <div class="track">Print CSS workshop</div>
+    <div class="role">Attendee</div>
+  </article>
+  <article class="badge speaker">
+    <span class="crop tl"></span><span class="crop tr"></span><span class="crop bl"></span><span class="crop br"></span>
+    <div class="top"><svg viewBox="0 0 20 20" aria-hidden="true"><rect x="1" y="1" width="18" height="18" rx="4" fill="none" stroke="#111111" stroke-width="2.4"/><rect x="6" y="6" width="8" height="8" rx="1.5" fill="#111111"/></svg><div class="event">Print Systems Summit<small>Lisbon · 12–13 March 2027</small></div><div class="ref">A-001</div></div>
+    <div class="who"><div class="first">Alexandria</div><div class="last">Montgomery-Whitfield</div><div class="title">Director of Developer Relations, Community and Open Source Programs</div><div class="company">Harborview Software Collective</div></div>
+    <div class="track">Keynote, day two</div>
+    <div class="role">Speaker</div>
+  </article>
+  <article class="badge attendee">
+    <span class="crop tl"></span><span class="crop tr"></span><span class="crop bl"></span><span class="crop br"></span>
+    <div class="top"><svg viewBox="0 0 20 20" aria-hidden="true"><rect x="1" y="1" width="18" height="18" rx="4" fill="none" stroke="#111111" stroke-width="2.4"/><rect x="6" y="6" width="8" height="8" rx="1.5" fill="#111111"/></svg><div class="event">Print Systems Summit<small>Lisbon · 12–13 March 2027</small></div><div class="ref">A-256</div></div>
+    <div class="who"><div class="first">Yuki</div><div class="last">Tanaka</div><div class="title">Site Reliability Engineer</div><div class="company">Kumo Systems</div></div>
+    <div class="track">Observability</div>
+    <div class="role">Attendee</div>
+  </article>
+  <article class="badge attendee">
+    <span class="crop tl"></span><span class="crop tr"></span><span class="crop bl"></span><span class="crop br"></span>
+    <div class="top"><svg viewBox="0 0 20 20" aria-hidden="true"><rect x="1" y="1" width="18" height="18" rx="4" fill="none" stroke="#111111" stroke-width="2.4"/><rect x="6" y="6" width="8" height="8" rx="1.5" fill="#111111"/></svg><div class="event">Print Systems Summit<small>Lisbon · 12–13 March 2027</small></div><div class="ref">A-263</div></div>
+    <div class="who"><div class="first">Diego</div><div class="last">Ramírez</div><div class="title">Data Engineer</div><div class="company">Mercado Sur</div></div>
+    <div class="track">Data pipelines</div>
+    <div class="role">Attendee</div>
+  </article>
+  <article class="badge speaker">
+    <span class="crop tl"></span><span class="crop tr"></span><span class="crop bl"></span><span class="crop br"></span>
+    <div class="top"><svg viewBox="0 0 20 20" aria-hidden="true"><rect x="1" y="1" width="18" height="18" rx="4" fill="none" stroke="#111111" stroke-width="2.4"/><rect x="6" y="6" width="8" height="8" rx="1.5" fill="#111111"/></svg><div class="event">Print Systems Summit<small>Lisbon · 12–13 March 2027</small></div><div class="ref">A-041</div></div>
+    <div class="who"><div class="first">Fatima</div><div class="last">Al-Sayed</div><div class="title">Security Engineer</div><div class="company">Qasr Labs</div></div>
+    <div class="track">Signing and trust</div>
+    <div class="role">Speaker</div>
+  </article>
+  <article class="badge attendee">
+    <span class="crop tl"></span><span class="crop tr"></span><span class="crop bl"></span><span class="crop br"></span>
+    <div class="top"><svg viewBox="0 0 20 20" aria-hidden="true"><rect x="1" y="1" width="18" height="18" rx="4" fill="none" stroke="#111111" stroke-width="2.4"/><rect x="6" y="6" width="8" height="8" rx="1.5" fill="#111111"/></svg><div class="event">Print Systems Summit<small>Lisbon · 12–13 March 2027</small></div><div class="ref">A-299</div></div>
+    <div class="who"><div class="first">Liam</div><div class="last">O’Connor</div><div class="title">Student</div><div class="company">Trinity College Dublin</div></div>
+    <div class="track">Scholarship programme</div>
+    <div class="role">Attendee</div>
+  </article>
+  <article class="badge sponsor">
+    <span class="crop tl"></span><span class="crop tr"></span><span class="crop bl"></span><span class="crop br"></span>
+    <div class="top"><svg viewBox="0 0 20 20" aria-hidden="true"><rect x="1" y="1" width="18" height="18" rx="4" fill="none" stroke="#111111" stroke-width="2.4"/><rect x="6" y="6" width="8" height="8" rx="1.5" fill="#111111"/></svg><div class="event">Print Systems Summit<small>Lisbon · 12–13 March 2027</small></div><div class="ref">S-011</div></div>
+    <div class="who"><div class="first">Ngozi</div><div class="last">Adeyemi</div><div class="title">Principal Architect</div><div class="company">Savanna Logistics</div></div>
+    <div class="track">Expo hall, booth 4</div>
+    <div class="role">Sponsor</div>
+  </article>
+  <article class="badge volunteer">
+    <span class="crop tl"></span><span class="crop tr"></span><span class="crop bl"></span><span class="crop br"></span>
+    <div class="top"><svg viewBox="0 0 20 20" aria-hidden="true"><rect x="1" y="1" width="18" height="18" rx="4" fill="none" stroke="#111111" stroke-width="2.4"/><rect x="6" y="6" width="8" height="8" rx="1.5" fill="#111111"/></svg><div class="event">Print Systems Summit<small>Lisbon · 12–13 March 2027</small></div><div class="ref">V-015</div></div>
+    <div class="who"><div class="first">Elias</div><div class="last">Novak</div><div class="title">Technical Writer</div><div class="company">Docsmith</div></div>
+    <div class="track">Speaker room</div>
+    <div class="role">Volunteer</div>
+  </article>
+</section>
+</body>
+</html>

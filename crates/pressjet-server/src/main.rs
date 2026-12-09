@@ -20,6 +20,22 @@
 #[global_allocator]
 static ALLOCATOR: dlmalloc::GlobalDlmalloc = dlmalloc::GlobalDlmalloc;
 
+/// glibc maps blocks of at least 128 KiB on their own and unmaps them when freed, but raises that
+/// threshold to the size of each mapped block it frees, so after the first large request every
+/// image, base64 string and PDF buffer comes from the heap, and memory freed while a request is
+/// handled stays resident. A fixed threshold keeps returning them: the request's text is released
+/// as its images are decoded, and each image as it is written into the PDF. Mapping every block
+/// of 64 KiB costs a small document about a tenth more CPU, so a worker switches only when its
+/// first large job arrives (see `worker::run`); the HTTP process switches when it starts.
+#[allow(unsafe_code)]
+pub(crate) fn return_large_blocks_when_freed() {
+    #[cfg(all(target_os = "linux", target_env = "gnu"))]
+    // SAFETY: mallopt only changes allocator settings, under the allocator's own lock.
+    unsafe {
+        libc::mallopt(libc::M_MMAP_THRESHOLD, 64 * 1024);
+    }
+}
+
 mod artifact;
 mod config;
 mod dev;
@@ -38,6 +54,7 @@ mod report;
 mod server;
 mod signatures;
 mod signing;
+mod spool;
 mod template;
 mod template_registry;
 mod tenancy;
@@ -159,6 +176,10 @@ fn main() {
     if renders && let Err(reason) = installed {
         eprintln!("pressjet: {reason}");
         std::process::exit(1);
+    }
+
+    if matches!(words.as_slice(), [] | ["serve"]) {
+        return_large_blocks_when_freed();
     }
 
     let code = match words.as_slice() {

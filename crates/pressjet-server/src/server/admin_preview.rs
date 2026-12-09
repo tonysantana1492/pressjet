@@ -123,6 +123,8 @@ impl App {
             format: crate::pool::Format::Json,
             certify: false,
             engine: None,
+            spool: None,
+            strip_storage: false,
         };
         let deadline = tokio::time::Instant::now() + config.timeout;
         let (bytes, _) = self

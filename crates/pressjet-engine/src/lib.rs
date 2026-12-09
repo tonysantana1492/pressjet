@@ -30,7 +30,9 @@ mod error;
 mod flow;
 mod fonts;
 mod form_flatten;
+mod image_data;
 mod images;
+mod in_place;
 mod inspect;
 mod job;
 mod layout;
@@ -39,6 +41,7 @@ mod merge;
 mod operation;
 mod overlay;
 mod page_paint;
+pub(crate) mod passthrough;
 mod pdf_signature;
 mod raster;
 mod redact;
@@ -56,12 +59,17 @@ pub use envelope::valid_signing_name;
 pub use envelope::{MAX_SIGNING_PARTICIPANTS, SigningField, SigningMark};
 pub use error::{Error, ErrorKind};
 pub use form_flatten::flatten_form;
-pub use images::ImageAssets;
+pub use image_data::{Base64Text, SharedText};
+pub use images::{ImageAssets, ImageData};
+pub use in_place::parse_request_in_place;
 pub use inspect::{FontSource, FontUse, HtmlNode, HtmlSources, InspectOptions, Inspected};
-pub use job::{check_and_generate, generate_request, inspect, render_parsed_template, run};
+pub use job::{
+    check_and_generate, generate_request, generate_value_output, inspect, render_parsed_template,
+    run, run_owned, run_value, run_value_with_images,
+};
 pub use layout::{
-    check_layout, generate, generate_with_images, generate_with_images_owned,
-    generate_with_resources,
+    check_layout, generate, generate_owned_output, generate_with_images,
+    generate_with_images_owned, generate_with_resources,
 };
 pub use limits::Limits;
 pub use merge::{
@@ -70,6 +78,7 @@ pub use merge::{
 };
 pub use operation::Operation;
 pub use overlay::overlay_pdf;
+pub use passthrough::{Output, Splice};
 pub use raster::{PageImage, Preview, preview_pdf_pages};
 pub use redact::{
     RedactionError, RedactionOptions, RedactionPageReview, RedactionPlan, RedactionPlanKey,

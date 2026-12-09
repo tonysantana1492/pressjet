@@ -1,0 +1,196 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Invoice INV-2026-0418 · Halden Print Supply</title>
+<style>
+/* Try this: add rows to the table, change the paper size to Letter, or delete the
+   "break-inside: avoid" on .summary and watch the totals split across pages. */
+@page {
+  size: A4;
+  margin: 92pt 44pt 64pt;
+  @top-left { content: element(letterhead); }
+  @bottom-left { content: "INV-2026-0418 · Due 7 January 2027"; font: 7.5pt Helvetica; color: #8c8c8c; }
+  @bottom-right { content: "Page " counter(page) " of " counter(pages); font: 7.5pt Helvetica; color: #5c5c5c; }
+}
+@page :first {
+  margin-top: 44pt;
+  @top-left { content: none; }
+}
+
+body { margin: 0; font: 9pt/1.45 Helvetica, sans-serif; color: #262626; }
+.letterhead {
+  position: running(letterhead);
+  width: 507pt;
+  display: grid; grid-template-columns: 1fr auto; align-items: end;
+  border-bottom: 0.5pt solid #cfcfcf; padding-bottom: 8pt;
+  font-size: 7.5pt; color: #5c5c5c;
+}
+.letterhead b, .letterhead span { display: block; }
+.letterhead b { color: #111111; font-size: 9pt; }
+
+header.top { display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 26pt; }
+.brand { display: flex; align-items: center; gap: 10pt; }
+.brand svg { width: 34pt; height: 34pt; }
+.brand b { display: block; font-size: 13pt; color: #111111; }
+.brand span { color: #5c5c5c; font-size: 8pt; }
+.doc { text-align: right; }
+.doc h1 { margin: 0; font-size: 24pt; letter-spacing: -0.5pt; color: #111111; }
+.doc .no { font-size: 10pt; color: #5c5c5c; }
+
+.parties { display: grid; grid-template-columns: 1fr 1fr 1.1fr; gap: 18pt; margin-bottom: 22pt; }
+.label { font-size: 7pt; letter-spacing: 0.7pt; text-transform: uppercase; color: #5c5c5c; margin-bottom: 4pt; }
+.parties p { margin: 0; }
+.facts { background: #f2f2f2; padding: 10pt 12pt; border-radius: 3pt; }
+.facts dl { margin: 0; display: grid; grid-template-columns: 1fr 1fr; gap: 3pt 10pt; }
+.facts dt { color: #5c5c5c; }
+.facts dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums; color: #111111; }
+
+table { width: 100%; border-collapse: collapse; }
+thead th {
+  font-size: 7pt; letter-spacing: 0.6pt; text-transform: uppercase; font-weight: normal;
+  color: #5c5c5c; text-align: left; padding: 0 6pt 5pt; border-bottom: 1pt solid #111111;
+}
+td { padding: 5pt 6pt; border-bottom: 0.5pt solid #e5e5e5; vertical-align: top; }
+tbody tr { break-inside: avoid; }
+td.n { color: #8c8c8c; width: 16pt; }
+td.sku { font-family: Courier, monospace; font-size: 8pt; white-space: nowrap; }
+.num, th.num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.note { font-size: 7.5pt; color: #5c5c5c; font-style: italic; margin-top: 2pt; }
+
+.summary { break-inside: avoid; display: flex; justify-content: space-between; gap: 28pt; margin-top: 18pt; }
+.terms { flex: 1; font-size: 8pt; color: #5c5c5c; }
+.terms p { margin: 0 0 6pt; }
+.totals { width: 220pt; }
+.totals div { display: grid; grid-template-columns: 1fr auto; padding: 3pt 0; font-variant-numeric: tabular-nums; }
+.totals span { display: block; }
+.totals span + span { text-align: right; }
+.totals .grand { border-top: 1pt solid #111111; margin-top: 4pt; padding-top: 6pt; font-weight: bold; color: #111111; }
+.totals .due { background: #f2f2f2; padding: 8pt 10pt; margin-top: 8pt; font-size: 12pt; font-weight: bold; color: #111111; }
+.pay { margin-top: 22pt; display: grid; grid-template-columns: repeat(3, 1fr); gap: 14pt; break-inside: avoid; }
+.pay div { border-top: 0.5pt solid #cfcfcf; padding-top: 6pt; }
+</style>
+</head>
+<body>
+<div class="letterhead"><b>Halden Print Supply</b><span>Invoice INV-2026-0418 · Lakeside Press Ltd · continued</span></div>
+
+<header class="top">
+  <div class="brand">
+    <svg viewBox="0 0 34 34" aria-hidden="true"><rect x="0" y="0" width="15" height="15" fill="#111111"/><rect x="19" y="0" width="15" height="15" fill="#9e9e9e"/><rect x="0" y="19" width="15" height="15" fill="#9e9e9e"/><rect x="19" y="19" width="15" height="15" fill="#cfcfcf"/></svg>
+    <div><b>Halden Print Supply</b><span>Paper, ink and finishing for commercial printers</span></div>
+  </div>
+  <div class="doc"><h1>Invoice</h1><div class="no">INV-2026-0418</div></div>
+</header>
+
+<section class="parties">
+  <div>
+    <div class="label">From</div>
+    <p>Halden Print Supply Co.<br>41 Mill Race Road<br>Columbus, OH 43215<br>accounts@halden.example</p>
+  </div>
+  <div>
+    <div class="label">Bill to</div>
+    <p><b>Lakeside Press Ltd</b><br>Attn: Accounts Payable<br>900 Harbor Avenue, Unit 4<br>Cleveland, OH 44114</p>
+  </div>
+  <div class="facts">
+    <dl>
+      <dt>Issued</dt><dd>8 Dec 2026</dd>
+      <dt>Due</dt><dd>7 Jan 2027</dd>
+      <dt>Purchase order</dt><dd>PO-55120</dd>
+      <dt>Account</dt><dd>LKP-0093</dd>
+      <dt>Terms</dt><dd>Net 30</dd>
+    </dl>
+  </div>
+</section>
+
+<table>
+  <thead>
+    <tr><th>#</th><th>SKU</th><th>Description</th><th class="num">Qty</th><th>Unit</th><th class="num">Unit price</th><th class="num">Amount</th></tr>
+  </thead>
+  <tbody>
+      <tr><td class="n">1</td><td class="sku">PAP-1180</td><td>Uncoated offset paper, 90 gsm, SRA3</td><td class="num">5</td><td>ream</td><td class="num">38.40</td><td class="num">192.00</td></tr>
+      <tr><td class="n">2</td><td class="sku">PAP-1240</td><td>Silk coated paper, 150 gsm, SRA3</td><td class="num">2</td><td>ream</td><td class="num">52.10</td><td class="num">104.20</td></tr>
+      <tr><td class="n">3</td><td class="sku">PAP-1310</td><td>Gloss card, 300 gsm, SRA3</td><td class="num">6</td><td>pack</td><td class="num">64.75</td><td class="num">388.50</td></tr>
+      <tr><td class="n">4</td><td class="sku">PAP-1422</td><td>Recycled bond, 80 gsm, A4</td><td class="num">15</td><td>box</td><td class="num">29.90</td><td class="num">448.50</td></tr>
+      <tr><td class="n">5</td><td class="sku">ENV-0210</td><td>DL window envelopes, self-seal</td><td class="num">1</td><td>box</td><td class="num">18.60</td><td class="num">18.60</td></tr>
+      <tr><td class="n">6</td><td class="sku">ENV-0330</td><td>C4 board-backed envelopes</td><td class="num">2</td><td>box</td><td class="num">41.20</td><td class="num">82.40</td></tr>
+      <tr><td class="n">7</td><td class="sku">INK-7001</td><td>Process cyan, 1 kg can</td><td class="num">40</td><td>can</td><td class="num">22.80</td><td class="num">912.00</td></tr>
+      <tr><td class="n">8</td><td class="sku">INK-7002</td><td>Process magenta, 1 kg can</td><td class="num">10</td><td>can</td><td class="num">22.80</td><td class="num">228.00</td></tr>
+      <tr><td class="n">9</td><td class="sku">INK-7003</td><td>Process yellow, 1 kg can</td><td class="num">2</td><td>can</td><td class="num">21.95</td><td class="num">43.90</td></tr>
+      <tr><td class="n">10</td><td class="sku">INK-7004</td><td>Process black, 1 kg can</td><td class="num">5</td><td>can</td><td class="num">19.40</td><td class="num">97.00</td></tr>
+      <tr><td class="n">11</td><td class="sku">INK-7120</td><td>Pantone 286 C mixed to order</td><td class="num">12</td><td>can</td><td class="num">36.00</td><td class="num">432.00</td></tr>
+      <tr><td class="n">12</td><td class="sku">PLT-3300</td><td>Thermal CTP plates, 745 × 605 mm</td><td class="num">1</td><td>box</td><td class="num">188.00</td><td class="num">188.00</td></tr>
+      <tr><td class="n">13</td><td class="sku">CHM-0410</td><td>Fountain solution concentrate, 10 L</td><td class="num">10</td><td>drum</td><td class="num">74.50</td><td class="num">745.00</td></tr>
+      <tr><td class="n">14</td><td class="sku">CHM-0425</td><td>Blanket and roller wash, 20 L</td><td class="num">3</td><td>drum</td><td class="num">96.30</td><td class="num">288.90</td></tr>
+      <tr><td class="n">15</td><td class="sku">BLK-5500</td><td>Compressible blanket, bar-mounted</td><td class="num">1</td><td>each</td><td class="num">142.00</td><td class="num">142.00</td></tr>
+      <tr><td class="n">16</td><td class="sku">BND-2010</td><td>Wire-O binding, 3:1, 9.5 mm, black</td><td class="num">2</td><td>box</td><td class="num">33.25</td><td class="num">66.50</td></tr>
+      <tr><td class="n">17</td><td class="sku">BND-2040</td><td>PUR hot-melt adhesive, 2 kg</td><td class="num">6</td><td>bag</td><td class="num">58.90</td><td class="num">353.40</td></tr>
+      <tr><td class="n">18</td><td class="sku">BND-2105</td><td>Stitching wire, 25 gauge, 2.5 kg spool<div class="note">Backordered 2 spools; shipped on 12 Dec with no freight charge.</div></td><td class="num">6</td><td>spool</td><td class="num">27.60</td><td class="num">165.60</td></tr>
+      <tr><td class="n">19</td><td class="sku">LAM-6100</td><td>Matte lamination film, 330 mm × 3000 m</td><td class="num">2</td><td>roll</td><td class="num">210.00</td><td class="num">420.00</td></tr>
+      <tr><td class="n">20</td><td class="sku">LAM-6120</td><td>Soft-touch film, 330 mm × 2000 m</td><td class="num">3</td><td>roll</td><td class="num">265.00</td><td class="num">795.00</td></tr>
+      <tr><td class="n">21</td><td class="sku">CUT-8030</td><td>Guillotine blade, HSS, 115 cm</td><td class="num">2</td><td>each</td><td class="num">389.00</td><td class="num">778.00</td></tr>
+      <tr><td class="n">22</td><td class="sku">CUT-8045</td><td>Cutting sticks, red, pack of 12</td><td class="num">10</td><td>pack</td><td class="num">44.40</td><td class="num">444.00</td></tr>
+      <tr><td class="n">23</td><td class="sku">PKG-9001</td><td>Shrink film, 19 micron, 450 mm</td><td class="num">6</td><td>roll</td><td class="num">71.20</td><td class="num">427.20</td></tr>
+      <tr><td class="n">24</td><td class="sku">PKG-9020</td><td>Carton, double wall, 450 × 320 × 300 mm</td><td class="num">1</td><td>bundle</td><td class="num">38.75</td><td class="num">38.75</td></tr>
+      <tr><td class="n">25</td><td class="sku">PKG-9033</td><td>Corner protectors, 50 mm, pack of 500</td><td class="num">40</td><td>pack</td><td class="num">56.00</td><td class="num">2,240.00</td></tr>
+      <tr><td class="n">26</td><td class="sku">LBL-4400</td><td>Thermal labels, 102 × 152 mm, 1000 per roll</td><td class="num">12</td><td>roll</td><td class="num">14.30</td><td class="num">171.60</td></tr>
+      <tr><td class="n">27</td><td class="sku">SRV-0001</td><td>Press calibration visit, half day</td><td class="num">1</td><td>visit</td><td class="num">420.00</td><td class="num">420.00</td></tr>
+      <tr><td class="n">28</td><td class="sku">SRV-0012</td><td>Colour profile for new stock (G7)</td><td class="num">1</td><td>job</td><td class="num">260.00</td><td class="num">260.00</td></tr>
+      <tr><td class="n">29</td><td class="sku">PAP-1180</td><td>Uncoated offset paper, 90 gsm, SRA3 — Annex site</td><td class="num">2</td><td>ream</td><td class="num">38.40</td><td class="num">76.80</td></tr>
+      <tr><td class="n">30</td><td class="sku">PAP-1240</td><td>Silk coated paper, 150 gsm, SRA3 — Annex site</td><td class="num">3</td><td>ream</td><td class="num">52.10</td><td class="num">156.30</td></tr>
+      <tr><td class="n">31</td><td class="sku">PAP-1310</td><td>Gloss card, 300 gsm, SRA3 — reorder</td><td class="num">15</td><td>pack</td><td class="num">64.75</td><td class="num">971.25</td></tr>
+      <tr><td class="n">32</td><td class="sku">PAP-1422</td><td>Recycled bond, 80 gsm, A4 — Annex site</td><td class="num">15</td><td>box</td><td class="num">29.90</td><td class="num">448.50</td></tr>
+      <tr><td class="n">33</td><td class="sku">ENV-0210</td><td>DL window envelopes, self-seal — Annex site</td><td class="num">12</td><td>box</td><td class="num">18.60</td><td class="num">223.20</td></tr>
+      <tr><td class="n">34</td><td class="sku">ENV-0330</td><td>C4 board-backed envelopes — reorder</td><td class="num">1</td><td>box</td><td class="num">41.20</td><td class="num">41.20</td></tr>
+      <tr><td class="n">35</td><td class="sku">INK-7001</td><td>Process cyan, 1 kg can — Annex site</td><td class="num">12</td><td>can</td><td class="num">22.80</td><td class="num">273.60</td></tr>
+      <tr><td class="n">36</td><td class="sku">INK-7002</td><td>Process magenta, 1 kg can — Annex site</td><td class="num">12</td><td>can</td><td class="num">22.80</td><td class="num">273.60</td></tr>
+      <tr><td class="n">37</td><td class="sku">INK-7003</td><td>Process yellow, 1 kg can — reorder</td><td class="num">6</td><td>can</td><td class="num">21.95</td><td class="num">131.70</td></tr>
+      <tr><td class="n">38</td><td class="sku">INK-7004</td><td>Process black, 1 kg can — Annex site</td><td class="num">1</td><td>can</td><td class="num">19.40</td><td class="num">19.40</td></tr>
+      <tr><td class="n">39</td><td class="sku">INK-7120</td><td>Pantone 286 C mixed to order — Annex site</td><td class="num">3</td><td>can</td><td class="num">36.00</td><td class="num">108.00</td></tr>
+      <tr><td class="n">40</td><td class="sku">PLT-3300</td><td>Thermal CTP plates, 745 × 605 mm — reorder</td><td class="num">1</td><td>box</td><td class="num">188.00</td><td class="num">188.00</td></tr>
+      <tr><td class="n">41</td><td class="sku">CHM-0410</td><td>Fountain solution concentrate, 10 L — Annex site</td><td class="num">10</td><td>drum</td><td class="num">74.50</td><td class="num">745.00</td></tr>
+      <tr><td class="n">42</td><td class="sku">CHM-0425</td><td>Blanket and roller wash, 20 L — Annex site<div class="note">Replaces line 19 of order PO-55120, which was received damaged. Credit applied on the next statement.</div></td><td class="num">40</td><td>drum</td><td class="num">96.30</td><td class="num">3,852.00</td></tr>
+      <tr><td class="n">43</td><td class="sku">BLK-5500</td><td>Compressible blanket, bar-mounted — reorder</td><td class="num">2</td><td>each</td><td class="num">142.00</td><td class="num">284.00</td></tr>
+      <tr><td class="n">44</td><td class="sku">BND-2010</td><td>Wire-O binding, 3:1, 9.5 mm, black — Annex site</td><td class="num">4</td><td>box</td><td class="num">33.25</td><td class="num">133.00</td></tr>
+      <tr><td class="n">45</td><td class="sku">BND-2040</td><td>PUR hot-melt adhesive, 2 kg — Annex site</td><td class="num">6</td><td>bag</td><td class="num">58.90</td><td class="num">353.40</td></tr>
+      <tr><td class="n">46</td><td class="sku">BND-2105</td><td>Stitching wire, 25 gauge, 2.5 kg spool — reorder</td><td class="num">2</td><td>spool</td><td class="num">27.60</td><td class="num">55.20</td></tr>
+      <tr><td class="n">47</td><td class="sku">LAM-6100</td><td>Matte lamination film, 330 mm × 3000 m — Annex site</td><td class="num">10</td><td>roll</td><td class="num">210.00</td><td class="num">2,100.00</td></tr>
+      <tr><td class="n">48</td><td class="sku">LAM-6120</td><td>Soft-touch film, 330 mm × 2000 m — Annex site</td><td class="num">2</td><td>roll</td><td class="num">265.00</td><td class="num">530.00</td></tr>
+      <tr><td class="n">49</td><td class="sku">CUT-8030</td><td>Guillotine blade, HSS, 115 cm — reorder</td><td class="num">12</td><td>each</td><td class="num">389.00</td><td class="num">4,668.00</td></tr>
+      <tr><td class="n">50</td><td class="sku">CUT-8045</td><td>Cutting sticks, red, pack of 12 — Annex site</td><td class="num">4</td><td>pack</td><td class="num">44.40</td><td class="num">177.60</td></tr>
+      <tr><td class="n">51</td><td class="sku">PKG-9001</td><td>Shrink film, 19 micron, 450 mm — Annex site</td><td class="num">10</td><td>roll</td><td class="num">71.20</td><td class="num">712.00</td></tr>
+      <tr><td class="n">52</td><td class="sku">PKG-9020</td><td>Carton, double wall, 450 × 320 × 300 mm — reorder</td><td class="num">40</td><td>bundle</td><td class="num">38.75</td><td class="num">1,550.00</td></tr>
+      <tr><td class="n">53</td><td class="sku">PKG-9033</td><td>Corner protectors, 50 mm, pack of 500 — Annex site</td><td class="num">15</td><td>pack</td><td class="num">56.00</td><td class="num">840.00</td></tr>
+      <tr><td class="n">54</td><td class="sku">LBL-4400</td><td>Thermal labels, 102 × 152 mm, 1000 per roll — Annex site</td><td class="num">2</td><td>roll</td><td class="num">14.30</td><td class="num">28.60</td></tr>
+      <tr><td class="n">55</td><td class="sku">SRV-0001</td><td>Press calibration visit, half day — reorder</td><td class="num">1</td><td>visit</td><td class="num">420.00</td><td class="num">420.00</td></tr>
+      <tr><td class="n">56</td><td class="sku">SRV-0012</td><td>Colour profile for new stock (G7) — Annex site</td><td class="num">1</td><td>job</td><td class="num">260.00</td><td class="num">260.00</td></tr>
+      <tr><td class="n">57</td><td class="sku">PAP-1180</td><td>Uncoated offset paper, 90 gsm, SRA3 — Annex site</td><td class="num">2</td><td>ream</td><td class="num">38.40</td><td class="num">76.80</td></tr>
+      <tr><td class="n">58</td><td class="sku">PAP-1240</td><td>Silk coated paper, 150 gsm, SRA3 — reorder</td><td class="num">12</td><td>ream</td><td class="num">52.10</td><td class="num">625.20</td></tr>
+      <tr><td class="n">59</td><td class="sku">PAP-1310</td><td>Gloss card, 300 gsm, SRA3 — Annex site</td><td class="num">12</td><td>pack</td><td class="num">64.75</td><td class="num">777.00</td></tr>
+      <tr><td class="n">60</td><td class="sku">PAP-1422</td><td>Recycled bond, 80 gsm, A4 — Annex site</td><td class="num">15</td><td>box</td><td class="num">29.90</td><td class="num">448.50</td></tr>
+  </tbody>
+</table>
+
+<section class="summary">
+  <div class="terms">
+    <div class="label">Notes</div>
+    <p>The 4% volume discount applies to merchandise only. Freight is charged at cost for the two deliveries (Cleveland and the Annex site).</p>
+    <p>Report shortages or damage within five business days of delivery. Returns of mixed inks are not accepted.</p>
+  </div>
+  <div class="totals">
+    <div><span>Subtotal</span><span>32,438.90</span></div>
+    <div><span>Volume discount (4%)</span><span>−1,297.56</span></div>
+    <div><span>Freight</span><span>186.00</span></div>
+    <div><span>Sales tax (7.25%)</span><span>2,271.23</span></div>
+    <div class="grand"><span>Total (USD)</span><span>33,598.57</span></div>
+    <div><span>Paid on account, 1 Dec</span><span>−5,000.00</span></div>
+    <div class="due"><span>Balance due</span><span>28,598.57</span></div>
+  </div>
+</section>
+
+<section class="pay">
+  <div><div class="label">Bank transfer</div>First Lakes Bank · Routing 041000124<br>Account 4410 2297 0381</div>
+  <div><div class="label">Reference</div>Quote INV-2026-0418 with your payment so it is applied to this invoice.</div>
+  <div><div class="label">Questions</div>accounts@halden.example<br>(614) 555-0148, weekdays 8–5 ET</div>
+</section>
+</body>
+</html>

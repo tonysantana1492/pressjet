@@ -465,14 +465,60 @@ fn generate_with_fonts(
     limits: &Limits,
     assets: Option<&ImageAssets>,
 ) -> Result<Vec<u8>, String> {
+    generate_output(layout, limits, assets)?.into_bytes()
+}
+
+/// Writes a native layout the caller hands over, as [`generate_with_images_owned`] does, into a
+/// PDF that can be written straight to an output (see [`crate::Output`]): the JPEGs in it are
+/// not copied into one buffer first.
+pub fn generate_owned_output(
+    layout: Option<Value>,
+    fonts: Option<Value>,
+    limits: &Limits,
+    assets: Option<&ImageAssets>,
+) -> Result<crate::Output, String> {
+    crate::fonts::with_owned_request_fonts(fonts, move || {
+        generate_output(layout.map(Cow::Owned), limits, assets)
+    })
+}
+
+fn generate_output(
+    layout: Option<Cow<'_, Value>>,
+    limits: &Limits,
+    assets: Option<&ImageAssets>,
+) -> Result<crate::Output, String> {
     let stamped = crate::verification::stamp(layout.as_deref());
     // A stamped copy takes the layout's place; a layout handed over is released here.
-    let layout = stamped.map(Cow::Owned).or(layout);
-    // An owned layout is released when its tree is built, before pages are laid out.
-    let mut document =
-        crate::inspect::span(Phase::Build, || tree::build_from(layout, limits, assets))?;
-    let laid = lay_out(std::mem::take(&mut document.pages), limits)?;
-    paint_document(document, &laid, limits)
+    let mut layout = stamped.map(Cow::Owned).or(layout);
+    // In a layout handed over, inline images are decoded and their text released one by one,
+    // after the verification digest has read the source. Attached images already arrive decoded.
+    // Images handed over with the layout are used as they are; the rest are decoded here.
+    let inline = match (&mut layout, assets) {
+        (Some(Cow::Owned(root)), None) => Some(crate::images::take_inline_images(root)),
+        (Some(Cow::Owned(root)), Some(given)) => {
+            let mut all = crate::images::take_inline_images(root);
+            all.extend(given.iter().map(|(name, data)| (name.clone(), data.clone())));
+            Some(all)
+        }
+        _ => None,
+    };
+    // JPEGs are written into the PDF once it is finished (see `passthrough`), so the decoded
+    // images are held once, by the placeholders' registry, and released as they are written.
+    let pdf = crate::passthrough::scope(|| {
+        let mut document = crate::inspect::span(Phase::Build, || {
+            tree::build_from(layout, limits, inline.as_ref().or(assets))
+        })?;
+        // The tree and the registry hold what they use; the rest of the attachments goes now.
+        drop(inline);
+        let laid = lay_out(std::mem::take(&mut document.pages), limits)?;
+        paint_document(document, &laid, limits)
+    })?;
+
+    if pdf.len() > limits.maximum_response_bytes {
+        return Err("PDF byte budget exceeded".into());
+    }
+
+    Ok(pdf)
 }
 
 fn paint_document(

@@ -9,7 +9,7 @@ non-root user.
 [Configure a server](guides/server-configuration.md){ .pj-action }
 [Set up signing](signing.md){ .pj-action }
 
-The commands under **Run it** use the published Beta 11 image. The configuration reference covers the current source tree. Check `pressjet serve --help` and `GET /v1/info` against your installed build when applying an example.
+The commands under **Run it** use the published Beta 12 image. The configuration reference covers the current source tree. Check `pressjet serve --help` and `GET /v1/info` against your installed build when applying an example.
 
 ## Run it
 
@@ -18,7 +18,7 @@ export PRESSJET_API_KEY="$(openssl rand -hex 32)"
 docker run -d --name pressjet -p 127.0.0.1:8080:8080 \
   --read-only --memory 1g --cpus 2 \
   -e PRESSJET_API_KEY \
-  ghcr.io/tonysantana1492/pressjet:0.1.0-beta.11
+  ghcr.io/tonysantana1492/pressjet:0.1.0-beta.12
 ```
 
 `GET /health` returns `200` with `status` set to `ok`. The image's `HEALTHCHECK` uses
@@ -77,7 +77,7 @@ entries and rate limits are local to each autoscaled instance. [Vercel Functions
 
 ## Deploy the signing demo to Vercel
 
-This demo deploys the PDF API and PressJet Sign, with a sample agreement for two signers, in one Vercel project. Both use the same base URL and API key. The image uses PressJet Beta 11 and starts the
+This demo deploys the PDF API and PressJet Sign, with a sample agreement for two signers, in one Vercel project. Both use the same base URL and API key. The image uses PressJet Beta 12 and starts the
 sender dashboard, signing worker and a private, temporary PostgreSQL database. It creates a
 test certificate at startup for both the signing workflow and direct PDF signing through
 `POST /v1/sign`. [Deploy the PDF API and signing demo to Vercel](https://vercel.com/new/clone?repository-url=https%3A%2F%2Fgithub.com%2Ftonysantana1492%2Fpressjet&root-directory=deploy%2Fvercel-signing-demo&project-name=pressjet-signing-demo&env=PRESSJET_API_KEY%2CPORT&envDefaults=%7B%22PORT%22%3A%228080%22%7D&envDescription=Generate%20a%20demo%20key%20with%20openssl%20rand%20-hex%2032%20and%20leave%20PORT%20set%20to%208080.%20This%20demo%20clears%20all%20documents%20on%20restart.&envLink=https%3A%2F%2Fpressjet.dev%2Fdocs%2Fself-hosting%2F%23deploy-the-signing-demo-to-vercel)
@@ -237,6 +237,14 @@ When a mixed workload needs a latency target, `PRESSJET_SHORT_JOB_WAIT_MS` lets 
   caches of request fonts and decoded images go with it, and those caches count toward its resident
   memory, so heavy use of large request fonts or images can by itself bring a worker to the
   threshold and have it replaced.
+- A `/v1/generate` body of at least `PRESSJET_SPOOL_BYTES` (default 1 MiB, `0` turns this off)
+  is written to a file while it arrives, in a private directory under `PRESSJET_SPOOL_DIR`
+  (default the system temporary directory). The worker reads it from there, keeps its photos in
+  the file until they are written into the PDF, and writes the PDF straight to the server, which
+  keeps large answers in files too. A document's private memory then stays near its size without
+  photos: 500 pages with a photo each took about 11 MiB. The files live only as long as the
+  request, and the kernel reclaims their page cache under pressure. Give a read-only container a
+  writable volume there; without a writable directory, large bodies stay in memory as before.
 - On the [page-count benchmark](performance.md#startup-scale-and-concurrency) a page cost
   1.3–2.6 ms of CPU, and one pinned CPU served 593 one-page documents per second to one client
   (p95 2.2 ms) and 791 to eight clients (p95 13.7 ms). Heavy images and very dense pages cost

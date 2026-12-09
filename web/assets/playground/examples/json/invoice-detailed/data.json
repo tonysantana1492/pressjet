@@ -1,0 +1,496 @@
+{
+  "logo": "asset:logo-grid.png",
+  "companyName": "Halden Supply Co.",
+  "companyTagline": "Hospitality and facility supplies",
+  "companyAddress": [
+    {
+      "line": "2290 Foundry Road, Building C"
+    },
+    {
+      "line": "Columbus, OH 43215"
+    },
+    {
+      "line": "Tax ID 31-4470918"
+    }
+  ],
+  "companyEmail": "accounts@haldensupply.example",
+  "companyPhone": "(614) 555-0148",
+  "number": "INV-2026-11873",
+  "customerName": "Brightwater Hospitality Group",
+  "customerAddress": [
+    {
+      "line": "Attn: Purchasing, Sofia Marchetti"
+    },
+    {
+      "line": "410 Lakeshore Avenue"
+    },
+    {
+      "line": "Cleveland, OH 44114"
+    }
+  ],
+  "shipToName": "The Brightwater Hotel, Receiving",
+  "shipToAddress": [
+    {
+      "line": "Dock 2, 88 Prospect Street"
+    },
+    {
+      "line": "Cleveland, OH 44115"
+    },
+    {
+      "line": "Deliver Mon to Fri, 7 am to 3 pm"
+    }
+  ],
+  "details": [
+    {
+      "label": "Invoice date",
+      "value": "Dec 6, 2026"
+    },
+    {
+      "label": "Due date",
+      "value": "Jan 5, 2027"
+    },
+    {
+      "label": "Terms",
+      "value": "Net 30"
+    },
+    {
+      "label": "Customer ID",
+      "value": "C-20471"
+    },
+    {
+      "label": "PO number",
+      "value": "BHG-PO-6650"
+    },
+    {
+      "label": "Shipped",
+      "value": "Dec 3, 2026"
+    }
+  ],
+  "items": [
+    {
+      "line": "01",
+      "sku": "HS-1042",
+      "description": "Commercial bath towel, 600 gsm, white",
+      "quantity": "240 ea",
+      "unitPrice": "$8.40",
+      "tax": "8.25%",
+      "amount": "$2,016.00"
+    },
+    {
+      "line": "02",
+      "sku": "HS-1043",
+      "description": "Hand towel, 600 gsm, white",
+      "quantity": "360 ea",
+      "unitPrice": "$4.15",
+      "tax": "8.25%",
+      "amount": "$1,494.00"
+    },
+    {
+      "line": "03",
+      "sku": "HS-1050",
+      "description": "Bath mat, 900 gsm, white",
+      "quantity": "120 ea",
+      "unitPrice": "$6.90",
+      "tax": "8.25%",
+      "amount": "$828.00"
+    },
+    {
+      "line": "04",
+      "sku": "HS-1101",
+      "description": "Duvet cover, king, 300 thread count",
+      "quantity": "60 ea",
+      "unitPrice": "$38.00",
+      "tax": "8.25%",
+      "amount": "$2,280.00"
+    },
+    {
+      "line": "05",
+      "sku": "HS-1102",
+      "description": "Duvet cover, queen, 300 thread count",
+      "quantity": "80 ea",
+      "unitPrice": "$34.50",
+      "tax": "8.25%",
+      "amount": "$2,760.00"
+    },
+    {
+      "line": "06",
+      "sku": "HS-1120",
+      "description": "Pillowcase, standard, pair",
+      "quantity": "200 pr",
+      "unitPrice": "$9.80",
+      "tax": "8.25%",
+      "amount": "$1,960.00"
+    },
+    {
+      "line": "07",
+      "sku": "HS-1135",
+      "description": "Fitted sheet, king",
+      "quantity": "60 ea",
+      "unitPrice": "$22.40",
+      "tax": "8.25%",
+      "amount": "$1,344.00"
+    },
+    {
+      "line": "08",
+      "sku": "HS-1136",
+      "description": "Fitted sheet, queen",
+      "quantity": "80 ea",
+      "unitPrice": "$19.90",
+      "tax": "8.25%",
+      "amount": "$1,592.00"
+    },
+    {
+      "line": "09",
+      "sku": "HS-1210",
+      "description": "Bathrobe, waffle weave, one size",
+      "quantity": "48 ea",
+      "unitPrice": "$27.00",
+      "tax": "8.25%",
+      "amount": "$1,296.00"
+    },
+    {
+      "line": "10",
+      "sku": "HS-1222",
+      "description": "Slippers, closed toe, pair",
+      "quantity": "300 pr",
+      "unitPrice": "$1.85",
+      "tax": "8.25%",
+      "amount": "$555.00"
+    },
+    {
+      "line": "11",
+      "sku": "AM-2001",
+      "description": "Shampoo, 40 ml bottle, unscented",
+      "quantity": "1,200 ea",
+      "unitPrice": "$0.42",
+      "tax": "8.25%",
+      "amount": "$504.00"
+    },
+    {
+      "line": "12",
+      "sku": "AM-2002",
+      "description": "Conditioner, 40 ml bottle, unscented",
+      "quantity": "1,200 ea",
+      "unitPrice": "$0.44",
+      "tax": "8.25%",
+      "amount": "$528.00"
+    },
+    {
+      "line": "13",
+      "sku": "AM-2003",
+      "description": "Body wash, 40 ml bottle, unscented",
+      "quantity": "1,200 ea",
+      "unitPrice": "$0.41",
+      "tax": "8.25%",
+      "amount": "$492.00"
+    },
+    {
+      "line": "14",
+      "sku": "AM-2010",
+      "description": "Bar soap, 30 g, wrapped",
+      "quantity": "1,500 ea",
+      "unitPrice": "$0.26",
+      "tax": "8.25%",
+      "amount": "$390.00"
+    },
+    {
+      "line": "15",
+      "sku": "AM-2020",
+      "description": "Dental kit, bamboo brush",
+      "quantity": "400 ea",
+      "unitPrice": "$0.95",
+      "tax": "8.25%",
+      "amount": "$380.00"
+    },
+    {
+      "line": "16",
+      "sku": "AM-2031",
+      "description": "Sewing kit, card",
+      "quantity": "300 ea",
+      "unitPrice": "$0.38",
+      "tax": "8.25%",
+      "amount": "$114.00"
+    },
+    {
+      "line": "17",
+      "sku": "AM-2040",
+      "description": "Shower cap, boxed",
+      "quantity": "600 ea",
+      "unitPrice": "$0.18",
+      "tax": "8.25%",
+      "amount": "$108.00"
+    },
+    {
+      "line": "18",
+      "sku": "FB-3005",
+      "description": "Ground coffee, house blend, 5 lb bag",
+      "quantity": "24 bag",
+      "unitPrice": "$41.00",
+      "tax": "2.5%",
+      "amount": "$984.00"
+    },
+    {
+      "line": "19",
+      "sku": "FB-3006",
+      "description": "Coffee pods, medium roast, box of 100",
+      "quantity": "30 box",
+      "unitPrice": "$36.50",
+      "tax": "2.5%",
+      "amount": "$1,095.00"
+    },
+    {
+      "line": "20",
+      "sku": "FB-3012",
+      "description": "Assorted tea sachets, box of 200",
+      "quantity": "18 box",
+      "unitPrice": "$28.75",
+      "tax": "2.5%",
+      "amount": "$517.50"
+    },
+    {
+      "line": "21",
+      "sku": "FB-3020",
+      "description": "Bottled water, 500 ml, case of 24",
+      "quantity": "90 case",
+      "unitPrice": "$7.20",
+      "tax": "2.5%",
+      "amount": "$648.00"
+    },
+    {
+      "line": "22",
+      "sku": "FB-3031",
+      "description": "Shortbread biscuits, twin pack, box of 150",
+      "quantity": "12 box",
+      "unitPrice": "$54.00",
+      "tax": "2.5%",
+      "amount": "$648.00"
+    },
+    {
+      "line": "23",
+      "sku": "FB-3040",
+      "description": "Cane sugar sticks, box of 1,000",
+      "quantity": "6 box",
+      "unitPrice": "$18.60",
+      "tax": "2.5%",
+      "amount": "$111.60"
+    },
+    {
+      "line": "24",
+      "sku": "FB-3041",
+      "description": "Creamer cups, case of 400",
+      "quantity": "8 case",
+      "unitPrice": "$24.90",
+      "tax": "2.5%",
+      "amount": "$199.20"
+    },
+    {
+      "line": "25",
+      "sku": "CL-4002",
+      "description": "Glass and surface cleaner, 1 gal",
+      "quantity": "36 gal",
+      "unitPrice": "$11.80",
+      "tax": "8.25%",
+      "amount": "$424.80"
+    },
+    {
+      "line": "26",
+      "sku": "CL-4010",
+      "description": "Neutral floor cleaner, 1 gal",
+      "quantity": "24 gal",
+      "unitPrice": "$14.25",
+      "tax": "8.25%",
+      "amount": "$342.00"
+    },
+    {
+      "line": "27",
+      "sku": "CL-4021",
+      "description": "Disinfectant wipes, tub of 160",
+      "quantity": "72 tub",
+      "unitPrice": "$6.40",
+      "tax": "8.25%",
+      "amount": "$460.80"
+    },
+    {
+      "line": "28",
+      "sku": "CL-4035",
+      "description": "Microfiber cloth, 16 in, pack of 12",
+      "quantity": "40 pk",
+      "unitPrice": "$13.60",
+      "tax": "8.25%",
+      "amount": "$544.00"
+    },
+    {
+      "line": "29",
+      "sku": "CL-4050",
+      "description": "Trash liner, 13 gal, case of 500",
+      "quantity": "20 case",
+      "unitPrice": "$32.00",
+      "tax": "8.25%",
+      "amount": "$640.00"
+    },
+    {
+      "line": "30",
+      "sku": "CL-4051",
+      "description": "Trash liner, 33 gal, case of 250",
+      "quantity": "12 case",
+      "unitPrice": "$38.40",
+      "tax": "8.25%",
+      "amount": "$460.80"
+    },
+    {
+      "line": "31",
+      "sku": "CL-4070",
+      "description": "Toilet tissue, 2-ply, case of 80",
+      "quantity": "30 case",
+      "unitPrice": "$52.80",
+      "tax": "8.25%",
+      "amount": "$1,584.00"
+    },
+    {
+      "line": "32",
+      "sku": "CL-4071",
+      "description": "Facial tissue, cube box, case of 36",
+      "quantity": "25 case",
+      "unitPrice": "$31.20",
+      "tax": "8.25%",
+      "amount": "$780.00"
+    },
+    {
+      "line": "33",
+      "sku": "PR-5003",
+      "description": "Room service menu holder, acrylic",
+      "quantity": "120 ea",
+      "unitPrice": "$4.60",
+      "tax": "8.25%",
+      "amount": "$552.00"
+    },
+    {
+      "line": "34",
+      "sku": "PR-5015",
+      "description": "Key card sleeve, printed, pack of 500",
+      "quantity": "8 pk",
+      "unitPrice": "$46.00",
+      "tax": "8.25%",
+      "amount": "$368.00"
+    },
+    {
+      "line": "35",
+      "sku": "PR-5022",
+      "description": "Do not disturb door hanger",
+      "quantity": "240 ea",
+      "unitPrice": "$1.10",
+      "tax": "8.25%",
+      "amount": "$264.00"
+    },
+    {
+      "line": "36",
+      "sku": "PR-5030",
+      "description": "Guest notepad, 50 sheets",
+      "quantity": "400 ea",
+      "unitPrice": "$0.85",
+      "tax": "8.25%",
+      "amount": "$340.00"
+    },
+    {
+      "line": "37",
+      "sku": "PR-5031",
+      "description": "Ballpoint pen, branded, black ink",
+      "quantity": "600 ea",
+      "unitPrice": "$0.32",
+      "tax": "8.25%",
+      "amount": "$192.00"
+    },
+    {
+      "line": "38",
+      "sku": "RS-6001",
+      "description": "Laundry bags for resale, cotton",
+      "quantity": "150 ea",
+      "unitPrice": "$2.20",
+      "tax": "0%",
+      "amount": "$330.00"
+    },
+    {
+      "line": "39",
+      "sku": "RS-6008",
+      "description": "Travel adapter kits for resale",
+      "quantity": "40 ea",
+      "unitPrice": "$9.75",
+      "tax": "0%",
+      "amount": "$390.00"
+    },
+    {
+      "line": "40",
+      "sku": "SV-9000",
+      "description": "Freight, palletized, two drops",
+      "quantity": "1 lot",
+      "unitPrice": "$385.00",
+      "tax": "8.25%",
+      "amount": "$385.00"
+    }
+  ],
+  "itemCount": "40 lines",
+  "taxSummary": [
+    {
+      "rate": "8.25%",
+      "name": "Standard",
+      "taxable": "$25,978.40",
+      "tax": "$2,143.22"
+    },
+    {
+      "rate": "2.5%",
+      "name": "Reduced, food",
+      "taxable": "$4,203.30",
+      "tax": "$105.08"
+    },
+    {
+      "rate": "0%",
+      "name": "Exempt, resale",
+      "taxable": "$720.00",
+      "tax": "$0.00"
+    }
+  ],
+  "totals": [
+    {
+      "label": "Subtotal",
+      "value": "$30,901.70"
+    },
+    {
+      "label": "Volume discount (3%)",
+      "value": "−$927.05"
+    },
+    {
+      "label": "Sales tax",
+      "value": "$2,248.30"
+    },
+    {
+      "label": "Invoice total",
+      "value": "$32,222.95"
+    },
+    {
+      "label": "Deposit received Nov 20",
+      "value": "−$5,000.00"
+    }
+  ],
+  "amountDue": "$27,222.95",
+  "dueDate": "January 5, 2027",
+  "paymentUrl": "https://pay.haldensupply.example/i/INV-2026-11873",
+  "bankDetails": [
+    {
+      "label": "Bank",
+      "value": "Great Lakes Commercial Bank"
+    },
+    {
+      "label": "Account",
+      "value": "2207 4418 0093"
+    },
+    {
+      "label": "Routing",
+      "value": "041 000 572"
+    },
+    {
+      "label": "Reference",
+      "value": "INV-2026-11873"
+    }
+  ],
+  "notes": "Tax is charged on line amounts before the volume discount, which is a cash discount on the merchandise total. Report shortages or damage within 5 business days of delivery. Late payments accrue 1.5% per month."
+}

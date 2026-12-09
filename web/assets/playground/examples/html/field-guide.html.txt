@@ -1,0 +1,210 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>TR-40 field sensor · Installation and service guide</title>
+<style>
+/* Paged media from CSS alone: the chapter title in the header comes from string-set,
+   the contents and "see page" references from target-counter(), the front matter is
+   numbered in roman numerals, chapters start on a right-hand page, and the spec sheet
+   is a landscape page. Try this: rename a chapter, or add a paragraph to "Installation"
+   and watch every page number and the blank page before chapter 3 adjust. */
+@page {
+  size: A5;
+  margin: 50pt 40pt 50pt;
+  @top-left { content: string(chapter); font: 600 7.5pt Archivo; color: #5c5c5c; text-transform: uppercase; letter-spacing: 0.6pt; }
+  @top-right { content: "TR-40 field guide"; font: 7.5pt Archivo; color: #8c8c8c; }
+  @bottom-center { content: counter(page); font: 8pt Archivo; color: #5c5c5c; }
+  @footnote { border-top: 0.5pt solid #cfcfcf; padding-top: 5pt; }
+}
+@page front {
+  @top-left { content: none; }
+  @bottom-center { content: counter(page, lower-roman); font: 8pt Archivo; color: #5c5c5c; }
+}
+@page main-start { counter-reset: page 1; }
+@page :blank {
+  @top-left { content: none; }
+  @top-right { content: none; }
+  @bottom-center { content: "This page is intentionally blank"; font: italic 7.5pt Archivo; color: #9e9e9e; }
+}
+@page specs {
+  size: A5 landscape;
+  @top-left { content: "Appendix · Specifications"; font: 600 7.5pt Archivo; color: #5c5c5c; text-transform: uppercase; letter-spacing: 0.6pt; }
+}
+
+body { margin: 0; font: 9.5pt/1.55 Archivo, sans-serif; color: #262626; }
+h1, h2 { color: #111111; line-height: 1.2; margin: 0; }
+h1 { font-size: 20pt; letter-spacing: -0.4pt; margin-bottom: 4pt; string-set: chapter content(); }
+.chapter-no { font-size: 7.5pt; text-transform: uppercase; letter-spacing: 1pt; color: #5c5c5c; margin-bottom: 2pt; }
+h2 { font-size: 11.5pt; margin: 14pt 0 5pt; break-after: avoid; }
+p { margin: 0 0 8pt; orphans: 2; widows: 2; }
+a { color: #262626; }
+
+.front { page: front; }
+.front + .front { break-before: page; }
+@page front { @top-right { content: none; } }
+.title-page { height: 480pt; display: flex; flex-direction: column; justify-content: space-between; }
+.title-page .model { font-size: 9pt; letter-spacing: 1.2pt; text-transform: uppercase; color: #5c5c5c; }
+.title-page h1 { font-size: 30pt; string-set: chapter ""; }
+.title-page .meta { border-top: 1pt solid #111111; padding-top: 8pt; font-size: 8pt; color: #5c5c5c; }
+
+.toc h1 { string-set: chapter "Contents"; }
+.toc ol { list-style: none; padding: 0; margin: 10pt 0 0; }
+.toc li { margin: 0 0 6pt; }
+.toc li.sub { margin-left: 14pt; color: #5c5c5c; font-size: 9pt; }
+.toc a { text-decoration: none; }
+.toc a::before { content: target-text(attr(href)); }
+.toc a::after { content: leader(dotted) target-counter(attr(href), page); }
+
+.chapter { break-before: right; }
+.chapter.first { page: main-start; }
+a.see::after { content: " (page " target-counter(attr(href), page) ")"; color: #5c5c5c; }
+
+ol.steps { counter-reset: step; list-style: none; padding: 0; margin: 6pt 0 10pt; }
+ol.steps > li { counter-increment: step; margin-bottom: 7pt; padding: 6pt 8pt; background: #f5f5f5; border-radius: 2pt; break-inside: avoid; }
+ol.steps > li::before { content: "Step " counter(step) " · "; font-weight: 700; color: #111111; }
+.warning { border-left: 2pt solid #111111; padding: 4pt 0 4pt 10pt; margin: 8pt 0 10pt; break-inside: avoid; }
+.warning b { display: block; text-transform: uppercase; letter-spacing: 0.8pt; font-size: 7.5pt; }
+.note { float: footnote; font-size: 7.5pt; color: #5c5c5c; }
+
+table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+th { text-align: left; font-size: 7pt; text-transform: uppercase; letter-spacing: 0.6pt; font-weight: 600; color: #5c5c5c; border-bottom: 1pt solid #111111; padding: 0 5pt 3pt; }
+td { padding: 3.5pt 5pt; border-bottom: 0.5pt solid #e5e5e5; vertical-align: top; }
+.codes td:first-child { font-family: Courier, monospace; white-space: nowrap; }
+.specs { page: specs; break-before: page; }
+.specs h1 { string-set: chapter "Specifications"; }
+.specs .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 18pt; }
+</style>
+</head>
+<body lang="en">
+
+<section class="front title-page">
+  <div class="model">Model TR-40 · firmware 3.2</div>
+  <div>
+    <h1>Field sensor installation and service guide</h1>
+    <p>For installers and maintenance technicians. Read the safety notes before you open the enclosure.</p>
+  </div>
+  <div class="meta">Document TR40-IG-07 · Revision C · November 2026<br>Halden Instruments · service@halden-instruments.example</div>
+</section>
+
+<section class="front toc">
+  <h1>Contents</h1>
+  <ol>
+    <li><a href="#safety"></a></li>
+    <li><a href="#installation"></a></li>
+    <li class="sub"><a href="#mounting"></a></li>
+    <li class="sub"><a href="#wiring"></a></li>
+    <li><a href="#operation"></a></li>
+    <li class="sub"><a href="#indicators"></a></li>
+    <li><a href="#maintenance"></a></li>
+    <li class="sub"><a href="#fault-codes"></a></li>
+    <li><a href="#specifications"></a></li>
+  </ol>
+</section>
+
+<section class="chapter first">
+  <div class="chapter-no">Chapter 1</div>
+  <h1 id="safety">Safety</h1>
+  <p>The TR-40 measures temperature, humidity and vibration on outdoor equipment and reports over LoRaWAN or a wired RS-485 bus. It is powered by a 24 V DC supply or by the internal battery pack.</p>
+  <div class="warning"><b>Warning</b>Disconnect the supply before opening the enclosure. The terminal block can hold 24 V even when the status light is off.</div>
+  <p>Install the sensor only on equipment that is earthed. On metal enclosures, use the supplied isolating washers so that the sensor’s ground is not bonded twice.<span class="note">A double bond creates a ground loop that shows up as noise on the vibration channel, typically at 50 or 60 Hz.</span></p>
+  <p>Do not mount the sensor within 30 cm of a variable-frequency drive or its motor cables. If you have to, use shielded cable for the bus and earth the shield at one end only, as described under <a class="see" href="#wiring">wiring</a>.</p>
+  <p>The battery pack contains lithium thionyl chloride cells. Do not recharge, short-circuit or incinerate them. Return used packs to Halden or to an approved recycler.</p>
+</section>
+
+<section class="chapter">
+  <div class="chapter-no">Chapter 2</div>
+  <h1 id="installation">Installation</h1>
+  <p>Each kit contains the sensor, a mounting bracket, two isolating washers, a cable gland, a 2 m sensor cable and a quick-start card. Check the contents before you climb.</p>
+  <h2 id="mounting">Mounting</h2>
+  <ol class="steps">
+    <li>Choose a flat surface on the frame of the equipment, not on a cover panel; covers resonate and give false vibration readings.</li>
+    <li>Fix the bracket with two M6 bolts and the isolating washers. Tighten to 8 N·m.</li>
+    <li>Slide the sensor onto the bracket until it clicks. The arrow on the label must point up so that drainage works.</li>
+    <li>Fit the cable gland in the lower entry and close the unused entry with the blanking plug.</li>
+  </ol>
+  <p>On equipment that is washed with high-pressure water, add the optional rain hood (part TR-ACC-12). The sensor is rated IP67 without it, but direct jets reduce the life of the gland seal.<span class="note">Tested to 80 bar at 15 cm for 30 seconds per face; seal life measured in Halden’s lab, 2025.</span></p>
+  <h2 id="wiring">Wiring</h2>
+  <p>Use a twisted pair with shield for the RS-485 bus, at least 0.25 mm² per conductor. Terminate both ends of the bus with 120 Ω; the TR-40 has a built-in terminator enabled by DIP switch 4.</p>
+  <table style="break-inside: avoid">
+    <thead><tr><th>Terminal</th><th>Signal</th><th>Colour</th></tr></thead>
+    <tbody>
+      <tr><td>1</td><td>+24 V DC</td><td>Red</td></tr>
+      <tr><td>2</td><td>0 V</td><td>Black</td></tr>
+      <tr><td>3</td><td>RS-485 A</td><td>White</td></tr>
+      <tr><td>4</td><td>RS-485 B</td><td>Blue</td></tr>
+      <tr><td>5</td><td>Shield</td><td>Bare wire, one end only</td></tr>
+    </tbody>
+  </table>
+  <p style="margin-top:8pt">After wiring, set the bus address with DIP switches 1 to 3 (addresses 1 to 8) and close the lid. The status light blinks once per second while the sensor joins the network; see <a class="see" href="#indicators">status indicators</a>.</p>
+</section>
+
+<section class="chapter">
+  <div class="chapter-no">Chapter 3</div>
+  <h1 id="operation">Operation</h1>
+  <p>Once joined, the sensor takes a reading every 60 seconds and sends a summary every 15 minutes. Alarms are sent immediately. You can change both intervals from the configuration tool or over the bus.</p>
+  <h2 id="indicators">Status indicators</h2>
+  <table>
+    <thead><tr><th style="width:36%">Light</th><th style="width:26%">Meaning</th><th>What to do</th></tr></thead>
+    <tbody>
+      <tr><td>Blinks every second</td><td>Joining</td><td>Wait up to two minutes.</td></tr>
+      <tr><td>Short blink every 10 s</td><td>Normal operation</td><td>Nothing.</td></tr>
+      <tr><td>Two blinks every 10 s</td><td>Battery below 20%</td><td>Replace the battery pack within a month.</td></tr>
+      <tr><td>Steady on</td><td>Alarm active</td><td>Read the alarm in the dashboard.</td></tr>
+      <tr><td>Fast blinking</td><td>Fault</td><td>Read the code, see <a class="see" href="#fault-codes">fault codes</a>.</td></tr>
+    </tbody>
+  </table>
+  <p style="margin-top:8pt">To restart the sensor, hold the reset button for five seconds until the light goes out, then release it. Configuration is kept.</p>
+</section>
+
+<section class="chapter">
+  <div class="chapter-no">Chapter 4</div>
+  <h1 id="maintenance">Maintenance</h1>
+  <p>Inspect the sensor every twelve months, or every six months on equipment that is washed down. Check the bracket bolts, the gland and the lid seal, and clean the vent with a soft brush.</p>
+  <ol class="steps">
+    <li>Note the battery level shown in the dashboard; replace the pack below 30% if the next visit is a year away.</li>
+    <li>Open the lid, check the seal for cracks and replace it if it is flattened (part TR-ACC-03).</li>
+    <li>Run the self-test from the configuration tool and confirm that all three channels pass.</li>
+  </ol>
+  <h2 id="fault-codes">Fault codes</h2>
+  <table class="codes">
+    <thead><tr><th>Code</th><th>Fault</th><th>Action</th></tr></thead>
+    <tbody>
+      <tr><td>E-101</td><td>Temperature out of range</td><td>Move the sensor off heat sources.</td></tr>
+      <tr><td>E-102</td><td>Humidity saturated</td><td>Let it dry for 24 h; fit the rain hood.</td></tr>
+      <tr><td>E-201</td><td>Vibration clipped</td><td>Mount on the frame, not a cover.</td></tr>
+      <tr><td>E-301</td><td>Address conflict</td><td>Give each sensor its own address.</td></tr>
+      <tr><td>E-302</td><td>No bus termination</td><td>Enable DIP switch 4 on the last sensor.</td></tr>
+      <tr><td>E-401</td><td>Battery fault</td><td>Replace the battery pack.</td></tr>
+      <tr><td>E-900</td><td>Internal error</td><td>Restart; if it returns, contact service.</td></tr>
+    </tbody>
+  </table>
+</section>
+
+<section class="specs">
+  <h1 id="specifications">Specifications</h1>
+  <div class="grid">
+    <table>
+      <thead><tr><th>Measurement</th><th>Range</th><th>Accuracy</th></tr></thead>
+      <tbody>
+        <tr><td>Temperature</td><td>−40 to 85 °C</td><td>±0.3 °C</td></tr>
+        <tr><td>Relative humidity</td><td>0 to 100%</td><td>±2%</td></tr>
+        <tr><td>Vibration (RMS)</td><td>0 to 50 mm/s</td><td>±5%</td></tr>
+        <tr><td>Frequency band</td><td>10 Hz to 1 kHz</td><td>—</td></tr>
+      </tbody>
+    </table>
+    <table>
+      <thead><tr><th>Item</th><th>Value</th></tr></thead>
+      <tbody>
+        <tr><td>Supply</td><td>24 V DC ±10%, 40 mA</td></tr>
+        <tr><td>Battery life</td><td>5 years at 15-minute reports</td></tr>
+        <tr><td>Radio</td><td>LoRaWAN EU868 / US915</td></tr>
+        <tr><td>Enclosure</td><td>IP67, UV-stabilised PC</td></tr>
+        <tr><td>Operating range</td><td>−40 to 70 °C</td></tr>
+        <tr><td>Weight</td><td>310 g with battery</td></tr>
+      </tbody>
+    </table>
+  </div>
+</section>
+</body>
+</html>

@@ -91,6 +91,9 @@ pub struct App {
     /// Spent single-use tickets, kept in memory when the operator allows it for one replica and
     /// no jobs database keeps them for all.
     ticket_uses: Option<tickets::MemoryUses>,
+    /// Where large `/v1/generate` bodies are written while they arrive; `None` keeps them in
+    /// memory (no spool directory, or it could not be made).
+    spool: Option<crate::spool::Spool>,
 }
 
 /// Releases the admission slot when the request ends, however it ends.
@@ -415,7 +418,19 @@ impl App {
             _ => None,
         };
 
+        let spool = config.spool_dir.as_deref().and_then(|directory| {
+            crate::spool::Spool::create(directory, config.spool_bytes)
+                .inspect_err(|error| {
+                    eprintln!(
+                        "pressjet: large bodies stay in memory: {}: {error}",
+                        directory.display()
+                    );
+                })
+                .ok()
+        });
+
         App {
+            spool,
             multipart_slots: Arc::new(tokio::sync::Semaphore::new(config.workers)),
             response_bytes: ByteBudget::new(config.maximum_inflight_response_bytes),
             config,
@@ -919,8 +934,30 @@ impl App {
             return Err(Failure::new(413, "payload_too_large"));
         }
         *waiting_for_continue = false;
+        // A large `/v1/generate` body goes to a file as it arrives, hashed on the way: the worker
+        // maps it, and this process never holds it.
+        let declared = headers
+            .get(CONTENT_LENGTH)
+            .and_then(|value| value.to_str().ok())
+            .and_then(|value| value.parse::<usize>().ok());
+        let spool = self.spool.as_ref().filter(|spool| {
+            operation == Operation::Generate
+                && template.is_none()
+                && declared.is_some_and(|length| length >= spool.threshold)
+        });
         let mut payload = tokio::time::timeout(config.body_timeout, async {
-            if multipart {
+            if let Some(spool) = spool {
+                let spooled = spool.receive(&mut *body, body_limit, path).await?;
+                Ok(Payload {
+                    body: axum::body::Bytes::new(),
+                    images: Default::default(),
+                    format: crate::pool::Format::Json,
+                    certify: certifies,
+                    engine: None,
+                    spool: Some(Arc::new(spooled)),
+                    strip_storage: false,
+                })
+            } else if multipart {
                 crate::html::binary_request(&mut *body, content_type, body_limit).await
             } else {
                 let body = Limited::new(&mut *body, body_limit)
@@ -934,6 +971,8 @@ impl App {
                     format: crate::pool::Format::Json,
                     certify: certifies,
                     engine: None,
+                    spool: None,
+                    strip_storage: false,
                 })
             }
         })
@@ -949,36 +988,58 @@ impl App {
                     payload.body.len()
                         + payload.images.values().map(|bytes| bytes.len()).sum::<usize>()
                 })
+        } else if let Some(spooled) = &payload.spool {
+            spooled.length
         } else {
             payload.body.len()
         };
 
         // A pinned ticket opens only the exact bytes the backend approved.
-        if let Some(claims) = &exchange.ticket
-            && (multipart && claims.sha256.is_some() || !claims.accepts_body(&payload.body))
-        {
-            return Err(Failure::new(403, "ticket_mismatch"));
+        if let Some(claims) = &exchange.ticket {
+            let accepted = match &payload.spool {
+                Some(spooled) => claims.accepts_digest(&spooled.sha256),
+                None => {
+                    !(multipart && claims.sha256.is_some()) && claims.accepts_body(&payload.body)
+                }
+            };
+            if !accepted {
+                return Err(Failure::new(403, "ticket_mismatch"));
+            }
         }
 
         // `store` keeps the PDF as a document of the key's project instead of answering it.
-        let sent = payload.body.clone();
-        let storage = if matches!(
-            operation,
-            Operation::Generate | Operation::Html | Operation::TemplateRender
-        ) {
-            documents::take_storage(&mut payload.body)?
+        let (storage, idempotency) = if let Some(spooled) = payload.spool.clone() {
+            // A spooled body is read in place; the worker drops the members `store` asks for.
+            let map = spooled.map().map_err(|_| Failure::new(503, "server_busy"))?;
+            let requested = documents::read_storage(&map)?;
+            drop(map);
+            payload.strip_storage = requested.is_some();
+            let storage = requested.flatten();
+            let idempotency = match storage {
+                Some(_) => documents::idempotency_with(headers, || spooled.idempotency)?,
+                None => None,
+            };
+            (storage, idempotency)
         } else {
-            None
+            let sent = payload.body.clone();
+            let storage = if matches!(
+                operation,
+                Operation::Generate | Operation::Html | Operation::TemplateRender
+            ) {
+                documents::take_storage(&mut payload.body)?
+            } else {
+                None
+            };
+            let idempotency = match storage {
+                Some(_) => documents::idempotency(headers, path, &sent)?,
+                None => None,
+            };
+            (storage, idempotency)
         };
         let documents = match storage {
             Some(_) => Some(self.documents_for(&key, exchange)?),
             None => None,
         };
-        let idempotency = match documents {
-            Some(_) => documents::idempotency(headers, path, &sent)?,
-            None => None,
-        };
-        drop(sent);
         // A repeated request answers the document its first attempt made, without rendering.
         if let (Some(documents), Some(idempotency)) = (documents, &idempotency)
             && let Some(saved) = documents.replay(&key.id, idempotency).await?

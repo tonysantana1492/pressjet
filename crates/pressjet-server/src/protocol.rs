@@ -28,6 +28,9 @@ const PAGE_COUNT_FLAG: u8 = 0x40;
 /// and the result is the PDFs merged in order with one bookmark for each, so the HTTP process
 /// never parses a PDF itself.
 const MERGE_FLAG: u8 = 0x20;
+/// The code of a `/v1/generate` job whose request is in a file: its body is [`Spooled`] (see
+/// [`encode_spooled_job`]). A code of its own, not a flag: operation codes use the low five bits.
+const SPOOLED_GENERATE: u8 = 0x1F;
 /// Trailer flags: the first byte after the attachments. A job without a key ring keeps the
 /// original trailer byte for byte: `0`, or `1` and the signer.
 const TRAILER_SIGNER: u8 = 1;
@@ -49,12 +52,25 @@ pub struct Job {
     /// digest (the key's credential digest for requests, the digest of the key id for durable and
     /// signing jobs), sent for every caller whether or not it may sign verification codes.
     pub cache_scope: [u8; 8],
+    /// The body as sent, empty when it was parsed as it was read (see `request`).
     pub body: Vec<u8>,
+    /// For a large `/v1/generate` body: the request parsed from the frame as it arrived, or
+    /// `None` when it is not JSON. The body is then not kept.
+    pub request: Option<Option<serde_json::Value>>,
+    /// For a spooled `/v1/generate` request: the file that holds it (see [`encode_spooled_job`]).
+    pub spool: Option<Spooled>,
     pub images: BTreeMap<String, Vec<u8>>,
     pub signer: Option<FrameSigner>,
     /// The envelope key ring as raw JSON, sent with `Operation::Signing` jobs only. Its secrets
     /// are wiped when the job is dropped.
     pub keys: Option<Zeroizing<Vec<u8>>>,
+}
+
+/// The file a spooled request is in, and whether its top-level `store` and `metadata` are the
+/// server's to drop before rendering.
+pub struct Spooled {
+    pub path: std::path::PathBuf,
+    pub strip_storage: bool,
 }
 
 /// The signing identity read from a job frame. Its private key is wiped when the job is dropped.
@@ -91,6 +107,25 @@ pub fn encode_job_header(
     let flags = if mcp { MCP_FLAG } else { 0 };
 
     encode_header(operation as u8 | flags, limits, verification, cache_scope, body_length)
+}
+
+/// The header and body of a `/v1/generate` job whose request was spooled: the body names the
+/// file the worker maps (see `spool`), after one byte that says whether to drop the request's
+/// top-level `store` and `metadata`.
+pub fn encode_spooled_job(
+    limits: &Limits,
+    verification: Option<[u8; 8]>,
+    cache_scope: [u8; 8],
+    path: &std::path::Path,
+    strip_storage: bool,
+) -> (Vec<u8>, Vec<u8>) {
+    let path = path.as_os_str().as_encoded_bytes();
+    let mut body = Vec::with_capacity(1 + path.len());
+
+    body.push(u8::from(strip_storage));
+    body.extend_from_slice(path);
+
+    (encode_header(SPOOLED_GENERATE, limits, verification, cache_scope, body.len()), body)
 }
 
 /// The header of a job that counts the pages of the PDF in its body, within `limits`.
@@ -280,6 +315,10 @@ pub fn read_job(source: &mut impl Read) -> io::Result<Option<Job>> {
         return Ok(None);
     }
 
+    let spooled = code[0] == SPOOLED_GENERATE;
+    if spooled {
+        code[0] = Operation::Generate as u8;
+    }
     let mcp = code[0] & MCP_FLAG != 0;
     let page_count = code[0] & PAGE_COUNT_FLAG != 0;
     let batch_merge = code[0] & MERGE_FLAG != 0;
@@ -311,7 +350,32 @@ pub fn read_job(source: &mut impl Read) -> io::Result<Option<Job>> {
 
     source.read_exact(&mut cache_scope)?;
 
-    let body = read_bytes(source)?;
+    let length = read_u32(source)? as usize;
+    // A large job frees large blocks while it renders: from its first one on, the worker returns
+    // them to the system (small jobs keep glibc's defaults, which cost less CPU).
+    if length >= PARSE_AS_READ_BYTES {
+        crate::return_large_blocks_when_freed();
+    }
+    // A large native document is parsed as it arrives: its text is never held next to its tree.
+    let (body, request, spool) = if spooled {
+        let body = read_length(source, length)?;
+        let (&strip, path) = body.split_first().ok_or(io::ErrorKind::InvalidData)?;
+        let path = std::str::from_utf8(path).map_err(|_| io::ErrorKind::InvalidData)?;
+        if strip > 1 || path.is_empty() {
+            return Err(io::ErrorKind::InvalidData.into());
+        }
+        let spool = Spooled { path: path.into(), strip_storage: strip == 1 };
+        // A spooled request is a large one (see the switch below).
+        crate::return_large_blocks_when_freed();
+        (Vec::new(), None, Some(spool))
+    } else if operation == Operation::Generate
+        && !(mcp || page_count || batch_merge)
+        && length >= PARSE_AS_READ_BYTES
+    {
+        (Vec::new(), Some(read_json(source, length)?), None)
+    } else {
+        (read_length(source, length)?, None, None)
+    };
     let count = read_u32(source)? as usize;
     if count > crate::html::MAX_ATTACHMENTS || (count > 0 && !mcp && operation != Operation::Html) {
         return Err(io::ErrorKind::InvalidData.into());
@@ -380,10 +444,60 @@ pub fn read_job(source: &mut impl Read) -> io::Result<Option<Job>> {
         verification,
         cache_scope,
         body,
+        request,
+        spool,
         images,
         signer,
         keys,
     }))
+}
+
+/// Bodies of at least this many bytes are parsed while they are read (see [`Job::request`]).
+const PARSE_AS_READ_BYTES: usize = 1 << 20;
+
+/// Parses `length` bytes of JSON from the frame. Whatever the parser leaves unread, after an
+/// error or before trailing bytes, is read and dropped, so the next field is found where it is.
+fn read_json(source: &mut impl Read, length: usize) -> io::Result<Option<serde_json::Value>> {
+    let mut body = Read::take(&mut *source, length as u64);
+    let parsed = serde_json::from_reader(&mut body);
+
+    if body.limit() > 0 {
+        io::copy(&mut body, &mut io::sink())?;
+    }
+    if body.limit() > 0 {
+        return Err(io::ErrorKind::UnexpectedEof.into());
+    }
+
+    match parsed {
+        Ok(value) => Ok(Some(value)),
+        // A stream cut short is a broken frame, not a document that is not JSON.
+        Err(error) if error.is_io() => Err(io::ErrorKind::UnexpectedEof.into()),
+        Err(_) => Ok(None),
+    }
+}
+
+/// Writes one result frame as [`write_result`] does, for a PDF that is written straight to
+/// `target`: its length is known first, and a spliced PDF's JPEGs leave a chunk at a time.
+pub fn write_output(
+    target: &mut impl Write,
+    result: Result<pressjet_engine::Output, Error>,
+) -> io::Result<()> {
+    match result {
+        Ok(pressjet_engine::Output::Spliced(splice)) => {
+            let output = pressjet_engine::Output::Spliced(splice);
+            let length = u32::try_from(output.len()).map_err(|_| io::ErrorKind::InvalidData)?;
+            let [a, b, c, d] = length.to_le_bytes();
+            let mut buffered = io::BufWriter::with_capacity(1 << 16, &mut *target);
+
+            buffered.write_all(&[STATUS_DONE, a, b, c, d])?;
+            output.write_to(&mut buffered)?;
+            buffered.flush()?;
+            drop(buffered);
+            target.flush()
+        }
+        Ok(output) => write_result(target, &output.into_bytes().map_err(Error::from_reason)),
+        Err(error) => write_result(target, &Err(error)),
+    }
 }
 
 /// Writes one result frame: the status byte and the payload length, then the payload.

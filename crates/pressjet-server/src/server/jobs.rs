@@ -927,6 +927,8 @@ async fn merged(worker: &Worker, pool: &Pool, job: &Claimed) -> Result<Bytes, Fa
         format: Format::BatchMerge,
         certify: false,
         engine: None,
+        spool: None,
+        strip_storage: false,
     };
     let tenant = crate::pool::Tenant::counted(&job.project);
 
@@ -959,6 +961,8 @@ async fn count_pages(pool: &Pool, project: &str, pdf: &Bytes) -> Result<i32, Fai
         format: Format::PageCount,
         certify: false,
         engine: None,
+        spool: None,
+        strip_storage: false,
     };
     let (count, _) = pool
         .submit_served(
@@ -1170,6 +1174,8 @@ async fn render_one(worker: &Worker, pool: &Pool, outbox: &Notify) -> Result<boo
             format: Format::Json,
             certify: false,
             engine,
+            spool: None,
+            strip_storage: false,
         };
         // The loop runs one job at a time, so it never waits for the project's interactive jobs,
         // but its job counts toward the project's share of the workers.

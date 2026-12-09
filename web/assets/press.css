@@ -352,29 +352,8 @@
 .press .io code{font:500 14px/1.4 var(--mono);color:var(--ink)}
 
 /* ---------- Playground: a console on the left, drafting paper on the right ---------- */
-.press .pg-bar{background:var(--paper);border-top:3px solid var(--ink);border-bottom:1px solid var(--ink);padding:12px 24px}
-.press .pg-bar h1{font:700 28px/1 var(--display);letter-spacing:-.065em;margin-right:8px}
-.press .pg-bar .seg>button{min-height:36px;padding:0 clamp(8px,3vw,12px);font-size:14px}
-.press .pg-bar .btn.sm{min-height:40px}
-.press .pg-feedback{background:var(--sand);border-block:0;border-bottom:1.5px solid var(--ink)}
-.press .pg-status{font:400 13px/1.45 var(--mono)}
-.press .pg-status .led{width:9px;height:9px;border-radius:2px}
-.press .pg-editor{background:#0b0b0b;color:#e8e6df}
-.press .pg-editor .file{display:flex;align-items:center;padding:12px 16px;background:#161616;border-bottom:1px solid #2a2a2a;color:#8a8a8a;font:400 13px/1 var(--mono)}
-.press .pg-editor .file::before{content:"";flex:none;width:11px;height:11px;border-radius:50%;background:#ff5f57;box-shadow:17px 0 0 #febc2e,34px 0 0 #28c840;margin-right:46px}
-.press .pg-editor textarea{color:#e8e6df}
-.press .pg-preview{background-color:#fbfaf5;background-image:linear-gradient(rgba(31,79,201,.1) 1px,transparent 1px),linear-gradient(90deg,rgba(31,79,201,.1) 1px,transparent 1px);background-size:24px 24px;border-left:1.5px solid var(--ink)}
-.press .pg-preview .head{padding:12px 18px;background:rgba(251,250,245,.9);border-bottom:1px dashed rgba(31,79,201,.4);font:400 13px/1.3 var(--mono)}
-.press .pg-preview .head b{font:700 15px/1 var(--sans);letter-spacing:-.01em}
-.press .pg-preview .stage{padding:36px 24px 48px}
-.press .pg-preview .stage img,.press .pg-sheet{border:1.5px solid var(--ink);border-radius:0;box-shadow:12px 14px 0 rgba(21,39,34,.16)}
 .press .busy{background:rgba(251,250,245,.7)}
 .press .busy span{border-radius:10px;background:#0b0b0b;color:#e8e6df}
-.press .pg-inspector{background:var(--paper);border-top:1.5px solid var(--ink)}
-.press .pg-inspector summary,.press .pg-thumbnails summary{font:700 14px/1.3 var(--sans)}
-.press .pg-page-controls input{border:1.5px solid var(--ink);border-radius:8px;background:var(--surface);font-family:var(--mono)}
-.press .pg-thumbnail-list button{border:1.5px solid var(--line);border-radius:6px;background:var(--surface)}
-.press .pg-thumbnail-list button[aria-current="page"]{border-color:var(--ink);box-shadow:3px 3px 0 var(--accent)}
 
 /* ---------- Features and get started ---------- */
 .features-hero{padding-bottom:40px}
@@ -491,9 +470,6 @@
   .press .uses .case h2{font-size:28px}
   .press .io{grid-template-columns:minmax(0,1fr);gap:30px}
   .press .io div:first-child::after{right:auto;left:24px;top:auto;bottom:-30px;margin:0;transform:rotate(80deg)}
-  .press .pg-bar{padding:10px 16px}
-  .press .pg-bar h1{font-size:24px}
-  .press .pg-preview{border-left:0;border-top:1.5px solid var(--ink)}
   .press .group-head h2{font-size:30px}
   .start-note{left:auto;right:6px;bottom:-50px}
   .start-art .pj-console{transform:none}

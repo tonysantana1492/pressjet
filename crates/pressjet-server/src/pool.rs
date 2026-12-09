@@ -483,6 +483,16 @@ impl Drop for Waiting<'_> {
     }
 }
 
+/// What one exchange with a worker sends: [`Payload`] without what routes it.
+struct Job {
+    body: Bytes,
+    images: BTreeMap<String, Bytes>,
+    format: Format,
+    certify: bool,
+    spool: Option<Arc<crate::spool::Spooled>>,
+    strip_storage: bool,
+}
+
 pub struct Payload {
     pub body: Bytes,
     pub images: BTreeMap<String, Bytes>,
@@ -493,6 +503,11 @@ pub struct Payload {
     /// A JSON HTML caller must set it from the body it submits (after any rewrite), because the
     /// pool routes by this field and never reads the body.
     pub engine: Option<EngineKind>,
+    /// A `/v1/generate` body written to a file as it arrived; `body` is then empty.
+    pub spool: Option<Arc<crate::spool::Spooled>>,
+    /// The spooled body's top-level `store` and `metadata` are the server's: the worker drops
+    /// them before rendering, as `take_storage` drops them from a body held in memory.
+    pub strip_storage: bool,
 }
 
 /// The signing certificate and key ring a job receives. Only the whole-document signing
@@ -760,21 +775,24 @@ impl Worker {
 
     /// Sends one job and reads its result: `Ok(Ok(bytes))` done, `Ok(Err((status, reason)))`
     /// refused.
+    /// Sends one job and reads its result. The body and images are taken over and released once
+    /// written, so the server does not hold a large request while the worker renders it.
     async fn exchange(
         &mut self,
         header: &[u8],
-        body: &[u8],
-        images: &BTreeMap<String, Bytes>,
+        body: Bytes,
+        images: BTreeMap<String, Bytes>,
         trailer: &[u8],
         maximum: usize,
-    ) -> std::io::Result<Result<Vec<u8>, (u8, Vec<u8>)>> {
+        spool: Option<&crate::spool::Spool>,
+    ) -> std::io::Result<Result<Bytes, (u8, Vec<u8>)>> {
         let image_count = (images.len() as u32).to_le_bytes();
         if images.is_empty() {
             write_parts(
                 &mut self.input,
                 &mut [
                     IoSlice::new(header),
-                    IoSlice::new(body),
+                    IoSlice::new(&body),
                     IoSlice::new(&image_count),
                     IoSlice::new(trailer),
                 ],
@@ -783,10 +801,10 @@ impl Worker {
         } else {
             write_parts(
                 &mut self.input,
-                &mut [IoSlice::new(header), IoSlice::new(body), IoSlice::new(&image_count)],
+                &mut [IoSlice::new(header), IoSlice::new(&body), IoSlice::new(&image_count)],
             )
             .await?;
-            for (name, bytes) in images {
+            for (name, bytes) in &images {
                 let name_length = (name.len() as u32).to_le_bytes();
                 let image_length = (bytes.len() as u32).to_le_bytes();
                 write_parts(
@@ -803,8 +821,10 @@ impl Worker {
             self.input.write_all(trailer).await?;
         }
         self.input.flush().await?;
+        drop(body);
+        drop(images);
 
-        read_result(&mut self.output, maximum).await
+        read_answer(&mut self.output, maximum, spool).await
     }
 }
 
@@ -812,6 +832,35 @@ impl Worker {
 /// is checked against its limit before the payload's buffer is reserved, and the payload is read
 /// into that buffer without filling it with zeros first; a stream that ends sooner is an error,
 /// never a shorter PDF.
+/// Reads a result frame as [`read_result`] does. A large PDF is read into a file of `spool` and
+/// answered mapped, so this process holds file pages instead of a copy of it.
+async fn read_answer(
+    source: &mut (impl AsyncRead + Unpin),
+    maximum: usize,
+    spool: Option<&crate::spool::Spool>,
+) -> io::Result<Result<Bytes, (u8, Vec<u8>)>> {
+    let mut frame = [0u8; 5];
+    source.read_exact(&mut frame).await?;
+    let [status, length @ ..] = frame;
+    let length = u32::from_le_bytes(length) as usize;
+    check_result_frame(status, length, maximum)?;
+
+    if status == STATUS_DONE
+        && let Some(spool) = spool.filter(|spool| length >= spool.threshold)
+    {
+        return Ok(Ok(spool.read_mapped(source, length).await?));
+    }
+
+    let mut payload = Vec::with_capacity(length);
+    source.take(length as u64).read_to_end(&mut payload).await?;
+    if payload.len() != length {
+        return Err(io::ErrorKind::UnexpectedEof.into());
+    }
+
+    Ok(if status == STATUS_DONE { Ok(Bytes::from(payload)) } else { Err((status, payload)) })
+}
+
+#[cfg(test)]
 async fn read_result(
     source: &mut (impl AsyncRead + Unpin),
     maximum: usize,
@@ -866,6 +915,8 @@ struct Shared {
     active: AtomicUsize,
     completed: AtomicU64,
     cache_hits: AtomicU64,
+    /// Where large answers are read into files instead of memory (see `read_answer`).
+    answers: Option<crate::spool::Spool>,
     /// Makes the in-flight key of every uncached job unique.
     uncached: AtomicU64,
     /// Resident bytes above which a worker is replaced after its job; zero keeps every worker.
@@ -977,9 +1028,14 @@ impl Shared {
             encode_job_header(Operation::Generate, limits, None, [0; 8], WARM_UP.len(), false);
         let trailer = encode_job_trailer(None, None);
         let deadline = tokio::time::Instant::now() + WARM_UP_DEADLINE;
-        let images = BTreeMap::new();
-        let exchange =
-            worker.exchange(&header, WARM_UP, &images, &trailer, limits.maximum_response_bytes);
+        let exchange = worker.exchange(
+            &header,
+            Bytes::from_static(WARM_UP),
+            BTreeMap::new(),
+            &trailer,
+            limits.maximum_response_bytes,
+            None,
+        );
 
         if let Ok(Ok(_)) = timeout_at(deadline, exchange).await {
             self.release(worker, AfterJob::Keep);
@@ -1026,6 +1082,11 @@ impl Pool {
 
     /// A pool whose workers run `executable worker <heap>`: this binary, or a stand-in in tests.
     fn with_executable(config: Arc<Config>, executable: PathBuf) -> Pool {
+        let answers = config
+            .spool_dir
+            .as_deref()
+            .and_then(|directory| crate::spool::Spool::create(directory, config.spool_bytes).ok());
+
         Pool {
             shared: Arc::new(Shared {
                 recycle_rss_bytes: config.worker_recycle_rss_mib as u64 * 1024 * 1024,
@@ -1041,6 +1102,7 @@ impl Pool {
                 completed: AtomicU64::new(0),
                 cache_hits: AtomicU64::new(0),
                 uncached: AtomicU64::new(0),
+                answers,
             }),
         }
     }
@@ -1107,6 +1169,8 @@ impl Pool {
             format: Format::Json,
             certify: false,
             engine: None,
+            spool: None,
+            strip_storage: false,
         };
         let tenant = Tenant::counted("test");
         self.submit_served(operation, scope, None, tenant, payload, admission)
@@ -1140,6 +1204,12 @@ impl Pool {
             .chain_update([payload.format as u8])
             .chain_update((payload.body.len() as u64).to_le_bytes())
             .chain_update(&payload.body);
+        // A spooled body is known by the digest taken as it arrived.
+        if let Some(spooled) = &payload.spool {
+            digest.update([u8::from(payload.strip_storage)]);
+            digest.update((spooled.length as u64).to_le_bytes());
+            digest.update(spooled.sha256);
+        }
         for (name, bytes) in &payload.images {
             digest.update((name.len() as u64).to_le_bytes());
             digest.update(name);
@@ -1234,6 +1304,7 @@ impl Pool {
             && payload.format == Format::Json
             && payload.images.is_empty()
             && payload.body.len() <= 16 * 1024
+            && payload.spool.is_none()
             && (operation != Operation::Html || payload.engine != Some(EngineKind::Reference));
         let waiting = shared.lanes.wait(&tenant);
         let waited = timeout_at(deadline, async {
@@ -1263,31 +1334,26 @@ impl Pool {
         {
             match crate::html::layout(config, &payload.body, deadline).await {
                 Ok(crate::html::Output::Layout(layout)) => {
-                    self.run_on_worker(
-                        Operation::Generate,
-                        scopes,
-                        &layout,
-                        &BTreeMap::new(),
-                        Format::Json,
-                        false,
-                        deadline,
-                    )
-                    .await
+                    let job = Job {
+                        body: layout,
+                        images: BTreeMap::new(),
+                        format: Format::Json,
+                        certify: false,
+                        spool: None,
+                        strip_storage: false,
+                    };
+
+                    self.run_on_worker(Operation::Generate, scopes, job, deadline).await
                 }
                 Ok(crate::html::Output::Pdf(pdf)) => Ok(pdf),
                 Err(error) => Err(error),
             }
         } else {
-            self.run_on_worker(
-                operation,
-                scopes,
-                &payload.body,
-                &payload.images,
-                payload.format,
-                payload.certify,
-                deadline,
-            )
-            .await
+            // The request is handed over, so its body is released once the worker has it.
+            let Payload { body, images, format, certify, spool, strip_storage, .. } = payload;
+            let job = Job { body, images, format, certify, spool, strip_storage };
+
+            self.run_on_worker(operation, scopes, job, deadline).await
         };
 
         shared.active.fetch_sub(1, Ordering::Relaxed);
@@ -1305,17 +1371,14 @@ impl Pool {
         })
     }
 
-    #[allow(clippy::too_many_arguments)]
     async fn run_on_worker(
         &self,
         operation: Operation,
         (cache_scope, verification): Scopes,
-        body: &Bytes,
-        images: &BTreeMap<String, Bytes>,
-        format: Format,
-        certify: bool,
+        job: Job,
         deadline: tokio::time::Instant,
     ) -> Outcome {
+        let Job { body, images, format, certify, spool, strip_storage } = job;
         let shared = &self.shared;
         let config = &shared.config;
         let (signer, keys) = job_secrets(operation, certify, config);
@@ -1329,7 +1392,23 @@ impl Pool {
         let mut worker =
             shared.take_worker(after == AfterJob::KeepForKeyRing).map_err(|_| WORKER_FAILED)?;
 
-        let header = if format == Format::PageCount {
+        // The spooled file stays until the worker has answered: `spool` is dropped after the job.
+        let (header, body) = match &spool {
+            Some(spooled) => {
+                let (header, body) = crate::protocol::encode_spooled_job(
+                    &config.limits,
+                    verification,
+                    cache_scope,
+                    spooled.path(),
+                    strip_storage,
+                );
+                (header, Bytes::from(body))
+            }
+            None => (Vec::new(), body),
+        };
+        let header = if spool.is_some() {
+            header
+        } else if format == Format::PageCount {
             encode_page_count_header(&config.limits, body.len())
         } else if format == Format::BatchMerge {
             encode_merge_header(&config.limits, body.len())
@@ -1348,7 +1427,14 @@ impl Pool {
         // An expired or broken worker is dropped, which kills its process; the next job starts one.
         let result = match timeout_at(
             deadline,
-            worker.exchange(&header, body, images, &trailer, config.limits.maximum_response_bytes),
+            worker.exchange(
+                &header,
+                body,
+                images,
+                &trailer,
+                config.limits.maximum_response_bytes,
+                shared.answers.as_ref(),
+            ),
         )
         .await
         {
@@ -1361,7 +1447,7 @@ impl Pool {
         shared.release(worker, after);
 
         match result {
-            Ok(bytes) => Ok(Bytes::from(bytes)),
+            Ok(bytes) => Ok(bytes),
             Err((status, reason)) => {
                 let reason: Arc<str> = String::from_utf8_lossy(&reason).into();
 
@@ -1432,6 +1518,8 @@ mod frame_tests {
             signatures: Default::default(),
             artifacts: Default::default(),
             html_socket: None,
+            spool_dir: None,
+            spool_bytes: 0,
         }
     }
 
@@ -1532,6 +1620,8 @@ mod frame_tests {
             format: Format::Json,
             certify,
             engine: None,
+            spool: None,
+            strip_storage: false,
         };
         let (bytes, served) = pool
             .submit_served(operation, &[7; 32], None, Tenant::counted("test"), payload, ())
@@ -1564,6 +1654,8 @@ mod frame_tests {
             format: Format::Json,
             certify: false,
             engine: None,
+            spool: None,
+            strip_storage: false,
         };
         let tenant = Tenant::counted("test");
         let scope = &key.cache_scope;

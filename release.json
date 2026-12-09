@@ -1,5 +1,5 @@
 {
-  "version": "0.1.0-beta.11",
-  "image_digest": "sha256:b59c1121980832694f3c052607cc353f30ce520e376f8687c51e12274425534a",
-  "helm_chart_version": "0.1.3"
+  "version": "0.1.0-beta.12",
+  "image_digest": "sha256:9703826af18c6ad9ec29cea3efd323b62bd7049196875d366ae1e28a711a0d90",
+  "helm_chart_version": "0.1.4"
 }

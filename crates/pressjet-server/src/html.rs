@@ -85,6 +85,8 @@ pub async fn binary_request(
         format: crate::pool::Format::Multipart,
         certify: false,
         engine: None,
+        spool: None,
+        strip_storage: false,
     })
 }
 
