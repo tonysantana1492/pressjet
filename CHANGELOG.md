@@ -43,6 +43,8 @@ All notable changes are listed here. The format follows
 - A word too long for its line stays whole and overflows its box, as in Chromium, and
   `white-space: nowrap` text stays on one line; `overflow-wrap: break-word` or `anywhere` still
   breaks it. The native style takes this as `overflowWrap` (the native default still breaks).
+  `nowrap` text keeps plain spaces, so copied text matches Chromium's, through the new native
+  `whiteSpace` style.
   A slash before a letter, as in a path or URL, is no longer a place to break a line.
 - An `auto` grid column lines up across rows and pages, as wide as its widest content, as
   Chromium sizes it, through the new native `sharedColumns` and `sharedColumn` properties.

@@ -2249,7 +2249,11 @@ mod tests {
         assert_eq!(cells[0]["properties"]["style"]["minWidth"], "auto");
         assert_eq!(cells[1]["properties"]["style"]["minWidth"], "auto");
         assert_eq!(cells[2]["properties"]["style"].get("minWidth"), None);
-        assert!(body.to_string().contains("1\u{a0}010,00\u{a0}EUR"), "{body}");
+        // The words keep plain spaces, which copy as Chromium's do; the style keeps them on one
+        // line.
+        assert!(body.to_string().contains("1 010,00 EUR"), "{body}");
+        let kept = all(&body, &|node| node["properties"]["style"]["whiteSpace"] == "nowrap");
+        assert_eq!(kept.len(), 1, "{body}");
     }
 
     #[test]

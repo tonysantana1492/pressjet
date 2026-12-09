@@ -37,6 +37,8 @@ pub struct Span {
     pub hidden: bool,
     /// Whether a word wider than the line is broken to fit, or left whole to overflow.
     pub break_words: bool,
+    /// Lines do not break at the spaces of this span: `white-space: nowrap`.
+    pub no_wrap: bool,
     pub letter_spacing: f32,
     pub line_height: Option<f32>,
     pub background: Option<Color>,
@@ -328,7 +330,17 @@ impl Shaped {
             }
         }
 
-        let breaks = find_breaks(&text, &glyphs);
+        // The bytes of the spans whose spaces are no place to break.
+        let mut kept = Vec::new();
+        let mut start = 0;
+        for (index, span) in spans.iter().enumerate() {
+            let end = start + source_of(index).len();
+            if span.no_wrap {
+                kept.push(start..end);
+            }
+            start = end;
+        }
+        let breaks = find_breaks(&text, &glyphs, &kept);
         let paragraphs = bidi.map_or_else(Vec::new, |info| info.paragraphs);
 
         let has_leaders = spans.iter().any(|span| span.is_leader());
@@ -979,7 +991,7 @@ fn shape_segment(
 }
 
 /// Maps the Unicode break opportunities of the text onto glyph positions.
-fn find_breaks(text: &str, glyphs: &[Glyph]) -> Vec<Opportunity> {
+fn find_breaks(text: &str, glyphs: &[Glyph], kept: &[Range<usize>]) -> Vec<Opportunity> {
     let mut breaks = Vec::new();
     let mut glyph = 0usize;
 
@@ -993,6 +1005,11 @@ fn find_breaks(text: &str, glyphs: &[Glyph]) -> Vec<Opportunity> {
         }
 
         let mandatory = opportunity == BreakOpportunity::Mandatory && offset < text.len();
+
+        // A space in `nowrap` text, which comes before the break, is no place to break.
+        if !mandatory && offset > 0 && kept.iter().any(|range| range.contains(&(offset - 1))) {
+            continue;
+        }
 
         // Browsers keep a slash with the letter after it, so a path or URL is one word.
         if !mandatory
@@ -1046,6 +1063,7 @@ pub(super) mod tests {
             opacity: None,
             hidden: false,
             break_words: true,
+            no_wrap: false,
             letter_spacing: 0.0,
             line_height: None,
             background: None,

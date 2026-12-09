@@ -3006,12 +3006,11 @@ mod chromium_parity {
             "{style}<div><p style='white-space: nowrap'>one two three four five six seven</p></div>"
         ));
         assert!(
-            one_line
-                .replace('\u{a0}', " ")
-                .lines()
-                .any(|line| line.contains("one two three four five six seven")),
+            one_line.lines().any(|line| line.contains("one two three four five six seven")),
             "{one_line}"
         );
+        // Copied, it reads with the spaces Chromium writes, not no-break spaces.
+        assert!(!one_line.contains('\u{a0}'), "{one_line:?}");
 
         // overflow-wrap: break-word breaks the word to fit, as before.
         let broken =

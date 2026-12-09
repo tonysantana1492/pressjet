@@ -541,6 +541,10 @@
           "minimum": 0,
           "maximum": 1
         },
+        "whiteSpace": {
+          "enum": ["normal", "nowrap"],
+          "description": "nowrap: lines do not break at the spaces of this text; inherited."
+        },
         "overflowWrap": {
           "enum": ["normal", "break-word", "anywhere"],
           "description": "Whether a word wider than its line is broken to fit (break-word, anywhere; the default) or kept whole to overflow its box (normal, as in CSS); inherited."

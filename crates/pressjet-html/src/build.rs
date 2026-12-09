@@ -919,6 +919,18 @@ fn text_style(computed: &Computed, parent: Option<&Computed>, native: &mut Nativ
         native.set("overflowWrap", json!(overflow_wrap(computed)));
     }
 
+    // `white-space: nowrap` keeps the words on one line, unless an ellipsis already clamps the
+    // text to one; `pre` keeps its own line breaks and is written apart.
+    let no_wrap = |style: &Computed| {
+        style.get("white-space") == Some("nowrap")
+            && style.get("text-overflow").map(str::trim) != Some("ellipsis")
+    };
+    if parent.is_none_or(|parent| no_wrap(parent) != no_wrap(computed))
+        && (no_wrap(computed) || parent.is_some())
+    {
+        native.set("whiteSpace", json!(if no_wrap(computed) { "nowrap" } else { "normal" }));
+    }
+
     let changed = |name: &str| {
         let own = computed.get(name);
 
@@ -2728,17 +2740,7 @@ impl<'a> Context<'a> {
                 let text = if preserve {
                     text
                 } else {
-                    let text = collapse(&self.transform(parent, &text), last_space);
-                    // `white-space: nowrap` joins the words with spaces lines do not break at,
-                    // unless an ellipsis already clamps the text to one line.
-                    let computed = &self.computed[parent];
-                    if computed.get("white-space") == Some("nowrap")
-                        && computed.get("text-overflow").map(str::trim) != Some("ellipsis")
-                    {
-                        text.replace(' ', "\u{a0}")
-                    } else {
-                        text
-                    }
+                    collapse(&self.transform(parent, &text), last_space)
                 };
 
                 (!text.is_empty()).then_some(Value::String(text))

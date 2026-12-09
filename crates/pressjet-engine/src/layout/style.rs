@@ -344,6 +344,9 @@ pub struct Style {
     /// Whether a word wider than its line is broken to fit, from `overflowWrap`; inherited, and
     /// broken when no ancestor sets it. `normal` lets the word overflow its box, as CSS does.
     pub break_words: Option<bool>,
+    /// Whether the spaces of the text are no place to break a line, from `whiteSpace: nowrap`;
+    /// inherited.
+    pub no_wrap: Option<bool>,
     /// The fewest lines of a paragraph left at the bottom of a page and carried to the top of
     /// the next; inherited, 2 when no ancestor sets them.
     pub orphans: Option<u16>,
@@ -403,6 +406,7 @@ impl Default for Style {
             opacity: None,
             hidden: None,
             break_words: None,
+            no_wrap: None,
             orphans: None,
             widows: None,
         }
@@ -847,6 +851,13 @@ impl Style {
                 self.transform_origin = [horizontal, vertical];
             }
             "opacity" => self.opacity = number(value),
+            "whiteSpace" => {
+                self.no_wrap = match value.as_str() {
+                    Some("nowrap") => Some(true),
+                    Some("normal") => Some(false),
+                    _ => return Err("whiteSpace must be normal or nowrap".into()),
+                }
+            }
             "overflowWrap" => {
                 self.break_words = match value.as_str() {
                     Some("normal") => Some(false),
@@ -977,6 +988,7 @@ impl Style {
         self.opacity = self.opacity.or(parent.opacity);
         self.hidden = self.hidden.or(parent.hidden);
         self.break_words = self.break_words.or(parent.break_words);
+        self.no_wrap = self.no_wrap.or(parent.no_wrap);
         self.orphans = self.orphans.or(parent.orphans);
         self.widows = self.widows.or(parent.widows);
     }
