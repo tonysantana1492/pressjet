@@ -2,7 +2,7 @@
 // JSON data keeps images as "asset:<file>" so the editor stays readable; they become data URLs
 // only for the render.
 
-export async function loadCatalog(base, fetchFn = fetch) {
+export async function loadCatalog(base, fetchFn = (url) => fetch(url)) {
   const response = await fetchFn(new URL("examples/index.json", base));
   if (!response.ok) throw Error("Could not load the playground examples.");
   const catalog = await response.json();

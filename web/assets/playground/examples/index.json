@@ -4,43 +4,43 @@
       "id": "invoice",
       "title": "Invoice",
       "tests": "60 line items across pages, repeated table header, totals that never split",
-      "file": "invoice.html"
+      "file": "invoice.html.txt"
     },
     {
       "id": "quarterly-report",
       "title": "Quarterly report",
       "tests": "Contents with page numbers, charts, footnotes, running headers, landscape appendix",
-      "file": "quarterly-report.html"
+      "file": "quarterly-report.html.txt"
     },
     {
       "id": "contract",
       "title": "Service contract",
       "tests": "Justified hyphenated text, numbered clauses, widows and orphans, signature fields",
-      "file": "contract.html"
+      "file": "contract.html.txt"
     },
     {
       "id": "intake-form",
       "title": "Fillable form",
       "tests": "Text fields, checkboxes, radio groups and dropdowns become a fillable PDF",
-      "file": "intake-form.html"
+      "file": "intake-form.html.txt"
     },
     {
       "id": "badge-sheet",
       "title": "Badge sheet",
       "tests": "Exact grid on A4, crop marks, gradients, rounded corners, long names cut with an ellipsis",
-      "file": "badge-sheet.html"
+      "file": "badge-sheet.html.txt"
     },
     {
       "id": "resume",
       "title": "Résumé",
       "tests": "Two-column grid, balanced headings, old-style figures, clamped summaries",
-      "file": "resume.html"
+      "file": "resume.html.txt"
     },
     {
       "id": "field-guide",
       "title": "Field guide",
       "tests": "Paged media: running chapter titles, footnotes, cross-references, mixed page sizes",
-      "file": "field-guide.html"
+      "file": "field-guide.html.txt"
     }
   ],
   "json": [

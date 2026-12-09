@@ -32,7 +32,7 @@
   @top-left { content: "Appendix · Specifications"; font: 600 7.5pt Archivo; color: #5c5c5c; text-transform: uppercase; letter-spacing: 0.6pt; }
 }
 
-body { margin: 0; font: 9.5pt/1.55 Archivo, sans-serif; color: #262626; hyphens: auto; }
+body { margin: 0; font: 9.5pt/1.55 Archivo, sans-serif; color: #262626; }
 h1, h2 { color: #111111; line-height: 1.2; margin: 0; }
 h1 { font-size: 20pt; letter-spacing: -0.4pt; margin-bottom: 4pt; string-set: chapter content(); }
 .chapter-no { font-size: 7.5pt; text-transform: uppercase; letter-spacing: 1pt; color: #5c5c5c; margin-bottom: 2pt; }
@@ -76,7 +76,7 @@ td { padding: 3.5pt 5pt; border-bottom: 0.5pt solid #e5e5e5; vertical-align: top
 .specs .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 18pt; }
 </style>
 </head>
-<body>
+<body lang="en">
 
 <section class="front title-page">
   <div class="model">Model TR-40 · firmware 3.2</div>
@@ -145,9 +145,9 @@ td { padding: 3.5pt 5pt; border-bottom: 0.5pt solid #e5e5e5; vertical-align: top
   <p>Once joined, the sensor takes a reading every 60 seconds and sends a summary every 15 minutes. Alarms are sent immediately. You can change both intervals from the configuration tool or over the bus.</p>
   <h2 id="indicators">Status indicators</h2>
   <table>
-    <thead><tr><th>Light</th><th>Meaning</th><th>What to do</th></tr></thead>
+    <thead><tr><th style="width:36%">Light</th><th style="width:26%">Meaning</th><th>What to do</th></tr></thead>
     <tbody>
-      <tr><td>Blinks once a second</td><td>Joining the network</td><td>Wait up to two minutes.</td></tr>
+      <tr><td>Blinks every second</td><td>Joining</td><td>Wait up to two minutes.</td></tr>
       <tr><td>Short blink every 10 s</td><td>Normal operation</td><td>Nothing.</td></tr>
       <tr><td>Two blinks every 10 s</td><td>Battery below 20%</td><td>Replace the battery pack within a month.</td></tr>
       <tr><td>Steady on</td><td>Alarm active</td><td>Read the alarm in the dashboard.</td></tr>

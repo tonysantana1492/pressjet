@@ -42,7 +42,10 @@ if (import.meta.url === `file://${process.argv[1]}`) {
     try {
       const { pdf, elapsed, diagnostics = [], inspection } = await renderExample(catalog, mode, id);
       console.log(`${target}: ${inspection?.pages.length} pages, ${(pdf.byteLength / 1024).toFixed(0)} KiB, ${elapsed.toFixed(0)} ms`);
-      for (const d of diagnostics) console.log(`  ${d.severity ?? ""} ${d.code}: ${d.message}`);
+      const findings = inspection?.diagnostics ?? diagnostics;
+      const seen = new Map();
+      for (const d of findings) seen.set(d.message, (seen.get(d.message) ?? 0) + 1);
+      for (const [message, count] of seen) console.log(`  ${count}× ${message}`);
       if (out) await writeFile(`${out}/${mode}-${id}.pdf`, pdf);
     } catch (error) {
       console.log(`${target}: ERROR ${error.message}`);

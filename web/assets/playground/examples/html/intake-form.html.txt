@@ -29,12 +29,12 @@ legend, h2 { display: block; font-size: 8pt; font-weight: bold; text-transform: 
 .c4 { grid-template-columns: 1fr 1fr 1fr 1fr; }
 .field label { display: block; font-size: 7.5pt; color: #5c5c5c; margin-bottom: 2pt; }
 .field input, .field select { height: 18pt; border: 0.5pt solid #9e9e9e; background: #ffffff; font: 9pt Helvetica; }
-textarea { width: 502pt; height: 54pt; border: 0.5pt solid #9e9e9e; font: 9pt Helvetica; }
+textarea { width: 498pt; height: 54pt; border: 0.5pt solid #9e9e9e; font: 9pt Helvetica; }
 /* Form fields take their width in points: the page is 504pt wide between the margins. */
-.c2 input, .c2 select, .c2 textarea { width: 243pt; }
-.c3 input, .c3 select { width: 117pt; }
-.c3 .field:first-child input, .c3 .field:first-child select { width: 236pt; }
-.c4 input, .c4 select { width: 113pt; }
+.c2 input, .c2 select, .c2 textarea { width: 240pt; }
+.c3 input, .c3 select { width: 114pt; }
+.c3 .field:first-child input, .c3 .field:first-child select { width: 232pt; }
+.c4 input, .c4 select { width: 107pt; }
 .sign input { width: 150pt; }
 .req { color: #5c5c5c; }
 .checks { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 5pt 14pt; }

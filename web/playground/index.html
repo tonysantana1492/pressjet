@@ -4,18 +4,18 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1" />
     <meta name="theme-color" content="#f7f5ee" />
-    <title>PressJet playground · Render PDFs in your browser</title>
+    <title>PressJet playground · HTML and JSON to PDF in your browser</title>
     <link rel="icon" href="../pressjet-icon.svg" />
     <link rel="preload" href="../assets/fonts/Geist-Variable.woff2" as="font" type="font/woff2" crossorigin />
     <link rel="stylesheet" href="../assets/site.css" />
     <link rel="stylesheet" href="../assets/press.css" />
-    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Caveat:wght@500;600;700&amp;family=Permanent+Marker&amp;display=swap" />
+    <link rel="stylesheet" href="../assets/playground.css" />
     <link rel="canonical" href="https://pressjet.dev/playground/" />
-    <meta name="description" content="Try paged-media HTML or a JSON template for invoices, labels, briefs or agendas. Render a PDF with PressJet on your own device." />
+    <meta name="description" content="Edit complete HTML and JSON documents (invoices, reports, contracts, forms, labels) and watch PressJet render the PDF on your own device." />
     <meta property="og:type" content="website" />
     <meta property="og:url" content="https://pressjet.dev/playground/" />
     <meta property="og:title" content="PressJet playground · Render PDFs in your browser" />
-    <meta property="og:description" content="Try paged-media HTML or a JSON template for invoices, labels, briefs or agendas. Render a PDF with PressJet on your own device." />
+    <meta property="og:description" content="Edit complete HTML and JSON documents (invoices, reports, contracts, forms, labels) and watch PressJet render the PDF on your own device." />
     <meta property="og:site_name" content="PressJet" />
     <meta property="og:image" content="https://pressjet.dev/assets/pressjet-social-invoice-batch.jpg" />
     <meta name="twitter:card" content="summary_large_image" />
@@ -37,84 +37,55 @@
       <nav class="mobile-menu" id="mobile-menu" aria-label="Main menu" hidden><a class="item" href="../benchmarks/">Benchmarks</a><a class="item" href="../use-cases/">Use cases</a><a class="item" href="../features/">Features</a><a class="item" href="../templates/">Templates</a><a class="item" href="../signing/">Signing</a><a class="item" href="../playground/" aria-current="page">Playground</a><a class="item" href="../docs/">Docs</a><a class="item" href="../blog/">Blog</a><div class="row"><a class="btn sm" href="https://github.com/tonysantana1492/pressjet">GitHub<span class="ext" aria-hidden="true"></span></a><a class="btn sm" href="../beta.html">Install beta</a></div></nav>
     </header>
     <!-- /site-header -->
-    <main id="main" class="pg">
-      <div class="pg-bar">
+    <main id="main" class="playground">
+      <div class="play-bar">
         <h1>Playground<span class="pj-dot">.</span></h1>
-        <details class="pg-tools" id="playground-tools">
-          <summary class="btn">Tools</summary>
-          <div class="pg-tools-list">
-            <a class="btn sm" href="../packet-builder/">Combine PDFs</a>
-            <a class="btn sm" href="../redact-pdf/">Redact PDF</a>
-            <label class="btn sm file-picker">
-              Open HTML or JSON
-              <input type="file" id="upload" accept=".html,.htm,.json,text/html,application/json" class="sr-only" />
-            </label>
-            <button type="button" class="btn sm" id="render">Render now</button>
-          </div>
-        </details>
-        <div class="pg-options">
-          <div class="pg-sample" hidden>
-            <select id="examples" aria-label="Sample" data-native-select></select>
-          </div>
-          <div class="seg" role="group" aria-label="Input" id="inputs">
-            <button type="button" aria-pressed="false" data-input="html">HTML</button>
-            <button type="button" aria-pressed="true" data-input="json">JSON</button>
-          </div>
+        <div class="seg play-mode" id="mode" role="group" aria-label="Input format">
+          <button type="button" data-mode="html" aria-pressed="true">HTML<small>+ print CSS</small></button>
+          <button type="button" data-mode="json" aria-pressed="false">JSON<small>template + data</small></button>
+        </div>
+        <div class="play-picker">
+          <button type="button" id="example-button" class="play-example" autocomplete="off">
+            <span class="kicker">Example</span>
+            <b data-title></b>
+            <span class="tests" data-tests></span>
+          </button>
+          <ul id="example-list" class="play-list" hidden></ul>
+        </div>
+        <div class="play-actions">
+          <label class="btn sm file-picker">Open file<input type="file" id="upload" accept=".html,.htm,.json,text/html,application/json" class="sr-only" autocomplete="off" /></label>
+          <button type="button" class="btn sm" id="reset" disabled>Reset</button>
+          <a class="btn ink sm" id="download" aria-disabled="true">Download PDF</a>
         </div>
       </div>
-      <section class="pg-example" id="paged-media" aria-labelledby="paged-media-title" hidden>
-        <div>
-          <h2 id="paged-media-title">Paged media</h2>
-          <p>Edit the sample’s section titles or page breaks and watch the headings, footnotes and references update. Open the rendered PDF to follow its links.</p>
-        </div>
-        <label class="btn sm file-picker">
-          Open your HTML
-          <input type="file" id="paged-upload" accept=".html,.htm,text/html" class="sr-only" />
-        </label>
-      </section>
-      <div class="pg-feedback">
-        <div class="pg-status" role="status">
-          <span class="led" id="led" aria-hidden="true"></span>
-          <span id="status-text">Preview updates automatically as you edit.</span>
-        </div>
-        <div class="quick-actions" id="pdf-actions" hidden>
-          <a class="btn sm" href="#playground-preview">View preview</a>
-          <a class="btn ink sm" id="download" download>Download PDF</a>
-        </div>
+      <div class="play-status" role="status" aria-live="polite">
+        <span class="led" id="led" aria-hidden="true"></span>
+        <span id="status-text">Loading the renderer…</span>
+        <span id="status-meta" class="meta"></span>
       </div>
-      <div class="pg-main">
-        <div class="pg-editor" id="playground-editor">
-          <div class="file" id="file-name">invoice.data.json</div>
-          <textarea id="source" aria-label="Document source" spellcheck="false" maxlength="2000000"></textarea>
-        </div>
-        <section class="pg-preview" id="playground-preview" tabindex="-1" aria-labelledby="preview-title">
-          <div class="head">
-            <b id="preview-title">Preview</b><span id="page-info"></span>
-            <a class="btn xs" id="open-pdf" target="_blank" rel="noopener" hidden>Open PDF in a new tab</a>
+      <div class="seg play-panes" id="pane-tabs" role="tablist" aria-label="View">
+        <button type="button" role="tab" data-pane="pdf" aria-selected="true">PDF</button>
+        <button type="button" role="tab" data-pane="code" aria-selected="false">Code</button>
+      </div>
+      <div class="play-main" data-pane="pdf">
+        <section class="play-code" aria-label="Source">
+          <div class="play-files">
+            <div id="file-tabs" class="tabs" role="tablist" aria-label="Files"></div>
+            <span class="hint">Ctrl+Enter renders now</span>
           </div>
-          <details class="pg-inspector" id="inspector" hidden>
-            <summary id="diagnostic-summary">Diagnostics</summary>
-            <div id="diagnostic-list"></div>
+          <p id="file-hint" class="play-file-hint"></p>
+          <textarea id="source" aria-label="Document source" spellcheck="false" autocomplete="off" maxlength="2000000"></textarea>
+          <details class="play-issues" id="issues">
+            <summary id="issue-count">No issues</summary>
+            <ul id="issue-list"></ul>
           </details>
-          <div class="pg-page-controls" id="page-controls" aria-label="PDF page navigation" hidden>
-            <button class="btn xs" id="previous-page" type="button">Previous</button>
-            <form id="go-to-page">
-              <label for="page-number">Page</label>
-              <input id="page-number" type="number" min="1" step="1" required />
-              <button class="btn xs" type="submit">Go</button>
-            </form>
-            <button class="btn xs" id="next-page" type="button">Next</button>
-            <span id="current-page" role="status"></span>
+        </section>
+        <section class="play-pdf" aria-label="PDF preview">
+          <div class="play-pdf-head">
+            <b>PDF</b><span id="pdf-summary"></span>
+            <a class="btn xs" id="open-pdf" target="_blank" rel="noopener" hidden>Open in a new tab</a>
           </div>
-          <details id="page-thumbnails" class="pg-thumbnails" hidden>
-            <summary>Page thumbnails</summary>
-            <div id="thumbnail-list" class="pg-thumbnail-list" role="group" aria-label="Nearby pages"></div>
-          </details>
-          <div class="stage" id="stage">
-            <div class="pg-sheet" id="rendered-page" hidden></div>
-            <img id="proof" alt="" />
-            <div class="busy" id="busy" hidden><span>Rendering…</span></div>
-          </div>
+          <div class="pv-scroller" id="pdf-pages" tabindex="0" aria-label="Rendered pages"></div>
         </section>
       </div>
     </main>
@@ -134,6 +105,6 @@
       </div>
     </footer>
     <!-- /site-footer -->
-    <script type="module" src="../assets/playground.js"></script>
+    <script type="module" src="../assets/playground/app.js"></script>
   </body>
 </html>

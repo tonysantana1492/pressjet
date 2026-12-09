@@ -21,7 +21,7 @@
   @top-left { content: "Appendix · Results by region"; font: 600 7.5pt Archivo; color: #5c5c5c; text-transform: uppercase; letter-spacing: 0.6pt; }
 }
 
-body { margin: 0; font: 9.5pt/1.55 Archivo, sans-serif; color: #262626; hyphens: auto; }
+body { margin: 0; font: 9.5pt/1.55 Archivo, sans-serif; color: #262626; }
 h1, h2, h3 { color: #111111; line-height: 1.15; margin: 0; text-wrap: balance; }
 h2 { font-size: 20pt; letter-spacing: -0.4pt; margin-bottom: 12pt; string-set: section content(); }
 h3 { font-size: 11pt; margin: 18pt 0 6pt; break-after: avoid; }
@@ -75,7 +75,7 @@ a.ref::after { content: " (page " target-counter(attr(href), page) ")"; color: #
 .appendix td, .appendix th { font-size: 8pt; }
 </style>
 </head>
-<body>
+<body lang="en">
 
 <section class="cover">
   <div class="mark">
