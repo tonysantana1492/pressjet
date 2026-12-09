@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Field guide · PressJet paged media</title>
+<style>
+@page {
+  size: 360pt 400pt;
+  margin: 36pt 30pt;
+  @top-left {
+    content: string(chapter);
+    font: 9pt Archivo;
+    color: #174b68;
+  }
+  @bottom-right {
+    content: "Page " counter(page) " of " counter(pages);
+    font: 9pt Archivo;
+    color: #174b68;
+  }
+  @footnote { border-top: 1pt solid #b5c6ce; padding-top: 6pt; }
+}
+@page appendix { size: 480pt 300pt; }
+body { margin: 0; font: 12pt/1.5 Archivo, sans-serif; color: #162b35; }
+h1, h2 { margin: 0 0 8pt; line-height: 1.2; }
+h1 { font-size: 26pt; string-set: chapter content(); }
+h2 { font-size: 15pt; }
+p { margin: 0 0 12pt; }
+a { color: #125678; }
+.chapter { break-before: page; }
+.appendix { page: appendix; }
+.note { float: footnote; color: #385563; }
+a.reference::after { content: " (see page " target-counter(attr(href), page) ")"; }
+a.entry::before { content: target-text(attr(href)); }
+a.entry::after { content: leader(dotted) target-counter(attr(href), page); }
+</style>
+</head>
+<body>
+<section>
+  <h1>Installation</h1>
+  <p>Use the supplied adapter before switching the unit on.<span class="note">The adapter is rated for 24 V DC.</span></p>
+  <p>Check the <a class="reference" href="#specifications">supply specifications</a> before connecting the cable.</p>
+  <h2>In this guide</h2>
+  <p><a class="entry" href="#operation"></a><br>
+     <a class="entry" href="#specifications"></a></p>
+</section>
+<section class="chapter">
+  <h1 id="operation">Operation</h1>
+  <p>Switch on the unit and wait for the green indicator. To restart, disconnect the adapter and wait ten seconds.</p>
+</section>
+<section class="appendix">
+  <h1 id="specifications">Specifications</h1>
+  <p>Input: 24 V DC. Operating temperature: 0–40 °C.</p>
+</section>
+</body>
+</html>

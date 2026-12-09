@@ -387,7 +387,7 @@ fn window_end(node: &Node, room: f32, pinned: usize) -> usize {
 
 /// Decides, top down, which children the next pass lays out. `room` is `None` where everything
 /// must be laid out.
-fn plan_windows(node: &mut Node, room: Option<f32>, width_settled: bool) {
+fn plan_windows(node: &mut Node, room: Option<f32>, width_settled: bool) -> usize {
     let scan = node.child_scan;
     let room = room.filter(|_| node.table_grid.is_none());
     let room =
@@ -400,13 +400,15 @@ fn plan_windows(node: &mut Node, room: Option<f32>, width_settled: bool) {
 
     let end = node.window_end;
     let parent = &node.style;
+    let mut count = 1;
 
     for child in node.children.iter_mut().take(end) {
         let settled = width_is_settled(child, parent);
         let inner = if child.style.absolute { None } else { room };
-
-        plan_windows(child, inner, settled);
+        count += plan_windows(child, inner, settled);
     }
+
+    count
 }
 
 /// The window plan every pass used to make, looking at every child of a column for what
@@ -470,7 +472,7 @@ fn check_child_scans(node: &Node) {
 
 /// Plans the windows of the next pass as [`plan_windows`] does and, in tests, requires the plan
 /// the scanning implementation makes and a kept scan on every node that matches its children.
-fn plan_next_cut(page: &mut Node, room: f32) {
+fn plan_next_cut(page: &mut Node, room: f32) -> usize {
     #[cfg(test)]
     let expected = {
         let mut plans = Vec::new();
@@ -479,7 +481,7 @@ fn plan_next_cut(page: &mut Node, room: f32) {
         plans
     };
 
-    plan_windows(page, Some(room), true);
+    let count = plan_windows(page, Some(room), true);
 
     #[cfg(test)]
     {
@@ -490,6 +492,8 @@ fn plan_next_cut(page: &mut Node, room: f32) {
         check_child_scans(page);
         WINDOW_PLANS_CHECKED.with(|checked| checked.set(checked.get() + 1));
     }
+
+    count
 }
 
 struct Pass<'a> {
@@ -816,6 +820,7 @@ fn run_pass(
     height: Option<f32>,
     windowed: bool,
     threshold: f32,
+    planned_nodes: usize,
 ) -> Result<bool, String> {
     #[cfg(test)]
     PASSES.with(|passes| passes.set(passes.get() + 1));
@@ -823,8 +828,14 @@ fn run_pass(
     let (padding_top, padding_bottom) = page_padding(page, page_height);
 
     let (tree, order) = {
-        let mut pass =
-            Pass { tree: TaffyTree::new(), leaves: Vec::new(), order: Vec::new(), windowed };
+        // Reserve from the window plan on large passes to avoid moving the entire layout tree
+        // when its backing storage grows. Small passes use Taffy's default allocation.
+        let tree = if planned_nodes >= 32 * 1024 {
+            TaffyTree::with_capacity(planned_nodes)
+        } else {
+            TaffyTree::new()
+        };
+        let mut pass = Pass { tree, leaves: Vec::new(), order: Vec::new(), windowed };
 
         pass.tree.disable_rounding();
 
@@ -913,7 +924,7 @@ pub fn layout_page(
     height: Option<f32>,
 ) -> Result<(), String> {
     crate::inspect::span(crate::inspect::Phase::Layout, || {
-        run_pass(page, width, page_height, height, false, 0.0).map(|_| ())
+        run_pass(page, width, page_height, height, false, 0.0, 0).map(|_| ())
     })
 }
 
@@ -945,16 +956,16 @@ fn layout_remaining_untimed(
     let threshold = (page_height - padding_bottom) + content_area;
 
     if reach == Reach::Everything {
-        plan_windows(page, None, true);
+        let planned = plan_windows(page, None, true);
         page.resolve_page_numbers(page_number, page_number, false);
 
-        return run_pass(page, width, page_height, None, false, threshold).map(|_| ());
+        return run_pass(page, width, page_height, None, false, threshold, planned).map(|_| ());
     }
 
-    plan_next_cut(page, page_height + content_area);
+    let planned = plan_next_cut(page, page_height + content_area);
     page.resolve_page_numbers(page_number, page_number, true);
 
-    if run_pass(page, width, page_height, None, true, threshold)? {
+    if run_pass(page, width, page_height, None, true, threshold, planned)? {
         return Ok(());
     }
 
@@ -1020,9 +1031,9 @@ mod tests {
         layout_remaining(&mut page, 612.0, 792.0, 1, Reach::NextCut).expect("layout");
 
         // A window that stops inside the first page leaves out children the cut needs.
-        plan_windows(&mut page, Some(1_520.0), true);
+        let planned = plan_windows(&mut page, Some(1_520.0), true);
         page.children[0].window_end = 10;
 
-        assert!(!run_pass(&mut page, 612.0, 792.0, None, true, 1_488.0).expect("layout"));
+        assert!(!run_pass(&mut page, 612.0, 792.0, None, true, 1_488.0, planned).expect("layout"));
     }
 }

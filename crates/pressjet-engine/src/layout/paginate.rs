@@ -31,12 +31,14 @@
 //! carrying the plan out reports the decision at the cut on each level, plus every rule relaxed
 //! and every node left to overflow. An ordinary render keeps no notes.
 
-use std::collections::VecDeque;
+use std::collections::{HashSet, VecDeque};
+use std::rc::Rc;
 
+use super::paged::{FOOTNOTE, GeneratedSpan};
 use crate::inspect::{BreakEntry, Decision, Reason};
 use crate::layout::engine::{ChildScan, Reach, layout_page, layout_remaining};
 use crate::layout::style::{
-    BOTTOM, BOTTOM_LEFT, BOTTOM_RIGHT, Length, Style, TOP, TOP_LEFT, TOP_RIGHT,
+    BOTTOM, BOTTOM_LEFT, BOTTOM_RIGHT, LEFT, Length, RIGHT, Style, TOP, TOP_LEFT, TOP_RIGHT,
 };
 use crate::layout::tree::{Kind, Node, PageSource, Renumbered};
 
@@ -296,7 +298,10 @@ fn plan_cut(
 
 /// Whether a node takes part in the flow of its column, where a cut falls between siblings.
 fn flows(node: &Node) -> bool {
-    !node.is_fixed() && !node.style.absolute
+    !node.is_fixed()
+        && !node.style.absolute
+        && (node.paged_flags & super::paged::RUNNING == 0
+            || !node.paged.as_ref().is_some_and(|paged| paged.running_name.is_some()))
 }
 
 /// Whether no cut may follow the node: its own `keepWithNext`, or that of the last child that
@@ -557,7 +562,9 @@ fn plan_fits(
         }
 
         plan.fates.push(Fate::Stays);
-        page_has_flow = true;
+        let marker = child.paged_flags & super::paged::RUNNING != 0
+            && child.paged.as_ref().is_some_and(|paged| paged.running_name.is_some());
+        page_has_flow |= !marker;
         page_has_content |= flows(child);
     }
 
@@ -728,6 +735,182 @@ fn apply_plan(
     (staying, rest, scan)
 }
 
+struct FootnoteCall {
+    body: Rc<Node>,
+    line_bottom: f32,
+    break_at: f32,
+}
+
+/// Reads only the lines the cut kept. The shaped runs retain the span that owns each call.
+fn kept_footnotes(
+    node: &Node,
+    cut: Option<&Cut>,
+    parent_top: f32,
+    seen: &mut HashSet<u32>,
+    calls: &mut Vec<FootnoteCall>,
+) {
+    if node.paged_flags & FOOTNOTE == 0 || !flows(node) {
+        return;
+    }
+    let top = parent_top + node.frame.top;
+    if let Some(block) = &node.text {
+        let count = match cut {
+            Some(Cut::Text { kept }) => *kept,
+            _ => node.lines.len(),
+        };
+        let shaped = block.shaped();
+        for line in node.lines.iter().take(count) {
+            let (_, runs, glyphs) = line.content(shaped);
+            let start = runs.partition_point(|run| run.glyphs.end <= glyphs.start);
+            for run in runs[start..].iter().take_while(|run| run.glyphs.start < glyphs.end) {
+                if let Some(GeneratedSpan::Footnote(body, block)) =
+                    shaped.spans[run.span].generated.as_deref()
+                    && seen.insert(body.id)
+                {
+                    let line_top = top + node.frame.padding[TOP] + node.frame.border[TOP] + line.y;
+                    calls.push(FootnoteCall {
+                        body: body.clone(),
+                        line_bottom: line_top + line.height,
+                        break_at: if *block { top } else { line_top },
+                    });
+                }
+            }
+        }
+    }
+    match cut {
+        Some(Cut::View { plan, .. }) => plan_footnotes(plan, &node.children, top, seen, calls),
+        _ => {
+            for child in &node.children {
+                kept_footnotes(child, None, top, seen, calls);
+            }
+        }
+    }
+}
+
+fn plan_footnotes(
+    plan: &Plan,
+    children: &VecDeque<Node>,
+    top: f32,
+    seen: &mut HashSet<u32>,
+    calls: &mut Vec<FootnoteCall>,
+) {
+    for (fate, child) in plan.fates.iter().zip(children) {
+        match fate {
+            Fate::Stays => kept_footnotes(child, None, top, seen, calls),
+            Fate::Cut(cut) => kept_footnotes(child, Some(cut), top, seen, calls),
+            Fate::Repeats | Fate::MovesOn { .. } => {}
+        }
+    }
+}
+
+struct FootnoteArea {
+    node: Node,
+    remainder: Option<Node>,
+}
+
+fn measure_footnote_area(
+    template: &Node,
+    notes: impl IntoIterator<Item = Node>,
+    width: f32,
+    height: f32,
+) -> Result<Node, String> {
+    let mut area = template.clone();
+    area.fixed = None;
+    area.paged_flags = (area.paged_flags & !super::paged::FOOTNOTE_AREA) | FOOTNOTE;
+    area.children = notes.into_iter().collect();
+    area.window_end = area.children.len();
+    area.child_scan = ChildScan::of(&area.children, &area.style);
+    layout_page(&mut area, width, height, None)?;
+    Ok(area)
+}
+
+fn position_footnote_area(area: &mut Node, left: f32, bottom: f32, width: f32) {
+    let top = bottom - area.frame.height;
+    area.frame.left = left;
+    area.frame.top = top;
+    area.style.width = Some(Length::Points(width));
+    area.style.height = Some(Length::Points(area.frame.height));
+    area.style.inset[TOP] = Some(Length::Points(top));
+    area.style.inset[LEFT] = Some(Length::Points(left));
+}
+
+/// If this body cannot fit on one page, keep as many complete note lines as there is room
+/// for. The remaining lines keep their original shaping and logical note id.
+fn split_footnote(
+    mut area: Node,
+    available: f32,
+    width: f32,
+    height: f32,
+) -> Result<FootnoteArea, String> {
+    let child = area.children.pop_front().ok_or("Missing footnote body")?;
+    let bottom_edge = area.frame.padding[BOTTOM] + area.frame.border[BOTTOM];
+    let (kept, _) = line_break(&child, available - bottom_edge, false);
+    if kept == 0 {
+        return Err("A footnote and its citation do not fit together on a page".into());
+    }
+    let (first, rest) = cut_text(child, kept);
+    area.children.push_back(first);
+    layout_page(&mut area, width, height, None)?;
+    Ok(FootnoteArea { node: area, remainder: Some(rest) })
+}
+
+fn plan_with_footnotes(
+    page: &Node,
+    width: f32,
+    height: f32,
+    template: &Node,
+) -> Result<(Plan, Option<FootnoteArea>), String> {
+    let top = page.frame.padding[TOP];
+    let bottom = height - page.frame.padding[BOTTOM];
+    let left = page.frame.padding[LEFT];
+    let available_width = width - left - page.frame.padding[RIGHT];
+    let mut limit = bottom;
+    let mut calls = Vec::new();
+    let mut seen = HashSet::new();
+    // The cut only moves upward. Each retry either reserves room for the retained notes
+    // or excludes the first call whose note would overlap its own line.
+    for _ in 0..16 {
+        let plan = plan_cut(limit, bottom - top, &page.children, page.window_end, false, false);
+        calls.clear();
+        seen.clear();
+        plan_footnotes(&plan, &page.children, 0.0, &mut seen, &mut calls);
+        if calls.is_empty() {
+            return Ok((plan, None));
+        }
+        calls.sort_by_key(|call| call.body.id);
+        let area = measure_footnote_area(
+            template,
+            calls.iter().map(|call| (*call.body).clone()),
+            available_width,
+            height,
+        )?;
+        let available_note = bottom - calls[0].line_bottom.max(top);
+        let mut area = if calls.len() == 1 && area.frame.height > bottom - top {
+            split_footnote(area, available_note, available_width, height)?
+        } else {
+            FootnoteArea { node: area, remainder: None }
+        };
+        let area_top = bottom - area.node.frame.height;
+        let next = if let Some(call) =
+            calls.iter().find(|call| call.line_bottom > area_top + SAFETY_THRESHOLD)
+        {
+            call.break_at - SAFETY_THRESHOLD
+        } else {
+            area_top
+        };
+
+        if next >= limit - SAFETY_THRESHOLD && area_top >= limit - SAFETY_THRESHOLD {
+            position_footnote_area(&mut area.node, left, bottom, available_width);
+            return Ok((plan, Some(area)));
+        }
+        if next <= top || next >= limit - SAFETY_THRESHOLD {
+            return Err("A footnote and its citation do not fit together on a page".into());
+        }
+        limit = next;
+    }
+    Err("Footnote placement did not stabilize within 16 cuts of the page".into())
+}
+
 /// Whether a forced break starts the node: its own, or that of its first child that flows, as
 /// CSS carries `break-before` from a first child to its parent.
 fn starts_with_forced_break(node: &Node) -> bool {
@@ -773,6 +956,18 @@ fn drop_margins_at_cut(parent: &mut Node) -> bool {
     changed
 }
 
+fn required_side(node: &Node) -> Option<bool> {
+    if node.paged_flags & super::paged::BREAK_SIDE == 0 {
+        return None;
+    }
+    if (node.page_break || node.forced_start)
+        && let Some(side) = node.paged.as_ref().and_then(|data| data.break_right)
+    {
+        return Some(side);
+    }
+    node.children.iter().find(|child| flows(child)).and_then(required_side)
+}
+
 pub struct LaidPage {
     pub width: f32,
     pub height: f32,
@@ -805,7 +1000,22 @@ fn paginate_untimed(
     maximum_pages: usize,
     reach: Reach,
 ) -> Result<Vec<LaidPage>, String> {
-    let PageSource { width, height, node } = source;
+    let PageSource { width, height, mut node } = source;
+    let base_geometry = (width, height, node.style.padding);
+    let template_index =
+        node.children.iter().position(|child| child.paged_flags & super::paged::FOOTNOTE_AREA != 0);
+    let template = template_index.and_then(|index| node.children.remove(index));
+    if node.paged_flags & FOOTNOTE != 0 {
+        if template.is_none() {
+            return Err("Page with footnotes is missing its footnote area".into());
+        }
+        if !node.wrap {
+            return Err("A page needs pagination to place footnotes".into());
+        }
+    }
+    if template_index.is_some() {
+        node.child_scan = ChildScan::of(&node.children, &node.style);
+    }
     let mut pages = Vec::new();
     let mut pending = Some(node);
 
@@ -814,7 +1024,29 @@ fn paginate_untimed(
             return Err("PDF page budget exceeded".into());
         }
 
-        let page_number = first_page_number + pages.len();
+        let mut page_number = first_page_number + pages.len();
+        if let Some(right) = required_side(&page)
+            && right != super::paged::is_right(page_number)
+        {
+            // Replace the flow before cloning so a large pending column is never copied.
+            let children = std::mem::take(&mut page.children);
+            let mut blank = page.clone();
+            page.children = children;
+            blank.paged_flags |= super::paged::BLANK_PAGE;
+            let (width, height) =
+                super::paged::apply_geometry(&mut blank, page_number, base_geometry);
+            blank.children.extend(page.children.iter().filter(|child| child.is_fixed()).cloned());
+            blank.child_scan = ChildScan::of(&blank.children, &blank.style);
+            blank.resolve_page_numbers(page_number, page_number, false);
+            layout_page(&mut blank, width, height, Some(height))?;
+            pages.push(LaidPage { width, height, node: blank });
+            if pages.len() >= maximum_pages {
+                return Err("PDF page budget exceeded".into());
+            }
+            page_number += 1;
+        }
+
+        let (width, height) = super::paged::apply_geometry(&mut page, page_number, base_geometry);
 
         if crate::inspect::is_on() {
             crate::inspect::set_page(page_number);
@@ -835,15 +1067,64 @@ fn paginate_untimed(
         let padding_bottom = page.frame.padding[BOTTOM];
         let wrap_area = height - padding_bottom;
         let content_area = height - padding_bottom - padding_top;
+        let (plan, area) = if let Some(template) = &template {
+            plan_with_footnotes(&page, width, height, template)?
+        } else {
+            (plan_cut(wrap_area, content_area, &page.children, page.window_end, false, false), None)
+        };
         let children = std::mem::take(&mut page.children);
-        let plan = plan_cut(wrap_area, content_area, &children, page.window_end, false, false);
         let (staying, moving, scan) = apply_plan(&page.style, children, page.child_scan, plan);
         let mut current = page.clone();
 
         current.child_scan = ChildScan::of(&staying, &current.style);
         current.children = staying;
         layout_page(&mut current, width, height, Some(height))?;
+        let continuation = if let Some(area) = area {
+            current.children.push_back(area.node);
+            current.child_scan = ChildScan::of(&current.children, &current.style);
+            area.remainder
+        } else {
+            None
+        };
         pages.push(LaidPage { width, height, node: current });
+
+        if let Some(mut note) = continuation {
+            let template = template.as_ref().ok_or("Missing footnote area")?;
+            loop {
+                if pages.len() >= maximum_pages {
+                    return Err("PDF page budget exceeded".into());
+                }
+                let mut continuation_page = page.clone();
+                continuation_page
+                    .children
+                    .extend(moving.iter().filter(|child| child.is_fixed()).cloned());
+                continuation_page.child_scan =
+                    ChildScan::of(&continuation_page.children, &continuation_page.style);
+                let number = first_page_number + pages.len();
+                let (width, height) =
+                    super::paged::apply_geometry(&mut continuation_page, number, base_geometry);
+                continuation_page.resolve_page_numbers(number, number, false);
+                layout_page(&mut continuation_page, width, height, Some(height))?;
+                let frame = &continuation_page.frame;
+                let bottom = height - frame.padding[BOTTOM];
+                let left = frame.padding[LEFT];
+                let box_width = width - left - frame.padding[RIGHT];
+                let box_height = bottom - frame.padding[TOP];
+                let measured = measure_footnote_area(template, [note], box_width, height)?;
+                let mut part = if measured.frame.height > box_height {
+                    split_footnote(measured, box_height, box_width, height)?
+                } else {
+                    FootnoteArea { node: measured, remainder: None }
+                };
+                position_footnote_area(&mut part.node, left, bottom, box_width);
+                continuation_page.children.push_back(part.node);
+                continuation_page.child_scan =
+                    ChildScan::of(&continuation_page.children, &continuation_page.style);
+                pages.push(LaidPage { width, height, node: continuation_page });
+                let Some(rest) = part.remainder else { break };
+                note = rest;
+            }
+        }
 
         if !moving.is_empty() && !moving.iter().all(Node::is_fixed) {
             page.children = moving;
@@ -860,11 +1141,19 @@ fn paginate_untimed(
 /// take a different size; otherwise the texts that changed are broken into lines again in the
 /// frames they have. A page that lost a node since it was laid out (a header left off the first
 /// page, which leaves the page unmeasured) is laid out again when it has numbers to fill in.
+#[cfg(test)]
 pub fn number_pages(pages: &mut [LaidPage]) -> Result<(), String> {
-    crate::inspect::span(crate::inspect::Phase::Pagination, || number_pages_untimed(pages))
+    number_pages_with_labels(pages, &[])
 }
 
-fn number_pages_untimed(pages: &mut [LaidPage]) -> Result<(), String> {
+pub(super) fn number_pages_with_labels(
+    pages: &mut [LaidPage],
+    labels: &[usize],
+) -> Result<(), String> {
+    crate::inspect::span(crate::inspect::Phase::Pagination, || number_pages_untimed(pages, labels))
+}
+
+fn number_pages_untimed(pages: &mut [LaidPage], labels: &[usize]) -> Result<(), String> {
     #[cfg(test)]
     if NUMBER_WITH_REFERENCE.get() {
         return number_pages_reference(pages);
@@ -876,7 +1165,7 @@ fn number_pages_untimed(pages: &mut [LaidPage]) -> Result<(), String> {
         let stale = !page.node.measured;
         let mut renumbered = Renumbered::default();
 
-        page.node.renumber(index + 1, total, &mut renumbered);
+        page.node.renumber(labels.get(index).copied().unwrap_or(index + 1), total, &mut renumbered);
 
         if renumbered.resized || (stale && renumbered.filled) {
             layout_page(&mut page.node, page.width, page.height, Some(page.height))?;

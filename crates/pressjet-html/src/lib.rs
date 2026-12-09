@@ -11,9 +11,11 @@
 
 mod build;
 mod chart;
+mod counters;
 mod css;
 mod diagnostics;
 mod dom;
+mod paged;
 mod paint;
 mod selectors;
 mod svg;
@@ -383,8 +385,11 @@ fn compile_within(
     }
 
     let mut declared: Vec<HashMap<String, Declared>> = vec![HashMap::new(); elements.len()];
-    let mut before: Vec<HashMap<String, Declared>> = vec![HashMap::new(); elements.len()];
-    let mut after: Vec<HashMap<String, Declared>> = vec![HashMap::new(); elements.len()];
+    let pseudo = |has_rules| {
+        if has_rules { vec![HashMap::new(); elements.len()] } else { Vec::new() }
+    };
+    let mut before = pseudo(rewritten.iter().any(|sheet| !sheet.before.is_empty()));
+    let mut after = pseudo(rewritten.iter().any(|sheet| !sheet.after.is_empty()));
     let mut order = 0;
     let element_index = css::ElementIndex::new(&elements);
 
@@ -408,54 +413,19 @@ fn compile_within(
             &mut order,
             &mut budget,
         );
-        css::cascade(
-            &css::author_stylesheet(&sheet.before),
-            1,
-            &element_index,
-            &mut before,
-            &mut order,
-            &mut budget,
-        );
-        css::cascade(
-            &css::author_stylesheet(&sheet.after),
-            1,
-            &element_index,
-            &mut after,
-            &mut order,
-            &mut budget,
-        );
+        for (rules, declared) in [(&sheet.before, &mut before), (&sheet.after, &mut after)] {
+            if !rules.is_empty() {
+                css::cascade(
+                    &css::author_stylesheet(rules),
+                    1,
+                    &element_index,
+                    declared,
+                    &mut order,
+                    &mut budget,
+                );
+            }
+        }
     }
-
-    // Generated text is kept as it is generated and again in the native text it becomes, so it
-    // is charged twice; past the budget nothing more is generated.
-    let generated = |declared: &[HashMap<String, Declared>],
-                     budget: &mut css::StyleBudget|
-     -> Vec<Option<String>> {
-        declared
-            .iter()
-            .zip(&elements)
-            .map(|(declared, element)| {
-                let text = declared
-                    .get("content")
-                    .filter(|_| !budget.spent())
-                    .and_then(|content| build::generated(&content.value, element));
-
-                budget.charge(text.as_ref().map_or(0, |text| 2 * text.len()));
-                text
-            })
-            .collect()
-    };
-    let before = generated(&before, &mut budget);
-    let generated_after = generated(&after, &mut budget);
-    let clears_floats: Vec<bool> = after
-        .iter()
-        .zip(&generated_after)
-        .map(|(style, content)| {
-            content.is_some()
-                && style.get("clear").is_some_and(|clear| clear.value.eq_ignore_ascii_case("both"))
-        })
-        .collect();
-    let after = generated_after;
 
     for (index, element) in elements.iter().enumerate() {
         if budget.spent() {
@@ -478,6 +448,56 @@ fn compile_within(
         too_many_styles(&mut diagnostics);
         return Err(diagnostics);
     }
+    // Generated text is kept as it is generated and again in the native text it becomes, so it
+    // is charged twice; past the budget nothing more is generated.
+    let counters = counters::Counters::collect(
+        &elements,
+        &computed,
+        &before,
+        &after,
+        &mut budget,
+        &mut diagnostics,
+    );
+    let generated = |after: bool,
+                     declared: Vec<HashMap<String, Declared>>,
+                     budget: &mut css::StyleBudget,
+                     diagnostics: &mut Diagnostics|
+     -> Vec<Option<build::Generated>> {
+        if declared.is_empty() {
+            return (0..elements.len()).map(|_| None).collect();
+        }
+        declared
+            .into_iter()
+            .zip(&elements)
+            .enumerate()
+            .map(|(index, (declared, element))| {
+                let text =
+                    declared.get("content").filter(|_| !budget.spent()).and_then(|content| {
+                        build::generated_content(&content.value, element, diagnostics, |token| {
+                            counters.render(token, element, index, after)
+                        })
+                    });
+
+                budget.charge(text.as_ref().map_or(0, |text| 2 * text.size()));
+                text
+            })
+            .collect()
+    };
+    let before = generated(false, before, &mut budget, &mut diagnostics);
+    let mut clears_floats = vec![false; elements.len()];
+    for (clear, style) in clears_floats.iter_mut().zip(&after) {
+        *clear = style.get("clear").is_some_and(|clear| clear.value.eq_ignore_ascii_case("both"));
+    }
+    let after = generated(true, after, &mut budget, &mut diagnostics);
+    for (clear, content) in clears_floats.iter_mut().zip(&after) {
+        *clear &= content.is_some();
+    }
+
+    if budget.spent() {
+        too_many_styles(&mut diagnostics);
+        return Err(diagnostics);
+    }
+
     let root_size = elements
         .iter()
         .position(|element| element.name == "html")
@@ -504,7 +524,9 @@ fn compile_within(
     }
 
     let pages: Vec<&css::PageRule> = splits.iter().flat_map(|split| &split.pages).collect();
-    let page = page_box(&pages, root_size, &mut diagnostics);
+    let ordinary_rules: Vec<_> =
+        pages.iter().copied().filter(|rule| rule.selector.is_global()).collect();
+    let page = page_box(&ordinary_rules, root_size, &mut diagnostics);
     let body = elements.iter().position(|element| element.name == "body");
     let body_scale = if let Some(body) = body {
         let scale = build::fit_print_body(
@@ -524,32 +546,132 @@ fn compile_within(
     if quirks && let Some(body) = body {
         build::discard_quirky_top_margins(body, &elements, &declared, &before, &mut computed);
     }
-    let html_index = elements.iter().position(|element| element.name == "html");
-    let running: HashMap<String, usize> = computed
-        .iter()
-        .enumerate()
-        .filter_map(|(index, style)| {
-            let name = style.get("position")?.strip_prefix("running(")?.strip_suffix(')')?.trim();
-
-            if std::iter::successors(Some(index), |&index| elements[index].parent)
-                .any(|ancestor| computed[ancestor].get("display") == Some("none"))
+    let mut notes = HashMap::new();
+    let mut footnote_count = 0;
+    let mut endnote_count = 0;
+    for (index, style) in computed.iter().enumerate() {
+        if matches!(style.get("float"), Some("footnote" | "endnote"))
+            && std::iter::successors(Some(index), |&i| elements[i].parent)
+                .all(|i| computed[i].get("display") != Some("none"))
+        {
+            if std::iter::successors(elements[index].parent, |&i| elements[i].parent)
+                .any(|i| matches!(computed[i].get("float"), Some("footnote" | "endnote")))
             {
-                return None;
+                diagnostics.error(
+                    "unsupported_footnote",
+                    "a footnote cannot contain another footnote".into(),
+                    "Move the inner note into the body text.",
+                );
+                return Err(diagnostics);
             }
-
-            Some((name.to_owned(), index))
+            let count = if style.get("float") == Some("endnote") {
+                &mut endnote_count
+            } else {
+                &mut footnote_count
+            };
+            *count += 1;
+            notes.insert(index, *count);
+        }
+    }
+    let note_styles = |endnote: bool, marker: bool, budget: &mut css::StyleBudget| {
+        if (endnote && endnote_count == 0) || (!endnote && footnote_count == 0) {
+            return Vec::new();
+        }
+        let mut declarations = vec![HashMap::new(); elements.len()];
+        let mut order = 0;
+        for sheet in &rewritten {
+            let rules = match (endnote, marker) {
+                (false, false) => &sheet.footnote_call,
+                (false, true) => &sheet.footnote_marker,
+                (true, false) => &sheet.endnote_call,
+                (true, true) => &sheet.endnote_marker,
+            };
+            if !rules.is_empty() {
+                css::cascade(
+                    &css::author_stylesheet(rules),
+                    1,
+                    &element_index,
+                    &mut declarations,
+                    &mut order,
+                    budget,
+                );
+            }
+        }
+        declarations
+    };
+    let note_calls = note_styles(false, false, &mut budget);
+    let note_markers = note_styles(false, true, &mut budget);
+    let endnote_calls = note_styles(true, false, &mut budget);
+    let endnote_markers = note_styles(true, true, &mut budget);
+    if budget.spent() {
+        too_many_styles(&mut diagnostics);
+        return Err(diagnostics);
+    }
+    let html_index = elements.iter().position(|element| element.name == "html");
+    let mut running = HashMap::<String, Vec<usize>>::new();
+    for (index, style) in computed.iter().enumerate() {
+        let Some(name) = style
+            .get("position")
+            .and_then(|value| paged::function(value, "running"))
+            .map(str::trim)
+        else {
+            continue;
+        };
+        if std::iter::successors(Some(index), |&index| elements[index].parent)
+            .all(|ancestor| computed[ancestor].get("display") != Some("none"))
+        {
+            running.entry(name.to_owned()).or_default().push(index);
+        }
+    }
+    let dynamic_running = pages
+        .iter()
+        .flat_map(|rule| &rule.boxes)
+        .flat_map(|(_, declarations)| declarations)
+        .filter(|(key, _)| key == "content")
+        .filter_map(|(_, value)| paged::running_element(value))
+        .filter_map(|(name, mode)| {
+            let sources = running.get(name)?;
+            (sources.len() > 1 || mode.is_some()).then_some(sources)
         })
+        .flatten()
+        .copied()
         .collect();
     if let Some(recording) = recording.as_deref_mut() {
         recording.lap("css");
     }
+    let rendered_targets: std::collections::HashSet<_> = before
+        .iter()
+        .chain(&after)
+        .filter_map(|value| match value {
+            Some(build::Generated::Parts(parts)) => Some(parts),
+            _ => None,
+        })
+        .flatten()
+        .filter_map(|part| match part {
+            build::GeneratedPart::Target(id, ..) => Some(id.as_str()),
+            _ => None,
+        })
+        .collect();
     let mut anchor_ids = HashMap::new();
     for (index, id) in elements
         .iter()
         .enumerate()
         .filter_map(|(index, element)| element.attribute("id").map(|id| (index, id)))
     {
-        anchor_ids.entry(id).or_insert(index);
+        let first = *anchor_ids.entry(id).or_insert(index);
+        if rendered_targets.contains(id) {
+            if first != index {
+                diagnostics.warn("duplicate_generated_destination",
+                    "a generated reference points to a repeated HTML id".into(),
+                    "Give each referenced element a unique id. References use the first occurrence.");
+            } else if computed[index].get("visibility") == Some("hidden") {
+                diagnostics.warn(
+                    "hidden_generated_destination",
+                    "a generated reference points to an invisible HTML element".into(),
+                    "Use a rendered heading or caption as the destination.",
+                );
+            }
+        }
     }
     let mut context = Context {
         elements: &elements,
@@ -563,6 +685,12 @@ fn compile_within(
         after: &after,
         clears_floats: &clears_floats,
         running: &running,
+        dynamic_running,
+        notes: &notes,
+        note_calls: &note_calls,
+        note_markers: &note_markers,
+        endnote_calls: &endnote_calls,
+        endnote_markers: &endnote_markers,
         initial_page_margins: page.margins,
         initial_page_content_height: page.height - page.margins[0] - page.margins[2],
         initial_positioned: Vec::new(),
@@ -575,10 +703,116 @@ fn compile_within(
         sources: recording.is_some(),
     };
     let built = build::NodeBudget::start(node_limit);
-    let mut children = margin_boxes(&pages, &page, root_size, &computed, html_index, &mut context);
-
+    let named = computed.iter().any(|style| style.get("page").is_some_and(|name| name != "auto"));
+    let variants = ordinary_rules.len() != pages.len();
+    let mut ordinary = if !named && !variants {
+        margin_boxes(&ordinary_rules, &page, root_size, &computed, html_index, &mut context)
+    } else {
+        Vec::new()
+    };
     context.root_size *= body_scale;
-    let content = body.and_then(|index| context.block(index));
+    let content = body.and_then(|index| context.block(index)).map(|(content, _)| content);
+    context.root_size = root_size;
+
+    let mut sources = if named {
+        content.map_or_else(
+            || vec![(String::new(), None)],
+            |body| {
+                paged::split_named(body, "")
+                    .into_iter()
+                    .map(|(name, body)| (name, Some(body)))
+                    .collect()
+            },
+        )
+    } else {
+        vec![(String::new(), content)]
+    };
+    if endnote_count > 0 {
+        let title = html_index
+            .and_then(|index| elements[index].attribute("data-endnote-title"))
+            .filter(|title| !title.trim().is_empty())
+            .unwrap_or("Notes");
+        let heading = build::node(
+            "text",
+            Map::from_iter([
+                ("role".into(), json!("heading")),
+                ("level".into(), json!(1)),
+                ("style".into(), json!({ "fontWeight": 700, "fontSize": 16, "marginBottom": 8 })),
+            ]),
+            vec![json!(title)],
+        );
+        let notes =
+            build::node("view", Map::from_iter([("endnoteArea".into(), json!(true))]), Vec::new());
+        let body = build::node("view", Map::new(), vec![heading, notes]);
+        sources.push(("endnotes".to_owned(), Some(body)));
+    }
+    let mut page_nodes = Vec::new();
+    // An unchanged @page profile can reuse the compiled stationery. Different physical
+    // sections keep their own page size and their own copy of the page margins.
+    for (index, (name, body)) in sources.into_iter().enumerate() {
+        let mut eligible: Vec<_> =
+            pages.iter().copied().filter(|rule| rule.selector.matches(&name, 0)).collect();
+        eligible.sort_by_key(|rule| rule.selector.specificity());
+        let page = if named || endnote_count > 0 {
+            page_box(&eligible, root_size, context.diagnostics)
+        } else {
+            page.clone()
+        };
+        let (mut children, geometry) = if variants {
+            selected_margin_boxes(
+                &pages,
+                &name,
+                &page,
+                root_size,
+                &computed,
+                html_index,
+                &mut context,
+            )
+        } else if named || index > 0 {
+            (
+                margin_boxes(
+                    &ordinary_rules,
+                    &page,
+                    root_size,
+                    &computed,
+                    html_index,
+                    &mut context,
+                ),
+                Vec::new(),
+            )
+        } else {
+            (std::mem::take(&mut ordinary), Vec::new())
+        };
+        if footnote_count > 0 {
+            children.push(paged::footnote_area(&eligible, root_size));
+        }
+        if index == 0 {
+            children.append(&mut context.initial_positioned);
+        }
+        if let Some(body) = body {
+            children.push(body);
+        }
+
+        let mut style = Map::from_iter([
+            ("paddingTop".into(), json!(page.margins[0])),
+            ("paddingRight".into(), json!(page.margins[1])),
+            ("paddingBottom".into(), json!(page.margins[2])),
+            ("paddingLeft".into(), json!(page.margins[3])),
+            ("display".into(), json!("block")),
+        ]);
+        if let Some(root) = html_index {
+            inherit_root(&computed[root], &mut style);
+        }
+        let mut properties =
+            Map::from_iter([("size".into(), json!(page.size)), ("style".into(), json!(style))]);
+        if !geometry.is_empty() {
+            properties.insert("pageGeometry".into(), Value::Array(geometry));
+        }
+        if let Some(reset) = page_counter_reset(&eligible, context.diagnostics) {
+            properties.insert("pageReset".into(), json!(reset));
+        }
+        page_nodes.push(build::node("page", properties, children));
+    }
 
     if built.spent() {
         context.diagnostics.error(
@@ -599,22 +833,6 @@ fn compile_within(
             "the property float has no effect outside the supported fixed print box layout".into(),
             "Use flex or grid for these elements.",
         );
-    }
-    children.append(&mut context.initial_positioned);
-    if let Some((content, _)) = content {
-        children.push(content);
-    }
-
-    let mut page_style = Map::new();
-
-    page_style.insert("paddingTop".into(), json!(page.margins[0]));
-    page_style.insert("paddingRight".into(), json!(page.margins[1]));
-    page_style.insert("paddingBottom".into(), json!(page.margins[2]));
-    page_style.insert("paddingLeft".into(), json!(page.margins[3]));
-    page_style.insert("display".into(), json!("block"));
-
-    if let Some(root) = html_index {
-        inherit_root(&computed[root], &mut page_style);
     }
 
     let mut document = Map::new();
@@ -686,14 +904,7 @@ fn compile_within(
         document.insert("created".into(), created.clone());
     }
 
-    let mut page_properties = Map::new();
-
-    page_properties.insert("size".into(), Value::String(page.size));
-    page_properties.insert("style".into(), Value::Object(page_style));
-
-    // The tree is moved into place; `json!` would copy it, and a deep tree is copied recursively.
-    let page = build::node("page", page_properties, children);
-    let mut layout = build::node("document", document, vec![page]);
+    let mut layout = build::node("document", document, page_nodes);
 
     if let Some(recording) = recording.as_deref_mut() {
         recording.map.nodes = take_sources(&mut layout, &elements);
@@ -774,6 +985,7 @@ fn inherit_root(root: &Computed, style: &mut Map<String, Value>) {
 }
 
 /// The page size and margins `@page` sets, in points: top, right, bottom, left.
+#[derive(Clone, PartialEq)]
 struct PageBox {
     size: String,
     width: f32,
@@ -928,6 +1140,107 @@ fn content_text(value: &str) -> (String, bool) {
     (text, counted)
 }
 
+fn page_counter_reset(pages: &[&css::PageRule], diagnostics: &mut Diagnostics) -> Option<u32> {
+    let value = pages
+        .iter()
+        .rev()
+        .flat_map(|rule| rule.declarations.iter().rev())
+        .find(|(name, _)| name == "counter-reset")
+        .map(|(_, value)| value)?;
+    let fields: Vec<_> = value.split_whitespace().collect();
+    match fields.as_slice() {
+        ["none"] => None,
+        ["page"] => Some(0),
+        ["page", number] => number.parse::<u32>().ok().filter(|number| *number <= 1_000_000),
+        _ => {
+            diagnostics.warn(
+                "ignored_css",
+                "invalid page counter reset".into(),
+                "Use counter-reset: page with a nonnegative integer.",
+            );
+            None
+        }
+    }
+}
+
+fn selected_margin_boxes(
+    pages: &[&css::PageRule],
+    name: &str,
+    page: &PageBox,
+    root_size: f32,
+    computed: &[Computed],
+    root: Option<usize>,
+    context: &mut Context<'_>,
+) -> (Vec<Value>, Vec<Value>) {
+    let mut variants: Vec<(Vec<usize>, u64)> = Vec::new();
+    for state in paged::PAGE_STATES {
+        let mut matched: Vec<_> = pages
+            .iter()
+            .enumerate()
+            .filter(|(_, rule)| rule.selector.matches(name, state))
+            .collect();
+        matched.sort_by_key(|(_, rule)| rule.selector.specificity());
+        let selected: Vec<_> = matched.into_iter().map(|(index, _)| index).collect();
+        if let Some((_, mask)) = variants.iter_mut().find(|(keys, _)| keys == &selected) {
+            *mask |= 1 << state;
+        } else {
+            variants.push((selected, 1 << state));
+        }
+    }
+    let mut children = Vec::new();
+    let mut geometries = Vec::new();
+    for (selected, mask) in variants {
+        let rules: Vec<_> = selected.iter().map(|&index| pages[index]).collect();
+        let mut geometry = page_box(&rules, root_size, context.diagnostics);
+        if geometry != *page {
+            let content_width = |page: &PageBox| page.width - page.margins[1] - page.margins[3];
+            if (content_width(&geometry) - content_width(page)).abs() > 0.01 {
+                context.diagnostics.warn(
+                    "ignored_css",
+                    "conditional @page geometry would change the width of fragmented content"
+                        .into(),
+                    "Use named pages for changes to the printable width.",
+                );
+                geometry = page.clone();
+            } else {
+                geometries.push(json!({
+                    "mask": mask,
+                    "width": geometry.width,
+                    "height": geometry.height,
+                    "padding": geometry.margins,
+                }));
+            }
+        }
+        let mut boxes = Vec::<(String, Vec<(String, String)>)>::new();
+        for rule in rules {
+            for (slot, declarations) in &rule.boxes {
+                let index = boxes.iter().position(|(name, _)| name == slot).unwrap_or_else(|| {
+                    boxes.push((slot.clone(), Vec::new()));
+                    boxes.len() - 1
+                });
+                for (name, value) in declarations {
+                    if let Some((_, previous)) =
+                        boxes[index].1.iter_mut().find(|(key, _)| key == name)
+                    {
+                        previous.clone_from(value);
+                    } else {
+                        boxes[index].1.push((name.clone(), value.clone()));
+                    }
+                }
+            }
+        }
+        let rule = css::PageRule { boxes, ..Default::default() };
+        for mut margin in margin_boxes(&[&rule], &geometry, root_size, computed, root, context) {
+            let properties = margin["properties"].as_object_mut().expect("margin properties");
+            properties.insert("pageMask".into(), json!(mask));
+            // Repeated decorations cannot expose duplicate destinations.
+            build::remove_ids(&mut margin);
+            children.push(margin);
+        }
+    }
+    (children, geometries)
+}
+
 /// The page's margin boxes (`@bottom-left` and the others) as repeated, absolutely placed text.
 fn margin_boxes(
     pages: &[&css::PageRule],
@@ -942,19 +1255,60 @@ fn margin_boxes(
 
     for rule in pages {
         for (name, declarations) in &rule.boxes {
+            if name == "footnote" {
+                continue;
+            }
             let Some((_, content)) = declarations.iter().find(|(key, _)| key == "content") else {
                 continue;
             };
-            // A running element (CSS Paged Media) is placed in the box as it is styled.
-            let running = content
-                .trim()
-                .strip_prefix("element(")
-                .and_then(|rest| rest.split(')').next())
-                .and_then(|name| context.running.get(name.trim()).copied())
-                .and_then(|index| context.running_block(index));
+            let element = paged::running_element(content);
+            if content.trim_start().starts_with("element(") && element.is_none() {
+                context.diagnostics.warn(
+                    "unsupported_generated_content",
+                    "invalid element() in a page margin box".into(),
+                    "Use element(name) or specify first, start, last, or first-except.",
+                );
+                continue;
+            }
+            let source = element
+                .and_then(|(name, _)| context.running.get(name))
+                .and_then(|sources| sources.first())
+                .copied();
+            let dynamic = element
+                .filter(|_| source.is_some_and(|index| context.dynamic_running.contains(&index)));
+            let running =
+                source.filter(|_| dynamic.is_none()).and_then(|index| context.running_block(index));
+            let styled_counter = content.contains("counter(")
+                && paged::tokens(content).any(|token| {
+                    paged::function(token, "counter").is_some_and(|args| args.contains(','))
+                });
+            let named = if content.contains("string(") || styled_counter {
+                let parsed = paged::margin_content(content);
+                if parsed.is_none() {
+                    context.diagnostics.warn(
+                        "unsupported_generated_content",
+                        "invalid string() or counter() in a page margin box".into(),
+                        "Use string(name) or string(name, first | start | last | first-except).",
+                    );
+                    continue;
+                }
+                parsed
+            } else {
+                None
+            };
+            if paged::tokens(content)
+                .any(|part| part.starts_with("target-") || part.starts_with("leader("))
+            {
+                context.diagnostics.warn(
+                    "unsupported_generated_content",
+                    "this generated content function is not supported in page margin boxes".into(),
+                    "Use a string, string(), or a page counter in the margin box.",
+                );
+                continue;
+            }
             let (text, counted) = content_text(content);
 
-            if text.is_empty() && running.is_none() {
+            if text.is_empty() && running.is_none() && named.is_none() && dynamic.is_none() {
                 continue;
             }
 
@@ -1038,12 +1392,16 @@ fn margin_boxes(
 
             properties.insert("style".into(), Value::Object(style));
 
-            let children = if counted {
+            let children = if let Some(parts) = named {
+                properties.insert("marginContent".into(), json!(parts));
+                Vec::new()
+            } else if counted {
                 properties.insert("pageNumberText".into(), Value::String(text));
                 Vec::new()
             } else {
                 vec![Value::String(text)]
             };
+            let margin_align = properties["style"]["textAlign"].clone();
             let label = match running {
                 Some(mut block) => {
                     if let Some(object) =
@@ -1056,13 +1414,20 @@ fn margin_boxes(
 
                     block
                 }
+                None if dynamic.is_some() => Value::Null,
                 None => build::native_node("text", properties, children),
             };
             let mut placed = Map::new();
 
             placed.insert("fixed".into(), Value::Bool(true));
             placed.insert("style".into(), Value::Object(place));
-            boxes.push(build::native_node("view", placed, vec![label]));
+            if let Some((name, mode)) = dynamic {
+                placed.insert("runningContent".into(), json!([name, mode.unwrap_or("first")]));
+                placed.insert("runningAlign".into(), margin_align);
+                boxes.push(build::native_node("view", placed, Vec::new()));
+            } else {
+                boxes.push(build::native_node("view", placed, vec![label]));
+            }
         }
     }
 

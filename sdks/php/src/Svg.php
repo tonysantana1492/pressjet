@@ -10,7 +10,7 @@ namespace Pressjet;
  */
 final class Svg extends Node
 {
-    public const PROPERTIES = ['src', 'style', 'fixed', 'hideOnFirstPage', 'wrap', 'break', 'keepWithNext', 'role', 'alt', 'id', 'href'];
+    public const PROPERTIES = ['src', 'style', 'fixed', 'hideOnFirstPage', 'wrap', 'break', 'keepWithNext', 'role', 'alt', 'id', 'href', 'breakSide'];
 
     /**
      * @param string $src SVG markup, up to 128 KB, in the SVG namespace with a viewBox or
@@ -38,6 +38,7 @@ final class Svg extends Node
         ?string $id = null,
         ?bool $hideOnFirstPage = null,
         ?string $href = null,
+        ?string $breakSide = null,
     ) {
         parent::__construct(
             'svg',
@@ -48,6 +49,7 @@ final class Svg extends Node
                 'hideOnFirstPage' => $hideOnFirstPage,
                 'wrap' => $wrap,
                 'break' => $break,
+                'breakSide' => $breakSide,
                 'keepWithNext' => $keepWithNext,
                 'role' => $role,
                 'alt' => $alt,

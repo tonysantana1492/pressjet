@@ -159,6 +159,72 @@ Text and images inside `<a>` can link to an HTTP(S) URL or a named destination i
 For repeated HTML IDs, the first occurrence is the destination and CSS still sees all IDs.
 PDF/UA output uses tagged link annotations. PDF/UA-2 internal links target headings.
 
+## Generated content for paged documents
+
+Open the [paged-media sample in the Playground](https://pressjet.dev/playground/?example=paged-media#paged-media)
+to render a field guide with a running heading, a same-page footnote, generated links
+and a landscape appendix. Edit the headings or insert a page before the specifications
+to see the running headings and references update. Open the rendered PDF to follow the links.
+Use **Open your HTML** to try another self-contained HTML file. The Playground renders it
+in the browser. You can also <a href="https://pressjet.dev/assets/samples/paged-media.html.txt" download="paged-media.html">download the sample HTML</a>
+and render it locally:
+
+```bash
+pressjet render paged-media.html -o guide.pdf
+```
+
+Use `string-set` on a block heading and `string()` in a page margin box. The string can
+combine quoted text, an attribute and `content()`. The margin box supports the first,
+start, last and first-except selections, and carries the previous value onto pages
+without a new assignment.
+
+```css
+h2 { string-set: section content(); }
+@page { @top-right { content: string(section, first) " · " counter(page); } }
+a.page::after { content: " (see page " target-counter(attr(href), page) ")"; }
+a.toc::before { content: target-text(attr(href)); }
+a.toc::after { content: leader(dotted) target-counter(attr(href), page); }
+.note { float: footnote; footnote-policy: line; }
+@page { @footnote { border-top: 1pt solid #999; padding-top: 6pt; } }
+```
+
+References accept local IDs. A missing rendered destination is a layout error.
+`target-text()` reads ordinary text, including nested spans in headings. A leader takes the
+available room on its line and supports `dotted`, `solid`, `space` or one printable ASCII
+character. Page references are resolved again when their final text affects pagination.
+
+An in-flow footnote has a numbered call and a body at the bottom of the page. Use
+`::footnote-call` and `::footnote-marker` with quoted text and `counter(footnote)` to format
+the markers. The default placement moves the citation line when needed.
+Use `footnote-policy: block` to move the citing text block as a unit when possible.
+Long text notes can continue on a dedicated page. Keep note bodies to inline text and
+links. The footnote area supports a top border and vertical padding.
+
+Use `position: running(name)` with `element(name, first)`, `start`, `last`, or
+`first-except` to update styled artwork and text in a margin. The renderer selects
+the first assignment by default when several elements share the name. A single
+element used through `element(name)` keeps its original repeated placement.
+
+A `page` name on a block starts a new page when the name changes. An `@page name`
+rule can set the named section's size, margins and margin boxes independently.
+Combine names with `:first`, `:left`, `:right` and `:blank`. Page selectors may
+change geometry when the printable width stays the same. Use named pages for
+changes of printable width. `break-before: left` and `break-before: right` insert a
+blank page when needed, and `:blank` styles that page.
+
+For section numbering, set `counter-reset: page` with its initial number in the
+named `@page` rule. Use `counter(page, lower-roman)` in front matter and an optional
+style argument on `target-counter()` for a matching printed reference. Ordinary
+element counters accept reset, increment and set. Use `counters()` and
+`target-counters()` for hierarchical numbering. For a list of figures or tables,
+link to caption IDs and combine `target-text()`, `leader()`, and
+`target-counter()`. Headings and captions are tagged destinations in PDF/UA-2.
+
+PressJet also accepts `float: endnote`, `::endnote-call`, and `::endnote-marker`
+as HTML print extensions. It adds a notes section at the end, styled by
+`@page endnotes`. Set `data-endnote-title` on `html` to change its heading. Calls
+and note markers link to each other for both footnotes and endnotes.
+
 ## How close it is to Chrome
 
 A synthetic lease set (a notice, an addendum and three leases of 10 to 47 pages, in

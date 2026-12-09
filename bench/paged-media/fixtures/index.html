@@ -1,0 +1,17 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>Generated table of contents</title>
+<style>
+@page { size: 360pt 230pt; margin: 28pt; }
+body { margin: 0; font: 12pt sans-serif; }
+.entry::before { content: target-text(attr(href)); }
+.entry::after { content: leader(dotted) target-counter(attr(href), page); }
+section { break-before: page; }
+</style>
+<h1>Contents</h1>
+<p><a class="entry" href="#power"></a></p>
+<p><a class="entry" href="#limits"></a></p>
+<section><h1 id="power">Power and setup</h1><p>Connect the cable.</p></section>
+<section><h1 id="limits">Operating limits</h1><p>Use the supplied adapter.</p></section>
+</html>

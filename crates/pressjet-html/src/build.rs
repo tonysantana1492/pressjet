@@ -66,9 +66,10 @@ fn group(name: &str) -> Group {
 }
 
 /// Properties the compiler reads; any other is reported once as ignored.
-const KNOWN: [&str; 93] = [
+const KNOWN: [&str; 99] = [
     "display",
     "float",
+    "footnote-policy",
     "clear",
     "position",
     "top",
@@ -152,6 +153,11 @@ const KNOWN: [&str; 93] = [
     "object-position",
     "direction",
     "content",
+    "string-set",
+    "page",
+    "counter-reset",
+    "counter-increment",
+    "counter-set",
     "vertical-align",
     "text-wrap",
     "hyphens",
@@ -1082,11 +1088,17 @@ pub struct Context<'a> {
     /// Families the renderer has, in lower case, to report a family that is not there.
     pub families: &'a [String],
     /// The text `::before` and `::after` generate for each element.
-    pub before: &'a [Option<String>],
-    pub after: &'a [Option<String>],
+    pub before: &'a [Option<Generated>],
+    pub after: &'a [Option<Generated>],
     pub clears_floats: &'a [bool],
     /// Elements taken out of the flow with `position: running(name)`, by name.
-    pub running: &'a HashMap<String, usize>,
+    pub notes: &'a HashMap<usize, usize>,
+    pub note_calls: &'a [HashMap<String, Declared>],
+    pub note_markers: &'a [HashMap<String, Declared>],
+    pub endnote_calls: &'a [HashMap<String, Declared>],
+    pub endnote_markers: &'a [HashMap<String, Declared>],
+    pub running: &'a HashMap<String, Vec<usize>>,
+    pub dynamic_running: HashSet<usize>,
     /// The first page's content area, in points.
     pub initial_page_margins: [f32; 4],
     pub initial_page_content_height: f32,
@@ -1248,7 +1260,7 @@ pub fn generated(value: &str, element: &Element) -> Option<String> {
 }
 
 /// A CSS string's escapes: `\\` and a character, or up to six hexadecimal digits.
-fn unescape(text: &str) -> String {
+pub(crate) fn unescape(text: &str) -> String {
     let mut out = String::new();
     let mut characters = text.chars().peekable();
 
@@ -1280,25 +1292,110 @@ fn unescape(text: &str) -> String {
     out
 }
 
+pub(crate) enum Generated {
+    Text(String),
+    Parts(Vec<GeneratedPart>),
+}
+
+pub(crate) enum GeneratedPart {
+    Text(String),
+    Target(String, bool, Option<String>),
+    Leader(char),
+}
+
+impl Generated {
+    pub fn size(&self) -> usize {
+        match self {
+            Self::Text(text) => text.len(),
+            Self::Parts(parts) => parts
+                .iter()
+                .map(|part| match part {
+                    GeneratedPart::Text(text) => text.len(),
+                    GeneratedPart::Target(id, _, style) => {
+                        id.len() + 64 + style.as_ref().map_or(0, String::len)
+                    }
+                    GeneratedPart::Leader(_) => 64,
+                })
+                .sum(),
+        }
+    }
+}
+
+pub(crate) fn generated_content(
+    value: &str,
+    element: &Element,
+    diagnostics: &mut Diagnostics,
+    mut counter: impl FnMut(&str) -> Option<String>,
+) -> Option<Generated> {
+    use crate::paged;
+    if !["target-", "leader(", "string(", "counter(", "counters("]
+        .iter()
+        .any(|function| value.contains(function))
+    {
+        return generated(value, element).map(Generated::Text);
+    }
+    let mut parts = Vec::new();
+    for token in paged::tokens(value) {
+        if let Some(text) = counter(token) {
+            parts.push(GeneratedPart::Text(text));
+        } else if let Some((id, text, style)) = paged::target(token, element) {
+            parts.push(GeneratedPart::Target(id, text, style));
+        } else if let Some(pattern) = paged::leader(token) {
+            parts.push(GeneratedPart::Leader(pattern));
+        } else if token.starts_with("target-")
+            || token.starts_with("leader(")
+            || token.starts_with("string(")
+            || token.starts_with("counters(")
+            || (token.starts_with("counter(")
+                && !matches!(
+                    paged::function(token, "counter").map(str::trim),
+                    Some("page" | "pages")
+                ))
+        {
+            diagnostics.warn(
+                "unsupported_generated_content",
+                "a generated content function or its arguments are unsupported".into(),
+                "Use a supported counter style and a visible local destination for cross-references.",
+            );
+            // The whole generated value is omitted so a partial reference is never printed.
+            return None;
+        } else if let Some(text) = generated(token, element) {
+            parts.push(GeneratedPart::Text(text));
+        }
+    }
+    Some(Generated::Parts(parts))
+}
+
 /// A child of an element, or the text its `::before` or `::after` generates, borrowed from the
 /// parsed document so building reads it without copying the element's children.
 #[derive(Clone, Copy)]
 enum Part<'a> {
     Element(usize),
     Text(&'a str),
+    Target(&'a str, bool, Option<&'a str>),
+    Leader(char),
 }
 
 /// The children of element `index` between the text its `::before` and `::after` generate.
 fn parts<'a>(
     elements: &'a [Element],
-    before: &'a [Option<String>],
-    after: &'a [Option<String>],
+    before: &'a [Option<Generated>],
+    after: &'a [Option<Generated>],
     index: usize,
 ) -> impl Iterator<Item = Part<'a>> + use<'a> {
-    let generated = |text: &'a Option<String>| text.as_deref().map(Part::Text);
-
+    fn generated(value: &Option<Generated>) -> impl Iterator<Item = Part<'_>> {
+        let (text, parts) = match value {
+            Some(Generated::Text(text)) => (Some(Part::Text(text)), &[][..]),
+            Some(Generated::Parts(parts)) => (None, parts.as_slice()),
+            None => (None, &[][..]),
+        };
+        text.into_iter().chain(parts.iter().map(|part| match part {
+            GeneratedPart::Text(text) => Part::Text(text),
+            GeneratedPart::Target(id, text, style) => Part::Target(id, *text, style.as_deref()),
+            GeneratedPart::Leader(pattern) => Part::Leader(*pattern),
+        }))
+    }
     generated(&before[index])
-        .into_iter()
         .chain(elements[index].children.iter().map(|child| match child {
             Child::Element(child) => Part::Element(*child),
             Child::Text(text) => Part::Text(text),
@@ -1310,6 +1407,14 @@ fn parts<'a>(
 enum Inline {
     /// An image set in the line, such as an icon before a word.
     Image(Value),
+    Target(String, bool, Option<String>),
+    Leader(char),
+    Footnote {
+        call: String,
+        body: Value,
+        block: bool,
+        endnote: bool,
+    },
     Text(String),
     Span {
         style: Map<String, Value>,
@@ -1449,7 +1554,7 @@ pub fn discard_quirky_top_margins(
     body: usize,
     elements: &[Element],
     declared: &[HashMap<String, Declared>],
-    before: &[Option<String>],
+    before: &[Option<Generated>],
     computed: &mut [Computed],
 ) {
     let mut parent = body;
@@ -1696,17 +1801,31 @@ impl<'a> Context<'a> {
                 break;
             }
             match child {
+                Part::Leader(pattern) => run.push(Inline::Leader(pattern)),
+                Part::Target(id, text, style) => {
+                    run.push(Inline::Target(id.to_owned(), text, style.map(str::to_owned)))
+                }
                 Part::Text(text) => {
                     run.push(Inline::Text(self.unhyphenated(index, text.to_owned())))
                 }
                 Part::Element(child) => {
+                    if self.notes.contains_key(&child) {
+                        run.push(self.inline(child));
+                        continue;
+                    }
                     let display = self.style_of(child).display().to_owned();
                     let absolute = self.style_of(child).get("position") == Some("absolute");
 
-                    if display == "none"
-                        || self.elements[child].name == "head"
-                        || self.is_running(child)
-                    {
+                    if display == "none" || self.elements[child].name == "head" {
+                        continue;
+                    }
+                    if self.is_running(child) {
+                        if self.dynamic_running.contains(&child)
+                            && let Some(marker) = self.running_marker(child)
+                        {
+                            self.flush_block_run(index, &mut run, &mut output, &mut pending_break);
+                            output.push(marker);
+                        }
                         continue;
                     }
 
@@ -1931,9 +2050,29 @@ impl<'a> Context<'a> {
         }
     }
 
+    fn running_marker(&mut self, index: usize) -> Option<Value> {
+        let name = crate::paged::function(self.style_of(index).get("position")?, "running")?
+            .trim()
+            .to_owned();
+        let mut block = self.running_block(index)?;
+        // The same artwork may appear on many pages. Destinations belong to the document flow.
+        remove_ids(&mut block);
+        Some(node(
+            "view",
+            Map::from_iter([
+                ("runningName".into(), json!(name)),
+                ("role".into(), json!("artifact")),
+            ]),
+            vec![block],
+        ))
+    }
+
     /// A running element as it is placed in a page margin box.
     pub fn running_block(&mut self, index: usize) -> Option<Value> {
         let (mut block, _) = self.block(index)?;
+        if let Some(properties) = block["properties"].as_object_mut() {
+            properties.remove("__pageName");
+        }
 
         if let Some(style) = block["properties"].get_mut("style").and_then(Value::as_object_mut) {
             for key in ["marginTop", "marginBottom", "position", "top", "bottom"] {
@@ -1985,7 +2124,59 @@ impl<'a> Context<'a> {
     }
 
     fn inline(&mut self, index: usize) -> Inline {
-        grow_stack(|| self.inline_in(index))
+        grow_stack(|| {
+            if let Some(&number) = self.notes.get(&index) {
+                self.footnote(index, number)
+            } else {
+                self.inline_in(index)
+            }
+        })
+    }
+
+    fn footnote(&mut self, index: usize, number: usize) -> Inline {
+        use crate::paged;
+        let endnote = self.computed[index].get("float") == Some("endnote");
+        let format = |styles: &[HashMap<String, Declared>], default: String| {
+            styles
+                .get(index)
+                .and_then(|props| props.get("content"))
+                .map_or(Some(default), |decl| paged::note_content(&decl.value, number))
+        };
+        let (calls, markers) = if endnote {
+            (self.endnote_calls, self.endnote_markers)
+        } else {
+            (self.note_calls, self.note_markers)
+        };
+        let call = format(calls, format!("[{number}]"));
+        let marker = format(markers, format!("[{number}] "));
+        if call.is_none() || marker.is_none() {
+            self.diagnostics.warn(
+                "unsupported_generated_content",
+                "unsupported footnote call or marker content".into(),
+                "Use literal text and counter(footnote).",
+            );
+        }
+        let call =
+            call.filter(|call| !call.trim().is_empty()).unwrap_or_else(|| format!("[{number}]"));
+        let marker = marker.unwrap_or_else(|| format!("[{number}] "));
+        let computed = &self.computed[index];
+        let parent = self.elements[index].parent.map(|parent| &self.computed[parent]);
+        let mut native = Native { style: Map::new(), computed, root_size: self.root_size };
+        text_style(computed, parent, &mut native);
+        let style = native.style;
+        let span = self.inline_in(index);
+        let children = std::iter::once(json!(marker))
+            .chain(self.inline_value(span, false, &mut true, index))
+            .collect();
+        let mut props = with_style(style);
+        props.insert("role".into(), json!("note"));
+        self.placed_floats.insert(index);
+        Inline::Footnote {
+            call,
+            body: node("text", props, children),
+            block: computed.get("footnote-policy") == Some("block"),
+            endnote,
+        }
     }
 
     fn inline_in(&mut self, index: usize) -> Inline {
@@ -2037,6 +2228,10 @@ impl<'a> Context<'a> {
                     if let Some(image) = self.inline_image(child) {
                         children.push(Inline::Image(image));
                     }
+                }
+                Part::Leader(pattern) => children.push(Inline::Leader(pattern)),
+                Part::Target(id, text, style) => {
+                    children.push(Inline::Target(id.to_owned(), text, style.map(str::to_owned)))
                 }
                 Part::Text(text) => children
                     .push(Inline::Text(self.unhyphenated(index, self.transform(index, text)))),
@@ -2174,6 +2369,37 @@ impl<'a> Context<'a> {
     ) -> Option<Value> {
         match item {
             Inline::Image(image) => Some(image),
+            Inline::Footnote { call, body, block, endnote } => {
+                *last_space = false;
+                Some(node(
+                    "text",
+                    Map::from_iter([
+                        ("footnoteCall".into(), json!(call)),
+                        ("footnoteBlock".into(), json!(block)),
+                        ("endnoteReference".into(), json!(endnote)),
+                    ]),
+                    vec![body],
+                ))
+            }
+            Inline::Leader(pattern) => {
+                *last_space = false;
+                Some(node(
+                    "text",
+                    Map::from_iter([("leader".into(), json!(pattern.to_string()))]),
+                    Vec::new(),
+                ))
+            }
+            Inline::Target(id, text, style) => {
+                *last_space = false;
+                let mut properties = Map::from_iter([(
+                    if text { "textTarget" } else { "pageTarget" }.into(),
+                    json!(id),
+                )]);
+                if let Some(style) = style {
+                    properties.insert("targetStyle".into(), json!(style));
+                }
+                Some(node("text", properties, Vec::new()))
+            }
             Inline::Break => {
                 *last_space = true;
 
@@ -2464,7 +2690,91 @@ impl<'a> Context<'a> {
         let (mut value, break_after) = grow_stack(|| self.block_in(index))?;
 
         self.mark(index, &mut value);
+        if let Some(name) = self.computed[index].get("page")
+            && crate::paged::name(name)
+            && name != "auto"
+        {
+            set_property(&mut value, "__pageName", json!(name));
+        }
+        if let Some(side) = self.computed[index].get("break-before") {
+            let right = match side {
+                "left" | "verso" => Some("left"),
+                "right" | "recto" => Some("right"),
+                _ => None,
+            };
+            if let Some(right) = right
+                && is_in_flow(&self.computed[index])
+            {
+                set_property(&mut value, "break", json!(true));
+                set_property(&mut value, "breakSide", json!(right));
+            }
+        }
+        if let Some(declaration) = self.computed[index].get("string-set")
+            && declaration != "none"
+        {
+            match self.named_strings(index, declaration) {
+                Some(values) if matches!(value["type"].as_str(), Some("text" | "view")) => {
+                    set_property(&mut value, "namedStrings", json!(values));
+                }
+                _ => self.diagnostics.warn(
+                    "unsupported_generated_content",
+                    "string-set needs a block and a supported value".into(),
+                    "Use string-set: name content() on a heading or text block.",
+                ),
+            }
+        }
         Some((value, break_after))
+    }
+
+    fn named_strings(&self, index: usize, declaration: &str) -> Option<Vec<(String, String)>> {
+        use crate::paged;
+        fn append(context: &Context<'_>, index: usize, text: &mut String) -> Option<()> {
+            if context.computed[index].get("display") == Some("none") {
+                return Some(());
+            }
+            for child in &context.elements[index].children {
+                match child {
+                    Child::Text(raw) => text.push_str(raw),
+                    Child::Element(child) => append(context, *child, text)?,
+                }
+                if text.len() > 4096 {
+                    return None;
+                }
+            }
+            Some(())
+        }
+
+        let mut values = Vec::new();
+        let mut tokens = paged::tokens(declaration).peekable();
+        while let Some(name) = tokens.next() {
+            if !paged::name(name) || values.len() >= 16 {
+                return None;
+            }
+            let mut value = String::new();
+            while tokens.peek().is_some_and(|token| *token != ",") {
+                let token = tokens.next()?;
+                if token == "content()" || token == "content(text)" {
+                    let mut raw = String::new();
+                    append(self, index, &mut raw)?;
+                    value.push_str(
+                        &self.transform(
+                            index,
+                            &raw.split_whitespace().collect::<Vec<_>>().join(" "),
+                        ),
+                    );
+                } else if let Some(attr) = paged::function(token, "attr") {
+                    value.push_str(self.elements[index].attribute(attr.trim()).unwrap_or_default());
+                } else {
+                    value.push_str(&paged::literal(token)?);
+                }
+                if value.len() > 4096 {
+                    return None;
+                }
+            }
+            values.push((name.to_owned(), value));
+            tokens.next();
+        }
+        Some(values)
     }
 
     fn block_in(&mut self, index: usize) -> Option<(Value, bool)> {
@@ -2824,7 +3134,9 @@ impl<'a> Context<'a> {
             // the engine puts its content in an LBody.
             "li" if role_now.is_none() => Some("listItem"),
             "blockquote" => Some("quote"),
-            "section" | "article" => Some("section"),
+            // Keep the caption at the edge of its own group in the tag tree.
+            // Images already provide their own Figure tags and alternative text.
+            "section" | "article" | "figure" => Some("section"),
             "figcaption" | "caption" => Some("caption"),
             _ => None,
         };
@@ -3669,6 +3981,15 @@ fn is_forced_break(value: Option<&str>) -> bool {
     matches!(value, Some("page" | "always" | "left" | "right"))
 }
 
+pub(crate) fn remove_ids(node: &mut Value) {
+    if let Some(props) = node.get_mut("properties").and_then(Value::as_object_mut) {
+        props.remove("id");
+    }
+    if let Some(children) = node.get_mut("children").and_then(Value::as_array_mut) {
+        children.iter_mut().for_each(remove_ids);
+    }
+}
+
 fn set_property(value: &mut Value, name: &str, property: Value) {
     if let Some(properties) = value.get_mut("properties").and_then(Value::as_object_mut) {
         properties.insert(name.into(), property);
@@ -3724,7 +4045,7 @@ fn unwrap_plain_wrapper(mut value: Value) -> Value {
     }
 }
 
-fn valid_id(id: &str) -> bool {
+pub(crate) fn valid_id(id: &str) -> bool {
     (1..=64).contains(&id.len())
         && id.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | '.' | ':'))
 }
@@ -3768,6 +4089,15 @@ fn is_collapsible_space(character: char) -> bool {
 }
 
 /// Removes the space a run ends with.
+/// Generated inline nodes have no text children until the engine formats them.
+fn has_generated_span(object: &Map<String, Value>) -> bool {
+    object.get("properties").and_then(Value::as_object).is_some_and(|properties| {
+        ["pageTarget", "textTarget", "leader", "footnoteCall"]
+            .iter()
+            .any(|key| properties.contains_key(*key))
+    })
+}
+
 fn trim_end(children: &mut Vec<Value>) {
     while let Some(last) = children.last_mut() {
         match last {
@@ -3782,6 +4112,9 @@ fn trim_end(children: &mut Vec<Value>) {
                 *text = trimmed;
             }
             Value::Object(object) => {
+                if has_generated_span(object) {
+                    break;
+                }
                 if let Some(Value::Array(inner)) = object.get_mut("children") {
                     trim_end(inner);
 
@@ -3802,7 +4135,11 @@ fn contains_image(item: &Inline) -> bool {
     match item {
         Inline::Image(_) => true,
         Inline::Span { children, .. } => children.iter().any(contains_image),
-        Inline::Text(_) | Inline::Break => false,
+        Inline::Text(_)
+        | Inline::Target(..)
+        | Inline::Leader(_)
+        | Inline::Footnote { .. }
+        | Inline::Break => false,
     }
 }
 
@@ -3873,10 +4210,13 @@ fn flatten_into(children: &[Value], text: &mut String) {
 fn has_visible_text(value: &Value) -> bool {
     match value {
         Value::String(text) => !text.trim().is_empty() || text.contains('\n'),
-        Value::Object(object) => object
-            .get("children")
-            .and_then(Value::as_array)
-            .is_some_and(|children| children.iter().any(has_visible_text)),
+        Value::Object(object) => {
+            has_generated_span(object)
+                || object
+                    .get("children")
+                    .and_then(Value::as_array)
+                    .is_some_and(|children| children.iter().any(has_visible_text))
+        }
         _ => false,
     }
 }

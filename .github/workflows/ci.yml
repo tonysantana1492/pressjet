@@ -279,6 +279,12 @@ jobs:
             --verapdf verapdf/cli@sha256:3252b49319482369382ab44bcc661d5f7ac6f14d0d5d84a62df2d89b936c28c0 \
             >> "$GITHUB_STEP_SUMMARY"
 
+      - name: Check paged media and tagged PDF output
+        run: |
+          python3 bench/paged-media/check.py ./pressjet \
+            --verapdf verapdf/cli@sha256:3252b49319482369382ab44bcc661d5f7ac6f14d0d5d84a62df2d89b936c28c0
+          python3 bench/paged-media/fuzz.py ./pressjet
+
   fidelity:
     name: Visual equivalence and Chromium ratchet
     runs-on: ubuntu-24.04
@@ -303,6 +309,8 @@ jobs:
         with:
           path: target/fidelity/bin
           key: fidelity-baselines-${{ steps.baselines.outputs.key }}
+          # Each binary is stored by commit, so reuse unchanged baselines when the list grows.
+          restore-keys: fidelity-baselines-
       - name: Build the baseline binaries that are not cached
         env:
           COMMITS: ${{ steps.baselines.outputs.commits }}
@@ -436,6 +444,9 @@ jobs:
           python3 -m venv "$RUNNER_TEMP/ua2-readers"
           "$RUNNER_TEMP/ua2-readers/bin/pip" install pymupdf==2.2 pypdfium2==5.15.2 pypdf==7.2.0
           "$RUNNER_TEMP/ua2-readers/bin/python" bench/pdf-profiles/check-native.py ./pressjet --check-readers
+          sudo apt-get update && sudo apt-get install -y poppler-utils
+          python3 bench/paged-media/check.py ./pressjet --out "$RUNNER_TEMP/paged-media"
+          "$RUNNER_TEMP/ua2-readers/bin/python" bench/paged-media/check_readers.py "$RUNNER_TEMP/paged-media"
 
   durable-jobs:
     name: Durable jobs and webhook delivery

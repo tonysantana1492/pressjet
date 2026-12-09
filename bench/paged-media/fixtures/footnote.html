@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<title>footnote</title>
+<style>
+@page {
+  size: 360pt 230pt;
+  margin: 32pt 28pt 30pt;
+  @bottom-right { content: "Page " counter(page); color: #475569; }
+}
+html { font: 12pt sans-serif; color: #10243b; }
+body { margin: 0; }
+h1 { font-size: 18pt; margin: 0 0 8pt; }
+p { margin: 0 0 8pt; }
+.new-page { break-before: page; }
+a { color: #174b98; }
+.note { float: footnote; color: #174b98; }
+@page { @footnote { border-top: 1pt solid #174b98; padding-top: 6pt; } }
+.note::footnote-call { content: "[" counter(footnote) "]"; }
+.note::footnote-marker { content: "[" counter(footnote) "] "; }
+</style></head>
+<body>
+<h1>Setup</h1><p>Check the equipment.</p><h1 class="new-page">Power</h1><p>Use the included adapter.<span class="note">Rated for 24 V only.</span></p><p>Then switch the unit on.</p>
+</body></html>

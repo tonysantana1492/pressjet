@@ -11,11 +11,11 @@
     <link rel="stylesheet" href="../assets/press.css" />
     <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Caveat:wght@500;600;700&amp;family=Permanent+Marker&amp;display=swap" />
     <link rel="canonical" href="https://pressjet.dev/playground/" />
-    <meta name="description" content="Edit invoice HTML or try a JSON template for invoices, labels, briefs or agendas. Render a PDF with PressJet on your own device." />
+    <meta name="description" content="Try paged-media HTML or a JSON template for invoices, labels, briefs or agendas. Render a PDF with PressJet on your own device." />
     <meta property="og:type" content="website" />
     <meta property="og:url" content="https://pressjet.dev/playground/" />
     <meta property="og:title" content="PressJet playground · Render PDFs in your browser" />
-    <meta property="og:description" content="Edit invoice HTML or try a JSON template for invoices, labels, briefs or agendas. Render a PDF with PressJet on your own device." />
+    <meta property="og:description" content="Try paged-media HTML or a JSON template for invoices, labels, briefs or agendas. Render a PDF with PressJet on your own device." />
     <meta property="og:site_name" content="PressJet" />
     <meta property="og:image" content="https://pressjet.dev/assets/pressjet-social-invoice-batch.jpg" />
     <meta name="twitter:card" content="summary_large_image" />
@@ -62,6 +62,16 @@
           </div>
         </div>
       </div>
+      <section class="pg-example" id="paged-media" aria-labelledby="paged-media-title" hidden>
+        <div>
+          <h2 id="paged-media-title">Paged media</h2>
+          <p>Edit the sample’s section titles or page breaks and watch the headings, footnotes and references update. Open the rendered PDF to follow its links.</p>
+        </div>
+        <label class="btn sm file-picker">
+          Open your HTML
+          <input type="file" id="paged-upload" accept=".html,.htm,text/html" class="sr-only" />
+        </label>
+      </section>
       <div class="pg-feedback">
         <div class="pg-status" role="status">
           <span class="led" id="led" aria-hidden="true"></span>

@@ -11,7 +11,9 @@ pub(crate) mod form_appearance;
 mod gradient;
 mod hyphenate;
 mod linebreak;
+mod paged;
 mod paginate;
+use paged::lay_out;
 mod paint;
 mod shadow;
 pub mod style;
@@ -46,7 +48,14 @@ pub(crate) use check::{checked_pdf, checked_signing_pdf};
 /// The laid-out pages of a document and, for each, which page node of the request it came from.
 struct Laid {
     pages: Vec<LaidPage>,
+    labels: Vec<usize>,
     sources: Vec<usize>,
+}
+
+impl Laid {
+    fn page_label(&self, page: usize) -> usize {
+        self.labels.get(page).copied().unwrap_or(page + 1)
+    }
 }
 
 /// Where a named node was placed: the page it first appears on (from 0) and its box there, in
@@ -270,24 +279,36 @@ pub(crate) fn validate_signing_fields(
 }
 
 /// Lays out and paginates every page node, then fills in the page numbers.
-fn lay_out(sources: Vec<PageSource>, limits: &Limits) -> Result<Laid, String> {
-    let mut laid = Laid { pages: Vec::new(), sources: Vec::new() };
+fn lay_out_once(sources: Vec<PageSource>, limits: &Limits) -> Result<Laid, String> {
+    let mut laid = Laid { pages: Vec::new(), labels: Vec::new(), sources: Vec::new() };
+    let reset_numbering = sources
+        .iter()
+        .any(|src| src.node.paged.as_ref().is_some_and(|page| page.page_reset.is_some()));
+    let mut number = 1;
 
     for (index, source) in sources.into_iter().enumerate() {
+        if let Some(reset) = source.node.paged.as_ref().and_then(|page| page.page_reset) {
+            number = reset;
+        }
         let remaining = limits.maximum_pages.saturating_sub(laid.pages.len());
         let pages = paginate::paginate(source, laid.pages.len() + 1, remaining)?;
 
+        if reset_numbering {
+            laid.labels.extend(number..number + pages.len());
+            number += pages.len();
+        }
         laid.sources.extend(std::iter::repeat_n(index, pages.len()));
         laid.pages.extend(pages);
     }
 
     let mut seen = HashSet::new();
 
-    for page in &mut laid.pages {
+    for (index, page) in laid.pages.iter_mut().enumerate() {
+        paged::select_page_margins(page, index + 1);
         drop_first_copies(&mut page.node, &mut seen);
     }
 
-    paginate::number_pages(&mut laid.pages)?;
+    paginate::number_pages_with_labels(&mut laid.pages, &laid.labels)?;
 
     Ok(laid)
 }
@@ -1004,6 +1025,49 @@ mod tests {
 
         assert!(pages >= 10, "{pages} pages");
         same(body.as_bytes(), pages);
+    }
+
+    #[test]
+    fn footnote_links_navigate_in_both_directions_in_standard_and_tagged_pdfs() {
+        let html = r#"<html lang="en"><title>Accessible notes</title>
+            <style>@page { size: 300pt 250pt; margin: 25pt }
+            aside { display: inline; float: footnote; }</style>
+            <h1>Reference</h1><p>A statement.<aside>Its supporting note.</aside></p></html>"#;
+        for profile in ["standard", "pdf-ua-1", "pdf-ua-2"] {
+            let request = json!({ "version": 1, "html": html, "profile": profile });
+            let compiled = pressjet_html::compile(
+                request.as_object().expect("request"),
+                &crate::font_families(),
+            )
+            .expect("compiled");
+            let bytes = generate(compiled.body.get("layout"), compiled.body.get("fonts"), &LIMITS)
+                .expect("footnotes and links");
+            let pdf = lopdf::Document::load_mem(&bytes).expect("PDF");
+            let page_id = *pdf.get_pages().values().next().expect("page");
+            let page = pdf.get_dictionary(page_id).expect("page dictionary");
+            let (_, annotations) = pdf
+                .dereference(page.get(b"Annots").expect("annotations"))
+                .expect("annotation array");
+            let annotations = annotations.as_array().expect("links");
+            assert_eq!(annotations.len(), 2, "{profile}");
+            let mut heights = Vec::new();
+            for annotation in annotations {
+                let (_, annotation) = pdf.dereference(annotation).expect("annotation");
+                let annotation = annotation.as_dict().expect("link");
+                let destination = if profile == "pdf-ua-2" {
+                    let action =
+                        annotation.get(b"A").and_then(lopdf::Object::as_dict).expect("GoTo action");
+                    assert!(action.has(b"SD"));
+                    action.get(b"D").expect("visual destination")
+                } else {
+                    annotation.get(b"Dest").expect("destination")
+                };
+                let (_, destination) = pdf.dereference(destination).expect("destination array");
+                let destination = destination.as_array().expect("array");
+                heights.push(destination[3].as_float().expect("destination height"));
+            }
+            assert!((heights[1] - heights[0]).abs() > 70.0, "{profile}: {heights:?}");
+        }
     }
 
     /// Like a browser's automatic table layout, a column is never narrower than its longest

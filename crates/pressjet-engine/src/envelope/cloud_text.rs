@@ -27,6 +27,7 @@ fn shape(text: &str, family: &str) -> Option<Shaped> {
         return None;
     }
     let shaped = Shaped::new(vec![Span {
+        generated: None,
         text: text.to_owned(),
         face,
         slanted,

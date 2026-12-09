@@ -24,8 +24,20 @@ const CHILDREN: Record<Kind, readonly Kind[]> = {
   barcode: [],
   chart: [],
 };
-const BOX_KEYS = ["style", "wrap", "break", "fixed", "hideOnFirstPage", "keepWithNext", "role", "alt", "id"];
+const BOX_KEYS = [
+  "style",
+  "wrap",
+  "break",
+  "breakSide",
+  "fixed",
+  "hideOnFirstPage",
+  "keepWithNext",
+  "role",
+  "alt",
+  "id",
+];
 const TAGGED_BLOCK_KEYS = [
+  "namedStrings",
   "keepTogether",
   "level",
   "lang",
@@ -47,9 +59,33 @@ const PROPERTIES: Record<Kind, readonly string[]> = {
     "verification",
     "facturX",
   ],
-  page: ["size", "style"],
-  view: [...BOX_KEYS, ...TAGGED_BLOCK_KEYS, "tableColumns"],
-  text: [...BOX_KEYS, ...TAGGED_BLOCK_KEYS, "pageNumberText", "href", "floatExclusion"],
+  page: ["size", "style", "pageReset", "pageGeometry"],
+  view: [
+    ...BOX_KEYS,
+    ...TAGGED_BLOCK_KEYS,
+    "tableColumns",
+    "pageMask",
+    "runningName",
+    "runningContent",
+    "runningAlign",
+    "footnoteArea",
+    "endnoteArea",
+  ],
+  text: [
+    ...BOX_KEYS,
+    ...TAGGED_BLOCK_KEYS,
+    "pageNumberText",
+    "href",
+    "floatExclusion",
+    "marginContent",
+    "pageTarget",
+    "textTarget",
+    "targetStyle",
+    "leader",
+    "footnoteCall",
+    "footnoteBlock",
+    "endnoteReference",
+  ],
   image: [...BOX_KEYS, "src", "inlineBaseline", "href"],
   barcode: [...BOX_KEYS, "format", "value", "errorCorrection", "columns"],
   chart: [
@@ -83,6 +119,10 @@ const VERIFICATION_KEYS: Readonly<Record<string, "string" | "number" | "boolean"
   caption: "boolean",
 };
 const BOOLEAN_KEYS: ReadonlySet<string> = new Set([
+  "footnoteArea",
+  "endnoteArea",
+  "footnoteBlock",
+  "endnoteReference",
   "fixed",
   "hideOnFirstPage",
   "wrap",
@@ -387,6 +427,85 @@ function boundNumbers(value: unknown, list: "series" | "points", field: string, 
   return values;
 }
 
+const PAGED_STYLES = [
+  "decimal",
+  "decimal-leading-zero",
+  "lower-roman",
+  "upper-roman",
+  "lower-alpha",
+  "upper-alpha",
+  "lower-latin",
+  "upper-latin",
+];
+const PAGED_SELECTIONS = ["first", "start", "last", "first-except"];
+const PAGED_ARRAYS = new Set(["pageGeometry", "namedStrings", "runningContent", "marginContent"]);
+const inRange = (value: unknown, min: number, max: number): value is number =>
+  typeof value === "number" && value >= min && value <= max;
+const boundedString = (value: unknown, min: number, max: number): value is string =>
+  typeof value === "string" && value.length >= min && value.length <= max;
+
+function pagedArray(key: string, value: unknown, path: string): unknown[] {
+  // Copy only bounded JSON values. The engine checks whether they fit their layout context.
+  const invalid = (): never => fail(path, `invalid ${key}`);
+  const items = (array: unknown, min: number, max: number): unknown[] => {
+    if (!Array.isArray(array) || array.length < min || array.length > max) return invalid();
+    return Array.from({ length: array.length }, (_, index) => own(array, index, path));
+  };
+  if (key === "runningContent") {
+    const [name, select] = items(value, 2, 2);
+    if (!boundedString(name, 1, 256) || typeof select !== "string" || !PAGED_SELECTIONS.includes(select)) {
+      return invalid();
+    }
+    return [name, select];
+  }
+  if (key === "namedStrings") {
+    return items(value, 0, 16).map((entry) => {
+      const [name, text] = items(entry, 2, 2);
+      if (!boundedString(name, 1, 256) || !boundedString(text, 0, 4096)) return invalid();
+      return [name, text];
+    });
+  }
+  if (key === "marginContent") {
+    return items(value, 1, 32).map((entry) => {
+      if (boundedString(entry, 0, 4096)) return entry;
+      if (!record(entry)) return invalid();
+      const names = Object.keys(entry);
+      if (names.length === 2 && Object.hasOwn(entry, "string") && Object.hasOwn(entry, "select")) {
+        const name = own(entry, "string", path);
+        const select = own(entry, "select", path);
+        if (boundedString(name, 1, 256) && typeof select === "string" && PAGED_SELECTIONS.includes(select)) {
+          return { string: name, select };
+        }
+      }
+      if (!Object.hasOwn(entry, "counter") || names.length > 2) return invalid();
+      const counter = own(entry, "counter", path);
+      if (counter !== "page" && counter !== "pages") return invalid();
+      if (names.length === 1) return { counter };
+      if (!Object.hasOwn(entry, "style")) return invalid();
+      const style = own(entry, "style", path);
+      if (typeof style === "string" && PAGED_STYLES.includes(style)) return { counter, style };
+      return invalid();
+    });
+  }
+  return items(value, 0, 8).map((entry) => {
+    if (!record(entry) || Object.keys(entry).length !== 4) return invalid();
+    const mask = own(entry, "mask", path);
+    const width = own(entry, "width", path);
+    const height = own(entry, "height", path);
+    const padding = items(own(entry, "padding", path), 4, 4);
+    if (
+      !inRange(mask, 1, 32767) ||
+      !Number.isInteger(mask) ||
+      !inRange(width, 1, 14400) ||
+      !inRange(height, 1, 14400) ||
+      !padding.every((side) => inRange(side, 0, 14400))
+    ) {
+      return invalid();
+    }
+    return { mask, width, height, padding };
+  });
+}
+
 // Validate native property names and scalar shapes once. The renderer checks CSS values,
 // actual image bytes and layout with its usual native validation.
 function readProperties(
@@ -435,6 +554,15 @@ function readProperties(
     } else if (BOOLEAN_KEYS.has(key)) {
       if (typeof value !== "boolean") fail(path, `${key} must be a boolean`);
       props[key] = value;
+    } else if (PAGED_ARRAYS.has(key)) {
+      const checked = pagedArray(key, value, path);
+      props[key] = checked;
+      units += JSON.stringify(checked).length;
+    } else if (key === "pageReset" || key === "pageMask") {
+      const [min, max] = key === "pageReset" ? [0, 1_000_000] : [1, 32_767];
+      if (!inRange(value, min, max) || !Number.isInteger(value)) fail(path, `invalid ${key}`);
+      props[key] = value;
+      units += String(value).length;
     } else if (key === "floatExclusion") {
       if (!record(value) || Object.keys(value).length !== 3) fail(path, "invalid float exclusion");
       const side = own(value, "side", path);
@@ -554,6 +682,17 @@ function readProperties(
       if (key === "size" && (value.length > 64 || !PAGE_SIZE.test(value))) fail(path, "unknown page size");
       if (key === "src" && !embeddedImage(value)) fail(path, "image src must be embedded base64");
       if (key === "value") barcodeValue(value, path);
+      if ((key === "pageTarget" || key === "textTarget") && !HEADER_NAME.test(value)) {
+        fail(path, `invalid ${key}`);
+      }
+      if (key === "breakSide" && value !== "left" && value !== "right") fail(path, "invalid breakSide");
+      if (key === "runningAlign" && !["left", "right", "center", "justify"].includes(value)) {
+        fail(path, "invalid runningAlign");
+      }
+      if (key === "runningName" && !boundedString(value, 1, 256)) fail(path, "invalid runningName");
+      if (key === "targetStyle" && !PAGED_STYLES.includes(value)) fail(path, "invalid targetStyle");
+      if (key === "leader" && (value.length !== 1 || !/^[ -~]$/.test(value))) fail(path, "invalid leader");
+      if (key === "footnoteCall" && (!value.trim() || value.length > 256)) fail(path, "invalid footnoteCall");
       if (key === "tableHeaderId" && !HEADER_NAME.test(value)) fail(path, "invalid table header name");
       if (key === "headerScope" && !["row", "column", "both"].includes(value)) {
         fail(path, "headerScope must be row, column or both");

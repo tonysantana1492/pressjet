@@ -1,0 +1,11 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><title>Page counter convergence</title>
+<style>
+@page { size: 131pt 43pt; margin: 10pt; counter-reset: page 8; }
+body { margin: 0; font: 10pt/12pt serif; }
+p, h2 { font: inherit; margin: 0; widows: 1; orphans: 1; }
+a::after { content: " " target-counter(attr(href), page, upper-roman); }
+</style>
+<p><a href="#a">Destination goes on page</a></p>
+<h2 id="a">Target</h2>
+</html>

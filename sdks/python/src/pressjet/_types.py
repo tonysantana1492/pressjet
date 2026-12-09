@@ -68,6 +68,8 @@ Role = Literal[
     "caption",
     "section",
     "quote",
+    "note",
+    "endnote",
     "artifact",
 ]
 """A node's place in the logical structure of a tagged (PDF/UA) document; ``artifact`` leaves
@@ -285,7 +287,44 @@ class DocumentProperties(TypedDict, total=False):
     """A verification code in the margin of every page; it never covers content."""
 
 
+PageSide = Literal["left", "right"]
+PagedSelection = Literal["first", "start", "last", "first-except"]
+PagedCounterStyle = Literal[
+    "decimal",
+    "decimal-leading-zero",
+    "lower-roman",
+    "upper-roman",
+    "lower-alpha",
+    "upper-alpha",
+    "lower-latin",
+    "upper-latin",
+]
+NamedStrings: TypeAlias = list[tuple[str, str]]
+
+
+class PageGeometry(TypedDict):
+    mask: int
+    width: float
+    height: float
+    padding: tuple[float, float, float, float]
+
+
+class MarginString(TypedDict):
+    string: str
+    select: PagedSelection
+
+
+class MarginCounter(TypedDict):
+    counter: Literal["page", "pages"]
+    style: NotRequired[PagedCounterStyle]
+
+
+MarginContentPart: TypeAlias = str | MarginString | MarginCounter
+
+
 class PageProperties(TypedDict, total=False):
+    pageReset: int
+    pageGeometry: list[PageGeometry]
     style: Style
     size: PageSize
 
@@ -299,6 +338,7 @@ BlockProperties = TypedDict(
         "hideOnFirstPage": bool,
         "wrap": bool,
         "break": bool,
+        "breakSide": PageSide,
         "keepWithNext": bool,
         "role": Role,
         "alt": str,
@@ -314,6 +354,13 @@ destination in the PDF."""
 
 
 class ViewProperties(BlockProperties, total=False):
+    namedStrings: NamedStrings
+    pageMask: int
+    runningName: str
+    runningContent: tuple[str, PagedSelection]
+    runningAlign: Literal["left", "right", "center", "justify"]
+    footnoteArea: bool
+    endnoteArea: bool
     keepTogether: bool
     level: int
     """A heading's level, 1 to 6."""
@@ -322,6 +369,15 @@ class ViewProperties(BlockProperties, total=False):
 
 
 class TextProperties(BlockProperties, total=False):
+    namedStrings: NamedStrings
+    marginContent: list[MarginContentPart]
+    pageTarget: str
+    textTarget: str
+    targetStyle: PagedCounterStyle
+    leader: str
+    footnoteCall: str
+    footnoteBlock: bool
+    endnoteReference: bool
     href: str
     pageNumberText: str
     keepTogether: bool

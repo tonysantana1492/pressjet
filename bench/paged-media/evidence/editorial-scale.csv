@@ -1,0 +1,4 @@
+pages,references,footnotes,median_seconds,peak_rss_kib,pdf_bytes,runs,status,rendered_pages
+10,20,10,0.01,12764,58249,3,passed,11
+100,500,100,0.12,22500,498762,3,passed,104
+1000,10000,1000,2.11,172344,7849732,3,passed,1033

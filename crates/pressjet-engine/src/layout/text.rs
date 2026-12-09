@@ -23,6 +23,7 @@ use crate::layout::style::{Color, Hyphens, TextAlign, TextOverflow, TextWrap};
 #[derive(Clone, Debug, PartialEq)]
 pub struct Span {
     pub text: String,
+    pub(crate) generated: Option<Rc<super::paged::GeneratedSpan>>,
     pub face: FaceId,
     /// Drawn slanted because the family has no italic face.
     pub slanted: bool,
@@ -44,6 +45,12 @@ pub struct Span {
     pub(crate) hyphenation: Option<Rc<Hyphenation>>,
     /// OpenType features the span's text is shaped with, sorted by tag; `None` for none.
     pub features: Option<Rc<[Feature]>>,
+}
+
+impl Span {
+    pub(super) fn is_leader(&self) -> bool {
+        matches!(self.generated.as_deref(), Some(super::paged::GeneratedSpan::Leader))
+    }
 }
 
 /// Lines drawn with the text, as CSS `text-decoration-line`.
@@ -89,6 +96,7 @@ pub struct Shaped {
     pub runs: Vec<Run>,
     breaks: Vec<Opportunity>,
     paragraphs: Vec<unicode_bidi::ParagraphInfo>,
+    has_leaders: bool,
 }
 
 #[derive(Clone, Copy)]
@@ -112,6 +120,7 @@ pub struct Line {
     pub ascent: f32,
     /// Extra advance given to each space when the line is justified.
     pub space_stretch: f32,
+    pub(super) leader_fill: f32,
     /// Whether the line ends inside a word because the word alone is wider than the line.
     pub broken_word: bool,
     pub hyphen: bool,
@@ -318,7 +327,8 @@ impl Shaped {
         let breaks = find_breaks(&text, &glyphs);
         let paragraphs = bidi.map_or_else(Vec::new, |info| info.paragraphs);
 
-        Shaped { text, spans, glyphs, runs, breaks, paragraphs }
+        let has_leaders = spans.iter().any(|span| span.is_leader());
+        Shaped { text, spans, glyphs, runs, breaks, paragraphs, has_leaders }
     }
 
     /// The height and ascent of a line holding these glyphs.
@@ -481,6 +491,7 @@ impl Shaped {
                 height,
                 ascent,
                 space_stretch: 0.0,
+                leader_fill: 0.0,
                 broken_word,
                 hyphen,
                 clamped: false,
@@ -502,6 +513,20 @@ impl Shaped {
                 continue;
             }
 
+            if self.has_leaders {
+                let (_, runs, range) = line.content(self);
+                let start = runs.partition_point(|run| run.glyphs.end <= range.start);
+                let leaders = runs[start..]
+                    .iter()
+                    .take_while(|run| run.glyphs.start < range.end)
+                    .filter(|run| self.spans[run.span].is_leader())
+                    .count();
+                if leaders > 0 {
+                    line.leader_fill = free / leaders as f32;
+                    line.width += free;
+                    continue;
+                }
+            }
             match align {
                 TextAlign::Left => {}
                 TextAlign::Center => line.x += free * 0.5,
@@ -627,6 +652,7 @@ impl Shaped {
         line.reshaped = Some(Rc::new(shape));
         line.width = inked;
         line.space_stretch = 0.0;
+        line.leader_fill = 0.0;
         line.hyphen = false;
         line.ellipsis = true;
     }
@@ -965,6 +991,7 @@ pub(super) mod tests {
     fn span(text: &str) -> Span {
         Span {
             text: text.to_owned(),
+            generated: None,
             face: ARCHIVO_REGULAR,
             slanted: false,
             requested_weight: 400.0,

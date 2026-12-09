@@ -97,6 +97,8 @@ export type StructureRole =
   | "caption"
   | "section"
   | "quote"
+  | "note"
+  | "endnote"
   | "artifact";
 
 /** A heading's level. */
@@ -375,8 +377,38 @@ export interface DocumentProperties {
   verification?: VerificationOptions;
 }
 
+export type PagedSelection = "first" | "start" | "last" | "first-except";
+
+export type PagedCounterStyle =
+  | "decimal"
+  | "decimal-leading-zero"
+  | "lower-roman"
+  | "upper-roman"
+  | "lower-alpha"
+  | "upper-alpha"
+  | "lower-latin"
+  | "upper-latin";
+
+export type NamedStrings = readonly (readonly [name: string, value: string])[];
+
+export type MarginContentPart =
+  | string
+  | { string: string; select: PagedSelection }
+  | { counter: "page" | "pages"; style?: PagedCounterStyle };
+
+export interface PageGeometry {
+  mask: number;
+  width: number;
+  height: number;
+  padding: readonly [top: number, right: number, bottom: number, left: number];
+}
+
 /** Properties of a {@link PageNode}. */
 export interface PageProperties {
+  /** The first logical page number for this page template. */
+  pageReset?: number;
+  /** Physical dimensions and padding for matching page masks, using the same printable width. */
+  pageGeometry?: readonly PageGeometry[];
   /** The page size. */
   size?: PageSize;
   /** The page style; inherited text properties apply to its content. */
@@ -393,6 +425,8 @@ export interface BoxProperties {
   wrap?: boolean;
   /** Start this node on a new page. */
   break?: boolean;
+  /** Start this node on a left or right page. */
+  breakSide?: "left" | "right";
   /** The node's style. */
   style?: Style;
   /** No page break between this node and the start of the next one (CSS `break-after: avoid`). */
@@ -409,6 +443,7 @@ export interface BoxProperties {
 }
 
 interface TaggedBlockProperties extends BoxProperties {
+  namedStrings?: NamedStrings;
   /** Keep the block on one page when it fits. Taller blocks may split. */
   keepTogether?: boolean;
   /** A heading's level. */
@@ -429,12 +464,26 @@ interface TaggedBlockProperties extends BoxProperties {
 
 /** Properties of a {@link ViewNode}. */
 export interface ViewProperties extends TaggedBlockProperties {
+  pageMask?: number;
+  runningName?: string;
+  runningContent?: readonly [name: string, select: PagedSelection];
+  runningAlign?: "left" | "right" | "center" | "justify";
+  footnoteArea?: boolean;
+  endnoteArea?: boolean;
   /** Column tracks for a group of table rows. Requires `wrap: false`. */
   tableColumns?: readonly (number | `${number}pt` | `${number}%`)[];
 }
 
 /** Properties of a {@link TextNode}. */
 export interface TextProperties extends TaggedBlockProperties {
+  marginContent?: readonly MarginContentPart[];
+  pageTarget?: string;
+  textTarget?: string;
+  targetStyle?: PagedCounterStyle;
+  leader?: string;
+  footnoteCall?: string;
+  footnoteBlock?: boolean;
+  endnoteReference?: boolean;
   /** Space reserved beside the first lines of the text, in points. */
   floatExclusion?: { side: "left" | "right"; width: number; height: number };
   /** An HTTP(S) URL or a named destination starting with #. */

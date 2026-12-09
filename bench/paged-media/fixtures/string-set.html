@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<title>string-set</title>
+<style>
+@page {
+  size: 360pt 230pt;
+  margin: 32pt 28pt 30pt;
+  @bottom-right { content: "Page " counter(page); color: #475569; }
+}
+html { font: 12pt sans-serif; color: #10243b; }
+body { margin: 0; }
+h1 { font-size: 18pt; margin: 0 0 8pt; }
+p { margin: 0 0 8pt; }
+.new-page { break-before: page; }
+a { color: #174b98; }
+@page { @top-left { color: #174b98; font-weight: bold; content: string(section); } }
+h1 { string-set: section content(); }
+</style></head>
+<body>
+<h1>Installation</h1><p>Connect the power cable.</p><h1 class="new-page">Configuration</h1><p>Choose a network.</p>
+</body></html>

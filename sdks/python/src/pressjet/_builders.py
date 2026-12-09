@@ -35,8 +35,14 @@ from ._types import (
     FieldProperties,
     ImageNode,
     ImageProperties,
+    MarginContentPart,
+    NamedStrings,
+    PagedCounterStyle,
+    PagedSelection,
+    PageGeometry,
     PageNode,
     PageProperties,
+    PageSide,
     PageSize,
     QrErrorCorrection,
     Role,
@@ -128,6 +134,8 @@ def page(
     *children: PageContent,
     size: PageSize | None = None,
     style: Style | None = None,
+    page_reset: int | None = None,
+    page_geometry: list[PageGeometry] | None = None,
 ) -> PageNode:
     """A page template. Content that does not fit continues on new pages of the same size.
 
@@ -135,6 +143,10 @@ def page(
     by ``landscape`` or ``portrait``, or a width and a height such as ``"210mm 297mm"``.
     """
     properties: PageProperties = {}
+    if page_reset is not None:
+        properties["pageReset"] = page_reset
+    if page_geometry is not None:
+        properties["pageGeometry"] = page_geometry
     if size is not None:
         properties["size"] = size
     if style is not None:
@@ -181,6 +193,14 @@ def view(
     lang: str | None = None,
     alt: str | None = None,
     id: str | None = None,
+    break_side: PageSide | None = None,
+    named_strings: NamedStrings | None = None,
+    page_mask: int | None = None,
+    running_name: str | None = None,
+    running_content: tuple[str, PagedSelection] | None = None,
+    running_align: Literal["left", "right", "center", "justify"] | None = None,
+    footnote_area: bool | None = None,
+    endnote_area: bool | None = None,
 ) -> ViewNode:
     """A flexbox container, like a ``div``.
 
@@ -193,6 +213,22 @@ def view(
     anchors and as a named destination in the PDF.
     """
     properties: ViewProperties = {}
+    if break_side is not None:
+        properties["breakSide"] = break_side
+    if named_strings is not None:
+        properties["namedStrings"] = named_strings
+    if page_mask is not None:
+        properties["pageMask"] = page_mask
+    if running_name is not None:
+        properties["runningName"] = running_name
+    if running_content is not None:
+        properties["runningContent"] = running_content
+    if running_align is not None:
+        properties["runningAlign"] = running_align
+    if footnote_area is not None:
+        properties["footnoteArea"] = footnote_area
+    if endnote_area is not None:
+        properties["endnoteArea"] = endnote_area
     if keep_together is not None:
         properties["keepTogether"] = keep_together
     if level is not None:
@@ -220,6 +256,16 @@ def text(
     alt: str | None = None,
     id: str | None = None,
     href: str | None = None,
+    break_side: PageSide | None = None,
+    named_strings: NamedStrings | None = None,
+    margin_content: list[MarginContentPart] | None = None,
+    page_target: str | None = None,
+    text_target: str | None = None,
+    target_style: PagedCounterStyle | None = None,
+    leader: str | None = None,
+    footnote_call: str | None = None,
+    footnote_block: bool | None = None,
+    endnote_reference: bool | None = None,
 ) -> TextNode:
     """A paragraph. Strings are its text; nested text nodes are spans with their own style.
 
@@ -227,6 +273,26 @@ def text(
     ``view``.
     """
     properties: TextProperties = {}
+    if break_side is not None:
+        properties["breakSide"] = break_side
+    if named_strings is not None:
+        properties["namedStrings"] = named_strings
+    if margin_content is not None:
+        properties["marginContent"] = margin_content
+    if page_target is not None:
+        properties["pageTarget"] = page_target
+    if text_target is not None:
+        properties["textTarget"] = text_target
+    if target_style is not None:
+        properties["targetStyle"] = target_style
+    if leader is not None:
+        properties["leader"] = leader
+    if footnote_call is not None:
+        properties["footnoteCall"] = footnote_call
+    if footnote_block is not None:
+        properties["footnoteBlock"] = footnote_block
+    if endnote_reference is not None:
+        properties["endnoteReference"] = endnote_reference
     if href is not None:
         properties["href"] = href
     if keep_together is not None:
@@ -255,6 +321,7 @@ def image(
     id: str | None = None,
     inline_baseline: bool | None = None,
     href: str | None = None,
+    break_side: PageSide | None = None,
 ) -> ImageNode:
     """A PNG or JPEG image, never split across pages.
 
@@ -263,6 +330,8 @@ def image(
     ``alt`` is its alternative text; the other properties are as for ``view``.
     """
     properties: ImageProperties = {"src": encode_binary(src)}
+    if break_side is not None:
+        properties["breakSide"] = break_side
     if href is not None:
         properties["href"] = href
     if inline_baseline is not None:
@@ -288,6 +357,7 @@ def barcode(
     role: Role | None = None,
     alt: str | None = None,
     id: str | None = None,
+    break_side: PageSide | None = None,
 ) -> BarcodeNode:
     """A QR, PDF417, Data Matrix or Code 128 symbol drawn as vectors, never split across pages.
 
@@ -298,6 +368,8 @@ def barcode(
     (``"Barcode"`` when absent); the other properties are as for ``view``.
     """
     properties: BarcodeProperties = {"format": format, "value": value}
+    if break_side is not None:
+        properties["breakSide"] = break_side
     if error_correction is not None:
         properties["errorCorrection"] = error_correction
     if columns is not None:
@@ -321,6 +393,7 @@ def svg(
     alt: str | None = None,
     id: str | None = None,
     href: str | None = None,
+    break_side: PageSide | None = None,
 ) -> SvgNode:
     """Inline SVG markup, kept as vectors in the PDF.
 
@@ -332,6 +405,8 @@ def svg(
     SVG is read. ``alt`` is its alternative text; the other properties are as for ``view``.
     """
     properties: SvgProperties = {"src": src}
+    if break_side is not None:
+        properties["breakSide"] = break_side
     if href is not None:
         properties["href"] = href
     _set_block_properties(

@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><title>Named media and page labels</title>
+<style>
+@page {
+  size: 360pt 430pt; margin: 30pt;
+  @top-left { content: "Portrait"; }
+  @bottom-left { content: counter(page, lower-roman); }
+}
+@page :first { margin-top: 42pt; @top-right { content: "FIRST"; } }
+@page :left { @top-right { content: "LEFT"; } }
+@page :right { @top-right { content: "RIGHT"; } }
+@page :blank { @top-right { content: "BLANK"; } }
+@page appendix {
+  size: 480pt 240pt; margin: 30pt; counter-reset: page 1;
+  @top-left { content: "Landscape appendix"; }
+  @bottom-left { content: "Appendix page " counter(page); }
+}
+body { margin: 0; font: 12pt sans-serif; }
+.appendix { page: appendix; break-before: right; }
+.ref::after { content: " (page " target-counter(attr(href), page, upper-roman) ")"; }
+</style>
+<h1>Cover</h1><p><a class="ref" href="#appendix">Appendix</a></p>
+<section class="appendix"><h1 id="appendix">Wiring diagram</h1><p>Landscape content.</p></section>
+</html>

@@ -31,6 +31,10 @@ pub struct Rewritten {
     pub element: String,
     pub before: String,
     pub after: String,
+    pub footnote_call: String,
+    pub footnote_marker: String,
+    pub endnote_call: String,
+    pub endnote_marker: String,
 }
 
 fn parse_nth(text: &str) -> Option<(i32, i32)> {
@@ -196,7 +200,7 @@ pub fn rewrite(
 
         rest = &rest[(close + 1).min(rest.len())..];
 
-        let mut groups: [Vec<String>; 3] = Default::default();
+        let mut groups: [Vec<String>; 7] = Default::default();
 
         for part in selector_list(prelude) {
             let part = part.trim();
@@ -205,10 +209,19 @@ pub fn rewrite(
                 continue;
             }
 
-            let (base, bucket) = [("::before", 1), (":before", 1), ("::after", 2), (":after", 2)]
-                .iter()
-                .find_map(|(suffix, bucket)| part.strip_suffix(suffix).map(|base| (base, *bucket)))
-                .unwrap_or((part, 0));
+            let (base, bucket) = [
+                ("::before", 1),
+                (":before", 1),
+                ("::after", 2),
+                (":after", 2),
+                ("::footnote-call", 3),
+                ("::footnote-marker", 4),
+                ("::endnote-call", 5),
+                ("::endnote-marker", 6),
+            ]
+            .iter()
+            .find_map(|(suffix, bucket)| part.strip_suffix(suffix).map(|base| (base, *bucket)))
+            .unwrap_or((part, 0));
             let base = if base.is_empty() || base.ends_with(' ') {
                 format!("{base}*")
             } else {
@@ -234,7 +247,15 @@ pub fn rewrite(
             }
         }
 
-        let targets = [&mut rewritten.element, &mut rewritten.before, &mut rewritten.after];
+        let targets = [
+            &mut rewritten.element,
+            &mut rewritten.before,
+            &mut rewritten.after,
+            &mut rewritten.footnote_call,
+            &mut rewritten.footnote_marker,
+            &mut rewritten.endnote_call,
+            &mut rewritten.endnote_marker,
+        ];
 
         for (selectors, target) in groups.iter().zip(targets) {
             if !selectors.is_empty() {

@@ -29,6 +29,7 @@ use krilla::tagging::{
 };
 use krilla::text::{GlyphId, KrillaGlyph};
 
+use super::paged::{FootnoteTarget, GeneratedSpan, footnote_positions};
 use crate::fonts::fonts;
 use crate::layout::anchors;
 use crate::layout::paginate::LaidPage;
@@ -664,8 +665,12 @@ fn paint_text(surface: &mut Surface, node: &Node, bounds: Bounds, tags: &mut Tag
 
     surface.set_stroke(None);
 
-    let tagged_runs_needed =
-        marking && shaped.spans.iter().any(|span| span.href.is_some() || span.lang.is_some());
+    let tagged_runs_needed = marking
+        && shaped.spans.iter().any(|span| {
+            span.href.is_some()
+                || span.lang.is_some()
+                || span.generated.as_deref().and_then(GeneratedSpan::footnote_target).is_some()
+        });
     let mut first_run = 0;
     // One buffer for every run of the document: cleared, never shrunk.
     let mut drawn = std::mem::take(&mut tags.glyphs);
@@ -756,6 +761,33 @@ fn paint_text(surface: &mut Surface, node: &Node, bounds: Bounds, tags: &mut Tag
                 slice.iter().for_each(add);
             }
 
+            if line.leader_fill > 0.0
+                && span.is_leader()
+                && let [glyph] = slice
+                && glyph.advance > 0.0
+            {
+                let count = ((line.leader_fill / glyph.advance).floor() as usize).min(4096);
+                let spare = line.leader_fill - glyph.advance * count as f32;
+                for index in 0..=count {
+                    let advance = glyph.advance + if index == count { spare } else { 0.0 };
+                    if index == 0 {
+                        drawn.clear();
+                    } else {
+                        pen += glyph.advance;
+                    }
+                    drawn.push(KrillaGlyph::new(
+                        GlyphId::new(u32::from(glyph.id)),
+                        advance / span.size,
+                        glyph.x_offset / span.size,
+                        glyph.y_offset / span.size,
+                        0.0,
+                        glyph.start as usize..glyph.end as usize,
+                        None,
+                    ));
+                }
+                pen += spare;
+            }
+
             if drawn.is_empty() {
                 continue;
             }
@@ -819,12 +851,18 @@ fn paint_text(surface: &mut Surface, node: &Node, bounds: Bounds, tags: &mut Tag
             }
 
             let link = if (tags.links_enabled || tagged_runs_needed)
-                && let Some(href) = &span.href
+                && let Some(target) = span
+                    .generated
+                    .as_deref()
+                    .and_then(GeneratedSpan::footnote_target)
+                    .filter(|target| tags.footnote_positions.contains_key(target))
+                    .map(LinkTarget::Footnote)
+                    .or_else(|| span.href.as_ref().map(|href| LinkTarget::Href(href.clone())))
                 && let Some(rect) =
                     Rect::from_xywh(run_start, origin_y + line.y, pen - run_start, line.height)
                         .and_then(|rect| rect.transform(surface.cur_transform()))
             {
-                Some((rect, Rc::clone(href)))
+                Some((rect, target))
             } else {
                 None
             };
@@ -855,23 +893,39 @@ fn paint_text(surface: &mut Surface, node: &Node, bounds: Bounds, tags: &mut Tag
                     logical_slot,
                     identifier,
                     span.lang.as_deref(),
-                    link.map(|(rect, href)| (rect, href, run_text.trim().to_owned())),
+                    link.map(|(rect, target)| (rect, target, run_text.trim().to_owned())),
                 ));
-            } else if let Some((rect, href)) = link {
-                tags.links.push(Link { rect, href, marked: None });
+            } else if let Some((rect, target)) = link {
+                tags.links.push(Link { rect, target, marked: None });
             }
         }
 
         tagged_runs.sort_unstable_by_key(|run| run.0);
         for (_, identifier, lang, link) in tagged_runs {
-            if let Some((rect, href, label)) = link {
+            if let Some((rect, target, label)) = link {
                 let content = tags.content.entry(node.id).or_default();
                 let index = content.len();
-                content.push(
-                    group(Tag::Link.with_lang(lang.map(str::to_owned)), vec![identifier.into()])
-                        .into(),
-                );
-                tags.links.push(Link { rect, href, marked: Some((node.id, index, label)) });
+                let mut tag = Tag::Link.with_lang(lang.map(str::to_owned));
+                let label = if let LinkTarget::Footnote(note) = &target {
+                    if !note.citation {
+                        let citation = FootnoteTarget { citation: true, ..*note };
+                        if tags.tagged_footnote_calls.insert(citation) {
+                            tag = tag.with_id(Some(citation.tag_id()));
+                        }
+                    }
+                    if note.citation {
+                        "Back to citation".to_owned()
+                    } else {
+                        format!(
+                            "Go to {} {label}",
+                            if note.endnote { "endnote" } else { "footnote" }
+                        )
+                    }
+                } else {
+                    label
+                };
+                content.push(group(tag, vec![identifier.into()]).into());
+                tags.links.push(Link { rect, target, marked: Some((node.id, index, label)) });
             } else if let Some(lang) = lang {
                 tags.content.entry(node.id).or_default().push(
                     group(Tag::Span.with_lang(Some(lang.to_owned())), vec![identifier.into()])
@@ -1114,6 +1168,8 @@ pub struct Tags {
     links_enabled: bool,
     ua2: bool,
     links: Vec<Link>,
+    tagged_footnote_calls: HashSet<FootnoteTarget>,
+    footnote_positions: HashMap<FootnoteTarget, (usize, f32, f32)>,
     /// The glyphs of the text run being painted, kept to reuse its allocation.
     glyphs: Vec<KrillaGlyph>,
     /// The shadow masks drawn so far, shared by every page.
@@ -1122,9 +1178,14 @@ pub struct Tags {
     refusal: Option<String>,
 }
 
+enum LinkTarget {
+    Href(Rc<str>),
+    Footnote(FootnoteTarget),
+}
+
 struct Link {
     rect: Rect,
-    href: Rc<str>,
+    target: LinkTarget,
     marked: Option<(u32, usize, String)>,
 }
 
@@ -1261,7 +1322,7 @@ fn paint_node(
                     content.push(group(Tag::Link, vec![identifier.into()]).into());
                     tags.links.push(Link {
                         rect,
-                        href: Rc::clone(&link.href),
+                        target: LinkTarget::Href(Rc::clone(&link.href)),
                         marked: Some((node.id, slot, link.label.clone())),
                     });
                 } else {
@@ -1276,7 +1337,11 @@ fn paint_node(
                         .or_insert(Some(BBox::new(tags.page_index, rect)));
                 }
             } else if let Some((rect, link)) = link {
-                tags.links.push(Link { rect, href: Rc::clone(&link.href), marked: None });
+                tags.links.push(Link {
+                    rect,
+                    target: LinkTarget::Href(link.href.clone()),
+                    marked: None,
+                });
             }
         }
         Kind::Page | Kind::View => {
@@ -1364,9 +1429,18 @@ fn tag_nodes(id: u32, structure: &[Option<Structure>], tags: &mut Tags) -> Vec<T
             }
             tag.into()
         }
+        (Some(Role::Caption), _) if tags.ua2 => {
+            Tag::Caption.with_id(Some(super::ua2::caption_tag_id(id))).into()
+        }
         (Some(Role::Caption), _) => Tag::Caption.into(),
         (Some(Role::Section), _) => Tag::Section.into(),
         (Some(Role::Quote), _) => Tag::BlockQuote.into(),
+        (Some(Role::Note | Role::Endnote), _) => Tag::Note
+            .with_id(Some(
+                FootnoteTarget { id, citation: false, endnote: entry.role == Some(Role::Endnote) }
+                    .tag_id(),
+            ))
+            .into(),
         (None, _) if entry.lang.is_some() => Tag::Div.into(),
         (None, _) | (Some(Role::Artifact), _) => return children,
     };
@@ -1571,6 +1645,8 @@ pub fn write(
         links_enabled: !tagged,
         ua2: info.conformance.ua2,
         links: Vec::new(),
+        tagged_footnote_calls: HashSet::new(),
+        footnote_positions: footnote_positions(pages),
         glyphs: Vec::new(),
         shadows: ShadowCache::default(),
         refusal: None,
@@ -1593,27 +1669,41 @@ pub fn write(
             return Err(refusal);
         }
         for (annotation, link) in tags.links.drain(..).enumerate() {
-            let mut heading = None;
-            let target = if let Some(name) = link.href.strip_prefix('#') {
-                let Some(anchor) = by_name.get(name) else {
-                    if tags.ua2 {
-                        return Err(format!("PDF/UA-2 link has no heading destination: {name}"));
+            let mut structure_target = None;
+            let target = match &link.target {
+                LinkTarget::Href(href) => {
+                    if let Some(name) = href.strip_prefix('#') {
+                        let Some(anchor) = by_name.get(name) else {
+                            if tags.ua2 {
+                                return Err(format!(
+                                    "PDF/UA-2 link has no rendered destination: {name}"
+                                ));
+                            }
+                            continue;
+                        };
+                        structure_target =
+                            Some(super::ua2::StructureTarget::Heading(anchor.node_id));
+                        let destination = XyzDestination::new(
+                            anchor.page,
+                            Point::from_xy(anchor.left, anchor.top),
+                        );
+                        Target::Destination(destination.into())
+                    } else {
+                        Target::Action(LinkAction::new(href.to_string()).into())
                     }
-                    continue;
-                };
-                if tags.ua2 {
-                    heading = Some(anchor.node_id);
                 }
-                let destination =
-                    XyzDestination::new(anchor.page, Point::from_xy(anchor.left, anchor.top));
-                Target::Destination(destination.into())
-            } else {
-                Target::Action(LinkAction::new(link.href.to_string()).into())
+                LinkTarget::Footnote(note) => {
+                    let Some(&(page, x, y)) = tags.footnote_positions.get(note) else { continue };
+                    structure_target = Some(super::ua2::StructureTarget::Footnote(*note));
+                    Target::Destination(XyzDestination::new(page, Point::from_xy(x, y)).into())
+                }
             };
             let link_annotation = LinkAnnotation::new(link.rect, target);
             if let Some((node, slot, mut label)) = link.marked {
-                if label.is_empty() {
-                    label = link.href.to_string();
+                if label.is_empty()
+                    && let LinkTarget::Href(href) = &link.target
+                {
+                    label = href.to_string();
                 }
                 let identifier = pdf_page
                     .add_tagged_annotation(Annotation::new_link(link_annotation, Some(label)));
@@ -1626,7 +1716,7 @@ pub fn write(
                 tagged_annotations.push(super::ua2::LinkAnnotation {
                     page: index,
                     index: annotation,
-                    heading,
+                    target: structure_target,
                 });
             } else {
                 pdf_page.add_annotation(link_annotation.into());

@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><title>Scoped counters and references</title>
+<style>
+body { counter-reset: chapter; }
+section { counter-increment: chapter; counter-reset: figure; }
+h2::before { content: counter(chapter, upper-roman) ". "; }
+figure { counter-increment: figure; }
+figure figcaption::before { content: "Figure " counter(chapter) "." counter(figure) " "; }
+.ref::after { content: " (figure " target-counter(attr(href), figure) ")"; }
+.tree, .nested { counter-reset: item; }
+.entry { counter-increment: item; }
+.entry::before { content: counters(item, ".") " "; }
+.tree-ref::after { content: " (section " target-counters(attr(href), item, ".") ")"; }
+</style>
+<p><a class="ref" href="#second-figure">Cross reference</a></p>
+<p><a class="tree-ref" href="#nested-entry">Nested reference</a></p>
+<section>
+<h2>Introduction</h2>
+<figure><figcaption>Diagram A</figcaption></figure>
+<figure id="second-figure"><figcaption>Diagram B</figcaption></figure>
+</section>
+<section><h2>Operations</h2><figure><figcaption>Diagram C</figcaption></figure></section>
+<div class="tree">
+<div class="entry">Top entry
+<div class="nested"><div class="entry" id="nested-entry">Child entry</div></div></div>
+<div class="entry">Second entry</div>
+</div>
+</html>

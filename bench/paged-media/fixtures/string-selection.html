@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><title>Named string selection</title>
+<style>
+@page {
+  size: 420pt 280pt;
+  margin: 36pt;
+  @top-left { content: "First=" string(chapter, first); font-size: 9pt }
+  @top-center { content: "Start=" string(chapter, start); font-size: 9pt }
+  @top-right { content: "Last=" string(chapter, last); font-size: 9pt }
+  @bottom-left { content: "Except=" string(chapter, first-except); font-size: 9pt }
+}
+body { margin: 0; font: 12pt sans-serif; }
+h2 { string-set: chapter content(); font-size: 14pt; margin: 0 0 6pt; }
+.new { break-before: page; }
+</style>
+<p>Preface</p>
+<h2>Alpha</h2><h2>Beta</h2>
+<h2 class="new">Gamma</h2>
+<p class="new">Continuation</p>
+</html>

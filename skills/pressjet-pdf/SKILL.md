@@ -38,7 +38,8 @@ demand, request them by their paths. Keep outputs in the user's workspace.
   Confirm the measure and units, reconcile exclusions and verify the PDF totals.
 - **New document or HTML** — [Rendering](references/rendering.md). For print HTML,
   run `pressjet render page.html -o page.pdf`. For a native JSON tree, run
-  `pressjet render doc.json -o out.pdf`. Generate scripts yourself only when useful.
+  `pressjet render doc.json -o out.pdf`. Generate scripts yourself only when useful. For running headings,
+  footnotes or cross-references, see [print HTML with paged media](references/rendering.md#print-html-with-paged-media).
 - **Invoices and repeated exports** — [Templates](references/templates.md).
   Bind data to one reusable layout and check the populated result.
 - **Existing PDFs** — [Forms, assembly and signing](references/operations.md).

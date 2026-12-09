@@ -10,7 +10,19 @@ import { mountThumbnails } from "./playground-thumbnails.js";
 import { showDiagnostics } from "./playground-inspector.js";
 
 const $ = (selector) => document.querySelector(selector);
-const [examples, invoices] = await Promise.all([readAsset("examples.json"), readAsset("invoices.json")]);
+const [examples, invoices, pagedHtml] = await Promise.all([
+  readAsset("examples.json"),
+  readAsset("invoices.json"),
+  readAsset("samples/paged-media.html.txt", "text"),
+]);
+const invoice = examples.find((item) => item.kind === "invoice");
+const pagedMedia = {
+  name: "Paged media",
+  html: pagedHtml,
+  image: "assets/samples/paged-media.png",
+};
+examples.push(pagedMedia);
+const hasHtml = (item) => item === invoice || item === pagedMedia;
 const slug = (name) => name.toLowerCase().replace(/[^a-z]+/g, "-");
 const textarea = $("#source");
 const tools = $("#playground-tools");
@@ -47,14 +59,14 @@ exampleList.replaceChildren(...examples.map(item => new Option(item.label ?? ite
 exampleList.parentElement.hidden = false;
 exampleList.addEventListener("change", () => {
   const item = examples[exampleList.selectedIndex];
-  choose(item, item.kind === "invoice" ? input : "json");
+  choose(item, item === pagedMedia ? "html" : item === invoice ? input : "json");
 });
 const inputButtons = [...document.querySelectorAll("#inputs button")];
 for (const button of inputButtons) button.addEventListener("click", () => choose(example, button.dataset.input));
 
 const key = () => slug(example.name) + ":" + input;
 function sampleSource() {
-  if (input === "html") return invoices.html.body.html;
+  if (input === "html") return example.html ?? invoices.html.body.html;
   return JSON.stringify(example.input ?? example.data, null, 2);
 }
 let started = false;
@@ -68,14 +80,17 @@ function choose(item, mode) {
   input = mode;
   exampleList.selectedIndex = examples.indexOf(item);
   for (const button of inputButtons) {
-    const disabled = button.dataset.input === "html" && item.kind !== "invoice";
-    button.disabled = disabled;
-    button.title = disabled ? "The HTML sample is the invoice. Pick Invoice to edit HTML." : "";
+    const isHtml = button.dataset.input === "html";
+    button.disabled = isHtml ? !hasHtml(item) : item === pagedMedia;
+    button.title = button.disabled ? "Choose a sample that supports this input." : "";
     button.setAttribute("aria-pressed", String(button.dataset.input === mode));
   }
   source.value = drafts.get(key()) ?? sampleSource();
   if (monaco) monaco.language = mode === "html" ? "html" : "json";
-  $("#file-name").textContent = mode === "html" ? "invoice.html" : slug(item.name) + ".data.json";
+  $("#file-name").textContent = item === pagedMedia
+    ? "paged-media.html"
+    : mode === "html" ? "invoice.html" : slug(item.name) + ".data.json";
+  $("#paged-media").hidden = item !== pagedMedia;
   showSample();
   if (isSwitching) scheduleRender();
 }
@@ -101,7 +116,8 @@ function clearResult() {
 
 function showSample() {
   clearResult();
-  const images = example.images ?? [input === "html" ? "assets/invoice-html.png" : example.image];
+  const images = example.images ?? [input === "html" && example === invoice
+    ? "assets/invoice-html.png" : example.image];
   $("#proof").hidden = false;
   $("#proof").src = "../" + images[0];
   $("#proof").alt = example.name + ", page 1 of the sample PDF";
@@ -269,7 +285,7 @@ textarea.addEventListener("input", () => {
   uploadId++;
   scheduleRender();
 });
-$("#upload").addEventListener("change", async (event) => {
+async function openFile(event) {
   const file = event.target.files[0];
   event.target.value = "";
   if (!file) return;
@@ -283,7 +299,14 @@ $("#upload").addEventListener("change", async (event) => {
     const text = await file.text();
     if (current !== uploadId) return;
     const html = /\.html?$/i.test(file.name) || file.type === "text/html";
-    choose(html ? examples.find((item) => item.kind === "invoice") : example, html ? "html" : "json");
+    if (event.target.id === "paged-upload" && !html) {
+      setStatus("err", "Choose an HTML file to try paged media.");
+      return;
+    }
+    const item = html
+      ? (hasHtml(example) ? example : invoice)
+      : (example === pagedMedia ? invoice : example);
+    choose(item, html ? "html" : "json");
     source.value = text;
     $("#file-name").textContent = file.name;
     showSample();
@@ -291,17 +314,20 @@ $("#upload").addEventListener("change", async (event) => {
   } catch {
     if (current === uploadId) setStatus("err", "Could not read the selected file.");
   }
-});
+}
+$("#upload").addEventListener("change", openFile);
+$("#paged-upload").addEventListener("change", openFile);
 
-// Links can open a sample directly: ?example=invoice|dispatch-slip|project-brief|meeting-agenda&input=html|json
+// Links can select a sample and, for Invoice, choose between HTML and JSON.
 const params = new URLSearchParams(location.search);
-const wanted = examples.find((item) => slug(item.kind === "invoice" ? "invoice" : item.name) === params.get("example")) ?? example;
-const startMode = params.get("input") === "html" && wanted.kind === "invoice" ? "html" : "json";
+const wanted = examples.find((item) => slug(item === invoice ? "invoice" : item.name) === params.get("example")) ?? example;
+const startMode = wanted === pagedMedia || (wanted === invoice && params.get("input") === "html") ? "html" : "json";
 choose(wanted, startMode);
 if (params.has("example")) render();
 
 createEditor(textarea, { language: input === "html" ? "html" : "json", minimap: innerWidth > 1100 })
   .then((editor) => {
+    editor.language = input;
     editor.value = textarea.value;
     monaco = editor;
     editor.onRun(render);

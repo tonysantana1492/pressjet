@@ -389,6 +389,7 @@ fn declare(
 /// A `@page` rule: page size and margins, and the content of its margin boxes.
 #[derive(Default, Debug, Clone)]
 pub struct PageRule {
+    pub selector: crate::paged::PageSelector,
     pub declarations: Vec<(String, String)>,
     /// `bottom-left`, `top-center` and so on, each with its declarations.
     pub boxes: Vec<(String, Vec<(String, String)>)>,
@@ -583,7 +584,19 @@ pub fn split(text: &str, diagnostics: &mut Diagnostics) -> Split {
                     split.fonts.extend(nested.fonts);
                 }
             }
-            "page" => split.pages.push(page_rule(inside)),
+            "page" => {
+                if let Some(selector) = crate::paged::PageSelector::parse(prelude) {
+                    let mut rule = page_rule(inside);
+                    rule.selector = selector;
+                    split.pages.push(rule);
+                } else {
+                    diagnostics.warn(
+                        "ignored_css",
+                        "unsupported @page selector".into(),
+                        "Use a page name or :first, :left, :right or :blank.",
+                    );
+                }
+            }
             "font-face" => split.fonts.push(FontFace { declarations: declarations(inside) }),
             other => diagnostics.warn(
                 "ignored_css",
