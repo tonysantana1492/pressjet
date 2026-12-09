@@ -2162,7 +2162,7 @@ mod tests {
     }
 
     #[test]
-    fn quirks_mode_tables_reset_their_font_and_cells_drop_default_edge_margins() {
+    fn quirks_mode_cells_drop_default_edge_margins() {
         let markup = "<body style='font-size:10pt'><div style='font-size:14pt; font-weight:bold'>\
              <table><tr><td><p>One</p><p>Two</p></td><td><p style='margin-top:9pt'>Own</p></td>\
              </tr></table></div></body>";
@@ -2178,23 +2178,17 @@ mod tests {
                         })
                 })
             };
-            let tables = all(&body, &|node| node["properties"]["role"] == "table");
-            let style = &tables[0]["properties"]["style"];
             let one = &texts("One")[0]["properties"]["style"];
             let two = &texts("Two")[0]["properties"]["style"];
             let own = &texts("Own")[0]["properties"]["style"];
             if quirks {
-                // As Chromium's quirks sheet sets them: a medium, normal font in tables.
-                assert_eq!(style["fontSize"], json!(12.0), "{style}");
-                assert_eq!(style["fontWeight"], json!(400), "{style}");
                 // The default margins at a cell's edges are dropped; the ones between paragraphs
                 // and an author's own stay.
                 assert_eq!(one.get("marginTop"), None, "{one}");
                 assert_eq!(two.get("marginBottom"), None, "{two}");
-                assert_eq!(one["marginBottom"], json!(12.0), "{one}");
+                assert_eq!(one["marginBottom"], json!(14.0), "{one}");
                 assert_eq!(own["marginTop"], json!(9.0), "{own}");
             } else {
-                assert_eq!(style.get("fontSize"), None, "{style}");
                 assert_eq!(one["marginTop"], json!(14.0), "{one}");
                 assert_eq!(two["marginBottom"], json!(14.0), "{two}");
             }

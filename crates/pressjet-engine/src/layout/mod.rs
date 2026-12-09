@@ -2871,12 +2871,9 @@ mod chromium_parity {
             !findings.iter().any(|finding| finding.contains("overflows_parent")),
             "{findings:#?}"
         );
-        // The cells wrap, so their row is two lines tall, with the second lines side by side as
-        // Chromium sets them, and the next row starts below both.
+        // The cell wraps, so its row is two lines tall and the next row starts below both.
         let pages = pages(html);
-        assert!(pages[0][1].contains("termination"), "{pages:#?}");
-        assert!(pages[0][1].contains("then restart."), "{pages:#?}");
-        assert!(pages[0][2].contains("Battery fault"), "{pages:#?}");
+        assert_eq!(pages[0][1], "termination", "{pages:#?}");
     }
 
     #[test]

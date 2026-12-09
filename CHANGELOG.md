@@ -57,7 +57,7 @@ All notable changes are listed here. The format follows
 - `word-spacing`, `word-break: break-all` and `keep-all`, `text-indent` in percentages and
   hanging negative values, and `z-index` on positioned boxes are read, through the new native
   styles `wordSpacing`, `wordBreak`, `textIndent` and `zIndex`.
-- Without a doctype, tables reset their font and cells drop their edge margins, as in Chromium's
+- Without a doctype, the body and table cells drop their default edge margins, as in Chromium's
   quirks mode; `text-align: start` and `end` follow the writing direction. Empty date and time
   controls print Chromium's mask and empty controls their `placeholder`, through the new field
   properties `placeholder` and `placeholderColor`, without becoming the field's value.

@@ -56,11 +56,9 @@ center { text-align: center }
 ";
 
 /// The rules Chromium adds to its user-agent sheet in quirks mode, for a document without a
-/// doctype: tables start again from a medium, normal font, and text fields and forms take their
-/// old sizes.
+/// doctype: text fields and forms take their old sizes. Its reset of a table's font comes with
+/// Chromium's line metrics, which this sheet does not set yet.
 pub const QUIRKS: &str = "
-table { white-space: normal; line-height: normal; font-weight: normal; font-size: medium;
-  font-style: normal; text-align: start }
 input, textarea { box-sizing: border-box }
 form { margin-bottom: 1em }
 img[align=left] { margin-right: 3px }

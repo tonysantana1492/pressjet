@@ -63,8 +63,8 @@ The server admits up to one in-flight binary upload or render per worker.
 - **Wide content.** As in Chromium, content wider than the page, such as a table that a long
   URL widens, shrinks the whole document to fit, by one scale no smaller than two thirds; the
   page size, margins and `@page` margin boxes stay as they are.
-- **Quirks mode.** Without a doctype, as in Chromium, tables start again from a medium,
-  normal font, and the default margins at the edges of the body and of table cells are dropped.
+- **Quirks mode.** Without a doctype, as in Chromium, the default margins at the edges of the
+  body and of table cells are dropped.
 - **Gradients and shadows.** `background-image` (and the image of the `background` shorthand,
   whose colour is read as before) takes one `linear-gradient()` or `radial-gradient()`, written as
   the native `backgroundImage`: angles in `deg`, `grad`, `rad` or `turn` become degrees, `to` a
