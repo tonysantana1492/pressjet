@@ -230,6 +230,13 @@ td, th { padding: 6pt; border-bottom: 1px solid #ddd; }
         source.write_text(json.dumps(tagged))
         assert len(render(binary, source, out / f"{name}-ua2.pdf")) >= 2
 
+    # VIII wraps this citation and moves the destination to IX. IX fits and moves it back.
+    cycle = subprocess.run(
+        [binary, "check", FIXTURES / "page-reference-cycle.html", "--json"],
+        text=True, capture_output=True, timeout=10,
+    )
+    assert cycle.returncode and "pagination cycle" in (cycle.stdout + cycle.stderr), cycle
+
     repeated = out / "repeated-destination.html"
     repeated.write_text((FIXTURES / "target-counter-extra-page.html").read_text()
                         .replace('class="new-page">Safety', 'class="new-page" id="specs">Safety'))
