@@ -89,5 +89,5 @@ Run `pressjet --version` and check that the installed release includes paged med
 `pressjet render guide.html -o guide.pdf --text`. Check that the heading changes, the
 note is on the citation page, and the printed reference points to its actual destination.
 Edit a page break and render again when testing whether references follow pagination.
-The [paged-media Playground](https://pressjet.dev/playground/?example=paged-media#paged-media)
+The [paged-media Playground](https://pressjet.dev/playground/?mode=html&example=field-guide)
 has an editable example and opens a local HTML file in the browser.

@@ -1,0 +1,53 @@
+{
+  "v": 1,
+  "root": ["document", {"title": "Conference name badges", "lang": "en"},
+    ["page", {"size": "A4", "style": {"padding": "24 28", "fontFamily": "Helvetica", "fontSize": 8.5, "lineHeight": 1.35, "color": "#262626"}},
+      ["view", {"style": {"flexDirection": "row", "flexWrap": "wrap", "gap": 10}},
+        ["each", "attendees",
+          ["view", {"wrap": false, "style": {"width": 264, "height": 256, "borderWidth": "0.5 solid #cfcfcf"}},
+
+            ["view", {"style": {"flexDirection": "row", "alignItems": "center", "gap": 9, "padding": "11 14", "borderBottom": "0.5 solid #e5e5e5"}},
+              ["image", {"src": ["field", "logo"], "alt": "Event logo", "style": {"width": 22, "height": 22}}],
+              ["view", {"style": {"flex": 1}},
+                ["text", {"style": {"fontFamily": "Archivo", "fontSize": 9, "fontWeight": "bold", "color": "#111111"}}, ["field", "eventName"]],
+                ["text", {"style": {"fontSize": 7, "color": "#8c8c8c"}}, ["field", "eventDates"]]
+              ]
+            ],
+
+            ["view", {"style": {"flex": 1, "flexDirection": "row", "alignItems": "center", "gap": 14, "padding": "10 16"}},
+              ["each", "photo", ["image", {"src": ["field", "src"], "alt": "Speaker portrait", "style": {"width": 70, "height": 70}}]],
+              ["view", {"style": {"flex": 1}},
+                ["text", {"style": {"fontFamily": "Archivo", "fontSize": 28, "fontWeight": "bold", "color": "#111111", "lineHeight": 1, "letterSpacing": -0.6}}, ["field", "firstName"]],
+                ["text", {"style": {"fontFamily": "Archivo", "fontSize": 15, "color": "#111111", "lineHeight": 1.15, "marginTop": 2}}, ["field", "lastName"], ["text", {"style": {"fontFamily": "Helvetica", "fontSize": 8, "color": "#8c8c8c"}}, "  ", ["field", "pronouns"]]],
+                ["view", {"style": {"width": 22, "borderTop": "1 solid #111111", "marginVertical": 8}}],
+                ["text", {"style": {"fontSize": 8.5, "color": "#5c5c5c"}}, ["field", "jobTitle"]],
+                ["text", {"style": {"fontSize": 8.5, "fontWeight": "bold", "color": "#262626"}}, ["field", "company"]]
+              ]
+            ],
+
+            ["view", {"style": {"flexDirection": "row", "alignItems": "flex-end", "justifyContent": "space-between", "padding": "0 16 10"}},
+              ["view", {"style": {"flex": 1, "flexDirection": "row", "gap": 12}},
+                ["view", {"style": {"width": 84}},
+                  ["text", {"style": {"fontSize": 6.5, "letterSpacing": 0.8, "color": "#8c8c8c"}}, "ATTENDEE ID"],
+                  ["text", {"style": {"fontFamily": "Courier", "fontSize": 8, "color": "#111111"}}, ["field", "attendeeId"]]
+                ],
+                ["view", {"style": {"flex": 1}},
+                  ["text", {"style": {"fontSize": 6.5, "letterSpacing": 0.8, "color": "#8c8c8c"}}, "PASS"],
+                  ["text", {"style": {"fontSize": 8, "color": "#111111"}}, ["field", "access"]]
+                ]
+              ],
+              ["barcode", {"format": "qr", "value": ["field", "attendeeId"], "alt": "QR code with the attendee ID for check-in and lead capture", "style": {"width": 52, "height": 52}}]
+            ],
+
+            ["each", "roleSolid", ["view", {"style": {"height": 26, "backgroundColor": "#f2f2f2", "alignItems": "center", "justifyContent": "center"}},
+              ["text", {"style": {"fontFamily": "Archivo", "fontSize": 10, "fontWeight": "bold", "letterSpacing": 4, "color": "#111111"}}, ["field", "role"]]
+            ]],
+            ["each", "roleOutline", ["view", {"style": {"height": 26, "borderTop": "1.5 solid #111111", "alignItems": "center", "justifyContent": "center"}},
+              ["text", {"style": {"fontFamily": "Archivo", "fontSize": 10, "fontWeight": "bold", "letterSpacing": 4, "color": "#111111"}}, ["field", "role"]]
+            ]]
+          ]
+        ]
+      ]
+    ]
+  ]
+}

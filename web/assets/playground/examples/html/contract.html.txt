@@ -1,0 +1,196 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Master services agreement · Corvid Analytics and Lakeside Press</title>
+<style>
+/* Try this: switch "text-align: justify" off, change "hyphens: auto" to "manual",
+   or lower orphans and widows to 1 and look at the page breaks. The signature
+   boxes stay fillable in any PDF reader. */
+@page {
+  size: Letter;
+  margin: 72pt 78pt 72pt;
+  @top-right { content: "Master Services Agreement · MSA-2026-114"; font: italic 8pt Times-Roman; color: #8c8c8c; }
+  @bottom-left { content: "Initials: ______  ______"; font: 8pt Times-Roman; color: #5c5c5c; }
+  @bottom-right { content: "Page " counter(page) " of " counter(pages); font: 8pt Times-Roman; color: #5c5c5c; }
+}
+@page :first { @top-right { content: none; } }
+
+body { margin: 0; font: 10.5pt/1.5 Times-Roman, serif; color: #262626; text-align: justify; hyphens: auto; orphans: 3; widows: 3; }
+h1 { text-align: center; font-size: 17pt; font-weight: bold; letter-spacing: 1.5pt; text-transform: uppercase; color: #111111; margin: 0 0 4pt; }
+.ref { text-align: center; font-style: italic; color: #5c5c5c; margin-bottom: 26pt; }
+p { margin: 0 0 8pt; }
+.recitals { margin: 14pt 0 16pt; }
+
+ol.clauses { counter-reset: clause; list-style: none; padding: 0; margin: 0; }
+ol.clauses > li { counter-increment: clause; margin: 0 0 12pt; }
+ol.clauses > li > h2 { font-size: 10.5pt; text-transform: uppercase; letter-spacing: 0.8pt; margin: 0 0 5pt; color: #111111; break-after: avoid; }
+ol.clauses > li > h2::before { content: counter(clause) ". "; }
+ol.sub { counter-reset: sub; list-style: none; padding: 0; margin: 0; }
+ol.sub > li { counter-increment: sub; margin: 0 0 6pt 18pt; }
+ol.sub > li::before { content: counter(clause) "." counter(sub) "\2003"; font-weight: bold; color: #111111; }
+ol.items { list-style: lower-alpha; margin: 4pt 0 6pt; padding-left: 22pt; }
+ol.items li { margin-bottom: 3pt; }
+dfn { font-style: normal; font-weight: bold; }
+
+table.fees { width: 100%; border-collapse: collapse; margin: 6pt 0 10pt; text-align: left; font-variant-numeric: tabular-nums; break-inside: avoid; }
+table.fees th { text-align: left; font-size: 8pt; text-transform: uppercase; letter-spacing: 0.6pt; font-weight: normal; color: #5c5c5c; border-bottom: 1pt solid #111111; padding: 0 6pt 4pt; }
+table.fees td { border-bottom: 0.5pt solid #e5e5e5; padding: 4pt 6pt; }
+table.fees td.r, table.fees th.r { text-align: right; }
+
+.signatures { break-inside: avoid; margin-top: 26pt; display: grid; grid-template-columns: 1fr 1fr; gap: 34pt; text-align: left; }
+.signatures h3 { font-size: 9pt; letter-spacing: 0.8pt; text-transform: uppercase; margin: 0 0 10pt; color: #111111; }
+pressjet-signature { display: block; width: 210pt; height: 52pt; border-bottom: 1pt solid #111111; background: #f5f5f5; }
+.signatures label { display: block; font-size: 8pt; color: #5c5c5c; margin: 3pt 0 10pt; }
+.signatures input { width: 210pt; height: 18pt; border: none; border-bottom: 0.5pt solid #cfcfcf; font: 10pt Times-Roman; }
+.schedule { break-before: page; }
+.schedule h2 { text-align: center; font-size: 12pt; letter-spacing: 1pt; text-transform: uppercase; color: #111111; margin: 0 0 14pt; }
+</style>
+</head>
+<body>
+<h1>Master Services Agreement</h1>
+<div class="ref">Agreement no. MSA-2026-114 · Effective 1 January 2027</div>
+
+<div class="parties">
+  <p>This Master Services Agreement (the <dfn>“Agreement”</dfn>) is made between <b>Corvid Analytics, Inc.</b>, a Delaware corporation with offices at 1200 Larimer Street, Denver, Colorado 80204 (the <dfn>“Provider”</dfn>), and <b>Lakeside Press Ltd</b>, an Ohio limited company with offices at 900 Harbor Avenue, Unit 4, Cleveland, Ohio 44114 (the <dfn>“Client”</dfn>). The Provider and the Client are each a <dfn>“Party”</dfn> and together the <dfn>“Parties”</dfn>.</p>
+</div>
+
+<div class="recitals">
+  <p>The Client operates commercial printing plants and wishes to receive production analytics, dashboards and related support. The Provider develops and operates software for the analysis of production data and is willing to provide those services on the terms below. In consideration of the mutual promises in this Agreement, the Parties agree as follows.</p>
+</div>
+
+<ol class="clauses">
+  <li>
+    <h2>Definitions</h2>
+    <ol class="sub">
+      <li><dfn>“Services”</dfn> means the hosted analytics platform, the implementation services and the support described in Schedule A, together with any further services the Parties agree in a statement of work.</li>
+      <li><dfn>“Client Data”</dfn> means all data, including press telemetry, job tickets, schedules and personal information about the Client’s employees, that the Client or its users submit to the Services.</li>
+      <li><dfn>“Confidential Information”</dfn> means any information disclosed by one Party to the other that is marked confidential or that a reasonable person would understand to be confidential, including pricing, product plans and Client Data.</li>
+      <li><dfn>“Business Day”</dfn> means a day other than a Saturday, Sunday or public holiday in the State of Ohio.</li>
+    </ol>
+  </li>
+  <li>
+    <h2>Services</h2>
+    <ol class="sub">
+      <li>The Provider shall provide the Services with reasonable skill and care, in accordance with good industry practice and the service levels in Schedule A.</li>
+      <li>The Provider may change the Services from time to time, provided that no change materially reduces the functionality, security or performance of the Services during the current term. The Provider shall give the Client at least thirty days’ written notice of any change that requires action from the Client.</li>
+      <li>The Client shall:
+        <ol class="items">
+          <li>provide the Provider with timely access to the data sources, systems and personnel reasonably required for implementation;</li>
+          <li>ensure that its users keep their access credentials secure and do not share accounts;</li>
+          <li>use the Services only in accordance with this Agreement and applicable law; and</li>
+          <li>promptly notify the Provider of any unauthorised use of the Services that comes to its attention.</li>
+        </ol>
+      </li>
+    </ol>
+  </li>
+  <li>
+    <h2>Fees and payment</h2>
+    <ol class="sub">
+      <li>The Client shall pay the fees set out below. Subscription fees are invoiced annually in advance; implementation fees are invoiced on the milestones stated.
+        <table class="fees">
+          <thead><tr><th>Item</th><th>Basis</th><th class="r">Amount (USD)</th></tr></thead>
+          <tbody>
+            <tr><td>Platform subscription, three plants</td><td>per year</td><td class="r">54,000.00</td></tr>
+            <tr><td>Additional plant</td><td>per plant, per year</td><td class="r">16,500.00</td></tr>
+            <tr><td>Implementation, phase 1 (data connection)</td><td>on acceptance</td><td class="r">12,000.00</td></tr>
+            <tr><td>Implementation, phase 2 (dashboards and training)</td><td>on acceptance</td><td class="r">9,500.00</td></tr>
+            <tr><td>Additional consulting</td><td>per day</td><td class="r">1,450.00</td></tr>
+          </tbody>
+        </table>
+      </li>
+      <li>Invoices are payable within thirty days of receipt. Undisputed amounts not paid when due bear interest at one percent per month or the maximum rate permitted by law, whichever is lower.</li>
+      <li>Fees exclude sales, use and similar taxes, which the Client shall pay except for taxes on the Provider’s net income.</li>
+      <li>The Provider may increase subscription fees on each anniversary of the Effective Date by no more than the percentage increase in the Consumer Price Index over the preceding twelve months, with sixty days’ written notice.</li>
+    </ol>
+  </li>
+  <li>
+    <h2>Data protection and security</h2>
+    <ol class="sub">
+      <li>The Client owns all Client Data. The Provider shall process Client Data only to provide the Services and as instructed in writing by the Client.</li>
+      <li>The Provider shall maintain administrative, physical and technical safeguards designed to protect Client Data, including encryption in transit and at rest, role-based access control, and annual independent penetration testing. A summary of the most recent test shall be provided to the Client on request.</li>
+      <li>The Provider shall notify the Client without undue delay, and in any event within forty-eight hours, after becoming aware of a breach of security leading to the accidental or unlawful destruction, loss, alteration, unauthorised disclosure of, or access to, Client Data.</li>
+      <li>On termination, the Provider shall make Client Data available for export in a commonly used, machine-readable format for sixty days, and shall then delete it, except where retention is required by law.</li>
+    </ol>
+  </li>
+  <li>
+    <h2>Confidentiality</h2>
+    <ol class="sub">
+      <li>Each Party shall keep the other Party’s Confidential Information confidential, use it only to perform this Agreement, and disclose it only to its employees, contractors and advisers who need to know it and are bound by obligations of confidentiality no less protective than these.</li>
+      <li>These obligations do not apply to information that is or becomes public through no fault of the receiving Party, that the receiving Party already lawfully held, that it develops independently, or that it must disclose by law, provided that it gives the disclosing Party prompt notice where legally permitted.</li>
+      <li>This clause survives termination of the Agreement for five years.</li>
+    </ol>
+  </li>
+  <li>
+    <h2>Warranties and liability</h2>
+    <ol class="sub">
+      <li>Each Party warrants that it has full power and authority to enter into this Agreement. The Provider warrants that the Services will perform materially in accordance with their documentation.</li>
+      <li>Except as expressly stated in this Agreement, the Services are provided “as is”, and all other warranties, express or implied, including warranties of merchantability and fitness for a particular purpose, are excluded to the fullest extent permitted by law.</li>
+      <li>Neither Party’s total liability arising out of or in connection with this Agreement shall exceed the fees paid or payable by the Client in the twelve months preceding the event giving rise to the claim. Neither Party shall be liable for loss of profits, loss of business or indirect or consequential loss.</li>
+      <li>The limits in clause 6.3 do not apply to liability for death or personal injury caused by negligence, fraud, breach of clause 5, or the Client’s obligation to pay fees.</li>
+    </ol>
+  </li>
+  <li>
+    <h2>Term and termination</h2>
+    <ol class="sub">
+      <li>This Agreement begins on the Effective Date and continues for an initial term of three years. It renews automatically for successive one-year terms unless either Party gives at least ninety days’ written notice before the end of the current term.</li>
+      <li>Either Party may terminate this Agreement immediately by written notice if the other Party commits a material breach that is not remedied within thirty days of written notice describing the breach, or becomes insolvent.</li>
+      <li>On termination, all fees accrued up to the date of termination become payable, and clauses 4.4, 5, 6 and 8 survive.</li>
+    </ol>
+  </li>
+  <li>
+    <h2>General</h2>
+    <ol class="sub">
+      <li>This Agreement, with its schedules, is the entire agreement between the Parties and supersedes all prior proposals and understandings relating to its subject matter.</li>
+      <li>No amendment is effective unless in writing and signed by authorised representatives of both Parties. No failure or delay in exercising a right operates as a waiver of it.</li>
+      <li>Neither Party may assign this Agreement without the other’s prior written consent, which shall not be unreasonably withheld, except to a successor of all or substantially all of its business.</li>
+      <li>This Agreement is governed by the laws of the State of Ohio. The courts of Cuyahoga County, Ohio, have exclusive jurisdiction over any dispute arising from it.</li>
+      <li>Notices shall be in writing and delivered by hand, by courier, or by email with confirmation of receipt, to the addresses stated above or as later notified.</li>
+    </ol>
+  </li>
+</ol>
+
+<p>In witness whereof, the Parties have caused this Agreement to be signed by their duly authorised representatives on the dates below.</p>
+
+<section class="signatures">
+  <div>
+    <h3>Corvid Analytics, Inc.</h3>
+    <pressjet-signature name="provider_signature" aria-label="Provider signature"></pressjet-signature>
+    <label>Signature</label>
+    <input type="text" name="provider_name" aria-label="Provider signatory name" value="Dana Whitfield">
+    <label>Name</label>
+    <input type="text" name="provider_title" aria-label="Provider signatory title" value="Chief Executive Officer">
+    <label>Title</label>
+    <input type="text" name="provider_date" aria-label="Provider signing date">
+    <label>Date</label>
+  </div>
+  <div>
+    <h3>Lakeside Press Ltd</h3>
+    <pressjet-signature name="client_signature" aria-label="Client signature"></pressjet-signature>
+    <label>Signature</label>
+    <input type="text" name="client_name" aria-label="Client signatory name">
+    <label>Name</label>
+    <input type="text" name="client_title" aria-label="Client signatory title">
+    <label>Title</label>
+    <input type="text" name="client_date" aria-label="Client signing date">
+    <label>Date</label>
+  </div>
+</section>
+
+<section class="schedule">
+  <h2>Schedule A · Service levels</h2>
+  <table class="fees">
+    <thead><tr><th>Measure</th><th>Commitment</th><th class="r">Service credit</th></tr></thead>
+    <tbody>
+      <tr><td>Platform availability, per calendar month</td><td>99.9%</td><td class="r">5% of monthly fee per 0.1% below</td></tr>
+      <tr><td>Response to a critical incident (production dashboards unavailable)</td><td>30 minutes, 24 × 7</td><td class="r">2% per hour late</td></tr>
+      <tr><td>Response to a major incident (a plant’s data delayed over 2 hours)</td><td>2 hours, Business Days</td><td class="r">1% per hour late</td></tr>
+      <tr><td>Response to a minor request</td><td>1 Business Day</td><td class="r">none</td></tr>
+      <tr><td>Data freshness, press telemetry</td><td>under 5 minutes, 95% of the time</td><td class="r">2% of monthly fee</td></tr>
+    </tbody>
+  </table>
+  <p>Availability excludes scheduled maintenance announced at least five Business Days in advance and performed between 22:00 and 04:00 Eastern Time, up to eight hours per month. Service credits are the Client’s sole remedy for failure to meet a service level, are capped at 25% of the monthly fee, and must be claimed within thirty days of the end of the month concerned.</p>
+  <p>The Provider shall report performance against these service levels within ten Business Days of the end of each month, with the cause and remedy of every critical or major incident.</p>
+</section>
+</body>
+</html>

@@ -1,0 +1,84 @@
+{
+  "html": [
+    {
+      "id": "invoice",
+      "title": "Invoice",
+      "tests": "60 line items across pages, repeated table header, totals that never split",
+      "file": "invoice.html.txt"
+    },
+    {
+      "id": "quarterly-report",
+      "title": "Quarterly report",
+      "tests": "Contents with page numbers, charts, footnotes, running headers, landscape appendix",
+      "file": "quarterly-report.html.txt"
+    },
+    {
+      "id": "contract",
+      "title": "Service contract",
+      "tests": "Justified hyphenated text, numbered clauses, widows and orphans, signature fields",
+      "file": "contract.html.txt"
+    },
+    {
+      "id": "intake-form",
+      "title": "Fillable form",
+      "tests": "Text fields, checkboxes, radio groups and dropdowns become a fillable PDF",
+      "file": "intake-form.html.txt"
+    },
+    {
+      "id": "badge-sheet",
+      "title": "Badge sheet",
+      "tests": "Exact grid on A4, crop marks, gradients, rounded corners, long names cut with an ellipsis",
+      "file": "badge-sheet.html.txt"
+    },
+    {
+      "id": "resume",
+      "title": "Résumé",
+      "tests": "Two-column grid, balanced headings, old-style figures, clamped summaries",
+      "file": "resume.html.txt"
+    },
+    {
+      "id": "field-guide",
+      "title": "Field guide",
+      "tests": "Paged media: running chapter titles, footnotes, cross-references, mixed page sizes",
+      "file": "field-guide.html.txt"
+    }
+  ],
+  "json": [
+    {
+      "id": "invoice-detailed",
+      "title": "Wholesale invoice",
+      "tests": "One table bound to 40 records, header repeated per page, Code 128 and payment QR",
+      "dir": "invoice-detailed"
+    },
+    {
+      "id": "sales-dashboard",
+      "title": "Sales dashboard",
+      "tests": "Line, bar, stacked and scatter charts bound to data, KPI tiles, landscape page",
+      "dir": "sales-dashboard"
+    },
+    {
+      "id": "shipping-label",
+      "title": "Shipping labels",
+      "tests": "One 4×6 in label per record, Data Matrix routing code, Code 128 tracking barcode",
+      "dir": "shipping-label"
+    },
+    {
+      "id": "event-ticket",
+      "title": "Event tickets",
+      "tests": "One ticket per record, venue photo, tear-off stub with QR and barcode",
+      "dir": "event-ticket"
+    },
+    {
+      "id": "annual-report",
+      "title": "Annual report",
+      "tests": "Photo cover, area and stacked charts, financial tables, running header",
+      "dir": "annual-report"
+    },
+    {
+      "id": "name-badges",
+      "title": "Conference badges",
+      "tests": "Six badges per A4 sheet with flex wrap, portraits for speakers, check-in QR",
+      "dir": "name-badges"
+    }
+  ]
+}

@@ -161,16 +161,17 @@ PDF/UA output uses tagged link annotations. PDF/UA-2 internal links target headi
 
 ## Generated content for paged documents
 
-Open the [paged-media sample in the Playground](https://pressjet.dev/playground/?example=paged-media#paged-media)
-to render a field guide with a running heading, a same-page footnote, generated links
-and a landscape appendix. Edit the headings or insert a page before the specifications
-to see the running headings and references update. Open the rendered PDF to follow the links.
-Use **Open your HTML** to try another self-contained HTML file. The Playground renders it
-in the browser. You can also <a href="https://pressjet.dev/assets/samples/paged-media.html.txt" download="paged-media.html">download the sample HTML</a>
+Open the [field guide in the Playground](https://pressjet.dev/playground/?mode=html&example=field-guide)
+to render an A5 manual with roman-numbered front matter, a generated contents page, running
+chapter titles, footnotes, "see page" references, chapters that start on a right-hand page and a
+landscape specification sheet. Rename a chapter or add a paragraph and watch the contents, the
+references and the blank pages follow. Use **Open file** to try your own self-contained HTML; the
+Playground renders it in the browser. You can also
+<a href="https://pressjet.dev/assets/playground/examples/html/field-guide.html.txt" download="field-guide.html">download the sample HTML</a>
 and render it locally:
 
 ```bash
-pressjet render paged-media.html -o guide.pdf
+pressjet render field-guide.html -o guide.pdf
 ```
 
 Use `string-set` on a block heading and `string()` in a page margin box. The string can
