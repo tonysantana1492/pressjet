@@ -5784,3 +5784,136 @@ fn tenancy_refuses_to_start_without_a_local_database_and_a_sound_admin_token() {
 
     std::fs::remove_dir_all(&directory).ok();
 }
+
+/// A `/v1/generate` body with photos as base64, a data URL and a PNG: more than one kilobyte.
+fn photo_document() -> Value {
+    let first = include_bytes!("../../../web/assets/samples/invoice-batch-first.jpg");
+    let last = include_bytes!("../../../web/assets/samples/invoice-batch-last.jpg");
+    let image = |src: String| {
+        json!({"type": "image", "properties": {"src": src, "style": {"width": 160, "height": 90}},
+            "children": []})
+    };
+    let page =
+        |children: Vec<Value>| json!({"type": "page", "properties": {}, "children": children});
+
+    json!({"version": 1, "layout": {"type": "document", "properties": {"title": "Photos"},
+    "children": [
+        page(vec![image(STANDARD.encode(first)), image(STANDARD.encode(last))]),
+        page(vec![
+            image(format!("data:image/jpeg;base64,{}", STANDARD.encode(first))),
+            image(STANDARD.encode(png(40, 30))),
+            json!({"type": "text", "properties": {}, "children": ["After the photos"]}),
+        ]),
+    ]}})
+}
+
+/// The PDF without the identifiers krilla derives from the bytes it wrote.
+fn without_ids(pdf: &[u8]) -> Vec<u8> {
+    let mut text = pdf.to_vec();
+    for (open, close) in
+        [(&b"/ID["[..], &b"]"[..]), (b"<xmpMM:InstanceID>", b"<"), (b"<xmpMM:DocumentID>", b"<")]
+    {
+        if let Some(start) = text.windows(open.len()).position(|window| window == open)
+            && let Some(length) =
+                text[start + open.len()..].windows(close.len()).position(|window| window == close)
+        {
+            text.drain(start + open.len()..start + open.len() + length);
+        }
+    }
+    text
+}
+
+#[test]
+fn spooled_requests_render_the_pdf_a_request_held_in_memory_renders() {
+    let held = Server::start(&[("PRESSJET_SPOOL_BYTES", "0")]);
+    let spooled = Server::start(&[("PRESSJET_SPOOL_BYTES", "1024")]);
+    let document = photo_document();
+
+    let in_memory = held.post("/v1/generate", &document);
+    let from_file = spooled.post("/v1/generate", &document);
+
+    assert_eq!(in_memory.status, 200, "{}", String::from_utf8_lossy(&in_memory.body));
+    assert_eq!(from_file.status, 200, "{}", String::from_utf8_lossy(&from_file.body));
+    assert_eq!(from_file.body.len(), in_memory.body.len());
+    assert_eq!(without_ids(&from_file.body), without_ids(&in_memory.body));
+
+    // The same request again is answered from the cache, as one held in memory is.
+    let again = spooled.post("/v1/generate", &document);
+    assert_eq!(again.header("x-pressjet-served"), "cache");
+    assert_eq!(again.body, from_file.body);
+}
+
+#[test]
+fn spooled_requests_are_refused_as_requests_held_in_memory_are() {
+    let held = Server::start(&[("PRESSJET_SPOOL_BYTES", "0")]);
+    let spooled = Server::start(&[("PRESSJET_SPOOL_BYTES", "1024")]);
+    let headers =
+        [("authorization", &*format!("Bearer {KEY}")), ("content-type", "application/json")];
+    let refusal = |server: &Server, body: &[u8]| {
+        let reply = server.request("POST", "/v1/generate", Some(body), &headers);
+        (reply.status, reply.json()["code"].clone(), reply.json()["detail"].clone())
+    };
+
+    let not_json = format!("{{\"version\": 1, \"layout\": \"{}", "x".repeat(4000));
+    assert_eq!(refusal(&spooled, not_json.as_bytes()), refusal(&held, not_json.as_bytes()));
+
+    let mut unknown = photo_document();
+    unknown["surprise"] = json!(true);
+    let unknown = unknown.to_string();
+    assert_eq!(refusal(&spooled, unknown.as_bytes()), refusal(&held, unknown.as_bytes()));
+
+    let mut broken = photo_document();
+    broken["layout"]["children"][0]["children"][0]["properties"]["src"] =
+        json!(format!("{}*", "A".repeat(4999)));
+    let broken = broken.to_string();
+    let (status, ..) = refusal(&spooled, broken.as_bytes());
+    assert_eq!(status, 422);
+    assert_eq!(refusal(&spooled, broken.as_bytes()), refusal(&held, broken.as_bytes()));
+
+    let oversized =
+        format!("{{\"version\": 1, \"layout\": \"{}\"}}", "x".repeat(MAXIMUM_REQUEST_BYTES));
+    assert_eq!(refusal(&spooled, oversized.as_bytes()).0, 413);
+}
+
+#[test]
+fn a_ticket_pinned_to_a_body_opens_it_when_the_body_is_spooled() {
+    let directory =
+        std::env::temp_dir().join(format!("pressjet-spool-tickets-{}", std::process::id()));
+    std::fs::create_dir_all(&directory).expect("a directory");
+    let file = directory.join("keys.json");
+    let (backend, backend_entry) = new_key(&["--id", "backend"]);
+    std::fs::write(&file, json!({ "keys": [&backend_entry] }).to_string()).expect("the key file");
+    let server = Server::start(&[
+        ("PRESSJET_API_KEYS_FILE", file.to_str().expect("a path")),
+        ("PRESSJET_TICKET_KEYS", &ticket_key()),
+        ("PRESSJET_SPOOL_BYTES", "1024"),
+    ]);
+
+    let issued = server.post_as(
+        &backend,
+        "/v1/tickets",
+        &json!({"version": 1, "operation": "generate", "body": photo_document(), "expiresIn": 120}),
+        &[],
+    );
+    assert_eq!(issued.status, 201, "{}", String::from_utf8_lossy(&issued.body));
+    let answer = issued.json();
+    let ticket = format!("Bearer {}", answer["ticket"].as_str().expect("a ticket"));
+    let body = answer["body"].as_str().expect("the body to send").to_owned();
+    let send = |body: &[u8]| {
+        server.request(
+            "POST",
+            "/v1/generate",
+            Some(body),
+            &[("authorization", &ticket), ("content-type", "application/json")],
+        )
+    };
+
+    let changed = body.replacen('{', "{ ", 1);
+    let refused = send(changed.as_bytes());
+    assert_eq!((refused.status, refused.json()["code"].clone()), (403, json!("ticket_mismatch")));
+
+    let pdf = send(body.as_bytes());
+    assert_eq!(pdf.status, 200, "{}", String::from_utf8_lossy(&pdf.body));
+    assert!(pdf.body.starts_with(b"%PDF-"));
+    let _ = std::fs::remove_dir_all(directory);
+}

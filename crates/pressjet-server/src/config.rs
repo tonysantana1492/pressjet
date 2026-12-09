@@ -118,6 +118,10 @@ pub struct Config {
     /// 501. It travels to the worker with each signing job only.
     pub signing_keys: Option<Arc<Vec<u8>>>,
     pub html_socket: Option<PathBuf>,
+    /// Where `/v1/generate` bodies of at least `spool_bytes` are written while they arrive
+    /// (see `spool`); `None` keeps every body in memory.
+    pub spool_dir: Option<PathBuf>,
+    pub spool_bytes: usize,
     pub signatures: SignatureServices,
     /// Where durable jobs keep their PDFs, and for how long.
     pub artifacts: artifact::Settings,
@@ -625,6 +629,15 @@ fn read_modes(authenticated: bool, signs: bool) -> Result<Config, String> {
         signer: if signs { signer()? } else { None },
         signing_keys: None,
         html_socket: env::var_os("PRESSJET_HTML_SOCKET").map(PathBuf::from),
+        spool_dir: match integer("PRESSJET_SPOOL_BYTES", MIB, 0, 4096 * MIB)? {
+            0 => None,
+            _ => Some(
+                env::var_os("PRESSJET_SPOOL_DIR")
+                    .filter(|path| !path.is_empty())
+                    .map_or_else(env::temp_dir, PathBuf::from),
+            ),
+        },
+        spool_bytes: integer("PRESSJET_SPOOL_BYTES", MIB, 0, 4096 * MIB)?,
         signatures: signature_services()?,
         artifacts: artifact::Settings::default(),
     })

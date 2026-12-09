@@ -11,21 +11,25 @@
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::hash::{DefaultHasher, Hash, Hasher};
-use std::io::Write;
-use std::sync::Arc;
+use std::io::{self, Write};
+use std::ops::Range;
 
 use krilla::image::{BitsPerComponent, CustomImage, Image, ImageColorspace};
+
+use crate::images::ImageData;
 use lopdf::xref::{XrefEntry, XrefType};
 
 /// The first half of every placeholder's pixels. The second half is a hash of the JPEG.
 const MAGIC: [u8; 8] = *b"PJ\x00jpeg\x01";
 const PLACEHOLDER_WIDTH: u32 = 16;
+/// How far into a JPEG its frame is looked for: room for EXIF and a colour profile.
+const FRAME_SEARCH_BYTES: usize = 64 * 1024;
 
 type Payload = [u8; 16];
 
 /// What a placeholder stands for.
 struct Entry {
-    data: Arc<Vec<u8>>,
+    data: ImageData,
     width: u32,
     height: u32,
     gray: bool,
@@ -43,7 +47,7 @@ thread_local! {
 }
 
 /// Runs `render` with JPEG placeholders allowed, then writes the JPEGs into the PDF it returns.
-pub(crate) fn scope(render: impl FnOnce() -> Result<Vec<u8>, String>) -> Result<Vec<u8>, String> {
+pub(crate) fn scope(render: impl FnOnce() -> Result<Vec<u8>, String>) -> Result<Output, String> {
     struct Restore(Option<Registry>);
 
     impl Drop for Restore {
@@ -74,11 +78,15 @@ pub(crate) fn disable() {
 }
 
 /// A placeholder for `data` when a render has opted in and the JPEG can be carried unchanged.
-pub(crate) fn placeholder(data: &Arc<Vec<u8>>, interpolate: bool) -> Option<Image> {
-    let (width, height, gray) = jpeg_frame(data)?;
+pub(crate) fn placeholder(data: &ImageData, interpolate: bool) -> Option<Image> {
+    if !ACTIVE.with(|active| active.borrow().as_ref().is_some_and(|registry| registry.enabled)) {
+        return None;
+    }
+
+    let (width, height, gray) = jpeg_frame(&data.prefix(FRAME_SEARCH_BYTES))?;
     let mut hasher = DefaultHasher::new();
 
-    data.as_slice().hash(&mut hasher);
+    data.hash_identity(&mut hasher);
 
     let mut payload = [0; 16];
     payload[..8].copy_from_slice(&MAGIC);
@@ -90,7 +98,7 @@ pub(crate) fn placeholder(data: &Arc<Vec<u8>>, interpolate: bool) -> Option<Imag
 
         match registry.entries.get(&payload) {
             // Another JPEG with the same hash keeps krilla's own object.
-            Some(entry) if entry.data.as_slice() != data.as_slice() => return None,
+            Some(entry) if !entry.data.same_identity(data) => return None,
             Some(entry) if entry.interpolate != interpolate => return None,
             Some(_) => {}
             None => {
@@ -181,9 +189,9 @@ fn jpeg_frame(data: &[u8]) -> Option<(u32, u32, bool)> {
 }
 
 /// The PDF with every placeholder replaced by the JPEG it names.
-fn finish(pdf: Vec<u8>, mut entries: HashMap<Payload, Entry>) -> Result<Vec<u8>, String> {
+fn finish(pdf: Vec<u8>, entries: HashMap<Payload, Entry>) -> Result<Output, String> {
     if entries.is_empty() {
-        return Ok(pdf);
+        return Ok(Output::Bytes(pdf));
     }
 
     let document = lopdf::Document::load_mem(&pdf).map_err(|_| "The PDF could not be written")?;
@@ -217,12 +225,12 @@ fn finish(pdf: Vec<u8>, mut entries: HashMap<Payload, Entry>) -> Result<Vec<u8>,
     }
 
     if replaced.is_empty() {
-        return Ok(pdf);
+        return Ok(Output::Bytes(pdf));
     }
 
-    match splice(&pdf, &document, &replaced, &mut entries) {
-        Some(spliced) => Ok(spliced),
-        None => rewrite(document, &replaced, &entries),
+    match splice(pdf, &document, &replaced, entries) {
+        Ok(spliced) => Ok(Output::Spliced(spliced)),
+        Err((_, entries)) => rewrite(document, &replaced, &entries).map(Output::Bytes),
     }
 }
 
@@ -238,15 +246,114 @@ fn image_dictionary(entry: &Entry) -> String {
     )
 }
 
-/// Copies the PDF in order, writing each JPEG in place of its placeholder and releasing it, then
-/// writes the cross-reference table again. `None` when the file is not laid out as krilla
-/// writes it: one cross-reference table, every object listed in it and none compressed.
+/// A finished PDF: in memory, or the small PDF krilla wrote with the JPEGs to put in place of its
+/// placeholders, written in order to any output (see [`Output::write_to`]).
+pub enum Output {
+    Bytes(Vec<u8>),
+    Spliced(Splice),
+}
+
+impl Output {
+    /// The PDF's length in bytes, known before it is written.
+    pub fn len(&self) -> usize {
+        match self {
+            Output::Bytes(bytes) => bytes.len(),
+            Output::Spliced(splice) => splice.length,
+        }
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.len() == 0
+    }
+
+    /// Writes the PDF. A spliced PDF writes each JPEG, decoding it from its request's text if it
+    /// is still there, and releases it once written.
+    pub fn write_to(self, output: &mut impl Write) -> io::Result<()> {
+        match self {
+            Output::Bytes(bytes) => output.write_all(&bytes),
+            Output::Spliced(splice) => splice.write_to(output),
+        }
+    }
+
+    /// The PDF in memory.
+    pub fn into_bytes(self) -> Result<Vec<u8>, String> {
+        match self {
+            Output::Bytes(bytes) => Ok(bytes),
+            Output::Spliced(splice) => {
+                let mut bytes = Vec::with_capacity(splice.length);
+                splice.write_to(&mut bytes).map_err(|_| "Invalid binary content".to_string())?;
+                Ok(bytes)
+            }
+        }
+    }
+}
+
+/// How the small PDF krilla wrote becomes the PDF: its parts in order, each JPEG in place of its
+/// placeholder, then a new cross-reference table.
+pub struct Splice {
+    pdf: Vec<u8>,
+    parts: Vec<Part>,
+    entries: HashMap<Payload, Entry>,
+    /// How many objects still name each JPEG, so it is released after its last one.
+    remaining: HashMap<Payload, usize>,
+    /// The cross-reference table, the trailer and the end of the file.
+    tail: Vec<u8>,
+    length: usize,
+}
+
+enum Part {
+    Copy(Range<usize>),
+    Image { header: String, payload: Payload },
+}
+
+const END_OF_IMAGE: &[u8] = b"\nendstream\nendobj\n";
+
+impl Splice {
+    fn write_to(mut self, output: &mut impl Write) -> io::Result<()> {
+        for part in std::mem::take(&mut self.parts) {
+            match part {
+                Part::Copy(range) => output.write_all(&self.pdf[range])?,
+                Part::Image { header, payload } => {
+                    output.write_all(header.as_bytes())?;
+                    self.entries[&payload].data.write_to(output)?;
+                    output.write_all(END_OF_IMAGE)?;
+
+                    let left = self.remaining.entry(payload).or_default();
+                    *left = left.saturating_sub(1);
+                    if *left == 0 {
+                        self.entries.remove(&payload);
+                    }
+                }
+            }
+        }
+        output.write_all(&self.tail)
+    }
+}
+
+/// Plans the PDF krilla wrote with each JPEG in place of its placeholder and a new
+/// cross-reference table. `None` when the file is not laid out as krilla writes it: one
+/// cross-reference table, every object listed in it and none compressed.
 fn splice(
+    pdf: Vec<u8>,
+    document: &lopdf::Document,
+    replaced: &HashMap<u32, Payload>,
+    entries: HashMap<Payload, Entry>,
+) -> Result<Splice, (Vec<u8>, HashMap<Payload, Entry>)> {
+    match plan(&pdf, document, replaced, &entries) {
+        Some((parts, remaining, tail, length)) => {
+            Ok(Splice { pdf, parts, entries, remaining, tail, length })
+        }
+        None => Err((pdf, entries)),
+    }
+}
+
+#[allow(clippy::type_complexity)]
+fn plan(
     pdf: &[u8],
     document: &lopdf::Document,
     replaced: &HashMap<u32, Payload>,
-    entries: &mut HashMap<Payload, Entry>,
-) -> Option<Vec<u8>> {
+    entries: &HashMap<Payload, Entry>,
+) -> Option<(Vec<Part>, HashMap<Payload, usize>, Vec<u8>, usize)> {
     let table = &document.reference_table;
 
     if !matches!(table.cross_reference_type, XrefType::CrossReferenceTable)
@@ -271,74 +378,53 @@ fn splice(
     let xref = document.xref_start;
     let trailer = xref + find(pdf.get(xref..)?, b"trailer")?;
     let tail_start = trailer + find(pdf.get(trailer..)?, b"startxref")?;
+    let first = objects.first()?.0;
 
-    if objects.first()?.0 == 0 || objects.last()?.0 >= xref {
+    if first == 0 || objects.last()?.0 >= xref {
         return None;
     }
 
-    // Writes counted ahead, so the output is allocated once at its final size.
-    let mut headers = HashMap::with_capacity(replaced.len());
-    let mut length = objects.first()?.0 + (tail_start - trailer) + 64 + 20 * size as usize;
-
-    for (index, &(offset, id)) in objects.iter().enumerate() {
-        let end = objects.get(index + 1).map_or(xref, |next| next.0);
-
-        length += match replaced.get(&id) {
-            Some(payload) => {
-                let header =
-                    format!("{id} 0 obj\n{}\nstream\n", image_dictionary(&entries[payload]));
-                let written =
-                    header.len() + entries[payload].data.len() + "\nendstream\nendobj\n".len();
-
-                headers.insert(id, header);
-                written
-            }
-            None => end.checked_sub(offset)?,
-        };
-    }
-
-    // How many objects still name each JPEG, so it is released after its last one.
-    let mut remaining: HashMap<Payload, usize> = HashMap::new();
-    for payload in replaced.values() {
-        *remaining.entry(*payload).or_default() += 1;
-    }
-
-    let mut output = Vec::with_capacity(length);
+    let mut parts = Vec::with_capacity(objects.len() + 1);
     let mut offsets = vec![0usize; size as usize];
+    let mut remaining: HashMap<Payload, usize> = HashMap::new();
+    let mut written = first;
 
-    output.extend_from_slice(&pdf[..objects.first()?.0]);
+    parts.push(Part::Copy(0..first));
 
     for (index, &(offset, id)) in objects.iter().enumerate() {
         let end = objects.get(index + 1).map_or(xref, |next| next.0);
 
-        offsets[id as usize] = output.len();
-
+        offsets[id as usize] = written;
         match replaced.get(&id) {
             Some(payload) => {
-                output.extend_from_slice(headers[&id].as_bytes());
-                output.extend_from_slice(&entries[payload].data);
-                output.extend_from_slice(b"\nendstream\nendobj\n");
+                let entry = entries.get(payload)?;
+                let header = format!("{id} 0 obj\n{}\nstream\n", image_dictionary(entry));
 
-                let left = remaining.get_mut(payload)?;
-                *left -= 1;
-                if *left == 0 {
-                    entries.remove(payload);
+                written += header.len() + entry.data.len() + END_OF_IMAGE.len();
+                *remaining.entry(*payload).or_default() += 1;
+                parts.push(Part::Image { header, payload: *payload });
+            }
+            None => {
+                written += end.checked_sub(offset)?;
+                // Neighbouring copies are written as one.
+                match parts.last_mut() {
+                    Some(Part::Copy(range)) if range.end == offset => range.end = end,
+                    _ => parts.push(Part::Copy(offset..end)),
                 }
             }
-            None => output.extend_from_slice(&pdf[offset..end]),
         }
     }
 
-    let start = output.len();
-
-    write!(output, "xref\n0 {size}\n0000000000 65535 f\r\n").ok()?;
+    let mut tail = Vec::with_capacity(32 + 20 * size as usize + (tail_start - trailer));
+    write!(tail, "xref\n0 {size}\n0000000000 65535 f\r\n").ok()?;
     for offset in &offsets[1..] {
-        write!(output, "{offset:010} 00000 n\r\n").ok()?;
+        write!(tail, "{offset:010} 00000 n\r\n").ok()?;
     }
-    output.extend_from_slice(&pdf[trailer..tail_start]);
-    write!(output, "startxref\n{start}\n%%EOF").ok()?;
+    tail.extend_from_slice(&pdf[trailer..tail_start]);
+    write!(tail, "startxref\n{written}\n%%EOF").ok()?;
 
-    Some(output)
+    let length = written + tail.len();
+    Some((parts, remaining, tail, length))
 }
 
 /// The general path: replaces each placeholder in the parsed document and writes it again.
@@ -367,7 +453,8 @@ fn rewrite(
         }
         dictionary.set("BitsPerComponent", 8);
 
-        let stream = Stream::new(dictionary, entry.data.as_ref().clone()).with_compression(false);
+        let bytes = entry.data.bytes()?;
+        let stream = Stream::new(dictionary, bytes.as_ref().clone()).with_compression(false);
         document.objects.insert((id, 0), Object::Stream(stream));
     }
 

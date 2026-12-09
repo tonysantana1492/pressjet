@@ -180,7 +180,7 @@ impl Renderer {
         self.check_bytes([total, self.fonts.byte_len()])?;
         let reference = format!("pressjet-resource:{}", self.images.len());
         self.references.insert(name.to_owned(), reference.clone());
-        self.images.insert(reference.clone(), Arc::new(bytes));
+        self.images.insert(reference.clone(), Arc::new(bytes).into());
         self.image_bytes = total;
         Ok(reference)
     }

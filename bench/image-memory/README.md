@@ -23,7 +23,28 @@ finished PDF. This branch releases the request in each process once it has been 
 decodes the photos one by one and drops their text, writes each JPEG into the finished PDF
 itself instead of through krilla, and returns large blocks to the system as they are freed.
 
-What remains is the hand-over: the HTTP process holds the whole request while the worker reads
-and parses it.
+## Streaming renders
 
-Files: `beta-12-2026-12-09.jsonl` (the released image, text and images), `branch-2026-12-09.jsonl`.
+From `perf/streaming-requests` on, a `/v1/generate` body of 1 MiB or more is written to a file as
+it arrives, the worker maps it and leaves each base64 photo in it until the photo is written into
+the PDF, the worker writes the PDF straight to the HTTP process, and the HTTP process keeps the
+answer in a file. The container's total then mixes two kinds of memory, so `private_memory.py`
+reports them apart: private (anonymous) memory, which the processes own, and page cache, which
+holds the request and the answer and which the kernel reclaims under pressure.
+
+| Pages with a photo | PDF | Private memory | Page cache | Total | CPU |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 | 0.12 MiB | 4.0 MiB | 0.0 MiB | 6.2 MiB | — |
+| 50 | 5.8 MiB | 4.7 MiB | 12.8 MiB | 19.6 MiB | — |
+| 100 | 11.7 MiB | 5.5 MiB | 25.0 MiB | 32.6 MiB | — |
+| 200 | 23.5 MiB | 6.5 MiB | 52.4 MiB | 62.2 MiB | — |
+| 500 | 58.8 MiB | 10.6 MiB | 137.0 MiB | 153.1 MiB | 609 ms |
+
+For comparison, Beta 12's 500 photos were about 500 MiB of private memory and 1,560 ms of CPU,
+and the first branch's 164 MiB and 1,210 ms. Text-only documents are unchanged (500 pages: about
+10 MiB, 90 ms of CPU). Wall-clock times on the measuring machine varied with other load, so CPU
+time is the figure to compare.
+
+Files: `beta-12-2026-12-09.jsonl` (the released image, text and images),
+`branch-2026-12-09.jsonl` (the first branch), `streaming-2026-12-09.jsonl` (this one: private
+memory by size, text-only runs, and the 500-photo run with CPU).

@@ -415,6 +415,8 @@ impl App {
             format: crate::pool::Format::Mcp,
             certify: false,
             engine: None,
+            spool: None,
+            strip_storage: false,
         };
         let quota = self.reserve_quota(key)?;
         let tenant = crate::pool::Tenant::new(&key.id, self.running_share());
