@@ -280,6 +280,22 @@ fn tears_row(row: &Node, cut: &Cut) -> bool {
     staying > 0 && staying < cells
 }
 
+/// Whether a view's cut keeps nothing on this page but copies of repeated nodes that keep with
+/// the next one, as a table's header row does in HTML: Chromium does not leave a table's header
+/// alone at the foot of a page, the first body row stays with it.
+fn keeps_only_leading_repeats(view: &Node, cut: &Cut) -> bool {
+    let Cut::View { plan, .. } = cut else { return false };
+    let leads = |child: &Node| child.is_fixed() && !child.style.absolute && child.keep_with_next;
+
+    plan.fates.iter().any(|fate| matches!(fate, Fate::Repeats))
+        && plan.fates.iter().zip(&view.children).all(|(fate, child)| match fate {
+            Fate::Repeats => leads(child),
+            Fate::MovesOn { .. } => true,
+            Fate::Stays | Fate::Cut(_) => false,
+        })
+        && plan.repeated_after.iter().all(|index| leads(&view.children[*index]))
+}
+
 /// Whether the node starts the next page before anything of it is placed: a forced `break`, or a
 /// node that may not split and does not fit. A margin that does not fit never moves a node: as in
 /// CSS, a margin that meets a page break is dropped. `content_before` says whether content that
@@ -534,11 +550,13 @@ fn plan_fits(
             }
 
             // A cut that keeps nothing here moves the node whole: a text cut above its first
-            // line, or a view whose children all move on. Cutting it would leave an empty
-            // piece on this page and drop its top padding and border on the next.
+            // line, or a view whose children all move on, but for a header row that keeps with
+            // them. Cutting it would leave an empty piece on this page and drop its top padding
+            // and border on the next.
             let emptied = (can_move && matches!(&cut, Cut::Text { kept: 0 }))
                 || (!child.children.is_empty()
-                    && matches!(&cut, Cut::View { plan, .. } if plan.keeps_nothing()));
+                    && matches!(&cut, Cut::View { plan, .. } if plan.keeps_nothing()))
+                || keeps_only_leading_repeats(child, &cut);
 
             let fits_next_page = node_height <= content_area;
             let torn = tears_row(child, &cut) && fits_next_page && page_has_flow;
@@ -2160,6 +2178,71 @@ mod tests {
 
         assert_eq!(moved.children.len(), 2);
         assert!(moved.children.iter().all(|cell| cell.children[0].lines.len() == 1));
+    }
+
+    /// A table view as the HTML compiler writes one: a repeated header row, `count` rows of
+    /// `height` points that do not split, and an optional repeated footer row.
+    fn html_table(count: usize, height: f32, header: Value, footer: Option<Value>) -> Value {
+        let row = |index: usize| {
+            node(
+                "view",
+                json!({ "wrap": false, "role": "row",
+                        "style": { "flexDirection": "row", "height": height } }),
+                vec![text(&format!("Row {index}"))],
+            )
+        };
+        let mut rows = vec![header];
+        rows.extend((1..=count).map(row));
+        rows.extend(footer);
+        node("view", json!({ "role": "table" }), rows)
+    }
+
+    fn band(label: &str, properties: Value) -> Value {
+        let mut properties = properties;
+        properties["role"] = json!("row");
+        properties["fixed"] = json!(true);
+        properties["wrap"] = json!(false);
+        properties["style"] = json!({ "flexDirection": "row", "height": 14 });
+        node("view", properties, vec![text(label)])
+    }
+
+    /// Every text of a page, depth first, in the order the nodes are written.
+    fn deep_texts(page: &LaidPage) -> Vec<String> {
+        fn walk(node: &Node, out: &mut Vec<String>) {
+            if let Some(text) = node.text.as_ref().filter(|_| !node.lines.is_empty()) {
+                out.push(text.spans().iter().map(|span| span.text.as_str()).collect());
+            }
+            for child in &node.children {
+                walk(child, out);
+            }
+        }
+        let mut out = Vec::new();
+        walk(&page.node, &mut out);
+        out
+    }
+
+    /// The rows' labels of each page, in the order they are drawn.
+    fn row_labels(pages: &[LaidPage]) -> Vec<Vec<String>> {
+        pages.iter().map(deep_texts).collect()
+    }
+
+    #[test]
+    fn a_table_header_is_not_left_alone_at_the_foot_of_a_page() {
+        // 28 points remain under the filler: the header fits, the header and a row do not.
+        let header = band("Header", json!({ "keepWithNext": true }));
+        let pages = pages(vec![filler(700.0), html_table(3, 20.0, header, None)]);
+        let labels = row_labels(&pages);
+
+        assert_eq!(labels[0], Vec::<String>::new(), "{labels:?}");
+        assert_eq!(labels[1], ["Header", "Row 1", "Row 2", "Row 3"], "{labels:?}");
+    }
+
+    #[test]
+    fn a_header_without_keep_with_next_still_stays_alone_as_before() {
+        let header = band("Header", json!({}));
+        let pages = pages(vec![filler(700.0), html_table(3, 20.0, header, None)]);
+
+        assert_eq!(row_labels(&pages)[0], ["Header"]);
     }
 
     #[test]
