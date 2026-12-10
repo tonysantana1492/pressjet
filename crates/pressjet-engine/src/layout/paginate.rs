@@ -934,7 +934,9 @@ fn explain(plan: &Plan, nodes: &VecDeque<Node>) {
                 plan.notes.iter().any(|(noted, note)| noted == index && !is_exception(note.reason))
             })
     };
-    let first = decided(flows).or_else(|| decided(|node| !node.is_fixed()));
+    // A grid's place holder stands for no source: it is never reported.
+    let first =
+        decided(flows).or_else(|| decided(|node| !node.is_fixed() && !node.is_place_holder()));
     let rule = |rule: Option<u16>, default: usize| rule.map_or(default, usize::from);
 
     for (index, note) in &plan.notes {
@@ -942,7 +944,9 @@ fn explain(plan: &Plan, nodes: &VecDeque<Node>) {
             continue;
         }
 
-        let Some(node) = nodes.get(*index) else { continue };
+        let Some(node) = nodes.get(*index).filter(|node| !node.is_place_holder()) else {
+            continue;
+        };
 
         crate::inspect::note_break(BreakEntry {
             page: 0,
@@ -3467,6 +3471,29 @@ mod tests {
         let holder = rest.children.iter().find(|item| item.is_place_holder()).expect("a holder");
 
         assert!(!super::has_content(holder) && !super::flows(holder));
+    }
+
+    #[test]
+    fn the_place_of_a_torn_row_item_is_never_reported_as_a_break() {
+        // A plan whose only decided child is a place holder reports nothing: no source drew it.
+        let item = text("A0");
+        let document = build(
+            Some(&node("document", json!({}), vec![node("page", json!({}), vec![item])])),
+            &LIMITS,
+            None,
+        )
+        .expect("a valid layout");
+        let laid = &document.pages[0].node.children[0];
+        let nodes: std::collections::VecDeque<Node> =
+            [crate::layout::grid::place_holder(laid)].into();
+        let ((), recording) = crate::inspect::record(|| {
+            let mut plan = super::Plan::new();
+            plan.fates.push(super::Fate::MovesOn { rearmed: false });
+            plan.note(0, crate::inspect::Reason::NothingLeftHere, 10.0, 20.0);
+            super::explain(&plan, &nodes);
+        });
+
+        assert!(recording.breaks.is_empty(), "{:?}", recording.breaks.len());
     }
 
     #[test]
