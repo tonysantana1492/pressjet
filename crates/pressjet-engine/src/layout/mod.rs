@@ -3405,6 +3405,60 @@ mod chromium_parity {
         assert!(gap >= 0.0, "{gap}");
     }
 
+    /// The pixel line height (rounded ascent + descent + gap) of a family's regular face at
+    /// `pixels` CSS pixels, in CSS pixels.
+    fn pixel_line_height(family: &str, pixels: f32) -> f32 {
+        use crate::fonts::{Family, fonts};
+
+        let fonts = fonts();
+        let family = Family::from_name(family).expect("a family");
+        let (face, _) = fonts.resolve(family, 400.0, false);
+        let (ascent, descent, gap) = super::text::pixel_metrics(&fonts.face(face), pixels * 0.75);
+        (ascent + descent + gap) / 0.75
+    }
+
+    /// Chromium on Linux (Skia over FreeType) rounds the font file's own metrics: hhea, or the
+    /// OS/2 typographic ones when USE_TYPO_METRICS is set. Not the standard-14 substitutes.
+    #[test]
+    fn pixel_line_metrics_round_the_font_file_s_own_metrics() {
+        // hhea ascender, descender, line gap and units per em of each regular face. Archivo
+        // sets USE_TYPO_METRICS, with typographic metrics equal to its hhea ones.
+        let faces = [
+            ("Helvetica", 1854.0, -434.0, 67.0, 2048.0),
+            ("Times-Roman", 1825.0, -443.0, 87.0, 2048.0),
+            ("Courier", 1705.0, -615.0, 0.0, 2048.0),
+            ("Archivo", 878.0, -210.0, 0.0, 1000.0),
+        ];
+        for (family, ascender, descender, gap, units) in faces {
+            for tenths in (60..=360).step_by(5) {
+                let pixels = tenths as f32 / 10.0;
+                let round = |value: f32| (value / units * pixels).round();
+                let expected = round(ascender) + round(-descender) + round(gap);
+                let height = pixel_line_height(family, pixels);
+                assert!((height - expected).abs() < 1e-3, "{family} {pixels}px: {height}");
+            }
+        }
+
+        // The cases the fidelity fixture measured against Chromium (Liberation Sans).
+        assert_eq!(pixel_line_height("Helvetica", 10.5), 12.0);
+        assert_eq!(pixel_line_height("Helvetica", 12.0), 14.0);
+        assert_eq!(pixel_line_height("Times-Roman", 12.0), 15.0);
+    }
+
+    /// DejaVu Sans, the last fallback, rounds its own hhea metrics too: 1901 / -483 / 0.
+    #[test]
+    fn pixel_line_metrics_of_the_symbols_face_are_its_own() {
+        use crate::fonts::{Family, fonts};
+
+        let fonts = fonts();
+        let (sans, _) = fonts.resolve(Family::HELVETICA, 400.0, false);
+        let symbols = fonts.face_for(sans, '\u{2603}').expect("a face for a snowman");
+        assert_ne!(symbols, sans);
+        let (ascent, descent, gap) = super::text::pixel_metrics(&fonts.face(symbols), 10.5 * 0.75);
+
+        assert_eq!((ascent / 0.75, descent / 0.75, gap / 0.75), (10.0, 2.0, 0.0));
+    }
+
     /// A table cell: a text in `column` of an automatic table, 4 pt of padding.
     fn auto_cell(id: &str, column: u8, text: &str) -> serde_json::Value {
         json!({

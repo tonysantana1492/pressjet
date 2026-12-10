@@ -1159,11 +1159,14 @@ fn shape_segment(
 }
 
 /// A face's ascent, descent (positive) and line gap at `size`, in points, each rounded to whole
-/// CSS pixels as Chromium rounds them, so that lines are as far apart as in a browser.
+/// CSS pixels as Chromium rounds them, so that lines are as far apart as in a browser. Chromium
+/// rounds the font file's own metrics, not the standard-14 substitutes in `ascent` and
+/// `descent`.
 pub(super) fn pixel_metrics(face: &crate::fonts::Face, size: f32) -> (f32, f32, f32) {
     const PIXELS: f32 = 4.0 / 3.0;
     let round = |value: f32| (value * size * PIXELS).round() / PIXELS;
-    (round(face.ascent), round(-face.descent), round(face.line_gap))
+    let (ascent, descent, gap) = face.file_metrics;
+    (round(ascent), round(-descent), round(gap))
 }
 
 /// Maps the Unicode break opportunities of the text onto glyph positions.
