@@ -449,7 +449,8 @@ impl Shaped {
             }
             start = end;
         }
-        let breaks = find_breaks(&text, &glyphs, &rules);
+        let breaks =
+            find_breaks(&text, &glyphs, &rules, spans.iter().any(|span| span.pixel_metrics));
         let paragraphs = bidi.map_or_else(Vec::new, |info| info.paragraphs);
 
         let has_leaders = spans.iter().any(|span| span.is_leader());
@@ -1173,7 +1174,12 @@ struct BreakRule {
     word_break: crate::layout::style::WordBreak,
 }
 
-fn find_breaks(text: &str, glyphs: &[Glyph], rules: &[BreakRule]) -> Vec<Opportunity> {
+fn find_breaks(
+    text: &str,
+    glyphs: &[Glyph],
+    rules: &[BreakRule],
+    pixel_metrics: bool,
+) -> Vec<Opportunity> {
     use crate::layout::style::WordBreak;
 
     let mut breaks = Vec::new();
@@ -1181,8 +1187,9 @@ fn find_breaks(text: &str, glyphs: &[Glyph], rules: &[BreakRule]) -> Vec<Opportu
     let rule_at = |offset: usize| rules.iter().find(|rule| rule.bytes.contains(&offset));
 
     // Chromium also breaks after a hyphen between a letter or digit and a digit, as in
-    // "E-302" or "12-34", where Unicode's rules keep the hyphen with the number.
-    let hyphens = text.match_indices('-').filter_map(|(at, _)| {
+    // "E-302" or "12-34", where Unicode's rules keep the hyphen with the number. Only HTML
+    // documents follow it; a native document keeps the number whole.
+    let hyphens = text.match_indices('-').filter(|_| pixel_metrics).filter_map(|(at, _)| {
         let before = text[..at].chars().next_back()?;
         let after = text[at + 1..].chars().next()?;
         (before.is_alphanumeric() && after.is_ascii_digit())
@@ -1303,20 +1310,29 @@ pub(super) mod tests {
         }
     }
 
-    /// The glyph indexes where a line may break in `text`.
-    fn break_glyphs(text: &str) -> Vec<usize> {
-        shaped(text).breaks.iter().map(|opportunity| opportunity.glyph).collect()
+    /// The glyph indexes where a line may break in `text`, set with whole-pixel line metrics
+    /// (as HTML documents are) or without (as native documents are).
+    fn break_glyphs(text: &str, pixel_metrics: bool) -> Vec<usize> {
+        let shaped = Shaped::new(vec![Span { pixel_metrics, ..span(text) }]);
+        shaped.breaks.iter().map(|opportunity| opportunity.glyph).collect()
     }
 
     #[test]
     fn a_line_breaks_after_a_hyphen_before_a_digit() {
-        assert_eq!(break_glyphs("E-302 x"), vec![2, 6]);
-        assert_eq!(break_glyphs("12-34 x"), vec![3, 6]);
+        assert_eq!(break_glyphs("E-302 x", true), vec![2, 6]);
+        assert_eq!(break_glyphs("12-34 x", true), vec![3, 6]);
         // Unicode's own opportunity after a hyphen between letters stays.
-        assert_eq!(break_glyphs("well-known x"), vec![5, 11]);
+        assert_eq!(break_glyphs("well-known x", true), vec![5, 11]);
         // A hyphen at the start or after a space is a sign, and gains none.
-        assert_eq!(break_glyphs("-5 x"), vec![3]);
-        assert_eq!(break_glyphs("a -5 x"), vec![2, 5]);
+        assert_eq!(break_glyphs("-5 x", true), vec![3]);
+        assert_eq!(break_glyphs("a -5 x", true), vec![2, 5]);
+    }
+
+    #[test]
+    fn a_native_document_keeps_a_hyphen_before_a_digit_with_its_number() {
+        assert_eq!(break_glyphs("E-302 x", false), vec![6]);
+        assert_eq!(break_glyphs("12-34 x", false), vec![6]);
+        assert_eq!(break_glyphs("well-known x", false), vec![5, 11]);
     }
 
     fn shaped_hyphens(text: &str, lang: &str, hyphens: Hyphens) -> Shaped {

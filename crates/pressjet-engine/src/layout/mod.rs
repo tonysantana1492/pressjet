@@ -2925,6 +2925,7 @@ mod chromium_parity {
         let pages = pages(html);
         assert!(pages[0][1].starts_with("302 | termination |"), "{pages:#?}");
         assert!(pages[0][2].starts_with("E- | Battery fault"), "{pages:#?}");
+        assert!(pages[0][3].starts_with("401"), "{pages:#?}");
     }
 
     #[test]
