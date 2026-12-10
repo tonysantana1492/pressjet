@@ -309,7 +309,8 @@ class DocumentProperties(TypedDict, total=False):
     than two thirds, as Chromium prints it."""
     lineMetrics: Literal["font", "pixel"]
     """How tall lines are: each font's own ascent, descent and line gap (``font``, the default),
-    or those rounded to whole CSS pixels, as Chromium sets lines (``pixel``)."""
+    or those rounded to whole CSS pixels, as Chromium sets lines (``pixel``). ``pixel`` also
+    allows a line break after a hyphen between a letter or digit and a digit, as Chromium does."""
 
 
 PageSide = Literal["left", "right"]
@@ -394,6 +395,8 @@ class ViewProperties(BlockProperties, total=False):
     that column across every row."""
     sharedColumn: int
     """The content-sized column this child of a row sits in, 0 to 255."""
+    columnSpan: int
+    """How many columns this table cell (role ``cell`` or ``headerCell``) spans, 1 to 64."""
     autoTableColumns: bool
     """Sizes the columns of this view's rows by their narrowest and widest content, as
     Chromium's automatic table layout does."""
@@ -421,6 +424,8 @@ class TextProperties(BlockProperties, total=False):
     """A style for the text's first line, as CSS ``::first-line``."""
     sharedColumn: int
     """The content-sized column this child of a row sits in, 0 to 255."""
+    columnSpan: int
+    """How many columns this table cell (role ``cell`` or ``headerCell``) spans, 1 to 64."""
     href: str
     pageNumberText: str
     keepTogether: bool
