@@ -297,6 +297,8 @@ pub struct Style {
     pub align_items: Align,
     pub align_self: Option<Align>,
     pub justify_content: Align,
+    /// Whether the style sets `justifyContent`: a grid tells CSS's `normal` from `start` by it.
+    pub justify_content_set: bool,
     pub flex_grow: f32,
     pub flex_shrink: f32,
     pub flex_basis: Option<Length>,
@@ -394,6 +396,7 @@ impl Default for Style {
             align_items: Align::Stretch,
             align_self: None,
             justify_content: Align::Start,
+            justify_content_set: false,
             flex_grow: 0.0,
             flex_shrink: 1.0,
             flex_basis: None,
@@ -655,7 +658,10 @@ impl Style {
             }
             "alignSelf" => self.align_self = align(value),
             "alignItems" => self.align_items = align(value).unwrap_or(Align::Stretch),
-            "justifyContent" => self.justify_content = align(value).unwrap_or(Align::Start),
+            "justifyContent" => {
+                self.justify_content = align(value).unwrap_or(Align::Start);
+                self.justify_content_set = true;
+            }
             "gap" => {
                 let parts = parts(value);
                 let row = parts.first().and_then(|part| length_text(part, container));

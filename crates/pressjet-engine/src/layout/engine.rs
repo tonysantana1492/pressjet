@@ -128,7 +128,7 @@ fn taffy_style(style: &Style) -> TaffyStyle {
         super::grid::apply(grid, &mut taffy);
     }
     if style.display == Flow::Grid {
-        super::grid::contain(&mut taffy);
+        super::grid::contain(style, &mut taffy);
     }
     taffy
 }
@@ -572,6 +572,9 @@ struct Pass<'a> {
     /// Whether the pass measures min-content: an automatic table without a width then takes its
     /// narrowest content, as its min-content contribution, instead of its widest.
     min_content: bool,
+    /// Set while adding a child of a CSS grid, and taken by the node it is added for: an
+    /// automatic table there fits its track instead of taking its widest content.
+    grid_item: bool,
 }
 
 /// The children a pass lays out.
@@ -585,6 +588,7 @@ impl<'a> Pass<'a> {
         #[cfg(test)]
         NODES_LAID_OUT.with(|laid| laid.set(laid.get() + 1));
         let slot = self.order.len();
+        let grid_item = std::mem::take(&mut self.grid_item);
 
         self.order.push(NodeId::new(0));
 
@@ -604,8 +608,14 @@ impl<'a> Pass<'a> {
                 && style.size.width == Dimension::auto()
                 && !self.unpinned.is_some_and(|unpinned| std::ptr::eq(unpinned, node))
             {
-                let width = super::table_auto::width(node, table, self.min_content);
-                style.size.width = length(width);
+                if grid_item {
+                    let least = super::table_auto::width(node, table, true);
+                    let most = super::table_auto::width(node, table, false);
+                    super::grid::fit_table(&node.style, least, most, &mut style);
+                } else {
+                    let width = super::table_auto::width(node, table, self.min_content);
+                    style.size.width = length(width);
+                }
             }
             // A box no narrower than its content (`minWidth: "auto"`) would take that from the
             // automatic tables in it at the widest content they are given as their width: it is
@@ -657,6 +667,7 @@ impl<'a> Pass<'a> {
                         let mut style = taffy_style(&child.style);
                         if grid {
                             super::grid::item(&child.style, &mut style);
+                            self.grid_item = true;
                         }
                         self.add(child, style)?
                     }
@@ -775,6 +786,7 @@ fn measure_width(
         windowed: false,
         unpinned,
         min_content: space == AvailableSpace::MinContent,
+        grid_item: false,
     };
     pass.tree.disable_rounding();
 
@@ -1097,6 +1109,7 @@ fn run_pass(
             windowed,
             unpinned: None,
             min_content: false,
+            grid_item: false,
         };
 
         pass.tree.disable_rounding();

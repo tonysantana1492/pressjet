@@ -252,7 +252,9 @@ items; `"minmax(0, 1fr)"` lets it shrink below. Items past the template get trac
 A child takes its place with `gridColumn` and `gridRow`: a line (`"2"`, counted from 1, or
 `"-1"` for the last), `"span 2"`, or `"start / end"` such as `"2 / 4"` or `"1 / span 2"`;
 lines past the template add tracks. As in CSS, a grid item's unset `minWidth` and
-`minHeight` are its content's, and `auto` tracks stretch to fill the grid. A grid holds at most
+`minHeight` are its content's, and `auto` tracks stretch to fill the grid unless
+`justifyContent` is set (`flex-start` packs them at the start). An automatic table in a track
+is as wide as the track, between its narrowest and widest content. A grid holds at most
 4096 children and is laid out whole on one page. `aspectRatio`, a number above 0, keeps a
 box's width over its height when only one of them is set: `width: 160` with `aspectRatio:
 1.7778` is 90 tall.

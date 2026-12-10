@@ -14,7 +14,7 @@ use taffy::prelude::{
     min_content, minmax, percent, span,
 };
 
-use super::style::Style;
+use super::style::{Length, Style};
 
 /// The most explicit tracks a grid has on one axis.
 pub const MAXIMUM_TRACKS: usize = 256;
@@ -295,12 +295,27 @@ pub(super) fn item(item: &Style, style: &mut TaffyStyle) {
     }
 }
 
+/// Sizes an automatic table without a width that is a grid item as CSS sizes a table there:
+/// stretched to its track, but no narrower than its narrowest content and no wider than its
+/// widest (or its `maxWidth` in points). Those are then its contributions to the track sizes,
+/// so a `1fr` or `auto` track narrower than its widest content makes it wrap.
+pub(super) fn fit_table(table: &Style, least: f32, most: f32, style: &mut TaffyStyle) {
+    style.min_size.width = length(least);
+    let most = match table.max_width {
+        Some(Length::Points(points)) => points.min(most),
+        _ => most,
+    };
+    style.max_size.width = length(most.max(least));
+}
+
 /// Gives a grid container CSS's `normal` content distribution, which stretches its `auto`
 /// tracks into free space, where a flex container starts its lines at the start. A
-/// `justifyContent` other than the start keeps its alignment.
-pub(super) fn contain(style: &mut TaffyStyle) {
+/// `justifyContent` the style sets keeps its alignment, `flex-start` as CSS's `start`.
+pub(super) fn contain(grid: &Style, style: &mut TaffyStyle) {
     style.align_content = AlignContent::NORMAL;
-    if style.justify_content == JustifyContent::FLEX_START {
+    if !grid.justify_content_set {
         style.justify_content = JustifyContent::NORMAL;
+    } else if style.justify_content == JustifyContent::FLEX_START {
+        style.justify_content = JustifyContent::START;
     }
 }

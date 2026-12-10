@@ -4086,6 +4086,57 @@ mod chromium_parity {
     }
 
     #[test]
+    fn an_automatic_table_in_a_flexible_track_wraps_to_it() {
+        let boxes = |columns: serde_json::Value| {
+            let table = auto_table(
+                "table",
+                vec![auto_row(vec![auto_cell("cell", 0, LONG_CELL), auto_cell("other", 1, "b")])],
+            );
+            grid_layout(
+                200.0,
+                grid(
+                    json!({ "gridTemplateColumns": columns }),
+                    vec![table, grid_text("x", json!({}), "x")],
+                ),
+            )
+        };
+
+        // Two equal shares: the table takes its half and wraps, as in Chromium.
+        let halves = boxes(json!(["1fr", "1fr"]));
+        assert!(near(halves["table"].0[2], 100.0), "{:?}", halves["table"]);
+        assert!(halves["cell"].1.len() > 1, "{:?}", halves["cell"]);
+        assert!(near(halves["x"].0[0], 100.0), "{:?}", halves["x"]);
+
+        // An auto track grows into the free space only, never past the grid.
+        let auto = boxes(json!(["auto", "1fr"]));
+        let (table, x) = (auto["table"].0, auto["x"].0);
+        assert!(table[2] > 150.0 && table[2] < 200.0, "{table:?}");
+        assert!(auto["cell"].1.len() > 1, "{:?}", auto["cell"]);
+        assert!(near(x[0], table[2]) && near(x[0] + x[2], 200.0), "{table:?} {x:?}");
+    }
+
+    #[test]
+    fn an_explicit_flex_start_keeps_auto_tracks_at_their_content() {
+        let boxes = |style: serde_json::Value| {
+            grid_layout(
+                300.0,
+                grid(style, vec![grid_text("a", json!({}), "a"), grid_text("b", json!({}), "b")]),
+            )
+        };
+
+        // By default, as CSS's normal, auto tracks stretch to fill the grid.
+        let normal = boxes(json!({ "gridTemplateColumns": ["auto", "auto"] }));
+        assert!(near(normal["a"].0[2], 150.0) && near(normal["b"].0[0], 150.0), "{normal:?}");
+
+        // flex-start packs them at the start, as CSS's start.
+        let start = boxes(
+            json!({ "gridTemplateColumns": ["auto", "auto"], "justifyContent": "flex-start" }),
+        );
+        let (a, lines) = &start["a"];
+        assert!(near(a[2], lines[0]) && near(start["b"].0[0], a[2]), "{start:?}");
+    }
+
+    #[test]
     fn aspect_ratio_gives_the_missing_side() {
         let view = json!({ "type": "view", "properties": { "id": "box",
             "style": { "width": 160, "aspectRatio": 16.0 / 9.0 } }, "children": [] });
