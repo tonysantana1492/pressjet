@@ -375,7 +375,8 @@ your fonts cover the text. Check complex scripts and emoji with the fonts and re
   spans. When the widest content of every column fits, each column takes it and a share of the
   room left over in proportion to it; short of room, each column gives up room by how much wider
   than its narrowest content it is, and never goes below that, so a word wider than the table
-  overflows it instead of being cut. A view without a `width` is as wide as its widest content
+  overflows it instead of being cut. When no column has any content, the columns share a
+  view's `width` equally. A view without a `width` is as wide as its widest content
   (measured once), as a browser sizes a table with `width: auto`: give it `maxWidth: "100%"` to
   stop at its room, and `alignSelf` to place it. The HTML compiler writes it for a
   `table-layout: auto` table whose columns have no stated width. Without it, rows lay out as

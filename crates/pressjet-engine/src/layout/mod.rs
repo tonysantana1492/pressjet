@@ -3513,6 +3513,29 @@ mod chromium_parity {
     }
 
     #[test]
+    fn an_automatic_table_with_a_width_and_empty_columns_shares_it_equally() {
+        // With no content in any column, Chromium gives each column an equal share of the
+        // table's width.
+        let empty = |id: &str, column: u8| {
+            json!({
+                "type": "view",
+                "properties": { "id": id, "role": "cell", "sharedColumn": column },
+                "children": [],
+            })
+        };
+        let mut table = auto_table(
+            "table",
+            vec![auto_row(vec![empty("first", 0), empty("second", 1), empty("third", 2)])],
+        );
+        table["properties"]["style"]["width"] = json!(300);
+        let frames = named_frames(&auto_document(500.0, table));
+
+        for id in ["first", "second", "third"] {
+            assert!((frames[id].0 - 100.0).abs() < 0.01, "{id}: {}", frames[id].0);
+        }
+    }
+
+    #[test]
     fn a_spanning_cell_shares_the_columns_it_spans() {
         let mut spanning = auto_cell("both", 0, "a cell over two columns");
         spanning["properties"]["columnSpan"] = json!(2);

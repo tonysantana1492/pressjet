@@ -67,15 +67,25 @@ pub(super) fn columns(table: &Node) -> Rc<[(f32, f32)]> {
 /// does: each column takes its widest content and the room left over in proportion to it, or,
 /// short of that, its narrowest content and a share of the room by how much wider it would be.
 /// Starting from the widest content, growing by it and shrinking by the part above the
-/// narrowest, with the narrowest as the least, flexbox gives exactly that in either case.
+/// narrowest, with the narrowest as the least, flexbox gives exactly that in either case. When
+/// no column has any content, the columns share a table's width equally, as in a browser.
 pub(super) fn size_cell(cell: &Node, columns: &[(f32, f32)], style: &mut taffy::Style) {
     let Some((least, most)) = spanned(cell, columns) else { return };
 
     // Flexbox gives out only part of the room when the factors sum to less than one, so the
     // shrink factors are scaled up together; their proportions are what count.
     const SCALE: f32 = 1000.0;
+    // Below this, the widest content of all the columns together counts as none.
+    const EMPTY: f32 = 0.001;
+    let empty = columns.iter().map(|(_, widest)| widest).sum::<f32>() < EMPTY;
     style.flex_basis = length(most);
-    style.flex_grow = most;
+    style.flex_grow = if empty {
+        // One share for each column the cell spans in the table.
+        let first = cell.shared_column.map_or(0, usize::from);
+        usize::from(cell.span).min(columns.len().saturating_sub(first)) as f32
+    } else {
+        most
+    };
     style.flex_shrink = if most > 0.0 { SCALE * (most - least) / most } else { 0.0 };
     style.min_size.width = length(least);
 }
