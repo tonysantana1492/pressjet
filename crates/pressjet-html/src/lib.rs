@@ -4285,6 +4285,46 @@ mod tests {
     }
 
     #[test]
+    fn a_table_footer_row_repeats_at_the_foot_and_is_never_split() {
+        let (body, _) = compiled(
+            "<table><tbody><tr><td>Row</td></tr></tbody>\
+             <tfoot><tr><td>Total</td></tr><tr><td>Notes</td></tr></tfoot></table>",
+        );
+        let footers = all(&body, &|node| node["properties"]["repeatAtFoot"] == true);
+
+        assert_eq!(footers.len(), 2, "{body}");
+        for footer in footers {
+            // Like a header row, a footer row moves whole rather than split across pages.
+            assert_eq!(footer["properties"]["wrap"], json!(false), "{footer}");
+            assert_eq!(footer["properties"]["role"], "row", "{footer}");
+        }
+    }
+
+    #[test]
+    fn a_table_footer_with_row_spans_repeats_at_the_foot_as_one_group() {
+        let (body, _) = compiled(
+            "<table><tbody><tr><td>1</td><td>2</td></tr></tbody>\
+             <tfoot><tr><td rowspan=2>A</td><td>B</td></tr><tr><td>C</td></tr></tfoot></table>",
+        );
+        let tables = all(&body, &|node| node["properties"]["role"] == "table");
+        let rows = tables[0]["children"].as_array().expect("rows");
+        let footers = all(&body, &|node| node["properties"]["repeatAtFoot"] == true);
+
+        // The footer's rows are joined into one group on the table's tracks, written last.
+        assert_eq!(footers.len(), 1, "{body}");
+        let group = rows.last().expect("a footer group");
+        assert_eq!(group["properties"]["repeatAtFoot"], json!(true), "{group}");
+        assert!(group["properties"]["tableColumns"].is_array(), "{group}");
+        assert_eq!(group["properties"]["wrap"], json!(false), "{group}");
+        assert!(
+            rows[..rows.len() - 1]
+                .iter()
+                .all(|row| row["properties"].get("repeatAtFoot").is_none()),
+            "{body}"
+        );
+    }
+
+    #[test]
     fn a_control_smaller_than_a_widget_is_drawn_at_the_least_size() {
         let (body, _) = compiled(
             "<input type='checkbox' name='tiny' style='width:8pt;height:8pt'>\

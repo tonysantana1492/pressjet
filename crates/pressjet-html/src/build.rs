@@ -4196,7 +4196,12 @@ impl<'a> Context<'a> {
                 properties.insert("repeatAtFoot".into(), json!(true));
             }
 
-            if matches!(row_computed.get("break-inside"), Some("avoid" | "avoid-page")) || *header {
+            // Header and footer rows repeat on every page, so each moves whole, as Chromium
+            // never splits them.
+            if matches!(row_computed.get("break-inside"), Some("avoid" | "avoid-page"))
+                || *header
+                || footer
+            {
                 properties.insert("wrap".into(), json!(false));
             }
 

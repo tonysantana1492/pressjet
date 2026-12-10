@@ -118,8 +118,9 @@ The server admits up to one in-flight binary upload or render per worker.
   roman and alphabetic numbers as text), `start` and `value`, `list-style-position: inside`.
 - **Tables.** Rows as rows, cells centred in their row (`vertical-align`), `<thead>` rows repeated
   on every page and kept with the first body row, `<tfoot>` rows repeated under the last row on
-  every page (`repeatAtFoot`), columns sharing the width in proportion to their longest content or their stated
-  width, `colspan`, collapsed borders drawn once or cells spaced by `border-spacing`.
+  every page (`repeatAtFoot`), header and footer rows never split across pages, columns sharing
+  the width in proportion to their longest content or their stated width, `colspan`, collapsed
+  borders drawn once or cells spaced by `border-spacing`.
 - **Pages.** `@page` size (named, `landscape`, or two lengths) and margins; margin boxes
   (`@top-left` … `@bottom-right`) with strings and `counter(page)` and `counter(pages)`;
   running elements (`position: running(name)` placed by `content: element(name)`);
