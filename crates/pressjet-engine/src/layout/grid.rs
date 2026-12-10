@@ -239,7 +239,7 @@ impl GridStyle {
                 self.flow = match value.as_str().map(str::trim) {
                     Some("row") => GridFlow::Row,
                     Some("column") => GridFlow::Column,
-                    Some("row dense" | "dense") => GridFlow::RowDense,
+                    Some("row dense") => GridFlow::RowDense,
                     Some("column dense") => GridFlow::ColumnDense,
                     _ => {
                         return Err("gridAutoFlow is row, column, row dense or column dense".into());

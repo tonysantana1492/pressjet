@@ -376,7 +376,7 @@ fn property_advice(key: &str, kind: &str, allowed: &[&str]) -> String {
 fn keywords(key: &str) -> Option<&'static [&'static str]> {
     Some(match key {
         "display" => &["flex", "block", "grid"],
-        "gridAutoFlow" => &["row", "column", "row dense", "column dense", "dense"],
+        "gridAutoFlow" => &["row", "column", "row dense", "column dense"],
         "flexDirection" => &["column", "row", "column-reverse", "row-reverse"],
         "flexWrap" => &["nowrap", "wrap", "wrap-reverse"],
         "justifyContent" => {
@@ -2215,6 +2215,21 @@ mod tests {
 
         assert_eq!(report["ok"], json!(true));
         assert_eq!(codes(&report), ["ignored_value", "ignored_value"]);
+    }
+
+    #[test]
+    fn a_bare_dense_grid_flow_is_refused() {
+        // A grid's flow is one of the four the format lists: CSS's bare `dense` is `row dense`.
+        for (flow, codes_of) in
+            [("dense", vec!["ignored_value", "invalid_document"]), ("row dense", vec![])]
+        {
+            let report = report(&document(vec![node(
+                "view",
+                json!({ "style": { "display": "grid", "gridAutoFlow": flow } }),
+                vec![],
+            )]));
+            assert_eq!(codes(&report), codes_of, "{flow}");
+        }
     }
 
     #[test]

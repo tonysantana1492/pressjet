@@ -4227,6 +4227,7 @@ mod chromium_parity {
             ("gridTemplateColumns", json!("1fr 1fr")),
             ("gridAutoRows", json!("minmax(1fr, 2fr)")),
             ("gridAutoFlow", json!("diagonal")),
+            ("gridAutoFlow", json!("dense")),
             ("gridColumn", json!("0")),
             ("gridRow", json!("span 0")),
         ] {
