@@ -32,6 +32,7 @@
 //! and every node left to overflow. An ordinary render keeps no notes.
 
 use std::collections::{HashSet, VecDeque};
+use std::ops::Range;
 use std::rc::Rc;
 
 use super::paged::{FOOTNOTE, GeneratedSpan};
@@ -386,6 +387,28 @@ fn plan_grid(
     let crossing = (0..bands.len()).find(|band| {
         extent(*band).is_some_and(|(_, bottom)| available + SAFETY_THRESHOLD < bottom)
     });
+    // The first band after the first that holds a forced break with content before it: the cut
+    // falls before it when it comes no later than the band that crosses the page, as a forced
+    // break between two children of a column does.
+    let forced = (1..bands.len()).find(|band| {
+        let start = bands[*band].start;
+        grid.children.range(bands[*band].clone()).any(|child| flows(child) && child.page_break)
+            && (content_before || grid.children.range(..start).any(flows))
+    });
+    if let Some(band) = forced.filter(|band| crossing.is_none_or(|crossing| *band <= crossing)) {
+        let (top, bottom) = extent(band).expect("a band with a break has items");
+        let mut plan = grid_band_cut(grid, &bands, band, top);
+        // The band moves on, its breaks spent on this page.
+        let end = bands[band].end;
+        plan.fates.extend(
+            grid.children
+                .range(bands[band].clone())
+                .map(|child| Fate::MovesOn { rearmed: child.page_break && flows(child) }),
+        );
+        debug_assert_eq!(plan.fates.len(), end);
+        plan.note(bands[band].start, Reason::ForcedBreak, available - top, bottom - top);
+        return Cut::View { available: top, plan };
+    }
 
     let Some(mut first) = crossing else {
         // Only the grid's own bottom edge passes the cut, or the items the pass left out.
@@ -423,26 +446,10 @@ fn plan_grid(
         }
 
         let band_top = extent(first).map_or(top, |(top, _)| top);
-        let kept_bottom = grid
-            .children
-            .range(..bands[first].start)
-            .filter(|child| flows(child))
-            .map(|child| child.frame.top + child.frame.height + child.frame.margin_bottom())
-            .fold(None, |most: Option<f32>, bottom| {
-                Some(most.map_or(bottom, |most| most.max(bottom)))
-            });
-        let mut plan = Plan::new();
-        plan.fates = grid
-            .children
-            .range(..bands[first].start)
-            .map(|child| if child.is_fixed() { Fate::Repeats } else { Fate::Stays })
-            .collect();
+        let mut plan = grid_band_cut(grid, &bands, first, band_top);
         let reason =
             if Some(first) == crossing { Reason::RowKeptWhole } else { Reason::KeepWithNext };
         plan.note(bands[first].start, reason, available - band_top, bottom - band_top);
-        // The part that stays ends at its last row; the rest starts at the band.
-        let kept_bottom = kept_bottom.unwrap_or(band_top);
-        plan.grid_cut = Some(GridCut { band_top, kept_bottom: Some(kept_bottom), torn_from: None });
         return Cut::View { available: band_top, plan };
     }
 
@@ -458,6 +465,29 @@ fn plan_grid(
     plan.grid_cut =
         Some(GridCut { band_top: top, kept_bottom: None, torn_from: Some(bands[first].start) });
     Cut::View { available, plan }
+}
+
+/// The plan of a grid cut between two of its row bands, before band `first`, which starts
+/// `band_top` points below the top of the grid's border box: the items written before it stay
+/// whole, and the part that stays ends at the bottom of the lowest of them.
+fn grid_band_cut(grid: &Node, bands: &[Range<usize>], first: usize, band_top: f32) -> Plan {
+    let before = ..bands[first].start;
+    let kept_bottom = grid
+        .children
+        .range(before)
+        .filter(|child| flows(child))
+        .map(|child| child.frame.top + child.frame.height + child.frame.margin_bottom())
+        .fold(None, |most: Option<f32>, bottom| Some(most.map_or(bottom, |most| most.max(bottom))));
+    let mut plan = Plan::new();
+    plan.fates = grid
+        .children
+        .range(before)
+        .map(|child| if child.is_fixed() { Fate::Repeats } else { Fate::Stays })
+        .collect();
+    // The part that stays ends at its last row; the rest starts at the band.
+    let kept_bottom = kept_bottom.unwrap_or(band_top);
+    plan.grid_cut = Some(GridCut { band_top, kept_bottom: Some(kept_bottom), torn_from: None });
+    plan
 }
 
 /// Decides how `height` points of a list of children divide between this page and the next.
@@ -3323,6 +3353,70 @@ mod tests {
             }
         }
         assert!(places.iter().flatten().any(|(name, _)| name == "B0"), "{places:?}");
+    }
+
+    /// The labels of a grid's items on each page.
+    fn grid_labels(pages: &[LaidPage]) -> Vec<Vec<String>> {
+        grid_places(pages)
+            .into_iter()
+            .map(|page| page.into_iter().map(|(name, _)| name).collect())
+            .collect()
+    }
+
+    #[test]
+    fn a_forced_break_on_a_grid_item_starts_its_row_on_a_new_page() {
+        let item =
+            |label: &str| node("view", json!({ "style": { "height": 14 } }), vec![text(label)]);
+        // A break on the first item of a row, or on one inside it: the row starts the next page.
+        for broken in [3, 4] {
+            let mut items: Vec<Value> = (0..6).map(|index| item(&format!("A{index}"))).collect();
+            items[broken]["properties"]["break"] = json!(true);
+            let grid = node(
+                "view",
+                json!({ "style": { "display": "grid", "gridTemplateColumns": ["1fr", "1fr", "1fr"] } }),
+                items,
+            );
+            let pages = pages(vec![grid]);
+
+            assert_eq!(
+                grid_labels(&pages),
+                vec![vec!["A0", "A1", "A2"], vec!["A3", "A4", "A5"]],
+                "break on A{broken}"
+            );
+            // The item is in the column it had.
+            let places = grid_places(&pages);
+            let width = grid_on(&pages[1]).unwrap().frame.width;
+            assert!((places[1][1].1 - width / 3.0).abs() < 0.01, "{places:?}");
+        }
+
+        // In a grid that also crosses the page, the break wins where it comes first, and the
+        // grid then breaks between its rows as before.
+        let mut grid = card_grid(40, 3, |_| 60.0);
+        grid["children"][6]["properties"]["break"] = json!(true);
+        let pages = pages(vec![grid]);
+        let counts: Vec<usize> =
+            pages.iter().map(|page| grid_on(page).map_or(0, |grid| grid.children.len())).collect();
+        assert_eq!(counts[0], 6, "{counts:?}");
+        assert_eq!(counts.iter().sum::<usize>(), 40, "{counts:?}");
+        assert!(counts[1] > 6, "the break is spent on its page: {counts:?}");
+    }
+
+    #[test]
+    fn a_forced_break_on_an_html_grid_item_starts_its_row_on_a_new_page() {
+        let html = "<meta charset='utf-8'><style>@page { size: A4; margin: 36pt }</style>\
+            <div style='display: grid; grid-template-columns: 1fr 1fr'>\
+            <div>A0</div><div>A1</div><div style='break-before: page'>A2</div><div>A3</div></div>";
+        let request = json!({ "version": 1, "html": html });
+        let compiled = pressjet_html::compile(
+            request.as_object().expect("an object"),
+            &crate::font_families(),
+        )
+        .expect("compiled");
+        let document = build(Some(&compiled.body["layout"]), &LIMITS, None).expect("a layout");
+        let source = document.pages.into_iter().next().expect("one page");
+        let pages = paginate(source, 1, LIMITS.maximum_pages).expect("pagination");
+
+        assert_eq!(grid_labels(&pages), vec![vec!["A0", "A1"], vec!["A2", "A3"]]);
     }
 
     #[test]
