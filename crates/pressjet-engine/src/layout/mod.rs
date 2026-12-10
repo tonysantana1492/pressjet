@@ -3459,6 +3459,53 @@ mod chromium_parity {
         assert_eq!((ascent / 0.75, descent / 0.75, gap / 0.75), (10.0, 2.0, 0.0));
     }
 
+    /// The baseline of each text object on the first page, from the page's top, in points.
+    fn drawn_baselines(pdf: &[u8]) -> Vec<f32> {
+        let document = Document::load_mem(pdf).expect("a PDF");
+        let page = *document.get_pages().values().next().expect("a page");
+        let content = document.get_page_content(page);
+        let content = lopdf::content::Content::decode(&content).expect("operations");
+        content
+            .operations
+            .iter()
+            .filter(|operation| operation.operator == "Tm")
+            .map(|operation| match &operation.operands[5] {
+                Object::Real(y) => *y,
+                Object::Integer(y) => *y as f32,
+                other => panic!("a number, not {other:?}"),
+            })
+            .collect()
+    }
+
+    /// Chromium 156 shares the leading equally and draws every baseline on a whole CSS pixel
+    /// from the corner of the page's content box, rounding the exact position. In the fidelity
+    /// references every baseline is a whole pixel there, and lines of Archivo at 14px/1.45
+    /// (20.3 px apart) fall 20, 20, 21 pixels apart. Exact halves go up the page: Liberation
+    /// Serif at 16px, 0.5 px into its line, is drawn on the pixel above. A 15 mm margin puts that
+    /// corner 56.69 px down the page.
+    #[test]
+    fn pixel_line_metrics_draw_baselines_on_whole_pixels() {
+        let html = "<style>@page { size: A5; margin: 15mm } body { margin: 0 }</style>
+             <p style='margin: 0; width: 120px; font: 14px/1.45 Archivo, sans-serif'>Words that
+             wrap onto several lines in this narrow box, and then a few lines more</p>
+             <p style='margin: 0; font: 16px \"Liberation Serif\", serif'>One line</p>";
+        let baselines = drawn_baselines(&pdf(html).expect("a PDF"));
+        assert!(baselines.len() > 4, "{baselines:?}");
+
+        // Where an exact layout puts them: 12 px of ascent and 2.65 of half leading in each
+        // 20.3 px line, then 14 px of ascent and 0.5 of half leading in an 18 px line.
+        let top = 15.0 / 25.4 * 96.0;
+        let lines = baselines.len() - 1;
+        let mut expected: Vec<f32> =
+            (0..lines).map(|line| top + (line as f32 * 20.3 + 14.65).round()).collect();
+        // A baseline half a pixel off rounds up the page, as in Chromium.
+        expected.push(top + (lines as f32 * 20.3 + 14.5).floor());
+        let pixels: Vec<f32> = baselines.iter().map(|y| y / 0.75).collect();
+        for (pixel, expected) in pixels.iter().zip(&expected) {
+            assert!((pixel - expected).abs() < 0.01, "{pixels:?} against {expected:?}");
+        }
+    }
+
     /// A table cell: a text in `column` of an automatic table, 4 pt of padding.
     fn auto_cell(id: &str, column: u8, text: &str) -> serde_json::Value {
         json!({
