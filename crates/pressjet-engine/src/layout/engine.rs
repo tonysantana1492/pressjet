@@ -214,9 +214,52 @@ fn stacks_plainly(child: &Node, parent: &Style) -> bool {
         && non_negative(child.style.margin[BOTTOM])
 }
 
-/// Whether every pass lays the child out: it repeats, or it is out of flow.
+/// Whether every pass lays the child out with the children before it: it repeats, or it is out
+/// of flow. A row that repeats at the foot (`repeatAtFoot`) is laid out on every pass too, but on
+/// its own after the window ([`Laid`]), so it does not stretch the window to the column's end.
 fn pinned(child: &Node) -> bool {
-    child.is_fixed() || child.style.absolute
+    (child.is_fixed() && !child.repeat_at_foot) || child.style.absolute
+}
+
+/// Where the rows that repeat at the foot of a column (`repeatAtFoot`) start: its last children
+/// that do, in flow. The column's length when none does.
+pub(super) fn foot_start(children: &VecDeque<Node>) -> usize {
+    children
+        .iter()
+        .rposition(|child| !child.repeat_at_foot || child.style.absolute)
+        .map_or(0, |index| index + 1)
+}
+
+/// The children a pass lays out: the first `end`, then those from `foot` on, the rows that
+/// repeat at the column's foot, which every pass lays out wherever its window ends.
+#[derive(Clone, Copy)]
+struct Laid {
+    end: usize,
+    foot: usize,
+}
+
+impl Laid {
+    /// The children of `node` a window ending at `end` lays out.
+    fn window(node: &Node, end: usize) -> Self {
+        let len = node.children.len();
+        let end = end.min(len);
+        let foot = if end < len { foot_start(&node.children).max(end) } else { len };
+
+        Laid { end, foot }
+    }
+
+    fn count(self, node: &Node) -> usize {
+        self.end + node.children.len() - self.foot
+    }
+
+    /// Whether children between the window and the foot rows are left out.
+    fn leaves_out(self) -> bool {
+        self.end < self.foot
+    }
+
+    fn children(self, node: &Node) -> impl Iterator<Item = &Node> {
+        node.children.range(..self.end).chain(node.children.range(self.foot..))
+    }
 }
 
 /// What window planning needs to know about all the children of a column. It is kept with the
@@ -401,15 +444,17 @@ fn plan_windows(node: &mut Node, room: Option<f32>, width_settled: bool) -> usiz
         None => node.children.len(),
     };
 
-    let end = node.window_end;
+    let laid = Laid::window(node, node.window_end);
     let parent = &node.style;
     let mut count = 1;
-
-    for child in node.children.iter_mut().take(end) {
+    let mut visit = |child: &mut Node| {
         let settled = width_is_settled(child, parent);
         let inner = if child.style.absolute { None } else { room };
         count += plan_windows(child, inner, settled);
-    }
+    };
+
+    node.children.range_mut(..laid.end).for_each(&mut visit);
+    node.children.range_mut(laid.foot..).for_each(&mut visit);
 
     count
 }
@@ -439,7 +484,7 @@ fn plan_windows_scanning(
 
     plans.push(end);
 
-    for child in node.children.iter().take(end) {
+    for child in Laid::window(node, end).children(node) {
         let inner = if child.style.absolute { None } else { room };
 
         plan_windows_scanning(child, inner, width_is_settled(child, &node.style), plans);
@@ -451,7 +496,7 @@ fn plan_windows_scanning(
 fn planned_windows(node: &Node, plans: &mut Vec<usize>) {
     plans.push(node.window_end);
 
-    for child in node.children.iter().take(node.window_end) {
+    for child in Laid::window(node, node.window_end).children(node) {
         planned_windows(child, plans);
     }
 }
@@ -513,12 +558,15 @@ struct Pass<'a> {
 }
 
 /// The children a pass lays out.
-fn laid_out(node: &Node, windowed: bool) -> usize {
-    if windowed { node.window_end.min(node.children.len()) } else { node.children.len() }
+fn laid_out(node: &Node, windowed: bool) -> Laid {
+    let len = node.children.len();
+    if windowed { Laid::window(node, node.window_end) } else { Laid { end: len, foot: len } }
 }
 
 impl<'a> Pass<'a> {
     fn add(&mut self, node: &'a Node, mut style: TaffyStyle) -> Result<NodeId, String> {
+        #[cfg(test)]
+        NODES_LAID_OUT.with(|laid| laid.set(laid.get() + 1));
         let slot = self.order.len();
 
         self.order.push(NodeId::new(0));
@@ -533,8 +581,8 @@ impl<'a> Pass<'a> {
             let children = self.grid_children(node, grid)?;
             self.tree.new_with_children(style, &children)
         } else {
-            let end = laid_out(node, self.windowed);
-            let mut children = Vec::with_capacity(end);
+            let laid = laid_out(node, self.windowed);
+            let mut children = Vec::with_capacity(laid.count(node));
             if let Some(table) = &node.auto_table
                 && style.size.width == Dimension::auto()
                 && !self.unpinned.is_some_and(|unpinned| std::ptr::eq(unpinned, node))
@@ -561,7 +609,7 @@ impl<'a> Pass<'a> {
             });
 
             let min_content = self.min_content;
-            for child in node.children.iter().take(end) {
+            for child in laid.children(node) {
                 let row = child.kind == Kind::View && child.table_grid.is_none();
                 children.push(match (&shared, &table) {
                     (Some(widths), _) if row => self.add_row(child, |cell, style| {
@@ -606,10 +654,10 @@ impl<'a> Pass<'a> {
         let slot = self.order.len();
         self.order.push(NodeId::new(0));
 
-        let end = laid_out(row, self.windowed);
-        let mut children = Vec::with_capacity(end);
+        let laid = laid_out(row, self.windowed);
+        let mut children = Vec::with_capacity(laid.count(row));
 
-        for cell in row.children.iter().take(end) {
+        for cell in laid.children(row) {
             let mut style = taffy_style(&cell.style);
             size(cell, &mut style);
             children.push(self.add(cell, style)?);
@@ -934,11 +982,11 @@ fn assign(
     }
 
     let top = page_top + node.frame.top;
-    let end = laid_out(node, windowed);
-
-    for child in node.children.iter_mut().take(end) {
+    let laid = laid_out(node, windowed);
+    let grid = node.table_grid.is_some();
+    let mut visit = |child: &mut Node| {
         assign(child, tree, order, cursor, windowed, top, reached);
-        if node.table_grid.is_some() {
+        if grid {
             // Taffy lays out all grid cells relative to the grid. Painting and reading
             // order still traverse the logical rows, so keep frames relative to each row.
             for cell in &mut child.children {
@@ -946,11 +994,14 @@ fn assign(
                 cell.frame.top -= child.frame.top;
             }
         }
-    }
+    };
 
-    if end < node.children.len() {
+    node.children.range_mut(..laid.end).for_each(&mut visit);
+    node.children.range_mut(laid.foot..).for_each(&mut visit);
+
+    if laid.leaves_out() {
         // The children left out follow the last one laid out, and nothing pulls them up.
-        let last = node.children.iter().take(end).rev().find(|child| !child.style.absolute);
+        let last = node.children.range(..laid.end).rev().find(|child| !child.style.absolute);
         let bottom = last
             .map(|child| top + child.frame.top + child.frame.height + child.frame.margin_bottom());
 
@@ -979,6 +1030,8 @@ thread_local! {
     /// of a column: whether they all stack plainly, and which is the last one that repeats or is
     /// out of flow.
     pub(crate) static CHILDREN_SCANNED: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    /// How many nodes this thread's layout passes have laid out.
+    pub(crate) static NODES_LAID_OUT: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
     /// How many window plans this thread has compared with the scanning implementation.
     pub(crate) static WINDOW_PLANS_CHECKED: std::cell::Cell<usize> =
         const { std::cell::Cell::new(0) };
@@ -1031,13 +1084,13 @@ fn run_pass(
         // A percentage height on a child of the page is a share of the page's content area.
         let content_area = page_height - padding_top - padding_bottom;
         let slot = pass.order.len();
-        let end = laid_out(page, windowed);
+        let laid = laid_out(page, windowed);
 
         pass.order.push(NodeId::new(0));
 
-        let mut children = Vec::with_capacity(end);
+        let mut children = Vec::with_capacity(laid.count(page));
 
-        for child in page.children.iter().take(end) {
+        for child in laid.children(page) {
             let mut style = taffy_style(&child.style);
 
             if let Some(Length::Fraction(fraction)) = child.style.height {

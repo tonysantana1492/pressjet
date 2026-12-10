@@ -36,7 +36,7 @@ use std::rc::Rc;
 
 use super::paged::{FOOTNOTE, GeneratedSpan};
 use crate::inspect::{BreakEntry, Decision, Reason};
-use crate::layout::engine::{ChildScan, Reach, layout_page, layout_remaining};
+use crate::layout::engine::{ChildScan, Reach, foot_start, layout_page, layout_remaining};
 use crate::layout::style::{
     BOTTOM, BOTTOM_LEFT, BOTTOM_RIGHT, LEFT, Length, RIGHT, Style, TOP, TOP_LEFT, TOP_RIGHT,
 };
@@ -285,7 +285,7 @@ fn tears_row(row: &Node, cut: &Cut) -> bool {
 /// leave a table's header alone at the foot of a page, the first body row stays with it.
 fn keeps_only_leading_repeats(view: &Node, cut: &Cut) -> bool {
     let Cut::View { plan, .. } = cut else { return false };
-    let (foot, _) = foot_rows(&view.children, view.children.len());
+    let (foot, _) = foot_rows(&view.children);
     let leads = |child: &Node| child.is_fixed() && !child.style.absolute && child.keep_with_next;
 
     plan.fates.iter().any(|fate| matches!(fate, Fate::Repeats))
@@ -303,16 +303,14 @@ fn keeps_only_leading_repeats(view: &Node, cut: &Cut) -> bool {
 /// (`repeatAtFoot`, as the HTML compiler writes a table's footer): where they start and how tall
 /// they are. Chromium draws a table's footer under the last row on every page the table reaches,
 /// so a cut leaves room for them. A trailing node that is only `fixed` reserves nothing.
-fn foot_rows(nodes: &VecDeque<Node>, end: usize) -> (usize, f32) {
-    let end = end.min(nodes.len());
-    let band = |node: &Node| node.repeat_at_foot && !node.style.absolute;
-    let start = (0..end).rev().find(|index| !band(&nodes[*index])).map_or(0, |index| index + 1);
+fn foot_rows(nodes: &VecDeque<Node>) -> (usize, f32) {
+    let start = foot_start(nodes);
 
-    if start == end || !nodes.iter().take(start).any(flows) {
-        return (end, 0.0);
+    if start == nodes.len() || !nodes.iter().take(start).any(flows) {
+        return (nodes.len(), 0.0);
     }
 
-    (start, nodes.range(start..end).map(|node| node.frame.height).sum())
+    (start, nodes.range(start..).map(|node| node.frame.height).sum())
 }
 
 /// Whether the node starts the next page before anything of it is placed: a forced `break`, or a
@@ -479,10 +477,16 @@ fn plan_fits(
     let end = window_end.min(nodes.len());
     let mut plan = Plan::new();
     // A table's footer repeats under the last row that stays: the rows share what it leaves.
-    let height = height - foot_rows(nodes, end).1;
+    // Every pass lays the footer out, also when the window ends before it.
+    let (foot, foot_height) = foot_rows(nodes);
+    let height = height - foot_height;
+    let foot_after_window = if foot >= end { foot } else { nodes.len() };
 
     let repeated_from = |start: usize| -> Vec<usize> {
-        (start..end).filter(|index| nodes[*index].is_fixed()).collect()
+        (start..end)
+            .filter(|index| nodes[*index].is_fixed())
+            .chain(foot_after_window.max(start)..nodes.len())
+            .collect()
     };
 
     // Overlays (fixed and absolute) sit first for layout but were written elsewhere; a node too
@@ -1364,7 +1368,7 @@ mod tests {
     use super::{LaidPage, number_pages, number_pages_reference, paginate, paginate_with};
     use crate::layout::drop_first_copies;
     use crate::layout::engine::{
-        CHILDREN_SCANNED, PASSES, Reach, WINDOW_PLANS_CHECKED, text_width,
+        CHILDREN_SCANNED, NODES_LAID_OUT, PASSES, Reach, WINDOW_PLANS_CHECKED, text_width,
     };
     use crate::layout::style::{Length, TOP};
     use crate::layout::tree::{Kind, Node, build};
@@ -2315,6 +2319,22 @@ mod tests {
             .expect("refused");
 
         assert!(error.contains("repeatAtFoot is true or false"), "{error}");
+    }
+
+    #[test]
+    fn a_footer_row_leaves_a_long_table_laid_out_in_linear_time() {
+        // Each page lays out only the rows that can decide its cut, and the footer: twice the
+        // rows take about twice the work, not four times.
+        let work = |rows: usize| {
+            let before = NODES_LAID_OUT.get();
+            let header = band("Header", json!({ "keepWithNext": true }));
+            let laid = pages(vec![html_table(rows, 18.0, header, Some(foot_band("Footer")))]);
+            assert!(laid.len() > rows / 45, "{} pages", laid.len());
+            NODES_LAID_OUT.get() - before
+        };
+        let (single, double) = (work(400), work(800));
+
+        assert!(double * 10 < single * 25, "{single} nodes for 400 rows, {double} for 800");
     }
 
     fn pages_of(child: Value) -> Vec<LaidPage> {
