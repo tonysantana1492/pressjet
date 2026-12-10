@@ -2337,6 +2337,45 @@ mod tests {
         assert!(double * 10 < single * 25, "{single} nodes for 400 rows, {double} for 800");
     }
 
+    #[test]
+    fn a_box_holding_a_long_automatic_table_is_measured_in_linear_time() {
+        // A box no narrower than its content measures the automatic table in it at its
+        // narrowest; that is measured once from the whole table, not again on every page: twice
+        // the rows take about twice the work, not four times.
+        let work = |rows: usize| {
+            let row = |index: usize| {
+                let cell = |column: usize, label: String| {
+                    node(
+                        "text",
+                        json!({ "sharedColumn": column, "style": { "fontSize": 10 } }),
+                        vec![json!(label)],
+                    )
+                };
+                node(
+                    "view",
+                    json!({ "role": "row", "wrap": false,
+                            "style": { "flexDirection": "row", "height": 18 } }),
+                    vec![cell(0, format!("Row {index}")), cell(1, "Amount".into())],
+                )
+            };
+            let table = node(
+                "view",
+                json!({ "role": "table", "autoTableColumns": true,
+                        "style": { "alignSelf": "flex-start", "maxWidth": "100%" } }),
+                (1..=rows).map(row).collect(),
+            );
+            let cell = node("view", json!({ "style": { "minWidth": "auto" } }), vec![table]);
+
+            let before = NODES_LAID_OUT.get();
+            let laid = pages(vec![cell]);
+            assert!(laid.len() > rows / 45, "{} pages", laid.len());
+            NODES_LAID_OUT.get() - before
+        };
+        let (single, double) = (work(300), work(600));
+
+        assert!(double * 10 < single * 25, "{single} nodes for 300 rows, {double} for 600");
+    }
+
     fn pages_of(child: Value) -> Vec<LaidPage> {
         pages(vec![child])
     }

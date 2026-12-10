@@ -592,12 +592,17 @@ impl<'a> Pass<'a> {
             }
             // A box no narrower than its content (`minWidth: "auto"`) would take that from the
             // automatic tables in it at the widest content they are given as their width: it is
-            // measured instead, with each table at its narrowest, as a browser measures it.
+            // measured instead, with each table at its narrowest, as a browser measures it:
+            // once, from all its content, as the table's columns are.
             if node.has_auto_table
                 && !self.min_content
                 && style.min_size.width == LengthPercentageAuto::auto()
             {
-                let least = measure_width(node, AvailableSpace::MinContent, None, true);
+                let measure = || measure_width(node, AvailableSpace::MinContent, None, true);
+                let least = match &node.least_width {
+                    Some(least) => *least.get_or_init(measure),
+                    None => measure(),
+                };
                 style.min_size.width = length(least);
             }
             let shared = node

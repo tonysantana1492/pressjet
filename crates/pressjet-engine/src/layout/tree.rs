@@ -827,6 +827,10 @@ pub struct Node {
     pub(super) auto_table: Option<Rc<super::table_auto::AutoTable>>,
     /// Whether this node or a descendant is an automatic table.
     pub(super) has_auto_table: bool,
+    /// Set on a view that is or holds an automatic table: its narrowest content, which a style
+    /// without a `minWidth` keeps it from going below, measured once from all its content and
+    /// shared by the copies pagination makes, so that each page does not measure it again.
+    pub(super) least_width: Option<Rc<OnceCell<f32>>>,
     /// How many shared columns a cell spans, from its `columnSpan`.
     pub(super) span: u8,
     /// A box in the page's margin, as `@page` margin boxes are: laid out on the page's own
@@ -1866,6 +1870,7 @@ impl<'a> Builder<'a> {
                 }
             },
             has_auto_table: auto_table.is_some(),
+            least_width: None,
             auto_table,
             span: column_span.map_or(1, |span| span.get().min(255) as u8),
             page_margin: flag("pageMargin").unwrap_or(false),
@@ -2169,6 +2174,9 @@ impl<'a> Builder<'a> {
                     }
                 }
 
+                if node.has_auto_table {
+                    node.least_width = Some(Rc::default());
+                }
                 out_of_flow_first(&mut node.children);
                 node.child_scan = ChildScan::of(&node.children, &node.style);
                 if node.table_grid.is_some()
