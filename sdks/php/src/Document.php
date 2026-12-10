@@ -40,7 +40,9 @@ final class Document extends Node
      *                                 PDF/A-3b or PDF/A-4f), `verification` (a code on every
      *                                 page that {@see Client::verify()} reads back) and
      *                                 `lineMetrics` (`font`, the default, or `pixel`: line
-     *                                 metrics rounded to whole CSS pixels, as in Chromium).
+     *                                 metrics rounded to whole CSS pixels, as in Chromium, and
+     *                                 a line break allowed after a hyphen between a letter or
+     *                                 digit and a digit, as Chromium does).
      * @param iterable<mixed> $pages {@see Page} nodes; nested lists are flattened.
      */
     public function __construct(array $properties = [], iterable $pages = [])

@@ -66,8 +66,12 @@ The server admits up to one in-flight binary upload or render per worker.
 - **Line spacing.** As in Chromium, each font's ascent, descent and line gap are rounded to whole
   pixels before they set a line's height (`line-height: normal`) and where its text sits in a
   taller line; the compiled document asks for this with `lineMetrics: "pixel"`.
+- **Breaks after a hyphen.** As in Chromium, a line may break after a hyphen between a letter or
+  digit and a digit, as in `E-302` or `12-34`, which Unicode's rules keep whole (also through
+  `lineMetrics: "pixel"`).
 - **Quirks mode.** Without a doctype, as in Chromium, the default margins at the edges of the
-  body and of table cells are dropped.
+  body and of table cells are dropped, and a table resets the font it inherits (`font-size:
+  medium`, normal weight, style and line height, `white-space: normal`, `text-align: start`).
 - **Gradients and shadows.** `background-image` (and the image of the `background` shorthand,
   whose colour is read as before) takes one `linear-gradient()` or `radial-gradient()`, written as
   the native `backgroundImage`: angles in `deg`, `grad`, `rad` or `turn` become degrees, `to` a

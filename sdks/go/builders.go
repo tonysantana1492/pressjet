@@ -160,6 +160,8 @@ const (
 	// LineMetricsFont takes each font's metrics as they are; it is the default.
 	LineMetricsFont LineMetrics = "font"
 	// LineMetricsPixel rounds each metric to a whole CSS pixel first, as Chromium sets lines.
+	// It also allows a line break after a hyphen between a letter or digit and a digit, as
+	// Chromium does.
 	LineMetricsPixel LineMetrics = "pixel"
 )
 

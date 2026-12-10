@@ -30,7 +30,7 @@ names it and its place (`invalid_document`, see [errors](errors.md)). Nothing is
 | --- | --- | --- |
 | `document` | `title`, `author`, `lang`, `hyphenationExceptions`, `created`, `conformance`, `verification`, `shrinkToFit`, `lineMetrics` | one or more `page` |
 | `page` | `size`, `style` | `view`, `text`, `image`, `svg`, `barcode`, `table`, `chart` |
-| `view` | `style`, `fixed`, `hideOnFirstPage`, `wrap`, `break`, `keepTogether`, `keepWithNext`, `role`, `level`, `alt`, `id` | `view`, `text`, `image`, `svg`, `barcode`, `table`, `chart` |
+| `view` | `style`, `fixed`, `hideOnFirstPage`, `wrap`, `break`, `keepTogether`, `keepWithNext`, `repeatAtFoot`, `sharedColumns`, `autoTableColumns`, `tableColumns`, `role`, `level`, `alt`, `id` | `view`, `text`, `image`, `svg`, `barcode`, `table`, `chart` |
 | `text` | `style`, `fixed`, `hideOnFirstPage`, `wrap`, `break`, `keepTogether`, `keepWithNext`, `pageNumberText`, `role`, `level`, `alt`, `id` | strings, `text`, `image` |
 | `image` | `src` (required), `style`, `fixed`, `hideOnFirstPage`, `wrap`, `break`, `keepWithNext`, `role`, `alt`, `id`, `href` | none |
 | `svg` | `src` (required), `style`, `fixed`, `hideOnFirstPage`, `break`, `keepWithNext`, `role`, `alt`, `id`, `href` | none |
@@ -51,7 +51,9 @@ sets `shrinkToFit`.
 font's ascent, descent and line gap as they are; `"pixel"` rounds each of them to a whole CSS
 pixel (0.75 pt) at the text's size first, as Chromium does, so lines are as far apart as in a
 browser. A `lineHeight` that a style sets is kept either way; only the leading around the
-glyphs follows the rounded metrics. The HTML compiler sets `"pixel"`.
+glyphs follows the rounded metrics. `"pixel"` also allows a line break after a hyphen between
+a letter or digit and a digit (`E-302`, `12-34`), as Chromium does. The HTML compiler sets
+`"pixel"`.
 
 - **`page`** is a template, not a single sheet: its content flows onto as many pages of the same size
   and style as it needs. `size` is `LETTER` (default, 612 × 792 pt), `A4`, `LEGAL` or `A5`,
@@ -196,6 +198,8 @@ glyphs follows the rounded metrics. The HTML compiler sets `"pixel"`.
 - **`keepWithNext: true`** forbids a page break between the node and the start of the next one
   (its first `orphans` lines, or its first row), as CSS `break-after: avoid`: put it on headings.
   Chains of them move together. A forced `break` wins, and a chain taller than a page is cut.
+  On a `fixed` row it keeps the row with the first row that flows; a page holding only such
+  rows moves the table on.
 - **`orphans`** and **`widows`** (styles, inherited, 2 by default) are the fewest lines of a
   paragraph left at the foot of a page and carried to the next.
 - **`break: true`** starts the node on a new page, also inside a container that fits.
@@ -355,7 +359,8 @@ your fonts cover the text. Check complex scripts and emoji with the fonts and re
   Set `lang` on a view, text block or inline text node to override the document language for that content.
   A `headerCell` can specify `headerScope` as `row`, `column`, or `both` (default `column`).
   Set `columnSpan` when the cell's layout spans multiple columns. This property describes the
-  logical table and leaves cell sizing to the layout. Native row-spanning cells can similarly
+  logical table; under `autoTableColumns` (below) the cell also takes the width of the columns it
+  spans. Native row-spanning cells can similarly
   declare `rowSpan`. A `headerCell` can supply a `tableHeaderId`. Specify associations with
   `headers`, an array of IDs that must resolve inside the same logical table.
 - **`sharedColumns: true`** on a view whose children are rows lines up content-sized columns

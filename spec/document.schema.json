@@ -686,7 +686,7 @@
             "lineMetrics": {
               "enum": ["font", "pixel"],
               "default": "font",
-              "description": "How tall lines are: from each font's ascent, descent and line gap (font), or from those metrics each rounded to whole CSS pixels, as Chromium sets lines (pixel)."
+              "description": "How tall lines are: from each font's ascent, descent and line gap (font), or from those metrics each rounded to whole CSS pixels, as Chromium sets lines (pixel). pixel also allows a line break after a hyphen between a letter or digit and a digit, as Chromium does."
             },
             "facturX": {
               "type": "string", "minLength": 1, "maxLength": 2097152,
@@ -1350,7 +1350,7 @@
             "keepWithNext": {
               "type": "boolean",
               "default": false,
-              "description": "No page break between this node and the start of the next one (CSS break-after: avoid)."
+              "description": "No page break between this node and the start of the next one (CSS break-after: avoid). On a fixed row it keeps the row with the first row that flows; a page holding only such rows moves the table on."
             },
             "role": {
               "type": "string",

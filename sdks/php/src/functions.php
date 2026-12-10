@@ -55,7 +55,9 @@ namespace Pressjet;
  *              code's short side in points (18 to 144, 72 by default), `inset` its distance from
  *              the page edge, and `caption` (true by default) prints the id and page beside it.
  *              `lineMetrics` is `font` (the default: each font's own ascent, descent and line
- *              gap) or `pixel` (those rounded to whole CSS pixels, as Chromium sets lines).
+ *              gap) or `pixel` (those rounded to whole CSS pixels, as Chromium sets lines;
+ *              `pixel` also allows a line break after a hyphen between a letter or digit and
+ *              a digit, as Chromium does).
  * @param Page|iterable<mixed>|null|false ...$pages
  */
 function document(array $properties, mixed ...$pages): Document
