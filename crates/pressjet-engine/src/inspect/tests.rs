@@ -308,6 +308,44 @@ mod report {
     }
 
     #[test]
+    fn the_place_a_torn_grid_row_holds_is_no_box_or_fragment() {
+        // A grid row cut across pages: the short item stays whole on the first page and only
+        // holds its place on the next, where nothing of it is drawn.
+        let words: Vec<String> = (0..400).map(|index| format!("w{index}")).collect();
+        let long = node(
+            "text",
+            json!({ "style": { "fontSize": 10, "width": 60 } }),
+            vec![json!(words.join(" "))],
+        );
+        let short = node("view", json!({ "style": { "height": 14 } }), vec![]);
+        let grid = node(
+            "view",
+            json!({ "style": { "display": "grid", "gridTemplateColumns": ["80", "1fr"] } }),
+            vec![short, long],
+        );
+        let request = request(vec![grid]);
+        let inspection = inspected(&request);
+        let pointer = "/children/0/children/0/children/0";
+        let on: Vec<usize> = boxes(&inspection)
+            .into_iter()
+            .filter(|(_, node)| node["pointer"] == pointer)
+            .map(|(page, _)| page)
+            .collect();
+
+        assert!(inspection["pages"].as_array().unwrap().len() >= 2);
+        assert_eq!(on, [1], "{inspection}");
+
+        let (report, _) = check_and_generate(&request, &Limits::default(), true).expect("checked");
+        let fragments: Vec<&Value> = report["fragments"]
+            .as_array()
+            .expect("fragments")
+            .iter()
+            .filter(|fragment| fragment["pointer"] == pointer)
+            .collect();
+        assert_eq!(fragments.len(), 1, "{fragments:?}");
+    }
+
+    #[test]
     fn box_matches_fragment() {
         let layout: Value =
             serde_json::from_str(include_str!("../../../../spec/fixtures/invoice.document.json"))

@@ -484,6 +484,10 @@ impl Boxes<'_> {
         origin: (f32, f32),
         fixed: bool,
     ) {
+        // The place an item of a torn grid row holds on the next page: nothing of it is there.
+        if node.is_place_holder() {
+            return;
+        }
         let fixed = fixed || node.is_fixed();
         let part = if fixed {
             None
@@ -572,6 +576,9 @@ impl Boxes<'_> {
 
     /// Counts a node the box cap leaves out, and its descendants, keeping the part numbers.
     fn count_omitted(&mut self, node: &Node, fixed: bool) {
+        if node.is_place_holder() {
+            return;
+        }
         let fixed = fixed || node.is_fixed();
 
         if !fixed && let Some((_, seen)) = self.parts.get_mut(&node.id) {
@@ -799,7 +806,12 @@ fn style(out: &mut Vec<u8>, style: &Style, default: &Style, fonts: &Fonts, frame
     let mut put = Fields { out, written: false };
 
     if style.display != default.display {
-        put.text("display", if style.display == Display::Block { "block" } else { "flex" });
+        let name = match style.display {
+            Display::Flex => "flex",
+            Display::Block => "block",
+            Display::Grid => "grid",
+        };
+        put.text("display", name);
     }
     if style.content_box != default.content_box {
         put.text("boxSizing", if style.content_box { "content-box" } else { "border-box" });

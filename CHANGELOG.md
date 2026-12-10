@@ -25,6 +25,21 @@ All notable changes are listed here. The format follows
   row on every page, through the new view property `repeatAtFoot`, which leaves room for them
   at each page break; and a `<thead>` is no longer left alone at the foot of a page, the first
   body row stays with it. Native documents without the property render as before.
+- Native CSS grids: `display: "grid"` lays a view's children out on the tracks of the new styles
+  `gridTemplateColumns` and `gridTemplateRows` (points, percentages, `fr`, `auto`,
+  `min-content`, `max-content`, `minmax()`, `fit-content()`), with `gridAutoColumns`,
+  `gridAutoRows`, `gridAutoFlow` (`row`, `column`, `row dense`, `column dense`) and an item's
+  `gridColumn` and `gridRow`, by Chromium's grid algorithm. A `1fr` track is never narrower
+  than its longest word. A grid taller than the page breaks between its rows, keeping its
+  columns' widths on every page, and a forced break on an item starts its row on a new page; a
+  grid holds at most 256 tracks on each axis and 4096 items. The new style `aspectRatio` gives
+  a box the side it does not set. Native documents without them render as before.
+- HTML grids are laid out by the native grid: the compiler writes `grid-template-*`,
+  `grid-template-areas`, `grid-auto-*`, `grid-auto-flow`, gaps and each item's `grid-row`,
+  `grid-column` and `grid-area` (numbered lines, spans and area names) as the native styles, and
+  `aspect-ratio` as `aspectRatio`. A grid with `subgrid`, `masonry`, named lines or
+  `repeat(auto-fill | auto-fit, …)` keeps the former rows of column tracks and is reported as
+  `html-grid-fallback`.
 
 ### Changed
 

@@ -53,13 +53,36 @@ The server admits up to one in-flight binary upload or render per worker.
   (style and `content` of list markers), `::first-letter` and `::first-line` (the first line is
   set in its own style and broken there, as Chromium does).
 - **Boxes.** Block flow with collapsing margins, inline formatting with nested spans, `<br>`,
-  white-space collapsing, `display: flex` with its properties, `display: grid` with explicit
-  `grid-template-columns` (`fr`, lengths, percentages, `auto`, `repeat()`), row heights in
-  `grid-template-rows`, `grid-column` spans and `gap`, flex `order`, `display: inline-block` boxes in a line, `position`
+  white-space collapsing, `display: flex` with its properties, `display: grid` (below), flex
+  `order`, `display: inline-block` boxes in a line, `position`
   (`absolute`; `fixed` repeats on every page), widths, heights, `box-sizing`, margins, padding,
   borders on each side, radius, background colour, opacity, `visibility`, `transform`, and
-  `aspect-ratio` on a box with a width in points. Hidden text is left out of the page, so it
-  cannot be copied or found.
+  `aspect-ratio` (`16 / 9`, `1`, with or without `auto`), kept as the native `aspectRatio`, so the
+  missing side follows from a width or height in points or percentages. Hidden text is left out
+  of the page, so it cannot be copied or found.
+- **Grid.** `display: grid` and `inline-grid` compile to the engine's own grid (`display: "grid"`
+  in the [document format](document-format.md)). The compiler reads `grid-template-columns` and
+  `grid-template-rows` (lengths, percentages, `fr`, `auto`, `min-content`, `max-content`,
+  `minmax()`, `fit-content()` of a length, and `repeat(n, …)`, which it writes out track by
+  track), `grid-template-areas`, `grid-auto-columns` and `grid-auto-rows` (one track each),
+  `grid-auto-flow` (`row`, `column`, either with `dense`), `gap`, `row-gap` and `column-gap`, and
+  on the container `justify-content` and `align-items`; on an item, `grid-row`, `grid-column`,
+  `grid-area` and their `-start` and `-end` longhands (line numbers, negative ones counted from
+  the end, `span N`, `auto`, and the names of areas, also as `name-start` and `name-end`, which
+  become line numbers), and `align-self`. As in CSS, `justify-content: normal` stretches `auto`
+  tracks, a `1fr` track is never narrower than its longest word, and an item stretches over its
+  row unless `align-items` or `align-self` says otherwise. A grid with `subgrid`, `masonry`, named
+  lines (`[name]` in a template, or an item on a line no area names),
+  `repeat(auto-fill | auto-fit, …)`, a `repeat()` inside another, an implicit track list of more
+  than one track, areas that are not rectangles, more than 256 tracks on an axis or more than
+  4 096 items is laid out as before, as rows of its column tracks (each item spanning the columns
+  its `grid-column` asks for, rows of points keeping their height), and reported as
+  `html-grid-fallback` with the reason. A grid taller than the page breaks between its rows, as
+  in Chromium: an item is cut only when its row is taller than a page, and `break-before: page`
+  on an item starts its row on a new page. The native grid does not read `order` on grid items
+  (they are placed in source order), `justify-items`, `justify-self`, `place-self`, the inline
+  half of `place-items`, `align-content` and `place-content`, or the `grid-template` and `grid`
+  shorthands: write the longhands.
 - **Wide content.** As in Chromium, content wider than the page, such as a table that a long
   URL widens, shrinks the whole document to fit, by one scale no smaller than two thirds; the
   page size, margins and `@page` margin boxes stay as they are.

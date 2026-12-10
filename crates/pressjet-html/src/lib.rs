@@ -2,7 +2,7 @@
 //! with the same layout engine, speed and standards as a JSON document.
 //!
 //! The compiler reads what print templates use: the CSS cascade with the browser defaults,
-//! block flow with collapsing margins, inline formatting, flexbox, grids with explicit columns,
+//! block flow with collapsing margins, inline formatting, flexbox, CSS grid on the engine's grid,
 //! lists with their markers, tables with repeated header rows, `position`, `@page` size, margins
 //! and margin boxes with page counters, `@font-face`, `@media print`, `text-align: justify`,
 //! `orphans`, `widows` and the `break-*` properties. What it cannot honour it reports as a
@@ -15,6 +15,7 @@ mod counters;
 mod css;
 mod diagnostics;
 mod dom;
+mod grid;
 mod paged;
 mod paint;
 mod selectors;
@@ -833,6 +834,7 @@ fn compile_within(
         clamped: Default::default(),
         svg_rasters: svg::Rasters::new(&elements),
         list_items_before: Default::default(),
+        grid_areas: Default::default(),
         sources: recording.is_some(),
         pseudo: &pseudo,
     };
@@ -2694,10 +2696,19 @@ mod tests {
     }
 
     #[test]
-    fn grids_become_rows_of_their_column_tracks() {
-        let (body, _) = compiled(
-            "<div style='display:grid; grid-template-columns: 1fr 2fr; gap: 2pt 14pt'><div>a</div><div>b</div><div>c</div></div>",
-        );
+    fn grids_keep_their_column_tracks_and_gaps() {
+        let html = "<div style='display:grid; grid-template-columns: 1fr 2fr; gap: 2pt 14pt'>\
+                    <div>a</div><div>b</div><div>c</div></div>";
+        let (body, _) = compiled(html);
+        let grids = native_grids(&body);
+
+        assert_eq!(grids.len(), 1, "{body}");
+        assert_eq!(grids[0]["properties"]["style"]["gridTemplateColumns"], json!(["1fr", "2fr"]));
+        assert_eq!(grids[0]["properties"]["style"]["gap"], json!("2 14"));
+        assert_eq!(grids[0]["children"].as_array().map(Vec::len), Some(3), "{body}");
+
+        // The emulation, for a grid the native grid does not read, makes rows of the tracks.
+        let (body, _) = compiled(&html.replace("gap:", "grid-template-rows: masonry; gap:"));
         let rows = all(&body, &|node| node["properties"]["style"]["flexDirection"] == "row");
 
         assert_eq!(rows.len(), 2);
@@ -4186,10 +4197,10 @@ mod tests {
             "<div style='display:grid; grid-template-columns: 1fr 1fr'>\
              <span>One</span><span>Two</span><span>Three</span><span>Four</span></div>",
         );
-        let rows = all(&body, &|node| node["properties"]["style"]["flexDirection"] == "row");
+        let items = native_grids(&body)[0]["children"].as_array().expect("items");
 
-        assert_eq!(rows.len(), 2, "{body}");
-        assert_eq!(rows[1]["children"][0]["children"], json!(["Three"]), "{body}");
+        assert_eq!(items.len(), 4, "{body}");
+        assert_eq!(items[2]["children"], json!(["Three"]), "{body}");
 
         // A link that becomes an item keeps its target.
         let (body, _) = compiled(
@@ -4202,22 +4213,22 @@ mod tests {
 
     #[test]
     fn auto_grid_tracks_take_their_content_width_beside_fr_tracks() {
+        // The engine sizes auto tracks by their content, and stretches them when no fr track
+        // takes the free space.
         let (body, _) = compiled(
             "<div style='display:grid; grid-template-columns: 1fr auto'><div>Description</div><div>12.00</div></div>",
         );
-        let rows = all(&body, &|node| node["properties"]["style"]["flexDirection"] == "row");
+        let style = &native_grids(&body)[0]["properties"]["style"];
 
-        assert_eq!(rows.len(), 1, "{body}");
-        assert_eq!(rows[0]["children"][0]["properties"]["style"]["flex"], json!("1 1 0"));
-        assert_eq!(rows[0]["children"][1]["properties"]["style"]["flex"], json!("0 1 auto"));
+        assert_eq!(style["gridTemplateColumns"], json!(["1fr", "auto"]), "{body}");
 
-        // With no fr track, auto tracks share the free space, sized from their content.
         let (body, _) = compiled(
             "<div style='display:grid; grid-template-columns: repeat(2, auto)'><div>a</div><div>b</div></div>",
         );
-        let rows = all(&body, &|node| node["properties"]["style"]["flexDirection"] == "row");
+        let style = &native_grids(&body)[0]["properties"]["style"];
 
-        assert_eq!(rows[0]["children"][1]["properties"]["style"]["flex"], json!("1 1 auto"));
+        assert_eq!(style["gridTemplateColumns"], json!(["auto", "auto"]), "{body}");
+        assert!(style.get("justifyContent").is_none(), "{body}");
     }
 
     /// The strings of a compiled body, in order.
@@ -4446,29 +4457,28 @@ mod tests {
             "<div style='display:grid; grid-template-columns: 1fr 1fr; grid-template-rows: 40pt repeat(2, 20pt)'>\
              <div>a</div><div>b</div><div>c</div><div>d</div><div>e</div><div>f</div></div>",
         );
-        let heights: Vec<Value> =
-            all(&body, &|node| node["properties"]["style"]["flexDirection"] == "row")
-                .iter()
-                .map(|row| row["properties"]["style"]["height"].clone())
-                .collect();
+        let style = &native_grids(&body)[0]["properties"]["style"];
 
         assert!(codes.iter().all(|code| !code.contains("grid-template-rows")), "{codes:?}");
-        assert_eq!(heights, [json!(40.0), json!(20.0), json!(20.0)], "{body}");
+        assert_eq!(style["gridTemplateRows"], json!(["40pt", "20pt", "20pt"]), "{body}");
     }
 
     #[test]
-    fn aspect_ratio_sets_the_height_of_a_box_with_a_width() {
+    fn aspect_ratio_is_kept_for_the_engine() {
         let (body, codes) = compiled(
             "<div style='width: 160pt; aspect-ratio: 16 / 9; background-color: #eeeeee'></div>\
-             <div style='width: 50pt; aspect-ratio: 1; background-color: #dddddd'></div>",
+             <div style='width: 50%; aspect-ratio: 1; background-color: #dddddd'></div>",
         );
 
         assert!(codes.iter().all(|code| !code.contains("aspect-ratio")), "{codes:?}");
+        // The engine keeps the ratio from whichever size is set, a percentage included.
         let wide = all(&body, &|node| node["properties"]["style"]["backgroundColor"] == "#eeeeee");
-        assert_eq!(wide[0]["properties"]["style"]["height"], json!(90.0), "{body}");
+        let ratio = wide[0]["properties"]["style"]["aspectRatio"].as_f64().expect("a ratio");
+        assert!((ratio - 16.0 / 9.0).abs() < 1e-6, "{body}");
+        assert!(wide[0]["properties"]["style"].get("height").is_none(), "{body}");
         let square =
             all(&body, &|node| node["properties"]["style"]["backgroundColor"] == "#dddddd");
-        assert_eq!(square[0]["properties"]["style"]["height"], json!(50.0), "{body}");
+        assert_eq!(square[0]["properties"]["style"]["aspectRatio"], json!(1.0), "{body}");
     }
 
     #[test]
@@ -4501,17 +4511,316 @@ mod tests {
              <div>One</div><div>Last</div></div>\
              <div style='display:flex'><div style='order:2'>C</div><div>A</div><div style='order:1'>B</div></div>",
         );
-        let rows = all(&body, &|node| node["properties"]["style"]["flexDirection"] == "row");
+        let items = native_grids(&body)[0]["children"].as_array().expect("items");
 
         assert!(codes.iter().all(|code| !code.starts_with("ignored_css")), "{codes:?}");
+        assert_eq!(items[0]["properties"]["style"]["gridColumn"], json!("1 / -1"), "{body}");
+        assert_eq!(items[1]["properties"]["style"]["gridColumn"], json!("span 2 / auto"));
+        let text: Vec<String> = strings(&body).into_iter().skip(4).collect();
+        assert_eq!(text, ["A", "B", "C"], "{body}");
+        assert!(!body.to_string().contains("pjOrder") && !body.to_string().contains("pjGrid"));
+
+        // The emulation, for a grid the native grid does not read, gives each item the tracks it
+        // spans.
+        let (body, _) = compiled(
+            "<div style='display:grid; grid-template-columns: 1fr 1fr 1fr; gap: 6pt; \
+             grid-template-rows: masonry'>\
+             <div style='grid-column: 1 / -1'>Full</div><div style='grid-column: span 2'>Two</div>\
+             <div>One</div><div>Last</div></div>",
+        );
+        let rows = all(&body, &|node| node["properties"]["style"]["flexDirection"] == "row");
         assert_eq!(rows[0]["children"][0]["properties"]["style"]["flex"], json!("3 1 12"));
         assert_eq!(rows[1]["children"][0]["properties"]["style"]["flex"], json!("2 1 6"));
         // The last row keeps the two tracks it does not fill.
         assert_eq!(rows[2]["children"].as_array().map(Vec::len), Some(2), "{body}");
         assert_eq!(rows[2]["children"][1]["properties"]["style"]["flex"], json!("2 1 6"));
-        let text: Vec<String> = strings(&body).into_iter().skip(4).collect();
-        assert_eq!(text, ["A", "B", "C"], "{body}");
-        assert!(!body.to_string().contains("pjOrder") && !body.to_string().contains("pjGridSpan"));
+        assert!(!body.to_string().contains("pjGrid"), "{body}");
+    }
+
+    /// The views the compiler laid out on the engine's own grid.
+    fn native_grids(body: &Value) -> Vec<&Value> {
+        all(body, &|node| node["properties"]["style"]["display"] == "grid")
+    }
+
+    fn fallbacks(codes: &[String]) -> Vec<&String> {
+        codes.iter().filter(|code| code.starts_with("html-grid-fallback")).collect()
+    }
+
+    #[test]
+    fn a_grid_compiles_to_native_tracks() {
+        let (body, codes) = compiled(
+            "<div style='display:grid; grid-template-columns: repeat(2, 1fr) 80px; \
+             grid-template-rows: 20px minmax(10px, auto) fit-content(100px); \
+             grid-auto-rows: 30px; grid-auto-columns: min-content; grid-auto-flow: column dense; \
+             gap: 6pt 9pt; justify-content: start; align-items: center'>\
+             <div>a</div><div>b</div><div>c</div></div>",
+        );
+        let grids = native_grids(&body);
+
+        assert!(fallbacks(&codes).is_empty(), "{codes:?}");
+        assert!(codes.iter().all(|code| !code.starts_with("ignored_css")), "{codes:?}");
+        assert_eq!(grids.len(), 1, "{body}");
+        let style = &grids[0]["properties"]["style"];
+        assert_eq!(style["gridTemplateColumns"], json!(["1fr", "1fr", "60pt"]), "{style}");
+        assert_eq!(
+            style["gridTemplateRows"],
+            json!(["15pt", "minmax(7.5pt, auto)", "fit-content(75pt)"]),
+            "{style}"
+        );
+        assert_eq!(style["gridAutoRows"], json!("22.5pt"), "{style}");
+        assert_eq!(style["gridAutoColumns"], json!("min-content"), "{style}");
+        assert_eq!(style["gridAutoFlow"], json!("column dense"), "{style}");
+        assert_eq!(style["gap"], json!("6 9"), "{style}");
+        assert_eq!(style["justifyContent"], json!("flex-start"), "{style}");
+        assert_eq!(style["alignItems"], json!("center"), "{style}");
+        // The items are the grid's own children, not rows of the emulation.
+        let items = grids[0]["children"].as_array().expect("items");
+        assert_eq!(items.len(), 3, "{body}");
+        assert_eq!(items[2]["children"], json!(["c"]), "{body}");
+
+        // A grid that asks for CSS `normal` leaves the engine's defaults: auto tracks stretch,
+        // and the flow is by rows.
+        let (body, _) = compiled(
+            "<div style='display:grid; grid-template-columns: auto 1fr; justify-content: normal; \
+             align-items: stretch'><span>One</span><span>Two</span></div>",
+        );
+        let style = &native_grids(&body)[0]["properties"]["style"];
+        assert_eq!(style["gridTemplateColumns"], json!(["auto", "1fr"]), "{style}");
+        for key in ["justifyContent", "alignItems", "gridAutoFlow", "gap"] {
+            assert!(style.get(key).is_none(), "{key}: {style}");
+        }
+    }
+
+    #[test]
+    fn grid_template_areas_place_their_items() {
+        let (body, codes) = compiled(
+            "<style>.layout { display: grid; grid-template-columns: 140px 1fr; \
+             grid-template-areas: 'head head' 'side main' 'foot foot'; gap: 10px }\
+             header { grid-area: head } aside { grid-area: side } main { grid-area: main }\
+             footer { grid-column: foot-start / foot-end; grid-row: foot }</style>\
+             <div class='layout'><header>H</header><aside>S</aside><main>M</main>\
+             <footer>F</footer><div>Extra</div></div>",
+        );
+        let grids = native_grids(&body);
+
+        assert!(fallbacks(&codes).is_empty(), "{codes:?}");
+        assert!(codes.iter().all(|code| !code.starts_with("ignored_css")), "{codes:?}");
+        assert_eq!(grids.len(), 1, "{body}");
+        let style = &grids[0]["properties"]["style"];
+        assert_eq!(style["gridTemplateColumns"], json!(["105pt", "1fr"]), "{style}");
+        // The areas make the rows, sized by their content.
+        assert_eq!(style["gridTemplateRows"], json!(["auto", "auto", "auto"]), "{style}");
+        let items = grids[0]["children"].as_array().expect("items");
+        let place = |index: usize| {
+            let style = &items[index]["properties"]["style"];
+            (style["gridRow"].clone(), style["gridColumn"].clone())
+        };
+        assert_eq!(place(0), (json!("1 / 2"), json!("1 / 3")), "{body}");
+        assert_eq!(place(1), (json!("2 / 3"), json!("1 / 2")), "{body}");
+        assert_eq!(place(2), (json!("2 / 3"), json!("2 / 3")), "{body}");
+        assert_eq!(place(3), (json!("3 / 4"), json!("1 / 3")), "{body}");
+        // An item that names no place is placed by the grid's flow.
+        assert_eq!(place(4), (Value::Null, Value::Null), "{body}");
+        assert!(!body.to_string().contains("pjGrid"), "{body}");
+    }
+
+    #[test]
+    fn grid_area_shorthand_names_four_lines() {
+        let (body, codes) = compiled(
+            "<div style='display:grid; grid-template-columns: 1fr 1fr 1fr'>\
+             <div style='grid-area: 2 / 1 / 4 / 3'>a</div>\
+             <div style='grid-area: 1 / 2'>b</div>\
+             <div style='grid-area: span 2 / 3'>c</div>\
+             <div style='grid-area: 1 / 1 / 2 / 2; grid-row-end: 5'>d</div>\
+             <div style='grid-row: 2 / -1; grid-column: span 3'>e</div></div>",
+        );
+        let grids = native_grids(&body);
+
+        assert!(fallbacks(&codes).is_empty(), "{codes:?}");
+        assert!(codes.iter().all(|code| !code.starts_with("ignored_css")), "{codes:?}");
+        let items = grids[0]["children"].as_array().expect("items");
+        let place = |index: usize| {
+            let style = &items[index]["properties"]["style"];
+            (style["gridRow"].clone(), style["gridColumn"].clone())
+        };
+        // row-start / column-start / row-end / column-end.
+        assert_eq!(place(0), (json!("2 / 4"), json!("1 / 3")), "{body}");
+        assert_eq!(place(1), (json!("1 / auto"), json!("2 / auto")), "{body}");
+        assert_eq!(place(2), (json!("span 2 / auto"), json!("3 / auto")), "{body}");
+        // A later longhand overrides the shorthand's line, as in the cascade.
+        assert_eq!(place(3), (json!("1 / 5"), json!("1 / 2")), "{body}");
+        assert_eq!(place(4), (json!("2 / -1"), json!("span 3 / auto")), "{body}");
+    }
+
+    #[test]
+    fn a_subgrid_falls_back_and_says_so() {
+        let (body, codes) = compiled(
+            "<div style='display:grid; grid-template-columns: subgrid'><div>a</div><div>b</div></div>",
+        );
+
+        assert!(native_grids(&body).is_empty(), "{body}");
+        assert_eq!(fallbacks(&codes).len(), 1, "{codes:?}");
+        assert!(fallbacks(&codes)[0].contains("subgrid"), "{codes:?}");
+        // The emulation's rows, exactly as before the native grid.
+        let emulated = all(&body, &|node| node["properties"]["style"]["flexDirection"] == "column");
+        assert_eq!(
+            *emulated[0],
+            json!({"type":"view","properties":{"style":{"display":"flex","flexDirection":"column"}},
+                "children":[
+                    {"type":"view","properties":{"style":{"flexDirection":"row"}},"children":[
+                        {"type":"text","properties":{"style":{"flex":"1 1 0"}},"children":["a"]}]},
+                    {"type":"view","properties":{"style":{"flexDirection":"row"}},"children":[
+                        {"type":"text","properties":{"style":{"flex":"1 1 0"}},"children":["b"]}]}]}),
+            "{body}"
+        );
+    }
+
+    #[test]
+    fn a_grid_gap_in_percent_reaches_the_native_grid() {
+        for (gaps, expected) in [
+            ("column-gap: 5%", "0 5%"),
+            ("row-gap: 10%; column-gap: 12px", "10% 9"),
+            ("gap: 8px", "6 6"),
+        ] {
+            let (body, codes) = compiled(&format!(
+                "<div style='display:grid; grid-template-columns: 1fr 1fr; {gaps}'>\
+                 <div>a</div><div>b</div></div>"
+            ));
+            let grids = native_grids(&body);
+
+            assert!(fallbacks(&codes).is_empty(), "{gaps}: {codes:?}");
+            assert_eq!(grids[0]["properties"]["style"]["gap"], json!(expected), "{gaps}");
+        }
+    }
+
+    #[test]
+    fn deeply_nested_track_functions_fall_back_without_overflowing() {
+        // CSS nests neither: fit-content() takes a length, and a repeat() pattern holds no
+        // repeat(). Parsing either by recursion would overflow the stack on untrusted HTML.
+        let deep = |open: &str, close: &str, depth: usize| {
+            format!("{}1px{}", open.repeat(depth), close.repeat(depth))
+        };
+        for (value, word) in [
+            (deep("fit-content(", ")", 50_000), "track"),
+            (deep("repeat(1, ", ")", 100_000), "repeat()"),
+            (deep("minmax(1px, ", ")", 50_000), "track"),
+            ("repeat(2, repeat(2, 1fr))".to_owned(), "repeat()"),
+        ] {
+            for property in ["grid-template-columns", "grid-auto-rows"] {
+                let html = format!(
+                    "<div style='display:grid; {property}: {value}'><div>a</div><div>b</div></div>"
+                );
+                let (body, codes) = compiled(&html);
+
+                assert!(native_grids(&body).is_empty(), "{property}: {}", &value[..30]);
+                assert_eq!(fallbacks(&codes).len(), 1, "{property}: {codes:?}");
+                assert!(fallbacks(&codes)[0].contains(word), "{property}: {codes:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn auto_fill_falls_back_and_says_so() {
+        for (html, word) in [
+            (
+                "<div style='display:grid; grid-template-columns: repeat(auto-fill, minmax(100px, 1fr))'><div>a</div></div>",
+                "auto-fill",
+            ),
+            (
+                "<div style='display:grid; grid-template-columns: repeat(auto-fit, 100px)'><div>a</div></div>",
+                "auto-fit",
+            ),
+            (
+                "<div style='display:grid; grid-template-columns: [a] 1fr [b] 1fr'><div>a</div></div>",
+                "named line",
+            ),
+            (
+                "<div style='display:grid; grid-template-columns: 1fr 1fr; grid-template-rows: masonry'><div>a</div></div>",
+                "masonry",
+            ),
+            (
+                "<div style='display:grid; grid-template-columns: 1fr 1fr'><div style='grid-column: nav'>a</div></div>",
+                "named line",
+            ),
+        ] {
+            let (body, codes) = compiled(html);
+
+            assert!(native_grids(&body).is_empty(), "{html}: {body}");
+            assert_eq!(fallbacks(&codes).len(), 1, "{html}: {codes:?}");
+            assert!(fallbacks(&codes)[0].contains(word), "{html}: {codes:?}");
+            assert!(!body.to_string().contains("pjGrid"), "{body}");
+        }
+    }
+
+    #[test]
+    fn images_and_fields_on_a_grid_take_their_place() {
+        let (body, codes) = compiled(
+            "<div style='display:grid; grid-template-columns: 1fr 1fr; \
+             grid-template-areas: \"logo logo\" \"a b\"'>\
+             <img src='data:image/png;base64,YQ==' style='grid-area: logo; align-self: center'>\
+             <img src='data:image/png;base64,YQ==' style='grid-column: 1 / -1'>\
+             <input type='text' value='x' style='grid-area: b'></div>",
+        );
+        let items = native_grids(&body)[0]["children"].as_array().expect("items");
+        let style = |index: usize| &items[index]["properties"]["style"];
+
+        assert!(fallbacks(&codes).is_empty(), "{codes:?}");
+        assert_eq!(style(0)["gridRow"], json!("1 / 2"), "{body}");
+        assert_eq!(style(0)["gridColumn"], json!("1 / 3"), "{body}");
+        assert_eq!(style(0)["alignSelf"], json!("center"), "{body}");
+        assert_eq!(style(1)["gridColumn"], json!("1 / -1"), "{body}");
+        assert_eq!(style(2)["gridRow"], json!("2 / 3"), "{body}");
+        assert_eq!(style(2)["gridColumn"], json!("2 / 3"), "{body}");
+        assert!(!body.to_string().contains("pjGrid"), "{body}");
+
+        // An image on a line no area names leaves the grid to the emulation, which says so.
+        let (body, codes) = compiled(
+            "<div style='display:grid; grid-template-columns: 1fr 1fr'>\
+             <img src='data:image/png;base64,YQ==' style='grid-area: nav'></div>",
+        );
+        assert!(native_grids(&body).is_empty(), "{body}");
+        assert!(fallbacks(&codes)[0].contains("named line"), "{codes:?}");
+        assert!(!body.to_string().contains("pjGrid"), "{body}");
+    }
+
+    #[test]
+    fn a_grid_s_areas_are_read_once_whatever_its_number_of_items() {
+        // The areas cost the same work for 2 000 items as for none: a large template is read
+        // once per grid, not once per item.
+        let row = format!("'{}'", (0..250).map(|n| format!("a{n}")).collect::<Vec<_>>().join(" "));
+        let rows = vec![row; 4].join(" ");
+        let units = |areas: bool, items: usize| {
+            let template =
+                if areas { format!("grid-template-areas: {rows}") } else { String::new() };
+            let html = format!(
+                "<div style=\"display:grid; {template}\">{}</div>",
+                "<i>x</i>".repeat(items)
+            );
+            crate::work::take();
+            compiled(&html);
+            crate::work::take()
+        };
+        let extra = |items: usize| units(true, items).saturating_sub(units(false, items));
+
+        assert!(extra(2_000) <= extra(0) + 2_000, "{} then {}", extra(0), extra(2_000));
+    }
+
+    #[test]
+    fn a_grid_past_the_engine_s_limits_falls_back() {
+        // 257 tracks, which the engine refuses, are laid out by the emulation instead.
+        let (body, codes) =
+            compiled("<div style='display:grid; grid-template-columns: repeat(257, 1pt)'>x</div>");
+        assert!(native_grids(&body).is_empty(), "{body}");
+        assert!(fallbacks(&codes)[0].contains("256"), "{codes:?}");
+
+        let (body, codes) =
+            compiled("<div style='display:grid; grid-template-columns: repeat(256, 1pt)'>x</div>");
+        assert_eq!(native_grids(&body).len(), 1, "{codes:?}");
+
+        let items = "<div>i</div>".repeat(4097);
+        let (body, codes) = compiled(&format!("<div style='display:grid'>{items}</div>"));
+        assert!(native_grids(&body).is_empty());
+        assert!(fallbacks(&codes)[0].contains("4096"), "{codes:?}");
     }
 
     #[test]
