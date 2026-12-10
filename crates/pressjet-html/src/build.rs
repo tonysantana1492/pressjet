@@ -3978,7 +3978,8 @@ impl<'a> Context<'a> {
                 _ => {}
             }
         }
-        // Footer rows repeat under the last row on every page, as Chromium draws a tfoot.
+        // Footer rows repeat under the last row on every page (`repeatAtFoot`), as Chromium
+        // draws a tfoot.
         let footer_start = rows.len();
         rows.extend(footer_rows);
 
@@ -4192,7 +4193,7 @@ impl<'a> Context<'a> {
                 properties.insert("keepWithNext".into(), json!(true));
             }
             if footer && grid.is_none() {
-                properties.insert("fixed".into(), json!(true));
+                properties.insert("repeatAtFoot".into(), json!(true));
             }
 
             if matches!(row_computed.get("break-inside"), Some("avoid" | "avoid-page")) || *header {
@@ -4219,7 +4220,7 @@ impl<'a> Context<'a> {
                         properties.insert("keepWithNext".into(), json!(true));
                     }
                     if footer {
-                        properties.insert("fixed".into(), json!(true));
+                        properties.insert("repeatAtFoot".into(), json!(true));
                     }
                     // The rows a span joins are one row the compiler makes, for their row group
                     // (or the table, for rows directly under it).

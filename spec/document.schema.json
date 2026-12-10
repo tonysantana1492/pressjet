@@ -1404,6 +1404,11 @@
               "default": false,
               "description": "Sizes this view's columns by automatic table layout, as Chromium sizes a table-layout: auto table: each child of a row that names a sharedColumn (and spans columnSpan of them) takes its column's widest content and a share of the room left in proportion to it, or, short of room, its column's narrowest content and a share of the room by how much wider it would be. Without a width, the view is as wide as its widest content."
             },
+            "repeatAtFoot": {
+              "type": "boolean",
+              "default": false,
+              "description": "On a view written after the content of its parent, as a table's footer row: it repeats under the part of the parent on every page the parent reaches, and a page break leaves room for it. Implies fixed."
+            },
             "tableColumns": {
               "type": "array", "minItems": 1, "maxItems": 256,
               "items": {"oneOf": [

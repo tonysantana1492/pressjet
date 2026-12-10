@@ -18,6 +18,10 @@ All notable changes are listed here. The format follows
   table's width as Chromium's automatic table layout shares it. A table without a width is as
   wide as its content up to its room, and a word wider than the table overflows it instead of
   being cut. Native documents without the property render as before.
+- HTML tables break across pages as Chromium breaks them: `<tfoot>` rows repeat under the last
+  row on every page, through the new view property `repeatAtFoot`, which leaves room for them
+  at each page break; and a `<thead>` is no longer left alone at the foot of a page, the first
+  body row stays with it. Native documents without the property render as before.
 
 ### Changed
 

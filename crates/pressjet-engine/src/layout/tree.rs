@@ -551,6 +551,7 @@ pub(crate) fn properties_of(kind: &str) -> Option<&'static [&'static str]> {
             "sharedColumns",
             "sharedColumn",
             "autoTableColumns",
+            "repeatAtFoot",
             "pageMargin",
             "keepWithNext",
             "role",
@@ -779,6 +780,9 @@ pub struct Node {
     pub keep_together: bool,
     /// No page break may fall between this node and the start of the next one in its column.
     pub keep_with_next: bool,
+    /// A view written after its parent's content that repeats under the part of it on every page
+    /// (`repeatAtFoot`), as a table's footer group does; it is also `fixed`.
+    pub repeat_at_foot: bool,
     /// The node's place in the logical structure, when its request names one.
     pub role: Option<Role>,
     /// The name the request gave the node: the report and the PDF say where it was placed.
@@ -1792,6 +1796,13 @@ impl<'a> Builder<'a> {
         let mut table_cell = super::table_tags::Cell::read(properties, role)
             .map_err(|(reason, suffix)| self.at(reason, &format!("/properties{suffix}")))?;
 
+        let repeat_at_foot = match properties.get("repeatAtFoot") {
+            None | Some(Value::Bool(false)) => false,
+            Some(Value::Bool(true)) => true,
+            Some(_) => {
+                return Err(self.at("repeatAtFoot is true or false", "/properties/repeatAtFoot"));
+            }
+        };
         let auto_table = match properties.get("autoTableColumns") {
             None | Some(Value::Bool(false)) => None,
             Some(Value::Bool(true)) => Some(Rc::default()),
@@ -1811,13 +1822,14 @@ impl<'a> Builder<'a> {
                 "barcode" => Kind::Barcode,
                 _ => Kind::View,
             },
-            fixed: flag("fixed"),
+            fixed: if repeat_at_foot { Some(true) } else { flag("fixed") },
             hide_on_first_page: flag("hideOnFirstPage").unwrap_or(false),
             // Artwork, barcodes and form fields never split across pages.
             wrap: !matches!(kind, "image" | "svg" | "barcode" | "field")
                 && flag("wrap").unwrap_or(true),
             keep_together: flag("keepTogether").unwrap_or(false),
             keep_with_next: flag("keepWithNext").unwrap_or(false),
+            repeat_at_foot,
             role,
             anchor: properties.get("id").and_then(Value::as_str).map(Rc::from),
             page_break: flag("break").unwrap_or(false),

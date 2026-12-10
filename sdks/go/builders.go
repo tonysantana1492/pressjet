@@ -293,6 +293,9 @@ type Properties struct {
 	// AutoTableColumns sizes the columns of a view's rows by their narrowest and widest
 	// content, as Chromium's automatic table layout does.
 	AutoTableColumns *bool `json:"autoTableColumns,omitempty"`
+	// RepeatAtFoot repeats a view written after its parent's content (a table's footer row)
+	// under the part of the parent on every page, leaving room for it at each page break.
+	RepeatAtFoot *bool `json:"repeatAtFoot,omitempty"`
 	// SharedColumn is the column, 0 to 255, a view or text in a row sits in when the rows'
 	// parent view sets AutoTableColumns. Use [Int] for column 0.
 	SharedColumn *int `json:"sharedColumn,omitempty"`
@@ -513,6 +516,9 @@ type ViewProps struct {
 	// AutoTableColumns sizes the columns of the view's rows by their narrowest and widest
 	// content, as Chromium's automatic table layout does.
 	AutoTableColumns *bool
+	// RepeatAtFoot repeats the view, written after its parent's content (a table's footer
+	// row), under the part of the parent on every page, leaving room for it at each page break.
+	RepeatAtFoot *bool
 	// SharedColumn and ColumnSpan place the view in a column of such a table, as a cell.
 	SharedColumn *int
 	ColumnSpan   int
@@ -713,8 +719,8 @@ func View(props ViewProps, nodes ...any) *Node {
 			Style: props.Style, Fixed: props.Fixed, HideOnFirstPage: props.HideOnFirstPage,
 			Wrap: props.Wrap, Break: props.Break,
 			KeepTogether: props.KeepTogether, KeepWithNext: props.KeepWithNext,
-			AutoTableColumns: props.AutoTableColumns,
-			SharedColumn:     props.SharedColumn, ColumnSpan: props.ColumnSpan,
+			AutoTableColumns: props.AutoTableColumns, RepeatAtFoot: props.RepeatAtFoot,
+			SharedColumn: props.SharedColumn, ColumnSpan: props.ColumnSpan,
 			Role: props.Role, Level: props.Level, Lang: props.Lang, Alt: props.Alt, ID: props.ID,
 		},
 		Children: children(nodes),

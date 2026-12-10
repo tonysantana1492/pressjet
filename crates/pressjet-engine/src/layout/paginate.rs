@@ -299,14 +299,13 @@ fn keeps_only_leading_repeats(view: &Node, cut: &Cut) -> bool {
         && plan.repeated_after.iter().all(|index| *index >= foot || leads(&view.children[*index]))
 }
 
-/// The repeated rows at the end of a column, after all its content that flows, as the HTML
-/// compiler writes a table's footer: where they start and how tall they are. Chromium draws a
-/// table's footer under the last row on every page the table reaches, so a cut leaves room for
-/// them. Only a document with whole-pixel line metrics (HTML) reserves it; in a native one a
-/// trailing `fixed` node reserves nothing, as before.
+/// The rows at the end of a column, after all its content that flows, that repeat at its foot
+/// (`repeatAtFoot`, as the HTML compiler writes a table's footer): where they start and how tall
+/// they are. Chromium draws a table's footer under the last row on every page the table reaches,
+/// so a cut leaves room for them. A trailing node that is only `fixed` reserves nothing.
 fn foot_rows(nodes: &VecDeque<Node>, end: usize) -> (usize, f32) {
     let end = end.min(nodes.len());
-    let band = |node: &Node| node.is_fixed() && !node.style.absolute && node.style.pixel_metrics;
+    let band = |node: &Node| node.repeat_at_foot && !node.style.absolute;
     let start = (0..end).rev().find(|index| !band(&nodes[*index])).map_or(0, |index| index + 1);
 
     if start == end || !nodes.iter().take(start).any(flows) {
@@ -2267,27 +2266,23 @@ mod tests {
         assert_eq!(row_labels(&pages)[0], ["Header"]);
     }
 
-    /// Pages of a document with whole-pixel line metrics, as the HTML compiler writes it.
-    fn html_pages(children: Vec<Value>) -> Vec<LaidPage> {
-        let page = node("page", json!({ "size": "LETTER", "style": { "padding": 32 } }), children);
-        let document = node("document", json!({ "lineMetrics": "pixel" }), vec![page]);
-        let document = build(Some(&document), &LIMITS, None).expect("a valid layout");
-        let source = document.pages.into_iter().next().expect("one page");
-
-        paginate(source, 1, LIMITS.maximum_pages).expect("pagination")
+    /// A footer row that repeats at the foot of every page, as the HTML compiler writes a tfoot
+    /// row: `repeatAtFoot` alone, which implies `fixed`.
+    fn foot_band(label: &str) -> Value {
+        node(
+            "view",
+            json!({ "role": "row", "repeatAtFoot": true, "wrap": false,
+                    "style": { "flexDirection": "row", "height": 14 } }),
+            vec![text(label)],
+        )
     }
 
     #[test]
     fn a_table_footer_repeats_at_the_foot_of_every_page() {
-        let table = || {
-            html_table(
-                60,
-                18.0,
-                band("Header", json!({ "keepWithNext": true })),
-                Some(band("Footer", json!({}))),
-            )
+        let table = |footer: Value| {
+            html_table(60, 18.0, band("Header", json!({ "keepWithNext": true })), Some(footer))
         };
-        let pages = html_pages(vec![table()]);
+        let pages = pages(vec![table(foot_band("Footer"))]);
         let labels = row_labels(&pages);
 
         assert_eq!(pages.len(), 2, "{labels:?}");
@@ -2304,8 +2299,22 @@ mod tests {
         assert_eq!(labels[0][38], "Row 38", "{labels:?}");
         assert_eq!(labels[1][1], "Row 39", "{labels:?}");
 
-        // A native document does not set lineMetrics: its trailing fixed row reserves nothing.
-        assert_eq!(row_labels(&pages_of(table()))[0][39], "Row 39");
+        // Without repeatAtFoot a trailing fixed row reserves nothing, as before.
+        let fixed = pages_of(table(band("Footer", json!({}))));
+        assert_eq!(row_labels(&fixed)[0][39], "Row 39");
+    }
+
+    #[test]
+    fn repeat_at_foot_other_than_true_or_false_is_refused() {
+        let mut footer = foot_band("Footer");
+        footer["properties"]["repeatAtFoot"] = json!("yes");
+        let page =
+            node("page", json!({}), vec![html_table(2, 18.0, band("H", json!({})), Some(footer))]);
+        let error = build(Some(&node("document", json!({}), vec![page])), &LIMITS, None)
+            .err()
+            .expect("refused");
+
+        assert!(error.contains("repeatAtFoot is true or false"), "{error}");
     }
 
     fn pages_of(child: Value) -> Vec<LaidPage> {

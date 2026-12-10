@@ -76,6 +76,7 @@ const PROPERTIES: Record<Kind, readonly string[]> = {
     "sharedColumns",
     "sharedColumn",
     "autoTableColumns",
+    "repeatAtFoot",
   ],
   text: [
     ...BOX_KEYS,
@@ -131,6 +132,7 @@ const BOOLEAN_KEYS: ReadonlySet<string> = new Set([
   "pageMargin",
   "sharedColumns",
   "autoTableColumns",
+  "repeatAtFoot",
   "footnoteArea",
   "endnoteArea",
   "footnoteBlock",
