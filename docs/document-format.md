@@ -233,13 +233,29 @@ Styles use CSS names in camelCase, applied in the order written (a longhand afte
 overrides it).
 
 **Layout.** A `view` is a flex container, column by default; `display: "block"` makes it CSS
-block flow instead, where children fill the width and adjoining vertical margins collapse into
+block flow instead (and `display: "grid"` a grid, below), where children fill the width and adjoining vertical margins collapse into
 the larger (what an HTML document expects). For flexbox:
 `flexDirection` (`column`, `row`, `column-reverse`, `row-reverse`), `flexWrap` (`nowrap`, `wrap`,
 `wrap-reverse`), `justifyContent` (`flex-start`, `flex-end`, `center`, `space-between`,
 `space-around`, `space-evenly`), `alignItems` and `alignSelf` (`flex-start`, `flex-end`, `center`,
 `stretch`, `baseline`), `flex` (`1` means grow 1, shrink 1, basis 0; also `auto`, `none`,
 `initial`, or `"grow shrink basis"`), `gap` (row, then optional column).
+
+**Grid.** `display: "grid"` places a view's children on a CSS grid, as Chromium lays one out.
+`gridTemplateColumns` and `gridTemplateRows` are arrays of at most 256 tracks each: points
+(`"120pt"` or `"120"`), a percentage (`"25%"`), a share (`"1fr"`), `"auto"`, `"min-content"`,
+`"max-content"`, `"minmax(a, b)"` or `"fit-content(120pt)"`; write `repeat()` out. A `1fr`
+track is `minmax(auto, 1fr)`, as in CSS, so it is never narrower than the longest word of its
+items; `"minmax(0, 1fr)"` lets it shrink below. Items past the template get tracks sized by
+`gridAutoColumns` and `gridAutoRows` (`"auto"` by default). `gridAutoFlow` (`row`, `column`,
+`row dense`, `column dense`) places the items not given a place, and `gap` spaces the tracks.
+A child takes its place with `gridColumn` and `gridRow`: a line (`"2"`, counted from 1, or
+`"-1"` for the last), `"span 2"`, or `"start / end"` such as `"2 / 4"` or `"1 / span 2"`;
+lines past the template add tracks. As in CSS, a grid item's unset `minWidth` and
+`minHeight` are its content's, and `auto` tracks stretch to fill the grid. A grid holds at most
+4096 children and is laid out whole on one page. `aspectRatio`, a number above 0, keeps a
+box's width over its height when only one of them is set: `width: 160` with `aspectRatio:
+1.7778` is 90 tall.
 
 **Box.** `width`, `height`, `minWidth`, `minHeight`, `maxWidth`, `maxHeight`, `padding*`,
 `margin*` (`padding: "8 16"` follows CSS: top/bottom then left/right; `paddingVertical`,

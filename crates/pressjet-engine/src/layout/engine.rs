@@ -76,11 +76,13 @@ fn justify_content(value: Align) -> JustifyContent {
 }
 
 fn taffy_style(style: &Style) -> TaffyStyle {
-    TaffyStyle {
+    let mut taffy = TaffyStyle {
         display: match style.display {
             Flow::Flex => Display::Flex,
             Flow::Block => Display::Block,
+            Flow::Grid => Display::Grid,
         },
+        aspect_ratio: style.aspect_ratio,
         position: if style.absolute { Position::Absolute } else { Position::Relative },
         box_sizing: if style.content_box { BoxSizing::ContentBox } else { BoxSizing::BorderBox },
         flex_direction: match style.direction {
@@ -121,7 +123,14 @@ fn taffy_style(style: &Style) -> TaffyStyle {
         border: sides(style.border_width.map(length)),
         inset: sides(style.inset.map(|value| value.map_or(auto(), inset))),
         ..TaffyStyle::default()
+    };
+    if let Some(grid) = &style.grid {
+        super::grid::apply(grid, &mut taffy);
     }
+    if style.display == Flow::Grid {
+        super::grid::contain(&mut taffy);
+    }
+    taffy
 }
 
 /// How much of the remaining content a pass over it lays out.
@@ -433,11 +442,17 @@ fn window_end(node: &Node, room: f32, pinned: usize) -> usize {
     node.children.len()
 }
 
+/// Whether a pass may leave out some of the node's descendants: not inside a table grid or a
+/// CSS grid, whose tracks are sized from all their items.
+fn may_leave_out(node: &Node) -> bool {
+    node.table_grid.is_none() && node.style.display != Flow::Grid
+}
+
 /// Decides, top down, which children the next pass lays out. `room` is `None` where everything
 /// must be laid out.
 fn plan_windows(node: &mut Node, room: Option<f32>, width_settled: bool) -> usize {
     let scan = node.child_scan;
-    let room = room.filter(|_| node.table_grid.is_none());
+    let room = room.filter(|_| may_leave_out(node));
     let room =
         room.filter(|_| width_settled && can_leave_out_tail(node, || scan.not_stacking == 0));
 
@@ -470,7 +485,7 @@ fn plan_windows_scanning(
     width_settled: bool,
     plans: &mut Vec<usize>,
 ) {
-    let room = room.filter(|_| node.table_grid.is_none());
+    let room = room.filter(|_| may_leave_out(node));
     let room = room.filter(|_| {
         width_settled
             && can_leave_out_tail(node, || {
@@ -616,6 +631,7 @@ impl<'a> Pass<'a> {
             });
 
             let min_content = self.min_content;
+            let grid = node.style.display == Flow::Grid;
             for child in laid.children(node) {
                 let row = child.kind == Kind::View && child.table_grid.is_none();
                 children.push(match (&shared, &table) {
@@ -637,7 +653,13 @@ impl<'a> Pass<'a> {
                             style.flex_basis = length(least);
                         }
                     })?,
-                    _ => self.add(child, taffy_style(&child.style))?,
+                    _ => {
+                        let mut style = taffy_style(&child.style);
+                        if grid {
+                            super::grid::item(&child.style, &mut style);
+                        }
+                        self.add(child, style)?
+                    }
                 });
             }
 

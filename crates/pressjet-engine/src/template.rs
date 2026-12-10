@@ -132,6 +132,16 @@ fn page_size_shape(size: &str) -> bool {
     length(first) && second.is_some_and(length)
 }
 
+/// Whether a style value is a grid's tracks: `gridTemplateColumns` or `gridTemplateRows` as an
+/// array of up to 256 short track sizes.
+fn grid_tracks(name: &str, value: &Value) -> bool {
+    matches!(name, "gridTemplateColumns" | "gridTemplateRows")
+        && value.as_array().is_some_and(|tracks| {
+            tracks.len() <= 256
+                && tracks.iter().all(|track| track.as_str().is_some_and(|s| bounded(s, 160)))
+        })
+}
+
 fn property_units(key: &str, value: &Value, path: &str) -> Result<usize, String> {
     let invalid = || at(path, &format!("invalid {key} property"));
     match key {
@@ -142,7 +152,8 @@ fn property_units(key: &str, value: &Value, path: &str) -> Result<usize, String>
                 let valid = if key == "style" {
                     STYLE_KEYS.contains(&name.as_str())
                         && (scalar.as_f64().is_some_and(|n| n.abs() <= 100_000.0)
-                            || scalar.as_str().is_some_and(|s| bounded(s, 160)))
+                            || scalar.as_str().is_some_and(|s| bounded(s, 160))
+                            || grid_tracks(name, scalar))
                 } else {
                     match name.as_str() {
                         "id" | "url" | "format" | "position" => {
@@ -168,6 +179,14 @@ fn property_units(key: &str, value: &Value, path: &str) -> Result<usize, String>
                         Value::String(s) => units(s),
                         Value::Bool(true) => 4,
                         Value::Bool(false) => 5,
+                        // As `String(tracks)` counts them: joined by commas.
+                        Value::Array(tracks) => {
+                            tracks
+                                .iter()
+                                .map(|track| track.as_str().map_or(0, units))
+                                .sum::<usize>()
+                                + tracks.len().saturating_sub(1)
+                        }
                         _ => unreachable!(),
                     };
             }
@@ -774,6 +793,23 @@ mod tests {
 
         for properties in [json!({"headers":["duplicate","duplicate"]}), json!({"rowSpan":65})] {
             assert!(validate_template(&page(json!(["text", properties, "Value"]))).is_err());
+        }
+    }
+
+    #[test]
+    fn keeps_a_grid_s_tracks_and_refuses_other_arrays_in_a_style() {
+        let style = json!({"display":"grid","gridTemplateColumns":["120pt","1fr","auto"],
+            "gridTemplateRows":["minmax(0, 1fr)"],"gridColumn":"1 / span 2","aspectRatio":1.5});
+        let template = page(json!(["view", {"style": style}, ["text", "x"]]));
+        let layout = expand_template(&template, &json!({})).unwrap();
+        assert_eq!(layout["children"][0]["children"][0]["properties"]["style"], style);
+
+        for style in [
+            json!({"padding":[1, 2]}),
+            json!({"gridTemplateColumns":[1]}),
+            json!({"gridTemplateRows":vec!["1fr"; 257]}),
+        ] {
+            assert!(validate_template(&page(json!(["view", {"style": style}]))).is_err());
         }
     }
 

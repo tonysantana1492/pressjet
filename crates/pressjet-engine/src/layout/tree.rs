@@ -117,6 +117,14 @@ pub(crate) const STYLE_KEYS: &[&str] = &[
     "wordBreak",
     "textIndent",
     "zIndex",
+    "gridTemplateColumns",
+    "gridTemplateRows",
+    "gridAutoColumns",
+    "gridAutoRows",
+    "gridAutoFlow",
+    "gridColumn",
+    "gridRow",
+    "aspectRatio",
     "transform",
     "transformOrigin",
     "orphans",
@@ -1173,6 +1181,17 @@ fn style_problem(style: &Map<String, Value>) -> Option<(String, &'static str)> {
                 .as_f64()
                 .is_some_and(|number| number.is_finite() && number.abs() <= MAXIMUM_NUMBER),
             Value::String(text) => utf16_length(text) <= MAXIMUM_STYLE_TEXT,
+            // A grid's tracks are a list of sizes.
+            Value::Array(tracks)
+                if matches!(key.as_str(), "gridTemplateColumns" | "gridTemplateRows") =>
+            {
+                if tracks.len() > super::grid::MAXIMUM_TRACKS {
+                    return Some((key.clone(), "a grid has at most 256 tracks on each axis"));
+                }
+                tracks.iter().all(|track| {
+                    track.as_str().is_some_and(|text| utf16_length(text) <= MAXIMUM_STYLE_TEXT)
+                })
+            }
             _ => false,
         };
 
@@ -1753,6 +1772,12 @@ impl<'a> Builder<'a> {
 
         style.inherit(parent_style);
 
+        if style.display == super::style::Display::Grid
+            && children.len() > super::grid::MAXIMUM_ITEMS
+        {
+            return Err(self.at("a grid holds at most 4096 items", "/children"));
+        }
+
         let flag = |name: &str| properties.get(name).and_then(Value::as_bool);
         let level = properties.get("level").and_then(Value::as_u64).map(|level| level as u8);
         let role = properties
@@ -1829,8 +1854,10 @@ impl<'a> Builder<'a> {
             },
             fixed: if repeat_at_foot { Some(true) } else { flag("fixed") },
             hide_on_first_page: flag("hideOnFirstPage").unwrap_or(false),
-            // Artwork, barcodes and form fields never split across pages.
+            // Artwork, barcodes and form fields never split across pages. A grid is laid out
+            // whole: moving some of its items to the next page would place the rest again.
             wrap: !matches!(kind, "image" | "svg" | "barcode" | "field")
+                && style.display != super::style::Display::Grid
                 && flag("wrap").unwrap_or(true),
             keep_together: flag("keepTogether").unwrap_or(false),
             keep_with_next: flag("keepWithNext").unwrap_or(false),

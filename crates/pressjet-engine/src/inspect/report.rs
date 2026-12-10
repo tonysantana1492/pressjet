@@ -799,7 +799,12 @@ fn style(out: &mut Vec<u8>, style: &Style, default: &Style, fonts: &Fonts, frame
     let mut put = Fields { out, written: false };
 
     if style.display != default.display {
-        put.text("display", if style.display == Display::Block { "block" } else { "flex" });
+        let name = match style.display {
+            Display::Flex => "flex",
+            Display::Block => "block",
+            Display::Grid => "grid",
+        };
+        put.text("display", name);
     }
     if style.content_box != default.content_box {
         put.text("boxSizing", if style.content_box { "content-box" } else { "border-box" });

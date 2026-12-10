@@ -20,7 +20,7 @@ use serde_json::{Map, Value, json};
 use crate::fonts::fonts;
 use crate::layout::paint::shadows_left_out;
 use crate::layout::shadow::{MAXIMUM_SHADOW_PIXELS, ShadowBudget};
-use crate::layout::style::{BOTTOM, Color, Hyphens, LEFT, RIGHT, TOP};
+use crate::layout::style::{BOTTOM, Color, Display, Hyphens, LEFT, RIGHT, TOP};
 use crate::layout::tree::{self, Kind, Node, STYLE_KEYS};
 use crate::layout::{Laid, lay_out};
 use crate::limits::Limits;
@@ -256,7 +256,7 @@ fn style_advice(key: &str) -> String {
             "Line breaking is not configurable. Use \"\\n\" in a string for a forced break."
         }
         "shadow" | "dropShadow" => "Use boxShadow: \"0 4pt 12pt rgba(0, 0, 0, 0.25)\".",
-        "aspectRatio" | "filter" => "The format has no such style. Remove it.",
+        "filter" => "The format has no such style. Remove it.",
         "fixed" | "hideOnFirstPage" | "wrap" | "break" | "keepTogether" | "keepWithNext"
         | "pageNumberText" | "src" => {
             "It is a property, not a style: move it out of \"style\", beside it in \"properties\"."
@@ -375,7 +375,8 @@ fn property_advice(key: &str, kind: &str, allowed: &[&str]) -> String {
 /// The values a keyword style accepts; any other is ignored when rendering.
 fn keywords(key: &str) -> Option<&'static [&'static str]> {
     Some(match key {
-        "display" => &["flex", "block"],
+        "display" => &["flex", "block", "grid"],
+        "gridAutoFlow" => &["row", "column", "row dense", "column dense", "dense"],
         "flexDirection" => &["column", "row", "column-reverse", "row-reverse"],
         "flexWrap" => &["nowrap", "wrap", "wrap-reverse"],
         "justifyContent" => {
@@ -1412,7 +1413,8 @@ fn closing_text(node: &Node) -> Option<&Node> {
         Kind::Text => Some(node),
         Kind::Image | Kind::Barcode => None,
         Kind::Page | Kind::View => {
-            if node.style.is_row() {
+            // A row's or a grid's last child in flow need not end it at the bottom.
+            if node.style.is_row() || node.style.display == Display::Grid {
                 return None;
             }
 

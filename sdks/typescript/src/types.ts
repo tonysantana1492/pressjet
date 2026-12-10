@@ -154,9 +154,10 @@ export interface VerificationOptions {
 export interface Style {
   /**
    * `flex` (the default) lays children out with flexbox, column first; `block` stacks them as
-   * CSS block flow, where adjoining vertical margins collapse.
+   * CSS block flow, where adjoining vertical margins collapse; `grid` places them on the tracks
+   * of `gridTemplateColumns` and `gridTemplateRows`, as a CSS grid, laid out whole on one page.
    */
-  display?: "flex" | "block";
+  display?: "flex" | "block" | "grid";
   /** Whether width and height include padding and border (`border-box`, the default). */
   boxSizing?: "border-box" | "content-box";
   /** A number n means grow n, shrink 1, basis 0. Also `"auto"`, `"none"`, `"initial"` or `"<grow> <shrink> <basis>"`. */
@@ -173,6 +174,26 @@ export interface Style {
   justifyContent?: "flex-start" | "flex-end" | "center" | "space-between" | "space-around" | "space-evenly";
   /** Row gap, optionally followed by the column gap (`"8 16"`). */
   gap?: NumberOrShorthand;
+  /**
+   * With `display: "grid"`, the column tracks, at most 256: points (`"120pt"`), a percentage, a
+   * share (`"1fr"`, never narrower than its items' content), `"auto"`, `"min-content"`,
+   * `"max-content"`, `"minmax(0, 1fr)"` or `"fit-content(120pt)"`.
+   */
+  gridTemplateColumns?: string[];
+  /** The row tracks, written as `gridTemplateColumns` writes the columns. */
+  gridTemplateRows?: string[];
+  /** The size of the columns a grid adds past its template, as one track. */
+  gridAutoColumns?: string;
+  /** The size of the rows a grid adds past its template, as one track. */
+  gridAutoRows?: string;
+  /** How a grid places items not given a place; `dense` goes back to fill earlier holes. */
+  gridAutoFlow?: "row" | "column" | "row dense" | "column dense";
+  /** A grid item's columns: a line (`"2"`, `"-1"` for the last), `"span 2"`, or `"2 / 4"`. */
+  gridColumn?: string;
+  /** A grid item's rows, written as `gridColumn`. */
+  gridRow?: string;
+  /** The width over the height a box keeps when only one of them is set. */
+  aspectRatio?: number;
   /** Width. */
   width?: Length;
   /** Height. */
@@ -1160,7 +1181,7 @@ export type InspectionAlign =
  * already show them, and kept when a side is declared as a percentage or `"auto"`.
  */
 export interface InspectionStyle {
-  display?: "block" | "flex";
+  display?: "block" | "flex" | "grid";
   boxSizing?: "border-box" | "content-box";
   flexDirection?: "column" | "column-reverse" | "row" | "row-reverse";
   flexWrap?: "nowrap" | "wrap" | "wrap-reverse";

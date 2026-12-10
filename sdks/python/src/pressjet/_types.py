@@ -100,9 +100,11 @@ margin."""
 class Style(TypedDict, total=False):
     """Every style property of ``spec/document.schema.json`` with its allowed values."""
 
-    display: Literal["flex", "block"]
+    display: Literal["flex", "block", "grid"]
     """``flex`` (the default) lays children out with flexbox, column first; ``block`` stacks
-    them as CSS block flow, where adjoining vertical margins collapse."""
+    them as CSS block flow, where adjoining vertical margins collapse; ``grid`` places them on
+    the tracks of ``gridTemplateColumns`` and ``gridTemplateRows``, as a CSS grid, laid out
+    whole on one page."""
     boxSizing: Literal["border-box", "content-box"]
     """Whether width and height include padding and border (``border-box``, the default)."""
     flex: float | str
@@ -114,6 +116,26 @@ class Style(TypedDict, total=False):
         "flex-start", "flex-end", "center", "space-between", "space-around", "space-evenly"
     ]
     gap: float | str
+    gridTemplateColumns: list[str]
+    """With ``display: "grid"``, the column tracks, at most 256: points (``"120pt"``), a
+    percentage, a share (``"1fr"``, never narrower than its items' content), ``"auto"``,
+    ``"min-content"``, ``"max-content"``, ``"minmax(0, 1fr)"`` or ``"fit-content(120pt)"``."""
+    gridTemplateRows: list[str]
+    """The row tracks, written as ``gridTemplateColumns`` writes the columns."""
+    gridAutoColumns: str
+    """The size of the columns a grid adds past its template, as one track."""
+    gridAutoRows: str
+    """The size of the rows a grid adds past its template, as one track."""
+    gridAutoFlow: Literal["row", "column", "row dense", "column dense"]
+    """How a grid places the items not given a place: filling rows (the default) or columns;
+    ``dense`` goes back to fill earlier holes."""
+    gridColumn: str
+    """A grid item's columns: a line (``"2"``, or ``"-1"`` for the last), ``"span 2"``, or
+    ``"start / end"`` such as ``"2 / 4"``."""
+    gridRow: str
+    """A grid item's rows, written as ``gridColumn``."""
+    aspectRatio: float
+    """The width over the height a box keeps when only one of them is set."""
     width: Length
     height: Length
     maxWidth: Length

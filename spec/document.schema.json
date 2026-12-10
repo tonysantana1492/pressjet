@@ -36,9 +36,10 @@
           "type": "string",
           "enum": [
             "flex",
-            "block"
+            "block",
+            "grid"
           ],
-          "description": "flex (the default) lays children out with flexbox, column first; block stacks them as CSS block flow, where adjoining vertical margins collapse."
+          "description": "flex (the default) lays children out with flexbox, column first; block stacks them as CSS block flow, where adjoining vertical margins collapse; grid places them on the tracks of gridTemplateColumns and gridTemplateRows, as a CSS grid, laid out whole on one page."
         },
         "boxSizing": {
           "type": "string",
@@ -568,6 +569,47 @@
         "visibility": {
           "enum": ["visible", "hidden"],
           "description": "Hidden text is left out of the page, so it cannot be copied or found; inherited, and a descendant may set visible."
+        },
+        "gridTemplateColumns": {
+          "type": "array",
+          "maxItems": 256,
+          "items": { "type": "string", "maxLength": 160 },
+          "description": "With display grid: the column tracks, each points (120pt), a percentage, a share (1fr, which is never narrower than its items' content), auto, min-content, max-content, minmax(a, b) or fit-content(points). repeat() is written out."
+        },
+        "gridTemplateRows": {
+          "type": "array",
+          "maxItems": 256,
+          "items": { "type": "string", "maxLength": 160 },
+          "description": "With display grid: the row tracks, written as gridTemplateColumns writes them."
+        },
+        "gridAutoColumns": {
+          "type": "string",
+          "maxLength": 160,
+          "description": "With display grid: the size of the columns the grid adds past its template, as one track of gridTemplateColumns."
+        },
+        "gridAutoRows": {
+          "type": "string",
+          "maxLength": 160,
+          "description": "With display grid: the size of the rows the grid adds past its template, as one track of gridTemplateRows."
+        },
+        "gridAutoFlow": {
+          "enum": ["row", "column", "row dense", "column dense"],
+          "description": "With display grid: how items without a place are placed, filling rows (the default) or columns; dense goes back to fill earlier holes."
+        },
+        "gridColumn": {
+          "type": "string",
+          "maxLength": 160,
+          "description": "A grid item's columns: a line (from 1, or from -1 at the end), span N, auto, or start / end, such as \"2 / 4\" or \"1 / span 2\"."
+        },
+        "gridRow": {
+          "type": "string",
+          "maxLength": 160,
+          "description": "A grid item's rows, written as gridColumn writes its columns."
+        },
+        "aspectRatio": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "The width over the height a box keeps when only one of them is set: 1.7778 makes a box 160 wide 90 tall."
         },
         "transform": {
           "type": "string",

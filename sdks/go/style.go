@@ -197,6 +197,24 @@ const (
 	DisplayFlex Display = "flex"
 	// DisplayBlock stacks children as CSS block flow, where adjoining vertical margins collapse.
 	DisplayBlock Display = "block"
+	// DisplayGrid places children on the tracks of GridTemplateColumns and GridTemplateRows, as
+	// a CSS grid. A grid is laid out whole on one page.
+	DisplayGrid Display = "grid"
+)
+
+// GridAutoFlow decides how a grid places the items not given a place.
+type GridAutoFlow string
+
+// Grid auto flow values.
+const (
+	// GridAutoFlowRow, the default, fills each row before the next.
+	GridAutoFlowRow GridAutoFlow = "row"
+	// GridAutoFlowColumn fills each column before the next.
+	GridAutoFlowColumn GridAutoFlow = "column"
+	// GridAutoFlowRowDense fills rows, going back to fill earlier holes.
+	GridAutoFlowRowDense GridAutoFlow = "row dense"
+	// GridAutoFlowColumnDense fills columns, going back to fill earlier holes.
+	GridAutoFlowColumnDense GridAutoFlow = "column dense"
 )
 
 // BoxSizing decides whether width and height include padding and border.
@@ -369,6 +387,27 @@ type Style struct {
 	JustifyContent JustifyContent `json:"justifyContent,omitempty"`
 	// Gap is the row gap, optionally followed by the column gap.
 	Gap *Length `json:"gap,omitempty"`
+
+	// GridTemplateColumns, with DisplayGrid, lists the column tracks, at most 256: points
+	// ("120pt"), a percentage, a share ("1fr", never narrower than its items' content), "auto",
+	// "min-content", "max-content", "minmax(0, 1fr)" or "fit-content(120pt)".
+	GridTemplateColumns []string `json:"gridTemplateColumns,omitempty"`
+	// GridTemplateRows lists the row tracks as GridTemplateColumns lists the columns.
+	GridTemplateRows []string `json:"gridTemplateRows,omitempty"`
+	// GridAutoColumns sizes the columns a grid adds past its template, as one track.
+	GridAutoColumns string `json:"gridAutoColumns,omitempty"`
+	// GridAutoRows sizes the rows a grid adds past its template, as one track.
+	GridAutoRows string `json:"gridAutoRows,omitempty"`
+	// GridAutoFlow decides how a grid places the items not given a place.
+	GridAutoFlow GridAutoFlow `json:"gridAutoFlow,omitempty"`
+	// GridColumn is a grid item's columns: a line ("2", or "-1" for the last), "span 2", or
+	// "start / end" such as "2 / 4".
+	GridColumn string `json:"gridColumn,omitempty"`
+	// GridRow is a grid item's rows, written as GridColumn.
+	GridRow string `json:"gridRow,omitempty"`
+	// AspectRatio is the width over the height a box keeps when only one of them is set. Use
+	// [Float] to set it.
+	AspectRatio *float64 `json:"aspectRatio,omitempty"`
 
 	Width     *Length `json:"width,omitempty"`
 	Height    *Length `json:"height,omitempty"`
