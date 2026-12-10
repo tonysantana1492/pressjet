@@ -2920,10 +2920,11 @@ mod chromium_parity {
             !findings.iter().any(|finding| finding.contains("overflows_parent")),
             "{findings:#?}"
         );
-        // The cell wraps, so its row is two lines tall and the next row starts below both.
+        // The cells wrap, "E-302" after its hyphen as in Chromium, so their row is two lines
+        // tall and the next row starts below both.
         let pages = pages(html);
-        assert!(pages[0][1].starts_with("termination |"), "{pages:#?}");
-        assert!(pages[0][2].starts_with("E-401"), "{pages:#?}");
+        assert!(pages[0][1].starts_with("302 | termination |"), "{pages:#?}");
+        assert!(pages[0][2].starts_with("E- | Battery fault"), "{pages:#?}");
     }
 
     #[test]
