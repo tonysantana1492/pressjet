@@ -361,9 +361,9 @@ your fonts cover the text. Check complex scripts and emoji with the fonts and re
   A `headerCell` can specify `headerScope` as `row`, `column`, or `both` (default `column`).
   Set `columnSpan` when the cell's layout spans multiple columns. This property describes the
   logical table; under `autoTableColumns` (below) the cell also takes the width of the columns it
-  spans. Native row-spanning cells can similarly
-  declare `rowSpan`. A `headerCell` can supply a `tableHeaderId`. Specify associations with
-  `headers`, an array of IDs that must resolve inside the same logical table.
+  spans. Native row-spanning cells can similarly declare `rowSpan`. A `headerCell` can supply a
+  `tableHeaderId`. Specify associations with `headers`, an array of IDs that must resolve inside
+  the same logical table.
 - **`sharedColumns: true`** on a view whose children are rows lines up content-sized columns
   across them: a child of a row with `sharedColumn: n` (a view or a text) starts at the widest
   content of column `n` in any row, as a CSS grid sizes an `auto` track, while the rows still
@@ -376,9 +376,9 @@ your fonts cover the text. Check complex scripts and emoji with the fonts and re
   room left over in proportion to it; short of room, each column gives up room by how much wider
   than its narrowest content it is, and never goes below that, so a word wider than the table
   overflows it instead of being cut. When no column has any content, the columns share a
-  view's `width` equally. A view without a `width` is as wide as its widest content
-  (measured once), as a browser sizes a table with `width: auto`: give it `maxWidth: "100%"` to
-  stop at its room, and `alignSelf` to place it. The HTML compiler writes it for a
+  view's `width` equally. A view without a `width` is as wide as its widest content (measured
+  once), as a browser sizes a table with `width: auto`: give it `maxWidth: "100%"` to stop at
+  its room, and `alignSelf` to place it. The HTML compiler writes it for a
   `table-layout: auto` table whose columns have no stated width. Without it, rows lay out as
   ordinary flex rows.
 - **`tableColumns`** on a view with `wrap: false` lays out its `row` children on shared tracks.
