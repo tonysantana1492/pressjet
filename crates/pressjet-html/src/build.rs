@@ -4797,7 +4797,9 @@ fn grid_tracks(value: &str) -> Vec<Map<String, Value>> {
     tracks
 }
 
-/// The tracks of a grid template, one token each, `repeat()` expanded.
+/// The tracks of a grid template, one token each, `repeat()` expanded. A `repeat()` inside a
+/// pattern, which CSS does not allow, stays one token: expanding it would recurse as deep as the
+/// text nests and multiply the tracks at every level.
 fn track_tokens(value: &str) -> Vec<String> {
     let mut tracks = Vec::new();
 
@@ -4806,9 +4808,10 @@ fn track_tokens(value: &str) -> Vec<String> {
         {
             let (count, track) = inner.split_once(',').unwrap_or(("1", inner));
             let count: usize = count.trim().parse().unwrap_or(1).min(64);
+            let pattern = tokens(track.trim());
 
             for _ in 0..count {
-                tracks.extend(track_tokens(track.trim()));
+                tracks.extend(pattern.iter().cloned());
             }
         } else {
             tracks.push(token.to_owned());

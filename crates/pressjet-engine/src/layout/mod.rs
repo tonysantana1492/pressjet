@@ -4170,6 +4170,30 @@ mod chromium_parity {
     }
 
     #[test]
+    fn deeply_nested_track_functions_are_refused_without_overflowing() {
+        // Neither bound of minmax() nor the size of fit-content() nests: a track that does is
+        // refused, however deep, and parsing it does not recurse.
+        let deep =
+            |open: &str, depth: usize| format!("{}1pt{}", open.repeat(depth), ")".repeat(depth));
+        for track in [deep("fit-content(", 50_000), deep("minmax(1pt, ", 50_000)] {
+            for (key, value) in [
+                ("gridTemplateColumns", json!([track.clone()])),
+                ("gridAutoRows", json!(track.clone())),
+            ] {
+                let layout = auto_document(500.0, grid(json!({ key: value }), Vec::new()));
+                let error = super::generate(Some(&layout), None, &LIMITS).expect_err("refused");
+                assert!(error.contains(key), "{key}: {error}");
+            }
+            // Reading the track in a thread with a small stack shows the nesting is not followed.
+            let reader = std::thread::Builder::new()
+                .stack_size(128 * 1024)
+                .spawn(move || super::grid::Track::parse(&track).is_none())
+                .expect("a thread");
+            assert!(reader.join().expect("no overflow"));
+        }
+    }
+
+    #[test]
     fn a_grid_past_its_limits_is_refused() {
         let tracks = vec![json!("10pt"); 257];
         for key in ["gridTemplateColumns", "gridTemplateRows"] {

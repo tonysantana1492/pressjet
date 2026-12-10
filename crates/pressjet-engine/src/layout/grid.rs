@@ -46,16 +46,17 @@ pub enum Track {
 }
 
 impl Track {
+    /// One track size: a size, `minmax()` of two sizes whose minimum is not a share, or
+    /// `fit-content()` of points. Neither function nests, as in CSS, so reading one never
+    /// recurses, however deep the text nests them.
     pub fn parse(text: &str) -> Option<Track> {
         let text = text.trim();
         if let Some(inner) = text.strip_prefix("minmax(").and_then(|inner| inner.strip_suffix(')'))
         {
             let (low, high) = inner.split_once(',')?;
-            let (low, high) = (Track::parse(low)?, Track::parse(high)?);
-            // A flexible minimum is not a size, as in CSS, and neither bound nests.
-            if matches!(low, Track::Fr(_) | Track::MinMax(..) | Track::FitContent(_))
-                || matches!(high, Track::MinMax(..) | Track::FitContent(_))
-            {
+            let (low, high) = (Track::size(low)?, Track::size(high)?);
+            // A flexible minimum is not a size, as in CSS.
+            if matches!(low, Track::Fr(_)) {
                 return None;
             }
             return Some(Track::MinMax(Box::new(low), Box::new(high)));
@@ -63,16 +64,21 @@ impl Track {
         if let Some(inner) =
             text.strip_prefix("fit-content(").and_then(|inner| inner.strip_suffix(')'))
         {
-            return match Track::parse(inner)? {
+            return match Track::size(inner)? {
                 Track::Points(points) => Some(Track::FitContent(points)),
                 _ => None,
             };
         }
-        Some(match text {
+        Track::size(text)
+    }
+
+    /// A track size that is not a function: points, a percentage, a share or a content keyword.
+    fn size(text: &str) -> Option<Track> {
+        Some(match text.trim() {
             "auto" => Track::Auto,
             "min-content" => Track::MinContent,
             "max-content" => Track::MaxContent,
-            _ => {
+            text => {
                 let (number, unit) = super::style::number_prefix(text)?;
                 if !(0.0..=MAXIMUM_SIZE).contains(&number) {
                     return None;

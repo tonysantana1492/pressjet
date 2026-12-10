@@ -187,6 +187,18 @@ pub(crate) fn areas(computed: &Computed) -> Result<Areas, String> {
 
 /// The tracks of a template or an implicit track size, `repeat()` expanded.
 fn tracks(name: &str, value: &str, font_size: f32, root_size: f32) -> Result<Vec<String>, String> {
+    tracks_in(name, value, false, font_size, root_size)
+}
+
+/// The tracks of `value`, `repeat()` expanded; `nested` inside a `repeat()` pattern, where CSS
+/// allows no other `repeat()`, so the expansion recurses only once.
+fn tracks_in(
+    name: &str,
+    value: &str,
+    nested: bool,
+    font_size: f32,
+    root_size: f32,
+) -> Result<Vec<String>, String> {
     let mut list = Vec::new();
 
     for token in css::tokens(value) {
@@ -198,6 +210,9 @@ fn tracks(name: &str, value: &str, font_size: f32, root_size: f32) -> Result<Vec
         }
         if let Some(inner) = token.strip_prefix("repeat(").and_then(|inner| inner.strip_suffix(')'))
         {
+            if nested {
+                return Err(format!("{name} has a repeat() inside a repeat()"));
+            }
             let (count, pattern) = inner.split_once(',').unwrap_or((inner, ""));
             let count = count.trim();
             if count == "auto-fill" || count == "auto-fit" {
@@ -207,7 +222,7 @@ fn tracks(name: &str, value: &str, font_size: f32, root_size: f32) -> Result<Vec
                 count.parse().ok().filter(|count| *count > 0).ok_or_else(|| {
                     format!("{name} has a repeat() the native grid does not read")
                 })?;
-            let pattern = tracks(name, pattern, font_size, root_size)?;
+            let pattern = tracks_in(name, pattern, true, font_size, root_size)?;
             if pattern.is_empty() {
                 return Err(format!("{name} has a repeat() the native grid does not read"));
             }
@@ -251,26 +266,36 @@ enum Kind {
 
 /// One track size, in the engine's grammar: points, a percentage, a share (`fr`), a content
 /// keyword, `minmax()` of two of those whose minimum is not a share, or `fit-content()` of
-/// points.
+/// points. Neither function nests, as in CSS, so reading one never recurses.
 fn track(token: &str, font_size: f32, root_size: f32) -> Option<Track> {
     let token = token.trim();
-    let make = |text: String, kind: Kind| Some(Track { text, kind });
 
     if let Some(inner) = token.strip_prefix("minmax(").and_then(|inner| inner.strip_suffix(')')) {
         let (low, high) = inner.split_once(',')?;
-        let (low, high) = (track(low, font_size, root_size)?, track(high, font_size, root_size)?);
-        if matches!(low.kind, Kind::Share | Kind::Function) || high.kind == Kind::Function {
+        let (low, high) = (size(low, font_size, root_size)?, size(high, font_size, root_size)?);
+        if low.kind == Kind::Share {
             return None;
         }
-        return make(format!("minmax({}, {})", low.text, high.text), Kind::Function);
+        return Some(Track {
+            text: format!("minmax({}, {})", low.text, high.text),
+            kind: Kind::Function,
+        });
     }
     if let Some(inner) =
         token.strip_prefix("fit-content(").and_then(|inner| inner.strip_suffix(')'))
     {
-        let inner = track(inner, font_size, root_size)?;
+        let inner = size(inner, font_size, root_size)?;
         return (inner.kind == Kind::Points)
             .then(|| Track { text: format!("fit-content({})", inner.text), kind: Kind::Function });
     }
+    size(token, font_size, root_size)
+}
+
+/// A track size that is not a function: points, a percentage, a share or a content keyword.
+fn size(token: &str, font_size: f32, root_size: f32) -> Option<Track> {
+    let token = token.trim();
+    let make = |text: String, kind: Kind| Some(Track { text, kind });
+
     if matches!(token, "auto" | "min-content" | "max-content") {
         return make(token.to_owned(), Kind::Content);
     }

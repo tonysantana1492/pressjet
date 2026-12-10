@@ -4676,6 +4676,32 @@ mod tests {
     }
 
     #[test]
+    fn deeply_nested_track_functions_fall_back_without_overflowing() {
+        // CSS nests neither: fit-content() takes a length, and a repeat() pattern holds no
+        // repeat(). Parsing either by recursion would overflow the stack on untrusted HTML.
+        let deep = |open: &str, close: &str, depth: usize| {
+            format!("{}1px{}", open.repeat(depth), close.repeat(depth))
+        };
+        for (value, word) in [
+            (deep("fit-content(", ")", 50_000), "track"),
+            (deep("repeat(1, ", ")", 100_000), "repeat()"),
+            (deep("minmax(1px, ", ")", 50_000), "track"),
+            ("repeat(2, repeat(2, 1fr))".to_owned(), "repeat()"),
+        ] {
+            for property in ["grid-template-columns", "grid-auto-rows"] {
+                let html = format!(
+                    "<div style='display:grid; {property}: {value}'><div>a</div><div>b</div></div>"
+                );
+                let (body, codes) = compiled(&html);
+
+                assert!(native_grids(&body).is_empty(), "{property}: {}", &value[..30]);
+                assert_eq!(fallbacks(&codes).len(), 1, "{property}: {codes:?}");
+                assert!(fallbacks(&codes)[0].contains(word), "{property}: {codes:?}");
+            }
+        }
+    }
+
+    #[test]
     fn auto_fill_falls_back_and_says_so() {
         for (html, word) in [
             (
