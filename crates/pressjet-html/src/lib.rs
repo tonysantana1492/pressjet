@@ -834,6 +834,7 @@ fn compile_within(
         clamped: Default::default(),
         svg_rasters: svg::Rasters::new(&elements),
         list_items_before: Default::default(),
+        grid_areas: Default::default(),
         sources: recording.is_some(),
         pseudo: &pseudo,
     };
@@ -4705,6 +4706,59 @@ mod tests {
             assert!(fallbacks(&codes)[0].contains(word), "{html}: {codes:?}");
             assert!(!body.to_string().contains("pjGrid"), "{body}");
         }
+    }
+
+    #[test]
+    fn images_and_fields_on_a_grid_take_their_place() {
+        let (body, codes) = compiled(
+            "<div style='display:grid; grid-template-columns: 1fr 1fr; \
+             grid-template-areas: \"logo logo\" \"a b\"'>\
+             <img src='data:image/png;base64,YQ==' style='grid-area: logo; align-self: center'>\
+             <img src='data:image/png;base64,YQ==' style='grid-column: 1 / -1'>\
+             <input type='text' value='x' style='grid-area: b'></div>",
+        );
+        let items = native_grids(&body)[0]["children"].as_array().expect("items");
+        let style = |index: usize| &items[index]["properties"]["style"];
+
+        assert!(fallbacks(&codes).is_empty(), "{codes:?}");
+        assert_eq!(style(0)["gridRow"], json!("1 / 2"), "{body}");
+        assert_eq!(style(0)["gridColumn"], json!("1 / 3"), "{body}");
+        assert_eq!(style(0)["alignSelf"], json!("center"), "{body}");
+        assert_eq!(style(1)["gridColumn"], json!("1 / -1"), "{body}");
+        assert_eq!(style(2)["gridRow"], json!("2 / 3"), "{body}");
+        assert_eq!(style(2)["gridColumn"], json!("2 / 3"), "{body}");
+        assert!(!body.to_string().contains("pjGrid"), "{body}");
+
+        // An image on a line no area names leaves the grid to the emulation, which says so.
+        let (body, codes) = compiled(
+            "<div style='display:grid; grid-template-columns: 1fr 1fr'>\
+             <img src='data:image/png;base64,YQ==' style='grid-area: nav'></div>",
+        );
+        assert!(native_grids(&body).is_empty(), "{body}");
+        assert!(fallbacks(&codes)[0].contains("named line"), "{codes:?}");
+        assert!(!body.to_string().contains("pjGrid"), "{body}");
+    }
+
+    #[test]
+    fn a_grid_s_areas_are_read_once_whatever_its_number_of_items() {
+        // The areas cost the same work for 2 000 items as for none: a large template is read
+        // once per grid, not once per item.
+        let row = format!("'{}'", (0..250).map(|n| format!("a{n}")).collect::<Vec<_>>().join(" "));
+        let rows = vec![row; 4].join(" ");
+        let units = |areas: bool, items: usize| {
+            let template =
+                if areas { format!("grid-template-areas: {rows}") } else { String::new() };
+            let html = format!(
+                "<div style=\"display:grid; {template}\">{}</div>",
+                "<i>x</i>".repeat(items)
+            );
+            crate::work::take();
+            compiled(&html);
+            crate::work::take()
+        };
+        let extra = |items: usize| units(true, items).saturating_sub(units(false, items));
+
+        assert!(extra(2_000) <= extra(0) + 2_000, "{} then {}", extra(0), extra(2_000));
     }
 
     #[test]

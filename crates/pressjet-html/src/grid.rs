@@ -147,6 +147,7 @@ pub(crate) fn areas(computed: &Computed) -> Result<Areas, String> {
 
     for (row, (_, text)) in strings.enumerate() {
         let names: Vec<&str> = text.split_whitespace().collect();
+        crate::work::add(names.len());
         if row == 0 {
             areas.columns = names.len();
         } else if names.len() != areas.columns {

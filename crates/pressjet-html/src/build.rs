@@ -2,8 +2,9 @@
 //! inline content become text with nested spans, and lists, tables, grids and page margin boxes
 //! become the views that lay them out the way a browser prints them.
 
-use std::cell::{Cell, OnceCell};
+use std::cell::{Cell, OnceCell, RefCell};
 use std::collections::{HashMap, HashSet};
+use std::rc::Rc;
 
 use serde_json::{Map, Value, json};
 
@@ -1290,6 +1291,8 @@ pub struct Context<'a> {
     /// For each element, how many of its earlier siblings are list items; counted when the
     /// first list item is numbered.
     pub list_items_before: OnceCell<Vec<usize>>,
+    /// The named areas of each grid container, read once for all its items.
+    pub grid_areas: RefCell<HashMap<usize, Rc<grid::Areas>>>,
     /// Whether each node carries the element it was built for, under [`SOURCE`].
     pub sources: bool,
 }
@@ -3293,11 +3296,15 @@ impl<'a> Context<'a> {
             if is_forced_break(style.get("break-before")) {
                 set_property(&mut value, "break", json!(true));
             }
+            self.grid_item(index, &mut value);
             return Some((value, break_after));
         }
 
         if self.elements[index].is_image() {
-            return self.image(index).map(|image| (image, break_after));
+            return self.image(index).map(|mut image| {
+                self.grid_item(index, &mut image);
+                (image, break_after)
+            });
         }
 
         // Like a form field, a chart that is not visible takes no space and is not checked.
@@ -3365,6 +3372,21 @@ impl<'a> Context<'a> {
         Some(node("view", with_style(style), vec![chart]))
     }
 
+    /// The place and `alignSelf` of a grid item built without [`Self::item_placement`] and
+    /// [`Self::flex_item`]: an image or a form field.
+    fn grid_item(&self, index: usize, value: &mut Value) {
+        let Some(parent) = self.elements[index].parent else { return };
+        if !matches!(self.style_of(parent).display(), "grid" | "inline-grid") {
+            return;
+        }
+        if value.get("properties").is_some_and(Value::is_object) {
+            self.item_placement(index, value);
+        }
+        if let Some(align) = self.computed[index].get("align-self").and_then(grid::align) {
+            set_style(value, Map::from_iter([("alignSelf".into(), json!(align))]));
+        }
+    }
+
     /// Notes on a flex or grid item the placement its container reads and then removes: the
     /// flex `order`, and the number of grid columns the item spans.
     fn item_placement(&self, index: usize, value: &mut Value) {
@@ -3388,7 +3410,10 @@ impl<'a> Context<'a> {
                     properties.insert(SPAN.into(), json!(span));
                 }
                 // Where the item asks to be on a grid the engine lays out, or why it cannot.
-                let areas = grid::areas(&self.computed[parent]).unwrap_or_default();
+                let areas =
+                    Rc::clone(self.grid_areas.borrow_mut().entry(parent).or_insert_with(|| {
+                        Rc::new(grid::areas(&self.computed[parent]).unwrap_or_default())
+                    }));
                 match grid::place(computed, &areas) {
                     Ok(place) if place.is_empty() => {}
                     Ok(place) => {
