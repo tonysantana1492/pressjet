@@ -376,23 +376,34 @@ fn can_leave_out_tail(node: &Node, children_stack: impl FnOnce() -> bool) -> boo
     let style = &node.style;
     let root = node.kind == Kind::Page;
 
-    let sized_by_content = root
-        || (!is_set(style.height)
-            && style.min_height.is_none()
-            && style.max_height.is_none()
-            && matches!(style.flex_basis, None | Some(Length::Auto)));
-
     let plain_stack = matches!(node.kind, Kind::Page | Kind::View)
-        && node.wrap
         && style.stacks()
         && (style.display == Flow::Block || style.wrap == Wrap::Single)
+        && has_plain_edges(node);
+
+    plain_stack && (root || sized_by_content(style)) && children_stack()
+}
+
+/// Whether a node's height is its content's: no set height, minimum, maximum or flex basis.
+fn sized_by_content(style: &Style) -> bool {
+    !is_set(style.height)
+        && style.min_height.is_none()
+        && style.max_height.is_none()
+        && matches!(style.flex_basis, None | Some(Length::Auto))
+}
+
+/// Whether a node may be cut and nothing at its top or between its children pulls what follows
+/// back up: no negative padding, border or row gap. The rows above a point of such a node are
+/// laid out the same without the children below it.
+fn has_plain_edges(node: &Node) -> bool {
+    let style = &node.style;
+
+    node.wrap
         && non_negative(style.padding[TOP])
         && non_negative(style.padding[BOTTOM])
         && style.border_width[TOP] >= 0.0
         && style.border_width[BOTTOM] >= 0.0
-        && non_negative(style.row_gap);
-
-    plain_stack && sized_by_content && children_stack()
+        && non_negative(style.row_gap)
 }
 
 /// The number of leading children that reach `room` points down the column, at least. Heights
@@ -456,15 +467,12 @@ fn may_leave_out(node: &Node) -> bool {
 /// grid, which every pass lays out whole.
 fn grid_window(node: &Node) -> Option<usize> {
     let style = &node.style;
-    let sized_by_content = !is_set(style.height)
-        && style.min_height.is_none()
-        && style.max_height.is_none()
-        && matches!(style.flex_basis, None | Some(Length::Auto));
     let columns = style.grid.as_deref().and_then(super::grid::fixed_columns)?;
 
     (style.display == Flow::Grid
         && node.table_grid.is_none()
-        && sized_by_content
+        && sized_by_content(style)
+        && has_plain_edges(node)
         && node.children.iter().all(|child| {
             !child.is_fixed()
                 && !child.style.absolute
@@ -1323,7 +1331,7 @@ fn layout_remaining_untimed(
 mod tests {
     use serde_json::json;
 
-    use super::{Reach, layout_remaining, plan_windows, run_pass};
+    use super::{Reach, grid_window, layout_remaining, plan_windows, run_pass};
     use crate::layout::tree::build;
     use crate::limits::Limits;
 
@@ -1382,5 +1390,36 @@ mod tests {
         page.children[0].window_end = 10;
 
         assert!(!run_pass(&mut page, 612.0, 792.0, None, true, 1_488.0, planned).expect("layout"));
+    }
+    /// The first child of a page holding `grid`, built.
+    fn built(grid: serde_json::Value) -> crate::layout::tree::Node {
+        let page = json!({ "type": "page", "properties": {}, "children": [grid] });
+        let document = json!({ "type": "document", "properties": {}, "children": [page] });
+        let mut page =
+            build(Some(&document), &LIMITS, None).expect("a valid layout").pages.remove(0);
+
+        page.node.children.remove(0).expect("the grid")
+    }
+
+    #[test]
+    fn only_a_plain_grid_leaves_out_its_tail() {
+        let grid = |properties: serde_json::Value| {
+            let mut properties = properties;
+            properties["style"]["display"] = json!("grid");
+            properties["style"]["gridTemplateColumns"] = json!(["100pt", "100pt"]);
+            json!({ "type": "view", "properties": properties, "children": [] })
+        };
+
+        assert_eq!(grid_window(&built(grid(json!({ "style": {} })))), Some(2));
+        // The same rules as a column's: a node that may not be cut, or edges and gaps that pull
+        // back up, are laid out whole.
+        for properties in [
+            json!({ "wrap": false, "style": {} }),
+            json!({ "style": { "paddingTop": -4 } }),
+            json!({ "style": { "paddingBottom": -4 } }),
+            json!({ "style": { "gap": -4 } }),
+        ] {
+            assert_eq!(grid_window(&built(grid(properties.clone()))), None, "{properties}");
+        }
     }
 }
