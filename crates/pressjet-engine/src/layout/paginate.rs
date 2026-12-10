@@ -395,7 +395,7 @@ fn plan_grid(
             .collect();
         if laid < grid.children.len() {
             let kept_bottom = bands.len().checked_sub(1).and_then(extent).map(|(_, bottom)| bottom);
-            plan.grid_cut = Some(GridCut { band_top: f32::INFINITY, kept_bottom });
+            plan.grid_cut = Some(GridCut { band_top: f32::INFINITY, kept_bottom, torn_from: None });
         }
         return Cut::View { available, plan };
     };
@@ -439,7 +439,7 @@ fn plan_grid(
         plan.note(bands[first].start, reason, available - band_top, bottom - band_top);
         // The part that stays ends at its last row; the rest starts at the band.
         let kept_bottom = kept_bottom.unwrap_or(band_top);
-        plan.grid_cut = Some(GridCut { band_top, kept_bottom: Some(kept_bottom) });
+        plan.grid_cut = Some(GridCut { band_top, kept_bottom: Some(kept_bottom), torn_from: None });
         return Cut::View { available: band_top, plan };
     }
 
@@ -452,7 +452,8 @@ fn plan_grid(
         can_move,
         content_before,
     );
-    plan.grid_cut = Some(GridCut { band_top: top, kept_bottom: None });
+    plan.grid_cut =
+        Some(GridCut { band_top: top, kept_bottom: None, torn_from: Some(bands[first].start) });
     Cut::View { available, plan }
 }
 
@@ -834,7 +835,41 @@ fn cut_view(mut node: Node, available: f32, plan: Plan) -> (Node, Node) {
     }
 
     let grid_cut = plan.grid_cut;
-    let (kept, moving, scan) = apply_plan(&node.style, children, node.child_scan, plan);
+    // The items of a grid's torn band that stay whole, by where they are kept: the rest holds
+    // their places, so that its items keep their columns.
+    let holders: Vec<(usize, Option<usize>)> = match grid_cut.and_then(|cut| cut.torn_from) {
+        Some(band) => {
+            let mut kept = 0;
+            plan.fates
+                .iter()
+                .enumerate()
+                .filter_map(|(index, fate)| {
+                    let at = kept;
+                    kept += usize::from(!matches!(fate, Fate::MovesOn { .. }));
+                    match fate {
+                        Fate::Stays if index >= band => Some((index, Some(at))),
+                        Fate::Stays => None,
+                        _ => Some((index, None)),
+                    }
+                })
+                .collect()
+        }
+        None => Vec::new(),
+    };
+    let (kept, mut moving, mut scan) = apply_plan(&node.style, children, node.child_scan, plan);
+
+    if holders.iter().any(|(_, held)| held.is_some()) {
+        let mut rest = VecDeque::with_capacity(moving.len() + holders.len());
+        for (_, held) in &holders {
+            match held {
+                Some(at) => rest.push_back(super::grid::place_holder(&kept[*at])),
+                None => rest.extend(moving.pop_front()),
+            }
+        }
+        rest.append(&mut moving);
+        moving = rest;
+        scan = ChildScan::of(&moving, &node.style);
+    }
 
     staying.children = kept;
     node.children = moving;
@@ -3205,6 +3240,82 @@ mod tests {
         assert_eq!(broken.len(), 2);
         assert_eq!(grid_on(&broken[0]).unwrap().children.len(), 8);
         assert_eq!(grid_on(&broken[1]).unwrap().children.len(), 4);
+    }
+
+    /// The labels and left edges of a grid's items on each page.
+    fn grid_places(pages: &[LaidPage]) -> Vec<Vec<(String, f32)>> {
+        pages
+            .iter()
+            .map(|page| {
+                grid_on(page).map_or(vec![], |grid| {
+                    grid.children
+                        .iter()
+                        .filter(|item| !label(item).is_empty())
+                        .map(|item| (label(item)[..2].to_string(), item.frame.left))
+                        .collect()
+                })
+            })
+            .collect()
+    }
+
+    #[test]
+    fn the_items_of_a_torn_row_keep_their_columns_on_the_next_page() {
+        // A short label beside a value taller than a page, then rows of short items: the value
+        // goes on in its column, and the rows after it keep theirs.
+        let short =
+            |label: &str| node("view", json!({ "style": { "height": 14 } }), vec![text(label)]);
+        let mut children = vec![short("A0"), paragraph(400, json!({}))];
+        children.extend((0..6).map(|index| short(&format!("K{index}"))));
+        let grid = node(
+            "view",
+            json!({ "style": { "display": "grid", "gridTemplateColumns": ["80", "1fr"] } }),
+            children,
+        );
+        let pages = pages(vec![grid]);
+        let places = grid_places(&pages);
+
+        assert!(pages.len() >= 3, "{places:?}");
+        for (number, page) in places.iter().enumerate() {
+            for (name, left) in page {
+                let column = match name.as_str() {
+                    "A0" | "K0" | "K2" | "K4" => 0.0,
+                    _ => 80.0,
+                };
+                assert!((left - column).abs() < 0.01, "page {number}: {places:?}");
+            }
+        }
+        // No row after the value starts on a page before the value ends.
+        let ends = places.iter().rposition(|page| page.iter().any(|(name, _)| name == "w0"));
+        let starts = places.iter().position(|page| page.iter().any(|(name, _)| name == "K0"));
+        assert!(starts >= ends && starts <= ends.map(|page| page + 1), "{places:?}");
+    }
+
+    #[test]
+    fn a_break_in_a_torn_row_keeps_the_columns_of_the_items_after_it() {
+        let item =
+            |label: &str| node("view", json!({ "style": { "height": 14 } }), vec![text(label)]);
+        let mut broken = item("B0");
+        broken["properties"]["break"] = json!(true);
+        let grid = node(
+            "view",
+            json!({ "style": { "display": "grid", "gridTemplateColumns": ["80", "1fr", "80"] } }),
+            vec![item("A0"), paragraph(400, json!({})), broken, item("C0")],
+        );
+        let pages = pages(vec![grid]);
+        let places = grid_places(&pages);
+        let width = grid_on(&pages[0]).unwrap().frame.width;
+
+        for page in &places {
+            for (name, left) in page {
+                let column = match name.as_str() {
+                    "A0" | "C0" => 0.0,
+                    "B0" => width - 80.0,
+                    _ => 80.0,
+                };
+                assert!((left - column).abs() < 0.01, "{places:?}");
+            }
+        }
+        assert!(places.iter().flatten().any(|(name, _)| name == "B0"), "{places:?}");
     }
 
     #[test]

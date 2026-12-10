@@ -7,6 +7,7 @@
 //! The style keys read here are kept in [`GridStyle`], apart from [`super::style::Style`], so
 //! the many nodes that set none stay small.
 
+use std::collections::VecDeque;
 use std::ops::Range;
 use std::rc::Rc;
 
@@ -20,7 +21,7 @@ use taffy::prelude::{
 };
 
 use super::style::{BOTTOM, Length, Style, TOP};
-use super::tree::Node;
+use super::tree::{Kind, Node};
 
 /// The most explicit tracks a grid has on one axis.
 pub const MAXIMUM_TRACKS: usize = 256;
@@ -437,11 +438,63 @@ pub(super) fn band_extent(grid: &Node, band: &Range<usize>) -> Option<(f32, f32)
 /// Where a page cut divides a grid: before the row band that starts at `band_top`, from the top
 /// of its border box. `kept_bottom` is where the part that stays ends when the cut falls between
 /// bands; a band too tall for a page is cut through its items, and the part that stays then
-/// reaches the cut.
+/// reaches the cut. `torn_from` is the first child of that band: the items of it that stay
+/// whole leave a [`place_holder`] in the rest.
 #[derive(Clone, Copy, Debug)]
 pub(super) struct GridCut {
     pub band_top: f32,
     pub kept_bottom: Option<f32>,
+    pub torn_from: Option<usize>,
+}
+
+/// What the rest of a grid holds where an item of its torn band stayed whole on the page: an
+/// empty box on the item's grid lines, which draws nothing and keeps the items after it in the
+/// columns they were placed in, as the item's place in the band carries on to the next page.
+pub(super) fn place_holder(item: &Node) -> Node {
+    Node {
+        id: item.id,
+        kind: Kind::View,
+        style: Style { grid: item.style.grid.clone(), ..Style::default() },
+        fixed: None,
+        hide_on_first_page: false,
+        wrap: true,
+        keep_together: false,
+        keep_with_next: false,
+        repeat_at_foot: false,
+        role: None,
+        anchor: None,
+        page_break: false,
+        breaks_inside: false,
+        forced_start: false,
+        children: VecDeque::new(),
+        window_end: 0,
+        child_scan: Default::default(),
+        measured: false,
+        numbered: false,
+        text: None,
+        page_number_text: None,
+        paged: None,
+        paged_flags: 0,
+        picture: None,
+        vector: None,
+        image_link: None,
+        barcode: None,
+        field: None,
+        table_grid: None,
+        has_table_grid: false,
+        grid_tracks: None,
+        shared_columns: None,
+        shared_column: None,
+        auto_table: None,
+        has_auto_table: false,
+        least_width: None,
+        span: 1,
+        page_margin: false,
+        frame: item.frame,
+        lines: super::tree::no_lines(),
+        lines_kept: false,
+        paint_index: item.paint_index,
+    }
 }
 
 /// Gives the two parts of a grid cut across pages the tracks and lines that keep each item where
@@ -451,10 +504,8 @@ pub(super) struct GridCut {
 /// stays drops the explicit rows below it. Every line is written from the start, as a negative
 /// line counts from an end the cut moves. Auto-placed items keep their order, and so their place.
 pub(super) fn split(staying: &mut Node, rest: &mut Node, cut: GridCut) {
-    let (Some(tracks), Some(style)) = (staying.grid_tracks.clone(), staying.style.grid.clone())
-    else {
-        return;
-    };
+    let Some(tracks) = staying.grid_tracks.clone() else { return };
+    let style = staying.style.grid.clone().unwrap_or_default();
     let (explicit_columns, explicit_rows) = (style.columns.len(), style.rows.len());
 
     // The rows wholly above the cut, which the rest drops, and those the part that stays
