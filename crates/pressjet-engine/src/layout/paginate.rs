@@ -281,19 +281,39 @@ fn tears_row(row: &Node, cut: &Cut) -> bool {
 }
 
 /// Whether a view's cut keeps nothing on this page but copies of repeated nodes that keep with
-/// the next one, as a table's header row does in HTML: Chromium does not leave a table's header
-/// alone at the foot of a page, the first body row stays with it.
+/// the next one, as a table's header row does in HTML, or of its footer rows: Chromium does not
+/// leave a table's header alone at the foot of a page, the first body row stays with it.
 fn keeps_only_leading_repeats(view: &Node, cut: &Cut) -> bool {
     let Cut::View { plan, .. } = cut else { return false };
+    let (foot, _) = foot_rows(&view.children, view.children.len());
     let leads = |child: &Node| child.is_fixed() && !child.style.absolute && child.keep_with_next;
 
     plan.fates.iter().any(|fate| matches!(fate, Fate::Repeats))
-        && plan.fates.iter().zip(&view.children).all(|(fate, child)| match fate {
-            Fate::Repeats => leads(child),
-            Fate::MovesOn { .. } => true,
-            Fate::Stays | Fate::Cut(_) => false,
-        })
-        && plan.repeated_after.iter().all(|index| leads(&view.children[*index]))
+        && plan.fates.iter().zip(&view.children).enumerate().all(
+            |(index, (fate, child))| match fate {
+                Fate::Repeats => index >= foot || leads(child),
+                Fate::MovesOn { .. } => true,
+                Fate::Stays | Fate::Cut(_) => false,
+            },
+        )
+        && plan.repeated_after.iter().all(|index| *index >= foot || leads(&view.children[*index]))
+}
+
+/// The repeated rows at the end of a column, after all its content that flows, as the HTML
+/// compiler writes a table's footer: where they start and how tall they are. Chromium draws a
+/// table's footer under the last row on every page the table reaches, so a cut leaves room for
+/// them. Only a document with whole-pixel line metrics (HTML) reserves it; in a native one a
+/// trailing `fixed` node reserves nothing, as before.
+fn foot_rows(nodes: &VecDeque<Node>, end: usize) -> (usize, f32) {
+    let end = end.min(nodes.len());
+    let band = |node: &Node| node.is_fixed() && !node.style.absolute && node.style.pixel_metrics;
+    let start = (0..end).rev().find(|index| !band(&nodes[*index])).map_or(0, |index| index + 1);
+
+    if start == end || !nodes.iter().take(start).any(flows) {
+        return (end, 0.0);
+    }
+
+    (start, nodes.range(start..end).map(|node| node.frame.height).sum())
 }
 
 /// Whether the node starts the next page before anything of it is placed: a forced `break`, or a
@@ -459,6 +479,8 @@ fn plan_fits(
 ) -> Plan {
     let end = window_end.min(nodes.len());
     let mut plan = Plan::new();
+    // A table's footer repeats under the last row that stays: the rows share what it leaves.
+    let height = height - foot_rows(nodes, end).1;
 
     let repeated_from = |start: usize| -> Vec<usize> {
         (start..end).filter(|index| nodes[*index].is_fixed()).collect()
@@ -2243,6 +2265,51 @@ mod tests {
         let pages = pages(vec![filler(700.0), html_table(3, 20.0, header, None)]);
 
         assert_eq!(row_labels(&pages)[0], ["Header"]);
+    }
+
+    /// Pages of a document with whole-pixel line metrics, as the HTML compiler writes it.
+    fn html_pages(children: Vec<Value>) -> Vec<LaidPage> {
+        let page = node("page", json!({ "size": "LETTER", "style": { "padding": 32 } }), children);
+        let document = node("document", json!({ "lineMetrics": "pixel" }), vec![page]);
+        let document = build(Some(&document), &LIMITS, None).expect("a valid layout");
+        let source = document.pages.into_iter().next().expect("one page");
+
+        paginate(source, 1, LIMITS.maximum_pages).expect("pagination")
+    }
+
+    #[test]
+    fn a_table_footer_repeats_at_the_foot_of_every_page() {
+        let table = || {
+            html_table(
+                60,
+                18.0,
+                band("Header", json!({ "keepWithNext": true })),
+                Some(band("Footer", json!({}))),
+            )
+        };
+        let pages = html_pages(vec![table()]);
+        let labels = row_labels(&pages);
+
+        assert_eq!(pages.len(), 2, "{labels:?}");
+        for (page, labels) in pages.iter().zip(&labels) {
+            let table = &page.node.children[0];
+            let footer = table.children.back().expect("rows");
+
+            assert_eq!(labels.first().map(String::as_str), Some("Header"), "{labels:?}");
+            assert_eq!(labels.last().map(String::as_str), Some("Footer"), "{labels:?}");
+            // The footer sits under the last row, inside the page.
+            assert!(table.frame.top + footer.frame.top + footer.frame.height <= 760.01);
+        }
+        // 728 points hold the header, the footer and 38 rows of 18 points.
+        assert_eq!(labels[0][38], "Row 38", "{labels:?}");
+        assert_eq!(labels[1][1], "Row 39", "{labels:?}");
+
+        // A native document does not set lineMetrics: its trailing fixed row reserves nothing.
+        assert_eq!(row_labels(&pages_of(table()))[0][39], "Row 39");
+    }
+
+    fn pages_of(child: Value) -> Vec<LaidPage> {
+        pages(vec![child])
     }
 
     #[test]

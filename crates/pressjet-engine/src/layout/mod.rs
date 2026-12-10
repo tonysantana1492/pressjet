@@ -2823,6 +2823,29 @@ mod chromium_parity {
     }
 
     #[test]
+    fn a_table_keeps_its_header_with_a_row_and_repeats_its_footer_on_every_page() {
+        let rows: String = (1..=30).map(|index| format!("<tr><td>Row {index}</td></tr>")).collect();
+        // 40 points remain under the gap: the heading, the header and the footer fit, but not
+        // with a row as well.
+        let html = format!(
+            "<style>@page {{ size: 300pt 300pt; margin: 30pt }}
+             body {{ font: 10pt/12pt Archivo; margin: 0 }} th, td {{ padding: 0 }}
+             h2 {{ font-size: 10pt; margin: 0; break-after: avoid }}</style>
+             <div style='height: 200pt'></div><h2>Stops</h2>
+             <table><thead><tr><th>Head</th></tr></thead>
+             <tfoot><tr><td>Total</td></tr></tfoot><tbody>{rows}</tbody></table>"
+        );
+        let pages = pages(&html);
+
+        assert!(pages[0].iter().all(|line| !line.contains("Stops")), "{pages:#?}");
+        assert!(pages[1][0].contains("Stops"), "{pages:#?}");
+        assert!(pages[1][1].contains("Head") && pages[1][2].contains("Row 1"), "{pages:#?}");
+        for page in &pages[1..] {
+            assert!(page.last().is_some_and(|line| line.contains("Total")), "{pages:#?}");
+        }
+    }
+
+    #[test]
     fn a_chapter_that_breaks_to_a_right_page_continues_on_the_next_page() {
         let paragraphs: String = (0..14)
             .map(|index| format!("<p>Paragraph {index} of the chapter, long enough to take a line or two of the page.</p>"))

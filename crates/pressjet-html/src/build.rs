@@ -3978,6 +3978,8 @@ impl<'a> Context<'a> {
                 _ => {}
             }
         }
+        // Footer rows repeat under the last row on every page, as Chromium draws a tfoot.
+        let footer_start = rows.len();
         rows.extend(footer_rows);
 
         let cells: Vec<Vec<usize>> = rows
@@ -4183,10 +4185,14 @@ impl<'a> Context<'a> {
 
             properties.insert("role".into(), json!("row"));
 
+            let footer = row_index >= footer_start;
             if *header && grid.is_none() {
                 properties.insert("fixed".into(), json!(true));
                 // Chromium does not leave a header alone at the foot of a page.
                 properties.insert("keepWithNext".into(), json!(true));
+            }
+            if footer && grid.is_none() {
+                properties.insert("fixed".into(), json!(true));
             }
 
             if matches!(row_computed.get("break-inside"), Some("avoid" | "avoid-page")) || *header {
@@ -4211,6 +4217,9 @@ impl<'a> Context<'a> {
                     if *header {
                         properties.insert("fixed".into(), json!(true));
                         properties.insert("keepWithNext".into(), json!(true));
+                    }
+                    if footer {
+                        properties.insert("fixed".into(), json!(true));
                     }
                     // The rows a span joins are one row the compiler makes, for their row group
                     // (or the table, for rows directly under it).
