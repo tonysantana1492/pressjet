@@ -185,6 +185,9 @@ fn open_top(node: &mut Node) {
 }
 
 fn has_content(node: &Node) -> bool {
+    if node.is_place_holder() {
+        return false;
+    }
     match node.kind {
         Kind::Text => !node.lines.is_empty(),
         Kind::Image | Kind::Barcode => true,
@@ -481,6 +484,7 @@ fn plan_cut(
 /// Whether a node takes part in the flow of its column, where a cut falls between siblings.
 fn flows(node: &Node) -> bool {
     !node.is_fixed()
+        && !node.is_place_holder()
         && !node.style.absolute
         && (node.paged_flags & super::paged::RUNNING == 0
             || !node.paged.as_ref().is_some_and(|paged| paged.running_name.is_some()))
@@ -847,7 +851,10 @@ fn cut_view(mut node: Node, available: f32, plan: Plan) -> (Node, Node) {
                     let at = kept;
                     kept += usize::from(!matches!(fate, Fate::MovesOn { .. }));
                     match fate {
-                        Fate::Stays if index >= band => Some((index, Some(at))),
+                        // An absolute child takes no cell: the rest needs no place for it.
+                        Fate::Stays if index >= band && super::grid::placed(&children[index]) => {
+                            Some((index, Some(at)))
+                        }
                         Fate::Stays => None,
                         _ => Some((index, None)),
                     }
@@ -3316,6 +3323,56 @@ mod tests {
             }
         }
         assert!(places.iter().flatten().any(|(name, _)| name == "B0"), "{places:?}");
+    }
+
+    #[test]
+    fn an_absolute_item_in_a_torn_row_takes_no_cell_on_the_next_page() {
+        // An absolutely placed child written inside the torn row stays on the page; the rest
+        // must not give it a cell, or every item after it moves a column over.
+        let short =
+            |label: &str| node("view", json!({ "style": { "height": 14 } }), vec![text(label)]);
+        let pinned = node(
+            "view",
+            json!({ "style": { "position": "absolute", "top": 0, "right": 0, "width": 8, "height": 8 } }),
+            vec![],
+        );
+        let mut children = vec![short("A0"), pinned, paragraph(400, json!({}))];
+        children.extend((0..6).map(|index| short(&format!("K{index}"))));
+        let grid = node(
+            "view",
+            json!({ "style": { "display": "grid", "gridTemplateColumns": ["80", "1fr"] } }),
+            children,
+        );
+        let pages = pages(vec![grid]);
+        let places = grid_places(&pages);
+
+        assert!(pages.len() >= 3, "{places:?}");
+        for (number, page) in places.iter().enumerate() {
+            for (name, left) in page {
+                let column = match name.as_str() {
+                    "A0" | "K0" | "K2" | "K4" => 0.0,
+                    _ => 80.0,
+                };
+                assert!((left - column).abs() < 0.01, "page {number}: {places:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn the_place_of_a_torn_row_item_is_not_content() {
+        // The place an item that stayed whole holds in the rest of a grid draws nothing, so it
+        // is neither content nor flow on the page it lands on.
+        let short = node("view", json!({ "style": { "height": 14 } }), vec![text("A0")]);
+        let grid = node(
+            "view",
+            json!({ "style": { "display": "grid", "gridTemplateColumns": ["80", "1fr"] } }),
+            vec![short, paragraph(400, json!({}))],
+        );
+        let pages = pages(vec![grid]);
+        let rest = grid_on(&pages[1]).expect("the rest of the grid");
+        let holder = rest.children.iter().find(|item| item.is_place_holder()).expect("a holder");
+
+        assert!(!super::has_content(holder) && !super::flows(holder));
     }
 
     #[test]

@@ -773,6 +773,10 @@ pub(super) struct ImageLink {
 /// Something measured once for a node and shared by the copies pagination makes of it.
 pub(super) type Measured<T> = Rc<std::cell::OnceCell<Rc<[T]>>>;
 
+/// The id of a node that only holds an item's place in the rest of a grid cut across pages
+/// (see [`Node::is_place_holder`]). No node built from a request has it.
+pub const PLACE_HOLDER: u32 = u32::MAX;
+
 #[derive(Clone)]
 pub struct Node {
     /// The node's place in the order the request was read, which names it in a layout report.
@@ -871,6 +875,12 @@ pub(super) fn no_lines() -> Rc<[Line]> {
 impl Node {
     pub fn is_fixed(&self) -> bool {
         self.fixed == Some(true)
+    }
+
+    /// Whether the node only holds the place, in the rest of a grid cut across pages, of an
+    /// item that stayed whole on the page before: it draws nothing and stands for no source.
+    pub fn is_place_holder(&self) -> bool {
+        self.id == PLACE_HOLDER
     }
 
     /// How far the first line moves in at this width: a length, or a share of the width.

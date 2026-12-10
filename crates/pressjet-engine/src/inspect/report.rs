@@ -484,6 +484,10 @@ impl Boxes<'_> {
         origin: (f32, f32),
         fixed: bool,
     ) {
+        // The place an item of a torn grid row holds on the next page: nothing of it is there.
+        if node.is_place_holder() {
+            return;
+        }
         let fixed = fixed || node.is_fixed();
         let part = if fixed {
             None
@@ -572,6 +576,9 @@ impl Boxes<'_> {
 
     /// Counts a node the box cap leaves out, and its descendants, keeping the part numbers.
     fn count_omitted(&mut self, node: &Node, fixed: bool) {
+        if node.is_place_holder() {
+            return;
+        }
         let fixed = fixed || node.is_fixed();
 
         if !fixed && let Some((_, seen)) = self.parts.get_mut(&node.id) {

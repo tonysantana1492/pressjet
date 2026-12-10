@@ -375,7 +375,7 @@ pub(super) fn laid_tracks(info: &taffy::DetailedLayoutInfo) -> Option<Rc<LaidTra
 const SLACK: f32 = 0.01;
 
 /// Whether a grid child is placed on the grid: neither repeated on every page nor absolute.
-fn placed(child: &Node) -> bool {
+pub(super) fn placed(child: &Node) -> bool {
     !child.is_fixed() && !child.style.absolute
 }
 
@@ -450,9 +450,10 @@ pub(super) struct GridCut {
 /// What the rest of a grid holds where an item of its torn band stayed whole on the page: an
 /// empty box on the item's grid lines, which draws nothing and keeps the items after it in the
 /// columns they were placed in, as the item's place in the band carries on to the next page.
+/// It carries no id of its own: inspection and checks pass over it, as no source drew it.
 pub(super) fn place_holder(item: &Node) -> Node {
     Node {
-        id: item.id,
+        id: super::tree::PLACE_HOLDER,
         kind: Kind::View,
         style: Style { grid: item.style.grid.clone(), ..Style::default() },
         fixed: None,

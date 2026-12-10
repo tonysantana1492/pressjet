@@ -1209,6 +1209,10 @@ impl Inspector<'_> {
         inherited: [bool; 4],
         whole: bool,
     ) {
+        // The place an item of a torn grid row holds on the next page: nothing of it is there.
+        if node.is_place_holder() {
+            return;
+        }
         let x = origin.0 + node.frame.left;
         let y = origin.1 + node.frame.top;
         let outer = self.matrix;
