@@ -188,8 +188,9 @@ a letter or digit and a digit (`E-302`, `12-34`), as Chromium does. The HTML com
 - **`repeatAtFoot: true`** on a view written after its parent's content (a table's footer row)
   repeats it under the part of the parent on every page the parent reaches, as a browser repeats
   a `<tfoot>`: a page break leaves room for it, and on the last page it follows the last row as
-  written. It implies `fixed: true`. The HTML compiler writes it for `<tfoot>` rows. A trailing
-  node that is only `fixed` reserves no room.
+  written. It implies `fixed: true`. Only other `repeatAtFoot` views and absolute nodes may
+  follow it; anywhere else it is refused. The HTML compiler writes it for `<tfoot>` rows. A
+  trailing node that is only `fixed` reserves no room.
 - **`wrap: false`** keeps a node whole: if it does not fit in the rest of the page, it moves to the
   next. Images never split.
 - **`keepTogether: true`** on a wrapping view moves it as a group when it fits on a fresh page.

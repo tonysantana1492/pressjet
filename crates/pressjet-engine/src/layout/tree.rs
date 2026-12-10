@@ -781,7 +781,8 @@ pub struct Node {
     /// No page break may fall between this node and the start of the next one in its column.
     pub keep_with_next: bool,
     /// A view written after its parent's content that repeats under the part of it on every page
-    /// (`repeatAtFoot`), as a table's footer group does; it is also `fixed`.
+    /// (`repeatAtFoot`), as a table's footer group does; it is also `fixed`. Only out-of-flow
+    /// nodes and other such views may follow it: the builder refuses any other place.
     pub repeat_at_foot: bool,
     /// The node's place in the logical structure, when its request names one.
     pub role: Option<Role>,
@@ -2176,6 +2177,20 @@ impl<'a> Builder<'a> {
 
                 if node.has_auto_table {
                     node.least_width = Some(Rc::default());
+                }
+                // Rows that repeat at the foot follow all the content of their parent that
+                // flows, as a table's footer follows its body.
+                if let Some(first) = node.children.iter().position(|child| child.repeat_at_foot)
+                    && node
+                        .children
+                        .iter()
+                        .skip(first)
+                        .any(|child| !child.repeat_at_foot && !child.style.absolute)
+                {
+                    return Err(self.at(
+                        "repeatAtFoot must follow its parent's content",
+                        &format!("/children/{first}/properties/repeatAtFoot"),
+                    ));
                 }
                 out_of_flow_first(&mut node.children);
                 node.child_scan = ChildScan::of(&node.children, &node.style);

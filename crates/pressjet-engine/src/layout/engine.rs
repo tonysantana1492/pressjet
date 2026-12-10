@@ -216,7 +216,9 @@ fn stacks_plainly(child: &Node, parent: &Style) -> bool {
 
 /// Whether every pass lays the child out with the children before it: it repeats, or it is out
 /// of flow. A row that repeats at the foot (`repeatAtFoot`) is laid out on every pass too, but on
-/// its own after the window ([`Laid`]), so it does not stretch the window to the column's end.
+/// its own after the window ([`Laid`]), so it does not stretch the window to the column's end;
+/// such rows are always the column's last children in flow, as the builder refuses any other
+/// place.
 fn pinned(child: &Node) -> bool {
     (child.is_fixed() && !child.repeat_at_foot) || child.style.absolute
 }

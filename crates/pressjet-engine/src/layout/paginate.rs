@@ -2322,6 +2322,24 @@ mod tests {
     }
 
     #[test]
+    fn repeat_at_foot_before_its_parents_content_is_refused() {
+        let built = |rows: Vec<Value>| {
+            let page = node("page", json!({}), vec![node("view", json!({}), rows)]);
+            build(Some(&node("document", json!({}), vec![page])), &LIMITS, None).err()
+        };
+        let row = |label: &str| node("view", json!({ "role": "row" }), vec![text(label)]);
+        let overlay = node("view", json!({ "style": { "position": "absolute" } }), vec![]);
+
+        let error = built(vec![foot_band("Footer"), row("Body")]).expect("refused");
+        assert!(error.contains("repeatAtFoot must follow its parent's content"), "{error}");
+        assert!(error.contains("/children/0/properties/repeatAtFoot"), "{error}");
+        assert!(built(vec![row("Body"), foot_band("Footer"), row("After")]).is_some());
+
+        // Other foot rows and out-of-flow nodes may follow it.
+        assert_eq!(built(vec![row("Body"), foot_band("A"), overlay, foot_band("B")]), None);
+    }
+
+    #[test]
     fn a_footer_row_leaves_a_long_table_laid_out_in_linear_time() {
         // Each page lays out only the rows that can decide its cut, and the footer: twice the
         // rows take about twice the work, not four times.
