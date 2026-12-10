@@ -2164,6 +2164,53 @@ mod tests {
     }
 
     #[test]
+    fn a_quirks_table_does_not_inherit_the_font() {
+        // The compiled tree states only what differs from the parent, so a text's effective
+        // value is the nearest ancestor that sets it.
+        fn effective(node: &Value, word: &str, chain: &mut Vec<Value>) -> Option<Value> {
+            chain.push(node["properties"]["style"].clone());
+            if node["children"].as_array().is_some_and(|c| c.iter().any(|x| x == word)) {
+                let merged: Map<String, Value> = chain
+                    .iter()
+                    .filter_map(Value::as_object)
+                    .flat_map(|style| style.iter().map(|(k, v)| (k.clone(), v.clone())))
+                    .collect();
+                return Some(Value::Object(merged));
+            }
+            let found = node["children"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .find_map(|child| effective(child, word, chain));
+            chain.pop();
+            found
+        }
+
+        let markup = "<body style='font: italic bold 12px/2 serif; text-align: center'>\
+             <table><tr><td>Cell</td></tr></table></body>";
+        for (html, quirks) in
+            [(markup.to_owned(), true), (format!("<!doctype html>{markup}"), false)]
+        {
+            let (body, _) = compiled(&html);
+            let style = effective(&body["layout"], "Cell", &mut Vec::new()).unwrap();
+            if quirks {
+                assert_eq!(style["fontSize"], json!(12.0), "{style}");
+                assert_eq!(style["fontWeight"], json!(400), "{style}");
+                assert_eq!(style["fontStyle"], json!("normal"), "{style}");
+                assert_eq!(style["lineHeight"], json!("normal"), "{style}");
+                // The compiler writes `start` as `left`.
+                assert_eq!(style["textAlign"], json!("left"), "{style}");
+            } else {
+                assert_eq!(style["fontSize"], json!(9.0), "{style}");
+                assert_eq!(style["fontWeight"], json!(700), "{style}");
+                assert_eq!(style["fontStyle"], json!("italic"), "{style}");
+                assert_eq!(style["lineHeight"], json!(2.0), "{style}");
+                assert_eq!(style["textAlign"], json!("center"), "{style}");
+            }
+        }
+    }
+
+    #[test]
     fn quirks_mode_cells_drop_default_edge_margins() {
         let markup = "<body style='font-size:10pt'><div style='font-size:14pt; font-weight:bold'>\
              <table><tr><td><p>One</p><p>Two</p></td><td><p style='margin-top:9pt'>Own</p></td>\
@@ -2188,7 +2235,8 @@ mod tests {
                 // and an author's own stay.
                 assert_eq!(one.get("marginTop"), None, "{one}");
                 assert_eq!(two.get("marginBottom"), None, "{two}");
-                assert_eq!(one["marginBottom"], json!(14.0), "{one}");
+                // The table resets its font to 12pt, so the paragraphs' 1em is 12pt.
+                assert_eq!(one["marginBottom"], json!(12.0), "{one}");
                 assert_eq!(own["marginTop"], json!(9.0), "{own}");
             } else {
                 assert_eq!(one["marginTop"], json!(14.0), "{one}");

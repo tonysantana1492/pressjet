@@ -2902,7 +2902,8 @@ mod chromium_parity {
 
     #[test]
     fn a_padded_table_cell_that_wraps_fits_in_its_row() {
-        let html = "<style>@page { size: A5 }
+        // A doctype keeps the table in the body's font: without one, Chromium resets it.
+        let html = "<!doctype html><style>@page { size: A5 }
                body { margin: 0; font: 9.5pt/1.55 Archivo, sans-serif }
                table { width: 100%; border-collapse: collapse }
                td { padding: 3.5pt 5pt; border-bottom: 0.5pt solid #e5e5e5; vertical-align: top }</style>
