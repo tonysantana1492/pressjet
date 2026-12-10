@@ -4676,6 +4676,24 @@ mod tests {
     }
 
     #[test]
+    fn a_grid_gap_in_percent_reaches_the_native_grid() {
+        for (gaps, expected) in [
+            ("column-gap: 5%", "0 5%"),
+            ("row-gap: 10%; column-gap: 12px", "10% 9"),
+            ("gap: 8px", "6 6"),
+        ] {
+            let (body, codes) = compiled(&format!(
+                "<div style='display:grid; grid-template-columns: 1fr 1fr; {gaps}'>\
+                 <div>a</div><div>b</div></div>"
+            ));
+            let grids = native_grids(&body);
+
+            assert!(fallbacks(&codes).is_empty(), "{gaps}: {codes:?}");
+            assert_eq!(grids[0]["properties"]["style"]["gap"], json!(expected), "{gaps}");
+        }
+    }
+
+    #[test]
     fn deeply_nested_track_functions_fall_back_without_overflowing() {
         // CSS nests neither: fit-content() takes a length, and a repeat() pattern holds no
         // repeat(). Parsing either by recursion would overflow the stack on untrusted HTML.

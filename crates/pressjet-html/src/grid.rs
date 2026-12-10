@@ -89,16 +89,22 @@ pub(crate) fn native(
         style.insert("gridAutoFlow".into(), json!(flow));
     }
 
+    // A gap in points, or a percentage of the grid's size, which the engine resolves as CSS does.
     let gap = |name: &str| match computed
         .get(name)
         .and_then(|value| css::length(value, font_size, root_size))
     {
-        Some(Length::Points(points)) if points > 0.0 => round(points),
-        _ => 0.0,
+        Some(Length::Points(points)) if points > 0.0 => Some(round(points).to_string()),
+        Some(Length::Percent(percent)) if percent > 0.0 && percent <= MAXIMUM_SIZE => {
+            Some(format!("{percent}%"))
+        }
+        _ => None,
     };
     let (row_gap, column_gap) = (gap("row-gap"), gap("column-gap"));
-    if row_gap > 0.0 || column_gap > 0.0 {
-        style.insert("gap".into(), Value::String(format!("{row_gap} {column_gap}")));
+    if row_gap.is_some() || column_gap.is_some() {
+        let side = |gap: Option<String>| gap.unwrap_or_else(|| "0".to_owned());
+        style
+            .insert("gap".into(), Value::String(format!("{} {}", side(row_gap), side(column_gap))));
     }
 
     // On a grid, an unset `justifyContent` is CSS `normal`: auto tracks stretch.
