@@ -386,6 +386,8 @@ export interface DocumentProperties {
   facturX?: string;
   /** Draw content wider than its page smaller, by one scale for the whole document and no less than two thirds, as Chromium prints it. */
   shrinkToFit?: boolean;
+  /** How tall lines are: each font's own ascent, descent and line gap (`font`, the default), or those rounded to whole CSS pixels, as Chromium sets lines (`pixel`). */
+  lineMetrics?: "font" | "pixel";
   /**
    * Words `hyphens: "auto"` breaks only where a `-` marks them, such as `Press-jet`; a word without
    * one is never broken. Up to 256 words of letters, each once.

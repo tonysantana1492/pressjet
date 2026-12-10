@@ -3293,4 +3293,86 @@ mod chromium_parity {
             ]
         );
     }
+
+    /// A native document holding one paragraph that wraps, with `lineMetrics` as given.
+    fn line_metrics_document(line_metrics: Option<&str>) -> serde_json::Value {
+        let text = json!({
+            "type": "text",
+            "properties": { "style": { "fontFamily": "Helvetica", "fontSize": 11, "width": 120 } },
+            "children": ["Words that wrap onto several lines in this narrow box"],
+        });
+        let page = json!({ "type": "page", "properties": { "size": "A5" }, "children": [text] });
+        let mut properties = serde_json::Map::new();
+        if let Some(value) = line_metrics {
+            properties.insert("lineMetrics".into(), json!(value));
+        }
+        json!({ "type": "document", "properties": properties, "children": [page] })
+    }
+
+    /// The top of each line of the first text, from the page's top.
+    fn line_tops(layout: &serde_json::Value) -> Vec<f32> {
+        use crate::layout::tree::Node;
+
+        fn first_text(node: &Node, y: f32) -> Option<Vec<f32>> {
+            let top = y + node.frame.top;
+            if node.text.is_some() {
+                return Some(node.lines.iter().map(|line| top + line.y).collect());
+            }
+            node.children.iter().find_map(|child| first_text(child, top))
+        }
+
+        let built = super::tree::build(Some(layout), &LIMITS, None).expect("a tree");
+        let pages = super::lay_out(built.pages, &LIMITS).expect("pages").pages;
+        first_text(&pages[0].node, 0.0).expect("a text")
+    }
+
+    #[test]
+    fn pixel_line_metrics_round_each_metric_to_a_whole_pixel() {
+        use crate::fonts::{Family, fonts};
+
+        let fonts = fonts();
+        let (face, _) = fonts.resolve(Family::HELVETICA, 400.0, false);
+        let face = fonts.face(face);
+        // 10.5 CSS pixels.
+        let (ascent, descent, gap) = super::text::pixel_metrics(&face, 7.875);
+
+        for value in [ascent, descent, gap] {
+            assert_eq!((value / 0.75).fract(), 0.0, "{ascent} {descent} {gap}");
+        }
+        assert!(ascent > 0.0 && descent > 0.0, "{ascent} {descent}");
+    }
+
+    #[test]
+    fn a_document_without_line_metrics_keeps_the_font_s_own() {
+        let render = |layout: &serde_json::Value| {
+            super::generate(Some(layout), None, &LIMITS).expect("a PDF")
+        };
+        let font = line_metrics_document(Some("font"));
+        let unset = line_metrics_document(None);
+        let pixel = line_metrics_document(Some("pixel"));
+
+        assert_eq!(render(&font), render(&unset));
+        let (own, rounded) = (line_tops(&unset), line_tops(&pixel));
+        assert!(own.len() > 1 && rounded.len() > 1, "{own:?} {rounded:?}");
+        assert_ne!(own[1], rounded[1], "{own:?} {rounded:?}");
+    }
+
+    #[test]
+    fn line_metrics_other_than_font_or_pixel_are_refused() {
+        let error = super::generate(Some(&line_metrics_document(Some("browser"))), None, &LIMITS)
+            .expect_err("refused");
+        assert!(error.contains("/properties/lineMetrics"), "{error}");
+    }
+
+    #[test]
+    fn pixel_line_metrics_never_collapse_a_line() {
+        use crate::fonts::{Family, fonts};
+
+        let fonts = fonts();
+        let (face, _) = fonts.resolve(Family::HELVETICA, 400.0, false);
+        let (ascent, descent, gap) = super::text::pixel_metrics(&fonts.face(face), 1.0);
+
+        assert!(ascent + descent > 0.0, "{ascent} {descent}");
+        assert!(gap >= 0.0, "{gap}");
+    }
 }

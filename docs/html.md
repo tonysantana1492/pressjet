@@ -63,6 +63,9 @@ The server admits up to one in-flight binary upload or render per worker.
 - **Wide content.** As in Chromium, content wider than the page, such as a table that a long
   URL widens, shrinks the whole document to fit, by one scale no smaller than two thirds; the
   page size, margins and `@page` margin boxes stay as they are.
+- **Line spacing.** As in Chromium, each font's ascent, descent and line gap are rounded to whole
+  pixels before they set a line's height (`line-height: normal`) and where its text sits in a
+  taller line; the compiled document asks for this with `lineMetrics: "pixel"`.
 - **Quirks mode.** Without a doctype, as in Chromium, the default margins at the edges of the
   body and of table cells are dropped.
 - **Gradients and shadows.** `background-image` (and the image of the `background` shorthand,

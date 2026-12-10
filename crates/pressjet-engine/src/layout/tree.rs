@@ -517,6 +517,7 @@ pub(crate) fn properties_of(kind: &str) -> Option<&'static [&'static str]> {
             "associatedFiles",
             "facturX",
             "shrinkToFit",
+            "lineMetrics",
         ],
         "page" => &["size", "style", "pageReset", "pageGeometry"],
         "field" => &[
@@ -1253,6 +1254,7 @@ fn span(
         hyphens: style.hyphens.unwrap_or_default(),
         hyphenation,
         features: style.features(),
+        pixel_metrics: style.pixel_metrics,
     }
 }
 
@@ -2758,6 +2760,18 @@ fn build_with(
             return Err(builder.at("shrinkToFit is true or false", "/properties/shrinkToFit"));
         }
     };
+    // Lines take each font's own metrics unless the document asks for Chromium's whole pixels.
+    let root = Style {
+        pixel_metrics: match properties.get("lineMetrics") {
+            None => false,
+            Some(value) if value == "font" => false,
+            Some(value) if value == "pixel" => true,
+            Some(_) => {
+                return Err(builder.at("lineMetrics is font or pixel", "/properties/lineMetrics"));
+            }
+        },
+        ..Style::default()
+    };
     let mut pages = Vec::new();
 
     for (index, child) in children.iter().enumerate() {
@@ -2773,9 +2787,8 @@ fn build_with(
             .and_then(Value::as_str);
         let (width, height) = page_size(size).unwrap_or((612.0, 792.0));
         let container = Container { width, height };
-        let node = builder.within(index, |builder| {
-            builder.node(child, "document", &Style::default(), container, 1)
-        })?;
+        let node = builder
+            .within(index, |builder| builder.node(child, "document", &root, container, 1))?;
 
         pages.push(PageSource { width, height, node, shrink_to_fit });
     }

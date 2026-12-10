@@ -683,6 +683,11 @@
               "type": "boolean",
               "description": "Draw content wider than its page smaller, by one scale for the whole document and no less than two thirds, as Chromium prints it."
             },
+            "lineMetrics": {
+              "enum": ["font", "pixel"],
+              "default": "font",
+              "description": "How tall lines are: from each font's ascent, descent and line gap (font), or from those metrics each rounded to whole CSS pixels, as Chromium sets lines (pixel)."
+            },
             "facturX": {
               "type": "string", "minLength": 1, "maxLength": 2097152,
               "description": "UTF-8 CrossIndustryInvoice XML to embed as factur-x.xml with PDF/A-3b."

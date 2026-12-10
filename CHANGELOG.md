@@ -6,6 +6,13 @@ All notable changes are listed here. The format follows
 
 ## Unreleased
 
+### Added
+
+- Lines are as tall as Chromium makes them: through the new document property
+  `lineMetrics: "pixel"`, which the HTML compiler sets, each font's ascent, descent and line gap
+  are rounded to whole CSS pixels before they set a line's height and where its text sits.
+  Native documents keep the fonts' own metrics (`"font"`, the default) and render as before.
+
 ### Changed
 
 - Documents with many photos no longer take memory in proportion to their photos. A

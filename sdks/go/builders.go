@@ -152,6 +152,17 @@ func (e *ErrorCorrection) UnmarshalJSON(data []byte) error {
 	return nil
 }
 
+// LineMetrics is how tall a document's lines are, from its fonts' ascent, descent and line gap.
+type LineMetrics string
+
+// Line metrics.
+const (
+	// LineMetricsFont takes each font's metrics as they are; it is the default.
+	LineMetricsFont LineMetrics = "font"
+	// LineMetricsPixel rounds each metric to a whole CSS pixel first, as Chromium sets lines.
+	LineMetricsPixel LineMetrics = "pixel"
+)
+
 // VerificationPosition is where a [Verification] code is printed on each page.
 type VerificationPosition string
 
@@ -232,13 +243,15 @@ type Properties struct {
 	FacturX         string           `json:"facturX,omitempty"`
 	// ShrinkToFit draws content wider than its page smaller, by one scale for the whole
 	// document and no less than two thirds, as Chromium prints it.
-	ShrinkToFit bool   `json:"shrinkToFit,omitempty"`
-	Kind        string `json:"kind,omitempty"`
-	Name        string `json:"name,omitempty"`
-	Label       string `json:"label,omitempty"`
-	FieldValue  any    `json:"-"`
-	ReadOnly    bool   `json:"readOnly,omitempty"`
-	Required    bool   `json:"required,omitempty"`
+	ShrinkToFit bool `json:"shrinkToFit,omitempty"`
+	// LineMetrics sets how tall the document's lines are; empty is [LineMetricsFont].
+	LineMetrics LineMetrics `json:"lineMetrics,omitempty"`
+	Kind        string      `json:"kind,omitempty"`
+	Name        string      `json:"name,omitempty"`
+	Label       string      `json:"label,omitempty"`
+	FieldValue  any         `json:"-"`
+	ReadOnly    bool        `json:"readOnly,omitempty"`
+	Required    bool        `json:"required,omitempty"`
 	// Placeholder is drawn in a text field while it is empty; never the field's value.
 	Placeholder string `json:"placeholder,omitempty"`
 	// PlaceholderColor is the placeholder's RGB colour, 0 to 1 each; grey (#757575) when nil.
@@ -469,6 +482,8 @@ type DocumentProps struct {
 	FacturX         string
 	// ShrinkToFit draws content wider than its page smaller, as Chromium prints it.
 	ShrinkToFit bool
+	// LineMetrics sets how tall lines are; empty is [LineMetricsFont].
+	LineMetrics LineMetrics
 }
 
 // PageProps are the properties of [Page].
@@ -644,6 +659,7 @@ func Document(props DocumentProps, pages ...any) *Node {
 			Conformance: props.Conformance, Verification: props.Verification,
 			AssociatedFiles: props.AssociatedFiles, FacturX: props.FacturX,
 			HyphenationExceptions: props.HyphenationExceptions, ShrinkToFit: props.ShrinkToFit,
+			LineMetrics: props.LineMetrics,
 		},
 		Children: children(pages),
 	}

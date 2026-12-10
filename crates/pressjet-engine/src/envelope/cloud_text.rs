@@ -49,6 +49,7 @@ fn shape(text: &str, family: &str) -> Option<Shaped> {
         hyphens: Hyphens::Manual,
         hyphenation: None,
         features: None,
+        pixel_metrics: false,
     }]);
     (!shaped.glyphs.is_empty() && shaped.glyphs.iter().all(|glyph| glyph.id != 0)).then_some(shaped)
 }

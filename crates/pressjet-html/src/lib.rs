@@ -1040,6 +1040,8 @@ fn compile_within(
 
     // As Chromium prints, content wider than the page is drawn smaller to fit it.
     document.insert("shrinkToFit".into(), Value::Bool(true));
+    // As Chromium does, lines take their fonts' ascent, descent and gap in whole pixels.
+    document.insert("lineMetrics".into(), Value::String("pixel".into()));
 
     let mut layout = build::node("document", document, page_nodes);
 
@@ -4491,5 +4493,12 @@ mod tests {
         assert_eq!(colored("#ff0000"), ["Bold"], "{body}");
         assert_eq!(colored("#00ff00"), ["Closed"], "{body}");
         assert_eq!(colored("#0000ff"), ["Para"], "{body}");
+    }
+
+    #[test]
+    fn the_compiled_document_asks_for_pixel_line_metrics() {
+        let (body, _) = compiled("<p>x</p>");
+
+        assert_eq!(body["layout"]["properties"]["lineMetrics"], json!("pixel"));
     }
 }

@@ -28,7 +28,7 @@ use Pressjet\Internal\Time;
  */
 final class Document extends Node
 {
-    public const PROPERTIES = ['title', 'author', 'lang', 'hyphenationExceptions', 'created', 'conformance', 'verification', 'facturX', 'associatedFiles', 'shrinkToFit'];
+    public const PROPERTIES = ['title', 'author', 'lang', 'hyphenationExceptions', 'created', 'conformance', 'verification', 'facturX', 'associatedFiles', 'shrinkToFit', 'lineMetrics'];
     public const VERIFICATION_KEYS = ['id', 'url', 'format', 'position', 'size', 'caption', 'inset'];
 
     /**
@@ -37,8 +37,10 @@ final class Document extends Node
      *                                 only where a `-` marks them, such as `Press-jet`),
      *                                 `created` (ISO 8601, or a {@see \DateTimeInterface} sent as
      *                                 RFC 3339 in UTC), `conformance`, `associatedFiles` (for
-     *                                 PDF/A-3b or PDF/A-4f) and `verification` (a code on every
-     *                                 page that {@see Client::verify()} reads back).
+     *                                 PDF/A-3b or PDF/A-4f), `verification` (a code on every
+     *                                 page that {@see Client::verify()} reads back) and
+     *                                 `lineMetrics` (`font`, the default, or `pixel`: line
+     *                                 metrics rounded to whole CSS pixels, as in Chromium).
      * @param iterable<mixed> $pages {@see Page} nodes; nested lists are flattened.
      */
     public function __construct(array $properties = [], iterable $pages = [])

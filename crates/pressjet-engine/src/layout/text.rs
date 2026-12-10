@@ -54,6 +54,9 @@ pub struct Span {
     pub(crate) hyphenation: Option<Rc<Hyphenation>>,
     /// OpenType features the span's text is shaped with, sorted by tag; `None` for none.
     pub features: Option<Rc<[Feature]>>,
+    /// Lines of this span take its face's ascent, descent and gap rounded to whole CSS pixels,
+    /// as Chromium does: the document's `lineMetrics: "pixel"`.
+    pub pixel_metrics: bool,
 }
 
 impl Span {
@@ -473,14 +476,22 @@ impl Shaped {
 
             let span = &self.spans[run.span];
             let face = fonts.face(run.face);
-            let natural = (face.line_gap + face.ascent - face.descent) * span.size;
-            let line_height = span.line_height.unwrap_or(natural);
             // As in CSS, the leading (the line height less the glyphs' ascent and descent) is
-            // shared equally above and below the glyphs.
-            let leading = line_height - (face.ascent - face.descent) * span.size;
+            // shared equally above and below the glyphs. The font's own metrics keep their exact
+            // arithmetic, so documents without `lineMetrics` lay out to the same bytes.
+            let (line_height, leading, face_ascent) = if span.pixel_metrics {
+                let (face_ascent, face_descent, gap) = pixel_metrics(&face, span.size);
+                let line_height = span.line_height.unwrap_or(face_ascent + face_descent + gap);
+                (line_height, line_height - (face_ascent + face_descent), face_ascent)
+            } else {
+                let natural = (face.line_gap + face.ascent - face.descent) * span.size;
+                let line_height = span.line_height.unwrap_or(natural);
+                let leading = line_height - (face.ascent - face.descent) * span.size;
+                (line_height, leading, face.ascent * span.size)
+            };
 
             height = height.max(line_height);
-            ascent = ascent.max(leading / 2.0 + face.ascent * span.size);
+            ascent = ascent.max(leading / 2.0 + face_ascent);
         }
 
         (height, ascent)
@@ -1146,6 +1157,14 @@ fn shape_segment(
     }
 }
 
+/// A face's ascent, descent (positive) and line gap at `size`, in points, each rounded to whole
+/// CSS pixels as Chromium rounds them, so that lines are as far apart as in a browser.
+pub(super) fn pixel_metrics(face: &crate::fonts::Face, size: f32) -> (f32, f32, f32) {
+    const PIXELS: f32 = 4.0 / 3.0;
+    let round = |value: f32| (value * size * PIXELS).round() / PIXELS;
+    (round(face.ascent), round(-face.descent), round(face.line_gap))
+}
+
 /// Maps the Unicode break opportunities of the text onto glyph positions.
 /// The bytes of a span whose `white-space` or `word-break` moves its break opportunities.
 struct BreakRule {
@@ -1271,6 +1290,7 @@ pub(super) mod tests {
             hyphens: Hyphens::Manual,
             hyphenation: None,
             features: None,
+            pixel_metrics: false,
         }
     }
 

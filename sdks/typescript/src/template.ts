@@ -59,6 +59,7 @@ const PROPERTIES: Record<Kind, readonly string[]> = {
     "verification",
     "facturX",
     "shrinkToFit",
+    "lineMetrics",
   ],
   page: ["size", "style", "pageReset", "pageGeometry"],
   view: [
@@ -706,6 +707,9 @@ function readProperties(
         fail(path, `invalid ${key}`);
       }
       if (key === "breakSide" && value !== "left" && value !== "right") fail(path, "invalid breakSide");
+      if (key === "lineMetrics" && value !== "font" && value !== "pixel") {
+        fail(path, "lineMetrics must be font or pixel");
+      }
       if (key === "runningAlign" && !["left", "right", "center", "justify"].includes(value)) {
         fail(path, "invalid runningAlign");
       }

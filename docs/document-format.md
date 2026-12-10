@@ -28,7 +28,7 @@ names it and its place (`invalid_document`, see [errors](errors.md)). Nothing is
 
 | Node | Properties | Children |
 | --- | --- | --- |
-| `document` | `title`, `author`, `lang`, `hyphenationExceptions`, `created`, `conformance`, `verification`, `shrinkToFit` | one or more `page` |
+| `document` | `title`, `author`, `lang`, `hyphenationExceptions`, `created`, `conformance`, `verification`, `shrinkToFit`, `lineMetrics` | one or more `page` |
 | `page` | `size`, `style` | `view`, `text`, `image`, `svg`, `barcode`, `table`, `chart` |
 | `view` | `style`, `fixed`, `hideOnFirstPage`, `wrap`, `break`, `keepTogether`, `keepWithNext`, `role`, `level`, `alt`, `id` | `view`, `text`, `image`, `svg`, `barcode`, `table`, `chart` |
 | `text` | `style`, `fixed`, `hideOnFirstPage`, `wrap`, `break`, `keepTogether`, `keepWithNext`, `pageNumberText`, `role`, `level`, `alt`, `id` | strings, `text`, `image` |
@@ -46,6 +46,12 @@ page size and margins stay. Fields, links and signing boxes are placed where the
 drawn. A fixed view with `pageMargin: true`, as the HTML compiler writes each `@page` margin
 box, keeps the page's own geometry and size, as Chromium keeps margin boxes. The HTML compiler
 sets `shrinkToFit`.
+
+`lineMetrics` on the `document` sets how tall lines are. `"font"`, the default, takes each
+font's ascent, descent and line gap as they are; `"pixel"` rounds each of them to a whole CSS
+pixel (0.75 pt) at the text's size first, as Chromium does, so lines are as far apart as in a
+browser. A `lineHeight` that a style sets is kept either way; only the leading around the
+glyphs follows the rounded metrics. The HTML compiler sets `"pixel"`.
 
 - **`page`** is a template, not a single sheet: its content flows onto as many pages of the same size
   and style as it needs. `size` is `LETTER` (default, 612 × 792 pt), `A4`, `LEGAL` or `A5`,

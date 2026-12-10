@@ -307,6 +307,9 @@ class DocumentProperties(TypedDict, total=False):
     shrinkToFit: bool
     """Draw content wider than its page smaller, by one scale for the whole document and no less
     than two thirds, as Chromium prints it."""
+    lineMetrics: Literal["font", "pixel"]
+    """How tall lines are: each font's own ascent, descent and line gap (``font``, the default),
+    or those rounded to whole CSS pixels, as Chromium sets lines (``pixel``)."""
 
 
 PageSide = Literal["left", "right"]
