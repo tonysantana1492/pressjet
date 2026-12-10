@@ -371,6 +371,9 @@ pub struct Style {
     /// the next; inherited, 2 when no ancestor sets them.
     pub orphans: Option<u16>,
     pub widows: Option<u16>,
+    /// Whether lines take their fonts' ascent, descent and gap rounded to whole CSS pixels, as
+    /// Chromium does; from the document's `lineMetrics: "pixel"`, set on the root and inherited.
+    pub pixel_metrics: bool,
 }
 
 impl Default for Style {
@@ -433,6 +436,7 @@ impl Default for Style {
             z_index: None,
             orphans: None,
             widows: None,
+            pixel_metrics: false,
         }
     }
 }
@@ -1040,6 +1044,7 @@ impl Style {
         self.text_indent = self.text_indent.or(parent.text_indent);
         self.orphans = self.orphans.or(parent.orphans);
         self.widows = self.widows.or(parent.widows);
+        self.pixel_metrics |= parent.pixel_metrics;
     }
 
     /// The lines a text in this style keeps; `None` when `maxLines` is not set, whatever

@@ -1040,6 +1040,8 @@ fn compile_within(
 
     // As Chromium prints, content wider than the page is drawn smaller to fit it.
     document.insert("shrinkToFit".into(), Value::Bool(true));
+    // As Chromium does, lines take their fonts' ascent, descent and gap in whole pixels.
+    document.insert("lineMetrics".into(), Value::String("pixel".into()));
 
     let mut layout = build::node("document", document, page_nodes);
 
@@ -2162,6 +2164,53 @@ mod tests {
     }
 
     #[test]
+    fn a_quirks_table_does_not_inherit_the_font() {
+        // The compiled tree states only what differs from the parent, so a text's effective
+        // value is the nearest ancestor that sets it.
+        fn effective(node: &Value, word: &str, chain: &mut Vec<Value>) -> Option<Value> {
+            chain.push(node["properties"]["style"].clone());
+            if node["children"].as_array().is_some_and(|c| c.iter().any(|x| x == word)) {
+                let merged: Map<String, Value> = chain
+                    .iter()
+                    .filter_map(Value::as_object)
+                    .flat_map(|style| style.iter().map(|(k, v)| (k.clone(), v.clone())))
+                    .collect();
+                return Some(Value::Object(merged));
+            }
+            let found = node["children"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .find_map(|child| effective(child, word, chain));
+            chain.pop();
+            found
+        }
+
+        let markup = "<body style='font: italic bold 12px/2 serif; text-align: center'>\
+             <table><tr><td>Cell</td></tr></table></body>";
+        for (html, quirks) in
+            [(markup.to_owned(), true), (format!("<!doctype html>{markup}"), false)]
+        {
+            let (body, _) = compiled(&html);
+            let style = effective(&body["layout"], "Cell", &mut Vec::new()).unwrap();
+            if quirks {
+                assert_eq!(style["fontSize"], json!(12.0), "{style}");
+                assert_eq!(style["fontWeight"], json!(400), "{style}");
+                assert_eq!(style["fontStyle"], json!("normal"), "{style}");
+                assert_eq!(style["lineHeight"], json!("normal"), "{style}");
+                // The compiler writes `start` as `left`.
+                assert_eq!(style["textAlign"], json!("left"), "{style}");
+            } else {
+                assert_eq!(style["fontSize"], json!(9.0), "{style}");
+                assert_eq!(style["fontWeight"], json!(700), "{style}");
+                assert_eq!(style["fontStyle"], json!("italic"), "{style}");
+                assert_eq!(style["lineHeight"], json!(2.0), "{style}");
+                assert_eq!(style["textAlign"], json!("center"), "{style}");
+            }
+        }
+    }
+
+    #[test]
     fn quirks_mode_cells_drop_default_edge_margins() {
         let markup = "<body style='font-size:10pt'><div style='font-size:14pt; font-weight:bold'>\
              <table><tr><td><p>One</p><p>Two</p></td><td><p style='margin-top:9pt'>Own</p></td>\
@@ -2186,7 +2235,8 @@ mod tests {
                 // and an author's own stay.
                 assert_eq!(one.get("marginTop"), None, "{one}");
                 assert_eq!(two.get("marginBottom"), None, "{two}");
-                assert_eq!(one["marginBottom"], json!(14.0), "{one}");
+                // The table resets its font to 12pt, so the paragraphs' 1em is 12pt.
+                assert_eq!(one["marginBottom"], json!(12.0), "{one}");
                 assert_eq!(own["marginTop"], json!(9.0), "{own}");
             } else {
                 assert_eq!(one["marginTop"], json!(14.0), "{one}");
@@ -4235,6 +4285,46 @@ mod tests {
     }
 
     #[test]
+    fn a_table_footer_row_repeats_at_the_foot_and_is_never_split() {
+        let (body, _) = compiled(
+            "<table><tbody><tr><td>Row</td></tr></tbody>\
+             <tfoot><tr><td>Total</td></tr><tr><td>Notes</td></tr></tfoot></table>",
+        );
+        let footers = all(&body, &|node| node["properties"]["repeatAtFoot"] == true);
+
+        assert_eq!(footers.len(), 2, "{body}");
+        for footer in footers {
+            // Like a header row, a footer row moves whole rather than split across pages.
+            assert_eq!(footer["properties"]["wrap"], json!(false), "{footer}");
+            assert_eq!(footer["properties"]["role"], "row", "{footer}");
+        }
+    }
+
+    #[test]
+    fn a_table_footer_with_row_spans_repeats_at_the_foot_as_one_group() {
+        let (body, _) = compiled(
+            "<table><tbody><tr><td>1</td><td>2</td></tr></tbody>\
+             <tfoot><tr><td rowspan=2>A</td><td>B</td></tr><tr><td>C</td></tr></tfoot></table>",
+        );
+        let tables = all(&body, &|node| node["properties"]["role"] == "table");
+        let rows = tables[0]["children"].as_array().expect("rows");
+        let footers = all(&body, &|node| node["properties"]["repeatAtFoot"] == true);
+
+        // The footer's rows are joined into one group on the table's tracks, written last.
+        assert_eq!(footers.len(), 1, "{body}");
+        let group = rows.last().expect("a footer group");
+        assert_eq!(group["properties"]["repeatAtFoot"], json!(true), "{group}");
+        assert!(group["properties"]["tableColumns"].is_array(), "{group}");
+        assert_eq!(group["properties"]["wrap"], json!(false), "{group}");
+        assert!(
+            rows[..rows.len() - 1]
+                .iter()
+                .all(|row| row["properties"].get("repeatAtFoot").is_none()),
+            "{body}"
+        );
+    }
+
+    #[test]
     fn a_control_smaller_than_a_widget_is_drawn_at_the_least_size() {
         let (body, _) = compiled(
             "<input type='checkbox' name='tiny' style='width:8pt;height:8pt'>\
@@ -4491,5 +4581,67 @@ mod tests {
         assert_eq!(colored("#ff0000"), ["Bold"], "{body}");
         assert_eq!(colored("#00ff00"), ["Closed"], "{body}");
         assert_eq!(colored("#0000ff"), ["Para"], "{body}");
+    }
+
+    #[test]
+    fn an_auto_table_asks_for_automatic_columns() {
+        let (body, _) = compiled(
+            "<table style='margin: 6px auto'><tr><td>a</td><td>a longer cell</td></tr></table>",
+        );
+        let tables = all(&body, &|node| node["properties"]["role"] == "table");
+        let table = tables[0];
+
+        assert_eq!(table["properties"]["autoTableColumns"], json!(true));
+        let style = &table["properties"]["style"];
+        // Centred by its auto margins, as wide as its content up to its room.
+        assert_eq!(style["alignSelf"], json!("center"), "{style}");
+        assert_eq!(style["maxWidth"], json!("100%"), "{style}");
+        assert!(style.get("marginTop").is_none(), "{style}");
+        let cells = all(&body, &|node| node["properties"]["role"] == "cell");
+        let columns: Vec<_> =
+            cells.iter().map(|cell| &cell["properties"]["sharedColumn"]).collect();
+        assert_eq!(columns, [&json!(0), &json!(1)]);
+
+        // The table sits in a column that does not stretch it and keeps its vertical margins.
+        let holders = all(&body, &|node| {
+            node["children"].as_array().is_some_and(|children| {
+                children.iter().any(|child| child["properties"]["role"] == "table")
+            })
+        });
+        let holder = &holders[0]["properties"]["style"];
+        assert_eq!(holder["display"], json!("flex"), "{holder}");
+        assert_eq!(holder["flexDirection"], json!("column"), "{holder}");
+        assert_eq!(holder["marginTop"], json!(4.5), "{holder}");
+        assert_eq!(holder["marginBottom"], json!(4.5), "{holder}");
+
+        // A table with a width keeps it, and still sizes its columns by their content.
+        let (body, _) = compiled("<table style='width: 400px'><tr><td>a</td></tr></table>");
+        let tables = all(&body, &|node| node["properties"]["role"] == "table");
+        assert_eq!(tables[0]["properties"]["autoTableColumns"], json!(true));
+        assert!(tables[0]["properties"]["style"].get("alignSelf").is_none());
+    }
+
+    #[test]
+    fn a_table_with_fixed_layout_or_column_widths_keeps_its_tracks() {
+        for html in [
+            "<table style='table-layout: fixed; width: 300px'><tr><td>a</td><td>b</td></tr></table>",
+            "<table><tr><td style='width: 50px'>a</td><td>b</td></tr></table>",
+            "<table><tr><td width='40'>a</td><td>b</td></tr></table>",
+        ] {
+            let (body, _) = compiled(html);
+            let tables = all(&body, &|node| node["properties"]["role"] == "table");
+            assert!(tables[0]["properties"].get("autoTableColumns").is_none(), "{html}");
+            let style = &tables[0]["properties"]["style"];
+            assert!(style.get("alignSelf").is_none(), "{html}: {style}");
+            let cells = all(&body, &|node| node["properties"]["role"] == "cell");
+            assert!(cells.iter().all(|cell| cell["properties"].get("sharedColumn").is_none()));
+        }
+    }
+
+    #[test]
+    fn the_compiled_document_asks_for_pixel_line_metrics() {
+        let (body, _) = compiled("<p>x</p>");
+
+        assert_eq!(body["layout"]["properties"]["lineMetrics"], json!("pixel"));
     }
 }

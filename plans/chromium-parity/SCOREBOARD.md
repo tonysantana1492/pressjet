@@ -4,43 +4,43 @@ Each HTML fixture against its Chromium 156 reference, from `bench/fidelity/chrom
 `pages` is ours / Chromium's, `text` whether `pdftotext` matches, `tolerant` the share of
 pixels that differ after the tolerant blend (lower is closer). Each phase adds a column.
 
-| Fixture | Phase | main 2026-12-09 (6808af8) |
-| --- | --- | --- |
-| `notice` | — | 2/2 · same · 3.8903% |
-| `addendum` | — | 4/4 · same · 7.7715% |
-| `lease10` | — | 10/10 · same · 8.0878% |
-| `lease20` | — | 20/20 · same · 9.5320% |
-| `lease50` | — | 47/47 · same · 10.3530% |
-| `table-80-rows` | — | 3/3 · differs · 2.9892% |
-| `site-html` | — | 1/1 · same · 3.7116% |
-| `statement` | — | 2/2 · differs · 5.9547% |
-| `intake` | — | 1/1 · differs · 3.1734% |
-| `simple-invoice` | — | 1/1 · same · 1.0607% |
-| `table-auto-widths` | — | 1/1 · same · 3.7539% |
-| `table-rowspan` | — | 1/1 · differs · 3.7430% |
-| `table-page-break` | — | 3/3 · differs · 11.2057% |
-| `mixed-font-baseline` | — | 1/1 · same · 1.8936% |
-| `inline-image` | — | 1/1 · same · 4.3077% |
-| `inline-svg` | — | 1/1 · same · 1.4607% |
-| `floats` | — | 1/1 · differs · 7.7171% |
-| `margin-boxes` | — | 3/3 · differs · 0.7150% |
-| `lists-nested` | — | 1/1 · differs · 3.3578% |
-| `justify-hyphenate` | — | 1/1 · differs · 4.1235% |
-| `rtl-arabic-hebrew` | — | 1/1 · differs · 2.8439% |
-| `borders-radius-backgrounds` | — | 1/1 · differs · 2.3350% |
-| `gradient-card` | — | 1/1 · same · 0.4183% |
-| `shadow-card` | — | 1/1 · same · 2.6909% |
-| `line-height-normal` | 1 | 6/6 · same · 5.2824% |
-| `table-quirks-font` | 1 | 1/1 · differs · 5.5124% |
-| `table-auto-min-max` | 1 | 1/1 · same · 8.1556% |
-| `table-long-cells` | 1 | 3/3 · differs · 9.7119% |
-| `break-hyphen-digit` | 1 | 1/1 · differs · 3.9264% |
-| `grid-tracks` | 2 | 1/1 · differs · 1.8189% |
-| `grid-areas` | 2 | 1/1 · differs · 12.6323% |
-| `grid-page-break` | 2 | 2/2 · same · 11.7068% |
-| `float-wrap` | 3 | 1/1 · differs · 9.2781% |
-| `float-clear` | 3 | 1/1 · differs · 12.9909% |
-| `multicol-balance` | 4 | 1/1 · differs · 11.2095% |
-| `multicol-page-break` | 4 | 4/3 · differs · 19.2129% |
+| Fixture | Phase | main 2026-12-09 (6808af8) | phase 1 2026-12-10 (a3222e9) |
+| --- | --- | --- | --- |
+| `notice` | — | 2/2 · same · 3.8903% | 2/2 · same · 3.1539% |
+| `addendum` | — | 4/4 · same · 7.7715% | 4/4 · same · 6.9346% |
+| `lease10` | — | 10/10 · same · 8.0878% | 10/10 · same · 7.3676% |
+| `lease20` | — | 20/20 · same · 9.5320% | 20/20 · same · 8.6892% |
+| `lease50` | — | 47/47 · same · 10.3530% | 47/47 · same · 9.4407% |
+| `table-80-rows` | — | 3/3 · differs · 2.9892% | 3/3 · same · 0.8399% |
+| `site-html` | — | 1/1 · same · 3.7116% | 1/1 · same · 1.8847% |
+| `statement` | — | 2/2 · differs · 5.9547% | 2/2 · differs · 5.5508% |
+| `intake` | — | 1/1 · differs · 3.1734% | 1/1 · differs · 3.1992% |
+| `simple-invoice` | — | 1/1 · same · 1.0607% | 1/1 · same · 1.0934% |
+| `table-auto-widths` | — | 1/1 · same · 3.7539% | 1/1 · same · 3.2900% |
+| `table-rowspan` | — | 1/1 · differs · 3.7430% | 1/1 · differs · 4.0723% |
+| `table-page-break` | — | 3/3 · differs · 11.2057% | 3/3 · same · 7.8001% |
+| `mixed-font-baseline` | — | 1/1 · same · 1.8936% | 1/1 · same · 1.9053% |
+| `inline-image` | — | 1/1 · same · 4.3077% | 1/1 · same · 4.9623% |
+| `inline-svg` | — | 1/1 · same · 1.4607% | 1/1 · same · 1.4691% |
+| `floats` | — | 1/1 · differs · 7.7171% | 1/1 · differs · 7.7178% |
+| `margin-boxes` | — | 3/3 · differs · 0.7150% | 3/3 · differs · 0.7382% |
+| `lists-nested` | — | 1/1 · differs · 3.3578% | 1/1 · differs · 3.3630% |
+| `justify-hyphenate` | — | 1/1 · differs · 4.1235% | 1/1 · differs · 4.0660% |
+| `rtl-arabic-hebrew` | — | 1/1 · differs · 2.8439% | 1/1 · differs · 2.8484% |
+| `borders-radius-backgrounds` | — | 1/1 · differs · 2.3350% | 1/1 · differs · 2.3994% |
+| `gradient-card` | — | 1/1 · same · 0.4183% | 1/1 · same · 0.2947% |
+| `shadow-card` | — | 1/1 · same · 2.6909% | 1/1 · same · 2.7442% |
+| `line-height-normal` | 1 | 6/6 · same · 5.2824% | 6/6 · same · 4.8686% |
+| `table-quirks-font` | 1 | 1/1 · differs · 5.5124% | 1/1 · same · 1.5444% |
+| `table-auto-min-max` | 1 | 1/1 · same · 8.1556% | 1/1 · differs · 7.5730% |
+| `table-long-cells` | 1 | 3/3 · differs · 9.7119% | 3/3 · same · 7.8343% |
+| `break-hyphen-digit` | 1 | 1/1 · differs · 3.9264% | 1/1 · same · 3.3820% |
+| `grid-tracks` | 2 | 1/1 · differs · 1.8189% | 1/1 · differs · 1.6933% |
+| `grid-areas` | 2 | 1/1 · differs · 12.6323% | 1/1 · differs · 12.6160% |
+| `grid-page-break` | 2 | 2/2 · same · 11.7068% | 2/2 · same · 11.8228% |
+| `float-wrap` | 3 | 1/1 · differs · 9.2781% | 1/1 · differs · 9.2704% |
+| `float-clear` | 3 | 1/1 · differs · 12.9909% | 1/1 · differs · 12.9861% |
+| `multicol-balance` | 4 | 1/1 · differs · 11.2095% | 1/1 · differs · 11.1567% |
+| `multicol-page-break` | 4 | 4/3 · differs · 19.2129% | 4/3 · differs · 19.1775% |
 
 No fixture is refused on `main`: all twelve new ones render (with today's emulation).

@@ -152,6 +152,19 @@ func (e *ErrorCorrection) UnmarshalJSON(data []byte) error {
 	return nil
 }
 
+// LineMetrics is how tall a document's lines are, from its fonts' ascent, descent and line gap.
+type LineMetrics string
+
+// Line metrics.
+const (
+	// LineMetricsFont takes each font's metrics as they are; it is the default.
+	LineMetricsFont LineMetrics = "font"
+	// LineMetricsPixel rounds each metric to a whole CSS pixel first, as Chromium sets lines.
+	// It also allows a line break after a hyphen between a letter or digit and a digit, as
+	// Chromium does.
+	LineMetricsPixel LineMetrics = "pixel"
+)
+
 // VerificationPosition is where a [Verification] code is printed on each page.
 type VerificationPosition string
 
@@ -232,13 +245,15 @@ type Properties struct {
 	FacturX         string           `json:"facturX,omitempty"`
 	// ShrinkToFit draws content wider than its page smaller, by one scale for the whole
 	// document and no less than two thirds, as Chromium prints it.
-	ShrinkToFit bool   `json:"shrinkToFit,omitempty"`
-	Kind        string `json:"kind,omitempty"`
-	Name        string `json:"name,omitempty"`
-	Label       string `json:"label,omitempty"`
-	FieldValue  any    `json:"-"`
-	ReadOnly    bool   `json:"readOnly,omitempty"`
-	Required    bool   `json:"required,omitempty"`
+	ShrinkToFit bool `json:"shrinkToFit,omitempty"`
+	// LineMetrics sets how tall the document's lines are; empty is [LineMetricsFont].
+	LineMetrics LineMetrics `json:"lineMetrics,omitempty"`
+	Kind        string      `json:"kind,omitempty"`
+	Name        string      `json:"name,omitempty"`
+	Label       string      `json:"label,omitempty"`
+	FieldValue  any         `json:"-"`
+	ReadOnly    bool        `json:"readOnly,omitempty"`
+	Required    bool        `json:"required,omitempty"`
 	// Placeholder is drawn in a text field while it is empty; never the field's value.
 	Placeholder string `json:"placeholder,omitempty"`
 	// PlaceholderColor is the placeholder's RGB colour, 0 to 1 each; grey (#757575) when nil.
@@ -277,6 +292,17 @@ type Properties struct {
 	Columns int `json:"columns,omitempty"`
 	// TableColumns are a table's columns, left to right, sent as its "columns" property.
 	TableColumns []TableColumn `json:"-"`
+	// AutoTableColumns sizes the columns of a view's rows by their narrowest and widest
+	// content, as Chromium's automatic table layout does.
+	AutoTableColumns *bool `json:"autoTableColumns,omitempty"`
+	// RepeatAtFoot repeats a view written after its parent's content (a table's footer row)
+	// under the part of the parent on every page, leaving room for it at each page break.
+	RepeatAtFoot *bool `json:"repeatAtFoot,omitempty"`
+	// SharedColumn is the column, 0 to 255, a view or text in a row sits in when the rows'
+	// parent view sets AutoTableColumns. Use [Int] for column 0.
+	SharedColumn *int `json:"sharedColumn,omitempty"`
+	// ColumnSpan is how many columns a cell or headerCell spans, 1 to 64.
+	ColumnSpan int `json:"columnSpan,omitempty"`
 	// Rows are a table's rows, each a list of one cell per column: a string, a number, nil for
 	// an empty cell, or a block *Node.
 	Rows [][]any `json:"rows,omitempty"`
@@ -469,6 +495,8 @@ type DocumentProps struct {
 	FacturX         string
 	// ShrinkToFit draws content wider than its page smaller, as Chromium prints it.
 	ShrinkToFit bool
+	// LineMetrics sets how tall lines are; empty is [LineMetricsFont].
+	LineMetrics LineMetrics
 }
 
 // PageProps are the properties of [Page].
@@ -487,8 +515,17 @@ type ViewProps struct {
 	Break           *bool
 	KeepTogether    *bool
 	KeepWithNext    *bool
-	Role            Role
-	Level           int
+	// AutoTableColumns sizes the columns of the view's rows by their narrowest and widest
+	// content, as Chromium's automatic table layout does.
+	AutoTableColumns *bool
+	// RepeatAtFoot repeats the view, written after its parent's content (a table's footer
+	// row), under the part of the parent on every page, leaving room for it at each page break.
+	RepeatAtFoot *bool
+	// SharedColumn and ColumnSpan place the view in a column of such a table, as a cell.
+	SharedColumn *int
+	ColumnSpan   int
+	Role         Role
+	Level        int
 	// Lang is the language of this view's text, such as es; Style.Hyphens "auto" divides words by
 	// it.
 	Lang string
@@ -513,6 +550,10 @@ type TextProps struct {
 	Alt  string
 	ID   string
 	Href string
+	// SharedColumn and ColumnSpan place the text in a column of an AutoTableColumns view's
+	// rows, as a cell.
+	SharedColumn *int
+	ColumnSpan   int
 }
 
 // ImageProps are the properties of [Image].
@@ -644,6 +685,7 @@ func Document(props DocumentProps, pages ...any) *Node {
 			Conformance: props.Conformance, Verification: props.Verification,
 			AssociatedFiles: props.AssociatedFiles, FacturX: props.FacturX,
 			HyphenationExceptions: props.HyphenationExceptions, ShrinkToFit: props.ShrinkToFit,
+			LineMetrics: props.LineMetrics,
 		},
 		Children: children(pages),
 	}
@@ -679,6 +721,8 @@ func View(props ViewProps, nodes ...any) *Node {
 			Style: props.Style, Fixed: props.Fixed, HideOnFirstPage: props.HideOnFirstPage,
 			Wrap: props.Wrap, Break: props.Break,
 			KeepTogether: props.KeepTogether, KeepWithNext: props.KeepWithNext,
+			AutoTableColumns: props.AutoTableColumns, RepeatAtFoot: props.RepeatAtFoot,
+			SharedColumn: props.SharedColumn, ColumnSpan: props.ColumnSpan,
 			Role: props.Role, Level: props.Level, Lang: props.Lang, Alt: props.Alt, ID: props.ID,
 		},
 		Children: children(nodes),
@@ -695,7 +739,7 @@ func Text(props TextProps, content ...any) *Node {
 			Wrap: props.Wrap, Break: props.Break,
 			KeepTogether: props.KeepTogether, KeepWithNext: props.KeepWithNext,
 			Role: props.Role, Level: props.Level, Lang: props.Lang, Alt: props.Alt, ID: props.ID,
-			Href: props.Href,
+			Href: props.Href, SharedColumn: props.SharedColumn, ColumnSpan: props.ColumnSpan,
 		},
 		Children: children(content),
 	}

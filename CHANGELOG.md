@@ -6,8 +6,31 @@ All notable changes are listed here. The format follows
 
 ## Unreleased
 
+### Added
+
+- Lines are as tall as Chromium makes them: through the new document property
+  `lineMetrics: "pixel"`, which the HTML compiler sets, each font's ascent, descent and line gap
+  are rounded to whole CSS pixels before they set a line's height and where its text sits.
+  Native documents keep the fonts' own metrics (`"font"`, the default) and render as before.
+- HTML text breaks after a hyphen between a letter or digit and a digit, as in `E-302` or
+  `12-34`, as Chromium does; `lineMetrics: "pixel"` allows the break. Native documents with
+  the default `"font"` keep such a number whole.
+- HTML tables have Chromium's column widths: through the new view property
+  `autoTableColumns`, which the HTML compiler sets for a `table-layout: auto` table without
+  column widths, each column is measured at its narrowest and widest content and shares the
+  table's width as Chromium's automatic table layout shares it. A table without a width is as
+  wide as its content up to its room, and a word wider than the table overflows it instead of
+  being cut. Native documents without the property render as before.
+- HTML tables break across pages as Chromium breaks them: `<tfoot>` rows repeat under the last
+  row on every page, through the new view property `repeatAtFoot`, which leaves room for them
+  at each page break; and a `<thead>` is no longer left alone at the foot of a page, the first
+  body row stays with it. Native documents without the property render as before.
+
 ### Changed
 
+- `keepWithNext` on a `fixed` row now keeps the row with the first row that flows after it: a
+  page that would hold only such rows (a table's header) moves the table on, as Chromium moves a
+  `<thead>` with its first body row. Before, `keepWithNext` on a `fixed` row had no effect.
 - Documents with many photos no longer take memory in proportion to their photos. A
   `/v1/generate` body of at least `PRESSJET_SPOOL_BYTES` (1 MiB) is written to a file in
   `PRESSJET_SPOOL_DIR` as it arrives; the worker reads it in place, decodes each JPEG only while

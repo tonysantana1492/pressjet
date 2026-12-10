@@ -683,6 +683,11 @@
               "type": "boolean",
               "description": "Draw content wider than its page smaller, by one scale for the whole document and no less than two thirds, as Chromium prints it."
             },
+            "lineMetrics": {
+              "enum": ["font", "pixel"],
+              "default": "font",
+              "description": "How tall lines are: from each font's ascent, descent and line gap (font), or from those metrics each rounded to whole CSS pixels, as Chromium sets lines (pixel). pixel also allows a line break after a hyphen between a letter or digit and a digit, as Chromium does."
+            },
             "facturX": {
               "type": "string", "minLength": 1, "maxLength": 2097152,
               "description": "UTF-8 CrossIndustryInvoice XML to embed as factur-x.xml with PDF/A-3b."
@@ -1345,7 +1350,7 @@
             "keepWithNext": {
               "type": "boolean",
               "default": false,
-              "description": "No page break between this node and the start of the next one (CSS break-after: avoid)."
+              "description": "No page break between this node and the start of the next one (CSS break-after: avoid). On a fixed row it keeps the row with the first row that flows; a page holding only such rows moves the table on."
             },
             "role": {
               "type": "string",
@@ -1392,7 +1397,17 @@
             },
             "sharedColumn": {
               "type": "integer", "minimum": 0, "maximum": 255,
-              "description": "The content-sized column this child of a row sits in, when the rows' parent view sets sharedColumns."
+              "description": "The content-sized column this child of a row sits in, when the rows' parent view sets sharedColumns or autoTableColumns."
+            },
+            "autoTableColumns": {
+              "type": "boolean",
+              "default": false,
+              "description": "Sizes this view's columns by automatic table layout, as Chromium sizes a table-layout: auto table: each child of a row that names a sharedColumn (and spans columnSpan of them) takes its column's widest content and a share of the room left in proportion to it, or, short of room, its column's narrowest content and a share of the room by how much wider it would be. Without a width, the view is as wide as its widest content."
+            },
+            "repeatAtFoot": {
+              "type": "boolean",
+              "default": false,
+              "description": "On a view written after the content of its parent, as a table's footer row: it repeats under the part of the parent on every page the parent reaches, and a page break leaves room for it. Implies fixed."
             },
             "tableColumns": {
               "type": "array", "minItems": 1, "maxItems": 256,
@@ -1509,7 +1524,7 @@
             },
             "sharedColumn": {
               "type": "integer", "minimum": 0, "maximum": 255,
-              "description": "The content-sized column this child of a row sits in, when the rows' parent view sets sharedColumns."
+              "description": "The content-sized column this child of a row sits in, when the rows' parent view sets sharedColumns or autoTableColumns."
             },
             "firstLine": {
               "type": "object",

@@ -43,6 +43,7 @@ namespace Pressjet;
  *         inset?: int|float,
  *         caption?: bool,
  *     }|null,
+ *     lineMetrics?: 'font'|'pixel',
  * } $properties `lang` is a language tag such as `en` or `es-MX` (needed for PDF/UA-1);
  *              `hyphenationExceptions` lists words `hyphens: "auto"` breaks only where a `-`
  *              marks them, such as `Press-jet`;
@@ -53,6 +54,10 @@ namespace Pressjet;
  *              document's reference, `url` an https address a phone camera opens, `size` the
  *              code's short side in points (18 to 144, 72 by default), `inset` its distance from
  *              the page edge, and `caption` (true by default) prints the id and page beside it.
+ *              `lineMetrics` is `font` (the default: each font's own ascent, descent and line
+ *              gap) or `pixel` (those rounded to whole CSS pixels, as Chromium sets lines;
+ *              `pixel` also allows a line break after a hyphen between a letter or digit and
+ *              a digit, as Chromium does).
  * @param Page|iterable<mixed>|null|false ...$pages
  */
 function document(array $properties, mixed ...$pages): Document
@@ -317,6 +322,8 @@ function field(array $properties): Field
  *     endnoteArea?: bool,
  *     level?: int|null,
  *     tableColumns?: list<int|float|string>|null,
+ *     autoTableColumns?: bool|null,
+ *     repeatAtFoot?: bool|null,
  *     lang?: string|null,
  *     headerScope?: 'row'|'column'|'both'|null,
  *     columnSpan?: int|null,
@@ -327,7 +334,10 @@ function field(array $properties): Field
  *     id?: string|null,
  * } $properties `fixed` repeats the node on every page its parent spans (`hideOnFirstPage`
  *              leaves it off the first of them), `wrap: false` keeps it on one page, `break` starts it on a new page, `keepWithNext` allows no
- *              page break before the next node. `role` places it in the structure of a
+ *              page break before the next node. `autoTableColumns` sizes the columns of the
+ *              view's rows as Chromium's automatic table layout does. `repeatAtFoot` repeats a
+ *              view written after its parent's content (a table's footer row) under the part of
+ *              the parent on every page, leaving room for it. `role` places it in the structure of a
  *              tagged (PDF/UA) document (`artifact` leaves decoration out), with `level` (1 to
  *              6) for a heading and `alt` for a figure. `id` (`^[A-Za-z0-9_.:-]{1,64}$`) is a
  *              unique name the layout report lists in its anchors.

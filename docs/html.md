@@ -63,8 +63,15 @@ The server admits up to one in-flight binary upload or render per worker.
 - **Wide content.** As in Chromium, content wider than the page, such as a table that a long
   URL widens, shrinks the whole document to fit, by one scale no smaller than two thirds; the
   page size, margins and `@page` margin boxes stay as they are.
+- **Line spacing.** As in Chromium, each font's ascent, descent and line gap are rounded to whole
+  pixels before they set a line's height (`line-height: normal`) and where its text sits in a
+  taller line; the compiled document asks for this with `lineMetrics: "pixel"`.
+- **Breaks after a hyphen.** As in Chromium, a line may break after a hyphen between a letter or
+  digit and a digit, as in `E-302` or `12-34`, which Unicode's rules keep whole (also through
+  `lineMetrics: "pixel"`).
 - **Quirks mode.** Without a doctype, as in Chromium, the default margins at the edges of the
-  body and of table cells are dropped.
+  body and of table cells are dropped, and a table resets the font it inherits (`font-size:
+  medium`, normal weight, style and line height, `white-space: normal`, `text-align: start`).
 - **Gradients and shadows.** `background-image` (and the image of the `background` shorthand,
   whose colour is read as before) takes one `linear-gradient()` or `radial-gradient()`, written as
   the native `backgroundImage`: angles in `deg`, `grad`, `rad` or `turn` become degrees, `to` a
@@ -110,8 +117,10 @@ The server admits up to one in-flight binary upload or render per worker.
 - **Lists.** Markers drawn outside as browsers draw them (disc, circle, square as shapes; decimal,
   roman and alphabetic numbers as text), `start` and `value`, `list-style-position: inside`.
 - **Tables.** Rows as rows, cells centred in their row (`vertical-align`), `<thead>` rows repeated
-  on every page, columns sharing the width in proportion to their longest content or their stated
-  width, `colspan`, collapsed borders drawn once or cells spaced by `border-spacing`.
+  on every page and kept with the first body row, `<tfoot>` rows repeated under the last row on
+  every page (`repeatAtFoot`), header and footer rows never split across pages, columns sharing
+  the width in proportion to their longest content or their stated width, `colspan`, collapsed
+  borders drawn once or cells spaced by `border-spacing`.
 - **Pages.** `@page` size (named, `landscape`, or two lengths) and margins; margin boxes
   (`@top-left` … `@bottom-right`) with strings and `counter(page)` and `counter(pages)`;
   running elements (`position: running(name)` placed by `content: element(name)`);
@@ -253,9 +262,14 @@ starting at the same word, in all five documents. Over HTTP (median of 7 request
 lease took 53.22 ms from the same HTML against 284.11 ms in Gotenberg, and the 47-page lease
 116.16 ms against 405.55 ms, with a peak of 22.44 MiB against 569.25 MiB.
 
-For automatic table columns, PressJet estimates a shared width from text and declared
-inline image widths or width limits. Chromium measures intrinsic content, so column widths
-and table page breaks can differ.
+A `table-layout: auto` table whose columns have no stated width (no `width` on a cell, no
+`width` attribute, no `rowspan`) is sized as Chromium sizes it: the compiled table sets
+`autoTableColumns`, and each column takes its widest content when it fits, or gives up room
+by how much wider than its longest word it is when it does not. Without a width, the table is
+as wide as its content up to the room it has. A word wider than the table overflows it, and
+the page shrinks to fit. Other tables (fixed layout, stated column widths, or cells that span
+rows) estimate a shared width from text and declared inline image widths or width limits, so
+their column widths and page breaks can differ from Chromium's.
 
 Inline images with baseline alignment reserve space below the line according to the
 containing font and line height. This covers the line spacing of thumbnails next to

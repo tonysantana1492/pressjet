@@ -446,6 +446,7 @@ fn span(text: String, properties: &Properties) -> Span {
         hyphens: Hyphens::Manual,
         hyphenation: None,
         features: None,
+        pixel_metrics: false,
     }
 }
 

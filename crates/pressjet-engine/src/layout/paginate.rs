@@ -36,7 +36,7 @@ use std::rc::Rc;
 
 use super::paged::{FOOTNOTE, GeneratedSpan};
 use crate::inspect::{BreakEntry, Decision, Reason};
-use crate::layout::engine::{ChildScan, Reach, layout_page, layout_remaining};
+use crate::layout::engine::{ChildScan, Reach, foot_start, layout_page, layout_remaining};
 use crate::layout::style::{
     BOTTOM, BOTTOM_LEFT, BOTTOM_RIGHT, LEFT, Length, RIGHT, Style, TOP, TOP_LEFT, TOP_RIGHT,
 };
@@ -280,6 +280,39 @@ fn tears_row(row: &Node, cut: &Cut) -> bool {
     staying > 0 && staying < cells
 }
 
+/// Whether a view's cut keeps nothing on this page but copies of repeated nodes that keep with
+/// the next one, as a table's header row does in HTML, or of its footer rows: Chromium does not
+/// leave a table's header alone at the foot of a page, the first body row stays with it.
+fn keeps_only_leading_repeats(view: &Node, cut: &Cut) -> bool {
+    let Cut::View { plan, .. } = cut else { return false };
+    let (foot, _) = foot_rows(&view.children);
+    let leads = |child: &Node| child.is_fixed() && !child.style.absolute && child.keep_with_next;
+
+    plan.fates.iter().any(|fate| matches!(fate, Fate::Repeats))
+        && plan.fates.iter().zip(&view.children).enumerate().all(
+            |(index, (fate, child))| match fate {
+                Fate::Repeats => index >= foot || leads(child),
+                Fate::MovesOn { .. } => true,
+                Fate::Stays | Fate::Cut(_) => false,
+            },
+        )
+        && plan.repeated_after.iter().all(|index| *index >= foot || leads(&view.children[*index]))
+}
+
+/// The rows at the end of a column, after all its content that flows, that repeat at its foot
+/// (`repeatAtFoot`, as the HTML compiler writes a table's footer): where they start and how tall
+/// they are. Chromium draws a table's footer under the last row on every page the table reaches,
+/// so a cut leaves room for them. A trailing node that is only `fixed` reserves nothing.
+fn foot_rows(nodes: &VecDeque<Node>) -> (usize, f32) {
+    let start = foot_start(nodes);
+
+    if start == nodes.len() || !nodes.iter().take(start).any(flows) {
+        return (nodes.len(), 0.0);
+    }
+
+    (start, nodes.range(start..).map(|node| node.frame.height).sum())
+}
+
 /// Whether the node starts the next page before anything of it is placed: a forced `break`, or a
 /// node that may not split and does not fit. A margin that does not fit never moves a node: as in
 /// CSS, a margin that meets a page break is dropped. `content_before` says whether content that
@@ -443,9 +476,17 @@ fn plan_fits(
 ) -> Plan {
     let end = window_end.min(nodes.len());
     let mut plan = Plan::new();
+    // A table's footer repeats under the last row that stays: the rows share what it leaves.
+    // Every pass lays the footer out, also when the window ends before it.
+    let (foot, foot_height) = foot_rows(nodes);
+    let height = height - foot_height;
+    let foot_after_window = if foot >= end { foot } else { nodes.len() };
 
     let repeated_from = |start: usize| -> Vec<usize> {
-        (start..end).filter(|index| nodes[*index].is_fixed()).collect()
+        (start..end)
+            .filter(|index| nodes[*index].is_fixed())
+            .chain(foot_after_window.max(start)..nodes.len())
+            .collect()
     };
 
     // Overlays (fixed and absolute) sit first for layout but were written elsewhere; a node too
@@ -534,11 +575,13 @@ fn plan_fits(
             }
 
             // A cut that keeps nothing here moves the node whole: a text cut above its first
-            // line, or a view whose children all move on. Cutting it would leave an empty
-            // piece on this page and drop its top padding and border on the next.
+            // line, or a view whose children all move on, but for a header row that keeps with
+            // them. Cutting it would leave an empty piece on this page and drop its top padding
+            // and border on the next.
             let emptied = (can_move && matches!(&cut, Cut::Text { kept: 0 }))
                 || (!child.children.is_empty()
-                    && matches!(&cut, Cut::View { plan, .. } if plan.keeps_nothing()));
+                    && matches!(&cut, Cut::View { plan, .. } if plan.keeps_nothing()))
+                || keeps_only_leading_repeats(child, &cut);
 
             let fits_next_page = node_height <= content_area;
             let torn = tears_row(child, &cut) && fits_next_page && page_has_flow;
@@ -1325,7 +1368,7 @@ mod tests {
     use super::{LaidPage, number_pages, number_pages_reference, paginate, paginate_with};
     use crate::layout::drop_first_copies;
     use crate::layout::engine::{
-        CHILDREN_SCANNED, PASSES, Reach, WINDOW_PLANS_CHECKED, text_width,
+        CHILDREN_SCANNED, NODES_LAID_OUT, PASSES, Reach, WINDOW_PLANS_CHECKED, text_width,
     };
     use crate::layout::style::{Length, TOP};
     use crate::layout::tree::{Kind, Node, build};
@@ -2160,6 +2203,199 @@ mod tests {
 
         assert_eq!(moved.children.len(), 2);
         assert!(moved.children.iter().all(|cell| cell.children[0].lines.len() == 1));
+    }
+
+    /// A table view as the HTML compiler writes one: a repeated header row, `count` rows of
+    /// `height` points that do not split, and an optional repeated footer row.
+    fn html_table(count: usize, height: f32, header: Value, footer: Option<Value>) -> Value {
+        let row = |index: usize| {
+            node(
+                "view",
+                json!({ "wrap": false, "role": "row",
+                        "style": { "flexDirection": "row", "height": height } }),
+                vec![text(&format!("Row {index}"))],
+            )
+        };
+        let mut rows = vec![header];
+        rows.extend((1..=count).map(row));
+        rows.extend(footer);
+        node("view", json!({ "role": "table" }), rows)
+    }
+
+    fn band(label: &str, properties: Value) -> Value {
+        let mut properties = properties;
+        properties["role"] = json!("row");
+        properties["fixed"] = json!(true);
+        properties["wrap"] = json!(false);
+        properties["style"] = json!({ "flexDirection": "row", "height": 14 });
+        node("view", properties, vec![text(label)])
+    }
+
+    /// Every text of a page, depth first, in the order the nodes are written.
+    fn deep_texts(page: &LaidPage) -> Vec<String> {
+        fn walk(node: &Node, out: &mut Vec<String>) {
+            if let Some(text) = node.text.as_ref().filter(|_| !node.lines.is_empty()) {
+                out.push(text.spans().iter().map(|span| span.text.as_str()).collect());
+            }
+            for child in &node.children {
+                walk(child, out);
+            }
+        }
+        let mut out = Vec::new();
+        walk(&page.node, &mut out);
+        out
+    }
+
+    /// The rows' labels of each page, in the order they are drawn.
+    fn row_labels(pages: &[LaidPage]) -> Vec<Vec<String>> {
+        pages.iter().map(deep_texts).collect()
+    }
+
+    #[test]
+    fn a_table_header_is_not_left_alone_at_the_foot_of_a_page() {
+        // 28 points remain under the filler: the header fits, the header and a row do not.
+        let header = band("Header", json!({ "keepWithNext": true }));
+        let pages = pages(vec![filler(700.0), html_table(3, 20.0, header, None)]);
+        let labels = row_labels(&pages);
+
+        assert_eq!(labels[0], Vec::<String>::new(), "{labels:?}");
+        assert_eq!(labels[1], ["Header", "Row 1", "Row 2", "Row 3"], "{labels:?}");
+    }
+
+    #[test]
+    fn a_header_without_keep_with_next_still_stays_alone_as_before() {
+        let header = band("Header", json!({}));
+        let pages = pages(vec![filler(700.0), html_table(3, 20.0, header, None)]);
+
+        assert_eq!(row_labels(&pages)[0], ["Header"]);
+    }
+
+    /// A footer row that repeats at the foot of every page, as the HTML compiler writes a tfoot
+    /// row: `repeatAtFoot` alone, which implies `fixed`.
+    fn foot_band(label: &str) -> Value {
+        node(
+            "view",
+            json!({ "role": "row", "repeatAtFoot": true, "wrap": false,
+                    "style": { "flexDirection": "row", "height": 14 } }),
+            vec![text(label)],
+        )
+    }
+
+    #[test]
+    fn a_table_footer_repeats_at_the_foot_of_every_page() {
+        let table = |footer: Value| {
+            html_table(60, 18.0, band("Header", json!({ "keepWithNext": true })), Some(footer))
+        };
+        let pages = pages(vec![table(foot_band("Footer"))]);
+        let labels = row_labels(&pages);
+
+        assert_eq!(pages.len(), 2, "{labels:?}");
+        for (page, labels) in pages.iter().zip(&labels) {
+            let table = &page.node.children[0];
+            let footer = table.children.back().expect("rows");
+
+            assert_eq!(labels.first().map(String::as_str), Some("Header"), "{labels:?}");
+            assert_eq!(labels.last().map(String::as_str), Some("Footer"), "{labels:?}");
+            // The footer sits under the last row, inside the page.
+            assert!(table.frame.top + footer.frame.top + footer.frame.height <= 760.01);
+        }
+        // 728 points hold the header, the footer and 38 rows of 18 points.
+        assert_eq!(labels[0][38], "Row 38", "{labels:?}");
+        assert_eq!(labels[1][1], "Row 39", "{labels:?}");
+
+        // Without repeatAtFoot a trailing fixed row reserves nothing, as before.
+        let fixed = pages_of(table(band("Footer", json!({}))));
+        assert_eq!(row_labels(&fixed)[0][39], "Row 39");
+    }
+
+    #[test]
+    fn repeat_at_foot_other_than_true_or_false_is_refused() {
+        let mut footer = foot_band("Footer");
+        footer["properties"]["repeatAtFoot"] = json!("yes");
+        let page =
+            node("page", json!({}), vec![html_table(2, 18.0, band("H", json!({})), Some(footer))]);
+        let error = build(Some(&node("document", json!({}), vec![page])), &LIMITS, None)
+            .err()
+            .expect("refused");
+
+        assert!(error.contains("repeatAtFoot is true or false"), "{error}");
+    }
+
+    #[test]
+    fn repeat_at_foot_before_its_parents_content_is_refused() {
+        let built = |rows: Vec<Value>| {
+            let page = node("page", json!({}), vec![node("view", json!({}), rows)]);
+            build(Some(&node("document", json!({}), vec![page])), &LIMITS, None).err()
+        };
+        let row = |label: &str| node("view", json!({ "role": "row" }), vec![text(label)]);
+        let overlay = node("view", json!({ "style": { "position": "absolute" } }), vec![]);
+
+        let error = built(vec![foot_band("Footer"), row("Body")]).expect("refused");
+        assert!(error.contains("repeatAtFoot must follow its parent's content"), "{error}");
+        assert!(error.contains("/children/0/properties/repeatAtFoot"), "{error}");
+        assert!(built(vec![row("Body"), foot_band("Footer"), row("After")]).is_some());
+
+        // Other foot rows and out-of-flow nodes may follow it.
+        assert_eq!(built(vec![row("Body"), foot_band("A"), overlay, foot_band("B")]), None);
+    }
+
+    #[test]
+    fn a_footer_row_leaves_a_long_table_laid_out_in_linear_time() {
+        // Each page lays out only the rows that can decide its cut, and the footer: twice the
+        // rows take about twice the work, not four times.
+        let work = |rows: usize| {
+            let before = NODES_LAID_OUT.get();
+            let header = band("Header", json!({ "keepWithNext": true }));
+            let laid = pages(vec![html_table(rows, 18.0, header, Some(foot_band("Footer")))]);
+            assert!(laid.len() > rows / 45, "{} pages", laid.len());
+            NODES_LAID_OUT.get() - before
+        };
+        let (single, double) = (work(400), work(800));
+
+        assert!(double * 10 < single * 25, "{single} nodes for 400 rows, {double} for 800");
+    }
+
+    #[test]
+    fn a_box_holding_a_long_automatic_table_is_measured_in_linear_time() {
+        // A box no narrower than its content measures the automatic table in it at its
+        // narrowest; that is measured once from the whole table, not again on every page: twice
+        // the rows take about twice the work, not four times.
+        let work = |rows: usize| {
+            let row = |index: usize| {
+                let cell = |column: usize, label: String| {
+                    node(
+                        "text",
+                        json!({ "sharedColumn": column, "style": { "fontSize": 10 } }),
+                        vec![json!(label)],
+                    )
+                };
+                node(
+                    "view",
+                    json!({ "role": "row", "wrap": false,
+                            "style": { "flexDirection": "row", "height": 18 } }),
+                    vec![cell(0, format!("Row {index}")), cell(1, "Amount".into())],
+                )
+            };
+            let table = node(
+                "view",
+                json!({ "role": "table", "autoTableColumns": true,
+                        "style": { "alignSelf": "flex-start", "maxWidth": "100%" } }),
+                (1..=rows).map(row).collect(),
+            );
+            let cell = node("view", json!({ "style": { "minWidth": "auto" } }), vec![table]);
+
+            let before = NODES_LAID_OUT.get();
+            let laid = pages(vec![cell]);
+            assert!(laid.len() > rows / 45, "{} pages", laid.len());
+            NODES_LAID_OUT.get() - before
+        };
+        let (single, double) = (work(300), work(600));
+
+        assert!(double * 10 < single * 25, "{single} nodes for 300 rows, {double} for 600");
+    }
+
+    fn pages_of(child: Value) -> Vec<LaidPage> {
+        pages(vec![child])
     }
 
     #[test]

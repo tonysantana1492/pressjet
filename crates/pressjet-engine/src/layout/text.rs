@@ -54,6 +54,9 @@ pub struct Span {
     pub(crate) hyphenation: Option<Rc<Hyphenation>>,
     /// OpenType features the span's text is shaped with, sorted by tag; `None` for none.
     pub features: Option<Rc<[Feature]>>,
+    /// Lines of this span take its face's ascent, descent and gap rounded to whole CSS pixels,
+    /// as Chromium does: the document's `lineMetrics: "pixel"`.
+    pub pixel_metrics: bool,
 }
 
 impl Span {
@@ -446,7 +449,8 @@ impl Shaped {
             }
             start = end;
         }
-        let breaks = find_breaks(&text, &glyphs, &rules);
+        let breaks =
+            find_breaks(&text, &glyphs, &rules, spans.iter().any(|span| span.pixel_metrics));
         let paragraphs = bidi.map_or_else(Vec::new, |info| info.paragraphs);
 
         let has_leaders = spans.iter().any(|span| span.is_leader());
@@ -473,14 +477,22 @@ impl Shaped {
 
             let span = &self.spans[run.span];
             let face = fonts.face(run.face);
-            let natural = (face.line_gap + face.ascent - face.descent) * span.size;
-            let line_height = span.line_height.unwrap_or(natural);
             // As in CSS, the leading (the line height less the glyphs' ascent and descent) is
-            // shared equally above and below the glyphs.
-            let leading = line_height - (face.ascent - face.descent) * span.size;
+            // shared equally above and below the glyphs. The font's own metrics keep their exact
+            // arithmetic, so documents without `lineMetrics` lay out to the same bytes.
+            let (line_height, leading, face_ascent) = if span.pixel_metrics {
+                let (face_ascent, face_descent, gap) = pixel_metrics(&face, span.size);
+                let line_height = span.line_height.unwrap_or(face_ascent + face_descent + gap);
+                (line_height, line_height - (face_ascent + face_descent), face_ascent)
+            } else {
+                let natural = (face.line_gap + face.ascent - face.descent) * span.size;
+                let line_height = span.line_height.unwrap_or(natural);
+                let leading = line_height - (face.ascent - face.descent) * span.size;
+                (line_height, leading, face.ascent * span.size)
+            };
 
             height = height.max(line_height);
-            ascent = ascent.max(leading / 2.0 + face.ascent * span.size);
+            ascent = ascent.max(leading / 2.0 + face_ascent);
         }
 
         (height, ascent)
@@ -1146,6 +1158,17 @@ fn shape_segment(
     }
 }
 
+/// A face's ascent, descent (positive) and line gap at `size`, in points, each rounded to whole
+/// CSS pixels as Chromium rounds them, so that lines are as far apart as in a browser. Chromium
+/// rounds the font file's own metrics, not the standard-14 substitutes in `ascent` and
+/// `descent`.
+pub(super) fn pixel_metrics(face: &crate::fonts::Face, size: f32) -> (f32, f32, f32) {
+    const PIXELS: f32 = 4.0 / 3.0;
+    let round = |value: f32| (value * size * PIXELS).round() / PIXELS;
+    let (ascent, descent, gap) = face.file_metrics;
+    (round(ascent), round(-descent), round(gap))
+}
+
 /// Maps the Unicode break opportunities of the text onto glyph positions.
 /// The bytes of a span whose `white-space` or `word-break` moves its break opportunities.
 struct BreakRule {
@@ -1154,15 +1177,30 @@ struct BreakRule {
     word_break: crate::layout::style::WordBreak,
 }
 
-fn find_breaks(text: &str, glyphs: &[Glyph], rules: &[BreakRule]) -> Vec<Opportunity> {
+fn find_breaks(
+    text: &str,
+    glyphs: &[Glyph],
+    rules: &[BreakRule],
+    pixel_metrics: bool,
+) -> Vec<Opportunity> {
     use crate::layout::style::WordBreak;
 
     let mut breaks = Vec::new();
     let mut glyph = 0usize;
     let rule_at = |offset: usize| rules.iter().find(|rule| rule.bytes.contains(&offset));
 
+    // Chromium also breaks after a hyphen between a letter or digit and a digit, as in
+    // "E-302" or "12-34", where Unicode's rules keep the hyphen with the number. Only HTML
+    // documents follow it; a native document keeps the number whole.
+    let hyphens = text.match_indices('-').filter(|_| pixel_metrics).filter_map(|(at, _)| {
+        let before = text[..at].chars().next_back()?;
+        let after = text[at + 1..].chars().next()?;
+        (before.is_alphanumeric() && after.is_ascii_digit())
+            .then_some((at + 1, BreakOpportunity::Allowed))
+    });
     let mut opportunities: Vec<(usize, BreakOpportunity)> = linebreaks(text).collect();
     let unicode = opportunities.len();
+    opportunities.extend(hyphens);
     // `word-break: break-all` breaks between any two clusters of letters.
     if rules.iter().any(|rule| rule.word_break == WordBreak::BreakAll) {
         let letters = glyphs.windows(2).filter_map(|pair| {
@@ -1271,7 +1309,33 @@ pub(super) mod tests {
             hyphens: Hyphens::Manual,
             hyphenation: None,
             features: None,
+            pixel_metrics: false,
         }
+    }
+
+    /// The glyph indexes where a line may break in `text`, set with whole-pixel line metrics
+    /// (as HTML documents are) or without (as native documents are).
+    fn break_glyphs(text: &str, pixel_metrics: bool) -> Vec<usize> {
+        let shaped = Shaped::new(vec![Span { pixel_metrics, ..span(text) }]);
+        shaped.breaks.iter().map(|opportunity| opportunity.glyph).collect()
+    }
+
+    #[test]
+    fn a_line_breaks_after_a_hyphen_before_a_digit() {
+        assert_eq!(break_glyphs("E-302 x", true), vec![2, 6]);
+        assert_eq!(break_glyphs("12-34 x", true), vec![3, 6]);
+        // Unicode's own opportunity after a hyphen between letters stays.
+        assert_eq!(break_glyphs("well-known x", true), vec![5, 11]);
+        // A hyphen at the start or after a space is a sign, and gains none.
+        assert_eq!(break_glyphs("-5 x", true), vec![3]);
+        assert_eq!(break_glyphs("a -5 x", true), vec![2, 5]);
+    }
+
+    #[test]
+    fn a_native_document_keeps_a_hyphen_before_a_digit_with_its_number() {
+        assert_eq!(break_glyphs("E-302 x", false), vec![6]);
+        assert_eq!(break_glyphs("12-34 x", false), vec![6]);
+        assert_eq!(break_glyphs("well-known x", false), vec![5, 11]);
     }
 
     fn shaped_hyphens(text: &str, lang: &str, hyphens: Hyphens) -> Shaped {

@@ -674,8 +674,17 @@ fn paint_text(surface: &mut Surface, node: &Node, bounds: Bounds, tags: &mut Tag
     let mut first_run = 0;
     // One buffer for every run of the document: cleared, never shrunk.
     let mut drawn = std::mem::take(&mut tags.glyphs);
+    // As Chromium draws it, a text laid out with pixel line metrics sits on a whole CSS pixel
+    // from the corner of the page's content box: the exact baseline, rounded, half a pixel
+    // upwards (with a little allowance for float arithmetic). Its lines keep their exact layout.
+    let pixel_baselines = shaped.spans.iter().any(|span| span.pixel_metrics);
     for line in node.lines.iter() {
-        let baseline = origin_y + line.y + line.ascent;
+        let mut baseline = origin_y + line.y + line.ascent;
+        if pixel_baselines {
+            const PIXEL: f32 = 0.75;
+            let top = tags.content_top;
+            baseline = top + ((baseline - top) / PIXEL - 0.501).ceil() * PIXEL;
+        }
         let mut pen = origin_x + line.x;
         let (glyphs, runs, range) = line.content(shaped);
         let glyph_range = &glyphs[range.clone()];
@@ -1174,6 +1183,9 @@ pub struct Tags {
     footnote_positions: HashMap<FootnoteTarget, (usize, f32, f32)>,
     /// The scale the content of the page being painted is drawn at, taken by its page node.
     page_content: Option<Transform>,
+    /// The top of the content box of the page being painted, which whole-pixel baselines are
+    /// counted from.
+    content_top: f32,
     /// The glyphs of the text run being painted, kept to reuse its allocation.
     glyphs: Vec<KrillaGlyph>,
     /// The shadow masks drawn so far, shared by every page.
@@ -1682,6 +1694,7 @@ pub fn write(
         tagged_footnote_calls: HashSet::new(),
         footnote_positions: footnote_positions(pages),
         page_content: None,
+        content_top: 0.0,
         glyphs: Vec::new(),
         shadows: ShadowCache::default(),
         refusal: None,
@@ -1698,6 +1711,7 @@ pub fn write(
 
         tags.page_index = index;
         tags.page_height = page.height;
+        tags.content_top = page.content_origin().1;
         tags.page_content =
             page.content_matrix().map(|[a, b, c, d, e, f]| Transform::from_row(a, b, c, d, e, f));
         paint_node(&mut surface, &page.node, 0.0, 0.0, &mut tags, tagged);
