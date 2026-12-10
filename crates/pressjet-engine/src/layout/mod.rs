@@ -3558,7 +3558,7 @@ mod chromium_parity {
     }
 
     #[test]
-    fn an_automatic_table_measures_its_first_cells_once() {
+    fn a_long_automatic_table_sizes_its_columns_from_every_cell_once() {
         use crate::layout::tree::Node;
 
         fn named<'a>(node: &'a Node, id: &str) -> Option<&'a Node> {
@@ -3568,7 +3568,7 @@ mod chromium_parity {
             node.children.iter().find_map(|child| named(child, id))
         }
 
-        // 2 000 cells in columns 0 and 1, then one in column 2 past the measured ones.
+        // 2 000 short cells, then, past them, the one cell whose word is wide.
         let mut rows: Vec<_> = (0..1000)
             .map(|row| {
                 auto_row(vec![
@@ -3577,20 +3577,36 @@ mod chromium_parity {
                 ])
             })
             .collect();
-        rows.push(auto_row(vec![auto_cell("late", 2, "c")]));
+        rows.push(auto_row(vec![
+            auto_cell("late", 0, "Supercalifragilistic"),
+            auto_cell("late-b", 1, "b"),
+        ]));
         let layout = auto_document(500.0, auto_table("table", rows));
         let built = super::tree::build(Some(&layout), &LIMITS, None).expect("a tree");
         let table = named(&built.pages[0].node, "table").expect("the table");
-
-        assert_eq!(super::table_auto::columns(table).len(), 2);
-
-        // A layout measures the columns once, for the table and every part a page break makes.
+        let columns = super::table_auto::columns(table);
         let pages = super::lay_out(built.pages, &LIMITS).expect("pages").pages;
         assert!(pages.len() > 1, "{}", pages.len());
-        for page in &pages {
+
+        // The late word widens its column on the first page as on the last, and stays whole.
+        let first = named(&pages[0].node, "a0").expect("the first row");
+        let last = &pages.last().expect("a page").node;
+        let late = named(last, "late").expect("the late row");
+        assert_eq!(late.lines.len(), 1, "the word is not cut");
+        assert!((late.frame.width - (late.lines[0].width + 8.0)).abs() < 0.01);
+        assert!((first.frame.width - late.frame.width).abs() < 0.01);
+        assert!((columns[0].1 - late.frame.width).abs() < 0.01, "{columns:?}");
+
+        // The columns are measured once, for the table and every part a page break makes.
+        let measured = |page: &super::LaidPage| {
             let part = named(&page.node, "table").expect("a part of the table");
-            let measured = part.auto_table.as_ref().expect("an automatic table");
-            assert_eq!(measured.columns.get().map(|columns| columns.len()), Some(2));
+            let table = part.auto_table.as_ref().expect("an automatic table");
+            table.columns.get().expect("measured").clone()
+        };
+        let once = measured(&pages[0]);
+        assert_eq!(once.to_vec(), columns.to_vec());
+        for page in &pages {
+            assert!(std::rc::Rc::ptr_eq(&measured(page), &once));
         }
     }
 

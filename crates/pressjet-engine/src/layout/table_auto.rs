@@ -13,11 +13,6 @@ use taffy::prelude::{AvailableSpace, length};
 use super::engine::content_width;
 use super::tree::Node;
 
-/// The most cells of one table that are measured. A browser measures every cell; past this
-/// many the columns are already settled in practice, and measuring each of thousands more
-/// would make a long table's layout cost grow with every row twice over.
-const MEASURED_CELLS: usize = 2000;
-
 /// What an automatic table measures once and shares with the copies pagination makes of it.
 #[derive(Default)]
 pub(super) struct AutoTable {
@@ -29,33 +24,21 @@ pub(super) struct AutoTable {
 
 /// The width of an automatic table whose style gives none: its widest content, so that,
 /// limited by its `maxWidth`, it is as wide as its content up to its room, as a browser sizes
-/// a table with `width: auto`. It is measured from the rows that hold the first
-/// [`MEASURED_CELLS`] cells, once for the table, so a pass over each page does not measure the
-/// table's content again.
+/// a table with `width: auto`. It is measured from every row, once for the table, so a pass
+/// over each page does not measure the table's content again.
 pub(super) fn width(table: &Node, measured: &AutoTable) -> f32 {
-    *measured.width.get_or_init(|| {
-        let mut cells = 0;
-        let rows = table
-            .children
-            .iter()
-            .take_while(|row| {
-                let measured = cells < MEASURED_CELLS;
-                cells += row.children.len().max(1);
-                measured
-            })
-            .count();
-        super::engine::table_width(table, rows)
-    })
+    *measured.width.get_or_init(|| super::engine::table_width(table))
 }
 
 /// The narrowest and widest content of each column of `table` (min-content, max-content), from
-/// its first [`MEASURED_CELLS`] cells that span one column, as a browser's automatic table
-/// layout measures them. Only the table's own cells count: a table nested in a cell measures
+/// every cell that spans one column, as a browser's automatic table layout measures them. Each
+/// cell is measured once: the result is kept for the table (see [`AutoTable`]), so the cost
+/// grows with the number of cells, not with cells times pages. Only the table's own cells count: a table nested in a cell measures
 /// its own columns when the cell is measured.
 pub(super) fn columns(table: &Node) -> Rc<[(f32, f32)]> {
     let mut columns: Vec<(f32, f32)> = Vec::new();
 
-    for cell in table.children.iter().flat_map(|row| row.children.iter()).take(MEASURED_CELLS) {
+    for cell in table.children.iter().flat_map(|row| row.children.iter()) {
         let Some(column) = cell.shared_column.map(usize::from).filter(|_| cell.span == 1) else {
             continue;
         };

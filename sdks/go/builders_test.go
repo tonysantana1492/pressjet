@@ -305,3 +305,19 @@ func TestFieldAndAssociatedFileSerialize(t *testing.T) {
 		}},
 	}), `{"type":"document","properties":{"conformance":["pdf-a-3b"],"associatedFiles":[{"name":"sample.txt","mediaType":"text/plain","description":"Source","relationship":"source","base64":"Ynl0ZXM="}]},"children":[]}`)
 }
+
+func TestAnAutomaticTableNamesTheColumnOfEachCell(t *testing.T) {
+	cell := func(column int, text string) *pressjet.Node {
+		return pressjet.Text(pressjet.TextProps{Role: pressjet.RoleCell, SharedColumn: pressjet.Int(column)}, text)
+	}
+	row := pressjet.View(pressjet.ViewProps{Role: pressjet.RoleRow}, cell(0, "a"), cell(1, "b"))
+	spanning := pressjet.View(pressjet.ViewProps{Role: pressjet.RoleCell, SharedColumn: pressjet.Int(0), ColumnSpan: 2})
+	table := pressjet.View(pressjet.ViewProps{Role: pressjet.RoleTable, AutoTableColumns: pressjet.Bool(true)}, row,
+		pressjet.View(pressjet.ViewProps{Role: pressjet.RoleRow}, spanning))
+	assertJSONString(t, table, `{"type":"view","properties":{"autoTableColumns":true,"role":"table"},"children":[`+
+		`{"type":"view","properties":{"role":"row"},"children":[`+
+		`{"type":"text","properties":{"sharedColumn":0,"role":"cell"},"children":["a"]},`+
+		`{"type":"text","properties":{"sharedColumn":1,"role":"cell"},"children":["b"]}]},`+
+		`{"type":"view","properties":{"role":"row"},"children":[`+
+		`{"type":"view","properties":{"sharedColumn":0,"columnSpan":2,"role":"cell"},"children":[]}]}]}`)
+}

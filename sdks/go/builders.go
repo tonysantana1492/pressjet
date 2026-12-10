@@ -293,6 +293,11 @@ type Properties struct {
 	// AutoTableColumns sizes the columns of a view's rows by their narrowest and widest
 	// content, as Chromium's automatic table layout does.
 	AutoTableColumns *bool `json:"autoTableColumns,omitempty"`
+	// SharedColumn is the column, 0 to 255, a view or text in a row sits in when the rows'
+	// parent view sets AutoTableColumns. Use [Int] for column 0.
+	SharedColumn *int `json:"sharedColumn,omitempty"`
+	// ColumnSpan is how many columns a cell or headerCell spans, 1 to 64.
+	ColumnSpan int `json:"columnSpan,omitempty"`
 	// Rows are a table's rows, each a list of one cell per column: a string, a number, nil for
 	// an empty cell, or a block *Node.
 	Rows [][]any `json:"rows,omitempty"`
@@ -508,8 +513,11 @@ type ViewProps struct {
 	// AutoTableColumns sizes the columns of the view's rows by their narrowest and widest
 	// content, as Chromium's automatic table layout does.
 	AutoTableColumns *bool
-	Role             Role
-	Level            int
+	// SharedColumn and ColumnSpan place the view in a column of such a table, as a cell.
+	SharedColumn *int
+	ColumnSpan   int
+	Role         Role
+	Level        int
 	// Lang is the language of this view's text, such as es; Style.Hyphens "auto" divides words by
 	// it.
 	Lang string
@@ -534,6 +542,10 @@ type TextProps struct {
 	Alt  string
 	ID   string
 	Href string
+	// SharedColumn and ColumnSpan place the text in a column of an AutoTableColumns view's
+	// rows, as a cell.
+	SharedColumn *int
+	ColumnSpan   int
 }
 
 // ImageProps are the properties of [Image].
@@ -702,7 +714,8 @@ func View(props ViewProps, nodes ...any) *Node {
 			Wrap: props.Wrap, Break: props.Break,
 			KeepTogether: props.KeepTogether, KeepWithNext: props.KeepWithNext,
 			AutoTableColumns: props.AutoTableColumns,
-			Role:             props.Role, Level: props.Level, Lang: props.Lang, Alt: props.Alt, ID: props.ID,
+			SharedColumn:     props.SharedColumn, ColumnSpan: props.ColumnSpan,
+			Role: props.Role, Level: props.Level, Lang: props.Lang, Alt: props.Alt, ID: props.ID,
 		},
 		Children: children(nodes),
 	}
@@ -718,7 +731,7 @@ func Text(props TextProps, content ...any) *Node {
 			Wrap: props.Wrap, Break: props.Break,
 			KeepTogether: props.KeepTogether, KeepWithNext: props.KeepWithNext,
 			Role: props.Role, Level: props.Level, Lang: props.Lang, Alt: props.Alt, ID: props.ID,
-			Href: props.Href,
+			Href: props.Href, SharedColumn: props.SharedColumn, ColumnSpan: props.ColumnSpan,
 		},
 		Children: children(content),
 	}

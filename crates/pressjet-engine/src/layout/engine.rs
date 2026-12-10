@@ -161,7 +161,7 @@ fn is_set(value: Option<Length>) -> bool {
 }
 
 /// Whether the child's width is fixed before its content is known: set, stretched across a
-/// column, or an automatic table's, which is measured once from its first cells (see
+/// column, or an automatic table's, which is measured once from all its cells (see
 /// [`super::table_auto::width`]). Only then can its height not depend on children a pass
 /// leaves out.
 fn width_is_settled(child: &Node, parent: &Style) -> bool {
@@ -508,8 +508,6 @@ struct Pass<'a> {
     /// Whether an automatic table without a width is given its measured one (see
     /// [`super::table_auto::width`]); not while that width is being measured.
     fit_tables: bool,
-    /// How many children the first container added lays out, when not all of them.
-    first_children: Option<usize>,
 }
 
 /// The children a pass lays out.
@@ -533,10 +531,7 @@ impl<'a> Pass<'a> {
             let children = self.grid_children(node, grid)?;
             self.tree.new_with_children(style, &children)
         } else {
-            let end = self
-                .first_children
-                .take()
-                .map_or_else(|| laid_out(node, self.windowed), |end| end.min(node.children.len()));
+            let end = laid_out(node, self.windowed);
             let mut children = Vec::with_capacity(end);
             if let Some(table) = &node.auto_table
                 && self.fit_tables
@@ -655,29 +650,23 @@ fn shared_widths(node: &Node) -> Rc<[f32]> {
 /// The width a node takes laid out in `space` across: its narrowest content for `MinContent`,
 /// its widest for `MaxContent`.
 pub(super) fn content_width(node: &Node, space: AvailableSpace) -> f32 {
-    measure_width(node, space, true, None)
+    measure_width(node, space, true)
 }
 
-/// The widest content of an automatic table, from its first `rows` rows, as its `width`: its
-/// content box's when its style sizes the content box. The table is laid out as it is, but for
-/// the width the measurement itself is finding.
-pub(super) fn table_width(table: &Node, rows: usize) -> f32 {
-    measure_width(table, AvailableSpace::MaxContent, false, Some(rows))
+/// The widest content of an automatic table, as its `width`: its content box's when its style
+/// sizes the content box. The table is laid out as it is, but for the width the measurement
+/// itself is finding.
+pub(super) fn table_width(table: &Node) -> f32 {
+    measure_width(table, AvailableSpace::MaxContent, false)
 }
 
-fn measure_width(
-    node: &Node,
-    space: AvailableSpace,
-    fit_tables: bool,
-    first_children: Option<usize>,
-) -> f32 {
+fn measure_width(node: &Node, space: AvailableSpace, fit_tables: bool) -> f32 {
     let mut pass = Pass {
         tree: TaffyTree::new(),
         leaves: Vec::new(),
         order: Vec::new(),
         windowed: false,
         fit_tables,
-        first_children,
     };
     pass.tree.disable_rounding();
 
@@ -702,7 +691,7 @@ fn measure_width(
     });
 
     let Ok(layout) = measured.and_then(|()| pass.tree.layout(id)) else { return 0.0 };
-    if first_children.is_some() && node.style.content_box {
+    if !fit_tables && node.style.content_box {
         let (padding, border) = (layout.padding, layout.border);
         layout.size.width - padding.left - padding.right - border.left - border.right
     } else {
@@ -988,14 +977,8 @@ fn run_pass(
         } else {
             TaffyTree::new()
         };
-        let mut pass = Pass {
-            tree,
-            leaves: Vec::new(),
-            order: Vec::new(),
-            windowed,
-            fit_tables: true,
-            first_children: None,
-        };
+        let mut pass =
+            Pass { tree, leaves: Vec::new(), order: Vec::new(), windowed, fit_tables: true };
 
         pass.tree.disable_rounding();
 
