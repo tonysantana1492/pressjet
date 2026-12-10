@@ -30,8 +30,8 @@ All notable changes are listed here. The format follows
   `min-content`, `max-content`, `minmax()`, `fit-content()`), with `gridAutoColumns`,
   `gridAutoRows`, `gridAutoFlow` (`row`, `column`, `dense`) and an item's `gridColumn` and
   `gridRow`, by Chromium's grid algorithm. A `1fr` track is never narrower than its longest
-  word. A grid is laid out whole on one page, and holds at most 256 tracks on each axis and
-  4096 items. The new style `aspectRatio` gives a box the side it does not set. Native
+  word. A grid taller than the page breaks between its rows, keeping its columns' widths on
+  every page; it holds at most 256 tracks on each axis and 4096 items. The new style `aspectRatio` gives a box the side it does not set. Native
   documents without them render as before.
 - HTML grids are laid out by the native grid: the compiler writes `grid-template-*`,
   `grid-template-areas`, `grid-auto-*`, `grid-auto-flow`, gaps and each item's `grid-row`,

@@ -443,9 +443,69 @@ fn window_end(node: &Node, room: f32, pinned: usize) -> usize {
 }
 
 /// Whether a pass may leave out some of the node's descendants: not inside a table grid or a
-/// CSS grid, whose tracks are sized from all their items.
+/// CSS grid, whose tracks are sized from all their items, but for the tail of a grid whose rows
+/// above a point are laid out the same without it (see [`grid_window`]).
 fn may_leave_out(node: &Node) -> bool {
-    node.table_grid.is_none() && node.style.display != Flow::Grid
+    node.table_grid.is_none() && (node.style.display != Flow::Grid || grid_window(node).is_some())
+}
+
+/// The number of items in each row of a grid whose rows above a point are laid out the same with
+/// or without the items below it, as is the rest of a grid a page cut left: its columns have the
+/// widths they were laid out at, its rows are `auto` (or of a set size), its height is its
+/// content's, and its items, none placed or spanning, fill its rows in turn. `None` for any other
+/// grid, which every pass lays out whole.
+fn grid_window(node: &Node) -> Option<usize> {
+    let style = &node.style;
+    let sized_by_content = !is_set(style.height)
+        && style.min_height.is_none()
+        && style.max_height.is_none()
+        && matches!(style.flex_basis, None | Some(Length::Auto));
+    let columns = style.grid.as_deref().and_then(super::grid::fixed_columns)?;
+
+    (style.display == Flow::Grid
+        && node.table_grid.is_none()
+        && sized_by_content
+        && node.children.iter().all(|child| {
+            !child.is_fixed()
+                && !child.style.absolute
+                && child
+                    .style
+                    .grid
+                    .as_ref()
+                    .is_none_or(|grid| grid.row.is_none() && grid.column.is_none())
+        }))
+    .then_some(columns)
+}
+
+/// The number of leading items of a grid that `grid_window` accepts whose rows reach `room`
+/// points down the grid, at least, ending with a whole row. A row reaches as far as its tallest
+/// item; heights come from earlier passes and count as zero where they may have changed since.
+fn grid_window_end(node: &Node, room: f32, columns: usize) -> usize {
+    let gap = points_at_least(node.style.row_gap);
+    let mut reached = 0.0;
+    let mut start = 0;
+
+    while start < node.children.len() {
+        if reached >= room {
+            return start;
+        }
+        let end = (start + columns).min(node.children.len());
+        let tallest = node
+            .children
+            .range(start..end)
+            .filter(|child| child.measured && !child.numbered)
+            .map(|child| {
+                points_at_least(child.style.margin[TOP])
+                    + child.frame.height
+                    + points_at_least(child.style.margin[BOTTOM])
+            })
+            .fold(0.0, f32::max);
+
+        reached += if start == 0 { 0.0 } else { gap } + tallest;
+        start = end;
+    }
+
+    node.children.len()
 }
 
 /// Decides, top down, which children the next pass lays out. `room` is `None` where everything
@@ -453,12 +513,15 @@ fn may_leave_out(node: &Node) -> bool {
 fn plan_windows(node: &mut Node, room: Option<f32>, width_settled: bool) -> usize {
     let scan = node.child_scan;
     let room = room.filter(|_| may_leave_out(node));
-    let room =
-        room.filter(|_| width_settled && can_leave_out_tail(node, || scan.not_stacking == 0));
+    let grid = grid_window(node);
+    let room = room.filter(|_| {
+        width_settled && (grid.is_some() || can_leave_out_tail(node, || scan.not_stacking == 0))
+    });
 
-    node.window_end = match room {
-        Some(room) => window_end(node, room, scan.pinned_end(node.children.len())),
-        None => node.children.len(),
+    node.window_end = match (room, grid) {
+        (Some(room), Some(columns)) => grid_window_end(node, room, columns),
+        (Some(room), None) => window_end(node, room, scan.pinned_end(node.children.len())),
+        (None, _) => node.children.len(),
     };
 
     let laid = Laid::window(node, node.window_end);
@@ -466,7 +529,8 @@ fn plan_windows(node: &mut Node, room: Option<f32>, width_settled: bool) -> usiz
     let mut count = 1;
     let mut visit = |child: &mut Node| {
         let settled = width_is_settled(child, parent);
-        let inner = if child.style.absolute { None } else { room };
+        // A grid item sets the height of its row: it is laid out whole.
+        let inner = if child.style.absolute || grid.is_some() { None } else { room };
         count += plan_windows(child, inner, settled);
     };
 
@@ -486,23 +550,26 @@ fn plan_windows_scanning(
     plans: &mut Vec<usize>,
 ) {
     let room = room.filter(|_| may_leave_out(node));
+    let grid = grid_window(node);
     let room = room.filter(|_| {
         width_settled
-            && can_leave_out_tail(node, || {
-                node.children.iter().all(|child| stacks_plainly(child, &node.style))
-            })
+            && (grid.is_some()
+                || can_leave_out_tail(node, || {
+                    node.children.iter().all(|child| stacks_plainly(child, &node.style))
+                }))
     });
 
     let pinned = node.children.iter().rposition(pinned).map_or(0, |index| index + 1);
-    let end = match room {
-        Some(room) => window_end(node, room, pinned),
-        None => node.children.len(),
+    let end = match (room, grid) {
+        (Some(room), Some(columns)) => grid_window_end(node, room, columns),
+        (Some(room), None) => window_end(node, room, pinned),
+        (None, _) => node.children.len(),
     };
 
     plans.push(end);
 
     for child in Laid::window(node, end).children(node) {
-        let inner = if child.style.absolute { None } else { room };
+        let inner = if child.style.absolute || grid.is_some() { None } else { room };
 
         plan_windows_scanning(child, inner, width_is_settled(child, &node.style), plans);
     }
@@ -997,9 +1064,14 @@ fn assign(
     page_top: f32,
     reached: &mut Reached,
 ) {
-    let layout = tree.layout(order[*cursor]).expect("every node was laid out");
+    let id = order[*cursor];
+    let layout = tree.layout(id).expect("every node was laid out");
 
     *cursor += 1;
+
+    if node.style.display == Flow::Grid && node.table_grid.is_none() {
+        node.grid_tracks = super::grid::laid_tracks(tree.detailed_layout_info(id));
+    }
 
     node.frame = Frame {
         left: layout.location.x,

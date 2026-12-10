@@ -2345,10 +2345,11 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "an HTML grid is the native grid, laid out whole on one page until Task 3 of plans/chromium-parity/02-native-grid.md breaks it across pages"]
     fn every_card_of_an_80_card_grid_keeps_its_two_layer_shadow() {
         // Two columns of cards whose text, and so whose height, varies, with a common two-layer
-        // shadow: masks scaled to their blurs fit them all.
+        // shadow: masks scaled to their blurs fit them all. The cards keep their own heights
+        // (`align-items: start`) rather than stretching to their row's, so that most need masks
+        // of their own, as each did when an HTML grid was compiled to rows of flex boxes.
         let cards: String = (0..80)
             .map(|index| {
                 let text = "lorem ipsum dolor ".repeat(1 + index * 7 % 25);
@@ -2356,7 +2357,7 @@ mod tests {
                 format!("<div class=\"card\"><h3>Item {index}</h3><p>{text}</p></div>")
             })
             .collect();
-        let style = ".grid{display:grid;grid-template-columns:1fr 1fr;gap:16px}\
+        let style = ".grid{display:grid;grid-template-columns:1fr 1fr;gap:16px;align-items:start}\
             .card{background:#fff;border-radius:12px;padding:16px;\
             box-shadow:0 10px 15px -3px rgba(0,0,0,.1), 0 4px 6px -4px rgba(0,0,0,.1)}";
         let html = format!(
@@ -2373,7 +2374,8 @@ mod tests {
         let parsed = lopdf::Document::load_mem(&pdf).expect("a readable PDF");
 
         assert_eq!(shadows_left_out(layout), Vec::new());
-        assert!(masked_images(&pdf) > 20, "{}", masked_images(&pdf));
+        // A pair of masks for each of the ten heights the cards' text gives them.
+        assert!(masked_images(&pdf) >= 20, "{}", masked_images(&pdf));
         assert!(page_count(&pdf) > 4);
         for (number, page) in parsed.get_pages() {
             let content = parsed.get_page_content(page);
@@ -3071,7 +3073,6 @@ mod chromium_parity {
     }
 
     #[test]
-    #[ignore = "an HTML grid is the native grid, laid out whole on one page until Task 3 of plans/chromium-parity/02-native-grid.md breaks it across pages"]
     fn an_auto_grid_column_lines_up_across_rows_and_pages() {
         let rows: String = (0..60)
             .map(|index| {

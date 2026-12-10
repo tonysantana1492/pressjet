@@ -1,9 +1,14 @@
 //! CSS grid layout: a view with `display: "grid"` places its children on the tracks of
 //! `gridTemplateColumns` and `gridTemplateRows`, as Chromium's grid does, through Taffy's grid
-//! algorithm. A grid is laid out whole on one page.
+//! algorithm. A grid taller than the page breaks between its rows: [`rows`] reads its row bands
+//! from the laid-out items, pagination cuts between two of them, and [`split`] gives the part
+//! that moves on the tracks and lines that keep every item in the place and the column it had.
 //!
 //! The style keys read here are kept in [`GridStyle`], apart from [`super::style::Style`], so
 //! the many nodes that set none stay small.
+
+use std::ops::Range;
+use std::rc::Rc;
 
 use serde_json::Value;
 use taffy::Style as TaffyStyle;
@@ -14,7 +19,8 @@ use taffy::prelude::{
     min_content, minmax, percent, span,
 };
 
-use super::style::{Length, Style};
+use super::style::{BOTTOM, Length, Style, TOP};
+use super::tree::Node;
 
 /// The most explicit tracks a grid has on one axis.
 pub const MAXIMUM_TRACKS: usize = 256;
@@ -317,5 +323,205 @@ pub(super) fn contain(grid: &Style, style: &mut TaffyStyle) {
         style.justify_content = JustifyContent::NORMAL;
     } else if style.justify_content == JustifyContent::FLEX_START {
         style.justify_content = JustifyContent::START;
+    }
+}
+
+/// The number of columns of a grid style whose columns are all of a set size and whose rows,
+/// placed in turn, take their height from their own items alone: none flexible, and none
+/// written but those every item flows into as an `auto` row.
+pub(super) fn fixed_columns(grid: &GridStyle) -> Option<usize> {
+    let flexible = |track: &Track| match track {
+        Track::Fr(_) => true,
+        Track::MinMax(low, high) => matches!(**low, Track::Fr(_)) || matches!(**high, Track::Fr(_)),
+        _ => false,
+    };
+
+    (!grid.columns.is_empty()
+        && grid.columns.iter().all(|track| matches!(track, Track::Points(_)))
+        && grid.rows.is_empty()
+        && grid.flow == GridFlow::Row
+        && !grid.auto_rows.as_ref().is_some_and(flexible))
+    .then_some(grid.columns.len())
+}
+
+/// The tracks a grid was laid out with, as Taffy placed them: what a cut across pages keeps.
+#[derive(Debug, PartialEq)]
+pub struct LaidTracks {
+    /// The width of every column, the implicit ones included, in order.
+    columns: Vec<f32>,
+    /// The implicit columns before the explicit grid's first line.
+    leading_columns: usize,
+    /// Where each row starts and ends, from the top of the grid's border box.
+    rows: Vec<(f32, f32)>,
+    /// The implicit rows before the explicit grid's first line.
+    leading_rows: usize,
+}
+
+/// The tracks Taffy laid a grid out with.
+pub(super) fn laid_tracks(info: &taffy::DetailedLayoutInfo) -> Option<Rc<LaidTracks>> {
+    let taffy::DetailedLayoutInfo::Grid(info) = info else { return None };
+    let (columns, rows) = (&info.columns, &info.rows);
+
+    Some(Rc::new(LaidTracks {
+        columns: columns.positions.iter().map(|track| (track.end - track.start).max(0.0)).collect(),
+        leading_columns: usize::from(columns.negative_implicit_tracks),
+        rows: rows.positions.iter().map(|track| (track.start, track.end)).collect(),
+        leading_rows: usize::from(rows.negative_implicit_tracks),
+    }))
+}
+
+/// How far a cut may pass an edge and still fall on it.
+const SLACK: f32 = 0.01;
+
+/// Whether a grid child is placed on the grid: neither repeated on every page nor absolute.
+fn placed(child: &Node) -> bool {
+    !child.is_fixed() && !child.style.absolute
+}
+
+/// The top and bottom of a grid child's margin box, from the top of the grid's border box.
+fn extent(child: &Node) -> (f32, f32) {
+    let frame = &child.frame;
+    (frame.top - frame.margin[TOP], frame.top + frame.height + frame.margin[BOTTOM])
+}
+
+/// The laid-out grid's row bands, as ranges of child indices in visual order: a page cut may
+/// fall between two bands and nowhere else between the items. An item spanning rows belongs to
+/// the band where it starts and makes the bands it covers one band, and so does an item placed
+/// above items written before it, as no cut keeps it on the page while they move on. Only the
+/// items the last pass laid out are in a band.
+pub(super) fn rows(grid: &Node) -> Vec<Range<usize>> {
+    // The items a windowed pass left out follow the last band; their frames are not this pass's.
+    let laid = grid.window_end.min(grid.children.len());
+    let children = grid.children.range(..laid);
+    // The highest top of the placed children from each index on.
+    let mut highest = vec![f32::INFINITY; laid + 1];
+    for (index, child) in children.clone().enumerate().rev() {
+        highest[index] = highest[index + 1];
+        if placed(child) {
+            highest[index] = highest[index].min(extent(child).0);
+        }
+    }
+
+    let mut bands = Vec::new();
+    let mut start = 0;
+    let mut bottom: Option<f32> = None;
+    for (index, child) in children.enumerate() {
+        if !placed(child) {
+            continue;
+        }
+        if bottom.is_some_and(|bottom| bottom <= highest[index] + SLACK) {
+            bands.push(start..index);
+            start = index;
+        }
+        let end = extent(child).1;
+        bottom = Some(bottom.map_or(end, |bottom| bottom.max(end)));
+    }
+    if start < laid {
+        bands.push(start..laid);
+    }
+    bands
+}
+
+/// The top and bottom of a band's placed items' border boxes, from the top of the grid's.
+pub(super) fn band_extent(grid: &Node, band: &Range<usize>) -> Option<(f32, f32)> {
+    grid.children.range(band.clone()).filter(|child| placed(child)).fold(None, |reach, child| {
+        let (top, bottom) = (child.frame.top, child.frame.top + child.frame.height);
+        Some(
+            reach.map_or((top, bottom), |(least, most): (f32, f32)| {
+                (least.min(top), most.max(bottom))
+            }),
+        )
+    })
+}
+
+/// Where a page cut divides a grid: before the row band that starts at `band_top`, from the top
+/// of its border box. `kept_bottom` is where the part that stays ends when the cut falls between
+/// bands; a band too tall for a page is cut through its items, and the part that stays then
+/// reaches the cut.
+#[derive(Clone, Copy, Debug)]
+pub(super) struct GridCut {
+    pub band_top: f32,
+    pub kept_bottom: Option<f32>,
+}
+
+/// Gives the two parts of a grid cut across pages the tracks and lines that keep each item where
+/// it was: both keep the grid's columns at the widths they were laid out at, so an `auto` column
+/// sized by an item on one page is as wide on the next; the part that moves on drops the rows
+/// above the cut and counts its explicit row lines from the first row it holds, and the part that
+/// stays drops the explicit rows below it. Every line is written from the start, as a negative
+/// line counts from an end the cut moves. Auto-placed items keep their order, and so their place.
+pub(super) fn split(staying: &mut Node, rest: &mut Node, cut: GridCut) {
+    let (Some(tracks), Some(style)) = (staying.grid_tracks.clone(), staying.style.grid.clone())
+    else {
+        return;
+    };
+    let (explicit_columns, explicit_rows) = (style.columns.len(), style.rows.len());
+
+    // The rows wholly above the cut, which the rest drops, and those the part that stays
+    // reaches into, which it keeps. Rows are counted from the first, implicit ones included.
+    let above = tracks.rows.iter().take_while(|(_, end)| *end <= cut.band_top + SLACK).count();
+    let kept_end = cut.kept_bottom.unwrap_or(f32::INFINITY);
+    let reached = tracks.rows.iter().take_while(|(start, _)| *start < kept_end - SLACK).count();
+    // The rest's explicit grid starts at the first row it holds, or where it started.
+    let dropped = above.saturating_sub(tracks.leading_rows);
+    let kept_rows = reached.saturating_sub(tracks.leading_rows).min(explicit_rows);
+    let rest_rows = explicit_rows - dropped.min(explicit_rows);
+
+    // Every column becomes explicit, at the width it was laid out at.
+    let columns: Vec<Track> = tracks.columns.iter().map(|width| Track::Points(*width)).collect();
+    let column =
+        |place| moved(place, explicit_columns, tracks.leading_columns as i32, columns.len());
+
+    let mut kept = (*style).clone();
+    kept.columns.clone_from(&columns);
+    kept.rows.truncate(kept_rows);
+    staying.style.grid = Some(Rc::new(kept));
+    if let Some(bottom) = cut.kept_bottom {
+        // Ends where its last row does: a taller grid would stretch its `auto` rows.
+        staying.style.height = Some(Length::Points(bottom));
+    }
+    for child in &mut staying.children {
+        renumber(child, &column, &|place| moved(place, explicit_rows, 0, kept_rows));
+    }
+
+    let mut moving = (*style).clone();
+    moving.rows.drain(..dropped.min(explicit_rows));
+    moving.columns = columns.clone();
+    rest.style.grid = Some(Rc::new(moving));
+    let shift = -(dropped as i32);
+    for child in &mut rest.children {
+        renumber(child, &column, &|place| moved(place, explicit_rows, shift, rest_rows));
+    }
+}
+
+/// A line of a grid of `explicit` tracks, moved `shift` tracks, as a grid of `explicit_after`
+/// tracks writes it: from the start, or from the end when it lies before the explicit grid.
+fn moved(place: GridPlace, explicit: usize, shift: i32, explicit_after: usize) -> GridPlace {
+    let GridPlace::Line(line) = place else { return place };
+    let line = i32::from(line);
+    // Lines counted from 0 at the explicit grid's start, as Taffy's "origin zero" counts them.
+    let origin_zero = if line > 0 { line - 1 } else { explicit as i32 + 1 + line } + shift;
+    let line =
+        if origin_zero >= 0 { origin_zero + 1 } else { origin_zero - explicit_after as i32 - 1 };
+
+    GridPlace::Line(line.clamp(i32::from(i16::MIN), i32::from(i16::MAX)) as i16)
+}
+
+/// Writes a grid item's lines as `column` and `row` move them.
+fn renumber(
+    child: &mut Node,
+    column: &impl Fn(GridPlace) -> GridPlace,
+    row: &impl Fn(GridPlace) -> GridPlace,
+) {
+    let Some(grid) = &child.style.grid else { return };
+    let pair = |place: Option<(GridPlace, GridPlace)>, map: &dyn Fn(GridPlace) -> GridPlace| {
+        place.map(|(start, end)| (map(start), map(end)))
+    };
+    let (columns, rows) = (pair(grid.column, column), pair(grid.row, row));
+
+    if columns != grid.column || rows != grid.row {
+        let grid = Rc::make_mut(child.style.grid.as_mut().expect("a grid style"));
+        grid.column = columns;
+        grid.row = rows;
     }
 }

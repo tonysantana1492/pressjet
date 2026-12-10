@@ -255,7 +255,10 @@ lines past the template add tracks. As in CSS, a grid item's unset `minWidth` an
 `minHeight` are its content's, and `auto` tracks stretch to fill the grid unless
 `justifyContent` is set (`flex-start` packs them at the start). An automatic table in a track
 is as wide as the track, between its narrowest and widest content. A grid holds at most
-4096 children and is laid out whole on one page. `aspectRatio`, a number above 0, keeps a
+4096 children. A grid taller than the page breaks between its rows: no item is cut unless its
+row is taller than a page, an item spanning rows moves on with the rows it spans, the rest
+keeps the columns' widths on the next page, and `keepTogether` and `keepWithNext` (on an item,
+for its row) apply as in a column. `aspectRatio`, a number above 0, keeps a
 box's width over its height when only one of them is set: `width: 160` with `aspectRatio:
 1.7778` is 90 tall.
 

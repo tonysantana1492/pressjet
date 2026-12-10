@@ -825,6 +825,9 @@ pub struct Node {
     pub(super) field: Option<Box<super::fields::Field>>,
     pub(super) table_grid: Option<Rc<super::table_grid::Grid>>,
     pub(super) has_table_grid: bool,
+    /// Set on a CSS grid by its layout: the tracks its items were placed on, which the parts a
+    /// page cut divides it into keep.
+    pub(super) grid_tracks: Option<Rc<super::grid::LaidTracks>>,
     /// Set on a view whose rows share content-sized columns: the width of each, measured once
     /// for every row and shared by the copies pagination makes.
     pub(super) shared_columns: Option<Measured<f32>>,
@@ -1854,10 +1857,8 @@ impl<'a> Builder<'a> {
             },
             fixed: if repeat_at_foot { Some(true) } else { flag("fixed") },
             hide_on_first_page: flag("hideOnFirstPage").unwrap_or(false),
-            // Artwork, barcodes and form fields never split across pages. A grid is laid out
-            // whole: moving some of its items to the next page would place the rest again.
+            // Artwork, barcodes and form fields never split across pages.
             wrap: !matches!(kind, "image" | "svg" | "barcode" | "field")
-                && style.display != super::style::Display::Grid
                 && flag("wrap").unwrap_or(true),
             keep_together: flag("keepTogether").unwrap_or(false),
             keep_with_next: flag("keepWithNext").unwrap_or(false),
@@ -1887,6 +1888,7 @@ impl<'a> Builder<'a> {
             barcode: None,
             field,
             has_table_grid: table_grid.is_some(),
+            grid_tracks: None,
             table_grid,
             shared_columns: match properties.get("sharedColumns") {
                 None | Some(Value::Bool(false)) => None,

@@ -65,8 +65,8 @@ pub enum Display {
     /// CSS block flow: children stack and fill the width, and adjoining vertical margins
     /// collapse into the larger one.
     Block,
-    /// A CSS grid: children are placed on its tracks (see [`super::grid`]). It is laid out
-    /// whole on one page.
+    /// A CSS grid: children are placed on its tracks (see [`super::grid`]). It breaks across
+    /// pages between its rows.
     Grid,
 }
 

@@ -37,8 +37,10 @@ use std::rc::Rc;
 use super::paged::{FOOTNOTE, GeneratedSpan};
 use crate::inspect::{BreakEntry, Decision, Reason};
 use crate::layout::engine::{ChildScan, Reach, foot_start, layout_page, layout_remaining};
+use crate::layout::grid::GridCut;
 use crate::layout::style::{
-    BOTTOM, BOTTOM_LEFT, BOTTOM_RIGHT, LEFT, Length, RIGHT, Style, TOP, TOP_LEFT, TOP_RIGHT,
+    BOTTOM, BOTTOM_LEFT, BOTTOM_RIGHT, Display, LEFT, Length, RIGHT, Style, TOP, TOP_LEFT,
+    TOP_RIGHT,
 };
 use crate::layout::tree::{Kind, Node, PageSource, Renumbered};
 
@@ -90,6 +92,8 @@ struct Plan {
     explains: bool,
     /// The reasons behind the fates, by child index. Empty unless `explains`.
     notes: Vec<(usize, Note)>,
+    /// Set on the plan of a CSS grid: the row band the cut falls before or through.
+    grid_cut: Option<GridCut>,
 }
 
 impl Plan {
@@ -341,6 +345,9 @@ fn plan_split(
 
             (Cut::Text { kept }, relaxed)
         }
+        Kind::View if child.style.display == Display::Grid && child.table_grid.is_none() => {
+            (plan_grid(child, height, content_area, preceding_flow, content_before), false)
+        }
         _ => {
             let available = height - child.frame.top;
             let plan = plan_cut(
@@ -355,6 +362,98 @@ fn plan_split(
             (Cut::View { available, plan }, false)
         }
     }
+}
+
+/// The cut of a CSS grid `height` points below the top of its parent's content: between two of
+/// its row bands (see [`grid::rows`](super::grid::rows)), before the first that does not fit,
+/// so no item is cut. A band too tall for a page, or one that nothing before it on the page
+/// could leave room for, is cut through its items as a row's cells are, each by its own rules.
+/// An item that keeps with the next keeps its band with the next band, as `keepWithNext` keeps a
+/// node with the next in a column.
+fn plan_grid(
+    grid: &Node,
+    height: f32,
+    content_area: f32,
+    can_move: bool,
+    content_before: bool,
+) -> Cut {
+    let available = height - grid.frame.top;
+    let bands = super::grid::rows(grid);
+    let extent = |band: usize| super::grid::band_extent(grid, &bands[band]);
+    let crossing = (0..bands.len()).find(|band| {
+        extent(*band).is_some_and(|(_, bottom)| available + SAFETY_THRESHOLD < bottom)
+    });
+
+    let Some(mut first) = crossing else {
+        // Only the grid's own bottom edge passes the cut, or the items the pass left out.
+        let laid = bands.last().map_or(0, |band| band.end);
+        let mut plan = Plan::new();
+        plan.fates = grid
+            .children
+            .range(..laid)
+            .map(|child| if child.is_fixed() { Fate::Repeats } else { Fate::Stays })
+            .collect();
+        if laid < grid.children.len() {
+            let kept_bottom = bands.len().checked_sub(1).and_then(extent).map(|(_, bottom)| bottom);
+            plan.grid_cut = Some(GridCut { band_top: f32::INFINITY, kept_bottom });
+        }
+        return Cut::View { available, plan };
+    };
+    let (top, bottom) = extent(first).expect("a band that crosses the cut has items");
+
+    if top + SAFETY_THRESHOLD >= available
+        || (bottom - top <= content_area + SAFETY_THRESHOLD && (first > 0 || can_move))
+    {
+        // The cut moves up before the band, and before the bands that keep with it.
+        let keeps = |band: usize| {
+            grid.children
+                .range(bands[band].clone())
+                .any(|child| flows(child) && keeps_with_next(child))
+        };
+        let mut chain = first;
+        while chain > 0 && keeps(chain - 1) {
+            chain -= 1;
+        }
+        let chain_top = extent(chain).map_or(top, |(top, _)| top);
+        if chain != first && (chain > 0 || can_move) && bottom - chain_top <= content_area {
+            first = chain;
+        }
+
+        let band_top = extent(first).map_or(top, |(top, _)| top);
+        let kept_bottom = grid
+            .children
+            .range(..bands[first].start)
+            .filter(|child| flows(child))
+            .map(|child| child.frame.top + child.frame.height + child.frame.margin_bottom())
+            .fold(None, |most: Option<f32>, bottom| {
+                Some(most.map_or(bottom, |most| most.max(bottom)))
+            });
+        let mut plan = Plan::new();
+        plan.fates = grid
+            .children
+            .range(..bands[first].start)
+            .map(|child| if child.is_fixed() { Fate::Repeats } else { Fate::Stays })
+            .collect();
+        let reason =
+            if Some(first) == crossing { Reason::RowKeptWhole } else { Reason::KeepWithNext };
+        plan.note(bands[first].start, reason, available - band_top, bottom - band_top);
+        // The part that stays ends at its last row; the rest starts at the band.
+        let kept_bottom = kept_bottom.unwrap_or(band_top);
+        plan.grid_cut = Some(GridCut { band_top, kept_bottom: Some(kept_bottom) });
+        return Cut::View { available: band_top, plan };
+    }
+
+    // The band is cut through its items, the bands above it staying whole.
+    let mut plan = plan_cut(
+        available,
+        content_area,
+        &grid.children,
+        bands[first].end,
+        can_move,
+        content_before,
+    );
+    plan.grid_cut = Some(GridCut { band_top: top, kept_bottom: None });
+    Cut::View { available, plan }
 }
 
 /// Decides how `height` points of a list of children divide between this page and the next.
@@ -734,11 +833,15 @@ fn cut_view(mut node: Node, available: f32, plan: Plan) -> (Node, Node) {
         node.style.height = Some(Length::Points(remaining));
     }
 
+    let grid_cut = plan.grid_cut;
     let (kept, moving, scan) = apply_plan(&node.style, children, node.child_scan, plan);
 
-    staying.child_scan = ChildScan::of(&kept, &staying.style);
     staying.children = kept;
     node.children = moving;
+    if let Some(cut) = grid_cut {
+        super::grid::split(&mut staying, &mut node, cut);
+    }
+    staying.child_scan = ChildScan::of(&staying.children, &staying.style);
     node.child_scan = scan;
 
     (staying, node)
@@ -2917,5 +3020,237 @@ mod tests {
         .expect("compiled");
 
         assert!(render(compiled.body.clone()) > 10);
+    }
+
+    /// A grid of `count` cards in `columns` equal columns; card `index` is `height(index)` points
+    /// tall and holds the text "Card {index}".
+    fn card_grid(count: usize, columns: usize, height: impl Fn(usize) -> f32) -> Value {
+        let card = |index: usize| {
+            node(
+                "view",
+                json!({ "style": { "height": height(index), "backgroundColor": "#eeeeee" } }),
+                vec![text(&format!("Card {index}"))],
+            )
+        };
+        node(
+            "view",
+            json!({ "style": { "display": "grid", "gap": 10,
+                               "gridTemplateColumns": vec!["1fr"; columns] } }),
+            (0..count).map(card).collect(),
+        )
+    }
+
+    /// The grid a page holds, the first view that is one, depth first.
+    fn grid_on(page: &LaidPage) -> Option<&Node> {
+        fn find(node: &Node) -> Option<&Node> {
+            if node.style.display == crate::layout::style::Display::Grid {
+                return Some(node);
+            }
+            node.children.iter().find_map(find)
+        }
+        find(&page.node)
+    }
+
+    /// The text of a node's first text descendant.
+    fn label(node: &Node) -> String {
+        match &node.text {
+            Some(text) if !node.lines.is_empty() => {
+                text.spans().iter().map(|span| span.text.as_str()).collect()
+            }
+            _ => node.children.iter().map(label).find(|text| !text.is_empty()).unwrap_or_default(),
+        }
+    }
+
+    #[test]
+    fn a_grid_breaks_between_its_rows() {
+        // 14 rows of 60, 90 or 120 points, 10 apart: no page holds them all.
+        let rows = |index: usize| 60.0 + (index / 3 % 3) as f32 * 30.0;
+        let pages = pages(vec![card_grid(40, 3, rows)]);
+
+        assert!(pages.len() >= 2, "{} pages", pages.len());
+
+        let mut next = 0;
+        for (number, page) in pages.iter().enumerate() {
+            let grid = grid_on(page).expect("a grid on every page");
+            let cards: Vec<&Node> = grid.children.iter().collect();
+
+            // Whole rows only, but for the last.
+            if number + 1 < pages.len() {
+                assert_eq!(cards.len() % 3, 0, "page {number}: {} cards", cards.len());
+            }
+            for card in cards {
+                assert_eq!(label(card), format!("Card {next}"), "page {number}");
+                // No card is cut: each keeps its full height on its page.
+                assert!((card.frame.height - rows(next)).abs() < 0.01, "page {number}");
+                assert!(
+                    grid.frame.top + card.frame.top + card.frame.height
+                        <= page.height - 32.0 + 0.01,
+                    "card {next} passes the foot of page {number}"
+                );
+                next += 1;
+            }
+        }
+        assert_eq!(next, 40);
+    }
+
+    #[test]
+    fn a_row_spanning_item_is_never_torn() {
+        let item =
+            |label: &str, style: Value| node("view", json!({ "style": style }), vec![text(label)]);
+        let mut children = vec![
+            item("A", json!({ "height": 100 })),
+            item("B", json!({ "height": 100 })),
+            item("C", json!({ "height": 100 })),
+            // Rows 2 and 3, which the page's foot falls across.
+            item("Tall", json!({ "gridRow": "span 2" })),
+        ];
+        children.extend(
+            ["D", "E", "F", "G", "H", "I", "J"].map(|label| item(label, json!({ "height": 100 }))),
+        );
+        let grid = node(
+            "view",
+            json!({ "style": { "display": "grid", "gridTemplateColumns": ["1fr", "1fr", "1fr"] } }),
+            children,
+        );
+        // The rows run 500 to 600, 600 to 700 and 700 to 800: the cut at 728 is in row 3.
+        let pages = pages(vec![filler(500.0), grid]);
+        let labels: Vec<Vec<String>> = pages
+            .iter()
+            .map(|page| {
+                grid_on(page).map_or(vec![], |grid| grid.children.iter().map(label).collect())
+            })
+            .collect();
+
+        assert_eq!(labels[0], ["A", "B", "C"], "{labels:?}");
+        assert_eq!(labels[1][..5], ["Tall", "D", "E", "F", "G"], "{labels:?}");
+        let tall = &grid_on(&pages[1]).unwrap().children[0];
+        assert!((tall.frame.height - 200.0).abs() < 0.01, "{}", tall.frame.height);
+    }
+
+    #[test]
+    fn the_rest_of_a_grid_keeps_its_columns_on_the_next_page() {
+        let item = |label: String, style: Value| {
+            node("text", json!({ "style": style }), vec![json!(label)])
+        };
+        let mut children = Vec::new();
+        for row in 1..=30 {
+            if row == 20 {
+                // Placed on its own row across both columns: the auto items skip that row.
+                children.push(item(
+                    "Placed".into(),
+                    json!({ "fontSize": 10, "height": 40, "gridRow": "20", "gridColumn": "1 / -1" }),
+                ));
+                continue;
+            }
+            let name = if row == 3 { "A much longer label".into() } else { format!("L{row}") };
+            children.push(item(name, json!({ "fontSize": 10, "height": 40 })));
+            children.push(item(format!("V{row}"), json!({ "fontSize": 10, "height": 40 })));
+        }
+        let grid = node(
+            "view",
+            json!({ "style": { "display": "grid", "gridTemplateColumns": ["auto", "1fr"] } }),
+            children,
+        );
+        let pages = pages(vec![grid]);
+
+        assert!(pages.len() >= 2, "{} pages", pages.len());
+        let grids: Vec<&Node> = pages.iter().map(|page| grid_on(page).expect("a grid")).collect();
+        let values: Vec<(usize, f32)> = grids
+            .iter()
+            .enumerate()
+            .flat_map(|(number, grid)| {
+                grid.children
+                    .iter()
+                    .filter(|item| label(item).starts_with('V'))
+                    .map(move |item| (number, item.frame.left))
+            })
+            .collect();
+
+        assert_eq!(values.len(), 29);
+        assert!(values.iter().any(|(page, _)| *page > 0));
+        // The auto column keeps the width its longest label gave it on the first page.
+        assert!(values.iter().all(|(_, left)| (left - values[0].1).abs() < 0.01), "{values:?}");
+
+        // The placed item lands on the row after row 19's, wherever row 19 went.
+        let (page, grid) = grids
+            .iter()
+            .enumerate()
+            .find(|(_, grid)| grid.children.iter().any(|item| label(item) == "Placed"))
+            .expect("the placed item");
+        let top = |name: &str| {
+            grid.children.iter().find(|item| label(item) == name).map(|item| item.frame.top)
+        };
+        let placed = grid.children.iter().find(|item| label(item) == "Placed").unwrap();
+        let before = top("L19").expect("row 19 on the placed item's page");
+        assert!((top("Placed").unwrap() - (before + 40.0)).abs() < 0.01, "page {page}");
+        assert!((top("L21").unwrap() - (before + 80.0)).abs() < 0.01, "page {page}");
+        assert!((placed.frame.width - grid.frame.width).abs() < 0.01);
+    }
+
+    #[test]
+    fn a_grid_with_keep_together_moves_whole_when_it_fits() {
+        let grid = |keep: bool| {
+            let mut grid = card_grid(12, 2, |_| 20.0);
+            grid["properties"]["keepTogether"] = json!(keep);
+            grid
+        };
+        // 128 points stay under the filler; the grid's six rows take 170.
+        let kept = pages(vec![filler(600.0), grid(true)]);
+        assert_eq!(kept.len(), 2);
+        assert!(grid_on(&kept[0]).is_none());
+        assert_eq!(grid_on(&kept[1]).unwrap().children.len(), 12);
+
+        // Without it, the rows that fit stay.
+        let broken = pages(vec![filler(600.0), grid(false)]);
+        assert_eq!(broken.len(), 2);
+        assert_eq!(grid_on(&broken[0]).unwrap().children.len(), 8);
+        assert_eq!(grid_on(&broken[1]).unwrap().children.len(), 4);
+    }
+
+    #[test]
+    fn a_long_grid_is_laid_out_in_linear_time() {
+        // The rest of a grid cut across pages keeps its columns' widths, so each later page lays
+        // out only the rows that can decide its cut: twice the cards take about twice the work,
+        // not four times.
+        let work = |cards: usize| {
+            let before = NODES_LAID_OUT.get();
+            let laid = pages(vec![card_grid(cards, 3, |index| 20.0 + (index % 4) as f32)]);
+            assert!(laid.len() >= cards / 70, "{} pages", laid.len());
+            NODES_LAID_OUT.get() - before
+        };
+        let (single, double) = (work(600), work(1200));
+
+        assert!(double * 10 < single * 25, "{single} nodes for 600 cards, {double} for 1200");
+    }
+
+    #[test]
+    fn a_grid_row_taller_than_a_page_is_cut_as_a_row_of_views() {
+        // One row of two paragraphs, each taller than a page.
+        let grid = node(
+            "view",
+            json!({ "style": { "display": "grid", "gridTemplateColumns": ["1fr", "1fr"] } }),
+            vec![
+                paragraph(600, json!({ "width": "auto" })),
+                paragraph(500, json!({ "width": "auto" })),
+            ],
+        );
+        let pages = pages(vec![grid]);
+
+        assert!(pages.len() >= 2, "{} pages", pages.len());
+        let lines: Vec<Vec<usize>> = pages
+            .iter()
+            .map(|page| {
+                grid_on(page).map_or(vec![], |grid| {
+                    grid.children.iter().map(|item| item.lines.len()).collect()
+                })
+            })
+            .collect();
+        // Both items are cut on the first page and go on side by side on the next.
+        assert_eq!(lines[0].len(), 2, "{lines:?}");
+        assert!(lines[0].iter().all(|count| *count > 0), "{lines:?}");
+        let next = grid_on(&pages[1]).unwrap();
+        assert_eq!(next.children.len(), 2, "{lines:?}");
+        assert!(next.children[0].frame.left < next.children[1].frame.left);
+        assert!((next.children[0].frame.top - next.children[1].frame.top).abs() < 0.01);
     }
 }

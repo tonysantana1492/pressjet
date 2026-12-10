@@ -77,8 +77,8 @@ The server admits up to one in-flight binary upload or render per worker.
   are not rectangles, more than 256 tracks on an axis or more than 4 096 items is laid out as
   before, as rows of its column tracks (each item spanning the columns its `grid-column` asks
   for, rows of points keeping their height), and reported as `html-grid-fallback` with the
-  reason. A grid is laid out whole on one page for now: one taller than the page overflows it,
-  and the check reports it.
+  reason. A grid taller than the page breaks between its rows, as in Chromium: an item is cut
+  only when its row is taller than a page.
 - **Wide content.** As in Chromium, content wider than the page, such as a table that a long
   URL widens, shrinks the whole document to fit, by one scale no smaller than two thirds; the
   page size, margins and `@page` margin boxes stay as they are.
