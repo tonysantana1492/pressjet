@@ -311,8 +311,13 @@ pub(super) fn item(item: &Style, style: &mut TaffyStyle) {
 /// Sizes an automatic table without a width that is a grid item as CSS sizes a table there:
 /// stretched to its track, but no narrower than its narrowest content and no wider than its
 /// widest (or its `maxWidth` in points). Those are then its contributions to the track sizes,
-/// so a `1fr` or `auto` track narrower than its widest content makes it wrap.
+/// so a `1fr` or `auto` track narrower than its widest content makes it wrap. A `minWidth` in
+/// points wider than its narrowest content holds.
 pub(super) fn fit_table(table: &Style, least: f32, most: f32, style: &mut TaffyStyle) {
+    let least = match table.min_width {
+        Some(Length::Points(points)) => points.max(least),
+        _ => least,
+    };
     style.min_size.width = length(least);
     let most = match table.max_width {
         Some(Length::Points(points)) => points.min(most),

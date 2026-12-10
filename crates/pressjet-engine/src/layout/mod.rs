@@ -4119,6 +4119,33 @@ mod chromium_parity {
     }
 
     #[test]
+    fn an_automatic_table_in_a_track_keeps_its_own_min_width() {
+        let boxes = |min_width: f32| {
+            let mut table = auto_table(
+                "table",
+                vec![auto_row(vec![auto_cell("cell", 0, LONG_CELL), auto_cell("other", 1, "b")])],
+            );
+            table["properties"]["style"]["minWidth"] = json!(min_width);
+            table["properties"]["style"]["padding"] = json!(10);
+            table["properties"]["style"]["borderWidth"] = json!(5);
+            grid_layout(
+                200.0,
+                grid(
+                    json!({ "gridTemplateColumns": ["1fr", "1fr"] }),
+                    vec![table, grid_text("x", json!({}), "x")],
+                ),
+            )
+        };
+
+        // A minimum wider than its narrowest content holds, as CSS's min-width does; one narrower
+        // leaves the table at its narrowest content.
+        let wide = boxes(150.0);
+        assert!(near(wide["table"].0[2], 150.0), "{:?}", wide["table"]);
+        let narrow = boxes(1.0);
+        assert!(near(narrow["table"].0[2], 100.0), "{:?}", narrow["table"]);
+    }
+
+    #[test]
     fn an_explicit_flex_start_keeps_auto_tracks_at_their_content() {
         let boxes = |style: serde_json::Value| {
             grid_layout(
