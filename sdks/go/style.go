@@ -198,7 +198,7 @@ const (
 	// DisplayBlock stacks children as CSS block flow, where adjoining vertical margins collapse.
 	DisplayBlock Display = "block"
 	// DisplayGrid places children on the tracks of GridTemplateColumns and GridTemplateRows, as
-	// a CSS grid. A grid is laid out whole on one page.
+	// a CSS grid that breaks across pages between its rows.
 	DisplayGrid Display = "grid"
 )
 

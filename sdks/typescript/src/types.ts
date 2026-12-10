@@ -155,7 +155,8 @@ export interface Style {
   /**
    * `flex` (the default) lays children out with flexbox, column first; `block` stacks them as
    * CSS block flow, where adjoining vertical margins collapse; `grid` places them on the tracks
-   * of `gridTemplateColumns` and `gridTemplateRows`, as a CSS grid, laid out whole on one page.
+   * of `gridTemplateColumns` and `gridTemplateRows`, as a CSS grid that breaks across pages
+   * between its rows.
    */
   display?: "flex" | "block" | "grid";
   /** Whether width and height include padding and border (`border-box`, the default). */

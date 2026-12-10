@@ -103,8 +103,8 @@ class Style(TypedDict, total=False):
     display: Literal["flex", "block", "grid"]
     """``flex`` (the default) lays children out with flexbox, column first; ``block`` stacks
     them as CSS block flow, where adjoining vertical margins collapse; ``grid`` places them on
-    the tracks of ``gridTemplateColumns`` and ``gridTemplateRows``, as a CSS grid, laid out
-    whole on one page."""
+    the tracks of ``gridTemplateColumns`` and ``gridTemplateRows``, as a CSS grid that breaks
+    across pages between its rows."""
     boxSizing: Literal["border-box", "content-box"]
     """Whether width and height include padding and border (``border-box``, the default)."""
     flex: float | str

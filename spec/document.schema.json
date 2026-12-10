@@ -39,7 +39,7 @@
             "block",
             "grid"
           ],
-          "description": "flex (the default) lays children out with flexbox, column first; block stacks them as CSS block flow, where adjoining vertical margins collapse; grid places them on the tracks of gridTemplateColumns and gridTemplateRows, as a CSS grid, laid out whole on one page."
+          "description": "flex (the default) lays children out with flexbox, column first; block stacks them as CSS block flow, where adjoining vertical margins collapse; grid places them on the tracks of gridTemplateColumns and gridTemplateRows, as a CSS grid that breaks across pages between its rows."
         },
         "boxSizing": {
           "type": "string",

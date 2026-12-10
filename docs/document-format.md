@@ -232,9 +232,10 @@ repeat on every sheet generated from that page template.
 Styles use CSS names in camelCase, applied in the order written (a longhand after a shorthand
 overrides it).
 
-**Layout.** A `view` is a flex container, column by default; `display: "block"` makes it CSS
-block flow instead (and `display: "grid"` a grid, below), where children fill the width and adjoining vertical margins collapse into
-the larger (what an HTML document expects). For flexbox:
+**Layout.** A `view` is a flex container, column by default. `display: "block"` makes it CSS
+block flow instead, where children fill the width and adjoining vertical margins collapse into
+the larger (what an HTML document expects); `display: "grid"` makes it a grid (below). For
+flexbox:
 `flexDirection` (`column`, `row`, `column-reverse`, `row-reverse`), `flexWrap` (`nowrap`, `wrap`,
 `wrap-reverse`), `justifyContent` (`flex-start`, `flex-end`, `center`, `space-between`,
 `space-around`, `space-evenly`), `alignItems` and `alignSelf` (`flex-start`, `flex-end`, `center`,
@@ -257,10 +258,10 @@ lines past the template add tracks. As in CSS, a grid item's unset `minWidth` an
 is as wide as the track, between its narrowest and widest content. A grid holds at most
 4096 children. A grid taller than the page breaks between its rows: no item is cut unless its
 row is taller than a page, an item spanning rows moves on with the rows it spans, the rest
-keeps the columns' widths on the next page, and `keepTogether` and `keepWithNext` (on an item,
-for its row) apply as in a column. `aspectRatio`, a number above 0, keeps a
-box's width over its height when only one of them is set: `width: 160` with `aspectRatio:
-1.7778` is 90 tall.
+keeps the columns' widths on the next page, `break` on an item starts its row on a new page,
+and `keepTogether` and `keepWithNext` (on an item, for its row) apply as in a column.
+`aspectRatio`, a number above 0, keeps a box's width over its height when only one of them is
+set: `width: 160` with `aspectRatio: 1.7778` is 90 tall.
 
 **Box.** `width`, `height`, `minWidth`, `minHeight`, `maxWidth`, `maxHeight`, `padding*`,
 `margin*` (`padding: "8 16"` follows CSS: top/bottom then left/right; `paddingVertical`,
