@@ -387,6 +387,20 @@ fn plan_grid(
     let crossing = (0..bands.len()).find(|band| {
         extent(*band).is_some_and(|(_, bottom)| available + SAFETY_THRESHOLD < bottom)
     });
+    // A forced break on an item of the first band, with content before the grid, is the grid's
+    // own, as CSS carries it up to the container: the grid moves on whole, as a column's view
+    // does when its first child breaks. At the top of a page it starts nothing.
+    let first_breaks = bands.first().is_some_and(|band| {
+        grid.children.range(band.clone()).any(|child| flows(child) && child.page_break)
+    });
+    if content_before && first_breaks {
+        let laid = bands.last().map_or(0, |band| band.end);
+        let mut plan = Plan::new();
+        plan.fates = (0..laid).map(|_| Fate::MovesOn { rearmed: false }).collect();
+        let (top, bottom) = extent(0).unwrap_or((0.0, grid.frame.height));
+        plan.note(0, Reason::ForcedBreak, available - top, bottom - top);
+        return Cut::View { available, plan };
+    }
     // The first band after the first that holds a forced break with content before it: the cut
     // falls before it when it comes no later than the band that crosses the page, as a forced
     // break between two children of a column does.
@@ -3403,6 +3417,68 @@ mod tests {
         assert_eq!(counts[0], 6, "{counts:?}");
         assert_eq!(counts.iter().sum::<usize>(), 40, "{counts:?}");
         assert!(counts[1] > 6, "the break is spent on its page: {counts:?}");
+    }
+
+    #[test]
+    fn a_forced_break_on_a_first_row_grid_item_moves_the_grid_on_whole() {
+        let item =
+            |label: &str| node("view", json!({ "style": { "height": 14 } }), vec![text(label)]);
+        let grid = |broken: Option<usize>| {
+            let mut items: Vec<Value> = (0..4).map(|index| item(&format!("A{index}"))).collect();
+            if let Some(broken) = broken {
+                items[broken]["properties"]["break"] = json!(true);
+            }
+            node(
+                "view",
+                json!({ "style": { "display": "grid", "gridTemplateColumns": ["1fr", "1fr"] } }),
+                items,
+            )
+        };
+        let all = vec![vec!["A0", "A1", "A2", "A3"]];
+
+        // After content, as Chromium carries the break up to the grid: it starts the next page.
+        for broken in [0, 1] {
+            let pages = pages(vec![text("Before"), grid(Some(broken))]);
+            assert_eq!(pages.len(), 2, "break on A{broken}");
+            assert!(grid_on(&pages[0]).is_none(), "break on A{broken}");
+            assert_eq!(grid_labels(&pages[1..]), all, "break on A{broken}");
+        }
+        // At the top of the page there is nothing to break from: one page, no empty one.
+        for broken in [0, 1] {
+            let pages = pages(vec![grid(Some(broken))]);
+            assert_eq!(grid_labels(&pages), all, "break on A{broken}");
+        }
+        assert_eq!(grid_labels(&pages(vec![text("Before"), grid(None)])), all);
+    }
+
+    #[test]
+    fn a_forced_break_on_a_first_row_html_grid_item_moves_the_grid_on_whole() {
+        for broken in ["A0", "A1"] {
+            let items: String = ["A0", "A1", "A2", "A3"]
+                .iter()
+                .map(|label| {
+                    let style = if *label == broken { " style='break-before: page'" } else { "" };
+                    format!("<div{style}>{label}</div>")
+                })
+                .collect();
+            let html = format!(
+                "<meta charset='utf-8'><style>@page {{ size: A4; margin: 36pt }}</style>\
+                 <p>Before</p><div style='display: grid; grid-template-columns: 1fr 1fr'>{items}</div>"
+            );
+            let request = json!({ "version": 1, "html": html });
+            let compiled = pressjet_html::compile(
+                request.as_object().expect("an object"),
+                &crate::font_families(),
+            )
+            .expect("compiled");
+            let document = build(Some(&compiled.body["layout"]), &LIMITS, None).expect("a layout");
+            let source = document.pages.into_iter().next().expect("one page");
+            let pages = paginate(source, 1, LIMITS.maximum_pages).expect("pagination");
+
+            assert_eq!(pages.len(), 2, "break on {broken}");
+            assert!(grid_on(&pages[0]).is_none(), "break on {broken}");
+            assert_eq!(grid_labels(&pages[1..]), vec![vec!["A0", "A1", "A2", "A3"]]);
+        }
     }
 
     #[test]
