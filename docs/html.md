@@ -73,12 +73,16 @@ The server admits up to one in-flight binary upload or render per worker.
   tracks, a `1fr` track is never narrower than its longest word, and an item stretches over its
   row unless `align-items` or `align-self` says otherwise. A grid with `subgrid`, `masonry`, named
   lines (`[name]` in a template, or an item on a line no area names),
-  `repeat(auto-fill | auto-fit, …)`, an implicit track list of more than one track, areas that
-  are not rectangles, more than 256 tracks on an axis or more than 4 096 items is laid out as
-  before, as rows of its column tracks (each item spanning the columns its `grid-column` asks
-  for, rows of points keeping their height), and reported as `html-grid-fallback` with the
-  reason. A grid taller than the page breaks between its rows, as in Chromium: an item is cut
-  only when its row is taller than a page.
+  `repeat(auto-fill | auto-fit, …)`, a `repeat()` inside another, an implicit track list of more
+  than one track, areas that are not rectangles, more than 256 tracks on an axis or more than
+  4 096 items is laid out as before, as rows of its column tracks (each item spanning the columns
+  its `grid-column` asks for, rows of points keeping their height), and reported as
+  `html-grid-fallback` with the reason. A grid taller than the page breaks between its rows, as
+  in Chromium: an item is cut only when its row is taller than a page, and `break-before: page`
+  on an item starts its row on a new page. The native grid does not read `order` on grid items
+  (they are placed in source order), `justify-items`, `justify-self`, `place-self`, the inline
+  half of `place-items`, `align-content` and `place-content`, or the `grid-template` and `grid`
+  shorthands: write the longhands.
 - **Wide content.** As in Chromium, content wider than the page, such as a table that a long
   URL widens, shrinks the whole document to fit, by one scale no smaller than two thirds; the
   page size, margins and `@page` margin boxes stay as they are.
