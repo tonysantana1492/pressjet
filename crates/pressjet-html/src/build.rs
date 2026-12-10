@@ -12,6 +12,7 @@ use crate::css::{
 };
 use crate::diagnostics::Diagnostics;
 use crate::dom::{Child, Element, Svg};
+use crate::grid;
 use crate::{chart, paint};
 
 /// Properties every element takes from its parent unless it sets its own, with [`TYPOGRAPHY`].
@@ -71,13 +72,16 @@ fn group(name: &str) -> Group {
 }
 
 /// Properties the compiler reads; any other is reported once as ignored.
-const KNOWN: [&str; 111] = [
+const KNOWN: [&str; 115] = [
     "text-indent",
     "word-spacing",
     "z-index",
     "aspect-ratio",
     "grid-template-rows",
+    "grid-template-areas",
     "grid-auto-flow",
+    "grid-auto-rows",
+    "grid-auto-columns",
     "overflow-wrap",
     "word-break",
     "display",
@@ -157,9 +161,10 @@ const KNOWN: [&str; 111] = [
     "row-gap",
     "column-gap",
     "grid-template-columns",
-    "grid-column",
     "grid-column-start",
     "grid-column-end",
+    "grid-row-start",
+    "grid-row-end",
     "order",
     "border-collapse",
     "border-spacing",
@@ -581,7 +586,15 @@ fn unsupported_value(name: &str, value: &str) -> bool {
         // two letters it does not do.
         "overflow-wrap" => is(&["normal", "break-word", "anywhere"]),
         "word-break" => is(&["normal", "break-word", "break-all", "keep-all"]),
-        "grid-auto-flow" => is(&["row"]),
+        "grid-auto-flow" => is(&[
+            "row",
+            "column",
+            "dense",
+            "row dense",
+            "column dense",
+            "dense row",
+            "dense column",
+        ]),
         // A length or a percentage, negative included; the `hanging` and `each-line` keywords
         // are not read.
         "text-indent" => value.contains(' '),
@@ -894,12 +907,9 @@ fn box_style(computed: &Computed, root: f32, parent: Option<&Computed>) -> Map<S
 
     text_style(computed, parent, &mut native);
 
-    // A box with a width in points and no height takes its height from its aspect ratio.
-    if let Some(ratio) = computed.get("aspect-ratio").and_then(aspect_ratio)
-        && computed.get("height").is_none_or(|height| height == "auto")
-        && let Some(width) = native.style.get("width").and_then(Value::as_f64)
-    {
-        native.style.insert("height".into(), json!(round(width as f32 / ratio)));
+    // The engine keeps the ratio, from whichever size is set, a percentage included.
+    if let Some(ratio) = computed.get("aspect-ratio").and_then(aspect_ratio) {
+        native.style.insert("aspectRatio".into(), json!(ratio));
     }
     native.style
 }
@@ -3377,6 +3387,17 @@ impl<'a> Context<'a> {
                 if let Some(span) = grid_span(computed) {
                     properties.insert(SPAN.into(), json!(span));
                 }
+                // Where the item asks to be on a grid the engine lays out, or why it cannot.
+                let areas = grid::areas(&self.computed[parent]).unwrap_or_default();
+                match grid::place(computed, &areas) {
+                    Ok(place) if place.is_empty() => {}
+                    Ok(place) => {
+                        properties.insert(PLACE.into(), Value::Object(place));
+                    }
+                    Err(reason) => {
+                        properties.insert(PLACE.into(), Value::String(reason));
+                    }
+                }
             }
             _ => {}
         }
@@ -3603,11 +3624,19 @@ impl<'a> Context<'a> {
     fn flex_item(&self, index: usize, style: &mut Map<String, Value>) {
         let Some(parent) = self.elements[index].parent else { return };
 
-        if !matches!(self.style_of(parent).display(), "flex" | "inline-flex") {
-            return;
+        let computed = &self.computed[index];
+
+        match self.style_of(parent).display() {
+            "flex" | "inline-flex" => {}
+            "grid" | "inline-grid" => {
+                if let Some(value) = computed.get("align-self").and_then(grid::align) {
+                    style.insert("alignSelf".into(), json!(value));
+                }
+                return;
+            }
+            _ => return,
         }
 
-        let computed = &self.computed[index];
         let grow = computed.get("flex-grow").unwrap_or("0");
         let shrink = computed.get("flex-shrink").unwrap_or("1");
         let basis = computed.get("flex-basis").unwrap_or("auto");
@@ -3836,11 +3865,61 @@ impl<'a> Context<'a> {
         start + before
     }
 
-    /// A CSS grid with explicit columns, as rows of items in proportion to the column tracks.
+    /// A CSS grid, laid out by the engine's own grid, or by the emulation when it asks for what
+    /// the native grid does not read; the emulation says so.
     fn grid(&mut self, index: usize) -> Option<Value> {
         let computed = self.computed[index].clone();
         let parent = self.elements[index].parent.map(|parent| self.computed[parent].clone());
         let mut style = box_style(&computed, self.root_size, parent.as_ref());
+        let (mut items, _) = self.block_children(index);
+
+        // The engine lays the grid out unless it asks for what the native grid does not read.
+        let native = grid::native(&computed, computed.font_size, self.root_size).and_then(|grid| {
+            if items.len() > grid::MAXIMUM_ITEMS {
+                return Err(format!("it has more than {} items", grid::MAXIMUM_ITEMS));
+            }
+            match items.iter().find_map(|item| item["properties"][PLACE].as_str()) {
+                Some(reason) => Err(reason.to_owned()),
+                None => Ok(grid),
+            }
+        });
+        match native {
+            Ok(grid) => {
+                style.extend(grid);
+                for item in &mut items {
+                    let Some(properties) = item["properties"].as_object_mut() else { continue };
+                    properties.shift_remove(SPAN);
+                    if let Some(Value::Object(place)) = properties.shift_remove(PLACE) {
+                        set_style(item, place);
+                    }
+                }
+                Some(node("view", with_style(style), items))
+            }
+            Err(reason) => {
+                self.diagnostics.warn(
+                    "html-grid-fallback",
+                    format!("a grid is laid out as rows of its column tracks: {reason}"),
+                    "Use numbered lines, areas and tracks of a fixed count (no subgrid, masonry, \
+                     named lines or repeat(auto-fill | auto-fit)); see docs/html.md.",
+                );
+                for item in &mut items {
+                    if let Some(properties) = item["properties"].as_object_mut() {
+                        properties.shift_remove(PLACE);
+                    }
+                }
+                self.emulated_grid(&computed, style, items)
+            }
+        }
+    }
+
+    /// A CSS grid with explicit columns, as rows of items in proportion to the column tracks:
+    /// the grids the native grid does not lay out.
+    fn emulated_grid(
+        &mut self,
+        computed: &Computed,
+        mut style: Map<String, Value>,
+        items: Vec<Value>,
+    ) -> Option<Value> {
         let tracks = grid_tracks(computed.get("grid-template-columns").unwrap_or("none"));
         let gap = |name: &str| match computed
             .get(name)
@@ -3850,7 +3929,6 @@ impl<'a> Context<'a> {
             _ => 0.0,
         };
         let (row_gap, column_gap) = (gap("row-gap"), gap("column-gap"));
-        let (items, _) = self.block_children(index);
         // Rows sized in points keep their height; auto, fr and others size to their content.
         let row_heights: Vec<Option<f32>> = computed
             .get("grid-template-rows")
@@ -4596,16 +4674,18 @@ fn image_attribute_length(element: &Element, attribute: &str) -> Option<f32> {
 /// Properties a flex or grid item carries to its container, which removes them.
 const ORDER: &str = "pjOrder";
 const SPAN: &str = "pjGridSpan";
+/// Where a grid item asks to be: its `gridRow` and `gridColumn`, or why the native grid cannot
+/// place it.
+const PLACE: &str = "pjGridPlace";
 
 /// The number of grid columns an item's `grid-column` spans, when more than one: `span N`,
 /// `a / span N`, `a / b` with line numbers, or `1 / -1` for the whole row (64 at most).
 fn grid_span(computed: &Computed) -> Option<usize> {
-    let value = computed.get("grid-column").map(str::to_owned).or_else(|| {
-        computed
-            .get("grid-column-end")
-            .map(|end| format!("{} / {end}", computed.get("grid-column-start").unwrap_or("auto")))
-    })?;
-    let (start, end) = value.split_once('/').map_or((value.as_str(), ""), |(a, b)| (a, b));
+    let (start, end) = (computed.get("grid-column-start"), computed.get("grid-column-end"));
+    if start.is_none() && end.is_none() {
+        return None;
+    }
+    let (start, end) = (start.unwrap_or("auto"), end.unwrap_or("auto"));
     let span_of = |part: &str| part.trim().strip_prefix("span").and_then(|n| n.trim().parse().ok());
     let span = if let Some(span) = span_of(start).or_else(|| span_of(end)) {
         span

@@ -33,6 +33,12 @@ All notable changes are listed here. The format follows
   word. A grid is laid out whole on one page, and holds at most 256 tracks on each axis and
   4096 items. The new style `aspectRatio` gives a box the side it does not set. Native
   documents without them render as before.
+- HTML grids are laid out by the native grid: the compiler writes `grid-template-*`,
+  `grid-template-areas`, `grid-auto-*`, `grid-auto-flow`, gaps and each item's `grid-row`,
+  `grid-column` and `grid-area` (numbered lines, spans and area names) as the native styles, and
+  `aspect-ratio` as `aspectRatio`. A grid with `subgrid`, `masonry`, named lines or
+  `repeat(auto-fill | auto-fit, …)` keeps the former rows of column tracks and is reported as
+  `html-grid-fallback`.
 
 ### Changed
 

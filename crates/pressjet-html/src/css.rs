@@ -839,6 +839,43 @@ pub fn expand(name: &str, value: &str) -> Vec<(String, String)> {
 
             vec![(kind.to_owned(), value.to_owned())]
         }
+        // A grid item's lines, as their longhands, so a later longhand overrides one of them. A
+        // line left out is the start's name when that is a name, and `auto` otherwise.
+        "grid-row" | "grid-column" | "grid-area" => {
+            let lines: Vec<&str> = value.split('/').map(str::trim).collect();
+            let named = |line: &str| {
+                !line.is_empty()
+                    && line != "auto"
+                    && !line.starts_with("span")
+                    && line.parse::<i32>().is_err()
+                    && !line.contains(char::is_whitespace)
+            };
+            let or_name = |index: usize, of: usize| -> String {
+                lines.get(index).map_or_else(
+                    || if named(lines[of]) { lines[of] } else { "auto" }.to_owned(),
+                    |line| (*line).to_owned(),
+                )
+            };
+            if name == "grid-area" {
+                if lines.len() > 4 {
+                    return Vec::new();
+                }
+                vec![
+                    ("grid-row-start".into(), lines[0].to_owned()),
+                    ("grid-column-start".into(), or_name(1, 0)),
+                    ("grid-row-end".into(), or_name(2, 0)),
+                    ("grid-column-end".into(), or_name(3, 1.min(lines.len() - 1))),
+                ]
+            } else {
+                if lines.len() > 2 {
+                    return Vec::new();
+                }
+                vec![
+                    (format!("{name}-start"), lines[0].to_owned()),
+                    (format!("{name}-end"), or_name(1, 0)),
+                ]
+            }
+        }
         "grid-column-gap" => vec![("column-gap".into(), value.into())],
         "grid-row-gap" => vec![("row-gap".into(), value.into())],
         "place-items" => vec![("align-items".into(), parts.first().cloned().unwrap_or_default())],
