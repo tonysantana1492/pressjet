@@ -3537,6 +3537,82 @@ mod chromium_parity {
     }
 
     #[test]
+    fn a_nested_automatic_table_short_of_room_wraps_instead_of_overflowing() {
+        let inner = auto_table(
+            "inner",
+            vec![auto_row(vec![
+                auto_cell("x", 0, "inner a"),
+                auto_cell("wide", 1, "this inner cell holds a long sentence that must wrap"),
+            ])],
+        );
+        let holder = json!({
+            "type": "view",
+            "properties": { "id": "holder", "role": "cell", "sharedColumn": 1,
+                "style": { "padding": 4 } },
+            "children": [inner],
+        });
+        let outer = auto_table("outer", vec![auto_row(vec![auto_cell("y", 0, "outer"), holder])]);
+        let frames = named_frames(&auto_document(180.0, outer));
+        let (wide, wide_lines) = &frames["wide"];
+
+        // The outer column is no wider than its room allows: the inner table's narrowest content
+        // is its columns' narrowest, not its widest.
+        assert!((frames["outer"].0 - 180.0).abs() < 0.01, "{}", frames["outer"].0);
+        assert!(
+            (frames["y"].0 + frames["holder"].0 - 180.0).abs() < 0.01,
+            "{} {}",
+            frames["y"].0,
+            frames["holder"].0
+        );
+        assert!(frames["inner"].0 <= frames["holder"].0 - 8.0 + 0.01, "{}", frames["inner"].0);
+        assert!(wide_lines.len() > 1, "{wide_lines:?}");
+        for line in wide_lines {
+            assert!(*line <= wide - 8.0 + 0.01, "{line} in {wide}");
+        }
+    }
+
+    #[test]
+    fn an_automatic_table_in_a_box_no_narrower_than_its_content_reports_its_narrowest() {
+        // A flex item with `minWidth: "auto"` is no narrower than its content's min-content:
+        // the table's narrowest content, not its widest, so the item still shrinks to its room.
+        let inner = auto_table(
+            "inner",
+            vec![auto_row(vec![
+                auto_cell("x", 0, "inner a"),
+                auto_cell("wide", 1, "this inner cell holds a long sentence that must wrap"),
+            ])],
+        );
+        let item = json!({ "type": "view", "properties": { "id": "item",
+            "style": { "minWidth": "auto" } }, "children": [inner] });
+        let side = json!({ "type": "view", "properties": { "id": "side",
+            "style": { "width": 40, "minWidth": 40 } }, "children": [] });
+        let row = json!({ "type": "view", "properties": { "id": "row",
+            "style": { "flexDirection": "row" } }, "children": [side, item] });
+        let frames = named_frames(&auto_document(180.0, row));
+        let (wide, wide_lines) = &frames["wide"];
+
+        assert!((frames["item"].0 - 140.0).abs() < 0.01, "{}", frames["item"].0);
+        assert!(frames["inner"].0 <= 140.01, "{}", frames["inner"].0);
+        assert!(wide_lines.len() > 1, "{wide_lines:?}");
+        for line in wide_lines {
+            assert!(*line <= wide - 8.0 + 0.01, "{line} in {wide}");
+        }
+    }
+
+    #[test]
+    fn a_nested_html_table_on_a_narrow_page_wraps_inside_the_page() {
+        let html = "<!doctype html><style>@page { size: 200pt 400pt; margin: 10pt }
+               body { margin: 0; font: 10pt Helvetica }</style>
+             <table><tr><td>outer</td><td><table><tr><td>inner a</td>
+               <td>this inner cell holds a long sentence that must wrap in a narrow page</td>
+             </tr></table></td></tr></table>";
+        let findings = findings(html);
+
+        assert!(!findings.iter().any(|finding| finding.contains("outside_page")), "{findings:#?}");
+        assert!(pages(html)[0].len() > 2, "{:#?}", pages(html));
+    }
+
+    #[test]
     fn an_unbreakable_word_wider_than_the_table_overflows_it() {
         // Helvetica's M is 0.833 em: 24 of them at 20 pt are 399.84 pt, one word.
         let word = "M".repeat(24);

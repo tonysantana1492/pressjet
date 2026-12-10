@@ -821,6 +821,8 @@ pub struct Node {
     /// `autoTableColumns`): the narrowest and widest content of each column, measured once and
     /// shared by the copies pagination makes.
     pub(super) auto_table: Option<Rc<super::table_auto::AutoTable>>,
+    /// Whether this node or a descendant is an automatic table.
+    pub(super) has_auto_table: bool,
     /// How many shared columns a cell spans, from its `columnSpan`.
     pub(super) span: u8,
     /// A box in the page's margin, as `@page` margin boxes are: laid out on the page's own
@@ -1790,6 +1792,16 @@ impl<'a> Builder<'a> {
         let mut table_cell = super::table_tags::Cell::read(properties, role)
             .map_err(|(reason, suffix)| self.at(reason, &format!("/properties{suffix}")))?;
 
+        let auto_table = match properties.get("autoTableColumns") {
+            None | Some(Value::Bool(false)) => None,
+            Some(Value::Bool(true)) => Some(Rc::default()),
+            Some(_) => {
+                return Err(
+                    self.at("autoTableColumns is true or false", "/properties/autoTableColumns")
+                );
+            }
+        };
+
         let mut node = Node {
             id,
             kind: match kind {
@@ -1841,14 +1853,8 @@ impl<'a> Builder<'a> {
                     );
                 }
             },
-            auto_table: match properties.get("autoTableColumns") {
-                None | Some(Value::Bool(false)) => None,
-                Some(Value::Bool(true)) => Some(Rc::default()),
-                Some(_) => {
-                    return Err(self
-                        .at("autoTableColumns is true or false", "/properties/autoTableColumns"));
-                }
-            },
+            has_auto_table: auto_table.is_some(),
+            auto_table,
             span: column_span.map_or(1, |span| span.get().min(255) as u8),
             page_margin: flag("pageMargin").unwrap_or(false),
             shared_column: properties
@@ -2104,6 +2110,7 @@ impl<'a> Builder<'a> {
                     }
                     node.paged_flags |= child.paged_flags & !super::paged::FOOTNOTE_AREA;
                     node.has_table_grid |= child.has_table_grid;
+                    node.has_auto_table |= child.has_auto_table;
                     node.children.push_back(child);
                 }
 

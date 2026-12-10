@@ -505,9 +505,11 @@ struct Pass<'a> {
     /// Taffy ids in the order the nodes are visited, which the frame assignment repeats.
     order: Vec<NodeId>,
     windowed: bool,
-    /// Whether an automatic table without a width is given its measured one (see
-    /// [`super::table_auto::width`]); not while that width is being measured.
-    fit_tables: bool,
+    /// The automatic table whose own width this pass measures, so it is not given one.
+    unpinned: Option<&'a Node>,
+    /// Whether the pass measures min-content: an automatic table without a width then takes its
+    /// narrowest content, as its min-content contribution, instead of its widest.
+    min_content: bool,
 }
 
 /// The children a pass lays out.
@@ -534,10 +536,21 @@ impl<'a> Pass<'a> {
             let end = laid_out(node, self.windowed);
             let mut children = Vec::with_capacity(end);
             if let Some(table) = &node.auto_table
-                && self.fit_tables
                 && style.size.width == Dimension::auto()
+                && !self.unpinned.is_some_and(|unpinned| std::ptr::eq(unpinned, node))
             {
-                style.size.width = length(super::table_auto::width(node, table));
+                let width = super::table_auto::width(node, table, self.min_content);
+                style.size.width = length(width);
+            }
+            // A box no narrower than its content (`minWidth: "auto"`) would take that from the
+            // automatic tables in it at the widest content they are given as their width: it is
+            // measured instead, with each table at its narrowest, as a browser measures it.
+            if node.has_auto_table
+                && !self.min_content
+                && style.min_size.width == LengthPercentageAuto::auto()
+            {
+                let least = measure_width(node, AvailableSpace::MinContent, None, true);
+                style.min_size.width = length(least);
             }
             let shared = node
                 .shared_columns
@@ -547,6 +560,7 @@ impl<'a> Pass<'a> {
                 table.columns.get_or_init(|| super::table_auto::columns(node)).clone()
             });
 
+            let min_content = self.min_content;
             for child in node.children.iter().take(end) {
                 let row = child.kind == Kind::View && child.table_grid.is_none();
                 children.push(match (&shared, &table) {
@@ -558,7 +572,15 @@ impl<'a> Pass<'a> {
                         }
                     })?,
                     (_, Some(columns)) if row => self.add_row(child, |cell, style| {
-                        super::table_auto::size_cell(cell, columns, style)
+                        super::table_auto::size_cell(cell, columns, style);
+                        // At min-content each cell starts from its narrowest content, as a
+                        // table's narrowest is its columns' narrowest; from its widest, flexbox
+                        // would shrink the cells only part of the way.
+                        if min_content
+                            && let Some((least, _)) = super::table_auto::spanned(cell, columns)
+                        {
+                            style.flex_basis = length(least);
+                        }
                     })?,
                     _ => self.add(child, taffy_style(&child.style))?,
                 });
@@ -650,23 +672,32 @@ fn shared_widths(node: &Node) -> Rc<[f32]> {
 /// The width a node takes laid out in `space` across: its narrowest content for `MinContent`,
 /// its widest for `MaxContent`.
 pub(super) fn content_width(node: &Node, space: AvailableSpace) -> f32 {
-    measure_width(node, space, true)
+    measure_width(node, space, None, false)
 }
 
 /// The widest content of an automatic table, as its `width`: its content box's when its style
 /// sizes the content box. The table is laid out as it is, but for the width the measurement
 /// itself is finding.
-pub(super) fn table_width(table: &Node) -> f32 {
-    measure_width(table, AvailableSpace::MaxContent, false)
+pub(super) fn table_width(table: &Node, space: AvailableSpace) -> f32 {
+    measure_width(table, space, Some(table), true)
 }
 
-fn measure_width(node: &Node, space: AvailableSpace, fit_tables: bool) -> f32 {
+/// The width `node` takes laid out in `space`, all its children laid out, with `unpinned` (an
+/// automatic table) left to find its own width: its border box's, or, for `own_box`, the box its
+/// style sizes.
+fn measure_width(
+    node: &Node,
+    space: AvailableSpace,
+    unpinned: Option<&Node>,
+    own_box: bool,
+) -> f32 {
     let mut pass = Pass {
         tree: TaffyTree::new(),
         leaves: Vec::new(),
         order: Vec::new(),
         windowed: false,
-        fit_tables,
+        unpinned,
+        min_content: space == AvailableSpace::MinContent,
     };
     pass.tree.disable_rounding();
 
@@ -691,7 +722,7 @@ fn measure_width(node: &Node, space: AvailableSpace, fit_tables: bool) -> f32 {
     });
 
     let Ok(layout) = measured.and_then(|()| pass.tree.layout(id)) else { return 0.0 };
-    if !fit_tables && node.style.content_box {
+    if own_box && node.style.content_box {
         let (padding, border) = (layout.padding, layout.border);
         layout.size.width - padding.left - padding.right - border.left - border.right
     } else {
@@ -977,8 +1008,14 @@ fn run_pass(
         } else {
             TaffyTree::new()
         };
-        let mut pass =
-            Pass { tree, leaves: Vec::new(), order: Vec::new(), windowed, fit_tables: true };
+        let mut pass = Pass {
+            tree,
+            leaves: Vec::new(),
+            order: Vec::new(),
+            windowed,
+            unpinned: None,
+            min_content: false,
+        };
 
         pass.tree.disable_rounding();
 

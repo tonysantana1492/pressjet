@@ -18,23 +18,31 @@ use super::tree::Node;
 pub(super) struct AutoTable {
     /// The narrowest and widest content of each column (see [`columns`]).
     pub(super) columns: OnceCell<Rc<[(f32, f32)]>>,
-    /// The table's width when its style gives none (see [`width`]).
-    width: OnceCell<f32>,
+    /// The table's narrowest and widest content, for a style that gives no width (see
+    /// [`width`]).
+    least: OnceCell<f32>,
+    most: OnceCell<f32>,
 }
 
 /// The width of an automatic table whose style gives none: its widest content, so that,
 /// limited by its `maxWidth`, it is as wide as its content up to its room, as a browser sizes
-/// a table with `width: auto`. It is measured from every row, once for the table, so a pass
-/// over each page does not measure the table's content again.
-pub(super) fn width(table: &Node, measured: &AutoTable) -> f32 {
-    *measured.width.get_or_init(|| super::engine::table_width(table))
+/// a table with `width: auto`; or, where its narrowest content is measured (`least`), that.
+/// Each is measured from every row, once for the table, so a pass over each page does not
+/// measure the table's content again.
+pub(super) fn width(table: &Node, measured: &AutoTable, least: bool) -> f32 {
+    let (width, space) = if least {
+        (&measured.least, AvailableSpace::MinContent)
+    } else {
+        (&measured.most, AvailableSpace::MaxContent)
+    };
+    *width.get_or_init(|| super::engine::table_width(table, space))
 }
 
 /// The narrowest and widest content of each column of `table` (min-content, max-content), from
 /// every cell that spans one column, as a browser's automatic table layout measures them. Each
 /// cell is measured once: the result is kept for the table (see [`AutoTable`]), so the cost
-/// grows with the number of cells, not with cells times pages. Only the table's own cells count: a table nested in a cell measures
-/// its own columns when the cell is measured.
+/// grows with the number of cells, not with cells times pages. Only the table's own cells
+/// count: a table nested in a cell measures its own columns when the cell is measured.
 pub(super) fn columns(table: &Node) -> Rc<[(f32, f32)]> {
     let mut columns: Vec<(f32, f32)> = Vec::new();
 
@@ -61,14 +69,7 @@ pub(super) fn columns(table: &Node) -> Rc<[(f32, f32)]> {
 /// Starting from the widest content, growing by it and shrinking by the part above the
 /// narrowest, with the narrowest as the least, flexbox gives exactly that in either case.
 pub(super) fn size_cell(cell: &Node, columns: &[(f32, f32)], style: &mut taffy::Style) {
-    let Some(first) = cell.shared_column.map(usize::from) else { return };
-    let end = (first + usize::from(cell.span)).min(columns.len());
-    let Some(spanned) = columns.get(first..end).filter(|spanned| !spanned.is_empty()) else {
-        return;
-    };
-    let (least, most) = spanned
-        .iter()
-        .fold((0.0, 0.0), |(least, most), (narrowest, widest)| (least + narrowest, most + widest));
+    let Some((least, most)) = spanned(cell, columns) else { return };
 
     // Flexbox gives out only part of the room when the factors sum to less than one, so the
     // shrink factors are scaled up together; their proportions are what count.
@@ -77,4 +78,18 @@ pub(super) fn size_cell(cell: &Node, columns: &[(f32, f32)], style: &mut taffy::
     style.flex_grow = most;
     style.flex_shrink = if most > 0.0 { SCALE * (most - least) / most } else { 0.0 };
     style.min_size.width = length(least);
+}
+
+/// The narrowest and widest content of the columns a table cell spans, together; `None` for a
+/// cell in no measured column.
+pub(super) fn spanned(cell: &Node, columns: &[(f32, f32)]) -> Option<(f32, f32)> {
+    let first = cell.shared_column.map(usize::from)?;
+    let end = (first + usize::from(cell.span)).min(columns.len());
+    let spanned = columns.get(first..end).filter(|spanned| !spanned.is_empty())?;
+
+    Some(
+        spanned.iter().fold((0.0, 0.0), |(least, most), (narrowest, widest)| {
+            (least + narrowest, most + widest)
+        }),
+    )
 }
