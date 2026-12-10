@@ -12,6 +12,12 @@ All notable changes are listed here. The format follows
   `lineMetrics: "pixel"`, which the HTML compiler sets, each font's ascent, descent and line gap
   are rounded to whole CSS pixels before they set a line's height and where its text sits.
   Native documents keep the fonts' own metrics (`"font"`, the default) and render as before.
+- HTML tables have Chromium's column widths: through the new view property
+  `autoTableColumns`, which the HTML compiler sets for a `table-layout: auto` table without
+  column widths, each column is measured at its narrowest and widest content and shares the
+  table's width as Chromium's automatic table layout shares it. A table without a width is as
+  wide as its content up to its room, and a word wider than the table overflows it instead of
+  being cut. Native documents without the property render as before.
 
 ### Changed
 

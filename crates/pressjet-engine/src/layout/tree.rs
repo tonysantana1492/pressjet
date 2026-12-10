@@ -550,6 +550,7 @@ pub(crate) fn properties_of(kind: &str) -> Option<&'static [&'static str]> {
             "tableColumns",
             "sharedColumns",
             "sharedColumn",
+            "autoTableColumns",
             "pageMargin",
             "keepWithNext",
             "role",
@@ -760,6 +761,9 @@ pub(super) struct ImageLink {
     pub label: String,
 }
 
+/// Something measured once for a node and shared by the copies pagination makes of it.
+pub(super) type Measured<T> = Rc<std::cell::OnceCell<Rc<[T]>>>;
+
 #[derive(Clone)]
 pub struct Node {
     /// The node's place in the order the request was read, which names it in a layout report.
@@ -810,9 +814,15 @@ pub struct Node {
     pub(super) has_table_grid: bool,
     /// Set on a view whose rows share content-sized columns: the width of each, measured once
     /// for every row and shared by the copies pagination makes.
-    pub(super) shared_columns: Option<Rc<std::cell::OnceCell<Rc<[f32]>>>>,
+    pub(super) shared_columns: Option<Measured<f32>>,
     /// The shared column a child of such a row sits in.
     pub(super) shared_column: Option<u8>,
+    /// Set on a view whose rows' cells are sized by automatic table layout (its
+    /// `autoTableColumns`): the narrowest and widest content of each column, measured once and
+    /// shared by the copies pagination makes.
+    pub(super) auto_table: Option<Rc<super::table_auto::AutoTable>>,
+    /// How many shared columns a cell spans, from its `columnSpan`.
+    pub(super) span: u8,
     /// A box in the page's margin, as `@page` margin boxes are: laid out on the page's own
     /// geometry and drawn unscaled when the page's content shrinks to fit.
     pub(crate) page_margin: bool,
@@ -1831,6 +1841,15 @@ impl<'a> Builder<'a> {
                     );
                 }
             },
+            auto_table: match properties.get("autoTableColumns") {
+                None | Some(Value::Bool(false)) => None,
+                Some(Value::Bool(true)) => Some(Rc::default()),
+                Some(_) => {
+                    return Err(self
+                        .at("autoTableColumns is true or false", "/properties/autoTableColumns"));
+                }
+            },
+            span: column_span.map_or(1, |span| span.get().min(255) as u8),
             page_margin: flag("pageMargin").unwrap_or(false),
             shared_column: properties
                 .get("sharedColumn")

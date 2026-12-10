@@ -4544,6 +4544,61 @@ mod tests {
     }
 
     #[test]
+    fn an_auto_table_asks_for_automatic_columns() {
+        let (body, _) = compiled(
+            "<table style='margin: 6px auto'><tr><td>a</td><td>a longer cell</td></tr></table>",
+        );
+        let tables = all(&body, &|node| node["properties"]["role"] == "table");
+        let table = tables[0];
+
+        assert_eq!(table["properties"]["autoTableColumns"], json!(true));
+        let style = &table["properties"]["style"];
+        // Centred by its auto margins, as wide as its content up to its room.
+        assert_eq!(style["alignSelf"], json!("center"), "{style}");
+        assert_eq!(style["maxWidth"], json!("100%"), "{style}");
+        assert!(style.get("marginTop").is_none(), "{style}");
+        let cells = all(&body, &|node| node["properties"]["role"] == "cell");
+        let columns: Vec<_> =
+            cells.iter().map(|cell| &cell["properties"]["sharedColumn"]).collect();
+        assert_eq!(columns, [&json!(0), &json!(1)]);
+
+        // The table sits in a column that does not stretch it and keeps its vertical margins.
+        let holders = all(&body, &|node| {
+            node["children"].as_array().is_some_and(|children| {
+                children.iter().any(|child| child["properties"]["role"] == "table")
+            })
+        });
+        let holder = &holders[0]["properties"]["style"];
+        assert_eq!(holder["display"], json!("flex"), "{holder}");
+        assert_eq!(holder["flexDirection"], json!("column"), "{holder}");
+        assert_eq!(holder["marginTop"], json!(4.5), "{holder}");
+        assert_eq!(holder["marginBottom"], json!(4.5), "{holder}");
+
+        // A table with a width keeps it, and still sizes its columns by their content.
+        let (body, _) = compiled("<table style='width: 400px'><tr><td>a</td></tr></table>");
+        let tables = all(&body, &|node| node["properties"]["role"] == "table");
+        assert_eq!(tables[0]["properties"]["autoTableColumns"], json!(true));
+        assert!(tables[0]["properties"]["style"].get("alignSelf").is_none());
+    }
+
+    #[test]
+    fn a_table_with_fixed_layout_or_column_widths_keeps_its_tracks() {
+        for html in [
+            "<table style='table-layout: fixed; width: 300px'><tr><td>a</td><td>b</td></tr></table>",
+            "<table><tr><td style='width: 50px'>a</td><td>b</td></tr></table>",
+            "<table><tr><td width='40'>a</td><td>b</td></tr></table>",
+        ] {
+            let (body, _) = compiled(html);
+            let tables = all(&body, &|node| node["properties"]["role"] == "table");
+            assert!(tables[0]["properties"].get("autoTableColumns").is_none(), "{html}");
+            let style = &tables[0]["properties"]["style"];
+            assert!(style.get("alignSelf").is_none(), "{html}: {style}");
+            let cells = all(&body, &|node| node["properties"]["role"] == "cell");
+            assert!(cells.iter().all(|cell| cell["properties"].get("sharedColumn").is_none()));
+        }
+    }
+
+    #[test]
     fn the_compiled_document_asks_for_pixel_line_metrics() {
         let (body, _) = compiled("<p>x</p>");
 

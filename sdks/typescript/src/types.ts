@@ -497,6 +497,8 @@ export interface ViewProperties extends TaggedBlockProperties {
   sharedColumns?: boolean;
   /** The content-sized column this child of a row sits in, 0 to 255. */
   sharedColumn?: number;
+  /** Sizes the columns of this view's rows by their narrowest and widest content, as Chromium's automatic table layout does. */
+  autoTableColumns?: boolean;
   /** Column tracks for a group of table rows. Requires `wrap: false`. */
   tableColumns?: readonly (number | `${number}pt` | `${number}%`)[];
 }

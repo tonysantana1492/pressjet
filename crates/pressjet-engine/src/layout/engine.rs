@@ -160,8 +160,10 @@ fn is_set(value: Option<Length>) -> bool {
     matches!(value, Some(Length::Points(_) | Length::Fraction(_)))
 }
 
-/// Whether the child's width is fixed before its content is known: set, or stretched across a
-/// column. Only then can its height not depend on children a pass leaves out.
+/// Whether the child's width is fixed before its content is known: set, stretched across a
+/// column, or an automatic table's, which is measured once from its first cells (see
+/// [`super::table_auto::width`]). Only then can its height not depend on children a pass
+/// leaves out.
 fn width_is_settled(child: &Node, parent: &Style) -> bool {
     let block = parent.display == Flow::Block && !child.style.absolute;
     let stretched = parent.direction == Direction::Column
@@ -174,6 +176,7 @@ fn width_is_settled(child: &Node, parent: &Style) -> bool {
 
     is_set(child.style.width)
         || stretched
+        || child.auto_table.is_some()
         || (block
             && child.style.width.is_none()
             && !auto_margins
@@ -502,6 +505,11 @@ struct Pass<'a> {
     /// Taffy ids in the order the nodes are visited, which the frame assignment repeats.
     order: Vec<NodeId>,
     windowed: bool,
+    /// Whether an automatic table without a width is given its measured one (see
+    /// [`super::table_auto::width`]); not while that width is being measured.
+    fit_tables: bool,
+    /// How many children the first container added lays out, when not all of them.
+    first_children: Option<usize>,
 }
 
 /// The children a pass lays out.
@@ -525,18 +533,38 @@ impl<'a> Pass<'a> {
             let children = self.grid_children(node, grid)?;
             self.tree.new_with_children(style, &children)
         } else {
-            let end = laid_out(node, self.windowed);
+            let end = self
+                .first_children
+                .take()
+                .map_or_else(|| laid_out(node, self.windowed), |end| end.min(node.children.len()));
             let mut children = Vec::with_capacity(end);
+            if let Some(table) = &node.auto_table
+                && self.fit_tables
+                && style.size.width == Dimension::auto()
+            {
+                style.size.width = length(super::table_auto::width(node, table));
+            }
             let shared = node
                 .shared_columns
                 .as_ref()
                 .map(|widths| widths.get_or_init(|| shared_widths(node)).clone());
+            let table = node.auto_table.as_ref().map(|table| {
+                table.columns.get_or_init(|| super::table_auto::columns(node)).clone()
+            });
 
             for child in node.children.iter().take(end) {
-                children.push(match &shared {
-                    Some(widths) if child.kind == Kind::View && child.table_grid.is_none() => {
-                        self.add_row(child, widths)?
-                    }
+                let row = child.kind == Kind::View && child.table_grid.is_none();
+                children.push(match (&shared, &table) {
+                    (Some(widths), _) if row => self.add_row(child, |cell, style| {
+                        if let Some(width) =
+                            cell.shared_column.and_then(|column| widths.get(column as usize))
+                        {
+                            style.flex_basis = length(*width);
+                        }
+                    })?,
+                    (_, Some(columns)) if row => self.add_row(child, |cell, style| {
+                        super::table_auto::size_cell(cell, columns, style)
+                    })?,
                     _ => self.add(child, taffy_style(&child.style))?,
                 });
             }
@@ -550,9 +578,14 @@ impl<'a> Pass<'a> {
         Ok(id)
     }
 
-    /// A row whose children in shared columns all start at the column's shared width, so the
-    /// column lines up from row to row as a grid track does.
-    fn add_row(&mut self, row: &'a Node, widths: &[f32]) -> Result<NodeId, String> {
+    /// A row of a table whose cells `size` sizes from the table's columns: to a shared column's
+    /// width, so the column lines up from row to row as a grid track does, or by automatic
+    /// table layout.
+    fn add_row(
+        &mut self,
+        row: &'a Node,
+        size: impl Fn(&Node, &mut TaffyStyle),
+    ) -> Result<NodeId, String> {
         let slot = self.order.len();
         self.order.push(NodeId::new(0));
 
@@ -561,9 +594,7 @@ impl<'a> Pass<'a> {
 
         for cell in row.children.iter().take(end) {
             let mut style = taffy_style(&cell.style);
-            if let Some(width) = cell.shared_column.and_then(|column| widths.get(column as usize)) {
-                style.flex_basis = length(*width);
-            }
+            size(cell, &mut style);
             children.push(self.add(cell, style)?);
         }
 
@@ -615,21 +646,44 @@ fn shared_widths(node: &Node) -> Rc<[f32]> {
         if widths.len() <= column {
             widths.resize(column + 1, 0.0);
         }
-        widths[column] = widths[column].max(max_content_width(cell));
+        widths[column] = widths[column].max(content_width(cell, AvailableSpace::MaxContent));
     }
 
     widths.into()
 }
 
-/// The width a node takes when nothing limits it.
-fn max_content_width(node: &Node) -> f32 {
-    let mut pass =
-        Pass { tree: TaffyTree::new(), leaves: Vec::new(), order: Vec::new(), windowed: false };
+/// The width a node takes laid out in `space` across: its narrowest content for `MinContent`,
+/// its widest for `MaxContent`.
+pub(super) fn content_width(node: &Node, space: AvailableSpace) -> f32 {
+    measure_width(node, space, true, None)
+}
+
+/// The widest content of an automatic table, from its first `rows` rows, as its `width`: its
+/// content box's when its style sizes the content box. The table is laid out as it is, but for
+/// the width the measurement itself is finding.
+pub(super) fn table_width(table: &Node, rows: usize) -> f32 {
+    measure_width(table, AvailableSpace::MaxContent, false, Some(rows))
+}
+
+fn measure_width(
+    node: &Node,
+    space: AvailableSpace,
+    fit_tables: bool,
+    first_children: Option<usize>,
+) -> f32 {
+    let mut pass = Pass {
+        tree: TaffyTree::new(),
+        leaves: Vec::new(),
+        order: Vec::new(),
+        windowed: false,
+        fit_tables,
+        first_children,
+    };
     pass.tree.disable_rounding();
 
     let Ok(id) = pass.add(node, taffy_style(&node.style)) else { return 0.0 };
     let leaves = &pass.leaves;
-    let space = Size { width: AvailableSpace::MaxContent, height: AvailableSpace::MaxContent };
+    let space = Size { width: space, height: AvailableSpace::MaxContent };
     let measured = pass.tree.compute_layout_with_measure(id, space, |input, _, context, style| {
         compute_leaf_layout(
             input,
@@ -647,9 +701,12 @@ fn max_content_width(node: &Node) -> f32 {
         )
     });
 
-    match measured {
-        Ok(()) => pass.tree.layout(id).map_or(0.0, |layout| layout.size.width),
-        Err(_) => 0.0,
+    let Ok(layout) = measured.and_then(|()| pass.tree.layout(id)) else { return 0.0 };
+    if first_children.is_some() && node.style.content_box {
+        let (padding, border) = (layout.padding, layout.border);
+        layout.size.width - padding.left - padding.right - border.left - border.right
+    } else {
+        layout.size.width
     }
 }
 
@@ -931,7 +988,14 @@ fn run_pass(
         } else {
             TaffyTree::new()
         };
-        let mut pass = Pass { tree, leaves: Vec::new(), order: Vec::new(), windowed };
+        let mut pass = Pass {
+            tree,
+            leaves: Vec::new(),
+            order: Vec::new(),
+            windowed,
+            fit_tables: true,
+            first_children: None,
+        };
 
         pass.tree.disable_rounding();
 

@@ -394,6 +394,9 @@ class ViewProperties(BlockProperties, total=False):
     that column across every row."""
     sharedColumn: int
     """The content-sized column this child of a row sits in, 0 to 255."""
+    autoTableColumns: bool
+    """Sizes the columns of this view's rows by their narrowest and widest content, as
+    Chromium's automatic table layout does."""
     keepTogether: bool
     level: int
     """A heading's level, 1 to 6."""

@@ -290,6 +290,9 @@ type Properties struct {
 	Columns int `json:"columns,omitempty"`
 	// TableColumns are a table's columns, left to right, sent as its "columns" property.
 	TableColumns []TableColumn `json:"-"`
+	// AutoTableColumns sizes the columns of a view's rows by their narrowest and widest
+	// content, as Chromium's automatic table layout does.
+	AutoTableColumns *bool `json:"autoTableColumns,omitempty"`
 	// Rows are a table's rows, each a list of one cell per column: a string, a number, nil for
 	// an empty cell, or a block *Node.
 	Rows [][]any `json:"rows,omitempty"`
@@ -502,8 +505,11 @@ type ViewProps struct {
 	Break           *bool
 	KeepTogether    *bool
 	KeepWithNext    *bool
-	Role            Role
-	Level           int
+	// AutoTableColumns sizes the columns of the view's rows by their narrowest and widest
+	// content, as Chromium's automatic table layout does.
+	AutoTableColumns *bool
+	Role             Role
+	Level            int
 	// Lang is the language of this view's text, such as es; Style.Hyphens "auto" divides words by
 	// it.
 	Lang string
@@ -695,7 +701,8 @@ func View(props ViewProps, nodes ...any) *Node {
 			Style: props.Style, Fixed: props.Fixed, HideOnFirstPage: props.HideOnFirstPage,
 			Wrap: props.Wrap, Break: props.Break,
 			KeepTogether: props.KeepTogether, KeepWithNext: props.KeepWithNext,
-			Role: props.Role, Level: props.Level, Lang: props.Lang, Alt: props.Alt, ID: props.ID,
+			AutoTableColumns: props.AutoTableColumns,
+			Role:             props.Role, Level: props.Level, Lang: props.Lang, Alt: props.Alt, ID: props.ID,
 		},
 		Children: children(nodes),
 	}

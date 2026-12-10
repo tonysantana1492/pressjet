@@ -20,6 +20,7 @@ final class View extends Node
         'pageMargin',
         'sharedColumns',
         'sharedColumn',
+        'autoTableColumns',
         'keepWithNext',
         'role',
         'level',

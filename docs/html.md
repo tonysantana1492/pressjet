@@ -256,9 +256,14 @@ starting at the same word, in all five documents. Over HTTP (median of 7 request
 lease took 53.22 ms from the same HTML against 284.11 ms in Gotenberg, and the 47-page lease
 116.16 ms against 405.55 ms, with a peak of 22.44 MiB against 569.25 MiB.
 
-For automatic table columns, PressJet estimates a shared width from text and declared
-inline image widths or width limits. Chromium measures intrinsic content, so column widths
-and table page breaks can differ.
+A `table-layout: auto` table whose columns have no stated width (no `width` on a cell, no
+`width` attribute, no `rowspan`) is sized as Chromium sizes it: the compiled table sets
+`autoTableColumns`, and each column takes its widest content when it fits, or gives up room
+by how much wider than its longest word it is when it does not. Without a width, the table is
+as wide as its content up to the room it has. A word wider than the table overflows it, and
+the page shrinks to fit. Other tables (fixed layout, stated column widths, or cells that span
+rows) estimate a shared width from text and declared inline image widths or width limits, so
+their column widths and page breaks can differ from Chromium's.
 
 Inline images with baseline alignment reserve space below the line according to the
 containing font and line height. This covers the line spacing of thumbnails next to

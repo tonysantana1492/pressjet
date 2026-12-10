@@ -320,6 +320,7 @@ function field(array $properties): Field
  *     endnoteArea?: bool,
  *     level?: int|null,
  *     tableColumns?: list<int|float|string>|null,
+ *     autoTableColumns?: bool|null,
  *     lang?: string|null,
  *     headerScope?: 'row'|'column'|'both'|null,
  *     columnSpan?: int|null,
@@ -330,7 +331,8 @@ function field(array $properties): Field
  *     id?: string|null,
  * } $properties `fixed` repeats the node on every page its parent spans (`hideOnFirstPage`
  *              leaves it off the first of them), `wrap: false` keeps it on one page, `break` starts it on a new page, `keepWithNext` allows no
- *              page break before the next node. `role` places it in the structure of a
+ *              page break before the next node. `autoTableColumns` sizes the columns of the
+ *              view's rows as Chromium's automatic table layout does. `role` places it in the structure of a
  *              tagged (PDF/UA) document (`artifact` leaves decoration out), with `level` (1 to
  *              6) for a heading and `alt` for a figure. `id` (`^[A-Za-z0-9_.:-]{1,64}$`) is a
  *              unique name the layout report lists in its anchors.

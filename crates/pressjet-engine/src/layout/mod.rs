@@ -18,6 +18,7 @@ mod paint;
 mod shadow;
 pub mod style;
 mod table;
+mod table_auto;
 mod table_grid;
 pub(crate) use table_grid::column_units as table_column_units;
 mod table_tags;
@@ -2902,8 +2903,9 @@ mod chromium_parity {
 
     #[test]
     fn a_padded_table_cell_that_wraps_fits_in_its_row() {
-        // A doctype keeps the table in the body's font: without one, Chromium resets it.
-        let html = "<!doctype html><style>@page { size: A5 }
+        // A doctype keeps the table in the body's font: without one, Chromium resets it. On an
+        // A6 page Chromium wraps the second and third columns (on A5 every cell fits one line).
+        let html = "<!doctype html><style>@page { size: 105mm 148mm }
                body { margin: 0; font: 9.5pt/1.55 Archivo, sans-serif }
                table { width: 100%; border-collapse: collapse }
                td { padding: 3.5pt 5pt; border-bottom: 0.5pt solid #e5e5e5; vertical-align: top }</style>
@@ -2920,7 +2922,8 @@ mod chromium_parity {
         );
         // The cell wraps, so its row is two lines tall and the next row starts below both.
         let pages = pages(html);
-        assert_eq!(pages[0][1], "termination", "{pages:#?}");
+        assert!(pages[0][1].starts_with("termination |"), "{pages:#?}");
+        assert!(pages[0][2].starts_with("E-401"), "{pages:#?}");
     }
 
     #[test]
@@ -3375,5 +3378,228 @@ mod chromium_parity {
 
         assert!(ascent + descent > 0.0, "{ascent} {descent}");
         assert!(gap >= 0.0, "{gap}");
+    }
+
+    /// A table cell: a text in `column` of an automatic table, 4 pt of padding.
+    fn auto_cell(id: &str, column: u8, text: &str) -> serde_json::Value {
+        json!({
+            "type": "text",
+            "properties": {
+                "id": id, "role": "cell", "sharedColumn": column,
+                "style": { "fontFamily": "Helvetica", "fontSize": 10, "padding": 4 },
+            },
+            "children": [text],
+        })
+    }
+
+    fn auto_row(cells: Vec<serde_json::Value>) -> serde_json::Value {
+        json!({
+            "type": "view",
+            "properties": { "role": "row", "style": { "flexDirection": "row" } },
+            "children": cells,
+        })
+    }
+
+    /// An automatic table with `rows`, as wide as its content up to its room, styled as the
+    /// HTML compiler styles one.
+    fn auto_table(id: &str, rows: Vec<serde_json::Value>) -> serde_json::Value {
+        json!({
+            "type": "view",
+            "properties": {
+                "id": id, "role": "table", "autoTableColumns": true,
+                "style": { "alignSelf": "flex-start", "maxWidth": "100%" },
+            },
+            "children": rows,
+        })
+    }
+
+    /// `table` in a box `width` points wide, on an A4 page.
+    fn auto_document(width: f32, table: serde_json::Value) -> serde_json::Value {
+        let room = json!({ "type": "view", "properties": { "style": { "width": width } },
+            "children": [table] });
+        let page = json!({ "type": "page", "properties": { "size": "A4" }, "children": [room] });
+        json!({ "type": "document", "properties": {}, "children": [page] })
+    }
+
+    /// Each named node's width and the widths of its lines.
+    fn named_frames(
+        layout: &serde_json::Value,
+    ) -> std::collections::HashMap<String, (f32, Vec<f32>)> {
+        use crate::layout::tree::Node;
+
+        fn walk(node: &Node, found: &mut std::collections::HashMap<String, (f32, Vec<f32>)>) {
+            if let Some(id) = &node.anchor {
+                let lines = node.lines.iter().map(|line| line.width).collect();
+                found.insert(id.to_string(), (node.frame.width, lines));
+            }
+            for child in &node.children {
+                walk(child, found);
+            }
+        }
+
+        let built = super::tree::build(Some(layout), &LIMITS, None).expect("a tree");
+        let pages = super::lay_out(built.pages, &LIMITS).expect("pages").pages;
+        let mut found = std::collections::HashMap::new();
+        walk(&pages[0].node, &mut found);
+        found
+    }
+
+    const LONG_CELL: &str = "a much longer cell than this narrow box has room for";
+
+    #[test]
+    fn an_automatic_table_gives_each_column_its_widest_content_when_it_fits() {
+        let table = auto_table(
+            "table",
+            vec![auto_row(vec![auto_cell("short", 0, "a"), auto_cell("long", 1, LONG_CELL)])],
+        );
+        let frames = named_frames(&auto_document(500.0, table));
+        let (short, short_lines) = &frames["short"];
+        let (long, long_lines) = &frames["long"];
+
+        assert_eq!(short_lines.len(), 1, "{short_lines:?}");
+        assert_eq!(long_lines.len(), 1, "{long_lines:?}");
+        assert!((short - (short_lines[0] + 8.0)).abs() < 0.01, "{short} {short_lines:?}");
+        assert!((long - (long_lines[0] + 8.0)).abs() < 0.01, "{long} {long_lines:?}");
+        let width = frames["table"].0;
+        assert!((width - (short + long)).abs() < 0.01, "{width} {short} {long}");
+        assert!(width < 400.0, "{width}");
+    }
+
+    #[test]
+    fn an_automatic_table_short_of_room_shrinks_columns_by_their_slack() {
+        let table = auto_table(
+            "table",
+            vec![auto_row(vec![auto_cell("short", 0, "a"), auto_cell("long", 1, LONG_CELL)])],
+        );
+        let frames = named_frames(&auto_document(120.0, table));
+        let (short, short_lines) = &frames["short"];
+        let (long, long_lines) = &frames["long"];
+
+        // The first column has no slack: it keeps its content, all of it on one line.
+        assert_eq!(short_lines.len(), 1, "{short_lines:?}");
+        assert!((short - (short_lines[0] + 8.0)).abs() < 0.01, "{short} {short_lines:?}");
+        assert!((frames["table"].0 - 120.0).abs() < 0.01, "{}", frames["table"].0);
+        assert!((short + long - 120.0).abs() < 0.01, "{short} {long}");
+        assert!(long_lines.len() > 1, "{long_lines:?}");
+        // No line is cut inside a word: every one fits the cell.
+        for line in long_lines {
+            assert!(*line <= long - 8.0 + 0.01, "{line} in {long}");
+        }
+    }
+
+    #[test]
+    fn a_spanning_cell_shares_the_columns_it_spans() {
+        let mut spanning = auto_cell("both", 0, "a cell over two columns");
+        spanning["properties"]["columnSpan"] = json!(2);
+        let table = auto_table(
+            "table",
+            vec![
+                auto_row(vec![auto_cell("first", 0, "a"), auto_cell("second", 1, "b b b")]),
+                auto_row(vec![spanning]),
+            ],
+        );
+        let frames = named_frames(&auto_document(500.0, table));
+        let (first, second, both) = (frames["first"].0, frames["second"].0, frames["both"].0);
+
+        assert!((both - (first + second)).abs() < 0.01, "{both} {first} {second}");
+        assert!((frames["table"].0 - both).abs() < 0.01, "{} {both}", frames["table"].0);
+    }
+
+    #[test]
+    fn a_nested_automatic_table_measures_only_its_own_cells() {
+        let inner = auto_table(
+            "inner",
+            vec![auto_row(vec![
+                auto_cell("x", 0, "x"),
+                auto_cell("wide", 1, "an inner cell with a lot of text"),
+            ])],
+        );
+        let holder = json!({
+            "type": "view",
+            "properties": { "id": "holder", "role": "cell", "sharedColumn": 0,
+                "style": { "padding": 4 } },
+            "children": [inner],
+        });
+        let outer = auto_table("outer", vec![auto_row(vec![holder, auto_cell("y", 1, "y")])]);
+        let frames = named_frames(&auto_document(500.0, outer));
+        let (y, y_lines) = &frames["y"];
+        let (x, x_lines) = &frames["x"];
+        let (wide, wide_lines) = &frames["wide"];
+
+        // The outer second column holds only "y", whatever the inner second column holds.
+        assert!((y - (y_lines[0] + 8.0)).abs() < 0.01, "{y} {y_lines:?}");
+        // The inner table sizes its own columns from its own cells.
+        assert!((x - (x_lines[0] + 8.0)).abs() < 0.01, "{x} {x_lines:?}");
+        assert_eq!(wide_lines.len(), 1, "{wide_lines:?}");
+        assert!((wide - (wide_lines[0] + 8.0)).abs() < 0.01, "{wide} {wide_lines:?}");
+        assert!((frames["holder"].0 - (frames["inner"].0 + 8.0)).abs() < 0.01);
+        assert!((frames["outer"].0 - (frames["holder"].0 + y)).abs() < 0.01);
+    }
+
+    #[test]
+    fn an_unbreakable_word_wider_than_the_table_overflows_it() {
+        // Helvetica's M is 0.833 em: 24 of them at 20 pt are 399.84 pt, one word.
+        let word = "M".repeat(24);
+        let cell = json!({
+            "type": "text",
+            "properties": { "id": "cell", "role": "cell", "sharedColumn": 0,
+                "style": { "fontFamily": "Helvetica", "fontSize": 20 } },
+            "children": [word],
+        });
+        let mut table = auto_table("table", vec![auto_row(vec![cell])]);
+        table["properties"]["style"]["width"] = json!(300);
+        let frames = named_frames(&auto_document(500.0, table));
+        let (cell, lines) = &frames["cell"];
+
+        assert!((frames["table"].0 - 300.0).abs() < 0.01, "{}", frames["table"].0);
+        assert_eq!(lines.len(), 1, "the word is not cut: {lines:?}");
+        assert!((cell - 399.84).abs() < 0.5, "{cell}");
+        assert!((cell - lines[0]).abs() < 0.01, "{cell} {lines:?}");
+    }
+
+    #[test]
+    fn an_automatic_table_measures_its_first_cells_once() {
+        use crate::layout::tree::Node;
+
+        fn named<'a>(node: &'a Node, id: &str) -> Option<&'a Node> {
+            if node.anchor.as_deref() == Some(id) {
+                return Some(node);
+            }
+            node.children.iter().find_map(|child| named(child, id))
+        }
+
+        // 2 000 cells in columns 0 and 1, then one in column 2 past the measured ones.
+        let mut rows: Vec<_> = (0..1000)
+            .map(|row| {
+                auto_row(vec![
+                    auto_cell(&format!("a{row}"), 0, "a"),
+                    auto_cell(&format!("b{row}"), 1, "b"),
+                ])
+            })
+            .collect();
+        rows.push(auto_row(vec![auto_cell("late", 2, "c")]));
+        let layout = auto_document(500.0, auto_table("table", rows));
+        let built = super::tree::build(Some(&layout), &LIMITS, None).expect("a tree");
+        let table = named(&built.pages[0].node, "table").expect("the table");
+
+        assert_eq!(super::table_auto::columns(table).len(), 2);
+
+        // A layout measures the columns once, for the table and every part a page break makes.
+        let pages = super::lay_out(built.pages, &LIMITS).expect("pages").pages;
+        assert!(pages.len() > 1, "{}", pages.len());
+        for page in &pages {
+            let part = named(&page.node, "table").expect("a part of the table");
+            let measured = part.auto_table.as_ref().expect("an automatic table");
+            assert_eq!(measured.columns.get().map(|columns| columns.len()), Some(2));
+        }
+    }
+
+    #[test]
+    fn auto_table_columns_other_than_true_or_false_are_refused() {
+        let mut table = auto_table("table", vec![auto_row(vec![auto_cell("a", 0, "a")])]);
+        table["properties"]["autoTableColumns"] = json!("yes");
+        let error = super::generate(Some(&auto_document(500.0, table)), None, &LIMITS)
+            .expect_err("refused");
+        assert!(error.contains("/properties/autoTableColumns"), "{error}");
     }
 }

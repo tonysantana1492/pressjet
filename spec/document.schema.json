@@ -1397,7 +1397,12 @@
             },
             "sharedColumn": {
               "type": "integer", "minimum": 0, "maximum": 255,
-              "description": "The content-sized column this child of a row sits in, when the rows' parent view sets sharedColumns."
+              "description": "The content-sized column this child of a row sits in, when the rows' parent view sets sharedColumns or autoTableColumns."
+            },
+            "autoTableColumns": {
+              "type": "boolean",
+              "default": false,
+              "description": "Sizes this view's columns by automatic table layout, as Chromium sizes a table-layout: auto table: each child of a row that names a sharedColumn (and spans columnSpan of them) takes its column's widest content and a share of the room left in proportion to it, or, short of room, its column's narrowest content and a share of the room by how much wider it would be. Without a width, the view is as wide as its widest content."
             },
             "tableColumns": {
               "type": "array", "minItems": 1, "maxItems": 256,
@@ -1514,7 +1519,7 @@
             },
             "sharedColumn": {
               "type": "integer", "minimum": 0, "maximum": 255,
-              "description": "The content-sized column this child of a row sits in, when the rows' parent view sets sharedColumns."
+              "description": "The content-sized column this child of a row sits in, when the rows' parent view sets sharedColumns or autoTableColumns."
             },
             "firstLine": {
               "type": "object",

@@ -357,6 +357,18 @@ your fonts cover the text. Check complex scripts and emoji with the fonts and re
   across them: a child of a row with `sharedColumn: n` (a view or a text) starts at the widest
   content of column `n` in any row, as a CSS grid sizes an `auto` track, while the rows still
   break between pages. The HTML compiler writes it for `auto` grid tracks.
+- **`autoTableColumns: true`** on a view whose children are rows sizes their columns as
+  Chromium's automatic table layout does (`table-layout: auto`). Each child of a row with
+  `sharedColumn: n` (and `columnSpan` for one that spans columns) is measured once, at its
+  narrowest content (its longest word) and its widest (no line breaks), from the first 2 000
+  cells. When the widest content of every column fits, each column takes it and a share of the
+  room left over in proportion to it; short of room, each column gives up room by how much wider
+  than its narrowest content it is, and never goes below that, so a word wider than the table
+  overflows it instead of being cut. A view without a `width` is as wide as its widest content
+  (measured once, from the same rows), as a browser sizes a table with `width: auto`: give it
+  `maxWidth: "100%"` to stop at its room, and `alignSelf` to place it. The HTML compiler writes
+  it for a `table-layout: auto` table whose columns have no stated width. Without it, rows lay
+  out as ordinary flex rows.
 - **`tableColumns`** on a view with `wrap: false` lays out its `row` children on shared tracks.
   Each row contains `cell` or `headerCell` children. Use positive weights, point lengths such
   as `"96pt"`, or percentages such as `"30%"` for the tracks. Cell spans determine their
