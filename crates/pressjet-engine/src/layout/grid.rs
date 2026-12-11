@@ -506,6 +506,7 @@ pub(super) fn place_holder(item: &Node) -> Node {
         frame: item.frame,
         lines: super::tree::no_lines(),
         lines_kept: false,
+        resume: None,
         bands: super::tree::no_bands(),
         unsettled: false,
         paint_index: item.paint_index,

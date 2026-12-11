@@ -342,3 +342,31 @@ mapped onto `float` in this phase.
   settles; no `unsettled_floats` was reported.
 - **`measure_width` / `table_width`** measure texts with no bands (the known limit above), not
   with the stale bands of the last pass.
+
+## Task 4 as built
+
+- **A float never splits.** The tree builder gives every placed float `wrap: false`, so
+  pagination's existing rules apply: `should_break` moves a float that does not fit the room
+  left to the next page, and everything after it in source order (the paragraph whose lines
+  start beside it) goes with it; a float taller than a page stays and overflows, reported as
+  `outside_page` with the unsplittable-block fix (its text now names floats). As for any
+  `wrap: false` box, a float moved on is re-armed (`wrap: true`) on the next page.
+- **The part a cut moves on is broken again.** `cut_text` marks the moving part of a text that
+  had bands (`Node::resume`, the glyph it starts at) and empties its stale bands. `text_lines`,
+  `measure_text`, `assign` and `settle` treat such a part as a text to break (with
+  `Shaped::lines_after` from that glyph, first fit) beside the bands its new page gives it,
+  none when the floats stayed behind. A text with its own `floatExclusion` or `maxLines` keeps
+  its lines as before, and a part that went round no float keeps the kept-lines path, so
+  documents without floats take exactly the old path.
+- **Orphans and widows** count the moved lines as broken again at full width (`lines_moved`):
+  the cut moves up until `widows` of them are left, or the text moves whole (or is cut where the
+  page ends when nothing else is on the page), as for any text. The layout report's moved-line
+  count is that number too.
+- **`holds_float` after a cut** is recounted on both parts of every cut view and on the page
+  (`float::recount`), so a remainder that no longer holds a float gets phase 2's Taffy style.
+- **Windowing test:** `a_tall_float_last_in_a_window_proves_nothing` (engine) fails if `assign`'s
+  proof takes the float's bottom; `a_tall_float_last_in_a_window_paginates_as_the_whole_column`
+  (paginate) checks both reaches give the same pages.
+- **Known limit:** a float dropped below an earlier float sits lower than the paragraph written
+  after it; when it moves on, that paragraph moves whole with it, even its lines above the
+  float.

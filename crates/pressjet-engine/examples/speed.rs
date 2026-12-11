@@ -7,7 +7,8 @@
 //! ```
 //!
 //! Without files it times the built-in cases: native invoices (30 to 6 600 rows, a header repeated
-//! on each page), reports of headings and justified paragraphs, HTML invoices compiled through
+//! on each page), reports of headings and justified paragraphs, a float after every paragraph and
+//! its float-free twin (the same boxes in the flow), HTML invoices compiled through
 //! `pressjet_html` (1 to 8 000 rows, compile and render together) and an invoice with a PNG logo.
 //! Each line printed is `name pages median_ms min_ms ms_per_page`; with `--json` it is one object
 //! `{name, pages, median_ms, min_ms, cpu_ms, peak_kib, peak_anon_kib}`. `cpu_ms` is the mean
@@ -128,6 +129,33 @@ fn report(sections: usize) -> Value {
         .collect();
 
     page(body)
+}
+
+/// Paragraphs of one to three sentences in a block column, each followed by a float 60 points
+/// tall that the next paragraphs wrap; with `floating` false, the same boxes in the flow.
+fn floats(paragraphs: usize, floating: bool) -> Value {
+    let sentence = "The carrier shall deliver the goods in the condition received, and any claim for \
+        loss or damage must be made in writing within nine months of delivery.";
+    let body = (0..paragraphs)
+        .flat_map(|index| {
+            let side = if index % 2 == 0 { "right" } else { "left" };
+            let float = if floating { json!(side) } else { json!("none") };
+            [
+                text(
+                    json!({ "textAlign": "justify", "marginBottom": 6 }),
+                    &vec![sentence; 1 + index % 3].join(" "),
+                ),
+                node(
+                    "view",
+                    json!({ "style": { "float": float, "width": 120, "height": 60, "margin": 4,
+                                       "backgroundColor": "#eeeeee" } }),
+                    vec![],
+                ),
+            ]
+        })
+        .collect();
+
+    page(vec![node("view", json!({ "style": { "display": "block" } }), body)])
 }
 
 fn pages(pdf: &[u8]) -> usize {
@@ -344,6 +372,9 @@ fn builtin() -> Vec<Case> {
     for sections in [12, 240] {
         cases.push((format!("report-{sections}"), Box::new(move || native(report(sections)))));
     }
+    // A float after every paragraph, over about twenty pages, and the same boxes in the flow.
+    cases.push(("floats-200".into(), Box::new(move || native(floats(200, true)))));
+    cases.push(("float-free-200".into(), Box::new(move || native(floats(200, false)))));
     for rows in [1, 100, 500, 8_000] {
         cases.push((
             format!("html-invoice-{rows}"),

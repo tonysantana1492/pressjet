@@ -343,6 +343,23 @@ impl TextBlock {
         }
     }
 
+    /// Whether the text goes round its own `floatExclusion`.
+    pub(super) fn has_exclusion(&self) -> bool {
+        !self.bands.is_empty()
+    }
+
+    /// The lines of the text from glyph `from` on, the first at the top of its box, beside the
+    /// floats `around`: the part of a text a page break moved on, broken again first fit.
+    pub(super) fn lines_from(
+        &self,
+        width: f32,
+        align: TextAlign,
+        from: usize,
+        around: &[Band],
+    ) -> Vec<Line> {
+        self.shaped().lines_after(width, align, around, (from, 0.0))
+    }
+
     /// The text with a `::first-line` style for the line it starts with.
     fn with_first_line(spans: Vec<Span>, bands: Rc<[Band]>, style: Style) -> Self {
         Self {
@@ -879,6 +896,10 @@ pub struct Node {
     pub lines: Rc<[Line]>,
     /// Set on the two halves of a text split across pages: their lines are not laid out again.
     pub lines_kept: bool,
+    /// Set on the part of a text that a page break moved on from beside floats: the glyph it
+    /// starts at. Its lines are broken again from there with the bands it has on its new page,
+    /// none when the floats it went round stayed behind.
+    pub(super) resume: Option<usize>,
     /// The bands of the floats beside a text in a block formatting context that holds floats,
     /// from the last layout pass, in the coordinates of its content box: its lines go around
     /// them, and the next pass starts from them (see [`super::float::settle`]).
@@ -1966,6 +1987,7 @@ impl<'a> Builder<'a> {
             frame: Frame::default(),
             lines: no_lines(),
             lines_kept: false,
+            resume: None,
             bands: no_bands(),
             unsettled: false,
             paint_index: 0,
@@ -2190,7 +2212,7 @@ impl<'a> Builder<'a> {
                 node.children.reserve_exact(children.len());
                 for (index, child) in children.iter().enumerate() {
                     let style = &node.style;
-                    let child = self.within(index, |builder| {
+                    let mut child = self.within(index, |builder| {
                         if child.is_string() {
                             return Err(builder.at("text must be inside a text node", ""));
                         }
@@ -2209,6 +2231,10 @@ impl<'a> Builder<'a> {
                     node.paged_flags |= child.paged_flags & !super::paged::FOOTNOTE_AREA;
                     node.has_table_grid |= child.has_table_grid;
                     node.has_auto_table |= child.has_auto_table;
+                    // A float never splits across pages, as a `wrap: false` box does not.
+                    if super::float::is_placed(&child.style, node.style.display) {
+                        child.wrap = false;
+                    }
                     node.holds_float |= super::float::holds(&child, node.style.display);
                     node.children.push_back(child);
                 }

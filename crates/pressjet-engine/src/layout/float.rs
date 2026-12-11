@@ -360,7 +360,8 @@ pub(super) fn contexts(page: &Node) -> Vec<Context> {
 ///
 /// On the `last` pass the bands are left as they were, so the lines the pass broke stand, and
 /// each node that starts a BFC whose texts' bands would still change is marked
-/// [`Node::unsettled`]. A text split across pages keeps the lines and bands it has.
+/// [`Node::unsettled`]. A text split across pages keeps the lines and bands it has, but for the
+/// part moved on from beside floats ([`Node::resume`]), which is broken again.
 pub(super) fn settle(page: &mut Node, windowed: bool, last: bool) -> bool {
     let mut settling = Settling { windowed, last, changed: false };
     let holds = page.holds_float;
@@ -419,7 +420,7 @@ fn visit(
             });
         }
 
-        if child.kind == Kind::Text && !child.lines_kept {
+        if child.kind == Kind::Text && (!child.lines_kept || child.resume.is_some()) {
             let in_flow = child.style.float == Float::None && !child.style.absolute;
             let mut found = no_bands();
             if holds && in_flow && parent.is_block() && !floats.is_empty() {

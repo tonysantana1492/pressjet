@@ -1354,7 +1354,7 @@ impl Inspector<'_> {
                 let fix = if chart {
                     "A chart is drawn at its style width and height and never splits: make it no larger than the page's content area."
                 } else if whole && (reported[TOP] || reported[BOTTOM]) {
-                    "It is part of a block taller than the page that cannot be split (wrap: false, or an image). Remove wrap: false, or make the block shorter."
+                    "It is part of a block taller than the page that cannot be split (wrap: false, a float, or an image). Remove wrap: false, or make the block shorter."
                 } else if reported[LEFT] || reported[RIGHT] {
                     "Make it fit the width: remove the fixed width, or give the part that should shrink flex: 1 so its text can wrap."
                 } else {

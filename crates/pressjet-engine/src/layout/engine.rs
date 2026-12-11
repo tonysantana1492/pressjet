@@ -999,10 +999,14 @@ fn measure_width(
 }
 
 /// The lines of a text node at `width`, beside the floats of its bands. A text split across
-/// pages keeps the lines it has.
+/// pages keeps the lines it has, but for a part moved on from beside floats, which is broken
+/// again from where it starts ([`Node::resume`]).
 fn text_lines(node: &Node, width: f32) -> Rc<[Line]> {
     if node.lines_kept {
-        return node.lines.clone();
+        return match resumed_lines(node, width, &node.bands) {
+            Some(lines) => lines.into(),
+            None => node.lines.clone(),
+        };
     }
 
     node.text.as_ref().map_or_else(no_lines, |text| {
@@ -1015,6 +1019,14 @@ fn text_lines(node: &Node, width: f32) -> Rc<[Line]> {
             &node.bands,
         )
     })
+}
+
+/// The lines of the part of a text a page break moved on from beside floats, broken again at
+/// `width` beside the floats `around`; `None` for any other text.
+fn resumed_lines(node: &Node, width: f32, around: &[Band]) -> Option<Vec<Line>> {
+    let from = node.resume.filter(|_| node.lines_kept)?;
+
+    node.text.as_ref().map(|text| text.lines_from(width, node.text_align(), from, around))
 }
 
 /// The size of a text node, its lines beside the floats `around` describes.
@@ -1031,13 +1043,17 @@ fn measure_text(
     let width = match available.width {
         AvailableSpace::Definite(width) => width,
         AvailableSpace::MaxContent => f32::INFINITY,
-        AvailableSpace::MinContent if !node.lines_kept => {
+        AvailableSpace::MinContent if !node.lines_kept || node.resume.is_some() => {
             node.text.as_ref().map_or(0.0, |text| text.min_content_width())
         }
         AvailableSpace::MinContent => 0.0,
     };
 
-    let (natural_width, natural_height) = if node.lines_kept {
+    let (natural_width, natural_height) = if let Some(lines) = resumed_lines(node, width, around) {
+        let widest = lines.iter().map(|line| line.width + line.inset).fold(0.0, f32::max);
+
+        (widest, lines.last().map_or(0.0, |line| line.y + line.height))
+    } else if node.lines_kept {
         let widest = node.lines.iter().map(|line| line.width).fold(0.0, f32::max);
 
         (widest, node.lines.last().map_or(0.0, |line| line.y + line.height))
@@ -1208,7 +1224,7 @@ fn assign(
 
     node.measured = true;
 
-    if node.kind == Kind::Text && !node.lines_kept {
+    if node.kind == Kind::Text && (!node.lines_kept || node.resume.is_some()) {
         break_lines(node);
     }
 
@@ -1560,6 +1576,37 @@ mod tests {
 
         assert!(!run_pass(&mut page, 612.0, 792.0, None, true, 1_488.0, planned).expect("layout"));
     }
+    #[test]
+    fn a_tall_float_last_in_a_window_proves_nothing() {
+        // Short paragraphs in a block column, a float taller than the threshold is far below
+        // its top, and paragraphs after it that start beside it.
+        let text = |index: usize| json!({ "type": "text", "properties": { "style": { "fontSize": 10 } }, "children": [format!("Row {index}")] });
+        let mut rows: Vec<_> = (0..80).map(text).collect();
+        rows.push(json!({ "type": "view", "properties": { "style": { "float": "right", "width": 100, "height": 900 } }, "children": [] }));
+        rows.extend((80..160).map(text));
+        let room = json!({ "type": "view", "properties": { "style": { "display": "block" } }, "children": rows });
+        let page = json!({ "type": "page", "properties": { "style": { "padding": 32 } }, "children": [room] });
+        let document = json!({ "type": "document", "properties": {}, "children": [page] });
+        let mut page =
+            build(Some(&document), &LIMITS, None).expect("a valid layout").pages.remove(0).node;
+
+        layout_remaining(&mut page, 612.0, 792.0, 1, Reach::Everything).expect("layout");
+        let room = &page.children[0];
+        let (float, next) = (&room.children[80], &room.children[81]);
+        let threshold = 1_488.0;
+        // The float reaches past the threshold; the paragraph after it starts well above it.
+        assert!(room.frame.top + float.frame.top + float.frame.height > threshold);
+        assert!(room.frame.top + next.frame.top + next.frame.height < threshold);
+
+        // A window that ends with the float proves nothing about where the next child starts.
+        let planned = plan_windows(&mut page, Some(1_520.0), true);
+        page.children[0].window_end = 81;
+
+        assert!(
+            !run_pass(&mut page, 612.0, 792.0, None, true, threshold, planned).expect("layout")
+        );
+    }
+
     /// The first child of a page holding `grid`, built.
     fn built(grid: serde_json::Value) -> crate::layout::tree::Node {
         let page = json!({ "type": "page", "properties": {}, "children": [grid] });

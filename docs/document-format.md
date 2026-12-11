@@ -279,7 +279,11 @@ around every float written before it there: each line is as wide as the room the
 over its whole height, and a word that does not fit beside a float moves below it. A page with
 floats is laid out again until no line moves, at most 8 times (`/v1/check` reports a page that
 has not settled by then as `unsettled_floats`). A box sized to its content, or an automatic
-table, beside floats is measured as if they were not there.
+table, beside floats is measured as if they were not there. A float never splits across pages,
+as a `wrap: false` box does not: one that does not fit the room left moves to the next page with
+the lines beside it, and one taller than a page overflows it (`outside_page`). The part of a text
+that a page break moves on from beside floats is broken again there, at the width it has on the
+new page, and `orphans` and `widows` count its lines as broken there.
 
 **Box.** `width`, `height`, `minWidth`, `minHeight`, `maxWidth`, `maxHeight`, `padding*`,
 `margin*` (`padding: "8 16"` follows CSS: top/bottom then left/right; `paddingVertical`,

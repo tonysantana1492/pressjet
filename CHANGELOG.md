@@ -49,8 +49,10 @@ All notable changes are listed here. The format follows
   by line: a line is as wide as the room the floats leave over its whole height, and a word that
   does not fit beside a float moves below it. A page with floats is laid out again until no line
   moves, at most 8 times; a page that has not settled by then keeps its last pass and is
-  reported as the new warning `unsettled_floats`. Native documents without floats render as
-  before, and the text property `floatExclusion` renders as it did.
+  reported as the new warning `unsettled_floats`. A float never splits across pages: one that
+  does not fit moves to the next page with the lines beside it, and the part of a paragraph a
+  page break moves on from beside a float takes the full width there. Native documents without
+  floats render as before, and the text property `floatExclusion` renders as it did.
 
 ### Changed
 
