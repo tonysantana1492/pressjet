@@ -244,13 +244,7 @@ pub(super) fn balanced_height(content: &Node, count: usize) -> f32 {
         return total.max(0.0);
     }
 
-    let tallest = content
-        .children
-        .iter()
-        .filter(|child| !child.style.absolute && !child.is_fixed())
-        .filter(|child| !child.wrap || child.keep_together)
-        .map(|child| child.frame.height)
-        .fold(0.0, f32::max);
+    let tallest = tallest_unbreakable(content);
     // The height of the tallest column when the content fits `count` columns of `height`.
     let fits = |height: f32| {
         let (pieces, rest) = fill(content.clone(), count, height);
@@ -285,6 +279,24 @@ pub(super) fn balanced_height(content: &Node, count: usize) -> f32 {
     }
 
     found.unwrap_or(high)
+}
+
+/// The height of the tallest block in laid-out content, at any depth, that a cut may not divide
+/// (`wrap: false`, `keepTogether`, an image): the columns are never lower than it.
+fn tallest_unbreakable(node: &Node) -> f32 {
+    node.children
+        .iter()
+        .filter(|child| !child.style.absolute && !child.is_fixed() && !child.is_place_holder())
+        .map(|child| {
+            if !child.wrap || child.keep_together {
+                child.frame.height
+            } else if child.kind == Kind::View {
+                tallest_unbreakable(child)
+            } else {
+                0.0
+            }
+        })
+        .fold(0.0, f32::max)
 }
 
 /// Places the pieces side by side, from the left of the columns' content box: each in its

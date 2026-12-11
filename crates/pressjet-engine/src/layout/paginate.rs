@@ -1042,6 +1042,27 @@ fn rebase_staying(node: &mut Node, available: f32, shapes: &[Shape]) {
             Shape::Stays | Shape::Repeats | Shape::MovesOn => {}
         }
     }
+
+    // A table's footer rows repeat under the last row that stays, as a layout of the part puts
+    // them, not at the foot of the whole table.
+    if node.children.iter().any(|child| child.repeat_at_foot) {
+        let mut bottom = node
+            .children
+            .iter()
+            .filter(|child| flows(child))
+            .map(|child| child.frame.top + child.frame.height)
+            .fold(node.frame.padding[TOP] + node.frame.border[TOP], f32::max);
+        for foot in node.children.iter_mut().filter(|child| child.repeat_at_foot) {
+            foot.frame.top = bottom;
+            bottom += foot.frame.height;
+        }
+    }
+}
+
+/// Whether a child repeats at the top of every part of its parent, as a table's header row
+/// does: `fixed`, in the flow, and not a footer.
+fn repeats_at_top(child: &Node) -> bool {
+    child.is_fixed() && !child.style.absolute && !child.repeat_at_foot
 }
 
 /// Gives the part of a laid-out view that moves on from a cut `available` points below its
@@ -1052,13 +1073,25 @@ fn rebase_rest(node: &mut Node, top: f32, available: f32, shapes: &[Shape]) -> f
     let mut start = f32::INFINITY;
     // Every child but those that stay whole has a part here, in the order of the plan, and the
     // children the plan never reached follow as they were.
-    let mut moved = node.children.iter_mut();
+    // A grid's place holders, which hold the places of the items of a torn band that stayed,
+    // have no part in the plan.
+    let mut moved = node.children.iter_mut().filter(|child| !child.is_place_holder());
     for shape in shapes {
         if matches!(shape, Shape::Stays) {
             continue;
         }
         let Some(child) = moved.next() else { break };
         let starts = match shape {
+            // A text cut after all its lines (a grid item stretched past them) leaves nothing
+            // but its box below the cut: that part starts there.
+            Shape::Text { top, .. } if child.lines.is_empty() => {
+                let bottom = top + child.frame.height;
+                child.frame.top = available.min(bottom);
+                child.frame.height = bottom - child.frame.top;
+                child.frame.padding[TOP] = 0.0;
+                child.frame.border[TOP] = 0.0;
+                child.frame.top
+            }
             Shape::Text { top, above, kept } => {
                 child.frame.top = top + above + kept;
                 child.frame.height -= above;
@@ -1071,7 +1104,7 @@ fn rebase_rest(node: &mut Node, top: f32, available: f32, shapes: &[Shape]) -> f
             }
             Shape::Stays | Shape::Repeats | Shape::MovesOn => child.frame.top,
         };
-        if flows(child) {
+        if flows(child) && has_content(child) {
             start = start.min(starts);
         }
     }
@@ -1080,11 +1113,20 @@ fn rebase_rest(node: &mut Node, top: f32, available: f32, shapes: &[Shape]) -> f
     }
 
     let shift = if start.is_finite() { start } else { available };
+    // The rows that repeat at the top of each part (a table's header) start it again, in
+    // order, and the rest comes under them. An absolute child keeps its place in the box.
+    let mut header = 0.0;
+    for child in node.children.iter_mut().filter(|child| repeats_at_top(child)) {
+        child.frame.top = header;
+        header += child.frame.height;
+    }
     for child in &mut node.children {
-        child.frame.top -= shift;
+        if !repeats_at_top(child) && !child.style.absolute {
+            child.frame.top += header - shift;
+        }
     }
     node.frame.top = top + shift;
-    node.frame.height = (node.frame.height - shift).max(0.0);
+    node.frame.height = (node.frame.height - shift + header).max(0.0);
     node.frame.padding[TOP] = 0.0;
     node.frame.border[TOP] = 0.0;
 
@@ -1098,10 +1140,16 @@ pub(super) fn holds_content(nodes: &VecDeque<Node>) -> bool {
 
 /// How far down a laid-out view its children that flow reach: to the end of their content
 /// (without the bottom padding and border a cut may leave below it), and to their bottom edge.
+/// The content of a view is looked for inside it, at any depth: a block that may not be cut,
+/// kept whole where a cut ends its parent, reaches past that parent's frame.
 pub(super) fn reach(node: &Node) -> (f32, f32) {
     node.children.iter().filter(|child| flows(child)).fold((0.0, 0.0), |(content, edge), child| {
         let bottom = child.frame.top + child.frame.height;
-        (content.max(bottom - trailing_edge(child)), edge.max(bottom))
+        let inside = match child.kind {
+            Kind::View if !child.children.is_empty() => child.frame.top + reach(child).0,
+            _ => 0.0,
+        };
+        (content.max(bottom - trailing_edge(child)).max(inside), edge.max(bottom))
     })
 }
 

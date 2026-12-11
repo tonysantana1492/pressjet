@@ -5642,6 +5642,259 @@ mod chromium_parity {
         }
     }
 
+    /// A table: a header row repeated on every page (`fixed`), `rows` rows and a footer row
+    /// repeated at its foot (`repeatAtFoot`).
+    fn table_in_columns(rows: usize) -> Vec<serde_json::Value> {
+        let row = |id: String, properties: serde_json::Value| {
+            let mut properties = properties;
+            properties["style"] = json!({ "flexDirection": "row" });
+            json!({ "type": "view", "properties": properties,
+                "children": [grid_text(&id, json!({}), &format!("Cell {id}"))] })
+        };
+        let mut children = vec![row("head".into(), json!({ "fixed": true }))];
+        children.extend((0..rows).map(|index| row(format!("r{index}"), json!({}))));
+        children.push(row("foot".into(), json!({ "repeatAtFoot": true })));
+        vec![json!({ "type": "view", "properties": {}, "children": children })]
+    }
+
+    #[test]
+    fn a_table_cut_between_columns_repeats_its_header_and_footer_in_each() {
+        let rows = 12;
+        let placed = placed(&in_columns(
+            json!({ "count": 2, "gap": 20 }),
+            json!({}),
+            table_in_columns(rows),
+        ));
+        let step = (500.0 - 20.0) / 2.0 + 20.0;
+        let head = placed.of("head");
+        let foot = placed.of("foot");
+
+        assert_eq!(placed.pieces, 2, "{placed:?}");
+        assert_eq!((head.len(), foot.len()), (2, 2), "{placed:?}");
+        for column in 0..2 {
+            let in_column = |part: &Part| Placed::column(*part, step) == column;
+            let head = head.iter().find(|part| in_column(part)).expect("a header in each column");
+            let foot = foot.iter().find(|part| in_column(part)).expect("a footer in each column");
+            let rows: Vec<Part> = (0..rows)
+                .flat_map(|index| placed.of(&format!("r{index}")))
+                .filter(|part| in_column(part))
+                .collect();
+            let last = rows.iter().map(|part| part.top + part.height).fold(0.0, f32::max);
+
+            // The header starts the column, the rows come under it, and the footer under the
+            // last of them, inside the columns.
+            assert!(near(head.top, 0.0), "column {column}: {placed:?}");
+            assert!(!rows.is_empty(), "column {column}: {placed:?}");
+            assert!(rows.iter().all(|row| row.top >= head.top + head.height - 0.01), "{placed:?}");
+            assert!(near(foot.top, last), "column {column}: {placed:?}");
+            assert!(foot.top + foot.height <= placed.height + 0.01, "column {column}: {placed:?}");
+        }
+    }
+
+    #[test]
+    fn a_grid_row_torn_between_columns_keeps_its_items_in_place() {
+        let text = format!("{PARAGRAPH} {PARAGRAPH} {PARAGRAPH}");
+        // A short item stretched to its row is cut after its line; one at the row's start
+        // stays whole, and a place holder keeps its place in the rest of the grid.
+        for short in [json!({}), json!({ "alignSelf": "flex-start" })] {
+            let grid = json!({ "type": "view",
+                "properties": { "style": { "display": "grid", "gridTemplateColumns": ["60pt", "1fr"] } },
+                "children": [grid_text("short", short.clone(), "Short"), grid_text("tall", json!({ "paddingTop": 5 }), &text)] });
+            let placed = placed(&in_columns(
+                json!({ "count": 2, "gap": 20 }),
+                json!({}),
+                vec![grid, line("after")],
+            ));
+            let step = (500.0 - 20.0) / 2.0 + 20.0;
+            let tall = placed.of("tall");
+            let after = placed.of("after");
+
+            assert_eq!(tall.len(), 2, "{short} {placed:?}");
+            assert_eq!(Placed::column(tall[1], step), 1, "{short} {placed:?}");
+            // The rest of the tall item starts at the top of the second column, and what
+            // follows the grid comes under it.
+            assert!(near(tall[1].top, 0.0), "{short} {placed:?}");
+            // It holds its lines only: its top padding stayed in the first column.
+            let lines = tall[1].lines as f32 * line_height();
+            assert!(near(tall[1].height, lines), "{short} {placed:?}");
+            assert_eq!(Placed::column(after[0], step), 1, "{short} {placed:?}");
+            assert!(after[0].top >= tall[1].top + tall[1].height - 0.01, "{short} {placed:?}");
+        }
+    }
+
+    #[test]
+    fn a_nested_unbreakable_block_sets_the_height_of_the_columns() {
+        for keep in [json!({ "keepTogether": true }), json!({ "wrap": false })] {
+            let mut block = json!({ "type": "view",
+                "properties": { "id": "block", "style": { "height": 100 } }, "children": [] });
+            for (key, value) in keep.as_object().expect("properties") {
+                block["properties"][key] = value.clone();
+            }
+            let wrapper = json!({ "type": "view", "properties": {},
+                "children": [line("a"), block, line("b")] });
+            let placed = placed(&in_columns(
+                json!({ "count": 2, "gap": 20 }),
+                json!({}),
+                vec![wrapper, line("c"), line("d")],
+            ));
+            let parts = placed.of("block");
+
+            assert_eq!(parts.len(), 1, "{keep} {placed:?}");
+            // The block is whole, and inside the columns.
+            assert!(near(parts[0].height, 100.0), "{keep} {placed:?}");
+            assert!(parts[0].top + 100.0 <= placed.height + 0.01, "{keep} {placed:?}");
+        }
+    }
+
+    #[test]
+    fn a_float_in_columns_never_overlaps_the_lines_after_a_column_cut() {
+        use crate::layout::tree::Node;
+
+        /// The boxes of the floats and of every line, from the top left of the columns.
+        fn walk(
+            node: &Node,
+            x: f32,
+            y: f32,
+            inside: bool,
+            boxes: &mut (Vec<[f32; 4]>, Vec<[f32; 4]>),
+        ) {
+            let (left, top) = (x + node.frame.left, y + node.frame.top);
+            let inside = inside || node.anchor.as_deref() == Some("cols");
+            if inside && node.anchor.as_deref() == Some("float") {
+                boxes.0.push([left, top, node.frame.width, node.frame.height]);
+            }
+            if inside {
+                let frame = &node.frame;
+                let (inner_left, inner_top) = (
+                    left + frame.padding[3] + frame.border[3],
+                    top + frame.padding[0] + frame.border[0],
+                );
+                for line in node.lines.iter() {
+                    boxes.1.push([
+                        inner_left + line.x,
+                        inner_top + line.y,
+                        line.width,
+                        line.height,
+                    ]);
+                }
+            }
+            for child in &node.children {
+                walk(child, left, top, inside, boxes);
+            }
+        }
+
+        let float = json!({ "type": "view", "properties": { "id": "float",
+            "style": { "float": "left", "width": 80, "height": 60 } }, "children": [] });
+        let text = format!("{PARAGRAPH} {PARAGRAPH} {PARAGRAPH} {PARAGRAPH}");
+        let layout = in_columns(
+            json!({ "count": 2, "gap": 20 }),
+            json!({}),
+            vec![line("a"), line("b"), float, grid_text("text", json!({}), &text)],
+        );
+        let built = super::tree::build(Some(&layout), &LIMITS, None).expect("a tree");
+        let pages = super::lay_out(built.pages, &LIMITS).expect("pages").pages;
+        let mut boxes = (Vec::new(), Vec::new());
+        walk(&pages[0].node, 0.0, 0.0, false, &mut boxes);
+        let (floats, lines) = boxes;
+        let overlaps = |a: &[f32; 4], b: &[f32; 4]| {
+            a[0] < b[0] + b[2] - 0.01
+                && b[0] < a[0] + a[2] - 0.01
+                && a[1] < b[1] + b[3] - 0.01
+                && b[1] < a[1] + a[3] - 0.01
+        };
+
+        assert_eq!(floats.len(), 1, "{floats:?}");
+        assert!(lines.len() > 6, "{lines:?}");
+        for line in &lines {
+            assert!(!overlaps(&floats[0], line), "a line {line:?} over the float {floats:?}");
+        }
+    }
+
+    #[test]
+    fn the_structure_of_columns_reads_down_then_across() {
+        use lopdf::Dictionary;
+
+        /// The marked-content ids of every element, depth first, in structure order, and the
+        /// number of ids of each paragraph.
+        fn visit(
+            document: &Document,
+            object: &Object,
+            ids: &mut Vec<i64>,
+            paragraphs: &mut Vec<usize>,
+        ) {
+            let object = match object {
+                Object::Reference(id) => document.get_object(*id).expect("an element"),
+                other => other,
+            };
+            match object {
+                Object::Integer(id) => ids.push(*id),
+                Object::Array(items) => {
+                    for item in items {
+                        visit(document, item, ids, paragraphs);
+                    }
+                }
+                Object::Dictionary(element) => element_of(document, element, ids, paragraphs),
+                _ => {}
+            }
+        }
+
+        fn element_of(
+            document: &Document,
+            element: &Dictionary,
+            ids: &mut Vec<i64>,
+            paragraphs: &mut Vec<usize>,
+        ) {
+            if let Ok(id) = element.get(b"MCID").and_then(Object::as_i64) {
+                ids.push(id);
+                return;
+            }
+            let before = ids.len();
+            if let Ok(kids) = element.get(b"K") {
+                visit(document, kids, ids, paragraphs);
+            }
+            if element.get(b"S").and_then(Object::as_name).ok() == Some(b"P".as_slice()) {
+                paragraphs.push(ids.len() - before);
+            }
+        }
+
+        let words = ["Alpha", "Bravo", "Charlie", "Delta", "Echo"];
+        let mut children: Vec<serde_json::Value> =
+            words.iter().map(|word| grid_text(word, json!({}), word)).collect();
+        children.insert(
+            2,
+            grid_text("long", json!({}), &format!("{PARAGRAPH} {PARAGRAPH} {PARAGRAPH}")),
+        );
+        let mut layout = in_columns(json!({ "count": 3, "gap": 20 }), json!({}), children);
+        layout["properties"] =
+            json!({ "title": "Columns", "lang": "en", "conformance": "pdf-ua-1" });
+        let heading = json!({ "type": "text", "properties": { "role": "heading", "level": 1 },
+            "children": ["Columns"] });
+        layout["children"][0]["children"].as_array_mut().expect("a page").insert(0, heading);
+        let placed = placed(&layout);
+        assert!(placed.of("long").len() >= 2, "the paragraph is cut between columns: {placed:?}");
+
+        let pdf = super::generate(Some(&layout), None, &LIMITS).expect("a PDF");
+        let document = Document::load_mem(&pdf).expect("a PDF");
+        let root = document
+            .catalog()
+            .and_then(|catalog| catalog.get_deref(b"StructTreeRoot", &document))
+            .and_then(Object::as_dict)
+            .expect("a structure tree")
+            .clone();
+        let (mut ids, mut paragraphs) = (Vec::new(), Vec::new());
+        visit(&document, root.get(b"K").expect("kids"), &mut ids, &mut paragraphs);
+
+        // Every paragraph is one element, the cut one holding a part in each of its columns,
+        // and the structure follows the content: down each column, then across.
+        assert_eq!(paragraphs.len(), 6, "{paragraphs:?}");
+        assert!(paragraphs[2] >= 2, "{paragraphs:?}");
+        assert!(ids.windows(2).all(|pair| pair[0] < pair[1]), "{ids:?}");
+        let text = document.extract_text(&[1]).expect("text");
+        let at: Vec<usize> =
+            words.iter().map(|word| text.find(word).expect("every word")).collect();
+        assert!(at.windows(2).all(|pair| pair[0] < pair[1]), "{text}");
+    }
+
     /// The number of paths filled on the first page of `pdf`.
     fn filled_paths(pdf: &[u8]) -> usize {
         let pdf = Document::load_mem(pdf).expect("a PDF");
