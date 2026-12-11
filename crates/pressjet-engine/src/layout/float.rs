@@ -292,6 +292,26 @@ pub(super) fn held(child: &Node, parent: Display) -> u16 {
     }
 }
 
+/// Whether `child`, in a parent laid out as `parent`, is painted in the steps of its parent's
+/// BFC (CSS 2 Appendix E): a plain block view taking part in it, or an in-flow text in block
+/// flow. The backgrounds and borders of these are painted before the BFC's floats, as step 4 is
+/// before step 5; every other box (a float, a flow-root, a flex or grid box, an image) is painted
+/// whole, in its place. So is a box that paints as a layer or an artifact of its own: one with a
+/// transform or a z-index, a repeated (`fixed`) box, an artifact and a page-margin box.
+pub(super) fn takes_part(child: &Node, parent: Display) -> bool {
+    let whole = !child.style.transform.is_empty()
+        || child.style.z_index.is_some()
+        || child.is_fixed()
+        || child.role == Some(super::tree::Role::Artifact)
+        || child.page_margin;
+    let text = child.kind == Kind::Text
+        && parent.is_block()
+        && child.style.float == Float::None
+        && !child.style.absolute;
+
+    !whole && (text || !starts_context(child, parent))
+}
+
 /// Whether the BFC `child`'s parent takes part in holds a float through `child`: `child` is a
 /// placed float, or takes part in that BFC and holds one ([`Node::holds_float`]).
 pub(super) fn holds(child: &Node, parent: Display) -> bool {

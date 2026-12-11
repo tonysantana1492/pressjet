@@ -5159,4 +5159,74 @@ mod chromium_parity {
         ]);
         super::generate(Some(&layout), None, &LIMITS).expect("a thousand in each context");
     }
+
+    /// The fills (`rg`, as hex) and text objects (`BT`, as `text`) of `pdf`'s first page, in the
+    /// order they are drawn, a run of text objects as one.
+    fn paint_order(pdf: &[u8]) -> Vec<String> {
+        let document = Document::load_mem(pdf).expect("a PDF");
+        let content = document.get_page_content(document.get_pages()[&1]);
+        let content = lopdf::content::Content::decode(&content).expect("operations");
+        let mut order: Vec<String> = Vec::new();
+        for operation in &content.operations {
+            let entry = match operation.operator.as_str() {
+                "rg" => operation
+                    .operands
+                    .iter()
+                    .map(|operand| {
+                        format!("{:02x}", (operand.as_float().unwrap_or(0.0) * 255.0).round() as u8)
+                    })
+                    .collect(),
+                "BT" => "text".to_owned(),
+                _ => continue,
+            };
+            if order.last() != Some(&entry) {
+                order.push(entry);
+            }
+        }
+        order
+    }
+
+    /// CSS 2 Appendix E: the backgrounds of the in-flow blocks of a formatting context are
+    /// painted before its floats (step 4 before step 5), however deep the blocks are and wherever
+    /// they are written; text keeps the order it was written in, in the content and in the tags.
+    #[test]
+    fn a_float_paints_over_the_backgrounds_of_the_blocks_beside_it() {
+        let html = "<html lang='en'><title>Paint order</title><style>
+                @page { size: 400pt 400pt; margin: 20pt } body { margin: 0 } p, h1 { margin: 0 }
+             </style><h1>Paint order</h1>
+             <div style='float:left; width:100pt; height:150pt; background:#ff0000'>Float words</div>
+             <p style='background:#00ff00'>First paragraph beside the float.</p>
+             <div style='background:#0000ff; padding:4pt'>
+             <p style='background:#ffff00'>Nested paragraph.</p></div></html>";
+        let colors = ["ff0000", "00ff00", "0000ff", "ffff00", "text"];
+
+        for profile in ["standard", "pdf-ua-1"] {
+            let request = json!({ "version": 1, "html": html, "profile": profile });
+            let compiled = pressjet_html::compile(
+                request.as_object().expect("request"),
+                &crate::font_families(),
+            )
+            .expect("compiled");
+            let pdf =
+                super::generate(compiled.body.get("layout"), compiled.body.get("fonts"), &LIMITS)
+                    .expect("a PDF");
+            let mut order = paint_order(&pdf);
+            order.retain(|entry| colors.contains(&entry.as_str()));
+            order.dedup();
+            // The blocks' backgrounds, in the order written, before the heading's text; then the
+            // float, and the text of the float and of both paragraphs.
+            assert_eq!(
+                order,
+                ["00ff00", "0000ff", "ffff00", "text", "ff0000", "text"],
+                "{profile}"
+            );
+
+            let text = Document::load_mem(&pdf).expect("a PDF").extract_text(&[1]).expect("text");
+            let at = |words: &str| text.find(words).unwrap_or_else(|| panic!("{words}: {text}"));
+            assert!(
+                at("Float words") < at("First paragraph") && at("First paragraph") < at("Nested"),
+                "{profile}: {text}"
+            );
+        }
+    }
 }
