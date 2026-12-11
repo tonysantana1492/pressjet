@@ -47,7 +47,7 @@ serde_json = { workspace = true, features = ["float_roundtrip"] }
 sha2.workspace = true
 simplecss = "0.2"
 skrifa = "0.50"
-taffy = { version = "0.16", default-features = false, features = ["std", "taffy_tree", "flexbox", "flexbox_balance", "grid", "block_layout", "content_size", "detailed_layout_info"] }
+taffy = { version = "0.16", default-features = false, features = ["std", "taffy_tree", "flexbox", "flexbox_balance", "grid", "block_layout", "content_size", "detailed_layout_info", "float_layout"] }
 time = { version = "0.3", features = ["parsing", "formatting", "macros"] }
 unicode-bidi = "0.3"
 unicode-linebreak = "0.1"

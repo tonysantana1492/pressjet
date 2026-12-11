@@ -13,8 +13,8 @@ use serde_json::Value;
 use super::{BreakEntry, Decision, FontSource, FontUse, Recording};
 use crate::fonts::Fonts;
 use crate::layout::style::{
-    Align, BOTTOM, BorderStyle, Color, Direction, Display, Length, LineHeight, ObjectFit, Style,
-    TOP, TextAlign, TransformStep, Wrap,
+    Align, BOTTOM, BorderStyle, Clear, Color, Direction, Display, Float, Length, LineHeight,
+    ObjectFit, Style, TOP, TextAlign, TransformStep, Wrap,
 };
 use crate::layout::tree::{Frame, Kind, Node, NodePaths};
 use crate::layout::{LaidPage, Rendered};
@@ -810,6 +810,7 @@ fn style(out: &mut Vec<u8>, style: &Style, default: &Style, fonts: &Fonts, frame
             Display::Flex => "flex",
             Display::Block => "block",
             Display::Grid => "grid",
+            Display::FlowRoot => "flow-root",
         };
         put.text("display", name);
     }
@@ -878,6 +879,23 @@ fn style(out: &mut Vec<u8>, style: &Style, default: &Style, fonts: &Fonts, frame
     }
     if style.absolute != default.absolute {
         put.text("position", if style.absolute { "absolute" } else { "relative" });
+    }
+    if style.float != default.float {
+        let name = match style.float {
+            Float::None => "none",
+            Float::Left => "left",
+            Float::Right => "right",
+        };
+        put.text("float", name);
+    }
+    if style.clear != default.clear {
+        let name = match style.clear {
+            Clear::None => "none",
+            Clear::Left => "left",
+            Clear::Right => "right",
+            Clear::Both => "both",
+        };
+        put.text("clear", name);
     }
     if style.border_width != default.border_width
         && style.border_width.map(round) != frame.border.map(round)

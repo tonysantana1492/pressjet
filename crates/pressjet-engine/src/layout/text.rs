@@ -15,6 +15,7 @@ use unicode_bidi::{BidiClass, BidiInfo, Level, bidi_class};
 use unicode_linebreak::{BreakOpportunity, linebreaks};
 
 use crate::fonts::{FaceId, Feature, fonts};
+use crate::layout::float::{self, Band};
 use crate::layout::hyphenate::{self, Hyphenation};
 use crate::layout::linebreak::{Chosen, Opportunity, greedy, optimal};
 use crate::layout::style::{Color, Hyphens, TextAlign, TextOverflow, TextWrap};
@@ -166,13 +167,6 @@ pub struct Shaped {
     has_leaders: bool,
 }
 
-#[derive(Clone, Copy)]
-pub(super) struct FloatExclusion {
-    pub left: bool,
-    pub width: f32,
-    pub height: f32,
-}
-
 #[derive(Clone, Debug)]
 pub struct Line {
     pub glyphs: Range<usize>,
@@ -198,6 +192,9 @@ pub struct Line {
     pub ellipsis: bool,
     /// The alignment `x` includes, so a line given an ellipsis can be aligned again.
     align: TextAlign,
+    /// How far floats take the line in from both edges of its box together; the first line's
+    /// indent is not part of it.
+    pub(super) inset: f32,
 }
 
 struct LineShape {
@@ -500,33 +497,33 @@ impl Shaped {
 
     /// Breaks the text into lines no wider than `width` and positions them.
     pub(crate) fn lines(&self, width: f32, align: TextAlign) -> Vec<Line> {
-        self.lines_with_float(width, align, None)
+        self.lines_around(width, align, &[])
     }
 
-    /// Breaks the text as `wrap` asks. Breaking around a float, or without a finite width,
-    /// is always first fit.
+    /// Breaks the text as `wrap` asks, each line beside the floats `bands` describe. Balancing
+    /// around floats, an indented text, or one without a finite width is broken first fit.
     pub(super) fn lines_wrapped(
         &self,
         width: f32,
         align: TextAlign,
         wrap: TextWrap,
-        float: Option<FloatExclusion>,
+        bands: &[Band],
         indent: f32,
     ) -> Vec<Line> {
-        let measured = width.is_finite() && width > 0.0 && float.is_none() && indent == 0.0;
+        let measured = width.is_finite() && width > 0.0 && indent == 0.0;
 
         match wrap {
             TextWrap::Pretty if measured => {
                 let mut planner = optimal::Planner::new(align == TextAlign::Justify);
 
-                self.break_lines(width, align, None, 0.0, |start, limit, next_break| {
+                self.break_lines(width, align, bands, 0.0, |start, limit, next_break| {
                     planner.next(&self.glyphs, &self.breaks, start, limit, next_break)
                 })
             }
-            TextWrap::Balance if measured => {
+            TextWrap::Balance if measured && bands.is_empty() => {
                 let mut narrowed = None;
 
-                self.break_lines(width, align, None, 0.0, |start, limit, next_break| {
+                self.break_lines(width, align, &[], 0.0, |start, limit, next_break| {
                     let limit = *narrowed.get_or_insert_with(|| {
                         optimal::balanced(&self.glyphs, &self.breaks, limit)
                     });
@@ -534,7 +531,7 @@ impl Shaped {
                     greedy::next(&self.glyphs, &self.breaks, start, limit, next_break)
                 })
             }
-            _ => self.break_lines(width, align, float, indent, |start, limit, next_break| {
+            _ => self.break_lines(width, align, bands, indent, |start, limit, next_break| {
                 greedy::next(&self.glyphs, &self.breaks, start, limit, next_break)
             }),
         }
@@ -560,13 +557,9 @@ impl Shaped {
             .map_or(self.glyphs.len(), |opportunity| opportunity.glyph)
     }
 
-    pub(super) fn lines_with_float(
-        &self,
-        width: f32,
-        align: TextAlign,
-        float: Option<FloatExclusion>,
-    ) -> Vec<Line> {
-        self.break_lines(width, align, float, 0.0, |start, limit, next_break| {
+    /// Breaks the text first fit into lines beside the floats `bands` describe.
+    pub(super) fn lines_around(&self, width: f32, align: TextAlign, bands: &[Band]) -> Vec<Line> {
+        self.break_lines(width, align, bands, 0.0, |start, limit, next_break| {
             greedy::next(&self.glyphs, &self.breaks, start, limit, next_break)
         })
     }
@@ -578,11 +571,11 @@ impl Shaped {
         &self,
         width: f32,
         align: TextAlign,
-        float: Option<FloatExclusion>,
+        bands: &[Band],
         indent: f32,
         choose: impl FnMut(usize, f32, &mut usize) -> Chosen,
     ) -> Vec<Line> {
-        self.break_lines_from(width, align, float, indent, None, choose)
+        self.break_lines_from(width, align, bands, indent, None, choose)
     }
 
     /// The lines of the text from glyph `from.0` on, the first at `from.1` down its box, as
@@ -591,19 +584,118 @@ impl Shaped {
         &self,
         width: f32,
         align: TextAlign,
-        float: Option<FloatExclusion>,
+        bands: &[Band],
         from: (usize, f32),
     ) -> Vec<Line> {
-        self.break_lines_from(width, align, float, 0.0, Some(from), |start, limit, next_break| {
+        self.break_lines_from(width, align, bands, 0.0, Some(from), |start, limit, next_break| {
             greedy::next(&self.glyphs, &self.breaks, start, limit, next_break)
         })
     }
 
-    fn break_lines_from(
+    /// How many lines, up to `most`, the text from glyph `from` on takes at `width` beside no
+    /// float: the count [`Shaped::lines_after`] gives with no bands, stopped at `most`.
+    pub(super) fn count_lines_from(&self, width: f32, from: usize, most: usize) -> usize {
+        if self.runs.is_empty() {
+            return 0;
+        }
+
+        let mut start = from.min(self.glyphs.len());
+        let mut next_break = self.breaks.partition_point(|opportunity| opportunity.glyph <= start);
+        let mut choose = |start, limit, next_break: &mut usize| {
+            greedy::next(&self.glyphs, &self.breaks, start, limit, next_break)
+        };
+        let mut count = 0;
+
+        while start < self.glyphs.len() && count < most {
+            (start, ..) = self.line_at(start, width + 0.01, &mut next_break, &mut choose);
+            count += 1;
+        }
+
+        count
+    }
+
+    /// The line starting at glyph `start`, no wider than `limit` unless a word that may not be
+    /// broken is: where it ends, its inked width, whether it ends inside a word (and whether
+    /// its first word did not fit `limit`), whether it ends at a drawn hyphen, and its glyphs
+    /// shaped again when context crossed its ends.
+    #[allow(clippy::type_complexity)]
+    fn line_at(
+        &self,
+        start: usize,
+        limit: f32,
+        next_break: &mut usize,
+        choose: &mut impl FnMut(usize, f32, &mut usize) -> Chosen,
+    ) -> (usize, f32, (bool, bool), bool, Option<LineShape>) {
+        let Chosen { mut end, mut inked, mut broken_word, mut hyphen } =
+            choose(start, limit, next_break);
+        let mut too_wide = broken_word;
+        // A word that may not be broken keeps its line to itself and overflows the box,
+        // as a browser leaves a word with `overflow-wrap: normal`.
+        let overflowing = broken_word && !self.breaks_words_at(start);
+        if overflowing {
+            end = self.word_end(start);
+            inked = line_width(&self.glyphs[start..end], false);
+            broken_word = false;
+            hyphen = false;
+            *next_break = self.breaks.partition_point(|opportunity| opportunity.glyph <= end);
+        }
+        let mut reshaped = self.reshape_at_breaks(start..end);
+        while let Some(shape) = &reshaped {
+            let width = line_width(&shape.glyphs, hyphen);
+            if width <= limit
+                || overflowing
+                || self.glyphs[start].start == self.glyphs[end - 1].start
+            {
+                inked = width;
+                break;
+            }
+
+            // Context removal made this line wider. Retreat to a Unicode break when
+            // possible, otherwise shorten it proportionally and keep its clusters intact.
+            let ratio = (limit / width).clamp(0.0, 0.98);
+            let shorter = start + ((end - start) as f32 * ratio) as usize;
+            let before = self.breaks.partition_point(|opportunity| opportunity.glyph <= shorter);
+            let previous = before
+                .checked_sub(1)
+                .and_then(|index| self.breaks.get(index))
+                .filter(|opportunity| opportunity.glyph > start && !opportunity.mandatory);
+            let old_range = start..end;
+            if let Some(opportunity) = previous {
+                end = opportunity.glyph;
+                hyphen = opportunity.hyphen;
+                broken_word = false;
+            } else {
+                end = (start + 1..=shorter)
+                    .rev()
+                    .find(|index| self.glyphs[*index - 1].start != self.glyphs[*index].start)
+                    .unwrap_or_else(|| {
+                        start
+                            + self.glyphs[old_range]
+                                .iter()
+                                .take_while(|glyph| glyph.start == self.glyphs[start].start)
+                                .count()
+                    });
+                hyphen = false;
+                broken_word = true;
+                too_wide = true;
+            }
+            *next_break = self.breaks.partition_point(|opportunity| opportunity.glyph <= end);
+            inked = line_width(&self.glyphs[start..end], hyphen);
+            reshaped = self.reshape_at_breaks(start..end);
+        }
+
+        (end, inked, (broken_word, too_wide), hyphen, reshaped)
+    }
+
+    /// Breaks the text into lines and positions them, each beside the floats `bands` describe.
+    /// A line is as wide as the room the bands leave over its whole height; a line whose first
+    /// word does not fit that room moves down to where the bands next change, until it fits or
+    /// no float is beside it.
+    pub(super) fn break_lines_from(
         &self,
         width: f32,
         align: TextAlign,
-        float: Option<FloatExclusion>,
+        bands: &[Band],
         indent: f32,
         from: Option<(usize, f32)>,
         mut choose: impl FnMut(usize, f32, &mut usize) -> Chosen,
@@ -612,8 +704,8 @@ impl Shaped {
             return Vec::new();
         }
 
-        let float = float.filter(|_| width.is_finite() && width > 0.0);
-        let mut y = float.filter(|float| float.width >= width).map_or(0.0, |float| float.height);
+        let bands = if width.is_finite() && width > 0.0 { bands } else { &[] };
+        let mut y = 0.0;
         let mut lines = Vec::new();
         let mut start = 0;
         let mut next_break = 0;
@@ -629,74 +721,46 @@ impl Shaped {
             indent.clamp(-width.abs().min(100_000.0), width.abs().min(100_000.0))
         };
         while start < self.glyphs.len() {
-            let inset = float.filter(|float| y < float.height).map_or(0.0, |float| float.width)
-                + if lines.is_empty() { indent } else { 0.0 };
-            let limit = width - inset + 0.01;
-            let Chosen { mut end, mut inked, mut broken_word, mut hyphen } =
-                choose(start, limit, &mut next_break);
-            // A word that may not be broken keeps its line to itself and overflows the box,
-            // as a browser leaves a word with `overflow-wrap: normal`.
-            let overflowing = broken_word && !self.breaks_words_at(start);
-            if overflowing {
-                end = self.word_end(start);
-                inked = line_width(&self.glyphs[start..end], false);
-                broken_word = false;
-                hyphen = false;
-                next_break = self.breaks.partition_point(|opportunity| opportunity.glyph <= end);
-            }
-            let mut reshaped = self.reshape_at_breaks(start..end);
-            while let Some(shape) = &reshaped {
-                let width = line_width(&shape.glyphs, hyphen);
-                if width <= limit
-                    || overflowing
-                    || self.glyphs[start].start == self.glyphs[end - 1].start
+            let lead = if lines.is_empty() { indent } else { 0.0 };
+            let resume = next_break;
+            // The insets the line is known to need at least: those of a taller try at `y`.
+            let mut least = (0.0_f32, 0.0_f32);
+            let (end, inked, broken_word, hyphen, reshaped, (left, right), (height, ascent)) = loop {
+                let here = float::insets(bands, y, 0.0);
+                let (left, right) = (here.0.max(least.0), here.1.max(least.1));
+                let lower =
+                    if left > 0.0 || right > 0.0 { float::next_edge(bands, y) } else { None };
+                if let Some(lower) = lower
+                    && width - left - right <= 0.0
                 {
-                    inked = width;
-                    break;
+                    (y, least) = (lower, (0.0, 0.0));
+                    continue;
                 }
 
-                // Context removal made this line wider. Retreat to a Unicode break when
-                // possible, otherwise shorten it proportionally and keep its clusters intact.
-                let ratio = (limit / width).clamp(0.0, 0.98);
-                let shorter = start + ((end - start) as f32 * ratio) as usize;
-                let before =
-                    self.breaks.partition_point(|opportunity| opportunity.glyph <= shorter);
-                let previous = before
-                    .checked_sub(1)
-                    .and_then(|index| self.breaks.get(index))
-                    .filter(|opportunity| opportunity.glyph > start && !opportunity.mandatory);
-                let old_range = start..end;
-                if let Some(opportunity) = previous {
-                    end = opportunity.glyph;
-                    hyphen = opportunity.hyphen;
-                    broken_word = false;
-                } else {
-                    end = (start + 1..=shorter)
-                        .rev()
-                        .find(|index| self.glyphs[*index - 1].start != self.glyphs[*index].start)
-                        .unwrap_or_else(|| {
-                            start
-                                + self.glyphs[old_range]
-                                    .iter()
-                                    .take_while(|glyph| glyph.start == self.glyphs[start].start)
-                                    .count()
-                        });
-                    hyphen = false;
-                    broken_word = true;
+                next_break = resume;
+                let limit = width - left - right - lead + 0.01;
+                let (end, inked, broken_word, hyphen, reshaped) =
+                    self.line_at(start, limit, &mut next_break, &mut choose);
+                if let Some(lower) = lower
+                    && broken_word.1
+                {
+                    (y, least) = (lower, (0.0, 0.0));
+                    continue;
                 }
-                next_break = self.breaks.partition_point(|opportunity| opportunity.glyph <= end);
-                inked = line_width(&self.glyphs[start..end], hyphen);
-                reshaped = self.reshape_at_breaks(start..end);
-            }
+                let metrics = self.metrics(&(start..end));
+                let over = float::insets(bands, y, metrics.0);
+                if over.0 > left || over.1 > right {
+                    least = (left.max(over.0), right.max(over.1));
+                    continue;
+                }
 
-            let (height, ascent) = self.metrics(&(start..end));
+                break (end, inked, broken_word.0, hyphen, reshaped, (left, right), metrics);
+            };
+
             lines.push(Line {
                 glyphs: start..end,
                 reshaped: reshaped.map(Rc::new),
-                x: float
-                    .filter(|float| float.left && y < float.height)
-                    .map_or(0.0, |float| float.width)
-                    + if lines.is_empty() { indent } else { 0.0 },
+                x: left + lead,
                 y,
                 width: inked,
                 height,
@@ -708,6 +772,7 @@ impl Shaped {
                 clamped: false,
                 ellipsis: false,
                 align,
+                inset: left + right,
             });
             y += height;
             start = end;
@@ -716,9 +781,7 @@ impl Shaped {
         let count = lines.len();
 
         for (index, line) in lines.iter_mut().enumerate() {
-            let inset =
-                float.filter(|float| line.y < float.height).map_or(0.0, |float| float.width)
-                    + if index == 0 { indent } else { 0.0 };
+            let inset = line.inset + if index == 0 { indent } else { 0.0 };
             let free = (width - inset - line.width).max(0.0);
 
             if !width.is_finite() {
@@ -1278,6 +1341,7 @@ pub(super) mod tests {
 
     use super::{Decoration, Shaped, Span};
     use crate::fonts::{ARCHIVO_REGULAR, Feature};
+    use crate::layout::float::Band;
     use crate::layout::hyphenate::{Exceptions, Hyphenation};
     use crate::layout::style::{Color, Hyphens, TextAlign, TextOverflow, TextWrap};
 
@@ -1362,24 +1426,161 @@ pub(super) mod tests {
             .collect()
     }
 
+    pub(in crate::layout) const COUNTING: &str = "one two three four five six seven eight nine ten eleven twelve \
+        thirteen fourteen fifteen sixteen seventeen eighteen";
+
+    /// A float `width` wide and `height` tall at the top of a text box, on its left or right.
+    pub(in crate::layout) fn float_band(left: bool, width: f32, height: f32) -> Band {
+        let (left, right) = if left { (width, 0.0) } else { (0.0, width) };
+        Band { top: 0.0, bottom: height, left, right }
+    }
+
     #[test]
-    fn a_float_narrows_only_the_lines_above_its_bottom() {
-        let sample = shaped(
-            "one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen",
-        );
+    fn lines_beside_a_band_are_shorter_and_start_after_it() {
+        let sample = shaped(COUNTING);
         for left in [true, false] {
-            let float = super::FloatExclusion { left, width: 45.0, height: 26.0 };
-            let lines = sample.lines_with_float(105.0, TextAlign::Left, Some(float));
-            let before: Vec<_> = lines.iter().filter(|line| line.y < float.height).collect();
-            let after: Vec<_> = lines.iter().filter(|line| line.y >= float.height).collect();
-            assert!(!before.is_empty() && !after.is_empty());
-            assert!(
-                before
-                    .iter()
-                    .all(|line| line.width <= 60.01 && line.x == if left { 45.0 } else { 0.0 })
-            );
-            assert!(after.iter().any(|line| line.width > 60.01));
-            assert!(after.iter().all(|line| line.x == 0.0));
+            let lines =
+                sample.lines_around(105.0, TextAlign::Left, &[float_band(left, 45.0, 26.0)]);
+            let beside: Vec<_> = lines.iter().filter(|line| line.y < 26.0).collect();
+            assert!(beside.len() > 1, "{lines:?}");
+            for line in beside {
+                assert!(line.width <= 60.01, "{line:?}");
+                assert_eq!(line.x, if left { 45.0 } else { 0.0 }, "{line:?}");
+                assert_eq!(line.inset, 45.0);
+            }
+        }
+    }
+
+    #[test]
+    fn lines_below_the_last_band_take_the_full_width() {
+        let sample = shaped(COUNTING);
+        let bands = [
+            Band { top: 0.0, bottom: 12.0, left: 45.0, right: 0.0 },
+            Band { top: 12.0, bottom: 26.0, left: 0.0, right: 30.0 },
+        ];
+        let lines = sample.lines_around(105.0, TextAlign::Left, &bands);
+        let below: Vec<_> = lines.iter().filter(|line| line.y >= 26.0).collect();
+        assert!(!below.is_empty(), "{lines:?}");
+        assert!(below.iter().all(|line| line.x == 0.0 && line.inset == 0.0), "{below:?}");
+        assert!(below.iter().any(|line| line.width > 75.01), "{below:?}");
+    }
+
+    #[test]
+    fn a_line_straddling_two_bands_takes_the_narrower() {
+        let sample = shaped(COUNTING);
+        // The first line, about 12 points tall, starts beside the first band and reaches into
+        // the second, which leaves less room on both sides.
+        let bands = [
+            Band { top: 0.0, bottom: 4.0, left: 10.0, right: 0.0 },
+            Band { top: 4.0, bottom: 40.0, left: 40.0, right: 20.0 },
+        ];
+        let lines = sample.lines_around(105.0, TextAlign::Left, &bands);
+        assert_eq!(lines[0].y, 0.0);
+        assert!(lines[0].height > 4.0);
+        assert_eq!((lines[0].x, lines[0].inset), (40.0, 60.0), "{:?}", lines[0]);
+        assert!(lines[0].width <= 45.01, "{:?}", lines[0]);
+    }
+
+    #[test]
+    fn a_word_wider_than_the_room_beside_a_float_moves_below_it() {
+        let word =
+            shaped("Pneumonoultramicroscopic").lines(f32::INFINITY, TextAlign::Left)[0].width;
+        let sample = shaped("a Pneumonoultramicroscopic word");
+        let width = word + 20.0;
+        // Beside the float there is room for "a", not for the long word.
+        let lines = sample.lines_around(width, TextAlign::Left, &[float_band(true, 40.0, 30.0)]);
+        assert!(lines.iter().all(|line| !line.broken_word), "{lines:?}");
+        let long = lines
+            .iter()
+            .find(|line| {
+                sample.text[sample.glyphs[line.glyphs.start].start as usize..].starts_with("Pneu")
+            })
+            .expect("the long word starts a line");
+        assert_eq!((long.y, long.x, long.inset), (30.0, 0.0, 0.0), "{lines:?}");
+        assert_eq!(lines[0].x, 40.0);
+
+        // A float leaving no room at all: the first line starts below it.
+        let lines = sample.lines_around(width, TextAlign::Left, &[float_band(false, width, 30.0)]);
+        assert_eq!(lines[0].y, 30.0);
+    }
+
+    #[test]
+    fn justified_and_centred_lines_use_the_shortened_width() {
+        let sample = shaped(COUNTING);
+        let band = [float_band(true, 45.0, 26.0)];
+
+        let centred = sample.lines_around(105.0, TextAlign::Center, &band);
+        for line in centred.iter().filter(|line| line.y < 26.0) {
+            assert!((line.x - (45.0 + (60.0 - line.width) / 2.0)).abs() < 0.01, "{line:?}");
+        }
+        let justified = sample.lines_around(105.0, TextAlign::Justify, &band);
+        let beside: Vec<_> = justified.iter().filter(|line| line.y < 26.0).collect();
+        assert!(beside.len() > 1);
+        for line in beside {
+            let (glyphs, _, range) = line.content(&sample);
+            let spaces = super::inner_spaces(&glyphs[range]) as f32;
+            assert!((line.width + spaces * line.space_stretch - 60.0).abs() < 0.01, "{line:?}");
+            assert_eq!(line.x, 45.0);
+        }
+    }
+
+    /// The lines `floatExclusion` gave before bands, as bits: (glyphs, x, y, width,
+    /// space stretch), for a 45 x 26 float on the left and then the right of a 105-point box,
+    /// aligned left, justified and centred.
+    pub(in crate::layout) const FLOAT_EXCLUSION_LINES: [&str; 6] = [
+        "[(0..14, 1110704128, 0, 1114536674, 0), (14..27, 1110704128, 1093538940, 1111852318, 0), (27..39, 1110704128, 1101927548, 1112187864, 0), (39..62, 0, 1107464029, 1120010240, 0), (62..87, 0, 1110316156, 1120702300, 0), (87..105, 0, 1113168283, 1117830513, 0), (105..113, 0, 1115852637, 1108994949, 0)]",
+        "[(0..14, 1110704128, 0, 1114536674, 1044549376), (14..27, 1110704128, 1093538940, 1111852318, 1084877704), (27..39, 1110704128, 1101927548, 1112187864, 1091924128), (39..62, 0, 1107464029, 1120010240, 1076538027), (62..87, 0, 1110316156, 1120702300, 1068373120), (87..105, 0, 1113168283, 1117830513, 1103432252), (105..113, 0, 1115852637, 1108994949, 0)]",
+        "[(0..14, 1110753935, 0, 1114536674, 0), (14..27, 1112096113, 1093538940, 1111852318, 0), (27..39, 1111928340, 1101927548, 1112187864, 0), (39..62, 1082130432, 1107464029, 1120010240, 0), (62..87, 1068373120, 1110316156, 1120702300, 0), (87..105, 1095043644, 1113168283, 1117830513, 0), (105..113, 1107626558, 1115852637, 1108994949, 0)]",
+        "[(0..14, 0, 0, 1114536674, 0), (14..27, 0, 1093538940, 1111852318, 0), (27..39, 0, 1101927548, 1112187864, 0), (39..62, 0, 1107464029, 1120010240, 0), (62..87, 0, 1110316156, 1120702300, 0), (87..105, 0, 1113168283, 1117830513, 0), (105..113, 0, 1115852637, 1108994949, 0)]",
+        "[(0..14, 0, 0, 1114536674, 1044549376), (14..27, 0, 1093538940, 1111852318, 1084877704), (27..39, 0, 1101927548, 1112187864, 1091924128), (39..62, 0, 1107464029, 1120010240, 1076538027), (62..87, 0, 1110316156, 1120702300, 1068373120), (87..105, 0, 1113168283, 1117830513, 1103432252), (105..113, 0, 1115852637, 1108994949, 0)]",
+        "[(0..14, 1044549376, 0, 1114536674, 0), (14..27, 1084877704, 1093538940, 1111852318, 0), (27..39, 1083535520, 1101927548, 1112187864, 0), (39..62, 1082130432, 1107464029, 1120010240, 0), (62..87, 1068373120, 1110316156, 1120702300, 0), (87..105, 1095043644, 1113168283, 1117830513, 0), (105..113, 1107626558, 1115852637, 1108994949, 0)]",
+    ];
+
+    /// Each line's glyphs, x, y, width and space stretch, as bits.
+    pub(in crate::layout) fn line_bits(lines: &[super::Line]) -> String {
+        let bits: Vec<_> = lines
+            .iter()
+            .map(|line| {
+                let (x, y, width) = (line.x.to_bits(), line.y.to_bits(), line.width.to_bits());
+                (line.glyphs.clone(), x, y, width, line.space_stretch.to_bits())
+            })
+            .collect();
+        format!("{bits:?}")
+    }
+
+    #[test]
+    fn one_band_equals_the_old_float_exclusion() {
+        let sample = shaped(COUNTING);
+        let mut expected = FLOAT_EXCLUSION_LINES.iter();
+        for left in [true, false] {
+            for align in [TextAlign::Left, TextAlign::Justify, TextAlign::Center] {
+                let lines = sample.lines_around(105.0, align, &[float_band(left, 45.0, 26.0)]);
+                assert_eq!(line_bits(&lines), *expected.next().expect("lines"), "{left} {align:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn optimal_line_breaking_reads_the_bands() {
+        let sample = shaped(COUNTING);
+        // The first line has the full width; the plan made for it must not hold for the lines
+        // beside the floats below.
+        let top = sample.lines(105.0, TextAlign::Left)[0].height;
+        let bands = [
+            Band { top, bottom: 36.0, left: 45.0, right: 0.0 },
+            Band { top: 36.0, bottom: 50.0, left: 0.0, right: 25.0 },
+        ];
+        for align in [TextAlign::Left, TextAlign::Justify] {
+            let lines = sample.lines_wrapped(105.0, align, TextWrap::Pretty, &bands, 0.0);
+            assert!(lines.len() > 3, "{lines:?}");
+            for line in &lines {
+                let (left, right) = crate::layout::float::insets(&bands, line.y, line.height);
+                assert_eq!(line.inset, left + right, "{line:?}");
+                assert!(line.width <= 105.0 - left - right + 0.01, "{line:?}");
+                assert!(line.x >= left - 0.01, "{line:?}");
+            }
+            assert_eq!(lines[0].inset, 0.0);
+            assert!(lines.iter().any(|line| line.y >= 50.0 && line.inset == 0.0));
         }
     }
 
@@ -1820,7 +2021,7 @@ pub(super) mod tests {
                 .into_iter()
                 .flat_map(|width| wraps.map(|wrap| (width, wrap)))
             {
-                let lines = shaped.lines_wrapped(width, TextAlign::Justify, wrap, None, 0.0);
+                let lines = shaped.lines_wrapped(width, TextAlign::Justify, wrap, &[], 0.0);
                 let mut end = 0;
                 for line in &lines {
                     assert!(

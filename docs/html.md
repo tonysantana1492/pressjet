@@ -199,11 +199,28 @@ containing block through ordinary static block ancestors. Its placement on the p
 its original position in the pagination flow are tracked separately. Positioned ancestors,
 transforms and unresolved insets keep the existing local positioning behavior.
 
-A fixed block with an explicit width can place one `float: right` block alongside a
-preceding inline image. This covers repeating print headers with a logo and a title.
-A left or right float with fixed dimensions can also narrow the first lines of the next ordinary
-paragraph in a block container. Later lines return to the full width. Unsupported float arrangements
-report `ignored_css`.
+`float: left` and `float: right` compile to the native `float` style, and `clear` to the native
+`clear`: floats stack against their side, drop below one another when they do not fit, and the
+text of every paragraph in the same block formatting context wraps around them line by line, as
+in CSS 2. A float with no width takes its content's width. A float never breaks across pages: one
+that does not fit the room left moves to the next page with the text that follows it. A box with
+`display: flow-root`, or with an `overflow` other than `visible` or `clip` on either axis, starts
+a block formatting context of its own (the native `display: "flow-root"`): it sits beside the
+floats outside it instead of wrapping them, and grows to hold the floats inside it. A clearfix
+(`::after { content: ""; clear: both }`) makes its box hold its floats too, those of the side it
+clears. `overflow` still clips
+nothing. A document without floats compiles exactly as before: `clear` and the formatting-context
+boxes only reach the native document when something floats.
+
+Some floats are not placed, and report `ignored_css` (the element is laid out where it is
+written): a float in a flex or grid container (CSS does not float an item), in a table cell or a
+list item, and a float written after text in its paragraph, such as an `<img style="float:right">`
+in the middle of a `<p>`. A browser floats that one from the line it is in; PressJet floats it
+only when it comes before the paragraph's text (inline images before it, such as a logo beside
+a floated title, are taken to share its first line), so move it there. The engine holds at most
+1000 floats in one block formatting context: past that, the floats that follow are laid out where
+they are written, and `ignored_css` says so once. Inside block flow, margins in a
+formatting context that holds a float collapse through their parent's edge, as in CSS.
 
 Text and images inside `<a>` can link to an HTTP(S) URL or a named destination in the PDF.
 For repeated HTML IDs, the first occurrence is the destination and CSS still sees all IDs.

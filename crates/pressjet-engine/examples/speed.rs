@@ -7,7 +7,8 @@
 //! ```
 //!
 //! Without files it times the built-in cases: native invoices (30 to 6 600 rows, a header repeated
-//! on each page), reports of headings and justified paragraphs, HTML invoices compiled through
+//! on each page), reports of headings and justified paragraphs, a float after every paragraph and
+//! its float-free twin (the same boxes in the flow), HTML invoices compiled through
 //! `pressjet_html` (1 to 8 000 rows, compile and render together) and an invoice with a PNG logo.
 //! Each line printed is `name pages median_ms min_ms ms_per_page`; with `--json` it is one object
 //! `{name, pages, median_ms, min_ms, cpu_ms, peak_kib, peak_anon_kib}`. `cpu_ms` is the mean
@@ -128,6 +129,54 @@ fn report(sections: usize) -> Value {
         .collect();
 
     page(body)
+}
+
+/// Paragraphs of one to three sentences in a block column, each followed by a float 60 points
+/// tall that the next paragraphs wrap; with `floating` false, the same boxes in the flow.
+fn floats(paragraphs: usize, floating: bool) -> Value {
+    let sentence = "The carrier shall deliver the goods in the condition received, and any claim for \
+        loss or damage must be made in writing within nine months of delivery.";
+    let body = (0..paragraphs)
+        .flat_map(|index| {
+            let side = if index % 2 == 0 { "right" } else { "left" };
+            let float = if floating { json!(side) } else { json!("none") };
+            [
+                text(
+                    json!({ "textAlign": "justify", "marginBottom": 6 }),
+                    &vec![sentence; 1 + index % 3].join(" "),
+                ),
+                node(
+                    "view",
+                    json!({ "style": { "float": float, "width": 120, "height": 60, "margin": 4,
+                                       "backgroundColor": "#eeeeee" } }),
+                    vec![],
+                ),
+            ]
+        })
+        .collect();
+
+    page(vec![node("view", json!({ "style": { "display": "block" } }), body)])
+}
+
+/// `count` floats of staggered heights side by side in a block column, then 300 short texts
+/// beside them: each text's bands come from many floats at once, as in a page of untrusted input
+/// holding many floats.
+fn many_floats(count: usize) -> Value {
+    let floats = (0..count).map(|index| {
+        let height = 20.0 + (index % 97) as f64 * 0.5 + index as f64 * 650.0 / count as f64;
+        node(
+            "view",
+            json!({ "style": { "float": "left", "width": 0.05, "height": height } }),
+            vec![],
+        )
+    });
+    let texts = (0..300).map(|_| text(json!({ "fontSize": 10 }), "Short words beside the floats."));
+
+    page(vec![node(
+        "view",
+        json!({ "style": { "display": "block" } }),
+        floats.chain(texts).collect(),
+    )])
 }
 
 fn pages(pdf: &[u8]) -> usize {
@@ -344,6 +393,11 @@ fn builtin() -> Vec<Case> {
     for sections in [12, 240] {
         cases.push((format!("report-{sections}"), Box::new(move || native(report(sections)))));
     }
+    // A float after every paragraph, over about twenty pages, and the same boxes in the flow.
+    cases.push(("floats-200".into(), Box::new(move || native(floats(200, true)))));
+    cases.push(("float-free-200".into(), Box::new(move || native(floats(200, false)))));
+    // A thousand floats of staggered heights beside the same texts.
+    cases.push(("many-floats-1000".into(), Box::new(move || native(many_floats(1000)))));
     for rows in [1, 100, 500, 8_000] {
         cases.push((
             format!("html-invoice-{rows}"),

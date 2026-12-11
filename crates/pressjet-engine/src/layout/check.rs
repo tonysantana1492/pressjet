@@ -372,10 +372,21 @@ fn property_advice(key: &str, kind: &str, allowed: &[&str]) -> String {
     }
 }
 
+/// The text of style `key` of a node of the request, when it is text.
+fn style_text<'a>(node: &'a Value, key: &str) -> Option<&'a str> {
+    node.get("properties")
+        .and_then(|properties| properties.get("style"))
+        .and_then(|style| style.get(key))
+        .and_then(Value::as_str)
+        .map(str::trim)
+}
+
 /// The values a keyword style accepts; any other is ignored when rendering.
 fn keywords(key: &str) -> Option<&'static [&'static str]> {
     Some(match key {
-        "display" => &["flex", "block", "grid"],
+        "display" => &["flex", "block", "grid", "flow-root"],
+        "float" => &["none", "left", "right"],
+        "clear" => &["none", "left", "right", "both"],
         "gridAutoFlow" => &["row", "column", "row dense", "column dense"],
         "flexDirection" => &["column", "row", "column-reverse", "row-reverse"],
         "flexWrap" => &["nowrap", "wrap", "wrap-reverse"],
@@ -647,8 +658,41 @@ impl Lint<'_> {
             return;
         }
 
+        // Whether this node lays its children out as block flow, where a float is placed.
+        let block_flow = matches!(style_text(value, "display"), Some("block" | "flow-root"));
+
         for (index, child) in children.iter().enumerate() {
             self.path.push(index);
+
+            let floats = matches!(style_text(child, "float"), Some("left" | "right"));
+            let absolute = style_text(child, "position") == Some("absolute");
+            let ignored = match (floats, absolute, block_flow) {
+                (true, true, _) => Some((
+                    "\"float\" is ignored here: an absolutely positioned box does not float",
+                    "Remove float, or position: \"absolute\".",
+                )),
+                (true, false, false) => Some((
+                    "\"float\" is ignored here: a float is placed only in block flow, and its \
+                     parent is a flex or grid container",
+                    "Give the parent display: \"block\" or \"flow-root\". A page and a view are \
+                     flex containers by default.",
+                )),
+                _ => None,
+            };
+
+            if let Some((message, fix)) = ignored {
+                let place = self.style_place("float");
+
+                self.report.add(Finding {
+                    code: "ignored_value",
+                    severity: Severity::Warning,
+                    pointer: &place,
+                    page: None,
+                    message: message.to_owned(),
+                    fix: fix.to_owned(),
+                    details: Vec::new(),
+                });
+            }
 
             match (child.is_string(), kind) {
                 (true, Some("text")) => {}
@@ -697,7 +741,7 @@ fn refusal_fix(reason: &str) -> &'static str {
         ("Use SVG shapes and text without raster images", SVG_ELEMENT_FIX),
         ("Use solid colors and gradients for native SVG", SVG_ELEMENT_FIX),
     ];
-    const FIXES: [(&str, &str); 20] = [
+    const FIXES: [(&str, &str); 21] = [
         ("alternative text for every chart", CHART_ALT_FIX),
         (
             "unknown font family",
@@ -714,6 +758,10 @@ fn refusal_fix(reason: &str) -> &'static str {
         (
             "fontFeatureSettings",
             "Write an object of OpenType tags and integer values, such as { \"tnum\": 1, \"liga\": 0 }.",
+        ),
+        (
+            "holds at most 1000 floats",
+            "Put groups of floats in views with display \"flow-root\", at most 1000 in each.",
         ),
         ("unknown page size", "Use LETTER, A4, LEGAL or A5."),
         ("the root node must be a document", "Wrap the pages in { \"type\": \"document\" }."),
@@ -973,6 +1021,52 @@ impl Inspector<'_> {
             message,
             fix: "Use fewer distinct shadow sizes or wider blurs, which need fewer mask pixels: every box of one size and shadow shares a mask.".to_owned(),
             details: vec![("count", json!(left_out.count))],
+        });
+    }
+
+    /// Reports, once for the page, the roots of the block formatting contexts whose lines had
+    /// not settled beside their floats when the page's layout passes reached their cap. Each is
+    /// named by its JSON Pointer, or by its place from the page when it has none.
+    fn unsettled_floats(&mut self, page: &Node) {
+        fn collect(
+            node: &Node,
+            path: &mut Vec<usize>,
+            pointers: &tree::NodePaths,
+            roots: &mut Vec<String>,
+        ) {
+            if node.unsettled {
+                let pointer = pointers.pointer(node.id);
+                roots.push(if pointer.is_empty() {
+                    path.iter().map(|index| format!("/children/{index}")).collect()
+                } else {
+                    pointer
+                });
+            }
+            for (index, child) in node.children.iter().enumerate() {
+                path.push(index);
+                collect(child, path, pointers, roots);
+                path.pop();
+            }
+        }
+
+        let mut roots = Vec::new();
+        collect(page, &mut Vec::new(), self.pointers, &mut roots);
+        let Some(first) = roots.first().cloned() else { return };
+        let page = self.page;
+
+        self.report.add(Finding {
+            code: "unsettled_floats",
+            severity: Severity::Warning,
+            pointer: &first,
+            page: Some(page),
+            message: format!(
+                "the lines beside the floats of {} still moved after {} layout passes: {}",
+                if roots.len() == 1 { "one box" } else { "these boxes" },
+                super::engine::MAXIMUM_FLOAT_PASSES,
+                roots.join(", ")
+            ),
+            fix: "Give the box beside the floats a fixed width, or move its floats before the text that wraps them, so its width no longer depends on its own height.".to_owned(),
+            details: Vec::new(),
         });
     }
 
@@ -1264,7 +1358,7 @@ impl Inspector<'_> {
                 let fix = if chart {
                     "A chart is drawn at its style width and height and never splits: make it no larger than the page's content area."
                 } else if whole && (reported[TOP] || reported[BOTTOM]) {
-                    "It is part of a block taller than the page that cannot be split (wrap: false, or an image). Remove wrap: false, or make the block shorter."
+                    "It is part of a block taller than the page that cannot be split (wrap: false, a float, or an image). Remove wrap: false, or make the block shorter."
                 } else if reported[LEFT] || reported[RIGHT] {
                     "Make it fit the width: remove the fixed width, or give the part that should shrink flex: 1 so its text can wrap."
                 } else {
@@ -1518,6 +1612,7 @@ fn inspect(
         inspector.page_content = page.content_matrix();
         inspector.visit(&page.node, (0.0, 0.0), None, [false; 4], false);
         inspector.covered_barcodes();
+        inspector.unsettled_floats(&page.node);
         if blurred_shadows {
             inspector.shadows_left_out(&page.node, &mut shadows, &mut left_out);
         }

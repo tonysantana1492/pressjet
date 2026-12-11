@@ -15,6 +15,7 @@ mod counters;
 mod css;
 mod diagnostics;
 mod dom;
+mod float;
 mod grid;
 mod paged;
 mod paint;
@@ -599,13 +600,19 @@ fn compile_within(
             .collect()
     };
     let before = generated(false, before, &mut budget, &mut diagnostics);
-    let mut clears_floats = vec![false; elements.len()];
+    let mut clears_floats: Vec<Option<&'static str>> = vec![None; elements.len()];
     for (clear, style) in clears_floats.iter_mut().zip(&after) {
-        *clear = style.get("clear").is_some_and(|clear| clear.value.eq_ignore_ascii_case("both"));
+        *clear = style.get("clear").and_then(|clear| {
+            ["left", "right", "both"]
+                .into_iter()
+                .find(|side| clear.value.trim().eq_ignore_ascii_case(side))
+        });
     }
     let after = generated(true, after, &mut budget, &mut diagnostics);
     for (clear, content) in clears_floats.iter_mut().zip(&after) {
-        *clear &= content.is_some();
+        if content.is_none() {
+            *clear = None;
+        }
     }
 
     if budget.spent() {
@@ -807,6 +814,12 @@ fn compile_within(
             }
         }
     }
+    let floats = float::any(&computed);
+    let contexts: Vec<bool> = computed
+        .iter()
+        .zip(&declared)
+        .map(|(style, declared)| floats && float::makes_context(style, declared))
+        .collect();
     let mut context = Context {
         elements: &elements,
         computed: &computed,
@@ -818,6 +831,8 @@ fn compile_within(
         before: &before,
         after: &after,
         clears_floats: &clears_floats,
+        floats,
+        contexts: &contexts,
         running: &running,
         dynamic_running,
         notes: &notes,
@@ -960,14 +975,24 @@ fn compile_within(
     }
     drop(built);
     context.report_unclamped();
+    if context.floats && float::limit(&mut page_nodes) > 0 {
+        context.diagnostics.warn(
+            "ignored_css",
+            format!(
+                "the property float has no effect past {} floats in one block formatting context",
+                float::MAXIMUM_FLOATS
+            ),
+            "Put groups of floats in boxes with display: flow-root, or use flex or grid for them.",
+        );
+    }
     if computed.iter().enumerate().any(|(index, style)| {
         style.get("float").is_some_and(|value| value != "none")
             && !context.placed_floats.contains(&index)
     }) {
         context.diagnostics.warn(
             "ignored_css",
-            "the property float has no effect outside the supported fixed print box layout".into(),
-            "Use flex or grid for these elements.",
+            "the property float has no effect here: a box floats only in block flow, written before the text of its line".into(),
+            "Move the floated element before the paragraph's text, or use flex or grid for these elements.",
         );
     }
 
@@ -2111,27 +2136,6 @@ mod tests {
     }
 
     #[test]
-    fn a_right_float_in_a_fixed_print_box_shares_the_image_row() {
-        let (body, codes) = compiled(
-            "<style>header { position: fixed; top: 10pt; width: 100% }
-                aside { float: right } img { height: 20pt }</style>
-             <header><img src='data:image/png;base64,aGVsbG8=' alt='Logo' width='40'>
-             <aside><h3>Order details</h3>Acme</aside></header>",
-        );
-        let fixed = all(&body, &|node| node["properties"]["fixed"] == true);
-        assert_eq!(fixed.len(), 1);
-        assert_eq!(fixed[0]["properties"]["style"]["flexWrap"], "wrap");
-        let children = fixed[0]["children"].as_array().expect("row children");
-        assert_eq!(children.len(), 2);
-        assert_eq!(children[0]["type"], "image");
-        assert_eq!(children[0]["properties"]["style"]["width"], 30.0);
-        assert_eq!(children[0]["properties"]["style"]["height"], 20.0);
-        assert_eq!(children[1]["properties"]["style"]["marginLeft"], "auto");
-        assert!(children[1].to_string().contains("Order details"));
-        assert!(codes.iter().all(|code| !code.contains("float")));
-    }
-
-    #[test]
     fn floats_in_ordinary_block_flow_are_reported() {
         let (_, codes) = compiled(
             "<style>aside { float: right } header { position: fixed; width: 100% }</style>
@@ -2381,29 +2385,6 @@ mod tests {
         assert_eq!(rounded["borderBottomRightRadius"], 3.0);
         assert_eq!(rounded["borderBottomLeftRadius"], 6.0);
         assert_eq!(panels[1]["properties"]["style"]["borderTopLeftRadius"], 3.0);
-    }
-
-    #[test]
-    fn cleared_opposing_floats_share_a_row_after_empty_block_spacing() {
-        let (body, codes) = compiled(
-            "<style>
-                header::after { content: ''; display: table; clear: both; }
-                .logo { margin-bottom: 30px; }
-                .left { float: left; width: 55%; margin-right: 5%; }
-                .right { float: right; width: 40%; text-align: right; }
-             </style>
-             <header><div class='logo'></div>
-             <div class='left'>Customer</div> <div class='right'>Seller</div></header>",
-        );
-        let row =
-            all(&body, &|node| node["properties"]["style"]["justifyContent"] == "space-between");
-        assert_eq!(row.len(), 1);
-        assert_eq!(row[0]["children"][0]["properties"]["style"]["width"], "55%");
-        assert_eq!(row[0]["children"][1]["properties"]["style"]["width"], "40%");
-        assert_eq!(row[0]["children"][1]["properties"]["style"]["flex"], "0 0 auto");
-        let gap = all(&body, &|node| node["properties"]["style"]["marginBottom"] == 22.5);
-        assert_eq!(gap.len(), 1);
-        assert!(!codes.iter().any(|warning| warning.contains("property float")));
     }
 
     #[test]
@@ -2664,23 +2645,220 @@ mod tests {
         );
     }
 
+    /// A float in block flow is a native float (`float.rs`), blockified as CSS says: an inline
+    /// span floated is a box of its own.
     #[test]
-    fn a_sized_left_or_right_float_wraps_the_next_paragraph() {
-        for side in ["left", "right"] {
-            let (body, diagnostics) = compiled(&format!(
-                "<div><div style='float:{side}; width:48pt; height:31pt; background:red'></div>
-                 <p style='margin:0'>The first lines share space with the float.</p></div>"
+    fn a_float_compiles_to_the_float_style() {
+        let (body, codes) = compiled(
+            "<div style='float:left; width:50pt; height:20pt'>Left</div>
+             <span style='float:right'>Right</span>
+             <p>The paragraph beside them.</p>",
+        );
+        let floats = all(&body, &|node| node["properties"]["style"].get("float").is_some());
+        let sides: Vec<&Value> =
+            floats.iter().map(|node| &node["properties"]["style"]["float"]).collect();
+        assert_eq!(sides, [&json!("left"), &json!("right")], "{body}");
+        assert_eq!(floats[0]["properties"]["style"]["width"], 50.0);
+        assert!(floats[1].to_string().contains("Right"));
+        assert!(!codes.iter().any(|code| code.contains("float")), "{codes:?}");
+        // The paragraph after them is a block of its own, not a text run with the span.
+        assert_eq!(text_with(&body, "The paragraph beside them.")["type"], "text");
+
+        // A float in a flex or grid container is a flex or grid item, which CSS does not float.
+        for display in ["flex", "grid"] {
+            let (body, codes) = compiled(&format!(
+                "<div style='display:{display}'><div style='float:left'>Item</div><div>Other</div></div>"
             ));
-            let text = all(&body, &|node| node["properties"].get("floatExclusion").is_some());
-            assert_eq!(text.len(), 1, "{diagnostics:?}");
-            assert_eq!(
-                text[0]["properties"]["floatExclusion"],
-                json!({
-                    "side": side, "width": 48.0, "height": 31.0
-                })
+            assert!(
+                all(&body, &|node| node["properties"]["style"].get("float").is_some()).is_empty(),
+                "{display}: {body}"
             );
-            assert!(!diagnostics.iter().any(|value| value.contains("float")));
+            assert_eq!(
+                codes
+                    .iter()
+                    .filter(|code| code.starts_with("ignored_css: the property float"))
+                    .count(),
+                1,
+                "{display}: {codes:?}"
+            );
         }
+    }
+
+    #[test]
+    fn clear_compiles() {
+        for side in ["left", "right", "both"] {
+            let (body, _) = compiled(&format!(
+                "<div style='float:left; width:40pt; height:40pt'></div>
+                 <p style='clear:{side}'>Below the float.</p><p>Plain.</p>"
+            ));
+            assert_eq!(text_with(&body, "Below the float.")["properties"]["style"]["clear"], side);
+            assert!(text_with(&body, "Plain.")["properties"]["style"].get("clear").is_none());
+        }
+
+        // A clearfix (`::after { clear: both }`) makes its box hold its floats: a last empty
+        // child clears them.
+        let (body, codes) = compiled(
+            "<style>.row::after { content: ''; display: table; clear: both }</style>
+             <div class='row'><div style='float:left; width:40%'>Customer</div>
+             <div style='float:right; width:40%'>Seller</div></div><p>After.</p>",
+        );
+        let row = all(&body, &|node| {
+            node["children"].as_array().is_some_and(|children| children.len() == 3)
+                && node.to_string().contains("Customer")
+        });
+        assert_eq!(row.len(), 1, "{body}");
+        assert_eq!(row[0]["children"][0]["properties"]["style"]["float"], "left");
+        assert_eq!(row[0]["children"][1]["properties"]["style"]["float"], "right");
+        assert_eq!(
+            row[0]["children"][2],
+            json!({
+                "type": "view", "properties": { "style": { "clear": "both" } }, "children": []
+            })
+        );
+        assert!(!codes.iter().any(|code| code.contains("float")), "{codes:?}");
+
+        // An empty box that clears is kept: what follows it goes below the floats.
+        let (body, _) = compiled(
+            "<div style='float:left; width:40pt; height:40pt'></div><div style='clear:both'></div>
+             <p>Below.</p>",
+        );
+        let cleared = all(&body, &|node| node["properties"]["style"]["clear"] == "both");
+        assert_eq!(cleared.len(), 1, "{body}");
+        assert_eq!(cleared[0]["type"], "view");
+
+        // A document without floats is compiled as before: `clear` there changes nothing.
+        let (body, _) = compiled("<p style='clear:both'>Alone.</p>");
+        assert!(text_with(&body, "Alone.")["properties"]["style"].get("clear").is_none());
+    }
+
+    /// A clearfix ends its box below the floats of the side its `::after` clears, as written.
+    #[test]
+    fn a_clearfix_clears_the_side_it_declares() {
+        for side in ["left", "right", "both"] {
+            let (body, _) = compiled(&format!(
+                "<style>.row::after {{ content: ''; display: table; clear: {side} }}</style>
+                 <div class='row'><div style='float:left; width:40%'>Customer</div></div>
+                 <p>After.</p>"
+            ));
+            let row =
+                all(&body, &|node| node["children"][0]["properties"]["style"]["float"] == "left");
+            assert_eq!(row.len(), 1, "{side}: {body}");
+            assert_eq!(
+                row[0]["children"][1],
+                json!({ "type": "view", "properties": { "style": { "clear": side } },
+                        "children": [] }),
+                "{side}"
+            );
+        }
+    }
+
+    /// The engine holds at most 1000 floats in a block formatting context. Past that the
+    /// compiler keeps the rest in the flow, as it keeps a grid it cannot lay out natively, and
+    /// says so; floats in formatting contexts of their own count apart.
+    #[test]
+    fn floats_past_the_engine_s_limit_stay_in_the_flow_and_are_reported() {
+        let floats =
+            |count: usize| "<div style='float:left; width:1pt; height:1pt'></div>".repeat(count);
+        let floated = |body: &Value| {
+            all(body, &|node| node["properties"]["style"].get("float").is_some()).len()
+        };
+        let reported = |codes: &[String]| {
+            codes.iter().filter(|code| code.contains("past 1000 floats")).count()
+        };
+
+        let (body, codes) = compiled(&format!("{}<p>After.</p>", floats(1001)));
+        assert_eq!(floated(&body), 1000);
+        assert_eq!(reported(&codes), 1, "{codes:?}");
+
+        // Floats in a plain block count with the body's.
+        let (body, _) =
+            compiled(&format!("{}<div>{}</div><p>After.</p>", floats(600), floats(401)));
+        assert_eq!(floated(&body), 1000);
+
+        let (body, codes) = compiled(&format!(
+            "<div style='display:flow-root'>{0}</div><div style='display:flow-root'>{0}</div>",
+            floats(700)
+        ));
+        assert_eq!(floated(&body), 1400);
+        assert_eq!(reported(&codes), 0, "{codes:?}");
+    }
+
+    /// A float written before any text of its paragraph is anchored on the paragraph's first line:
+    /// it is emitted as a native float just before the paragraph's text, inside the paragraph.
+    #[test]
+    fn an_inline_floated_image_becomes_a_float_before_its_line() {
+        let (body, codes) = compiled(
+            "<p style='margin:0 0 6pt'><img src='data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4z9AAAAOBAYCirZaBAAAAAElFTkSuQmCC'
+                 alt='Logo' style='float:right; width:40pt; height:30pt; margin-left:6pt'>
+             The text of the paragraph wraps the image.</p>",
+        );
+        // The paragraph's box: its margins, around the float and its text.
+        let paragraph = all(&body, &|node| node["properties"]["style"]["marginTop"] == 0.0);
+        assert_eq!(paragraph.len(), 1, "{body}");
+        let children = paragraph[0]["children"].as_array().expect("the paragraph's boxes");
+        assert_eq!(children.len(), 2, "{body}");
+        assert_eq!(children[0]["type"], "image");
+        assert_eq!(children[0]["properties"]["style"]["float"], "right");
+        assert_eq!(children[0]["properties"]["style"]["width"], 40.0);
+        assert_eq!(children[1]["type"], "text");
+        assert_eq!(children[1]["children"][0], "The text of the paragraph wraps the image.");
+        assert!(!codes.iter().any(|code| code.contains("float")), "{codes:?}");
+    }
+
+    /// A float in the middle of a paragraph's text floats from the line it is in. The engine
+    /// cannot yet split a paragraph at a line, so the compiler keeps the image inline, as it was
+    /// before floats, and says so (rule 4 of the Chromium parity plan).
+    #[test]
+    fn a_float_in_the_middle_of_a_paragraph_stays_inline_and_is_reported() {
+        let (body, codes) = compiled(
+            "<p>Text before the image <img src='data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4z9AAAAOBAYCirZaBAAAAAElFTkSuQmCC'
+                 alt='Logo' style='float:right; width:40pt; height:30pt'> and after it.</p>",
+        );
+        assert!(
+            all(&body, &|node| node["properties"]["style"].get("float").is_some()).is_empty(),
+            "{body}"
+        );
+        assert_eq!(all(&body, &|node| node["type"] == "image").len(), 1);
+        assert_eq!(
+            codes.iter().filter(|code| code.starts_with("ignored_css: the property float")).count(),
+            1,
+            "{codes:?}"
+        );
+    }
+
+    #[test]
+    fn overflow_hidden_and_flow_root_make_a_block_formatting_context() {
+        let float = "<div style='float:left; width:40pt; height:40pt'></div>";
+        let (body, _) = compiled(&format!(
+            "{float}<div class='card' style='overflow:hidden; border:1pt solid'>{float}Card text</div>
+             <div style='display:flow-root'>Only text</div>
+             <div style='overflow:visible; border:1pt solid'><p>Plain</p><p>Block</p></div>
+             <div style='overflow:clip; border:1pt solid'><p>Clipped</p><p>Block</p></div>"
+        ));
+        let display = |label: &str| {
+            let found = all(&body, &|node| {
+                node["type"] == "view"
+                    && node["children"].as_array().is_some_and(|children| {
+                        children.iter().any(|child| child["children"][0] == label)
+                    })
+            });
+            assert_eq!(found.len(), 1, "{label}: {body}");
+            found[0]["properties"]["style"]["display"].clone()
+        };
+        assert_eq!(display("Card text"), "flow-root");
+        // A flow-root that holds only text stays a box: its text must not wrap the float beside it.
+        assert_eq!(display("Only text"), "flow-root");
+        assert_eq!(display("Plain"), "block");
+        // `overflow: clip` does not make a formatting context.
+        assert_eq!(display("Clipped"), "block");
+
+        // Without a float the boxes compile as before.
+        let (body, _) = compiled(
+            "<div style='overflow:hidden; border:1pt solid'><p>A</p><p>B</p></div>
+             <div style='display:flow-root'>Only text</div>",
+        );
+        assert!(!body.to_string().contains("flow-root"), "{body}");
+        assert_eq!(text_with(&body, "Only text")["type"], "text");
     }
 
     #[test]

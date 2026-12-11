@@ -16,7 +16,7 @@ namespace Pressjet;
  * Use `'normal'` for `lineHeight` to restore the font's natural line height.
  *
  * @phpstan-type StyleArray array{
- *     display?: 'flex'|'block'|'grid',
+ *     display?: 'flex'|'block'|'grid'|'flow-root',
  *     boxSizing?: 'border-box'|'content-box',
  *     flex?: int|float|string,
  *     flexDirection?: 'column'|'row'|'column-reverse'|'row-reverse',
@@ -84,6 +84,8 @@ namespace Pressjet;
  *     backgroundImage?: string,
  *     boxShadow?: string,
  *     position?: 'relative'|'absolute',
+ *     float?: 'none'|'left'|'right',
+ *     clear?: 'none'|'left'|'right'|'both',
  *     zIndex?: int,
  *     borderRadius?: int|float|string,
  *     borderBottomLeftRadius?: int|float|string,
@@ -176,6 +178,8 @@ final class Style
         'backgroundImage',
         'boxShadow',
         'position',
+        'float',
+        'clear',
         'borderRadius',
         'borderBottomLeftRadius',
         'borderBottomRightRadius',

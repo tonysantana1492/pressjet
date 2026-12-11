@@ -613,6 +613,7 @@ fn place_page_margins(page: &mut LaidPage) -> Result<(), String> {
         children.into_iter().enumerate().partition(|(_, child)| child.page_margin);
     let (places, boxes): (Vec<usize>, VecDeque<Node>) = margins.into_iter().unzip();
     page.node.children = boxes;
+    super::float::recount(&mut page.node);
     page.node.window_end = page.node.children.len();
     page.node.child_scan = super::engine::ChildScan::of(&page.node.children, &page.node.style);
     layout_page(&mut page.node, page.width, page.height, Some(page.height))?;
@@ -630,6 +631,7 @@ fn place_page_margins(page: &mut LaidPage) -> Result<(), String> {
         }
     }
     page.node.children = children;
+    super::float::recount(&mut page.node);
     page.node.window_end = page.node.children.len();
     page.node.child_scan = super::engine::ChildScan::of(&page.node.children, &page.node.style);
     Ok(())
@@ -849,6 +851,8 @@ fn fill_margin_nodes(node: &mut Node, margins: &Margins, page: usize, total: usi
         block.style.text_align.get_or_insert(running.alignment);
         block.resolve_page_numbers(page, total, false);
         node.children.push_back(block);
+        // The margin box's formatting context holds the floats of what it now holds.
+        super::float::recount(node);
         node.window_end = node.children.len();
         node.child_scan = super::engine::ChildScan::of(&node.children, &node.style);
         changed = true;

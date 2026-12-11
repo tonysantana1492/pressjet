@@ -40,6 +40,31 @@ All notable changes are listed here. The format follows
   `aspect-ratio` as `aspectRatio`. A grid with `subgrid`, `masonry`, named lines or
   `repeat(auto-fill | auto-fit, …)` keeps the former rows of column tracks and is reported as
   `html-grid-fallback`.
+- Native floats: the new styles `float` (`left`, `right`) and `clear` (`left`, `right`, `both`)
+  place a box in block flow as a CSS 2 float, beside the earlier floats of its side or below
+  them, as wide as its content when it sets no width; and `display: "flow-root"` makes a view
+  block flow that holds its floats and sits beside the floats around it. A float whose parent
+  is a flex or grid container is ignored and reported as `ignored_value`. Text in the block
+  formatting context of floats, at any depth, wraps around every float written before it, line
+  by line: a line is as wide as the room the floats leave over its whole height, and a word that
+  does not fit beside a float moves below it. A page with floats is laid out again until no line
+  moves, at most 8 times; a page that has not settled by then keeps its last pass and is
+  reported as the new warning `unsettled_floats`. A float never splits across pages: one that
+  does not fit moves to the next page with the lines beside it, and the part of a paragraph a
+  page break moves on from beside a float takes the full width there. Floats are painted over the
+  backgrounds and borders of the blocks beside them, as CSS paints them. A block formatting
+  context holds at most 1000 floats; a document with more is refused. Native documents without
+  floats render as before, and the text property `floatExclusion` renders as it did.
+- HTML floats are native floats: `float: left | right` in block flow compiles to the `float`
+  style and `clear` to `clear`, and `display: flow-root` or an `overflow` other than `visible`
+  or `clip` compiles to `display: "flow-root"`, so text wraps around any number of floats on
+  both sides, as Chromium lays it out. A clearfix holds its floats of the side it clears. Past
+  1000 floats in one block formatting context, the floats that follow stay where they are written
+  and are reported as `ignored_css`. A float in a flex or grid
+  container, a table cell or a list item, or written after text in its paragraph, is still laid
+  out where it is and reported as `ignored_css`. The compiler's three special cases (two opposing
+  floats as a row, a sized float beside the next paragraph through `floatExclusion`, a right
+  float beside an image in a fixed box) are gone. HTML without floats compiles as before.
 
 ### Changed
 

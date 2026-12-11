@@ -68,6 +68,37 @@ pub enum Display {
     /// A CSS grid: children are placed on its tracks (see [`super::grid`]). It breaks across
     /// pages between its rows.
     Grid,
+    /// CSS block flow that starts its own block formatting context (`display: flow-root`): it
+    /// holds its floats, grows to their bottom, and sits beside the floats around it instead of
+    /// under them. Block flow in every other respect.
+    FlowRoot,
+}
+
+impl Display {
+    /// Whether children stack as CSS block flow: `block` or `flow-root`.
+    pub fn is_block(self) -> bool {
+        matches!(self, Display::Block | Display::FlowRoot)
+    }
+}
+
+/// Which side a box floats to, as CSS `float` (see [`super::float`]). A float is placed only in
+/// block flow: a child of a flex or grid container ignores it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Float {
+    #[default]
+    None,
+    Left,
+    Right,
+}
+
+/// Which earlier floats a box moves below, as CSS `clear`.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Clear {
+    #[default]
+    None,
+    Left,
+    Right,
+    Both,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -314,6 +345,10 @@ pub struct Style {
     pub margin: [Length; 4],
     pub inset: [Option<Length>; 4],
     pub absolute: bool,
+    /// Not inherited.
+    pub float: Float,
+    /// Not inherited.
+    pub clear: Clear,
     pub border_width: [f32; 4],
     pub border_color: [Color; 4],
     pub border_style: [BorderStyle; 4],
@@ -412,6 +447,8 @@ impl Default for Style {
             margin: [Length::ZERO; 4],
             inset: [None; 4],
             absolute: false,
+            float: Float::None,
+            clear: Clear::None,
             border_width: [0.0; 4],
             border_color: [Color::BLACK; 4],
             border_style: [BorderStyle::Solid; 4],
@@ -638,7 +675,25 @@ impl Style {
                     Some("flex") => Display::Flex,
                     Some("block") => Display::Block,
                     Some("grid") => Display::Grid,
-                    _ => return Err("display is flex, block or grid".into()),
+                    Some("flow-root") => Display::FlowRoot,
+                    _ => return Err("display is flex, block, grid or flow-root".into()),
+                }
+            }
+            "float" => {
+                self.float = match text {
+                    Some("none") => Float::None,
+                    Some("left") => Float::Left,
+                    Some("right") => Float::Right,
+                    _ => return Err("float is none, left or right".into()),
+                }
+            }
+            "clear" => {
+                self.clear = match text {
+                    Some("none") => Clear::None,
+                    Some("left") => Clear::Left,
+                    Some("right") => Clear::Right,
+                    Some("both") => Clear::Both,
+                    _ => return Err("clear is none, left, right or both".into()),
                 }
             }
             "flexDirection" => {
@@ -1169,7 +1224,7 @@ impl Style {
     /// Whether the children stack top to bottom in the order written.
     pub fn stacks(&self) -> bool {
         match self.display {
-            Display::Block => true,
+            Display::Block | Display::FlowRoot => true,
             Display::Flex => self.direction == Direction::Column,
             Display::Grid => false,
         }

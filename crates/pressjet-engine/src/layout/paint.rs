@@ -203,6 +203,18 @@ pub(super) fn shadows_left_out<'a>(
     budget: &mut ShadowBudget,
     left_out: &mut Vec<(&'a Node, usize)>,
 ) {
+    shadows_in(node, parent, budget, left_out, false);
+}
+
+/// [`shadows_left_out`] for `node`, whose own shadows were met already when `decorated`, as
+/// [`paint_node`] paints them.
+fn shadows_in<'a>(
+    node: &'a Node,
+    parent: (f32, f32),
+    budget: &mut ShadowBudget,
+    left_out: &mut Vec<(&'a Node, usize)>,
+    decorated: bool,
+) {
     let bounds = Bounds {
         x: parent.0 + node.frame.left,
         y: parent.1 + node.frame.top,
@@ -210,6 +222,56 @@ pub(super) fn shadows_left_out<'a>(
         height: node.frame.height,
     };
 
+    if !decorated {
+        own_shadows_left_out(node, bounds, budget, left_out);
+    }
+
+    if matches!(node.kind, Kind::Page | Kind::View) {
+        let origin = (bounds.x, bounds.y);
+        let takes_part = |child: &Node| {
+            (decorated || node.holds_float) && super::float::takes_part(child, node.style.display)
+        };
+
+        if node.holds_float && !decorated {
+            // The decorations of the BFC's blocks come before its floats, after the layer below
+            // the flow, as [`paint_node`] paints them.
+            let mut children: Vec<&Node> = node.children.iter().collect();
+            let mut hoisted = false;
+
+            children.sort_by_key(|child| paint_key(child));
+            for child in children {
+                if !hoisted && paint_key(child).0 > 0 {
+                    hoist_shadows(node, bounds, budget, left_out);
+                    hoisted = true;
+                }
+                shadows_in(child, origin, budget, left_out, takes_part(child));
+            }
+            if !hoisted {
+                hoist_shadows(node, bounds, budget, left_out);
+            }
+        } else if node.children.iter().is_sorted_by_key(|child| child.paint_index) {
+            // Children are painted in the order they were written; most are already in it.
+            for child in &node.children {
+                shadows_in(child, origin, budget, left_out, takes_part(child));
+            }
+        } else {
+            let mut children: Vec<&Node> = node.children.iter().collect();
+
+            children.sort_by_key(|child| child.paint_index);
+            for child in children {
+                shadows_in(child, origin, budget, left_out, takes_part(child));
+            }
+        }
+    }
+}
+
+/// The shadows of `node` alone, at `bounds`, that the painter leaves out.
+fn own_shadows_left_out<'a>(
+    node: &'a Node,
+    bounds: Bounds,
+    budget: &mut ShadowBudget,
+    left_out: &mut Vec<(&'a Node, usize)>,
+) {
     if bounds.width > 0.0
         && bounds.height > 0.0
         && let Some(box_shadow) =
@@ -226,21 +288,32 @@ pub(super) fn shadows_left_out<'a>(
             left_out.push((node, missing));
         }
     }
+}
 
-    if matches!(node.kind, Kind::Page | Kind::View) {
-        // Children are painted in the order they were written; most are already in it.
-        if node.children.iter().is_sorted_by_key(|child| child.paint_index) {
-            for child in &node.children {
-                shadows_left_out(child, (bounds.x, bounds.y), budget, left_out);
-            }
-        } else {
-            let mut children: Vec<&Node> = node.children.iter().collect();
+/// The shadows [`hoist`] paints for `node`, in its order.
+fn hoist_shadows<'a>(
+    node: &'a Node,
+    bounds: Bounds,
+    budget: &mut ShadowBudget,
+    left_out: &mut Vec<(&'a Node, usize)>,
+) {
+    let mut children: Vec<&Node> = node
+        .children
+        .iter()
+        .filter(|child| super::float::takes_part(child, node.style.display))
+        .collect();
 
-            children.sort_by_key(|child| child.paint_index);
-            for child in children {
-                shadows_left_out(child, (bounds.x, bounds.y), budget, left_out);
-            }
-        }
+    children.sort_by_key(|child| child.paint_index);
+    for child in children {
+        let bounds = Bounds {
+            x: bounds.x + child.frame.left,
+            y: bounds.y + child.frame.top,
+            width: child.frame.width,
+            height: child.frame.height,
+        };
+
+        own_shadows_left_out(child, bounds, budget, left_out);
+        hoist_shadows(child, bounds, budget, left_out);
     }
 }
 
@@ -1262,38 +1335,29 @@ fn artifact_kind(node: &Node, tags: &mut Tags, bounds: Bounds) -> Option<Artifac
     (!tags.seen.insert(node.id)).then_some(ArtifactType::PaginationOther)
 }
 
-fn paint_node(
+/// Where a child is painted among its siblings: in CSS's order of layers (boxes with a negative
+/// z-index under the flow, then the flow, then positioned boxes, then those with a positive
+/// z-index), and in each in the order the children were written.
+fn paint_key(child: &Node) -> (u8, i32, usize) {
+    let positioned = child.style.absolute || child.style.z_index.is_some();
+    let z = child.style.z_index.unwrap_or(0);
+    let layer = match (positioned, z) {
+        (_, z) if z < 0 => 0,
+        (false, _) => 1,
+        (true, 0) => 2,
+        (true, _) => 3,
+    };
+    (layer, z, child.paint_index)
+}
+
+/// Paints the node's shadows, background and borders, as one layout artifact when marking.
+fn paint_decorations(
     surface: &mut Surface,
     node: &Node,
-    parent_x: f32,
-    parent_y: f32,
+    bounds: Bounds,
     tags: &mut Tags,
     marking: bool,
 ) {
-    let bounds = Bounds {
-        x: parent_x + node.frame.left,
-        y: parent_y + node.frame.top,
-        width: node.frame.width,
-        height: node.frame.height,
-    };
-
-    if marking && let Some(kind) = artifact_kind(node, tags, bounds) {
-        // Everything the node paints is one artifact, outside the structure.
-        surface.start_tagged(ContentTag::Artifact(Artifact::with_kind(kind)));
-        paint_node(surface, node, parent_x, parent_y, tags, false);
-        surface.end_tagged();
-
-        return;
-    }
-
-    tags.heading(node, bounds.y);
-
-    let transform = transform_matrix(&node.style, bounds);
-
-    if let Some(transform) = &transform {
-        surface.push_transform(transform);
-    }
-
     let decorated = node.style.background.is_some()
         || node.style.extras.is_some()
         || node.frame.border.iter().any(|width| *width > 0.0);
@@ -1314,6 +1378,90 @@ fn paint_node(
         if marking {
             surface.end_tagged();
         }
+    }
+}
+
+/// Paints, for `node`, the node that starts a BFC holding a float, the decorations of every
+/// child and descendant taking part in that BFC ([`super::float::takes_part`]), in the order
+/// they are written: the step of CSS 2 Appendix E that comes before the floats. A page draws them
+/// at the scale of its content.
+fn hoist_all(
+    surface: &mut Surface,
+    node: &Node,
+    bounds: Bounds,
+    content: Option<&Transform>,
+    tags: &mut Tags,
+    marking: bool,
+) {
+    if let Some(content) = content {
+        surface.push_transform(content);
+    }
+    hoist(surface, node, bounds, tags, marking);
+    if content.is_some() {
+        surface.pop();
+    }
+}
+
+/// Paints the decorations of the children of `node` (its border box at `bounds`) that take
+/// part in its BFC, each before those of its own children.
+fn hoist(surface: &mut Surface, node: &Node, bounds: Bounds, tags: &mut Tags, marking: bool) {
+    let mut children: Vec<&Node> = node
+        .children
+        .iter()
+        .filter(|child| super::float::takes_part(child, node.style.display))
+        .collect();
+
+    children.sort_by_key(|child| child.paint_index);
+    for child in children {
+        let bounds = Bounds {
+            x: bounds.x + child.frame.left,
+            y: bounds.y + child.frame.top,
+            width: child.frame.width,
+            height: child.frame.height,
+        };
+
+        paint_decorations(surface, child, bounds, tags, marking);
+        hoist(surface, child, bounds, tags, marking);
+    }
+}
+
+/// Paints `node` and its children. With `decorated` set, its shadows, background and borders
+/// were painted already, ahead of the floats of its BFC ([`hoist`]), and are left out here.
+fn paint_node(
+    surface: &mut Surface,
+    node: &Node,
+    parent_x: f32,
+    parent_y: f32,
+    tags: &mut Tags,
+    marking: bool,
+    decorated: bool,
+) {
+    let bounds = Bounds {
+        x: parent_x + node.frame.left,
+        y: parent_y + node.frame.top,
+        width: node.frame.width,
+        height: node.frame.height,
+    };
+
+    if marking && let Some(kind) = artifact_kind(node, tags, bounds) {
+        // Everything the node paints is one artifact, outside the structure.
+        surface.start_tagged(ContentTag::Artifact(Artifact::with_kind(kind)));
+        paint_node(surface, node, parent_x, parent_y, tags, false, decorated);
+        surface.end_tagged();
+
+        return;
+    }
+
+    tags.heading(node, bounds.y);
+
+    let transform = transform_matrix(&node.style, bounds);
+
+    if let Some(transform) = &transform {
+        surface.push_transform(transform);
+    }
+
+    if !decorated {
+        paint_decorations(surface, node, bounds, tags, marking);
     }
 
     match node.kind {
@@ -1366,30 +1514,35 @@ fn paint_node(
             // Children are painted in the order they were written, whatever order layout used,
             // and in CSS's order of layers: boxes with a negative z-index under the flow, then
             // the flow, then positioned boxes, then those with a positive z-index.
-            children.sort_by_key(|child| {
-                let positioned = child.style.absolute || child.style.z_index.is_some();
-                let z = child.style.z_index.unwrap_or(0);
-                let layer = match (positioned, z) {
-                    (_, z) if z < 0 => 0,
-                    (false, _) => 1,
-                    (true, 0) => 2,
-                    (true, _) => 3,
-                };
-                (layer, z, child.paint_index)
-            });
+            children.sort_by_key(|child| paint_key(child));
 
             // A shrunk page draws its content smaller about the corner of its content box, and
             // its margin boxes at their own size.
             let content = if node.kind == Kind::Page { tags.page_content.take() } else { None };
+            // In a BFC that holds a float, the backgrounds and borders of the blocks and texts
+            // taking part in it are painted first, under the floats, as CSS 2 Appendix E paints
+            // them (step 4 before step 5): by the node that starts the BFC, after the layer
+            // below the flow. Their text and images keep their place.
+            let hoisting = node.holds_float && !decorated;
+            let carried = decorated || node.holds_float;
+            let mut hoisted = !hoisting;
             for child in children {
+                if !hoisted && paint_key(child).0 > 0 {
+                    hoist_all(surface, node, bounds, content.as_ref(), tags, marking);
+                    hoisted = true;
+                }
                 let scaled = content.as_ref().filter(|_| !child.page_margin);
                 if let Some(content) = scaled {
                     surface.push_transform(content);
                 }
-                paint_node(surface, child, bounds.x, bounds.y, tags, marking);
+                let decorated = carried && super::float::takes_part(child, node.style.display);
+                paint_node(surface, child, bounds.x, bounds.y, tags, marking, decorated);
                 if scaled.is_some() {
                     surface.pop();
                 }
+            }
+            if !hoisted {
+                hoist_all(surface, node, bounds, content.as_ref(), tags, marking);
             }
         }
     }
@@ -1714,7 +1867,7 @@ pub fn write(
         tags.content_top = page.content_origin().1;
         tags.page_content =
             page.content_matrix().map(|[a, b, c, d, e, f]| Transform::from_row(a, b, c, d, e, f));
-        paint_node(&mut surface, &page.node, 0.0, 0.0, &mut tags, tagged);
+        paint_node(&mut surface, &page.node, 0.0, 0.0, &mut tags, tagged, false);
         surface.finish();
         if let Some(refusal) = tags.refusal.take() {
             return Err(refusal);

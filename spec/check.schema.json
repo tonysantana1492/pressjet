@@ -156,6 +156,7 @@
             "stranded_heading",
             "low_resolution_image",
             "shadow_budget",
+            "unsettled_floats",
             "barcode_too_small",
             "barcode_covered",
             "font_substituted",
