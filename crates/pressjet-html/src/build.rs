@@ -13,6 +13,7 @@ use crate::css::{
 };
 use crate::diagnostics::Diagnostics;
 use crate::dom::{Child, Element, Svg};
+use crate::float;
 use crate::grid;
 use crate::{chart, paint};
 
@@ -1267,6 +1268,11 @@ pub struct Context<'a> {
     pub before: &'a [Option<Generated>],
     pub after: &'a [Option<Generated>],
     pub clears_floats: &'a [bool],
+    /// Whether the document floats anything (see [`float`]): only then do `clear` and the boxes
+    /// that make a formatting context of their own reach the native document.
+    pub floats: bool,
+    /// For each element, whether it makes a block formatting context ([`float::makes_context`]).
+    pub contexts: &'a [bool],
     /// Elements taken out of the flow with `position: running(name)`, by name.
     pub notes: &'a HashMap<usize, usize>,
     /// The `::marker`, `::first-letter` and `::first-line` styles by element.
@@ -2032,148 +2038,17 @@ impl<'a> Context<'a> {
         }
     }
 
-    /// Two opposing, sized block floats inside a float-clearing container form one row.
-    fn opposing_float_pair(&self, first: usize, second: usize) -> Option<[usize; 2]> {
-        let style = |index| self.style_of(index);
-        let pair = match (style(first).get("float"), style(second).get("float")) {
-            (Some("left"), Some("right")) => [first, second],
-            (Some("right"), Some("left")) => [second, first],
-            _ => return None,
-        };
-        let mut total = 0.0;
-        for index in pair {
-            let computed = style(index);
-            if computed.display() != "block"
-                || !is_in_flow(computed)
-                || computed.get("clear").is_some_and(|value| value != "none")
-                || ["break-before", "break-after"]
-                    .into_iter()
-                    .any(|key| is_forced_break(computed.get(key)))
-            {
-                return None;
-            }
-            let percent = |key| match computed
-                .get(key)
-                .and_then(|value| css::length(value, computed.font_size, self.root_size))
-            {
-                Some(Length::Percent(percent)) => Some(percent),
-                Some(Length::Points(0.0)) => Some(0.0),
-                None if computed.get(key).is_none() => Some(0.0),
-                _ => None,
-            };
-            let width = percent("width")?;
-            if width <= 0.0 {
-                return None;
-            }
-            total += width + percent("margin-left")? + percent("margin-right")?;
-            if computed.get("box-sizing") != Some("border-box") {
-                total += percent("padding-left")? + percent("padding-right")?;
-                if ["border-left-style", "border-right-style"]
-                    .into_iter()
-                    .any(|side| !matches!(computed.get(side), None | Some("none" | "hidden")))
-                {
-                    return None;
-                }
-            }
-        }
-        (total <= 100.0).then_some(pair)
-    }
-
-    /// One explicitly sized float followed by an ordinary paragraph.
-    fn floating_paragraph(&mut self, floated: usize, next: usize) -> Option<Value> {
-        let float_style = self.style_of(floated);
-        let side = match float_style.get("float")? {
-            "left" => "left",
-            "right" => "right",
-            _ => return None,
-        };
-        let paragraph = self.style_of(next);
-        if self.elements[next].name != "p"
-            || paragraph.display() != "block"
-            || !is_in_flow(paragraph)
-            || !matches!(paragraph.get("clear"), None | Some("none"))
-            || !matches!(float_style.get("position"), None | Some("static"))
-            || !matches!(float_style.get("clear"), None | Some("none"))
-            || paragraph.get("width").is_some()
-            || ["break-before", "break-after"].into_iter().any(|key| {
-                is_forced_break(float_style.get(key)) || is_forced_break(paragraph.get(key))
-            })
-        {
-            return None;
-        }
-
-        let (mut artwork, false) = self.block(floated)? else { return None };
-        let (mut text, false) = self.block(next)? else { return None };
-        if text["type"] != "text" || text["properties"].get("pageNumberText").is_some() {
-            return None;
-        }
-        let art_style = artwork["properties"]["style"].as_object()?;
-        let text_style = text["properties"]["style"].as_object()?;
-        let dimension = |style: &Map<String, Value>, key| {
-            style.get(key).map_or(Some(0.0), |value| value.as_f64()).filter(|n| *n >= 0.0)
-        };
-        if [art_style, text_style].into_iter().any(|style| {
-            style.iter().any(|(key, value)| {
-                (key.starts_with("padding") || key.starts_with("border"))
-                    && value.as_f64() != Some(0.0)
-            })
-        }) || has_paint(text_style)
-            || dimension(text_style, "marginLeft")? != 0.0
-            || dimension(text_style, "marginRight")? != 0.0
-        {
-            return None;
-        }
-        let width = dimension(art_style, "width")?;
-        let height = dimension(art_style, "height")?;
-        let total_width =
-            width + dimension(art_style, "marginLeft")? + dimension(art_style, "marginRight")?;
-        let total_height =
-            height + dimension(art_style, "marginTop")? + dimension(art_style, "marginBottom")?;
-        let exclusion_height = total_height - dimension(text_style, "marginTop")?;
-        if width == 0.0
-            || height == 0.0
-            || total_width > 2000.0
-            || total_height > 2000.0
-            || exclusion_height <= 0.0
-        {
-            return None;
-        }
-
-        set_style(
-            &mut artwork,
-            Map::from_iter([
-                ("position".into(), json!("absolute")),
-                (side.into(), json!(0)),
-                ("top".into(), json!(0)),
-            ]),
-        );
-        set_property(
-            &mut text,
-            "floatExclusion",
-            json!({
-                "side": side, "width": total_width, "height": exclusion_height,
-            }),
-        );
-        self.placed_floats.insert(floated);
-        Some(node(
-            "view",
-            Map::from_iter([
-                ("style".into(), json!({ "minHeight": total_height })),
-                ("keepTogether".into(), json!(true)),
-            ]),
-            vec![artwork, text],
-        ))
-    }
-
     /// The native children and any forced break after the last in-flow child.
     fn block_children(&mut self, index: usize) -> (Vec<Value>, bool) {
         let mut output = Vec::new();
         let mut run: Vec<Inline> = Vec::new();
         let mut pending_break = false;
-        let clears_floats =
-            self.clears_floats[index] || self.style_of(index).display() == "flow-root";
-        let mut children = parts(self.elements, self.before, self.after, index).peekable();
-        while let Some(child) = children.next() {
+        // Floats are placed only in block flow: a flex or grid container's children are its
+        // items, and the compiler lays other boxes (a table cell, a list item) out otherwise.
+        let block_flow =
+            self.floats && matches!(self.style_of(index).display(), "block" | "flow-root");
+        let mut holds_float = false;
+        for child in parts(self.elements, self.before, self.after, index) {
             // Past the node budget the document is refused; what follows is not built.
             if nodes_spent() {
                 break;
@@ -2207,64 +2082,41 @@ impl<'a> Context<'a> {
                         continue;
                     }
 
-                    if clears_floats
-                        && matches!(self.style_of(child).get("float"), Some("left" | "right"))
+                    // A float before any text of its line floats from that line's top: a native
+                    // float ahead of the line. Images before it in the run (a logo beside a
+                    // floated title) are taken to share that first line, and stay in the run
+                    // after the float. One after text would float from a line the compiler does
+                    // not know, and stays where it is (float.rs).
+                    if block_flow
+                        && let Some(side) = float::side(self.style_of(child))
+                        && run.iter().all(|item| match item {
+                            Inline::Text(text) => text.chars().all(is_collapsible_space),
+                            Inline::Image(_) => true,
+                            _ => false,
+                        })
                     {
-                        while matches!(children.peek(), Some(Part::Text(text)) if text.chars().all(is_collapsible_space))
-                        {
-                            children.next();
-                        }
-                        if let Some(Part::Element(second)) = children.peek()
-                            && let Some([left, right]) = self.opposing_float_pair(child, *second)
-                            && let (Some((mut left_block, _)), Some((mut right_block, _))) =
-                                (self.block(left), self.block(right))
-                        {
-                            children.next();
+                        let held = if run.iter().any(|item| matches!(item, Inline::Image(_))) {
+                            std::mem::take(&mut run)
+                        } else {
                             self.flush_block_run(index, &mut run, &mut output, &mut pending_break);
-                            for block in [&mut left_block, &mut right_block] {
-                                set_style(
-                                    block,
-                                    Map::from_iter([("flex".into(), json!("0 0 auto"))]),
-                                );
+                            Vec::new()
+                        };
+                        if let Some((mut block, break_after)) = self.block(child) {
+                            let mut keys = Map::from_iter([("float".into(), json!(side))]);
+                            if let Some(clear) = float::clear(self.style_of(child)) {
+                                keys.insert("clear".into(), json!(clear));
                             }
-                            let mut row = node(
-                                "view",
-                                with_style(Map::from_iter([
-                                    ("flexDirection".into(), json!("row")),
-                                    ("justifyContent".into(), json!("space-between")),
-                                    ("alignItems".into(), json!("flex-start")),
-                                ])),
-                                vec![left_block, right_block],
-                            );
+                            set_style(&mut block, keys);
                             if pending_break {
-                                set_property(&mut row, "break", json!(true));
-                                pending_break = false;
+                                set_property(&mut block, "break", json!(true));
                             }
-                            self.placed_floats.extend([left, right]);
-                            output.push(row);
-                            continue;
+                            pending_break = break_after;
+                            output.push(block);
                         }
-                    }
-
-                    if self.style_of(index).display() == "block"
-                        && matches!(self.style_of(child).get("float"), Some("left" | "right"))
-                        && run.iter().all(|item| matches!(item, Inline::Text(text) if text.chars().all(is_collapsible_space)))
-                    {
-                        while matches!(children.peek(), Some(Part::Text(text)) if text.chars().all(is_collapsible_space)) {
-                            children.next();
-                        }
-                        if let Some(Part::Element(next)) = children.peek()
-                            && let Some(mut wrapped) = self.floating_paragraph(child, *next)
-                        {
-                            children.next();
-                            run.clear();
-                            if pending_break {
-                                set_property(&mut wrapped, "break", json!(true));
-                                pending_break = false;
-                            }
-                            output.push(wrapped);
-                            continue;
-                        }
+                        run = held;
+                        self.placed_floats.insert(child);
+                        holds_float = true;
+                        continue;
                     }
 
                     if field_kind(&self.elements[child]).is_some()
@@ -2299,6 +2151,12 @@ impl<'a> Context<'a> {
                                     set_property(&mut block, "break", json!(true));
                                 }
                                 pending_break = break_after;
+                                if block_flow && let Some(clear) = float::clear(style) {
+                                    set_style(
+                                        &mut block,
+                                        Map::from_iter([("clear".into(), json!(clear))]),
+                                    );
+                                }
                             }
 
                             if absolute
@@ -2326,6 +2184,15 @@ impl<'a> Context<'a> {
         }
 
         self.flush_block_run(index, &mut run, &mut output, &mut pending_break);
+        // A clearfix (`::after { content: ''; clear: both }`) ends the box below its floats, so
+        // the box holds them.
+        if holds_float && self.clears_floats[index] {
+            output.push(node(
+                "view",
+                with_style(Map::from_iter([("clear".into(), json!("both"))])),
+                Vec::new(),
+            ));
+        }
         (output, pending_break)
     }
 
@@ -3434,28 +3301,9 @@ impl<'a> Context<'a> {
         let mut style = box_style(computed, self.root_size, parent);
         let flex = matches!(display, "flex" | "inline-flex");
         let clamp = text_clamp(computed);
-
-        if display == "block"
-            && computed.get("position") == Some("fixed")
-            && let Some((image, floated)) = self.fixed_float_row(index, &style)
-        {
-            let mut children = Vec::new();
-            if let Some(image) = image
-                && let Some(mut value) = self.image(image)
-            {
-                self.mark(image, &mut value);
-                children.push(value);
-            }
-            if let Some((mut child, _)) = self.block(floated) {
-                set_style(&mut child, Map::from_iter([("marginLeft".into(), json!("auto"))]));
-                children.push(child);
-            }
-            self.placed_floats.insert(floated);
-            style.insert("flexDirection".into(), json!("row"));
-            style.insert("flexWrap".into(), json!("wrap"));
-            style.insert("alignItems".into(), json!("flex-start"));
-            return Some((node("view", with_style(style), children), false));
-        }
+        // A box with a formatting context of its own, in a document with floats: it sits beside
+        // the floats outside it and holds those inside it (float.rs).
+        let context = !flex && self.floats && self.contexts[index];
 
         if flex {
             let direction = computed.get("flex-direction").unwrap_or("row");
@@ -3491,6 +3339,8 @@ impl<'a> Context<'a> {
                     Value::String(format!("{} {}", points(row), points(column))),
                 );
             }
+        } else if context {
+            style.insert("display".into(), json!("flow-root"));
         } else {
             style.insert("display".into(), json!("block"));
         }
@@ -3523,7 +3373,9 @@ impl<'a> Context<'a> {
         // child still takes the block's place, so the paginator repeats it on every page, and so
         // does the child of a running element, whose text style and margins running_block sets;
         // either keeps its own node when its typography needs its own inheritance boundary.
-        let only_text = children.len() == 1 && children[0]["type"] == "text" && !flex;
+        // A formatting context keeps its box: its text, merged into it, would wrap the floats
+        // beside it instead.
+        let only_text = children.len() == 1 && children[0]["type"] == "text" && !flex && !context;
         let merge = only_text && {
             let child = &children[0];
             // A child text block with its own typography needs its own inheritance boundary.
@@ -3593,56 +3445,18 @@ impl<'a> Context<'a> {
             && ["marginTop", "marginBottom", "paddingTop", "paddingBottom"].into_iter().any(
                 |key| style.get(key).and_then(Value::as_f64).is_some_and(|points| points != 0.0),
             );
-        if children.is_empty() && !has_paint(&style) && !has_page_boundary && !has_spacing {
-            return None;
-        }
-
-        Some((node("view", with_style(style), children), trailing_break))
-    }
-
-    /// A fixed-width print box can place a right float beside a single inline image.
-    /// A wrapping row models this case without changing ordinary block or inline layout.
-    fn fixed_float_row(
-        &self,
-        index: usize,
-        style: &Map<String, Value>,
-    ) -> Option<(Option<usize>, usize)> {
-        let computed = self.style_of(index);
-        if !style.get("width").is_some_and(|width| width != "auto")
-            || computed.get("direction") == Some("rtl")
-            || matches!(computed.get("white-space"), Some("pre" | "pre-wrap" | "break-spaces"))
-            || self.before[index].is_some()
-            || self.after[index].is_some()
+        // An empty `clear` box still moves what follows below the floats (float.rs).
+        let clears = self.floats && is_in_flow(computed) && float::clear(computed).is_some();
+        if children.is_empty()
+            && !has_paint(&style)
+            && !has_page_boundary
+            && !has_spacing
+            && !clears
         {
             return None;
         }
 
-        let mut children = self.elements[index].children.iter().filter(|child| match child {
-            Child::Text(text) => {
-                !text.chars().all(|ch| matches!(ch, ' ' | '\t' | '\n' | '\r' | '\x0c'))
-            }
-            Child::Element(child) => self.style_of(*child).display() != "none",
-        });
-        let Child::Element(first) = *children.next()? else { return None };
-        let (image, floated) = match children.next() {
-            None => (None, first),
-            Some(Child::Element(second))
-                if self.elements[first].is_image()
-                    && self.style_of(first).display() == "inline"
-                    && matches!(self.style_of(first).get("position"), None | Some("static"))
-                    && matches!(self.style_of(first).get("float"), None | Some("none")) =>
-            {
-                (Some(first), *second)
-            }
-            _ => return None,
-        };
-        let style = self.style_of(floated);
-        (children.next().is_none()
-            && style.display() == "block"
-            && style.get("float") == Some("right")
-            && matches!(style.get("position"), None | Some("static"))
-            && matches!(style.get("margin-left"), None | Some("auto")))
-        .then_some((image, floated))
+        Some((node("view", with_style(style), children), trailing_break))
     }
 
     /// The flex item properties of a child of a flex container.

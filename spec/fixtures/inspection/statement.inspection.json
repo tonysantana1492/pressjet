@@ -1982,9 +1982,9 @@
             {
               "id": 139,
               "kind": "text",
-              "x": 32.8,
+              "x": 512.63,
               "y": 653.97,
-              "width": 546.4,
+              "width": 66.57,
               "height": 7.5,
               "margin": [
                 6.67,
@@ -1999,7 +1999,7 @@
               "id": 140,
               "kind": "view",
               "x": 32.8,
-              "y": 668.13,
+              "y": 647.3,
               "width": 600,
               "height": 5.33,
               "style": 5
@@ -2090,7 +2090,7 @@
       "decision": "split",
       "reason": "view_children",
       "remaining": 728.4,
-      "needed": 1019.58
+      "needed": 978.33
     },
     {
       "page": 1,
@@ -2106,15 +2106,15 @@
       "decision": "split",
       "reason": "break_inside",
       "remaining": 734.4,
-      "needed": 295.33
+      "needed": 254.08
     },
     {
       "page": 2,
       "id": 141,
       "decision": "moved",
       "reason": "forced_break",
-      "remaining": 497.65,
-      "needed": 58.58
+      "remaining": 518.11,
+      "needed": 37.79
     },
     {
       "page": 1,
@@ -2122,15 +2122,15 @@
       "decision": "split",
       "reason": "break_inside",
       "remaining": 1095.6,
-      "needed": 1019.58
+      "needed": 978.33
     },
     {
       "page": 1,
       "id": 141,
       "decision": "moved",
       "reason": "forced_break",
-      "remaining": 134.6,
-      "needed": 58.58
+      "remaining": 155.06,
+      "needed": 37.79
     }
   ],
   "fonts": [
@@ -2152,8 +2152,8 @@
       "code": "ignored_css",
       "severity": "warning",
       "pointer": "",
-      "message": "the property float has no effect outside the supported fixed print box layout",
-      "fix": "Use flex or grid for these elements."
+      "message": "the property mix-blend-mode has no effect in print and is ignored",
+      "fix": "Remove it, or use a property the print profile reads."
     },
     {
       "code": "outside_page",
@@ -2209,6 +2209,7 @@
       "fontSize": 10
     },
     {
+      "float": "right",
       "color": "#1f2937",
       "fontFamily": "Helvetica",
       "fontSize": 10,

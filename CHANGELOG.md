@@ -53,6 +53,14 @@ All notable changes are listed here. The format follows
   does not fit moves to the next page with the lines beside it, and the part of a paragraph a
   page break moves on from beside a float takes the full width there. Native documents without
   floats render as before, and the text property `floatExclusion` renders as it did.
+- HTML floats are native floats: `float: left | right` in block flow compiles to the `float`
+  style and `clear` to `clear`, and `display: flow-root` or an `overflow` other than `visible`
+  or `clip` compiles to `display: "flow-root"`, so text wraps around any number of floats on
+  both sides, as Chromium lays it out. A clearfix holds its floats. A float in a flex or grid
+  container, a table cell or a list item, or written after text in its paragraph, is still laid
+  out where it is and reported as `ignored_css`. The compiler's three special cases (two opposing
+  floats as a row, a sized float beside the next paragraph through `floatExclusion`, a right
+  float beside an image in a fixed box) are gone. HTML without floats compiles as before.
 
 ### Changed
 

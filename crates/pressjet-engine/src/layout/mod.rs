@@ -4575,6 +4575,26 @@ mod chromium_parity {
         assert_eq!(bands(&rights, text), vec![band(0.0, 400.0)]);
     }
 
+    /// A float that ends where the text starts, but for the rounding of the layout's sums (a
+    /// box cleared below a float, then a paragraph), takes nothing from its first line.
+    #[test]
+    fn a_float_that_ends_where_the_text_starts_gives_no_band() {
+        use super::float::{Floated, Rect, bands};
+        use super::style::Float;
+
+        let float = Floated {
+            side: Float::Left,
+            rect: Rect { left: 0.0, top: 62.69, width: 180.5, height: 97.1 },
+        };
+        let top = 62.69_f32 + 97.1 - 0.00001;
+        let text = Rect { left: 0.0, top, width: 480.0, height: f32::INFINITY };
+        assert!(float.rect.top + float.rect.height > text.top);
+        assert_eq!(bands(&[float], text), vec![]);
+        // The same float a little higher than the text still narrows its first line.
+        let text = Rect { top: top - 1.0, ..text };
+        assert_eq!(bands(&[float], text).len(), 1);
+    }
+
     #[test]
     fn bands_merge_floats_of_both_sides() {
         use super::float::{Band, Floated, Rect, bands};
@@ -4815,6 +4835,53 @@ mod chromium_parity {
         assert_eq!(unsettled[0]["severity"], json!("warning"));
     }
 
+    /// The HTML of the three float special cases the compiler had before native floats (the
+    /// tests they were deleted with): the same pages and the same text, row by row, as those cases
+    /// gave (rendered with the phase 2 binary).
+    #[test]
+    fn the_old_float_cases_give_the_same_pages() {
+        const PNG: &str = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4z9AAAAOBAYCirZaBAAAAAElFTkSuQmCC";
+        // A right float beside an image in a fixed print box.
+        let row = format!(
+            "<style>header {{ position: fixed; top: 10pt; width: 100% }}
+                aside {{ float: right }} img {{ height: 20pt }}</style>
+             <header><img src='data:image/png;base64,{PNG}' alt='Logo' width='40'>
+             <aside><h3>Order details</h3>Acme</aside></header>"
+        );
+        // Two opposing floats in a container that clears them.
+        let pair = "<style>
+                header::after { content: ''; display: table; clear: both; }
+                .logo { margin-bottom: 30px; }
+                .left { float: left; width: 55%; margin-right: 5%; }
+                .right { float: right; width: 40%; text-align: right; }
+             </style>
+             <header><div class='logo'></div>
+             <div class='left'>Customer</div> <div class='right'>Seller</div></header>";
+        // A sized float followed by a paragraph.
+        let paragraph = |side| {
+            format!(
+                "<div><div style='float:{side}; width:48pt; height:31pt; background:red'></div>
+                 <p style='margin:0'>The first lines share space with the float.</p></div>"
+            )
+        };
+        let paragraph = [paragraph("left"), paragraph("right")];
+        assert_eq!(pages(&row), [["Order details", "Acme"]]);
+        assert_eq!(pages(pair), [["Customer | Seller"]]);
+        for html in &paragraph {
+            assert_eq!(pages(html), [["The first lines share space with the float."]]);
+        }
+        // Each is laid out with native floats now.
+        for html in [row.as_str(), pair, &paragraph[0], &paragraph[1]] {
+            let body = compiled(html).body.to_string();
+            assert!(!body.contains("floatExclusion"), "{body}");
+            assert!(body.contains("\"float\""), "{body}");
+        }
+    }
+
+    /// The corpus fixtures that hold a float once the compiler maps CSS floats (all kept in the
+    /// repository, so a plain `cargo test` meets each of them).
+    const FLOATING: [&str; 4] = ["justify-hyphenate", "floats", "float-wrap", "float-clear"];
+
     /// Lays out every fixture of `bench/fidelity/corpus.json` that holds no float and requires
     /// that each node got the Taffy style phase 2 gave it, field for field. The fixtures the
     /// corpus builds (`@build/`) are read from `PRESSJET_CORPUS_BUILD`, the output directory of
@@ -4842,6 +4909,7 @@ mod chromium_parity {
             None => Some(root.join(path)),
         };
         let mut checked = 0;
+        let mut floating = 0;
 
         for fixture in corpus["fixtures"].as_array().expect("fixtures") {
             let id = fixture["id"].as_str().expect("an id");
@@ -4868,7 +4936,14 @@ mod chromium_parity {
                     (compiled.body["layout"].clone(), compiled.body.get("fonts").cloned())
                 }
             };
-            assert!(!layout.to_string().contains("\"float\""), "{id} holds a float");
+            // The fixtures written to test floats, and one whose columns are floats, are the only
+            // ones that hold one; the gate is for all the others.
+            let floats = layout.to_string().contains("\"float\"");
+            assert_eq!(floats, FLOATING.contains(&id), "{id} holds a float: {floats}");
+            if floats {
+                floating += 1;
+                continue;
+            }
 
             super::float::APPLIED.set(Some(Default::default()));
             let pdf = super::generate(Some(&layout), fonts.as_ref(), &limits);
@@ -4889,7 +4964,8 @@ mod chromium_parity {
             })
             .count();
         let expected = if built.is_some() { all } else { in_repo };
-        assert_eq!(checked, expected, "{checked} of {all} fixtures");
-        eprintln!("taffy styles checked for {checked} of {all} fixtures");
+        assert_eq!(floating, FLOATING.len(), "the fixtures with floats");
+        assert_eq!(checked + floating, expected, "{checked} of {all} fixtures");
+        eprintln!("taffy styles checked for {checked} of {all} fixtures ({floating} with floats)");
     }
 }

@@ -387,3 +387,46 @@ mapped onto `float` in this phase.
   22.5 against 20.4 ms (39 and 62 pages). Windowing bounds the passes: each page's
   `layout_page` settles in one pass, and windowed `layout_remaining` takes two (once four, from
   no bands); no window failed its proof and the cap was not hit.
+
+## Task 5 as built
+
+- **Margins before Task 5.** The compiler emits each element's own margins and does no
+  parent–child collapsing of its own: `discard_quirky_margins` only drops the default margins
+  that adjoin the body's or a cell's edge in quirks mode (as browsers do), and the automatic-table
+  column moves a table's vertical margins onto its holder (a flex column, so its own BFC). Nothing
+  moves a child's margin onto its parent, so nothing would be counted twice when taffy collapses
+  parent and child margins inside a float BFC. That collapsing is Chromium's behaviour and is
+  relied on (the `floats` fixture's body margin collapses with its first paragraph's).
+- **Containers.** Every block container the compiler emits is a view with `display: "block"`,
+  and so is the page, so a float in CSS block flow lands in a `Flow::Block` parent. The compiler
+  floats a box only when its CSS parent is `display: block` or `flow-root`; a float in a flex or
+  grid container (CSS does not float an item), a table cell or a list item keeps today's output
+  and the `ignored_css` warning, so the engine's flex/grid diagnostic is never reached from HTML.
+- **Mapping** (`pressjet-html/src/float.rs`). `float: left | right` (not on an absolute or fixed
+  box) → native `float`; `clear` → native `clear`; `display: flow-root`, or an `overflow` other
+  than `visible`/`clip` on either axis → `display: "flow-root"`, and such a box is never merged
+  into its lone text (that text would wrap the floats beside it). All three are written only when
+  the document floats something, so HTML without floats compiles to identical JSON (checked on
+  every HTML file in the repository, the corpus's built HTML and the five leases). A clearfix
+  (`::after { clear: both }` with content) on a box that floats a child ends it with an empty
+  `clear: both` view; an empty `clear` box is kept rather than dropped.
+- **Deviation: inline floats.** The binding consequence above (split the paragraph at the float's
+  anchor line, from the previous pass's line breaks) is **not built** (controller ruling during
+  Task 5). The compiler cannot know line breaks, and the split needs a new native property and
+  engine work in `tree.rs`, `engine.rs`, `paginate.rs` and `text.rs` (a text part keeping the
+  lines before the line holding glyph *g*, and a sibling resuming at that line's first glyph,
+  settled in the band loop). Instead: a float with no text before it in its run (only collapsible
+  space, or inline images such as a logo) is emitted as a native float ahead of the run, which is
+  exact when it sits on the paragraph's first line; a float written after text keeps today's
+  inline emulation and the `ignored_css` warning (README rule 4). Follow-up: the anchor-line
+  split in the engine.
+- **`the_old_float_cases_give_the_same_pages`** is in the engine's `chromium_parity` tests, not in
+  `pressjet-html` (the compiler crate cannot render): the HTML of the three deleted cases' tests
+  gives the same pages and the same text rows as the phase 2 binary, through native floats.
+- **Engine fix found by the fixtures.** `float::bands` took a float whose bottom reached past a
+  text's top only by the rounding of taffy's sums (a paragraph after an empty `clear` box below a
+  float) as a band 0.00002 pt tall, which narrowed the first line by the float's width. Overlaps
+  under `ROUNDING` (0.01 pt) are ignored (`a_float_that_ends_where_the_text_starts_gives_no_band`).
+- **The field-for-field gate** skips the four corpus fixtures that now hold a float (`floats`,
+  `float-wrap`, `float-clear`, `justify-hyphenate`, whose columns are floats) and requires that
+  exactly those do.

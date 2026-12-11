@@ -54,6 +54,11 @@ pub(super) struct Band {
     pub right: f32,
 }
 
+/// How far a float may reach over a text box and still be taken to end where the text starts
+/// (or start where it ends), in points: the rounding of the layout's sums, as when a box cleared
+/// below a float is followed by a paragraph.
+const ROUNDING: f32 = 0.01;
+
 /// The bands the floats (margin boxes, in the coordinates of `text`) take out of the text box
 /// `text`: sorted by `top`, not overlapping, the stretches with no float left out, and two
 /// adjoining stretches with the same insets merged into one. Each float takes the lines in from
@@ -65,7 +70,10 @@ pub(super) fn bands(floats: &[Floated], text: Rect) -> Vec<Band> {
         .iter()
         .map(|float| (float.side, Rect { top: float.rect.top - text.top, ..float.rect }))
         .filter(|(side, float)| {
-            *side != Float::None && float.bottom() > 0.0 && float.top < bottom && float.width > 0.0
+            *side != Float::None
+                && float.bottom() > ROUNDING
+                && float.top < bottom - ROUNDING
+                && float.width > 0.0
         })
         .collect();
 
