@@ -4340,12 +4340,20 @@ mod chromium_parity {
         let built = super::tree::build(Some(&layout), &LIMITS, None).expect("a tree");
         let pages = super::lay_out(built.pages, &LIMITS).expect("pages").pages;
         let contexts = super::float::contexts(&pages[0].node);
-        let rect = |left, top| super::float::Rect { left, top, width: 100.0, height: 20.0 };
+        let rect = |side, left: f32| super::float::Floated {
+            side,
+            rect: super::float::Rect { left, top: 0.0, width: 100.0, height: 20.0 },
+        };
+        use super::style::Float;
         assert_eq!(
             contexts,
             vec![super::float::Context {
                 root: "/children/0".into(),
-                floats: vec![rect(0.0, 0.0), rect(100.0, 0.0), rect(400.0, 0.0)],
+                floats: vec![
+                    rect(Float::Left, 0.0),
+                    rect(Float::Left, 100.0),
+                    rect(Float::Right, 400.0)
+                ],
             }]
         );
     }
@@ -4504,11 +4512,82 @@ mod chromium_parity {
     }
 
     #[test]
-    fn bands_merge_floats_of_both_sides() {
-        use super::float::{Band, Rect, bands};
+    fn an_absolutely_positioned_float_floats_nothing() {
+        // A float that is absolutely positioned is not a float, as in CSS: nothing in its
+        // parent's flow changes, not even how the margins of the blocks beside it collapse.
+        let document = |float: bool| {
+            let mut style = json!({ "position": "absolute", "width": 100, "height": 40 });
+            if float {
+                style["float"] = json!("left");
+            }
+            in_block_room(vec![
+                floated("absolute", style),
+                holding(
+                    "outer",
+                    json!({ "display": "block", "marginTop": 10 }),
+                    vec![floated(
+                        "inner",
+                        json!({ "display": "block", "marginTop": 20,
+                        "height": 10 }),
+                    )],
+                ),
+            ])
+        };
+        let (floated_layout, plain) = (document(true), room_boxes(&document(false)));
+        let floated_boxes = room_boxes(&floated_layout);
 
-        let left = Rect { left: 0.0, top: 0.0, width: 100.0, height: 60.0 };
-        let right = Rect { left: 420.0, top: 30.0, width: 80.0, height: 60.0 };
+        for id in ["absolute", "outer", "inner"] {
+            assert_eq!(plain[id].0, floated_boxes[id].0, "{id}");
+        }
+        let built = super::tree::build(Some(&floated_layout), &LIMITS, None).expect("a tree");
+        let pages = super::lay_out(built.pages, &LIMITS).expect("pages").pages;
+        assert_eq!(super::float::contexts(&pages[0].node), Vec::new());
+        let report = super::check_layout(Some(&floated_layout), None, &LIMITS);
+        let findings = report
+            .get("findings")
+            .or_else(|| report.get("diagnostics"))
+            .and_then(serde_json::Value::as_array)
+            .expect("diagnostics");
+        assert!(
+            findings.iter().any(|finding| finding["code"] == "ignored_value"
+                && finding["pointer"]
+                    == "/children/0/children/0/children/0/properties/style/float"),
+            "{findings:#?}"
+        );
+    }
+
+    #[test]
+    fn bands_take_stacked_floats_on_their_own_side() {
+        use super::float::{Band, Floated, Rect, bands};
+        use super::style::Float;
+
+        let at = |side, left, width| Floated {
+            side,
+            rect: Rect { left, top: 0.0, width, height: 20.0 },
+        };
+        let text = Rect { left: 0.0, top: 0.0, width: 500.0, height: 100.0 };
+        let band = |left, right| Band { top: 0.0, bottom: 20.0, left, right };
+
+        // The second left float reaches past the middle of the text: still on the left.
+        let lefts = [at(Float::Left, 0.0, 200.0), at(Float::Left, 200.0, 200.0)];
+        assert_eq!(bands(&lefts, text), vec![band(400.0, 0.0)]);
+        let rights = [at(Float::Right, 300.0, 200.0), at(Float::Right, 100.0, 200.0)];
+        assert_eq!(bands(&rights, text), vec![band(0.0, 400.0)]);
+    }
+
+    #[test]
+    fn bands_merge_floats_of_both_sides() {
+        use super::float::{Band, Floated, Rect, bands};
+        use super::style::Float;
+
+        let left = Floated {
+            side: Float::Left,
+            rect: Rect { left: 0.0, top: 0.0, width: 100.0, height: 60.0 },
+        };
+        let right = Floated {
+            side: Float::Right,
+            rect: Rect { left: 420.0, top: 30.0, width: 80.0, height: 60.0 },
+        };
         let text = Rect { left: 0.0, top: 0.0, width: 500.0, height: f32::INFINITY };
         let band = |top, bottom, left, right| Band { top, bottom, left, right };
 
@@ -4521,7 +4600,10 @@ mod chromium_parity {
             ]
         );
         // In the text's coordinates, and merged where two floats of a side leave the same inset.
-        let lower = Rect { left: 0.0, top: 60.0, width: 100.0, height: 20.0 };
+        let lower = Floated {
+            side: Float::Left,
+            rect: Rect { left: 0.0, top: 60.0, width: 100.0, height: 20.0 },
+        };
         let text = Rect { left: 0.0, top: 10.0, width: 500.0, height: 200.0 };
         assert_eq!(bands(&[left, lower], text), vec![band(0.0, 70.0, 100.0, 0.0)]);
         assert_eq!(bands(&[left], Rect { top: 60.0, ..text }), Vec::new());
@@ -4530,7 +4612,11 @@ mod chromium_parity {
     /// Lays out every fixture of `bench/fidelity/corpus.json` that holds no float and requires
     /// that each node got the Taffy style phase 2 gave it, field for field. The fixtures the
     /// corpus builds (`@build/`) are read from `PRESSJET_CORPUS_BUILD`, the output directory of
-    /// `bench/fidelity/build_corpus.py`, when it is set.
+    /// `bench/fidelity/build_corpus.py`, when it is set. Without it, as in CI's plain
+    /// `cargo test`, only the fixtures kept in the repository are checked (every `json`,
+    /// `template` and `html` fixture whose path does not start with `@build/`), and the test
+    /// requires exactly those; run it with the variable set for all of them, as each phase's
+    /// gate does.
     #[test]
     fn taffy_styles_without_floats_are_phase_two_s_field_for_field() {
         let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
@@ -4588,9 +4674,16 @@ mod chromium_parity {
             checked += 1;
         }
 
-        let all = corpus["fixtures"].as_array().map_or(0, Vec::len);
-        let expected = if built.is_some() { all } else { 35 };
-        assert!(checked >= expected, "{checked} of {all} fixtures");
+        let fixtures = corpus["fixtures"].as_array().expect("fixtures");
+        let all = fixtures.len();
+        let in_repo = fixtures
+            .iter()
+            .filter(|fixture| {
+                !fixture["path"].as_str().is_some_and(|path| path.starts_with("@build/"))
+            })
+            .count();
+        let expected = if built.is_some() { all } else { in_repo };
+        assert_eq!(checked, expected, "{checked} of {all} fixtures");
         eprintln!("taffy styles checked for {checked} of {all} fixtures");
     }
 }

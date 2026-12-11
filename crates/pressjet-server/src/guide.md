@@ -225,5 +225,5 @@ and the `fixed` header repeats on each page the table reaches.
 | `shadow_budget` | Blurred shadows are left out: the document's shadow masks are past their budget even at a lower resolution; reported once, with their `count`; use fewer shadow sizes. |
 | `barcode_too_small` | A barcode's modules are too fine to scan; make it larger. |
 | `barcode_covered` | Text or an image is drawn over a barcode. |
-| `ignored_value` | A style value that is not one of the allowed keywords or a color, or a `float` whose parent is a flex or grid container. |
+| `ignored_value` | A style value that is not one of the allowed keywords or a color, or a `float` whose parent is a flex or grid container or on an absolute box. |
 | `font_substituted` | A weight or style the font family lacks; it is approximated. |

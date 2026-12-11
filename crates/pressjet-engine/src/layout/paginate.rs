@@ -1128,6 +1128,7 @@ fn measure_footnote_area(
     area.fixed = None;
     area.paged_flags = (area.paged_flags & !super::paged::FOOTNOTE_AREA) | FOOTNOTE;
     area.children = notes.into_iter().collect();
+    super::float::recount(&mut area);
     area.window_end = area.children.len();
     area.child_scan = ChildScan::of(&area.children, &area.style);
     layout_page(&mut area, width, height, None)?;

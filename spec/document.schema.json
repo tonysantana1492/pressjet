@@ -430,7 +430,7 @@
             "left",
             "right"
           ],
-          "description": "Takes the box out of block flow and places it against that side of its parent, as a CSS float, beside earlier floats or below them when it does not fit. Without a width it is as wide as its content. Only a child of a block or flow-root view floats; a flex or grid item ignores it."
+          "description": "Takes the box out of block flow and places it against that side of its parent, as a CSS float, beside earlier floats or below them when it does not fit. Without a width it is as wide as its content. Only a child of a block or flow-root view floats; a flex or grid item and an absolutely positioned box ignore it."
         },
         "clear": {
           "type": "string",

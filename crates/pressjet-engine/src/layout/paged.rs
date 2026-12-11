@@ -613,6 +613,7 @@ fn place_page_margins(page: &mut LaidPage) -> Result<(), String> {
         children.into_iter().enumerate().partition(|(_, child)| child.page_margin);
     let (places, boxes): (Vec<usize>, VecDeque<Node>) = margins.into_iter().unzip();
     page.node.children = boxes;
+    super::float::recount(&mut page.node);
     page.node.window_end = page.node.children.len();
     page.node.child_scan = super::engine::ChildScan::of(&page.node.children, &page.node.style);
     layout_page(&mut page.node, page.width, page.height, Some(page.height))?;
@@ -630,6 +631,7 @@ fn place_page_margins(page: &mut LaidPage) -> Result<(), String> {
         }
     }
     page.node.children = children;
+    super::float::recount(&mut page.node);
     page.node.window_end = page.node.children.len();
     page.node.child_scan = super::engine::ChildScan::of(&page.node.children, &page.node.style);
     Ok(())

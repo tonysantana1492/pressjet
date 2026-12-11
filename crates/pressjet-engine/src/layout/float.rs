@@ -39,6 +39,14 @@ impl Rect {
     }
 }
 
+/// A float's margin box and the side it floats to.
+#[cfg_attr(not(test), expect(dead_code, reason = "lines go around the bands in phase 3 task 3"))]
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) struct Floated {
+    pub side: Float,
+    pub rect: Rect,
+}
+
 /// Over `top..bottom` from the top of a text box, how far floats take its lines in from its left
 /// and right edges, in points.
 #[cfg_attr(not(test), expect(dead_code, reason = "lines go around the bands in phase 3 task 3"))]
@@ -52,20 +60,24 @@ pub(super) struct Band {
 
 /// The bands the floats (margin boxes, in the coordinates of `text`) take out of the text box
 /// `text`: sorted by `top`, not overlapping, the stretches with no float left out, and two
-/// adjoining stretches with the same insets merged into one. A float sits on the side of the
-/// text box it is nearer to.
+/// adjoining stretches with the same insets merged into one. Each float takes the lines in from
+/// its own side, however far across the text box it reaches.
 #[cfg_attr(not(test), expect(dead_code, reason = "lines go around the bands in phase 3 task 3"))]
-pub(super) fn bands(floats: &[Rect], text: Rect) -> Vec<Band> {
+pub(super) fn bands(floats: &[Floated], text: Rect) -> Vec<Band> {
     let bottom = if text.height.is_finite() { text.height } else { f32::INFINITY };
     // Each float over the text box, from the text box's top.
-    let over: Vec<Rect> = floats
+    let over: Vec<(Float, Rect)> = floats
         .iter()
-        .map(|float| Rect { top: float.top - text.top, ..*float })
-        .filter(|float| float.bottom() > 0.0 && float.top < bottom && float.width > 0.0)
+        .map(|float| (float.side, Rect { top: float.rect.top - text.top, ..float.rect }))
+        .filter(|(side, float)| {
+            *side != Float::None && float.bottom() > 0.0 && float.top < bottom && float.width > 0.0
+        })
         .collect();
 
-    let mut edges: Vec<f32> =
-        over.iter().flat_map(|float| [float.top.max(0.0), float.bottom().min(bottom)]).collect();
+    let mut edges: Vec<f32> = over
+        .iter()
+        .flat_map(|(_, float)| [float.top.max(0.0), float.bottom().min(bottom)])
+        .collect();
     edges.sort_by(f32::total_cmp);
     edges.dedup();
 
@@ -75,11 +87,10 @@ pub(super) fn bands(floats: &[Rect], text: Rect) -> Vec<Band> {
         let (top, end) = (pair[0], pair[1]);
         let (mut left, mut right) = (0.0_f32, 0.0_f32);
 
-        for float in over.iter().filter(|float| float.top <= top && float.bottom() >= end) {
-            let from_left = float.left - text.left;
-            let from_right = text.right() - float.right();
-
-            if from_left <= from_right {
+        for (side, float) in
+            over.iter().filter(|(_, float)| float.top <= top && float.bottom() >= end)
+        {
+            if *side == Float::Left {
                 left = left.max(float.right() - text.left);
             } else {
                 right = right.max(text.right() - float.left);
@@ -101,9 +112,17 @@ pub(super) fn bands(floats: &[Rect], text: Rect) -> Vec<Band> {
     bands
 }
 
-/// Whether `child` is a float Taffy places: it floats, and its parent lays it out as block flow.
+/// Whether `child` is a float Taffy places: it floats, is not absolutely positioned (CSS
+/// computes `float` to `none` on such a box, and Taffy places it out of flow), and its parent
+/// lays it out as block flow.
 pub(super) fn is_placed(child: &Style, parent: Display) -> bool {
-    child.float != Float::None && parent.is_block()
+    child.float != Float::None && !child.absolute && parent.is_block()
+}
+
+/// Counts again whether `node`'s BFC holds a float through its children ([`Node::holds_float`]),
+/// for a node whose children changed after the tree was built.
+pub(super) fn recount(node: &mut Node) {
+    node.holds_float = node.children.iter().any(|child| holds(child, node.style.display));
 }
 
 /// Whether `child`, in a parent laid out as `parent`, starts a BFC of its own instead of taking
@@ -217,7 +236,7 @@ pub(super) struct Context {
     pub root: String,
     /// The margin box of each float, in the order written, from the top left corner of the
     /// root's border box.
-    pub floats: Vec<Rect>,
+    pub floats: Vec<Floated>,
 }
 
 /// Reads back, after a layout pass, the floats placed in each BFC of `page` that holds any, in
@@ -241,11 +260,14 @@ pub(super) fn contexts(page: &Node) -> Vec<Context> {
             let at = (origin.0 + frame.left, origin.1 + frame.top);
 
             if holds && is_placed(&child.style, node.style.display) {
-                found[current].floats.push(Rect {
-                    left: at.0 - frame.margin[3],
-                    top: at.1 - frame.margin[0],
-                    width: frame.margin[3] + frame.width + frame.margin[1],
-                    height: frame.margin[0] + frame.height + frame.margin[2],
+                found[current].floats.push(Floated {
+                    side: child.style.float,
+                    rect: Rect {
+                        left: at.0 - frame.margin[3],
+                        top: at.1 - frame.margin[0],
+                        width: frame.margin[3] + frame.width + frame.margin[1],
+                        height: frame.margin[0] + frame.height + frame.margin[2],
+                    },
                 });
             }
 

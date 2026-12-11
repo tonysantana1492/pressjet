@@ -2187,6 +2187,7 @@ impl<'a> Builder<'a> {
                         ));
                     }
                     node.children.extend(self.endnotes.drain(..));
+                    super::float::recount(&mut node);
                     node.paged_flags |= super::paged::ENDNOTE;
                 }
                 if let Some(paged) = node.paged.as_mut().and_then(Rc::get_mut) {

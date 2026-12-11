@@ -269,7 +269,7 @@ floats before it on that side, or below them when it does not fit. A float witho
 is as wide as its content, at most its parent's width; its margins never collapse. A float is
 placed only in block flow: its parent needs `display: "block"` or `"flow-root"`. A page and a
 view are flex containers by default, and a child of a flex or grid container ignores `float`
-(`/v1/check` reports it as `ignored_value`). `clear` (`"none"`, `"left"`, `"right"`, `"both"`)
+(`/v1/check` reports it as `ignored_value`), and so does an absolutely positioned box. `clear` (`"none"`, `"left"`, `"right"`, `"both"`)
 moves a box below the earlier floats of that side. A block view's height leaves out the floats
 in it, which hang below it into what follows; `display: "flow-root"` makes a view block flow
 that holds its floats, grows to their bottom and sits beside the floats around it, as a

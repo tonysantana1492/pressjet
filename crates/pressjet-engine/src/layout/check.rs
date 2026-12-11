@@ -664,7 +664,23 @@ impl Lint<'_> {
         for (index, child) in children.iter().enumerate() {
             self.path.push(index);
 
-            if !block_flow && matches!(style_text(child, "float"), Some("left" | "right")) {
+            let floats = matches!(style_text(child, "float"), Some("left" | "right"));
+            let absolute = style_text(child, "position") == Some("absolute");
+            let ignored = match (floats, absolute, block_flow) {
+                (true, true, _) => Some((
+                    "\"float\" is ignored here: an absolutely positioned box does not float",
+                    "Remove float, or position: \"absolute\".",
+                )),
+                (true, false, false) => Some((
+                    "\"float\" is ignored here: a float is placed only in block flow, and its \
+                     parent is a flex or grid container",
+                    "Give the parent display: \"block\" or \"flow-root\". A page and a view are \
+                     flex containers by default.",
+                )),
+                _ => None,
+            };
+
+            if let Some((message, fix)) = ignored {
                 let place = self.style_place("float");
 
                 self.report.add(Finding {
@@ -672,12 +688,8 @@ impl Lint<'_> {
                     severity: Severity::Warning,
                     pointer: &place,
                     page: None,
-                    message: "\"float\" is ignored here: a float is placed only in block flow, \
-                              and its parent is a flex or grid container"
-                        .to_owned(),
-                    fix: "Give the parent display: \"block\" or \"flow-root\". A page and a view are \
-                          flex containers by default."
-                        .to_owned(),
+                    message: message.to_owned(),
+                    fix: fix.to_owned(),
                     details: Vec::new(),
                 });
             }
