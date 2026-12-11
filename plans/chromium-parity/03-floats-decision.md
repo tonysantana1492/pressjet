@@ -97,67 +97,133 @@ Two things the prototype showed that the implementation must keep:
 1. **Bands come only from floats before the leaf in BFC order.** A first run that let every
    float of the previous pass narrow every leaf took a pass longer on `float-clear`, because
    float 6 (after the first paragraph) narrowed that paragraph and moved itself.
-2. **Why it terminates.** With rule 1, a leaf's bands in pass *k* depend only on the
-   positions, in pass *k − 1*, of floats and blocks before it in source order. By induction on
-   source order the first *n* items are final after at most *n + 1* passes, so the iteration
-   always reaches a fixed point and never oscillates. The bound is the length of the longest
-   chain *text height → later float → later text*: one pass per link. The two fixtures have one
-   link that moves anything. A document with a float after every paragraph, each beside the
-   next paragraph, needs about one pass per float.
+2. **When it terminates, and when it may not.** Within one BFC, with rule 1, a leaf's bands in
+   pass *k* depend only on the positions, in pass *k − 1*, of floats and blocks before it in
+   source order. By induction on source order the first *n* items of that BFC are final after
+   at most *n + 1* passes: one pass per link of the longest chain *text height → later float →
+   later text*. The two fixtures have one link that moves anything; a document with a float
+   after every paragraph, each beside the next paragraph, needs about one pass per float.
+   **The bound does not hold across nested BFCs.** A box beside floats that starts its own BFC
+   (flow-root, flex or grid item, anything not in the same BFC) gets its width from
+   `find_bfc_slot` + `fit_to_height` (`compute/block.rs:1498-1594`), and that width depends on
+   the box's height. If the box holds floats and text, its height depends on its inner bands,
+   which come from the previous pass at the previous width: a cycle across passes, and two
+   widths can alternate. So the loop is capped (below), and the cap has a defined result.
+
+## Fallback if A fails: a narrower B
+
+If the loop turns out too slow or the nested-BFC cycle shows up in real documents, the escape
+hatch is not the full Option B (our own block layout) but a small custom tree: a type that
+implements `LayoutPartialTree` + `LayoutBlockContainer`, drives the public
+`compute_block_layout` (`compute/block.rs:419`), and in `compute_block_child_layout`
+(`tree/traits.rs:379-384`) receives the `BlockContext` for a leaf, so the text measure can ask
+`BlockContext::find_content_slot` line by line in a single pass. Its cache must be keyed by the
+leaf's position in the BFC as well as its inputs, because taffy's cache keys only on
+`LayoutInput`. Taffy keeps doing block stacking, margin collapsing and float placement.
 
 ## Consequences for Tasks 2-5
 
-**Engine switch.** A node takes part in float layout only when its BFC holds a float. For
-those nodes, and only those, `taffy_style` sets `float` / `clear`, gives block containers
-`align_content: NORMAL` and text leaves `display: Block`, so text leaves are in the same BFC
-and taffy hands them the full width. Everywhere else `taffy_style` is unchanged, which keeps
-Gate A bytes for documents without floats (rule 1).
+**BFC roots and the switch (Task 2).** Rule 1 needs an exact scope, defined bottom-up from
+the floats so it is not circular:
 
-**Task 2 (style keys, placement).** `Float` / `Clear` in `style.rs` map onto taffy's enums;
-taffy places floats (stacking, dropping below, `clear`, shrink-to-fit width,
-`compute/block.rs:1318-1380`), flow-root and other BFC boxes beside floats (`find_bfc_slot`),
-and grows a container to hold its floats only when it is a BFC root
-(`compute/block.rs:710-713`). `float.rs` holds `Band`, `bands()`, and the code that reads the
-float layouts back, in BFC coordinates, with their source order and BFC. Tests are taffy
-behaviour seen through the engine.
+- A float's **BFC root** is its nearest ancestor that is the page, is not `Flow::Block`, or is
+  a marked BFC root. A native document marks one with **`display: "flow-root"`**, a new value
+  of the existing `display` key (controller ruling: this keeps phase 3 at exactly two new style
+  keys, `float` and `clear`); `Flow::FlowRoot` maps to `taffy::Display::FlowRoot`. The compiler
+  emits it for `display: flow-root` and `overflow` other than `visible` (Task 5).
+- Every `Flow::Block` descendant of that root, down to but not including nested BFC roots, gets
+  `align_content: NORMAL`, so it shares the BFC.
+- A text leaf whose parent switched gets `Display::Block` (so `is_in_same_bfc`, full width,
+  bands from the engine). Images and barcodes keep today's display, so they stay
+  float-avoiding boxes placed by `find_bfc_slot`.
+- Everything else keeps today's `taffy_style`, field for field.
+
+Task 2's gates for this: a unit test that `taffy_style` is field-for-field identical to today's
+for every node of every fixture without a float, and Gate A bytes on all 46 fixtures. `float`
+on a child of a `Flow::Flex` view (the native default) does nothing in taffy (flex items ignore
+it); Task 2 reports a diagnostic for it and `docs/document-format.md` says floats need a
+`display: "block"` parent.
+
+**Task 2 (style keys, placement).** `Float` / `Clear` in `style.rs` map onto taffy's enums,
+plus `display: "flow-root"` above (seven places, rule 5). Taffy places floats (stacking,
+dropping below, `clear`, shrink-to-fit width, `compute/block.rs:1318-1380`), flow-root and
+other BFC boxes beside floats (`find_bfc_slot`), and grows a container to hold its floats only
+when it is a BFC root (`compute/block.rs:710-713`). `float.rs` holds `Band`, `bands()`, and the
+code that reads the float layouts back, in BFC coordinates, with their source order and BFC.
+The flow-root tests (`a_flow_root_box_sits_beside_a_float_and_does_not_wrap_it`,
+`the_container_grows_to_hold_its_floats_only_when_it_is_a_flow_root`) use `display:
+"flow-root"`.
 
 **Task 3 (lines around bands).** The `text.rs` / `linebreak` work is the same under A and B.
-Step 5 under A: `engine.rs` runs the pass, collects float rectangles per BFC, gives each text
-leaf (at any depth in that BFC, so `<div><p>` works as a direct child) the bands of the floats
-before it, translated into the leaf's coordinates, and reruns until no float and no leaf
-moves. Bands are part of the leaf's measure key (`text_lines`' cache). Cap the loop (8
-passes) and report a diagnostic if the cap is hit rather than looping on.
+Step 5 under A:
+
+- `engine.rs` runs the pass, collects float rectangles per BFC, gives each text leaf (at any
+  depth in that BFC, so `<div><p>` works as a direct child) the bands of the floats before it,
+  translated into the leaf's coordinates, and reruns while any leaf's bands changed.
+- **Bands live on the `Node`**, next to `lines`, and are part of the measure key. Pass 1 of a
+  later `layout_remaining` is seeded with each leaf's stored bands, so a page whose floats did
+  not move converges in one pass instead of two. Convergence test: "no leaf's bands changed".
+- **Both line-reuse sites carry bands:** `assign`'s `break_lines(node)`
+  (`engine.rs:1100-1102`) breaks with the node's bands, and `text_lines` reusing `node.lines`
+  when `lines_kept` (`engine.rs:897-899`) is valid only for the same bands (Task 4 relies on it
+  after a cut).
+- **Cap: 8 passes.** At the cap the engine renders the last pass as it is (deterministic: same
+  input, same output) and reports a diagnostic naming the BFC root that did not settle.
+- Tests in `chromium_parity`, besides the plan's three: a flow-root beside staggered floats
+  holding a paragraph followed by an inner right float (the nested-BFC cycle): it renders
+  deterministically within the cap, with the diagnostic if it hits it.
+- **Cost, part of Task 3's definition of done.** `run_pass` (`engine.rs:1162-1270`) builds a
+  fresh `TaffyTree` for the whole page or window on every pass, so one float doubles every
+  `layout_remaining` it is in, and with `Reach::Everything` a chain spans the document (a float
+  after every paragraph reaches the cap). Benchmark a float-on-every-page document against
+  phase 2, together with the invoice-batch and lease benches (which have no floats and must
+  not move).
+- **Known limit:** `measure_width` / `table_width` (`engine.rs:844-890`) build their own
+  passes without bands, so a shrink-to-fit or auto-table width beside floats is measured as if
+  no float were there.
+
+**Windowing (Task 3 step 5, with the test in Task 4).** A float does not advance block flow,
+so it must not count toward a window's reach:
+
+- `window_end` (`engine.rs:409-451`) counts a float as zero, as it does an absolute child.
+- `assign`'s proof that left-out children start below the threshold
+  (`engine.rs:1122-1131`) takes the bottom of the last **in-flow** child laid out, skipping
+  floats as it skips absolute children; a tall float last in the window says nothing about
+  where the next paragraph starts.
+- `can_leave_out_tail` / `scan.not_stacking` (`engine.rs:299-375`, `526`) treat a float plainly
+  as not stacking.
+- Leaving a float out of a window stays safe: only earlier floats give bands, so text above it
+  does not change.
+- Test: a tall float last in the window and the next paragraph starting above the threshold —
+  the pass must not claim the proof, and the page matches a `Reach::Everything` layout.
 
 **Task 4 (page breaks).** Pagination keeps working on laid-out leaves: `plan_cut` /
 `cut_text` see each leaf's lines with their bands. A float is an unsplittable block (the
 existing too-tall refusal applies); a float that does not fit moves with its anchor line by
 cutting before the leaf part that holds that line; the remainder pass (`layout_remaining`) on
 the next page has no floats from the previous page, so its lines are full width, and
-`lines_after` re-breaks with the bands that remain.
+`lines_after` re-breaks with the bands that remain (through the `lines_kept` site above).
 
-**Task 5 (compiler).** Unchanged in shape: map `float` / `clear` / `flow-root` and delete the
-three special cases. The inline floated image is the hard part under A: taffy places floats
-only between block items, so the compiler (or engine) splits the paragraph at the float's
-**line**, not at its text position: the lines before the anchor line, the float, the rest,
-with the split taken from the previous pass's line breaks and the first part's last line kept
-justified as a non-final line. That split is one more link per inline float in the
-convergence chain above.
+**Task 5 (compiler).** Map `float` / `clear` / `flow-root` (and `overflow` ≠ `visible` →
+`flow-root`) and delete the three special cases. The inline floated image is the hard part
+under A: taffy places floats only between block items, so the compiler (or engine) splits the
+paragraph at the float's **line**, not at its text position: the lines before the anchor line,
+the float, the rest, with the split taken from the previous pass's line breaks and the first
+part's last line kept justified as a non-final line. That split is one more link per inline
+float in the convergence chain above.
 
 ## Risks to phase 1 and phase 2 code
 
-- **Pass count.** Pages with floats cost one extra pass at least, and one per chained float
-  in the worst case (above). Only documents with floats pay.
-- **Windowing (`engine.rs`, `Reach::NextCut`).** A windowed pass leaves out children that
-  start more than a page below; a float there is not seen, which is correct for text above it
-  (bands come only from earlier floats), but the window plan's "can't depend on what follows"
-  proof must count a float as something whose height decides where following text goes:
-  floats count toward the reach like any block.
+- **Pass count and cost:** above (Task 3). Only documents with floats pay.
+- **Windowing:** above. The earlier draft of this file said floats count toward the reach;
+  that was wrong, a float does not move following blocks down.
 - **`align_content: NORMAL` inside float BFCs** turns on taffy's parent–child margin
   collapsing there (today every engine block is its own BFC, so a child's margin never
   collapses through its parent's edge; sibling margins already collapse). That is Chromium's
-  behaviour, but it changes vertical positions inside documents with floats beyond the
-  floats themselves; the `floats`, `float-wrap`, `float-clear` fixtures show it, and the HTML
-  compiler's margin emulation must not collapse twice.
+  behaviour, but it moves things inside documents with floats beyond the floats themselves. The
+  compiler has no general parent–child margin collapsing today (only `discard_quirky_margins`,
+  `build.rs:1909`, and the column note near `build.rs:4353`), so Task 5 first establishes what
+  the compiler emits for nested margins in a float BFC before relying on taffy's collapsing.
 - **`plan_grid` (phase 2).** A grid item is a BFC root, so floats inside a grid item are
   their own BFC and bands never cross a grid item. Nothing in the grid planner changes; float
   BFCs that contain grids get the grid as a BFC box placed beside floats by taffy.
