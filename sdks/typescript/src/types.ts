@@ -156,9 +156,10 @@ export interface Style {
    * `flex` (the default) lays children out with flexbox, column first; `block` stacks them as
    * CSS block flow, where adjoining vertical margins collapse; `grid` places them on the tracks
    * of `gridTemplateColumns` and `gridTemplateRows`, as a CSS grid that breaks across pages
-   * between its rows.
+   * between its rows; `flow-root` is block flow that holds its floats, grows to their bottom and
+   * sits beside the floats around it.
    */
-  display?: "flex" | "block" | "grid";
+  display?: "flex" | "block" | "grid" | "flow-root";
   /** Whether width and height include padding and border (`border-box`, the default). */
   boxSizing?: "border-box" | "content-box";
   /** A number n means grow n, shrink 1, basis 0. Also `"auto"`, `"none"`, `"initial"` or `"<grow> <shrink> <basis>"`. */
@@ -331,6 +332,14 @@ export interface Style {
   boxShadow?: string;
   /** `"absolute"` takes the node out of the flow and places it with `top`, `right`, `bottom` and `left`. */
   position?: "relative" | "absolute";
+  /**
+   * Takes the box out of block flow and places it against that side of its parent, as a CSS
+   * float: beside earlier floats, or below them when it does not fit, and as wide as its content
+   * without a `width`. Only a child of a `block` or `flow-root` view floats.
+   */
+  float?: "none" | "left" | "right";
+  /** Moves the box below the earlier floats of that side, or of both. */
+  clear?: "none" | "left" | "right" | "both";
   /** The paint order of a positioned box among its siblings: negative under the flow, positive over positioned boxes. */
   zIndex?: number;
   /** Corner radius. */

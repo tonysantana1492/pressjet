@@ -79,7 +79,9 @@ fn taffy_style(style: &Style) -> TaffyStyle {
     let mut taffy = TaffyStyle {
         display: match style.display {
             Flow::Flex => Display::Flex,
-            Flow::Block => Display::Block,
+            // A flow-root is Taffy's only in a BFC that holds a float (see `float::apply`):
+            // elsewhere a block already starts its own, by its `align_content`.
+            Flow::Block | Flow::FlowRoot => Display::Block,
             Flow::Grid => Display::Grid,
         },
         aspect_ratio: style.aspect_ratio,
@@ -107,6 +109,66 @@ fn taffy_style(style: &Style) -> TaffyStyle {
         size: Size { width: dimension(style.width), height: dimension(style.height) },
         // An unspecified minimum is zero, regardless of content size. `minWidth: "auto"` asks
         // for the content minimum instead: a flex item is never narrower than its longest word.
+        min_size: Size {
+            width: match style.min_width {
+                Some(Length::Auto) => auto(),
+                other => limit(other, length(0.0)),
+            },
+            height: limit(style.min_height, length(0.0)),
+        },
+        max_size: Size {
+            width: limit(style.max_width, auto()),
+            height: limit(style.max_height, auto()),
+        },
+        margin: sides(style.margin.map(inset)),
+        padding: sides(style.padding.map(spacing)),
+        border: sides(style.border_width.map(length)),
+        inset: sides(style.inset.map(|value| value.map_or(auto(), inset))),
+        ..TaffyStyle::default()
+    };
+    if let Some(grid) = &style.grid {
+        super::grid::apply(grid, &mut taffy);
+    }
+    if style.display == Flow::Grid {
+        super::grid::contain(style, &mut taffy);
+    }
+    taffy
+}
+
+/// The Taffy style phase 2 (`bbf3270`) gave every node, kept to show that a document without
+/// floats gets it still, field for field. It never saw a flow-root: one is a block here, as
+/// [`taffy_style`] makes it outside a BFC that holds a float.
+#[cfg(test)]
+pub(super) fn phase_two_style(style: &Style) -> TaffyStyle {
+    let mut taffy = TaffyStyle {
+        display: match style.display {
+            Flow::Flex => Display::Flex,
+            Flow::Block | Flow::FlowRoot => Display::Block,
+            Flow::Grid => Display::Grid,
+        },
+        aspect_ratio: style.aspect_ratio,
+        position: if style.absolute { Position::Absolute } else { Position::Relative },
+        box_sizing: if style.content_box { BoxSizing::ContentBox } else { BoxSizing::BorderBox },
+        flex_direction: match style.direction {
+            Direction::Column => FlexDirection::Column,
+            Direction::ColumnReverse => FlexDirection::ColumnReverse,
+            Direction::Row => FlexDirection::Row,
+            Direction::RowReverse => FlexDirection::RowReverse,
+        },
+        flex_wrap: match style.wrap {
+            Wrap::Single => FlexWrap::NoWrap,
+            Wrap::Multiple => FlexWrap::Wrap,
+            Wrap::Reversed => FlexWrap::WrapReverse,
+        },
+        align_items: align_items(style.align_items),
+        align_self: style.align_self.map(align_items),
+        align_content: AlignContent::FLEX_START,
+        justify_content: justify_content(style.justify_content),
+        flex_grow: style.flex_grow,
+        flex_shrink: style.flex_shrink,
+        flex_basis: dimension(style.flex_basis),
+        gap: Size { width: spacing(style.column_gap), height: spacing(style.row_gap) },
+        size: Size { width: dimension(style.width), height: dimension(style.height) },
         min_size: Size {
             width: match style.min_width {
                 Some(Length::Auto) => auto(),
@@ -174,7 +236,7 @@ fn is_set(value: Option<Length>) -> bool {
 /// [`super::table_auto::width`]). Only then can its height not depend on children a pass
 /// leaves out.
 fn width_is_settled(child: &Node, parent: &Style) -> bool {
-    let block = parent.display == Flow::Block && !child.style.absolute;
+    let block = parent.display.is_block() && !child.style.absolute;
     let stretched = parent.direction == Direction::Column
         && child.style.align_self.unwrap_or(parent.align_items) == Align::Stretch
         && child.style.margin[LEFT] != Length::Auto
@@ -215,6 +277,11 @@ fn placed_from_top(child: &Node, parent: &Style) -> bool {
 fn stacks_plainly(child: &Node, parent: &Style) -> bool {
     if child.style.absolute {
         return placed_from_top(child, parent);
+    }
+    // A float moves no box of the flow down, and only the floats before a box decide where it
+    // goes: the children above a point do not depend on a float below it.
+    if super::float::is_placed(&child.style, parent.display) {
+        return true;
     }
 
     child.style.flex_grow == 0.0
@@ -378,7 +445,7 @@ fn can_leave_out_tail(node: &Node, children_stack: impl FnOnce() -> bool) -> boo
 
     let plain_stack = matches!(node.kind, Kind::Page | Kind::View)
         && style.stacks()
-        && (style.display == Flow::Block || style.wrap == Wrap::Single)
+        && (style.display.is_block() || style.wrap == Wrap::Single)
         && has_plain_edges(node);
 
     plain_stack && (root || sized_by_content(style)) && children_stack()
@@ -413,13 +480,14 @@ fn has_plain_edges(node: &Node) -> bool {
 fn window_end(node: &Node, room: f32, pinned: usize) -> usize {
     let gap = points_at_least(node.style.row_gap);
 
-    let block = node.style.display == Flow::Block;
+    let block = node.style.display.is_block();
     let mut reached = 0.0;
     let mut previous_bottom = 0.0_f32;
     let mut first = true;
 
     for (index, child) in node.children.iter().enumerate() {
-        if child.style.absolute {
+        // A float takes up no room in the column: it hangs beside what follows.
+        if child.style.absolute || super::float::is_placed(&child.style, node.style.display) {
             continue;
         }
 
@@ -659,7 +727,14 @@ fn laid_out(node: &Node, windowed: bool) -> Laid {
 }
 
 impl<'a> Pass<'a> {
-    fn add(&mut self, node: &'a Node, mut style: TaffyStyle) -> Result<NodeId, String> {
+    /// Adds `node` with its Taffy style, and its children. `holds` is whether its content is in a
+    /// BFC that holds a float, which [`super::float::apply`] gave for it.
+    fn add(
+        &mut self,
+        node: &'a Node,
+        mut style: TaffyStyle,
+        holds: bool,
+    ) -> Result<NodeId, String> {
         #[cfg(test)]
         NODES_LAID_OUT.with(|laid| laid.set(laid.get() + 1));
         let slot = self.order.len();
@@ -720,31 +795,37 @@ impl<'a> Pass<'a> {
             for child in laid.children(node) {
                 let row = child.kind == Kind::View && child.table_grid.is_none();
                 children.push(match (&shared, &table) {
-                    (Some(widths), _) if row => self.add_row(child, |cell, style| {
-                        if let Some(width) =
-                            cell.shared_column.and_then(|column| widths.get(column as usize))
-                        {
-                            style.flex_basis = length(*width);
-                        }
-                    })?,
-                    (_, Some(columns)) if row => self.add_row(child, |cell, style| {
-                        super::table_auto::size_cell(cell, columns, style);
-                        // At min-content each cell starts from its narrowest content, as a
-                        // table's narrowest is its columns' narrowest; from its widest, flexbox
-                        // would shrink the cells only part of the way.
-                        if min_content
-                            && let Some((least, _)) = super::table_auto::spanned(cell, columns)
-                        {
-                            style.flex_basis = length(least);
-                        }
-                    })?,
+                    (Some(widths), _) if row => {
+                        self.add_row(node, child, holds, |cell, style| {
+                            if let Some(width) =
+                                cell.shared_column.and_then(|column| widths.get(column as usize))
+                            {
+                                style.flex_basis = length(*width);
+                            }
+                        })?
+                    }
+                    (_, Some(columns)) if row => {
+                        self.add_row(node, child, holds, |cell, style| {
+                            super::table_auto::size_cell(cell, columns, style);
+                            // At min-content each cell starts from its narrowest content, as a
+                            // table's narrowest is its columns' narrowest; from its widest, flexbox
+                            // would shrink the cells only part of the way.
+                            if min_content
+                                && let Some((least, _)) = super::table_auto::spanned(cell, columns)
+                            {
+                                style.flex_basis = length(least);
+                            }
+                        })?
+                    }
                     _ => {
                         let mut style = taffy_style(&child.style);
+                        let flow = Some(node.style.display);
+                        let inner = super::float::apply(&mut style, child, flow, holds);
                         if grid {
                             super::grid::item(&child.style, &mut style);
                             self.grid_item = true;
                         }
-                        self.add(child, style)?
+                        self.add(child, style, inner)?
                     }
                 });
             }
@@ -763,25 +844,27 @@ impl<'a> Pass<'a> {
     /// table layout.
     fn add_row(
         &mut self,
+        table: &Node,
         row: &'a Node,
+        holds: bool,
         size: impl Fn(&Node, &mut TaffyStyle),
     ) -> Result<NodeId, String> {
         let slot = self.order.len();
         self.order.push(NodeId::new(0));
 
+        let mut row_style = taffy_style(&row.style);
+        let holds = super::float::apply(&mut row_style, row, Some(table.style.display), holds);
         let laid = laid_out(row, self.windowed);
         let mut children = Vec::with_capacity(laid.count(row));
 
         for cell in laid.children(row) {
             let mut style = taffy_style(&cell.style);
+            let inner = super::float::apply(&mut style, cell, Some(row.style.display), holds);
             size(cell, &mut style);
-            children.push(self.add(cell, style)?);
+            children.push(self.add(cell, style, inner)?);
         }
 
-        let id = self
-            .tree
-            .new_with_children(taffy_style(&row.style), &children)
-            .map_err(|_| "Layout failed")?;
+        let id = self.tree.new_with_children(row_style, &children).map_err(|_| "Layout failed")?;
         self.order[slot] = id;
         Ok(id)
     }
@@ -803,13 +886,15 @@ impl<'a> Pass<'a> {
             self.order.push(id);
             for (cell, position) in row.children.iter().zip(positions) {
                 let mut style = taffy_style(&cell.style);
+                // A cell is an item of the table's grid, so it starts a BFC of its own.
+                let inner = super::float::apply(&mut style, cell, Some(Flow::Grid), false);
                 style.grid_row =
                     taffy::geometry::Line { start: line(grid_row), end: span(position.height) };
                 style.grid_column = taffy::geometry::Line {
                     start: line(position.column),
                     end: span(position.width),
                 };
-                children.push(self.add(cell, style)?);
+                children.push(self.add(cell, style, inner)?);
             }
         }
         Ok(children)
@@ -865,7 +950,9 @@ fn measure_width(
     };
     pass.tree.disable_rounding();
 
-    let Ok(id) = pass.add(node, taffy_style(&node.style)) else { return 0.0 };
+    let mut style = taffy_style(&node.style);
+    let holds = super::float::apply(&mut style, node, None, false);
+    let Ok(id) = pass.add(node, style, holds) else { return 0.0 };
     let leaves = &pass.leaves;
     let space = Size { width: space, height: AvailableSpace::MaxContent };
     let measured = pass.tree.compute_layout_with_measure(id, space, |input, _, context, style| {
@@ -1122,7 +1209,10 @@ fn assign(
 
     if laid.leaves_out() {
         // The children left out follow the last one laid out, and nothing pulls them up.
-        let last = node.children.range(..laid.end).rev().find(|child| !child.style.absolute);
+        // A float last in the window says nothing about where the next child starts.
+        let last = node.children.range(..laid.end).rev().find(|child| {
+            !child.style.absolute && !super::float::is_placed(&child.style, node.style.display)
+        });
         let bottom = last
             .map(|child| top + child.frame.top + child.frame.height + child.frame.margin_bottom());
 
@@ -1195,6 +1285,7 @@ fn run_pass(
         pass.tree.disable_rounding();
 
         let mut root_style = taffy_style(&page.style);
+        let holds = super::float::apply(&mut root_style, page, None, false);
 
         root_style.position = Position::Relative;
         root_style.size = Size { width: length(width), height: height.map_or(auto(), length) };
@@ -1214,12 +1305,13 @@ fn run_pass(
 
         for child in laid.children(page) {
             let mut style = taffy_style(&child.style);
+            let inner = super::float::apply(&mut style, child, Some(page.style.display), holds);
 
             if let Some(Length::Fraction(fraction)) = child.style.height {
                 style.size.height = length(fraction * content_area);
             }
 
-            children.push(pass.add(child, style)?);
+            children.push(pass.add(child, style, inner)?);
         }
 
         let root =

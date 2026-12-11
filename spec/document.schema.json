@@ -37,9 +37,10 @@
           "enum": [
             "flex",
             "block",
-            "grid"
+            "grid",
+            "flow-root"
           ],
-          "description": "flex (the default) lays children out with flexbox, column first; block stacks them as CSS block flow, where adjoining vertical margins collapse; grid places them on the tracks of gridTemplateColumns and gridTemplateRows, as a CSS grid that breaks across pages between its rows."
+          "description": "flex (the default) lays children out with flexbox, column first; block stacks them as CSS block flow, where adjoining vertical margins collapse; grid places them on the tracks of gridTemplateColumns and gridTemplateRows, as a CSS grid that breaks across pages between its rows; flow-root is block flow that holds its floats, grows to their bottom and sits beside the floats around it."
         },
         "boxSizing": {
           "type": "string",
@@ -421,6 +422,25 @@
             "relative",
             "absolute"
           ]
+        },
+        "float": {
+          "type": "string",
+          "enum": [
+            "none",
+            "left",
+            "right"
+          ],
+          "description": "Takes the box out of block flow and places it against that side of its parent, as a CSS float, beside earlier floats or below them when it does not fit. Without a width it is as wide as its content. Only a child of a block or flow-root view floats; a flex or grid item ignores it."
+        },
+        "clear": {
+          "type": "string",
+          "enum": [
+            "none",
+            "left",
+            "right",
+            "both"
+          ],
+          "description": "Moves the box below the earlier floats of that side, or of both."
         },
         "borderRadius": {
           "$ref": "#/$defs/length"

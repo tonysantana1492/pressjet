@@ -40,6 +40,12 @@ All notable changes are listed here. The format follows
   `aspect-ratio` as `aspectRatio`. A grid with `subgrid`, `masonry`, named lines or
   `repeat(auto-fill | auto-fit, …)` keeps the former rows of column tracks and is reported as
   `html-grid-fallback`.
+- Native floats: the new styles `float` (`left`, `right`) and `clear` (`left`, `right`, `both`)
+  place a box in block flow as a CSS 2 float, beside the earlier floats of its side or below
+  them, as wide as its content when it sets no width; and `display: "flow-root"` makes a view
+  block flow that holds its floats and sits beside the floats around it. A float whose parent
+  is a flex or grid container is ignored and reported as `ignored_value`. Lines do not yet go
+  around floats. Native documents without them render as before.
 
 ### Changed
 

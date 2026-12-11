@@ -178,6 +178,12 @@ again.
 Task 2's gates for all of this: a unit test that `taffy_style` is field-for-field identical to
 today's for every node of every fixture without a float, and Gate A bytes on all 46 fixtures.
 
+**Controller rulings for Task 2.** Only a float whose parent is `Flow::Block` or
+`Flow::FlowRoot` makes its BFC root hold a float; a float in a flex or grid parent is ignored by
+taffy, gets the diagnostic, and changes nothing else (no `taffy_style` change for its siblings or
+its own `float`). A flow-root maps to `taffy::Display::FlowRoot` only when it is in, or holds, a
+BFC that holds a float; otherwise it gets exactly today's `Block` `taffy_style`.
+
 **Task 2 (style keys, placement).** `Float` / `Clear` in `style.rs` map onto taffy's enums,
 plus `display: "flow-root"` above (seven places, rule 5). Taffy places floats (stacking,
 dropping below, `clear`, shrink-to-fit width, `compute/block.rs:1318-1380`), flow-root and
@@ -278,3 +284,15 @@ mapped onto `float` in this phase.
 - **taffy's own FIXME/TODO** at `compute/block.rs:1272` ("handle nested blocks with different
   widths") and `1360-1365` (content after a float) are in code A relies on; Task 2's tests
   should cover a nested block with padding beside a float.
+
+## Task 2 as built
+
+- `Node::holds_float` is computed bottom-up when the tree is built (as `has_auto_table` is), so a
+  pass decides each node's BFC scope from its parent alone (`float::apply`), the same in windowed
+  and full passes. A cut copies it; a stale `true` after a cut only keeps the switch on.
+- The three windowing items of "Windowing" above are in Task 2, not Task 3 step 5: Task 2 places
+  floats, and counting a float toward `window_end`'s reach or `assign`'s proof would be unsound
+  already. Task 4 keeps the test.
+- The diagnostic is the existing `ignored_value` at the float's `/properties/style/float`, so no
+  new code reaches the schemas and SDK enums.
+

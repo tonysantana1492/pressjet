@@ -203,7 +203,8 @@ A fixed block with an explicit width can place one `float: right` block alongsid
 preceding inline image. This covers repeating print headers with a logo and a title.
 A left or right float with fixed dimensions can also narrow the first lines of the next ordinary
 paragraph in a block container. Later lines return to the full width. Unsupported float arrangements
-report `ignored_css`.
+report `ignored_css`. The compiler does not yet write the native `float`, `clear` and
+`display: "flow-root"` styles: these cases are still handled by the compiler on its own.
 
 Text and images inside `<a>` can link to an HTTP(S) URL or a named destination in the PDF.
 For repeated HTML IDs, the first occurrence is the destination and CSS still sees all IDs.

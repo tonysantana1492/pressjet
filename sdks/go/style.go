@@ -200,6 +200,33 @@ const (
 	// DisplayGrid places children on the tracks of GridTemplateColumns and GridTemplateRows, as
 	// a CSS grid that breaks across pages between its rows.
 	DisplayGrid Display = "grid"
+	// DisplayFlowRoot is block flow that holds its floats, grows to their bottom and sits beside
+	// the floats around it.
+	DisplayFlowRoot Display = "flow-root"
+)
+
+// FloatSide decides which side of its block-flow parent a box floats to.
+type FloatSide string
+
+// Float values.
+const (
+	// FloatNone, the default, keeps the box in the flow.
+	FloatNone FloatSide = "none"
+	// FloatLeft places the box against its parent's left side, beside earlier left floats.
+	FloatLeft FloatSide = "left"
+	// FloatRight places the box against its parent's right side, beside earlier right floats.
+	FloatRight FloatSide = "right"
+)
+
+// Clear decides which earlier floats a box moves below.
+type Clear string
+
+// Clear values.
+const (
+	ClearNone  Clear = "none"
+	ClearLeft  Clear = "left"
+	ClearRight Clear = "right"
+	ClearBoth  Clear = "both"
 )
 
 // GridAutoFlow decides how a grid places the items not given a place.
@@ -499,6 +526,12 @@ type Style struct {
 	BoxShadow string `json:"boxShadow,omitempty"`
 
 	Position Position `json:"position,omitempty"`
+	// Float takes the box out of block flow and places it against that side of its parent, as
+	// a CSS float: beside earlier floats, or below them when it does not fit, and as wide as its
+	// content without a Width. Only a child of a DisplayBlock or DisplayFlowRoot parent floats.
+	Float FloatSide `json:"float,omitempty"`
+	// Clear moves the box below the earlier floats of that side, or of both.
+	Clear Clear `json:"clear,omitempty"`
 	// ZIndex is a positioned box's paint order among its siblings: negative under the flow,
 	// positive over other positioned boxes. Use [Int] to set it.
 	ZIndex *int `json:"zIndex,omitempty"`

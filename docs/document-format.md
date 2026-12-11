@@ -234,8 +234,8 @@ overrides it).
 
 **Layout.** A `view` is a flex container, column by default. `display: "block"` makes it CSS
 block flow instead, where children fill the width and adjoining vertical margins collapse into
-the larger (what an HTML document expects); `display: "grid"` makes it a grid (below). For
-flexbox:
+the larger (what an HTML document expects); `display: "grid"` makes it a grid (below), and
+`display: "flow-root"` block flow that holds its floats (below). For flexbox:
 `flexDirection` (`column`, `row`, `column-reverse`, `row-reverse`), `flexWrap` (`nowrap`, `wrap`,
 `wrap-reverse`), `justifyContent` (`flex-start`, `flex-end`, `center`, `space-between`,
 `space-around`, `space-evenly`), `alignItems` and `alignSelf` (`flex-start`, `flex-end`, `center`,
@@ -262,6 +262,19 @@ keeps the columns' widths on the next page, `break` on an item starts its row on
 and `keepTogether` and `keepWithNext` (on an item, for its row) apply as in a column.
 `aspectRatio`, a number above 0, keeps a box's width over its height when only one of them is
 set: `width: 160` with `aspectRatio: 1.7778` is 90 tall.
+
+**Floats.** `float: "left"` or `"right"` (`"none"` by default) takes a node out of block flow
+and places it against that side of its parent, as CSS 2 floats: as high as it fits, beside the
+floats before it on that side, or below them when it does not fit. A float without a `width`
+is as wide as its content, at most its parent's width; its margins never collapse. A float is
+placed only in block flow: its parent needs `display: "block"` or `"flow-root"`. A page and a
+view are flex containers by default, and a child of a flex or grid container ignores `float`
+(`/v1/check` reports it as `ignored_value`). `clear` (`"none"`, `"left"`, `"right"`, `"both"`)
+moves a box below the earlier floats of that side. A block view's height leaves out the floats
+in it, which hang below it into what follows; `display: "flow-root"` makes a view block flow
+that holds its floats, grows to their bottom and sits beside the floats around it, as a
+rectangle, as flex, grid, image and barcode boxes do. Lines of text do not yet go around a
+float: a text beside one keeps its block's full width.
 
 **Box.** `width`, `height`, `minWidth`, `minHeight`, `maxWidth`, `maxHeight`, `padding*`,
 `margin*` (`padding: "8 16"` follows CSS: top/bottom then left/right; `paddingVertical`,

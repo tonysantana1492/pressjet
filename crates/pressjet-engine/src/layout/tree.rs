@@ -79,6 +79,8 @@ pub(crate) const STYLE_KEYS: &[&str] = &[
     "backgroundImage",
     "boxShadow",
     "position",
+    "float",
+    "clear",
     "top",
     "bottom",
     "left",
@@ -843,6 +845,10 @@ pub struct Node {
     pub(super) auto_table: Option<Rc<super::table_auto::AutoTable>>,
     /// Whether this node or a descendant is an automatic table.
     pub(super) has_auto_table: bool,
+    /// Whether the block formatting context this node's content is in holds a float through it:
+    /// a child is a float placed in block flow, or a child taking part in the same context holds
+    /// one (see [`super::float`]).
+    pub(super) holds_float: bool,
     /// Set on a view that is or holds an automatic table: its narrowest content, which a style
     /// without a `minWidth` keeps it from going below, measured once from all its content and
     /// shared by the copies pagination makes, so that each page does not measure it again.
@@ -1910,6 +1916,7 @@ impl<'a> Builder<'a> {
                 }
             },
             has_auto_table: auto_table.is_some(),
+            holds_float: false,
             least_width: None,
             auto_table,
             span: column_span.map_or(1, |span| span.get().min(255) as u8),
@@ -2168,6 +2175,7 @@ impl<'a> Builder<'a> {
                     node.paged_flags |= child.paged_flags & !super::paged::FOOTNOTE_AREA;
                     node.has_table_grid |= child.has_table_grid;
                     node.has_auto_table |= child.has_auto_table;
+                    node.holds_float |= super::float::holds(&child, node.style.display);
                     node.children.push_back(child);
                 }
 

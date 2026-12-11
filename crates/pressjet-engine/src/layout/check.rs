@@ -372,10 +372,21 @@ fn property_advice(key: &str, kind: &str, allowed: &[&str]) -> String {
     }
 }
 
+/// The text of style `key` of a node of the request, when it is text.
+fn style_text<'a>(node: &'a Value, key: &str) -> Option<&'a str> {
+    node.get("properties")
+        .and_then(|properties| properties.get("style"))
+        .and_then(|style| style.get(key))
+        .and_then(Value::as_str)
+        .map(str::trim)
+}
+
 /// The values a keyword style accepts; any other is ignored when rendering.
 fn keywords(key: &str) -> Option<&'static [&'static str]> {
     Some(match key {
-        "display" => &["flex", "block", "grid"],
+        "display" => &["flex", "block", "grid", "flow-root"],
+        "float" => &["none", "left", "right"],
+        "clear" => &["none", "left", "right", "both"],
         "gridAutoFlow" => &["row", "column", "row dense", "column dense"],
         "flexDirection" => &["column", "row", "column-reverse", "row-reverse"],
         "flexWrap" => &["nowrap", "wrap", "wrap-reverse"],
@@ -647,8 +658,29 @@ impl Lint<'_> {
             return;
         }
 
+        // Whether this node lays its children out as block flow, where a float is placed.
+        let block_flow = matches!(style_text(value, "display"), Some("block" | "flow-root"));
+
         for (index, child) in children.iter().enumerate() {
             self.path.push(index);
+
+            if !block_flow && matches!(style_text(child, "float"), Some("left" | "right")) {
+                let place = self.style_place("float");
+
+                self.report.add(Finding {
+                    code: "ignored_value",
+                    severity: Severity::Warning,
+                    pointer: &place,
+                    page: None,
+                    message: "\"float\" is ignored here: a float is placed only in block flow, \
+                              and its parent is a flex or grid container"
+                        .to_owned(),
+                    fix: "Give the parent display: \"block\" or \"flow-root\". A page and a view are \
+                          flex containers by default."
+                        .to_owned(),
+                    details: Vec::new(),
+                });
+            }
 
             match (child.is_string(), kind) {
                 (true, Some("text")) => {}

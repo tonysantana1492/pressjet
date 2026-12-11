@@ -129,11 +129,12 @@ Footer on every page (leave room for it with the page's `paddingBottom`):
 ## Styles
 
 ```text
-Layout   display (flex, block) flexDirection flexWrap justifyContent alignItems alignSelf flex gap
+Layout   display (flex, block, grid, flow-root) flexDirection flexWrap justifyContent alignItems alignSelf flex gap
 Box      width height minWidth minHeight maxWidth maxHeight
          padding paddingTop paddingRight paddingBottom paddingLeft paddingVertical paddingHorizontal
          margin marginTop marginRight marginBottom marginLeft marginVertical marginHorizontal
          boxSizing position (relative, absolute) top right bottom left transform transformOrigin
+         float (none, left, right; in a display block or flow-root parent) clear (left, right, both)
 Border   borderWidth ("1 solid #dddddd") borderColor borderStyle (solid, dashed, dotted, none)
          borderTop borderRight borderBottom borderLeft (same shorthand), their Width/Color/Style
          borderRadius
@@ -224,5 +225,5 @@ and the `fixed` header repeats on each page the table reaches.
 | `shadow_budget` | Blurred shadows are left out: the document's shadow masks are past their budget even at a lower resolution; reported once, with their `count`; use fewer shadow sizes. |
 | `barcode_too_small` | A barcode's modules are too fine to scan; make it larger. |
 | `barcode_covered` | Text or an image is drawn over a barcode. |
-| `ignored_value` | A style value that is not one of the allowed keywords or a color. |
+| `ignored_value` | A style value that is not one of the allowed keywords or a color, or a `float` whose parent is a flex or grid container. |
 | `font_substituted` | A weight or style the font family lacks; it is approximated. |
