@@ -851,6 +851,8 @@ fn fill_margin_nodes(node: &mut Node, margins: &Margins, page: usize, total: usi
         block.style.text_align.get_or_insert(running.alignment);
         block.resolve_page_numbers(page, total, false);
         node.children.push_back(block);
+        // The margin box's formatting context holds the floats of what it now holds.
+        super::float::recount(node);
         node.window_end = node.children.len();
         node.child_scan = super::engine::ChildScan::of(&node.children, &node.style);
         changed = true;

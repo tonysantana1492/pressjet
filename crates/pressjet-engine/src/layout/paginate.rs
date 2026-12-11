@@ -1445,6 +1445,8 @@ fn paginate_untimed(
             let (width, height) =
                 super::paged::apply_geometry(&mut blank, page_number, base_geometry);
             blank.children.extend(page.children.iter().filter(|child| child.is_fixed()).cloned());
+            // It holds a float only through its fixed children, not those of the page it copies.
+            super::float::recount(&mut blank);
             blank.child_scan = ChildScan::of(&blank.children, &blank.style);
             blank.resolve_page_numbers(page_number, page_number, false);
             layout_page(&mut blank, width, height, Some(height))?;

@@ -5229,4 +5229,86 @@ mod chromium_parity {
             );
         }
     }
+
+    /// A blank page added to start a fragment on its side holds only the page's fixed children:
+    /// whether it holds a float is counted from them, not from the page it was copied from.
+    #[test]
+    fn a_blank_page_holds_no_float_of_the_page_it_was_copied_from() {
+        let layout = |side: &str| {
+            let float = || {
+                json!({ "type": "view", "properties": { "style": {
+                "float": side, "width": 50, "height": 20 } }, "children": [] })
+            };
+            let header = holding(
+                "head",
+                json!({ "display": "block" }),
+                vec![floated("mark", json!({ "display": "block", "marginTop": 20, "height": 10 }))],
+            );
+            let mut header = header;
+            header["properties"]["fixed"] = json!(true);
+            let chapter = json!({ "type": "view",
+                "properties": { "break": true, "breakSide": "right", "style": { "display": "block" } },
+                "children": [grid_text("three", json!({}), "Page three."), float()] });
+            let page = json!({ "type": "page",
+                "properties": { "size": "A4", "style": { "display": "block" } },
+                "children": [header, float(), grid_text("one", json!({}), "Page one."), chapter] });
+            json!({ "type": "document", "properties": {}, "children": [page] })
+        };
+        let boxes = |layout: &serde_json::Value| {
+            let built = super::tree::build(Some(layout), &LIMITS, None).expect("a tree");
+            let pages = super::lay_out(built.pages, &LIMITS).expect("pages").pages;
+            assert_eq!(pages.len(), 3);
+            let blank = &pages[1].node;
+            let head = blank
+                .children
+                .iter()
+                .find(|child| child.anchor.as_deref() == Some("head"))
+                .expect("the header on the blank page");
+            (head.frame.top, head.children[0].frame.top)
+        };
+
+        assert_eq!(boxes(&layout("left")), boxes(&layout("none")));
+    }
+
+    /// A running element that holds a float is copied into its margin box on every page: the
+    /// margin box's formatting context holds that float, and the text beside it wraps it.
+    #[test]
+    fn a_running_element_s_float_is_wrapped_in_its_margin_box() {
+        let margin = json!({ "type": "view",
+            "properties": { "fixed": true, "runningContent": ["head", "first"],
+                "style": { "position": "absolute", "top": 10, "left": 20, "width": 300,
+                           "display": "block" } },
+            "children": [] });
+        let artwork = holding(
+            "artwork",
+            json!({ "display": "block" }),
+            vec![
+                floated("logo", json!({ "float": "left", "width": 50, "height": 20 })),
+                grid_text("head", json!({}), &format!("{PARAGRAPH} {PARAGRAPH}")),
+            ],
+        );
+        let running = json!({ "type": "view", "properties": { "runningName": "head" }, "children": [artwork] });
+        let page = json!({ "type": "page",
+            "properties": { "size": "A4", "style": { "display": "block" } },
+            "children": [margin, running, grid_text("body", json!({}), "Body.")] });
+        let layout = json!({ "type": "document", "properties": {}, "children": [page] });
+
+        let built = super::tree::build(Some(&layout), &LIMITS, None).expect("a tree");
+        let pages = super::lay_out(built.pages, &LIMITS).expect("pages").pages;
+        fn widths(node: &super::tree::Node, found: &mut Vec<(f32, f32)>) {
+            if node.anchor.as_deref() == Some("head") {
+                found.extend(node.lines.iter().map(|line| (line.inset, line.width)));
+            }
+            for child in &node.children {
+                widths(child, found);
+            }
+        }
+        let mut found = Vec::new();
+        widths(&pages[0].node, &mut found);
+
+        // The lines beside the float go round it (as an inset from the text box's edge), and
+        // those below it take the margin box's full width.
+        assert!(found.first().is_some_and(|line| line.0 >= 50.0), "{found:?}");
+        assert!(found.iter().any(|line| line.0 == 0.0 && line.1 > 255.0), "{found:?}");
+    }
 }
