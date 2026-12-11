@@ -5311,4 +5311,42 @@ mod chromium_parity {
         assert!(found.first().is_some_and(|line| line.0 >= 50.0), "{found:?}");
         assert!(found.iter().any(|line| line.0 == 0.0 && line.1 > 255.0), "{found:?}");
     }
+
+    /// A float's margins never collapse (CSS 2 §8.3.1): a float first in a block with a top
+    /// margin, in a formatting context that holds floats, keeps its own margin inside the
+    /// block's.
+    #[test]
+    fn a_float_s_margins_never_collapse() {
+        let layout = in_block_room(vec![holding(
+            "outer",
+            json!({ "display": "block", "marginTop": 10 }),
+            vec![
+                floated(
+                    "float",
+                    json!({ "float": "left", "marginTop": 10, "width": 50, "height": 20 }),
+                ),
+                grid_text("text", json!({}), "Text beside the float."),
+            ],
+        )]);
+        let boxes = room_boxes(&layout);
+
+        assert!(near(boxes["outer"].0[1], 10.0), "{boxes:?}");
+        assert!(near(boxes["float"].0[1], 20.0), "{boxes:?}");
+        assert!(near(boxes["text"].0[1], 10.0), "{boxes:?}");
+    }
+
+    /// The compiler writes each element's own margins, and the engine collapses those of a block
+    /// and its first child once beside a float, as Chromium does: not twice.
+    #[test]
+    fn compiled_margins_beside_a_float_collapse_once() {
+        let html = "<style>@page { size: 400pt 400pt; margin: 0 } body { margin: 0 }</style>
+             <div style='float:right; width:50pt; height:10pt'></div>
+             <div style='margin-top:20pt'><p id='p' style='margin:20pt 0 0'>Text</p></div>
+             <p id='after' style='margin:0'>After.</p>";
+        let compiled = compiled(html);
+        let boxes = grid_boxes(&compiled.body["layout"]);
+
+        assert!(near(boxes["p"].0[1], 20.0), "{boxes:?}");
+        assert!(boxes["after"].0[1] < 50.0, "{boxes:?}");
+    }
 }
