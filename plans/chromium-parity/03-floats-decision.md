@@ -124,25 +124,59 @@ leaf's position in the BFC as well as its inputs, because taffy's cache keys onl
 ## Consequences for Tasks 2-5
 
 **BFC roots and the switch (Task 2).** Rule 1 needs an exact scope, defined bottom-up from
-the floats so it is not circular:
+the floats so it is not circular. It mirrors taffy's own `is_in_same_bfc`
+(`compute/block.rs:979-985`).
 
-- A float's **BFC root** is its nearest ancestor that is the page, is not `Flow::Block`, or is
-  a marked BFC root. A native document marks one with **`display: "flow-root"`**, a new value
-  of the existing `display` key (controller ruling: this keeps phase 3 at exactly two new style
-  keys, `float` and `clear`); `Flow::FlowRoot` maps to `taffy::Display::FlowRoot`. The compiler
-  emits it for `display: flow-root` and `overflow` other than `visible` (Task 5).
-- Every `Flow::Block` descendant of that root, down to but not including nested BFC roots, gets
-  `align_content: NORMAL`, so it shares the BFC.
-- A text leaf whose parent switched gets `Display::Block` (so `is_in_same_bfc`, full width,
-  bands from the engine). Images and barcodes keep today's display, so they stay
-  float-avoiding boxes placed by `find_bfc_slot`.
+- A float's **BFC root** is its nearest ancestor that is any of:
+  - the page;
+  - not `Flow::Block` (a flex or grid container);
+  - a box whose parent is not a block container (a flex or grid item, even when the item
+    itself is `Flow::Block`: a float in column 1 of a flex row never bands column 2's text, and
+    a float in a grid item stays inside that item);
+  - a floated box (a float inside a float);
+  - an absolutely positioned box;
+  - a box marked with **`display: "flow-root"`**, a new value of the existing `display` key
+    (controller ruling: phase 3 keeps exactly two new style keys, `float` and `clear`).
+    `Flow::FlowRoot` maps to `taffy::Display::FlowRoot`. The compiler emits it for
+    `display: flow-root` and for `overflow` other than `visible` (the engine has no `overflow`
+    key; that mapping is compiler-side only, Task 5).
+- A float is placed by taffy only when its parent is a `Flow::Block` (or `Flow::FlowRoot`)
+  container. `float` on a child of a `Flow::Flex` or `Flow::Grid` container does nothing in
+  taffy (flex and grid items ignore it), and the native page is `Flow::Flex` by default, so a
+  float directly in the page works only when the page sets `display: "block"`. Task 2 reports a
+  diagnostic for a float whose parent is flex or grid, and `docs/document-format.md` says floats
+  need a `display: "block"` (or `"flow-root"`) parent.
+- Every `Flow::Block` descendant of a BFC root that holds a float, down to but not including
+  nested BFC roots, gets `align_content: NORMAL`, so it shares the BFC.
+- Every **text leaf in that BFC** gets `display: Block` **and** `align_content: NORMAL`:
+  taffy checks the item's own `align-content` (`compute/block.rs:985`) and `taffy_style` sets
+  `FLEX_START` on every node (`engine.rs:100`). "In that BFC" means its parent is the BFC root
+  itself (text directly in a flow-root, in a `display: "block"` page, or in an
+  `overflow: hidden` div beside a floated image) or a switched `Flow::Block` descendant. That
+  puts the leaf `is_in_same_bfc`: full width, bands from the engine. Images and barcodes keep
+  today's display, so they stay float-avoiding boxes placed by `find_bfc_slot`.
 - Everything else keeps today's `taffy_style`, field for field.
 
-Task 2's gates for this: a unit test that `taffy_style` is field-for-field identical to today's
-for every node of every fixture without a float, and Gate A bytes on all 46 fixtures. `float`
-on a child of a `Flow::Flex` view (the native default) does nothing in taffy (flex items ignore
-it); Task 2 reports a diagnostic for it and `docs/document-format.md` says floats need a
-`display: "block"` parent.
+**`Flow::FlowRoot` is block flow in every engine predicate.** Adding the variant must not
+change a predicate that compares against `Flow::Block`: in `window_end`'s non-block branch
+(`engine.rs:416`) margins are added in full, which would overstate the reach and make windowing
+unsound. Each of these treats `FlowRoot` exactly as `Block`:
+
+- `width_is_settled` (`engine.rs:177`);
+- `can_leave_out_tail` (`engine.rs:381`);
+- `window_end` (`engine.rs:416`);
+- `Style::stacks` (`style.rs:1169-1175`, used by `can_leave_out_tail` at `engine.rs:380`);
+- the `Flow::Grid` checks in `may_leave_out` / `grid_window` (`engine.rs:460`, `472`) and
+  `engine.rs:130`, `719`, `1080`, which stay false for it, and the `Display::Grid` checks in
+  `check.rs:1421`, `paginate.rs:352`, `3136` and `tree.rs:1788`.
+
+A flow-root in a BFC that holds no float gets exactly today's `Block` `taffy_style`: it already
+starts its own BFC through `FLEX_START`. So Task 5's `overflow` → flow-root mapping leaves
+documents without floats unchanged, and Task 5 runs the field-for-field gate and Gate A bytes
+again.
+
+Task 2's gates for all of this: a unit test that `taffy_style` is field-for-field identical to
+today's for every node of every fixture without a float, and Gate A bytes on all 46 fixtures.
 
 **Task 2 (style keys, placement).** `Float` / `Clear` in `style.rs` map onto taffy's enums,
 plus `display: "flow-root"` above (seven places, rule 5). Taffy places floats (stacking,
@@ -161,17 +195,24 @@ Step 5 under A:
   depth in that BFC, so `<div><p>` works as a direct child) the bands of the floats before it,
   translated into the leaf's coordinates, and reruns while any leaf's bands changed.
 - **Bands live on the `Node`**, next to `lines`, and are part of the measure key. Pass 1 of a
-  later `layout_remaining` is seeded with each leaf's stored bands, so a page whose floats did
-  not move converges in one pass instead of two. Convergence test: "no leaf's bands changed".
+  later `layout_remaining` is seeded with each leaf's stored bands; convergence test: "no
+  leaf's bands changed". A page laid out again unchanged converges in one pass. After a cut,
+  the remainder's seeded bands are stale (positions moved up by the cut), so its pass 1 always
+  needs a second pass; one-pass convergence holds only for pages without cuts.
 - **Both line-reuse sites carry bands:** `assign`'s `break_lines(node)`
   (`engine.rs:1100-1102`) breaks with the node's bands, and `text_lines` reusing `node.lines`
   when `lines_kept` (`engine.rs:897-899`) is valid only for the same bands (Task 4 relies on it
   after a cut).
 - **Cap: 8 passes.** At the cap the engine renders the last pass as it is (deterministic: same
-  input, same output) and reports a diagnostic naming the BFC root that did not settle.
+  input, same output) and reports one diagnostic per page listing every BFC root whose bands
+  still changed (there may be several). A root is named by its source pointer when it has one
+  (the JSON pointer of the node in the document), else by its node path from
+  the page (`/children/3/children/1`).
 - Tests in `chromium_parity`, besides the plan's three: a flow-root beside staggered floats
-  holding a paragraph followed by an inner right float (the nested-BFC cycle): it renders
-  deterministically within the cap, with the diagnostic if it hits it.
+  holding a paragraph followed by an inner right float (the nested-BFC cycle). The test is
+  built so it **hits the cap** (widths alternate), and asserts the diagnostic and its root
+  name, and that two renders give the same bytes. A second test with a cycle-free nested
+  flow-root converges below the cap with no diagnostic.
 - **Cost, part of Task 3's definition of done.** `run_pass` (`engine.rs:1162-1270`) builds a
   fresh `TaffyTree` for the whole page or window on every pass, so one float doubles every
   `layout_remaining` it is in, and with `Reach::Everything` a chain spans the document (a float
@@ -182,18 +223,20 @@ Step 5 under A:
   passes without bands, so a shrink-to-fit or auto-table width beside floats is measured as if
   no float were there.
 
-**Windowing (Task 3 step 5, with the test in Task 4).** A float does not advance block flow,
-so it must not count toward a window's reach:
+**Windowing (Task 3 step 5, with the test in Task 4).** Ruling: **floats stack plainly.** A
+float does not advance block flow, and leaving one out of a window is safe because only earlier
+floats give bands, so text above it does not change. So:
 
-- `window_end` (`engine.rs:409-451`) counts a float as zero, as it does an absolute child.
+- `ChildScan::counts` / `stacks_plainly` (`engine.rs:215-224`, `334-339`) count a float as
+  stacking plainly (zero in `not_stacking`), so `plan_windows` (`engine.rs:524-532`,
+  `can_leave_out_tail(node, || scan.not_stacking == 0)`) keeps windowing on for a column with
+  floats.
+- `window_end` (`engine.rs:409-451`) counts a float as zero toward the reach, as it does an
+  absolute child.
 - `assign`'s proof that left-out children start below the threshold
   (`engine.rs:1122-1131`) takes the bottom of the last **in-flow** child laid out, skipping
   floats as it skips absolute children; a tall float last in the window says nothing about
   where the next paragraph starts.
-- `can_leave_out_tail` / `scan.not_stacking` (`engine.rs:299-375`, `526`) treat a float plainly
-  as not stacking.
-- Leaving a float out of a window stays safe: only earlier floats give bands, so text above it
-  does not change.
 - Test: a tall float last in the window and the next paragraph starting above the threshold —
   the pass must not claim the proof, and the page matches a `Reach::Everything` layout.
 
@@ -211,6 +254,11 @@ paragraph at the float's **line**, not at its text position: the lines before th
 the float, the rest, with the split taken from the previous pass's line breaks and the first
 part's last line kept justified as a non-final line. That split is one more link per inline
 float in the convergence chain above.
+
+**Out of scope: `floatExclusion`.** Ruling: the text node's `floatExclusion`
+(`docs/document-format.md:76-77`) stays as it is — same key, same meaning, same bytes; Task 3
+builds one band from it (`one_band_equals_the_old_float_exclusion`). It is not deprecated or
+mapped onto `float` in this phase.
 
 ## Risks to phase 1 and phase 2 code
 
