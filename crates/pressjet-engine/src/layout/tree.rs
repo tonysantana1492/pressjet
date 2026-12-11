@@ -417,12 +417,15 @@ impl TextBlock {
                 combined = super::float::combine(&self.bands, around);
                 &combined
             };
+            // A text with its own `floatExclusion` is broken first fit, as it always was; the
+            // floats of the layout leave `pretty` free to plan around them.
+            let wrap_used = if self.bands.is_empty() { wrap } else { TextWrap::Wrap };
             let inset =
                 |index: usize, line: &Line| line.inset + if index == 0 { indent } else { 0.0 };
             let mut lines = match self.first_line_shaped() {
                 // The first line is broken in its own style, and the rest of the text after it.
                 Some(styled) => {
-                    let first = styled.lines_wrapped(width, align, wrap, bands, indent);
+                    let first = styled.lines_wrapped(width, align, wrap_used, bands, indent);
                     match first.first() {
                         Some(line) => {
                             let shaped = self.shaped();
@@ -445,7 +448,7 @@ impl TextBlock {
                         None => Vec::new(),
                     }
                 }
-                None => self.shaped().lines_wrapped(width, align, wrap, bands, indent),
+                None => self.shaped().lines_wrapped(width, align, wrap_used, bands, indent),
             };
             if let Some(LineClamp { max, overflow }) = clamp {
                 // The ellipsis fits in the room the last line kept had beside a float.
@@ -3163,6 +3166,37 @@ mod validation_properties {
 
         assert_eq!(spans.len(), 1);
         assert!(spans.capacity() <= spans.len(), "reserved {}", spans.capacity());
+    }
+
+    #[test]
+    fn a_float_exclusion_breaks_first_fit_whatever_its_text_wrap() {
+        use crate::layout::text::tests::{
+            COUNTING, FLOAT_EXCLUSION_LINES, float_band, line_bits, shaped,
+        };
+
+        // As before bands: a text with its own `floatExclusion` is broken first fit, even when it
+        // asks for `pretty` or `balance`.
+        let block = |text: &str, band| TextBlock::with_bands(shaped(text).spans, Rc::new([band]));
+        let counting = block(COUNTING, float_band(true, 45.0, 26.0));
+        for wrap in [TextWrap::Pretty, TextWrap::Balance, TextWrap::Wrap] {
+            let lines = counting.lines(105.0, 0.0, TextAlign::Justify, wrap, None, &no_bands());
+            assert_eq!(line_bits(&lines), FLOAT_EXCLUSION_LINES[1], "{wrap:?}");
+        }
+        let paragraph = block(
+            "The carrier shall deliver the goods in the condition received, and any claim for \
+             loss or damage must be made in writing within nine months of delivery, with the \
+             bill of lading and the invoice attached. Charges not paid within thirty days carry \
+             interest at the rate stated.",
+            float_band(false, 25.0, 30.0),
+        );
+        for width in 70..=196 {
+            let width = width as f32;
+            let lines = |wrap| {
+                line_bits(&paragraph.lines(width, 0.0, TextAlign::Justify, wrap, None, &no_bands()))
+            };
+            assert_eq!(lines(TextWrap::Pretty), lines(TextWrap::Wrap), "{width}");
+            assert_eq!(lines(TextWrap::Balance), lines(TextWrap::Wrap), "{width}");
+        }
     }
 
     #[test]

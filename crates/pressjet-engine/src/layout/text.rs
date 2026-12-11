@@ -1404,11 +1404,11 @@ pub(super) mod tests {
             .collect()
     }
 
-    const COUNTING: &str = "one two three four five six seven eight nine ten eleven twelve \
+    pub(in crate::layout) const COUNTING: &str = "one two three four five six seven eight nine ten eleven twelve \
         thirteen fourteen fifteen sixteen seventeen eighteen";
 
     /// A float `width` wide and `height` tall at the top of a text box, on its left or right.
-    fn float_band(left: bool, width: f32, height: f32) -> Band {
+    pub(in crate::layout) fn float_band(left: bool, width: f32, height: f32) -> Band {
         let (left, right) = if left { (width, 0.0) } else { (0.0, width) };
         Band { top: 0.0, bottom: height, left, right }
     }
@@ -1505,7 +1505,7 @@ pub(super) mod tests {
     /// The lines `floatExclusion` gave before bands, as bits: (glyphs, x, y, width,
     /// space stretch), for a 45 x 26 float on the left and then the right of a 105-point box,
     /// aligned left, justified and centred.
-    const FLOAT_EXCLUSION_LINES: [&str; 6] = [
+    pub(in crate::layout) const FLOAT_EXCLUSION_LINES: [&str; 6] = [
         "[(0..14, 1110704128, 0, 1114536674, 0), (14..27, 1110704128, 1093538940, 1111852318, 0), (27..39, 1110704128, 1101927548, 1112187864, 0), (39..62, 0, 1107464029, 1120010240, 0), (62..87, 0, 1110316156, 1120702300, 0), (87..105, 0, 1113168283, 1117830513, 0), (105..113, 0, 1115852637, 1108994949, 0)]",
         "[(0..14, 1110704128, 0, 1114536674, 1044549376), (14..27, 1110704128, 1093538940, 1111852318, 1084877704), (27..39, 1110704128, 1101927548, 1112187864, 1091924128), (39..62, 0, 1107464029, 1120010240, 1076538027), (62..87, 0, 1110316156, 1120702300, 1068373120), (87..105, 0, 1113168283, 1117830513, 1103432252), (105..113, 0, 1115852637, 1108994949, 0)]",
         "[(0..14, 1110753935, 0, 1114536674, 0), (14..27, 1112096113, 1093538940, 1111852318, 0), (27..39, 1111928340, 1101927548, 1112187864, 0), (39..62, 1082130432, 1107464029, 1120010240, 0), (62..87, 1068373120, 1110316156, 1120702300, 0), (87..105, 1095043644, 1113168283, 1117830513, 0), (105..113, 1107626558, 1115852637, 1108994949, 0)]",
@@ -1514,6 +1514,18 @@ pub(super) mod tests {
         "[(0..14, 1044549376, 0, 1114536674, 0), (14..27, 1084877704, 1093538940, 1111852318, 0), (27..39, 1083535520, 1101927548, 1112187864, 0), (39..62, 1082130432, 1107464029, 1120010240, 0), (62..87, 1068373120, 1110316156, 1120702300, 0), (87..105, 1095043644, 1113168283, 1117830513, 0), (105..113, 1107626558, 1115852637, 1108994949, 0)]",
     ];
 
+    /// Each line's glyphs, x, y, width and space stretch, as bits.
+    pub(in crate::layout) fn line_bits(lines: &[super::Line]) -> String {
+        let bits: Vec<_> = lines
+            .iter()
+            .map(|line| {
+                let (x, y, width) = (line.x.to_bits(), line.y.to_bits(), line.width.to_bits());
+                (line.glyphs.clone(), x, y, width, line.space_stretch.to_bits())
+            })
+            .collect();
+        format!("{bits:?}")
+    }
+
     #[test]
     fn one_band_equals_the_old_float_exclusion() {
         let sample = shaped(COUNTING);
@@ -1521,19 +1533,7 @@ pub(super) mod tests {
         for left in [true, false] {
             for align in [TextAlign::Left, TextAlign::Justify, TextAlign::Center] {
                 let lines = sample.lines_around(105.0, align, &[float_band(left, 45.0, 26.0)]);
-                let bits: Vec<_> = lines
-                    .iter()
-                    .map(|line| {
-                        let (x, y, width) =
-                            (line.x.to_bits(), line.y.to_bits(), line.width.to_bits());
-                        (line.glyphs.clone(), x, y, width, line.space_stretch.to_bits())
-                    })
-                    .collect();
-                assert_eq!(
-                    format!("{bits:?}"),
-                    *expected.next().expect("lines"),
-                    "{left} {align:?}"
-                );
+                assert_eq!(line_bits(&lines), *expected.next().expect("lines"), "{left} {align:?}");
             }
         }
     }
