@@ -158,6 +158,27 @@ fn floats(paragraphs: usize, floating: bool) -> Value {
     page(vec![node("view", json!({ "style": { "display": "block" } }), body)])
 }
 
+/// `count` floats of staggered heights side by side in a block column, then 300 short texts
+/// beside them: each text's bands come from many floats at once, as in a page of untrusted input
+/// holding many floats.
+fn many_floats(count: usize) -> Value {
+    let floats = (0..count).map(|index| {
+        let height = 20.0 + (index % 97) as f64 * 0.5 + index as f64 * 650.0 / count as f64;
+        node(
+            "view",
+            json!({ "style": { "float": "left", "width": 0.05, "height": height } }),
+            vec![],
+        )
+    });
+    let texts = (0..300).map(|_| text(json!({ "fontSize": 10 }), "Short words beside the floats."));
+
+    page(vec![node(
+        "view",
+        json!({ "style": { "display": "block" } }),
+        floats.chain(texts).collect(),
+    )])
+}
+
 fn pages(pdf: &[u8]) -> usize {
     pdf.windows(10).filter(|window| window == b"/Type /Page" || window == b"/Type/Page\n").count()
 }
@@ -375,6 +396,8 @@ fn builtin() -> Vec<Case> {
     // A float after every paragraph, over about twenty pages, and the same boxes in the flow.
     cases.push(("floats-200".into(), Box::new(move || native(floats(200, true)))));
     cases.push(("float-free-200".into(), Box::new(move || native(floats(200, false)))));
+    // A thousand floats of staggered heights beside the same texts.
+    cases.push(("many-floats-1000".into(), Box::new(move || native(many_floats(1000)))));
     for rows in [1, 100, 500, 8_000] {
         cases.push((
             format!("html-invoice-{rows}"),
