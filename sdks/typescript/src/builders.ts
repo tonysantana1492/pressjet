@@ -218,6 +218,7 @@ export function view(options: ViewOptions = {}, ...children: readonly Children<B
   if (options.footnoteArea !== undefined) properties.footnoteArea = options.footnoteArea;
   if (options.endnoteArea !== undefined) properties.endnoteArea = options.endnoteArea;
   if (options.tableColumns !== undefined) properties.tableColumns = options.tableColumns;
+  if (options.columns !== undefined) properties.columns = options.columns;
   return { type: "view", properties, children: flattenChildren(children) };
 }
 

@@ -503,6 +503,8 @@ pub(super) fn place_holder(item: &Node) -> Node {
         floats_held: 0,
         least_width: None,
         span: 1,
+        columns: None,
+        spans_columns: false,
         page_margin: false,
         frame: item.frame,
         lines: super::tree::no_lines(),

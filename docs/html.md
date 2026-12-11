@@ -311,6 +311,10 @@ the page shrinks to fit. Other tables (fixed layout, stated column widths, or ce
 rows) estimate a shared width from text and declared inline image widths or width limits, so
 their column widths and page breaks can differ from Chromium's.
 
+The compiler does not yet write the native `columns` view property (`columns` in the
+[document format](document-format.md)): an element with `column-count` or `column-width` is laid
+out in one column.
+
 Inline images with baseline alignment reserve space below the line according to the
 containing font and line height. This covers the line spacing of thumbnails next to
 text. Mixed-font baselines, short images, and other vertical alignment modes can still

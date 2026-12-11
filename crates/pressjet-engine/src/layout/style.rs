@@ -1318,6 +1318,43 @@ pub(crate) fn length_in_points(text: &str) -> Option<f32> {
     })
 }
 
+/// One line, written as the `<width> <style> <color>` shorthand `border` takes.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Border {
+    /// In points; 0 for a style of `none` or `hidden`, which draws no line.
+    pub width: f32,
+    pub style: BorderStyle,
+    pub color: Color,
+}
+
+impl Border {
+    /// Reads the whole `<width> <style> <color>` shorthand with the pieces `border` reads it
+    /// with, naming only the styles the engine draws (`solid`, `dashed`, `dotted`) or none
+    /// (`none`, `hidden`): `None` when it is anything else.
+    pub fn parse(text: &str) -> Option<Border> {
+        let mut words = text.split_whitespace();
+        let width = words.next()?;
+        let style = words.next()?;
+        let color = Color::parse(&words.collect::<Vec<_>>().join(" "))?;
+        let Some(Length::Points(width)) = length_text(width, Container { width: 0.0, height: 0.0 })
+        else {
+            return None;
+        };
+
+        if !(width >= 0.0 && width.is_finite()) {
+            return None;
+        }
+
+        match style {
+            "solid" | "dashed" | "dotted" | "none" | "hidden" => Some(match border_style(style) {
+                Some(style) => Border { width, style, color },
+                None => Border { width: 0.0, style: BorderStyle::Solid, color },
+            }),
+            _ => None,
+        }
+    }
+}
+
 fn border_style(name: &str) -> Option<BorderStyle> {
     match name {
         "dashed" => Some(BorderStyle::Dashed),

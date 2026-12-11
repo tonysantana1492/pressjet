@@ -504,14 +504,31 @@ interface TaggedBlockProperties extends BoxProperties {
   lang?: string;
   /** Which neighboring cells a header describes. */
   headerScope?: "row" | "column" | "both";
-  /** Number of columns this tagged cell occupies. */
-  columnSpan?: number;
+  /** Number of columns this tagged cell occupies; on any other block, `"all"` spans the columns of the `columns` view it is in. */
+  columnSpan?: number | "all";
   /** Number of rows this tagged cell occupies in the author-supplied layout. */
   rowSpan?: number;
   /** Identifier of this header within its table. */
   tableHeaderId?: string;
   /** Header identifiers associated with this cell in the same table. */
   headers?: readonly string[];
+}
+
+/**
+ * A view's `columns`: `count` columns, or as many at least `width` points wide as fit, or the
+ * smaller of the two; give at least one. Columns do not nest.
+ */
+export interface Columns {
+  /** How many columns, 1 to 32. */
+  count?: number;
+  /** The narrowest a column may be, in points. */
+  width?: number;
+  /** The space between two columns, in points; one em of the view's `fontSize` by default. */
+  gap?: number;
+  /** A line in the middle of each gap, written as a border: `"1pt solid #999999"`, the style solid, dashed, dotted or none. */
+  rule?: string;
+  /** `"balance"` (the default) makes the columns as equal in height as the content allows; `"auto"` fills each column before the next. */
+  fill?: "balance" | "auto";
 }
 
 /** Properties of a {@link ViewNode}. */
@@ -532,6 +549,8 @@ export interface ViewProperties extends TaggedBlockProperties {
   autoTableColumns?: boolean;
   /** Repeats this view, written after its parent's content (a table's footer row), under the part of the parent on every page, leaving room for it at each page break. Implies `fixed`. */
   repeatAtFoot?: boolean;
+  /** Sets the view's content in columns, as CSS multi-column layout does. */
+  columns?: Columns;
   /** Column tracks for a group of table rows. Requires `wrap: false`. */
   tableColumns?: readonly (number | `${number}pt` | `${number}%`)[];
 }

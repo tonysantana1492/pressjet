@@ -600,6 +600,7 @@ pub(crate) fn properties_of(kind: &str) -> Option<&'static [&'static str]> {
             "sharedColumn",
             "autoTableColumns",
             "repeatAtFoot",
+            "columns",
             "pageMargin",
             "keepWithNext",
             "role",
@@ -896,6 +897,14 @@ pub struct Node {
     pub(super) least_width: Option<Rc<OnceCell<f32>>>,
     /// How many shared columns a cell spans, from its `columnSpan`.
     pub(super) span: u8,
+    /// Set on a view that lays its content out in columns (its `columns`).
+    pub(super) columns: Option<Rc<super::columns::Columns>>,
+    /// A block that takes the whole width of the columns it is in (`columnSpan: "all"`).
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "spanning blocks are laid out by phase 4 task 3")
+    )]
+    pub(super) spans_columns: bool,
     /// A box in the page's margin, as `@page` margin boxes are: laid out on the page's own
     /// geometry and drawn unscaled when the page's content shrinks to fit.
     pub(crate) page_margin: bool,
@@ -1391,6 +1400,8 @@ type Inspected<'v> = (&'v str, &'v Map<String, Value>, &'v Vec<Value>);
 struct Builder<'a> {
     limits: &'a Limits,
     in_footnote: bool,
+    /// While the content of a `columns` view is read: columns do not nest.
+    in_columns: bool,
     endnotes: Vec<Node>,
     assets: Option<&'a ImageAssets>,
     budget: PixelBudget,
@@ -1437,6 +1448,7 @@ impl<'a> Builder<'a> {
         Builder {
             limits,
             in_footnote: false,
+            in_columns: false,
             endnotes: Vec::new(),
             assets,
             budget: PixelBudget::new(limits.maximum_pixels),
@@ -1882,8 +1894,10 @@ impl<'a> Builder<'a> {
             }
             None => None,
         };
+        let cell = matches!(role, Some(Role::HeaderCell | Role::Cell));
+        let spans_columns = !cell && properties.get("columnSpan").is_some_and(|span| span == "all");
         let column_span = match properties.get("columnSpan") {
-            Some(value) if matches!(role, Some(Role::HeaderCell | Role::Cell)) => Some(
+            Some(value) if cell => Some(
                 value
                     .as_u64()
                     .filter(|value| (1..=64).contains(value))
@@ -1895,13 +1909,34 @@ impl<'a> Builder<'a> {
                         )
                     })?,
             ),
-            Some(_) => {
+            Some(Value::Number(_)) => {
                 return Err(
                     self.at("columnSpan requires a table cell node", "/properties/columnSpan")
                 );
             }
-            None => None,
+            Some(_) if !spans_columns => {
+                return Err(self.at(
+                    "columnSpan is all, or a table cell's number of columns",
+                    "/properties/columnSpan",
+                ));
+            }
+            _ => None,
         };
+        let columns = properties
+            .get("columns")
+            .filter(|_| kind == "view")
+            .map(|columns| {
+                super::columns::read(columns).map(Rc::new).map_err(|(reason, place)| {
+                    self.at(reason, &format!("/properties/columns{place}"))
+                })
+            })
+            .transpose()?;
+        if columns.is_some() && self.in_columns {
+            return Err(self.at(
+                "columns do not nest: this view is inside another columns view",
+                "/properties/columns",
+            ));
+        }
 
         let mut table_cell = super::table_tags::Cell::read(properties, role)
             .map_err(|(reason, suffix)| self.at(reason, &format!("/properties{suffix}")))?;
@@ -1982,6 +2017,8 @@ impl<'a> Builder<'a> {
             least_width: None,
             auto_table,
             span: column_span.map_or(1, |span| span.get().min(255) as u8),
+            columns,
+            spans_columns,
             page_margin: flag("pageMargin").unwrap_or(false),
             shared_column: properties
                 .get("sharedColumn")
@@ -2220,6 +2257,8 @@ impl<'a> Builder<'a> {
             Kind::Page | Kind::View => {
                 // Each child is one node: room for exactly those, kept as long as the tree.
                 node.children.reserve_exact(children.len());
+                let outer_columns = self.in_columns;
+                self.in_columns |= node.columns.is_some();
                 for (index, child) in children.iter().enumerate() {
                     let style = &node.style;
                     let mut child = self.within(index, |builder| {
@@ -2251,6 +2290,7 @@ impl<'a> Builder<'a> {
                         .saturating_add(super::float::held(&child, node.style.display));
                     node.children.push_back(child);
                 }
+                self.in_columns = outer_columns;
                 if usize::from(node.floats_held) > super::float::MAXIMUM_FLOATS {
                     return Err(self.at(
                         format!(

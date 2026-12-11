@@ -1444,10 +1444,11 @@
               "description": "The direction of the associations for a headerCell node."
             },
             "columnSpan": {
-              "type": "integer",
-              "minimum": 1,
-              "maximum": 64,
-              "description": "The number of columns occupied by a table cell in the tagged structure."
+              "oneOf": [
+                { "type": "integer", "minimum": 1, "maximum": 64 },
+                { "const": "all" }
+              ],
+              "description": "On a table cell, the number of columns it occupies in the tagged structure. On any other block, \"all\" makes it span the columns of the columns view it is in, as CSS column-span: all."
             },
             "pageMargin": {
               "type": "boolean",
@@ -1470,6 +1471,19 @@
               "type": "boolean",
               "default": false,
               "description": "On a view written after the content of its parent, as a table's footer row: it repeats under the part of the parent on every page the parent reaches, and a page break leaves room for it. Implies fixed."
+            },
+            "columns": {
+              "type": "object",
+              "additionalProperties": false,
+              "anyOf": [{ "required": ["count"] }, { "required": ["width"] }],
+              "properties": {
+                "count": { "type": "integer", "minimum": 1, "maximum": 32, "description": "How many columns." },
+                "width": { "type": "number", "exclusiveMinimum": 0, "maximum": 100000, "description": "The narrowest a column may be, in points: as many columns as fit, at most count." },
+                "gap": { "type": "number", "minimum": 0, "maximum": 100000, "description": "The space between two columns, in points; one em of the view's fontSize by default." },
+                "rule": { "type": "string", "maxLength": 160, "description": "A line in the middle of each gap, written as a border: \"<width> <style> <color>\", the style solid, dashed, dotted or none." },
+                "fill": { "enum": ["balance", "auto"], "default": "balance", "description": "balance makes the columns as equal in height as the content allows; auto fills each column before the next." }
+              },
+              "description": "Sets the view's content in columns, as CSS multi-column layout: count columns, or as many of at least width as fit, or the smaller of the two. Columns do not nest."
             },
             "tableColumns": {
               "type": "array", "minItems": 1, "maxItems": 256,
@@ -1662,10 +1676,11 @@
               "description": "The direction of the associations for a headerCell node."
             },
             "columnSpan": {
-              "type": "integer",
-              "minimum": 1,
-              "maximum": 64,
-              "description": "The number of columns occupied by a table cell in the tagged structure."
+              "oneOf": [
+                { "type": "integer", "minimum": 1, "maximum": 64 },
+                { "const": "all" }
+              ],
+              "description": "On a table cell, the number of columns it occupies in the tagged structure. On any other block, \"all\" makes it span the columns of the columns view it is in, as CSS column-span: all."
             },
             "level": {
               "type": "integer",

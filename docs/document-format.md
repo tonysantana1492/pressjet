@@ -30,8 +30,8 @@ names it and its place (`invalid_document`, see [errors](errors.md)). Nothing is
 | --- | --- | --- |
 | `document` | `title`, `author`, `lang`, `hyphenationExceptions`, `created`, `conformance`, `verification`, `shrinkToFit`, `lineMetrics` | one or more `page` |
 | `page` | `size`, `style` | `view`, `text`, `image`, `svg`, `barcode`, `table`, `chart` |
-| `view` | `style`, `fixed`, `hideOnFirstPage`, `wrap`, `break`, `keepTogether`, `keepWithNext`, `repeatAtFoot`, `sharedColumns`, `autoTableColumns`, `tableColumns`, `role`, `level`, `alt`, `id` | `view`, `text`, `image`, `svg`, `barcode`, `table`, `chart` |
-| `text` | `style`, `fixed`, `hideOnFirstPage`, `wrap`, `break`, `keepTogether`, `keepWithNext`, `pageNumberText`, `role`, `level`, `alt`, `id` | strings, `text`, `image` |
+| `view` | `style`, `fixed`, `hideOnFirstPage`, `wrap`, `break`, `keepTogether`, `keepWithNext`, `repeatAtFoot`, `sharedColumns`, `autoTableColumns`, `tableColumns`, `columns`, `columnSpan`, `role`, `level`, `alt`, `id` | `view`, `text`, `image`, `svg`, `barcode`, `table`, `chart` |
+| `text` | `style`, `fixed`, `hideOnFirstPage`, `wrap`, `break`, `keepTogether`, `keepWithNext`, `pageNumberText`, `columnSpan`, `role`, `level`, `alt`, `id` | strings, `text`, `image` |
 | `image` | `src` (required), `style`, `fixed`, `hideOnFirstPage`, `wrap`, `break`, `keepWithNext`, `role`, `alt`, `id`, `href` | none |
 | `svg` | `src` (required), `style`, `fixed`, `hideOnFirstPage`, `break`, `keepWithNext`, `role`, `alt`, `id`, `href` | none |
 | `barcode` | `format` and `value` (required), `errorCorrection`, `columns`, `style`, `fixed`, `hideOnFirstPage`, `wrap`, `break`, `keepWithNext`, `role`, `alt`, `id` | none |
@@ -291,6 +291,22 @@ that dropped below an earlier one moves to the next page whole with it, even its
 the float. The part of a text
 that a page break moves on from beside floats is broken again there, at the width it has on the
 new page, and `orphans` and `widows` count its lines as broken there.
+
+**Columns.** The view property `columns` sets a view's content in columns, as CSS
+multi-column layout does: `{ "count": 3 }`, `{ "width": 150 }` or both, with an optional
+`gap`, `rule` and `fill`. `count` is an integer from 1 to 32; `width` is the narrowest a column
+may be, in points above 0; at least one of them is needed. With only a `count` the view has
+that many columns; with only a `width`, as many as fit, `floor((W + gap) / (width + gap))` for a
+content box `W` wide and at least one; with both, the smaller of the two numbers. The columns
+share the width left after the gaps equally, `(W − (count − 1) × gap) / count`, and never number
+more than 32. `gap` (points, 0 or more) is the space between two columns, one em of the view's
+`fontSize` by default. `rule` is a line drawn in the middle of each gap, written as a border is,
+`"<width> <style> <color>"` (`"1pt solid #999999"`), with the style `solid`, `dashed`, `dotted`
+or `none`. `fill: "balance"`, the default, makes the columns as equal in height as the content
+allows; `"auto"` fills each column before the next, as pages are filled. A block in the
+columns with `columnSpan: "all"` takes their whole width, as CSS `column-span: all`; on a table
+cell, `columnSpan` stays a number of columns. Columns do not nest: a `columns` view inside
+another is refused. A document without `columns` renders as before.
 
 **Box.** `width`, `height`, `minWidth`, `minHeight`, `maxWidth`, `maxHeight`, `padding*`,
 `margin*` (`padding: "8 16"` follows CSS: top/bottom then left/right; `paddingVertical`,

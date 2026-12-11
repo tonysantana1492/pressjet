@@ -4,6 +4,7 @@ mod attachments;
 #[cfg(feature = "charts")]
 mod chart;
 mod check;
+mod columns;
 mod engine;
 mod factur_x;
 mod fields;

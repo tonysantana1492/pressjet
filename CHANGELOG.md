@@ -65,6 +65,11 @@ All notable changes are listed here. The format follows
   out where it is and reported as `ignored_css`. The compiler's three special cases (two opposing
   floats as a row, a sized float beside the next paragraph through `floatExclusion`, a right
   float beside an image in a fixed box) are gone. HTML without floats compiles as before.
+- Multi-column layout in native documents: the new view property `columns` (`count` from 1
+  to 32, a minimum column `width`, `gap`, a `rule` written as a border and `fill`) sets the
+  number and width of a view's columns as CSS multi-column layout does, and the block property
+  `columnSpan: "all"` marks a block that spans them. Nested `columns` are refused. Native
+  documents without the property render as before.
 
 ### Changed
 

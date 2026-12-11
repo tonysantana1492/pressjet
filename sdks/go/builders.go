@@ -303,6 +303,11 @@ type Properties struct {
 	SharedColumn *int `json:"sharedColumn,omitempty"`
 	// ColumnSpan is how many columns a cell or headerCell spans, 1 to 64.
 	ColumnSpan int `json:"columnSpan,omitempty"`
+	// ColumnLayout sets a view's content in columns, sent as its "columns" property.
+	ColumnLayout *Columns `json:"-"`
+	// SpanColumns makes a view or text that is not a table cell take the whole width of the
+	// columns it is in, sent as columnSpan "all".
+	SpanColumns bool `json:"-"`
 	// Rows are a table's rows, each a list of one cell per column: a string, a number, nil for
 	// an empty cell, or a block *Node.
 	Rows [][]any `json:"rows,omitempty"`
@@ -337,7 +342,8 @@ type Properties struct {
 	ID string `json:"id,omitempty"`
 }
 
-// MarshalJSON writes TableColumns as the "columns" property when they are set.
+// MarshalJSON writes TableColumns or ColumnLayout as the "columns" property, and SpanColumns
+// as columnSpan "all", when they are set.
 func (p Properties) MarshalJSON() ([]byte, error) {
 	type plain Properties
 	if p.Kind != "" {
@@ -346,29 +352,100 @@ func (p Properties) MarshalJSON() ([]byte, error) {
 			Value any `json:"value,omitempty"`
 		}{plain(p), p.FieldValue})
 	}
-	if p.TableColumns == nil {
+	if p.TableColumns == nil && p.ColumnLayout == nil && !p.SpanColumns {
 		return json.Marshal(plain(p))
+	}
+	var columns, span any
+	switch {
+	case p.TableColumns != nil:
+		columns = p.TableColumns
+	case p.ColumnLayout != nil:
+		columns = p.ColumnLayout
+	case p.Columns != 0:
+		columns = p.Columns
+	}
+	if p.SpanColumns {
+		span = "all"
+	} else if p.ColumnSpan != 0 {
+		span = p.ColumnSpan
 	}
 	return json.Marshal(struct {
 		plain
-		Columns []TableColumn `json:"columns"`
-	}{plain(p), p.TableColumns})
+		Columns    any `json:"columns,omitempty"`
+		ColumnSpan any `json:"columnSpan,omitempty"`
+	}{plain(p), columns, span})
 }
 
-// UnmarshalJSON preserves checkbox booleans and the existing barcode string value.
+// UnmarshalJSON preserves checkbox booleans and the existing barcode string value, and reads a
+// view's columns object into ColumnLayout and columnSpan "all" into SpanColumns.
 func (p *Properties) UnmarshalJSON(data []byte) error {
 	type plain Properties
 	decoded := struct {
 		*plain
-		Value json.RawMessage `json:"value"`
+		Value      json.RawMessage `json:"value"`
+		Columns    json.RawMessage `json:"columns"`
+		ColumnSpan json.RawMessage `json:"columnSpan"`
 	}{plain: (*plain)(p)}
-	if err := json.Unmarshal(data, &decoded); err != nil || decoded.Value == nil {
+	if err := json.Unmarshal(data, &decoded); err != nil {
+		return err
+	}
+	if err := p.readColumns(decoded.Columns, decoded.ColumnSpan); err != nil || decoded.Value == nil {
 		return err
 	}
 	if p.Kind != "" {
 		return json.Unmarshal(decoded.Value, &p.FieldValue)
 	}
 	return json.Unmarshal(decoded.Value, &p.Value)
+}
+
+// readColumns reads the "columns" and "columnSpan" properties, each a number or a view's
+// columns object and "all".
+func (p *Properties) readColumns(columns, span json.RawMessage) error {
+	if len(columns) > 0 && columns[0] == '{' {
+		p.ColumnLayout = new(Columns)
+		if err := json.Unmarshal(columns, p.ColumnLayout); err != nil {
+			return err
+		}
+	} else if columns != nil {
+		if err := json.Unmarshal(columns, &p.Columns); err != nil {
+			return err
+		}
+	}
+	if string(span) == `"all"` {
+		p.SpanColumns = true
+	} else if span != nil {
+		return json.Unmarshal(span, &p.ColumnSpan)
+	}
+	return nil
+}
+
+// ColumnFill decides how a [Columns] view shares its content between its columns.
+type ColumnFill string
+
+// ColumnFill values.
+const (
+	// ColumnFillBalance, the default, makes the columns as equal in height as the content allows.
+	ColumnFillBalance ColumnFill = "balance"
+	// ColumnFillAuto fills each column before the next, as pages are filled.
+	ColumnFillAuto ColumnFill = "auto"
+)
+
+// Columns sets a view's content in columns, as CSS multi-column layout does ([ViewProps.Columns]).
+// Set Count, Width or both: Count columns, or as many at least Width points wide as fit, or the
+// smaller of the two. Columns do not nest.
+type Columns struct {
+	// Count is how many columns, 1 to 32.
+	Count int `json:"count,omitempty"`
+	// Width is the narrowest a column may be, in points.
+	Width float64 `json:"width,omitempty"`
+	// Gap is the space between two columns, in points; one em of the view's FontSize when nil.
+	// Use [Float] to set it.
+	Gap *float64 `json:"gap,omitempty"`
+	// Rule is a line in the middle of each gap, written as a border: "1pt solid #999999", the
+	// style solid, dashed, dotted or none.
+	Rule string `json:"rule,omitempty"`
+	// Fill is how the content is shared between the columns; empty is [ColumnFillBalance].
+	Fill ColumnFill `json:"fill,omitempty"`
 }
 
 // TableColumn is a column of a [Table].
@@ -524,8 +601,13 @@ type ViewProps struct {
 	// SharedColumn and ColumnSpan place the view in a column of such a table, as a cell.
 	SharedColumn *int
 	ColumnSpan   int
-	Role         Role
-	Level        int
+	// Columns sets the view's content in columns, as CSS multi-column layout does.
+	Columns *Columns
+	// SpanColumns makes the view take the whole width of the columns it is in (CSS
+	// column-span: all).
+	SpanColumns bool
+	Role        Role
+	Level       int
 	// Lang is the language of this view's text, such as es; Style.Hyphens "auto" divides words by
 	// it.
 	Lang string
@@ -554,6 +636,9 @@ type TextProps struct {
 	// rows, as a cell.
 	SharedColumn *int
 	ColumnSpan   int
+	// SpanColumns makes the text take the whole width of the columns it is in (CSS
+	// column-span: all).
+	SpanColumns bool
 }
 
 // ImageProps are the properties of [Image].
@@ -723,6 +808,7 @@ func View(props ViewProps, nodes ...any) *Node {
 			KeepTogether: props.KeepTogether, KeepWithNext: props.KeepWithNext,
 			AutoTableColumns: props.AutoTableColumns, RepeatAtFoot: props.RepeatAtFoot,
 			SharedColumn: props.SharedColumn, ColumnSpan: props.ColumnSpan,
+			ColumnLayout: props.Columns, SpanColumns: props.SpanColumns,
 			Role: props.Role, Level: props.Level, Lang: props.Lang, Alt: props.Alt, ID: props.ID,
 		},
 		Children: children(nodes),
@@ -740,6 +826,7 @@ func Text(props TextProps, content ...any) *Node {
 			KeepTogether: props.KeepTogether, KeepWithNext: props.KeepWithNext,
 			Role: props.Role, Level: props.Level, Lang: props.Lang, Alt: props.Alt, ID: props.ID,
 			Href: props.Href, SharedColumn: props.SharedColumn, ColumnSpan: props.ColumnSpan,
+			SpanColumns: props.SpanColumns,
 		},
 		Children: children(content),
 	}

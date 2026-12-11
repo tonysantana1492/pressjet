@@ -344,9 +344,10 @@ function field(array $properties): Field
  *     tableColumns?: list<int|float|string>|null,
  *     autoTableColumns?: bool|null,
  *     repeatAtFoot?: bool|null,
+ *     columns?: array{count?: int, width?: int|float, gap?: int|float, rule?: string, fill?: 'balance'|'auto'}|null,
  *     lang?: string|null,
  *     headerScope?: 'row'|'column'|'both'|null,
- *     columnSpan?: int|null,
+ *     columnSpan?: int|'all'|null,
  *     rowSpan?: int|null,
  *     tableHeaderId?: string|null,
  *     headers?: list<string>|null,
@@ -357,7 +358,10 @@ function field(array $properties): Field
  *              page break before the next node. `autoTableColumns` sizes the columns of the
  *              view's rows as Chromium's automatic table layout does. `repeatAtFoot` repeats a
  *              view written after its parent's content (a table's footer row) under the part of
- *              the parent on every page, leaving room for it. `role` places it in the structure of a
+ *              the parent on every page, leaving room for it. `columns` (`count` 1 to 32 and/or a
+ *              minimum column `width`, with `gap`, `rule` and `fill`) sets its content in columns,
+ *              as CSS multi-column layout; `columnSpan: 'all'` on a block inside makes it span
+ *              them, and on a cell `columnSpan` is its number of columns. `role` places it in the structure of a
  *              tagged (PDF/UA) document (`artifact` leaves decoration out), with `level` (1 to
  *              6) for a heading and `alt` for a figure. `id` (`^[A-Za-z0-9_.:-]{1,64}$`) is a
  *              unique name the layout report lists in its anchors.
@@ -498,14 +502,15 @@ function view(array $properties, mixed ...$children): View
  *     level?: int|null,
  *     lang?: string|null,
  *     headerScope?: 'row'|'column'|'both'|null,
- *     columnSpan?: int|null,
+ *     columnSpan?: int|'all'|null,
  *     rowSpan?: int|null,
  *     tableHeaderId?: string|null,
  *     headers?: list<string>|null,
  *     alt?: string|null,
  *     id?: string|null,
  * } $properties `keepWithNext` allows no page break before the next node, `keepTogether`
- *              keeps a paragraph that fits on one page. `role`, `level`, `alt` and `id` work
+ *              keeps a paragraph that fits on one page. `columnSpan: 'all'` makes it span the
+ *              columns of the view it is in. `role`, `level`, `alt` and `id` work
  *              as on {@see view()}.
  * @param string|int|float|Text|Image|iterable<mixed>|null|false ...$children
  */
