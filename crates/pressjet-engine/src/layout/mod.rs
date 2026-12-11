@@ -4436,8 +4436,8 @@ mod chromium_parity {
 
     #[test]
     fn a_padded_block_beside_a_float_lays_its_text_out_at_its_full_width() {
-        // Lines do not go around floats yet: a text in the float's BFC is as wide as its
-        // block, beside the float as below it.
+        // A text in the float's BFC is as wide as its block, beside the float as below it: only
+        // its lines go around the float.
         let boxes = room_boxes(&in_block_room(vec![
             floated("float", json!({ "float": "left", "width": 100, "height": 30 })),
             holding(
@@ -4607,6 +4607,212 @@ mod chromium_parity {
         let text = Rect { left: 0.0, top: 10.0, width: 500.0, height: 200.0 };
         assert_eq!(bands(&[left, lower], text), vec![band(0.0, 70.0, 100.0, 0.0)]);
         assert_eq!(bands(&[left], Rect { top: 60.0, ..text }), Vec::new());
+    }
+
+    /// Each named text's lines, as left, top and width from the top left corner of the node
+    /// named `room`, on the first page.
+    fn room_lines(layout: &serde_json::Value) -> std::collections::HashMap<String, Vec<[f32; 3]>> {
+        use crate::layout::tree::Node;
+
+        type Found = std::collections::HashMap<String, Vec<[f32; 3]>>;
+        fn walk(node: &Node, x: f32, y: f32, found: &mut Found) {
+            let (left, top) = (x + node.frame.left, y + node.frame.top);
+            if let Some(id) = &node.anchor {
+                let (inner_left, inner_top) = (
+                    left + node.frame.border[3] + node.frame.padding[3],
+                    top + node.frame.border[0] + node.frame.padding[0],
+                );
+                let lines = node
+                    .lines
+                    .iter()
+                    .map(|line| [inner_left + line.x, inner_top + line.y, line.width])
+                    .collect();
+                found.insert(id.to_string(), lines);
+            }
+            for child in &node.children {
+                walk(child, left, top, found);
+            }
+        }
+
+        let room = grid_boxes(layout)["room"].0;
+        let built = super::tree::build(Some(layout), &LIMITS, None).expect("a tree");
+        let pages = super::lay_out(built.pages, &LIMITS).expect("pages").pages;
+        let mut found = Found::new();
+        walk(&pages[0].node, -room[0], -room[1], &mut found);
+        found
+    }
+
+    /// A left float 100 points wide and 40 tall and a right one 80 wide and 60 tall, then
+    /// `text` wrapped in `wrap`.
+    fn beside_two_floats(
+        text: serde_json::Value,
+        wrap: impl Fn(serde_json::Value) -> serde_json::Value,
+    ) -> serde_json::Value {
+        in_block_room(vec![
+            floated("left", json!({ "float": "left", "width": 100, "height": 40 })),
+            floated("right", json!({ "float": "right", "width": 80, "height": 60 })),
+            wrap(text),
+        ])
+    }
+
+    fn long_paragraph() -> String {
+        [PARAGRAPH; 6].join(" ")
+    }
+
+    #[test]
+    fn text_wraps_a_float_of_its_container() {
+        let layout =
+            beside_two_floats(grid_text("text", json!({}), &long_paragraph()), |text| text);
+        super::engine::FLOAT_PASSES.set(0);
+        let lines = &room_lines(&layout)["text"];
+        // Pass 1 at full width, pass 2 beside the floats, which nothing moved.
+        assert_eq!(super::engine::FLOAT_PASSES.get(), 2);
+
+        let beside_both: Vec<_> = lines.iter().filter(|line| line[1] < 40.0).collect();
+        let beside_right: Vec<_> =
+            lines.iter().filter(|line| line[1] >= 40.0 && line[1] < 60.0).collect();
+        let below: Vec<_> = lines.iter().filter(|line| line[1] >= 60.0).collect();
+        assert!(
+            beside_both.len() >= 2 && !beside_right.is_empty() && !below.is_empty(),
+            "{lines:?}"
+        );
+        assert!(
+            beside_both.iter().all(|line| near(line[0], 100.0) && line[2] <= 320.01),
+            "{lines:?}"
+        );
+        assert!(
+            beside_right.iter().all(|line| near(line[0], 0.0) && line[2] <= 420.01),
+            "{lines:?}"
+        );
+        assert!(below.iter().all(|line| near(line[0], 0.0)), "{lines:?}");
+        assert!(below.iter().any(|line| line[2] > 420.01), "{lines:?}");
+
+        // Laid out again as it is, the page settles in one pass: its texts keep their bands.
+        let built = super::tree::build(Some(&layout), &LIMITS, None).expect("a tree");
+        let mut pages = super::lay_out(built.pages, &LIMITS).expect("pages").pages;
+        let page = &mut pages[0];
+        super::engine::FLOAT_PASSES.set(0);
+        super::engine::layout_page(&mut page.node, page.width, page.height, Some(page.height))
+            .expect("layout");
+        assert_eq!(super::engine::FLOAT_PASSES.get(), 1);
+    }
+
+    #[test]
+    fn text_two_blocks_deep_wraps_the_same() {
+        let direct =
+            beside_two_floats(grid_text("text", json!({}), &long_paragraph()), |text| text);
+        let nested = beside_two_floats(grid_text("text", json!({}), &long_paragraph()), |text| {
+            holding(
+                "outer",
+                json!({ "display": "block" }),
+                vec![holding("inner", json!({ "display": "block" }), vec![text])],
+            )
+        });
+
+        let lines = room_lines(&direct)["text"].clone();
+        assert!(lines.iter().any(|line| near(line[0], 100.0)), "{lines:?}");
+        assert_eq!(room_lines(&nested)["text"], lines);
+    }
+
+    #[test]
+    fn the_paragraph_after_wraps_what_is_left_of_a_tall_float() {
+        let layout = in_block_room(vec![
+            floated("float", json!({ "float": "left", "width": 100, "height": 120 })),
+            grid_text("first", json!({}), PARAGRAPH),
+            grid_text("second", json!({}), &[PARAGRAPH; 12].join(" ")),
+        ]);
+        let boxes = room_boxes(&layout);
+        let all = room_lines(&layout);
+        let (first, second) = (&all["first"], &all["second"]);
+
+        assert!(first.iter().all(|line| near(line[0], 100.0)), "{first:?}");
+        // The first paragraph ends beside the float; the second starts there too.
+        assert!(boxes["first"].0[3] < 120.0 && near(boxes["second"].0[1], boxes["first"].0[3]));
+        let beside: Vec<_> = second.iter().filter(|line| line[1] < 120.0).collect();
+        let below: Vec<_> = second.iter().filter(|line| line[1] >= 120.0).collect();
+        assert!(!beside.is_empty() && !below.is_empty(), "{second:?}");
+        assert!(beside.iter().all(|line| near(line[0], 100.0) && line[2] <= 400.01), "{second:?}");
+        assert!(below.iter().all(|line| near(line[0], 0.0)), "{second:?}");
+        assert!(below.iter().any(|line| line[2] > 400.01), "{second:?}");
+    }
+
+    /// Staggered floats (a wide short one, and a narrow tall one below it), then a flow-root
+    /// holding a right float and a paragraph that wraps it.
+    fn flow_root_beside_staggered_floats() -> serde_json::Value {
+        in_block_room(vec![
+            floated("wide", json!({ "float": "left", "width": 150, "height": 30 })),
+            floated(
+                "tall",
+                json!({ "float": "left", "clear": "left", "width": 50, "height": 100 }),
+            ),
+            holding(
+                "root",
+                json!({ "display": "flow-root" }),
+                vec![
+                    floated("inner", json!({ "float": "right", "width": 80, "height": 40 })),
+                    grid_text("text", json!({}), &long_paragraph()),
+                ],
+            ),
+        ])
+    }
+
+    #[test]
+    fn a_flow_root_beside_staggered_floats_settles_below_the_cap() {
+        let layout = flow_root_beside_staggered_floats();
+        super::engine::FLOAT_PASSES.set(0);
+        let boxes = room_boxes(&layout);
+        let passes = super::engine::FLOAT_PASSES.get();
+        let lines = &room_lines(&layout)["text"];
+        let root = boxes["root"].0;
+
+        assert!((2..super::engine::MAXIMUM_FLOAT_PASSES).contains(&passes), "{passes} passes");
+        // The flow-root sits beside both floats, as narrow as the room beside the wider one.
+        assert!(near(root[0], 150.0) && near(root[2], 350.0) && root[3] > 100.0, "{root:?}");
+        // Its paragraph wraps its own right float, not the floats outside it.
+        let beside: Vec<_> = lines.iter().filter(|line| line[1] < 40.0).collect();
+        assert!(!beside.is_empty(), "{lines:?}");
+        assert!(beside.iter().all(|line| near(line[0], 150.0) && line[2] <= 270.01), "{lines:?}");
+        assert!(lines.iter().any(|line| line[1] >= 40.0 && line[2] > 270.01), "{lines:?}");
+
+        let report = super::check_layout(Some(&layout), None, &LIMITS);
+        let codes: Vec<_> = report["diagnostics"]
+            .as_array()
+            .expect("diagnostics")
+            .iter()
+            .map(|finding| finding["code"].clone())
+            .collect();
+        assert!(!codes.contains(&json!("unsettled_floats")), "{report}");
+    }
+
+    #[test]
+    fn a_page_whose_floats_do_not_settle_keeps_its_last_pass_and_says_so() {
+        // No document found yet keeps moving for eight passes, so the cap is lowered to one: the
+        // first pass, at full width, is the last.
+        let layout = flow_root_beside_staggered_floats();
+        super::engine::FLOAT_PASS_CAP.set(Some(1));
+        let report = super::check_layout(Some(&layout), None, &LIMITS);
+        let lines = room_lines(&layout);
+        let first = super::generate(Some(&layout), None, &LIMITS).expect("a PDF");
+        let second = super::generate(Some(&layout), None, &LIMITS).expect("a PDF");
+        super::engine::FLOAT_PASS_CAP.set(None);
+
+        assert!(first == second, "the same input renders the same bytes");
+        // The text was measured at full width and left that way.
+        assert!(lines["text"].iter().all(|line| near(line[0], 150.0)), "{lines:?}");
+        let unsettled: Vec<_> = report["diagnostics"]
+            .as_array()
+            .expect("diagnostics")
+            .iter()
+            .filter(|finding| finding["code"] == "unsettled_floats")
+            .collect();
+        assert_eq!(unsettled.len(), 1, "{report}");
+        // The flow-root's BFC did not settle; the room's, outside it, holds no text.
+        let root = "/children/0/children/0/children/2";
+        assert_eq!(unsettled[0]["pointer"], json!(root));
+        let message = unsettled[0]["message"].as_str().expect("a message");
+        assert!(message.ends_with(&format!(": {root}")), "{message}");
+        assert_eq!(unsettled[0]["page"], json!(1));
+        assert_eq!(unsettled[0]["severity"], json!("warning"));
     }
 
     /// Lays out every fixture of `bench/fidelity/corpus.json` that holds no float and requires

@@ -16,10 +16,9 @@ use taffy::Style as TaffyStyle;
 use taffy::prelude::{AlignContent, Display as TaffyDisplay};
 
 use super::style::{Clear, Display, Float, Style};
-use super::tree::{Kind, Node};
+use super::tree::{Kind, Node, no_bands};
 
 /// A box in points: its left and top edges, its width and height.
-#[cfg_attr(not(test), expect(dead_code, reason = "lines go around the bands in phase 3 task 3"))]
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) struct Rect {
     pub left: f32,
@@ -28,7 +27,6 @@ pub(super) struct Rect {
     pub height: f32,
 }
 
-#[cfg_attr(not(test), expect(dead_code, reason = "lines go around the bands in phase 3 task 3"))]
 impl Rect {
     fn right(&self) -> f32 {
         self.left + self.width
@@ -40,7 +38,6 @@ impl Rect {
 }
 
 /// A float's margin box and the side it floats to.
-#[cfg_attr(not(test), expect(dead_code, reason = "lines go around the bands in phase 3 task 3"))]
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) struct Floated {
     pub side: Float,
@@ -49,7 +46,6 @@ pub(super) struct Floated {
 
 /// Over `top..bottom` from the top of a text box, how far floats take its lines in from its left
 /// and right edges, in points.
-#[cfg_attr(not(test), expect(dead_code, reason = "lines go around the bands in phase 3 task 3"))]
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) struct Band {
     pub top: f32,
@@ -62,7 +58,6 @@ pub(super) struct Band {
 /// `text`: sorted by `top`, not overlapping, the stretches with no float left out, and two
 /// adjoining stretches with the same insets merged into one. Each float takes the lines in from
 /// its own side, however far across the text box it reaches.
-#[cfg_attr(not(test), expect(dead_code, reason = "lines go around the bands in phase 3 task 3"))]
 pub(super) fn bands(floats: &[Floated], text: Rect) -> Vec<Band> {
     let bottom = if text.height.is_finite() { text.height } else { f32::INFINITY };
     // Each float over the text box, from the text box's top.
@@ -96,6 +91,66 @@ pub(super) fn bands(floats: &[Floated], text: Rect) -> Vec<Band> {
                 right = right.max(text.right() - float.left);
             }
         }
+
+        if left <= 0.0 && right <= 0.0 {
+            continue;
+        }
+
+        match bands.last_mut() {
+            Some(last) if last.bottom == top && last.left == left && last.right == right => {
+                last.bottom = end;
+            }
+            _ => bands.push(Band { top, bottom: end, left, right }),
+        }
+    }
+
+    bands
+}
+
+/// How far `bands` take a line over `top..top + height` in from the left and right edges of
+/// its text box: the widest inset of each side among the bands the line reaches into. A line
+/// with no height is in the band its top is in.
+pub(super) fn insets(bands: &[Band], top: f32, height: f32) -> (f32, f32) {
+    let bottom = top + height.max(0.0);
+
+    bands
+        .iter()
+        .take_while(|band| band.top < bottom || band.top <= top)
+        .filter(|band| band.bottom > top)
+        .fold((0.0, 0.0), |(left, right), band| (left.max(band.left), right.max(band.right)))
+}
+
+/// The first place below `top` where `bands` change: the next band's top or bottom.
+pub(super) fn next_edge(bands: &[Band], top: f32) -> Option<f32> {
+    bands
+        .iter()
+        .flat_map(|band| [band.top, band.bottom])
+        .filter(|edge| *edge > top)
+        .reduce(f32::min)
+}
+
+/// The bands of `first` and `second` together: over each stretch, the wider inset of each side.
+pub(super) fn combine(first: &[Band], second: &[Band]) -> Vec<Band> {
+    if first.is_empty() || second.is_empty() {
+        return if first.is_empty() { second.to_vec() } else { first.to_vec() };
+    }
+
+    let mut edges: Vec<f32> =
+        first.iter().chain(second).flat_map(|band| [band.top, band.bottom]).collect();
+    edges.sort_by(f32::total_cmp);
+    edges.dedup();
+
+    let mut bands: Vec<Band> = Vec::new();
+
+    for pair in edges.windows(2) {
+        let (top, end) = (pair[0], pair[1]);
+        let (left, right) = first
+            .iter()
+            .chain(second)
+            .filter(|band| band.top <= top && band.bottom >= end)
+            .fold((0.0_f32, 0.0_f32), |(left, right), band| {
+                (left.max(band.left), right.max(band.right))
+            });
 
         if left <= 0.0 && right <= 0.0 {
             continue;
@@ -228,7 +283,7 @@ thread_local! {
 }
 
 /// The floats Taffy placed in one BFC.
-#[cfg_attr(not(test), expect(dead_code, reason = "lines go around the bands in phase 3 task 3"))]
+#[cfg(test)]
 #[derive(Clone, Debug, PartialEq)]
 pub(super) struct Context {
     /// The node that starts the BFC, by its place from the page: `/children/3/children/1`, or
@@ -241,7 +296,7 @@ pub(super) struct Context {
 
 /// Reads back, after a layout pass, the floats placed in each BFC of `page` that holds any, in
 /// the order the BFCs start.
-#[cfg_attr(not(test), expect(dead_code, reason = "lines go around the bands in phase 3 task 3"))]
+#[cfg(test)]
 pub(super) fn contexts(page: &Node) -> Vec<Context> {
     fn visit(
         node: &Node,
@@ -296,4 +351,113 @@ pub(super) fn contexts(page: &Node) -> Vec<Context> {
     visit(page, page.holds_float, (0.0, 0.0), &mut path, 0, &mut found);
 
     found
+}
+
+/// After a layout pass, gives each text in a BFC that holds a float the bands of the floats
+/// written before it in that BFC, translated into its content box, and empties the bands of
+/// every other text. Returns whether any text's bands changed, so its page must be laid out
+/// again with them.
+///
+/// On the `last` pass the bands are left as they were, so the lines the pass broke stand, and
+/// each node that starts a BFC whose texts' bands would still change is marked
+/// [`Node::unsettled`]. A text split across pages keeps the lines and bands it has.
+pub(super) fn settle(page: &mut Node, windowed: bool, last: bool) -> bool {
+    let mut settling = Settling { windowed, last, changed: false };
+    let holds = page.holds_float;
+    let own = visit(page, holds, (0.0, 0.0), &mut Vec::new(), &mut settling);
+
+    page.unsettled = last && own;
+    settling.changed
+}
+
+/// What [`settle`] keeps across the BFCs of a page.
+struct Settling {
+    windowed: bool,
+    last: bool,
+    /// Whether any text's bands changed.
+    changed: bool,
+}
+
+/// Settles the bands of the texts in `node`, whose content is in a BFC that holds a float when
+/// `holds`, with `node`'s border box at `origin` from the BFC's root and the floats of the BFC
+/// met so far in `floats`. Returns whether a text of this BFC changed; a nested BFC marks its
+/// own root.
+fn visit(
+    node: &mut Node,
+    holds: bool,
+    origin: (f32, f32),
+    floats: &mut Vec<Floated>,
+    settling: &mut Settling,
+) -> bool {
+    let parent = node.style.display;
+
+    if node.table_grid.is_some() {
+        // A table's rows are not laid out as boxes, and each cell starts a BFC of its own.
+        for cell in node.children.iter_mut().flat_map(|row| row.children.iter_mut()) {
+            let own = cell.holds_float;
+            let inner = visit(cell, own, (0.0, 0.0), &mut Vec::new(), settling);
+            cell.unsettled = settling.last && inner;
+        }
+        return false;
+    }
+
+    let (end, foot) = super::engine::laid_range(node, settling.windowed);
+    let mut changed = false;
+    let mut each = |child: &mut Node| {
+        let frame = child.frame;
+        let at = (origin.0 + frame.left, origin.1 + frame.top);
+
+        if holds && is_placed(&child.style, parent) {
+            floats.push(Floated {
+                side: child.style.float,
+                rect: Rect {
+                    left: at.0 - frame.margin[3],
+                    top: at.1 - frame.margin[0],
+                    width: frame.margin[3] + frame.width + frame.margin[1],
+                    height: frame.margin[0] + frame.height + frame.margin[2],
+                },
+            });
+        }
+
+        if child.kind == Kind::Text && !child.lines_kept {
+            let in_flow = child.style.float == Float::None && !child.style.absolute;
+            let mut found = no_bands();
+            if holds && in_flow && parent.is_block() && !floats.is_empty() {
+                let text = Rect {
+                    left: at.0 + frame.border[3] + frame.padding[3],
+                    top: at.1 + frame.border[0] + frame.padding[0],
+                    width: super::engine::text_width(child),
+                    height: f32::INFINITY,
+                };
+                let around = bands(floats, text);
+                if !around.is_empty() {
+                    found = around.into();
+                }
+            }
+
+            if *found != *child.bands {
+                changed = true;
+                settling.changed = true;
+                if !settling.last {
+                    child.bands = found;
+                }
+            }
+        }
+
+        if child.children.is_empty() {
+            return;
+        }
+        if starts_context(child, parent) {
+            let own = child.holds_float;
+            let inner = visit(child, own, (0.0, 0.0), &mut Vec::new(), settling);
+            child.unsettled = settling.last && inner;
+        } else {
+            changed |= visit(child, holds, at, floats, settling);
+        }
+    };
+
+    node.children.range_mut(..end).for_each(&mut each);
+    node.children.range_mut(foot..).for_each(&mut each);
+
+    changed
 }

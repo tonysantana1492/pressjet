@@ -20,6 +20,7 @@ use crate::barcode::{Format, Spec, Symbol, encode};
 use crate::fonts::{Family, fonts};
 use crate::images::{ImageAssets, Picture, PixelBudget, decode_base64};
 use crate::layout::engine::ChildScan;
+use crate::layout::float::Band;
 use crate::layout::gradient::Gradient;
 use crate::layout::hyphenate::{Exceptions, Hyphenation};
 use crate::layout::shadow::Shadow;
@@ -283,6 +284,8 @@ impl Frame {
 struct Broken {
     width: u32,
     indent: u32,
+    /// The bands of the floats beside the text the lines go around.
+    around: Rc<[Band]>,
     align: TextAlign,
     wrap: TextWrap,
     clamp: Option<LineClamp>,
@@ -300,7 +303,8 @@ pub struct TextBlock {
     unshaped: RefCell<Vec<Span>>,
     shaped: OnceCell<Shaped>,
     broken: RefCell<Vec<Broken>>,
-    float: Option<super::text::FloatExclusion>,
+    /// The room its `floatExclusion` takes beside the text, as one band, or none.
+    bands: Rc<[Band]>,
     /// A `::first-line` style, and the text shaped in it, made the first time it is needed.
     first_line: Option<(Box<Style>, OnceCell<Rc<Shaped>>)>,
 }
@@ -326,28 +330,24 @@ impl std::ops::Deref for Spans<'_> {
 
 impl TextBlock {
     pub fn new(spans: Vec<Span>) -> Rc<TextBlock> {
-        Rc::new(Self::with_float(spans, None))
+        Rc::new(Self::with_bands(spans, no_bands()))
     }
 
-    fn with_float(spans: Vec<Span>, float: Option<super::text::FloatExclusion>) -> Self {
+    fn with_bands(spans: Vec<Span>, bands: Rc<[Band]>) -> Self {
         Self {
             unshaped: RefCell::new(spans),
             shaped: OnceCell::new(),
             broken: RefCell::new(Vec::new()),
-            float,
+            bands,
             first_line: None,
         }
     }
 
     /// The text with a `::first-line` style for the line it starts with.
-    fn with_first_line(
-        spans: Vec<Span>,
-        float: Option<super::text::FloatExclusion>,
-        style: Style,
-    ) -> Self {
+    fn with_first_line(spans: Vec<Span>, bands: Rc<[Band]>, style: Style) -> Self {
         Self {
             first_line: Some((Box::new(style), OnceCell::new())),
-            ..Self::with_float(spans, float)
+            ..Self::with_bands(spans, bands)
         }
     }
 
@@ -384,7 +384,8 @@ impl TextBlock {
         }
     }
 
-    /// Runs `read` on the lines at this width, breaking them the first time.
+    /// Runs `read` on the lines at this width, beside the floats `around` describes (with
+    /// the text's own `floatExclusion`), breaking them the first time.
     #[allow(clippy::too_many_arguments)]
     fn with_broken<T>(
         &self,
@@ -393,6 +394,7 @@ impl TextBlock {
         align: TextAlign,
         wrap: TextWrap,
         clamp: Option<LineClamp>,
+        around: &Rc<[Band]>,
         read: impl FnOnce(&Broken) -> T,
     ) -> T {
         let key = width.to_bits();
@@ -404,19 +406,23 @@ impl TextBlock {
                 && entry.align == align
                 && entry.wrap == wrap
                 && entry.clamp == clamp
+                && (Rc::ptr_eq(&entry.around, around) || *entry.around == **around)
         });
 
         let index = found.unwrap_or_else(|| {
-            let inset = |index: usize, line: &Line| {
-                self.float
-                    .filter(|float| width.is_finite() && line.y < float.height)
-                    .map_or(0.0, |float| float.width)
-                    + if index == 0 { indent } else { 0.0 }
+            let combined;
+            let bands: &[Band] = if around.is_empty() {
+                &self.bands
+            } else {
+                combined = super::float::combine(&self.bands, around);
+                &combined
             };
+            let inset =
+                |index: usize, line: &Line| line.inset + if index == 0 { indent } else { 0.0 };
             let mut lines = match self.first_line_shaped() {
                 // The first line is broken in its own style, and the rest of the text after it.
                 Some(styled) => {
-                    let first = styled.lines_wrapped(width, align, wrap, self.float, indent);
+                    let first = styled.lines_wrapped(width, align, wrap, bands, indent);
                     match first.first() {
                         Some(line) => {
                             let shaped = self.shaped();
@@ -431,7 +437,7 @@ impl TextBlock {
                             lines.extend(shaped.lines_after(
                                 width,
                                 align,
-                                self.float,
+                                bands,
                                 (end, line.y + line.height),
                             ));
                             lines
@@ -439,7 +445,7 @@ impl TextBlock {
                         None => Vec::new(),
                     }
                 }
-                None => self.shaped().lines_wrapped(width, align, wrap, self.float, indent),
+                None => self.shaped().lines_wrapped(width, align, wrap, bands, indent),
             };
             if let Some(LineClamp { max, overflow }) = clamp {
                 // The ellipsis fits in the room the last line kept had beside a float.
@@ -462,6 +468,7 @@ impl TextBlock {
             broken.push(Broken {
                 width: key,
                 indent: indent_key,
+                around: Rc::clone(around),
                 align,
                 wrap,
                 clamp,
@@ -475,29 +482,34 @@ impl TextBlock {
         read(&broken[index])
     }
 
-    /// The lines at this width, shared with the other nodes that show them; with a `clamp`, only
-    /// the lines it keeps.
-    pub fn lines(
+    /// The lines at this width beside the floats `around` describes, shared with the other
+    /// nodes that show them; with a `clamp`, only the lines it keeps.
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn lines(
         &self,
         width: f32,
         indent: f32,
         align: TextAlign,
         wrap: TextWrap,
         clamp: Option<LineClamp>,
+        around: &Rc<[Band]>,
     ) -> Rc<[Line]> {
-        self.with_broken(width, indent, align, wrap, clamp, |broken| broken.lines.clone())
+        self.with_broken(width, indent, align, wrap, clamp, around, |broken| broken.lines.clone())
     }
 
-    /// The widest line and the total height at this width, of the lines a `clamp` keeps.
-    pub fn natural_size(
+    /// The widest line and the total height at this width beside the floats `around`
+    /// describes, of the lines a `clamp` keeps.
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn natural_size(
         &self,
         width: f32,
         indent: f32,
         align: TextAlign,
         wrap: TextWrap,
         clamp: Option<LineClamp>,
+        around: &Rc<[Band]>,
     ) -> (f32, f32) {
-        self.with_broken(width, indent, align, wrap, clamp, |broken| {
+        self.with_broken(width, indent, align, wrap, clamp, around, |broken| {
             (broken.natural_width, broken.natural_height)
         })
     }
@@ -505,8 +517,8 @@ impl TextBlock {
     /// Whether `other` takes exactly the room this text takes at every width (see
     /// [`Shaped::breaks_like`]).
     fn lays_out_like(&self, other: &TextBlock) -> bool {
-        self.float.is_none()
-            && other.float.is_none()
+        self.bands.is_empty()
+            && other.bands.is_empty()
             && self.first_line.is_none()
             && other.first_line.is_none()
             && self.shaped().breaks_like(other.shaped())
@@ -864,9 +876,25 @@ pub struct Node {
     pub lines: Rc<[Line]>,
     /// Set on the two halves of a text split across pages: their lines are not laid out again.
     pub lines_kept: bool,
+    /// The bands of the floats beside a text in a block formatting context that holds floats,
+    /// from the last layout pass, in the coordinates of its content box: its lines go around
+    /// them, and the next pass starts from them (see [`super::float::settle`]).
+    pub(super) bands: Rc<[Band]>,
+    /// Set on a node that starts a block formatting context whose texts' bands still changed
+    /// when the layout passes of its page stopped at their cap.
+    pub(super) unsettled: bool,
     /// The node's place among its siblings as written, which is the order they are painted in.
     /// Layout may keep them in another order (see [`out_of_flow_first`]).
     pub paint_index: usize,
+}
+
+/// No bands: one empty slice per thread, so texts beside no float allocate nothing for them.
+pub(super) fn no_bands() -> Rc<[Band]> {
+    thread_local! {
+        static NONE: Rc<[Band]> = Rc::default();
+    }
+
+    NONE.with(Rc::clone)
 }
 
 /// The lines of a node that has none: one empty slice per thread, so nodes allocate nothing for it.
@@ -991,7 +1019,8 @@ impl Node {
                 }
             }
             if let Some(new_spans) = replacement {
-                let replacement = Rc::new(TextBlock::with_float(new_spans, block.float));
+                let replacement =
+                    Rc::new(TextBlock::with_bands(new_spans, Rc::clone(&block.bands)));
                 drop(spans);
                 self.text = Some(replacement);
                 changed = true;
@@ -1059,9 +1088,8 @@ impl Node {
                         let (align, wrap, clamp) =
                             (self.text_align(), self.text_wrap(), self.line_clamp());
 
-                        text.natural_size(width, self.text_indent(width), align, wrap, clamp)
-                            .1
-                            .to_bits()
+                        let (indent, around) = (self.text_indent(width), &self.bands);
+                        text.natural_size(width, indent, align, wrap, clamp, around).1.to_bits()
                     };
 
                     previous.lays_out_like(current)
@@ -1935,6 +1963,8 @@ impl<'a> Builder<'a> {
             frame: Frame::default(),
             lines: no_lines(),
             lines_kept: false,
+            bands: no_bands(),
+            unsettled: false,
             paint_index: 0,
             style,
         };
@@ -2113,7 +2143,8 @@ impl<'a> Builder<'a> {
                                 };
                                 let width = valid(fields.get("width")?.as_f64())?;
                                 let height = valid(fields.get("height")?.as_f64())?;
-                                Some(super::text::FloatExclusion { left, width, height })
+                                let (left, right) = if left { (width, 0.0) } else { (0.0, width) };
+                                Some(Band { top: 0.0, bottom: height, left, right })
                             })
                             .ok_or_else(|| {
                                 self.at(
@@ -2142,11 +2173,11 @@ impl<'a> Builder<'a> {
                         ));
                     }
                     Rc::new(match first_line {
-                        Some(style) => TextBlock::with_first_line(spans, Some(float), style),
-                        None => TextBlock::with_float(spans, Some(float)),
+                        Some(style) => TextBlock::with_first_line(spans, Rc::new([float]), style),
+                        None => TextBlock::with_bands(spans, Rc::new([float])),
                     })
                 } else if let Some(style) = first_line {
-                    Rc::new(TextBlock::with_first_line(spans, None, style))
+                    Rc::new(TextBlock::with_first_line(spans, no_bands(), style))
                 } else {
                     self.text_block(spans)
                 });
@@ -3153,12 +3184,12 @@ mod validation_properties {
         assert!(!Rc::ptr_eq(block(0), block(3)));
 
         let (align, wrap) = (TextAlign::Left, TextWrap::Wrap);
-        let narrow = block(0).natural_size(72.0, 0.0, align, wrap, None);
-        assert!(narrow.1 > block(1).natural_size(250.0, 0.0, align, wrap, None).1);
+        let narrow = block(0).natural_size(72.0, 0.0, align, wrap, None, &no_bands());
+        assert!(narrow.1 > block(1).natural_size(250.0, 0.0, align, wrap, None, &no_bands()).1);
         for width in 100..120 {
-            block(1).natural_size(width as f32, 0.0, TextAlign::Right, wrap, None);
+            block(1).natural_size(width as f32, 0.0, TextAlign::Right, wrap, None, &no_bands());
         }
-        assert_eq!(narrow, block(0).natural_size(72.0, 0.0, align, wrap, None));
+        assert_eq!(narrow, block(0).natural_size(72.0, 0.0, align, wrap, None, &no_bands()));
     }
 
     #[test]

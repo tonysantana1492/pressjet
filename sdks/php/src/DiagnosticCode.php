@@ -45,6 +45,11 @@ enum DiagnosticCode: string
      * at a lower resolution. One finding per document, at the first, with their `count`.
      */
     case ShadowBudget = 'shadow_budget';
+    /**
+     * The lines beside floats still moved when a page's layout passes reached their cap; the last
+     * pass is kept. One finding per page, at the first box whose lines had not settled.
+     */
+    case UnsettledFloats = 'unsettled_floats';
     /** A barcode's modules are narrower than 0.25 mm and may not scan. */
     case BarcodeTooSmall = 'barcode_too_small';
     /** Something is drawn over a barcode, so it may not scan. */

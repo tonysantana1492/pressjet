@@ -296,3 +296,49 @@ mapped onto `float` in this phase.
 - The diagnostic is the existing `ignored_value` at the float's `/properties/style/float`, so no
   new code reaches the schemas and SDK enums.
 
+
+## Task 3 as built
+
+- **Lines.** `Shaped::break_lines_from` takes `bands: &[Band]`. Each line is first fitted to the
+  insets of the band its top is in; once its height is known, the insets over its whole height
+  (each side's widest, `float::insets`) are applied and the line is fitted again if they are
+  narrower. A line whose first word does not fit beside a float, or that has no room at all,
+  moves down to the next band edge (`float::next_edge`) until it fits or no float is beside it.
+  Each `Line` carries its `inset` (left + right), which alignment, justification, `maxLines`
+  and the natural width read. The per-line width is computed in `text.rs` and handed to the
+  breakers as their existing per-line `limit`, so `greedy.rs` is unchanged; the optimal
+  `Planner` plans the rest of a segment again whenever the limit changes. (The brief named a
+  `Fn(line_top, line_height)` width function in both breakers; the limit per line is the same
+  thing at the call that already existed.) `textWrap: "balance"` beside floats breaks first fit.
+- **`floatExclusion`** is one band on the `TextBlock` (`bands`), combined with the node's bands
+  (`float::combine`) when both exist. `one_band_equals_the_old_float_exclusion` compares the
+  lines bit for bit with those the old code gave (captured before the change).
+- **Passes.** `run_pass` loops over `one_pass` while `float::settle` reports a changed band, at
+  most `MAXIMUM_FLOAT_PASSES` (8). A pass enters the loop only when it placed a float, measured
+  a text that has bands, or met a node an earlier pass marked unsettled, so a document without
+  floats takes exactly the passes it took before. `settle` walks the laid-out children in source
+  order per BFC (the same scope rules as `float::apply`; a table grid's cells each start one),
+  collects float margin boxes in the BFC root's coordinates, and gives each in-flow text whose
+  parent is block flow the bands of the floats already met, in its content box, with an
+  unbounded height; every other text gets none. Texts split across pages (`lines_kept`) keep
+  their lines and bands until Task 4.
+- **The cap.** On the last pass `settle` leaves the bands as they were (so the lines the pass
+  broke stand) and marks each BFC root whose texts would still change (`Node::unsettled`).
+  `check.rs` reports, once per page, the new warning `unsettled_floats` at the first such root,
+  its message naming every one (JSON Pointer, else path from the page). That is a new
+  diagnostic code, so it is in `spec/check.schema.json`, the four SDK enums, the guide and
+  `docs/layout-report.md`.
+- **The nested-BFC cycle was not reproduced.** A sweep of 576 flow-roots beside staggered
+  floats (outer float sizes, inner left/right floats before and after paragraphs of 1–4
+  lengths, with and without `clear`) settled in at most 3 passes. So the test kept is the
+  cycle-free one (`a_flow_root_beside_staggered_floats_settles_below_the_cap`, 2 passes) and the
+  cap path is tested with a test-only cap of 1
+  (`a_page_whose_floats_do_not_settle_keeps_its_last_pass_and_says_so`).
+- **The chain does reach the cap, harmlessly so far.** Tall floats after paragraphs of varying
+  length (each float overlapping the next paragraphs) take one more pass per float: 8 floats
+  took 8 passes, 10 to 20 floats hit the cap in `layout_remaining` with `Reach::Everything`
+  (uncapped they took 9 to 17). The pages rendered byte for byte as an uncapped run, because the
+  chain settles from the top and each page's own `layout_page` starts from the stored bands and
+  settles; no `unsettled_floats` was reported.
+- **`measure_width` / `table_width`** measure texts with no bands (the known limit above), not
+  with the stale bands of the last pass.

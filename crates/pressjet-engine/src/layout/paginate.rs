@@ -2293,7 +2293,14 @@ mod tests {
         let whole = pages(vec![paragraph.clone()]);
         let alone = &whole[0].node.children[0];
         let block = alone.text.as_ref().expect("a text block");
-        let all = block.lines(text_width(alone), 0.0, alone.text_align(), alone.text_wrap(), None);
+        let all = block.lines(
+            text_width(alone),
+            0.0,
+            alone.text_align(),
+            alone.text_wrap(),
+            None,
+            &alone.bands,
+        );
         let last = alone.lines.last().expect("the kept lines");
 
         assert!(all.len() > 5);
@@ -2334,6 +2341,7 @@ mod tests {
             first.text_align(),
             first.text_wrap(),
             first.line_clamp(),
+            &first.bands,
         );
 
         assert!(shared.len() > 4);
@@ -2351,6 +2359,7 @@ mod tests {
             copy.text_align(),
             copy.text_wrap(),
             copy.line_clamp(),
+            &copy.bands,
         );
         let kept = staying.lines.len();
 

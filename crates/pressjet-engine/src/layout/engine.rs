@@ -11,11 +11,12 @@ use taffy::prelude::{
 };
 use taffy::{BoxSizing, Style as TaffyStyle, compute_leaf_layout};
 
+use crate::layout::float::Band;
 use crate::layout::style::{
     Align, BOTTOM, Direction, Display as Flow, LEFT, Length, RIGHT, Style, TOP, Wrap,
 };
 use crate::layout::text::Line;
-use crate::layout::tree::{Frame, Kind, Node, no_lines};
+use crate::layout::tree::{Frame, Kind, Node, no_bands, no_lines};
 
 /// Space reserved below an image when measuring it against the page height.
 const IMAGE_SAFETY_HEIGHT: f32 = 10.0;
@@ -718,6 +719,16 @@ struct Pass<'a> {
     /// Set while adding a child of a CSS grid, and taken by the node it is added for: an
     /// automatic table there fits its track instead of taking its widest content.
     grid_item: bool,
+    /// Whether the pass placed a float, measured a text beside one, or met a root an earlier
+    /// pass left unsettled: its page settles the texts' bands after it
+    /// ([`super::float::settle`]).
+    floats: bool,
+}
+
+/// The children a pass lays out: those before `.0`, and those from `.1` on.
+pub(super) fn laid_range(node: &Node, windowed: bool) -> (usize, usize) {
+    let laid = laid_out(node, windowed);
+    (laid.end, laid.foot)
 }
 
 /// The children a pass lays out.
@@ -742,7 +753,10 @@ impl<'a> Pass<'a> {
 
         self.order.push(NodeId::new(0));
 
+        // A root marked unsettled by an earlier pass is settled again, which clears the mark.
+        self.floats |= style.float != taffy::Float::None || node.unsettled;
         let id = if matches!(node.kind, Kind::Text | Kind::Image | Kind::Barcode) {
+            self.floats |= !node.bands.is_empty();
             self.leaves.push(node);
             self.tree.new_leaf_with_context(style, self.leaves.len() - 1)
         } else if let Some(grid) = &node.table_grid {
@@ -947,6 +961,7 @@ fn measure_width(
         unpinned,
         min_content: space == AvailableSpace::MinContent,
         grid_item: false,
+        floats: false,
     };
     pass.tree.disable_rounding();
 
@@ -954,6 +969,7 @@ fn measure_width(
     let holds = super::float::apply(&mut style, node, None, false);
     let Ok(id) = pass.add(node, style, holds) else { return 0.0 };
     let leaves = &pass.leaves;
+    let none = no_bands();
     let space = Size { width: space, height: AvailableSpace::MaxContent };
     let measured = pass.tree.compute_layout_with_measure(id, space, |input, _, context, style| {
         compute_leaf_layout(
@@ -964,9 +980,10 @@ fn measure_width(
                 let Some(leaf) = context.map(|leaf| *leaf) else { return Size::ZERO };
                 let node = leaves[leaf];
 
+                // Measured without the floats beside its texts: a known limit of floats.
                 match node.kind {
                     Kind::Image | Kind::Barcode => measure_image(node, known, available, None, 0.0),
-                    _ => measure_text(node, known, available),
+                    _ => measure_text(node, known, available, &none),
                 }
             },
         )
@@ -981,6 +998,8 @@ fn measure_width(
     }
 }
 
+/// The lines of a text node at `width`, beside the floats of its bands. A text split across
+/// pages keeps the lines it has.
 fn text_lines(node: &Node, width: f32) -> Rc<[Line]> {
     if node.lines_kept {
         return node.lines.clone();
@@ -993,14 +1012,17 @@ fn text_lines(node: &Node, width: f32) -> Rc<[Line]> {
             node.text_align(),
             node.text_wrap(),
             node.line_clamp(),
+            &node.bands,
         )
     })
 }
 
+/// The size of a text node, its lines beside the floats `around` describes.
 fn measure_text(
     node: &Node,
     known: Size<Option<f32>>,
     available: Size<AvailableSpace>,
+    around: &Rc<[Band]>,
 ) -> Size<f32> {
     // Taffy passes the known size of the border box but the space available to the content
     // box, already less padding and border: the text breaks at the latter, as break_lines
@@ -1027,6 +1049,7 @@ fn measure_text(
                 node.text_align(),
                 node.text_wrap(),
                 node.line_clamp(),
+                around,
             )
         })
     };
@@ -1248,8 +1271,23 @@ thread_local! {
         const { std::cell::Cell::new(0) };
 }
 
-/// One Taffy pass over the page. Returns false when it left children out and could not show
-/// that they start below the threshold.
+/// The most layout passes a page with floats takes for the lines beside them to settle.
+pub(super) const MAXIMUM_FLOAT_PASSES: usize = 8;
+
+#[cfg(test)]
+thread_local! {
+    /// A lower cap on the passes of a page with floats, for tests that reach it.
+    pub(crate) static FLOAT_PASS_CAP: std::cell::Cell<Option<usize>> =
+        const { std::cell::Cell::new(None) };
+    /// The most passes a page with floats took since it was last set, for tests that count them.
+    pub(crate) static FLOAT_PASSES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// Lays the page out. A page with floats is laid out again, each text measured beside the
+/// floats the pass before placed ([`super::float::settle`]), until no text's bands change, at
+/// most [`MAXIMUM_FLOAT_PASSES`] times; the last pass stands as it is, and the roots of the
+/// block formatting contexts that had not settled are marked. Returns false when a pass left
+/// children out and could not show that they start below the threshold.
 fn run_pass(
     page: &mut Node,
     width: f32,
@@ -1259,12 +1297,50 @@ fn run_pass(
     threshold: f32,
     planned_nodes: usize,
 ) -> Result<bool, String> {
+    let cap = MAXIMUM_FLOAT_PASSES;
+    #[cfg(test)]
+    let cap = FLOAT_PASS_CAP.get().unwrap_or(cap);
+    let mut pass = 1;
+
+    loop {
+        let (proven, floats) =
+            one_pass(page, width, page_height, height, windowed, threshold, planned_nodes)?;
+        // A window that cannot be proven is laid out again whole by the caller.
+        if windowed && !proven {
+            return Ok(false);
+        }
+        // A pass that placed no float and measured no text beside one has nothing to settle.
+        let floats = floats || page.unsettled;
+        let settled = !floats || !super::float::settle(page, windowed, pass >= cap);
+
+        if settled || pass >= cap {
+            #[cfg(test)]
+            if floats {
+                FLOAT_PASSES.set(FLOAT_PASSES.get().max(pass));
+            }
+            return Ok(proven);
+        }
+        pass += 1;
+    }
+}
+
+/// One Taffy pass over the page. Returns whether it could show that the children it left out
+/// start below the threshold, and whether it placed a float or measured a text beside one.
+fn one_pass(
+    page: &mut Node,
+    width: f32,
+    page_height: f32,
+    height: Option<f32>,
+    windowed: bool,
+    threshold: f32,
+    planned_nodes: usize,
+) -> Result<(bool, bool), String> {
     #[cfg(test)]
     PASSES.with(|passes| passes.set(passes.get() + 1));
 
     let (padding_top, padding_bottom) = page_padding(page, page_height);
 
-    let (tree, order) = {
+    let (tree, order, floats) = {
         // Reserve from the window plan on large passes to avoid moving the entire layout tree
         // when its backing storage grows. Small passes use Taffy's default allocation.
         let tree = if planned_nodes >= 32 * 1024 {
@@ -1280,6 +1356,7 @@ fn run_pass(
             unpinned: None,
             min_content: false,
             grid_item: false,
+            floats: false,
         };
 
         pass.tree.disable_rounding();
@@ -1344,14 +1421,14 @@ fn run_pass(
                                 height,
                                 padding_top + padding_bottom,
                             ),
-                            _ => measure_text(node, known, available),
+                            _ => measure_text(node, known, available, &node.bands),
                         }
                     },
                 )
             })
             .map_err(|_| "Layout failed")?;
 
-        (pass.tree, pass.order)
+        (pass.tree, pass.order, pass.floats)
     };
 
     let mut cursor = 0;
@@ -1359,7 +1436,7 @@ fn run_pass(
 
     assign(page, &tree, &order, &mut cursor, windowed, 0.0, &mut reached);
 
-    Ok(reached.proven)
+    Ok((reached.proven, floats))
 }
 
 /// Lays the page out with every node. With `height` unset the page grows with its content; with

@@ -1048,6 +1048,11 @@ export const DiagnosticCode = {
    * a lower resolution. One finding per document, at the first, with their `count`.
    */
   ShadowBudget: "shadow_budget",
+  /**
+   * The lines beside floats still moved when a page's layout passes reached their cap; the last
+   * pass is kept. One finding per page, at the first box whose lines had not settled.
+   */
+  UnsettledFloats: "unsettled_floats",
   /** A barcode's modules are drawn too small to scan reliably. */
   BarcodeTooSmall: "barcode_too_small",
   /** Content is drawn over a barcode. */

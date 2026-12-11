@@ -223,6 +223,7 @@ and the `fixed` header repeats on each page the table reaches.
 | `stranded_heading` | A heading sits at the bottom of a page, apart from its content. |
 | `low_resolution_image` | An image is drawn larger than its pixels allow. |
 | `shadow_budget` | Blurred shadows are left out: the document's shadow masks are past their budget even at a lower resolution; reported once, with their `count`; use fewer shadow sizes. |
+| `unsettled_floats` | The lines beside floats still moved after the most layout passes a page takes; the last pass is kept. Reported once per page, naming every box whose lines had not settled. |
 | `barcode_too_small` | A barcode's modules are too fine to scan; make it larger. |
 | `barcode_covered` | Text or an image is drawn over a barcode. |
 | `ignored_value` | A style value that is not one of the allowed keywords or a color, or a `float` whose parent is a flex or grid container or on an absolute box. |

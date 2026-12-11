@@ -44,8 +44,13 @@ All notable changes are listed here. The format follows
   place a box in block flow as a CSS 2 float, beside the earlier floats of its side or below
   them, as wide as its content when it sets no width; and `display: "flow-root"` makes a view
   block flow that holds its floats and sits beside the floats around it. A float whose parent
-  is a flex or grid container is ignored and reported as `ignored_value`. Lines do not yet go
-  around floats. Native documents without them render as before.
+  is a flex or grid container is ignored and reported as `ignored_value`. Text in the block
+  formatting context of floats, at any depth, wraps around every float written before it, line
+  by line: a line is as wide as the room the floats leave over its whole height, and a word that
+  does not fit beside a float moves below it. A page with floats is laid out again until no line
+  moves, at most 8 times; a page that has not settled by then keeps its last pass and is
+  reported as the new warning `unsettled_floats`. Native documents without floats render as
+  before, and the text property `floatExclusion` renders as it did.
 
 ### Changed
 

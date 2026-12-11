@@ -1020,6 +1020,52 @@ impl Inspector<'_> {
         });
     }
 
+    /// Reports, once for the page, the roots of the block formatting contexts whose lines had
+    /// not settled beside their floats when the page's layout passes reached their cap. Each is
+    /// named by its JSON Pointer, or by its place from the page when it has none.
+    fn unsettled_floats(&mut self, page: &Node) {
+        fn collect(
+            node: &Node,
+            path: &mut Vec<usize>,
+            pointers: &tree::NodePaths,
+            roots: &mut Vec<String>,
+        ) {
+            if node.unsettled {
+                let pointer = pointers.pointer(node.id);
+                roots.push(if pointer.is_empty() {
+                    path.iter().map(|index| format!("/children/{index}")).collect()
+                } else {
+                    pointer
+                });
+            }
+            for (index, child) in node.children.iter().enumerate() {
+                path.push(index);
+                collect(child, path, pointers, roots);
+                path.pop();
+            }
+        }
+
+        let mut roots = Vec::new();
+        collect(page, &mut Vec::new(), self.pointers, &mut roots);
+        let Some(first) = roots.first().cloned() else { return };
+        let page = self.page;
+
+        self.report.add(Finding {
+            code: "unsettled_floats",
+            severity: Severity::Warning,
+            pointer: &first,
+            page: Some(page),
+            message: format!(
+                "the lines beside the floats of {} still moved after {} layout passes: {}",
+                if roots.len() == 1 { "one box" } else { "these boxes" },
+                super::engine::MAXIMUM_FLOAT_PASSES,
+                roots.join(", ")
+            ),
+            fix: "Give the box beside the floats a fixed width, or move its floats before the text that wraps them, so its width no longer depends on its own height.".to_owned(),
+            details: Vec::new(),
+        });
+    }
+
     fn glyphs(&mut self, node: &Node) {
         let Some(text) = node.text.as_ref() else { return };
 
@@ -1562,6 +1608,7 @@ fn inspect(
         inspector.page_content = page.content_matrix();
         inspector.visit(&page.node, (0.0, 0.0), None, [false; 4], false);
         inspector.covered_barcodes();
+        inspector.unsettled_floats(&page.node);
         if blurred_shadows {
             inspector.shadows_left_out(&page.node, &mut shadows, &mut left_out);
         }

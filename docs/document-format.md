@@ -273,8 +273,13 @@ view are flex containers by default, and a child of a flex or grid container ign
 moves a box below the earlier floats of that side. A block view's height leaves out the floats
 in it, which hang below it into what follows; `display: "flow-root"` makes a view block flow
 that holds its floats, grows to their bottom and sits beside the floats around it, as a
-rectangle, as flex, grid, image and barcode boxes do. Lines of text do not yet go around a
-float: a text beside one keeps its block's full width.
+rectangle, as flex, grid, image and barcode boxes do. A text in a float's block formatting
+context, directly or inside block views, keeps its block's full width and wraps its lines
+around every float written before it there: each line is as wide as the room the floats leave
+over its whole height, and a word that does not fit beside a float moves below it. A page with
+floats is laid out again until no line moves, at most 8 times (`/v1/check` reports a page that
+has not settled by then as `unsettled_floats`). A box sized to its content, or an automatic
+table, beside floats is measured as if they were not there.
 
 **Box.** `width`, `height`, `minWidth`, `minHeight`, `maxWidth`, `maxHeight`, `padding*`,
 `margin*` (`padding: "8 16"` follows CSS: top/bottom then left/right; `paddingVertical`,
