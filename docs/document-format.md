@@ -278,8 +278,12 @@ context, directly or inside block views, keeps its block's full width and wraps 
 around every float written before it there: each line is as wide as the room the floats leave
 over its whole height, and a word that does not fit beside a float moves below it. A page with
 floats is laid out again until no line moves, at most 8 times (`/v1/check` reports a page that
-has not settled by then as `unsettled_floats`). A box sized to its content, or an automatic
-table, beside floats is measured as if they were not there. A float never splits across pages,
+has not settled by then as `unsettled_floats`). A block formatting context holds at most 1000
+floats, counted through the block views in it (floats in a `flow-root` count apart); a document
+with more is refused, as a grid with too many items is. Floats are painted over the backgrounds
+and borders of the block views and texts of their block formatting context, wherever these are
+written, as CSS paints them; text and images keep the order they are written in. A box sized to
+its content, or an automatic table, beside floats is measured as if they were not there. A float never splits across pages,
 as a `wrap: false` box does not: one that does not fit the room left moves to the next page with
 the lines beside it, and one taller than a page, or than the room a repeated `fixed` header
 leaves, overflows it (`outside_page`). Unlike Chromium, the paragraph written after a float

@@ -430,3 +430,53 @@ mapped onto `float` in this phase.
 - **The field-for-field gate** skips the four corpus fixtures that now hold a float (`floats`,
   `float-wrap`, `float-clear`, `justify-hyphenate`, whose columns are floats) and requires that
   exactly those do.
+
+## Fix wave after the final review
+
+- **Paint order (decision).** CSS 2 Appendix E paints the backgrounds and borders of in-flow
+  blocks (step 4) before floats (step 5); the engine painted children by (layer, z-index, source
+  order), so a block written after a float painted its background over it. Now the node that
+  starts a BFC holding a float (`holds_float`, not reached through a hoisting ancestor) paints
+  first, after its layer below the flow, the decorations (shadows, background, borders) of every
+  child and descendant that takes part in that BFC (`float::takes_part`: a plain block view, or an
+  in-flow text in block flow, without a transform or z-index, not repeated, not an artifact, not
+  a page-margin box), in source order and inside the same layout-artifact tagging; then the
+  children as before, those already decorated skipping their decorations (`paint_node`'s
+  `decorated`). Floats, flow-roots, flex and grid boxes and images paint whole, in their place.
+  Text, images and marked content keep their order, so the structure tree, reading order and text
+  extraction do not change (tested with `pdf-ua-1`). `shadows_left_out` visits shadows in the same
+  order. A page without floats takes the old path, byte for byte. **Cost if wrong:** a document
+  with floats paints block backgrounds in a different order from before; if a box was relied on
+  to cover a float, it no longer does.
+- **What the paint order still approximates.** Text is painted in source order, not as step 7:
+  a float still paints over the text of an in-flow block written before it that overflows into
+  the float (Chromium paints that text over the float). A flow-root, flex or grid box beside a
+  float paints its background in source order, which differs from Chromium only where it
+  overlaps a float (negative margins). A box with a negative z-index inside a block that takes
+  part is painted with that block's children, after the hoisted backgrounds.
+- **Bands in one sweep (decision).** `float::bands` sweeps the floats' edges once with a heap per
+  side (n log n for n floats over a text, it was n²), `insets` and `next_edge` start at the first
+  band reaching the line (`partition_point`), and `combine` walks its two lists side by side. The
+  bands are bit for bit those of the old search (a randomized test compares them). The stress
+  case of the review (staggered floats side by side, then 300 short texts, one BFC) went from
+  0.18 / 0.67 / 2.29 / 5.41 s to 0.02 / 0.04 / 0.14 / 0.57 s for 1 000 / 2 000 / 4 000 / 8 000
+  floats, same PDF bytes. What is left at 8 000 is mostly Taffy placing the floats.
+- **At most 1 000 floats per BFC (controller ruling).** Untrusted input pays for every float on
+  every text and pass, so the tree builder refuses a BFC with more than 1 000 placed floats,
+  counted through the plain block views in it (`Node::floats_held`), as it refuses a grid with
+  more than 4 096 items: `invalid_document` at the node's `/children`, with a fix naming
+  flow-roots. The HTML compiler keeps a grid the native grid cannot hold as the emulation (rule
+  4), and does the same here: it reads the engine's BFCs from the native document it built and,
+  past 1 000 floats in one, removes `float` from those that follow (they stay where they are
+  written) and warns once with `ignored_css`; HTML never reaches the refusal. **Cost if wrong:**
+  a legitimate native document with more than 1 000 floats in one BFC is refused (split them into
+  flow-roots), and such an HTML document loses the floats past the thousandth.
+- **Blank pages and running margin boxes** recount `holds_float` from their own children (a blank
+  page cloned from a page holding a float, a margin box given a running element holding one).
+- **Clearfix side.** Before, only `::after { clear: both }` was read as a clearfix (one clearing
+  `left` or `right` made no closing box at all); the compiler now ends the box with an empty view
+  clearing the declared side.
+- **Deviation: the part a cut moves on is broken first fit.** Task 4 breaks the remainder of a
+  text moved on from beside floats with `Shaped::lines_after`, first fit, even when the text asks
+  for `textWrap: "pretty"` or `"balance"`; the lines on the new page may break where Chromium's
+  would not. Only texts cut beside floats take this path.

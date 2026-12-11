@@ -207,7 +207,8 @@ that does not fit the room left moves to the next page with the text that follow
 `display: flow-root`, or with an `overflow` other than `visible` or `clip` on either axis, starts
 a block formatting context of its own (the native `display: "flow-root"`): it sits beside the
 floats outside it instead of wrapping them, and grows to hold the floats inside it. A clearfix
-(`::after { content: ""; clear: both }`) makes its box hold its floats too. `overflow` still clips
+(`::after { content: ""; clear: both }`) makes its box hold its floats too, those of the side it
+clears. `overflow` still clips
 nothing. A document without floats compiles exactly as before: `clear` and the formatting-context
 boxes only reach the native document when something floats.
 
@@ -216,7 +217,9 @@ written): a float in a flex or grid container (CSS does not float an item), in a
 list item, and a float written after text in its paragraph, such as an `<img style="float:right">`
 in the middle of a `<p>`. A browser floats that one from the line it is in; PressJet floats it
 only when it comes before the paragraph's text (inline images before it, such as a logo beside
-a floated title, are taken to share its first line), so move it there. Inside block flow, margins in a
+a floated title, are taken to share its first line), so move it there. The engine holds at most
+1000 floats in one block formatting context: past that, the floats that follow are laid out where
+they are written, and `ignored_css` says so once. Inside block flow, margins in a
 formatting context that holds a float collapse through their parent's edge, as in CSS.
 
 Text and images inside `<a>` can link to an HTTP(S) URL or a named destination in the PDF.
