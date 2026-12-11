@@ -600,13 +600,19 @@ fn compile_within(
             .collect()
     };
     let before = generated(false, before, &mut budget, &mut diagnostics);
-    let mut clears_floats = vec![false; elements.len()];
+    let mut clears_floats: Vec<Option<&'static str>> = vec![None; elements.len()];
     for (clear, style) in clears_floats.iter_mut().zip(&after) {
-        *clear = style.get("clear").is_some_and(|clear| clear.value.eq_ignore_ascii_case("both"));
+        *clear = style.get("clear").and_then(|clear| {
+            ["left", "right", "both"]
+                .into_iter()
+                .find(|side| clear.value.trim().eq_ignore_ascii_case(side))
+        });
     }
     let after = generated(true, after, &mut budget, &mut diagnostics);
     for (clear, content) in clears_floats.iter_mut().zip(&after) {
-        *clear &= content.is_some();
+        if content.is_none() {
+            *clear = None;
+        }
     }
 
     if budget.spent() {
@@ -2723,6 +2729,27 @@ mod tests {
         // A document without floats is compiled as before: `clear` there changes nothing.
         let (body, _) = compiled("<p style='clear:both'>Alone.</p>");
         assert!(text_with(&body, "Alone.")["properties"]["style"].get("clear").is_none());
+    }
+
+    /// A clearfix ends its box below the floats of the side its `::after` clears, as written.
+    #[test]
+    fn a_clearfix_clears_the_side_it_declares() {
+        for side in ["left", "right", "both"] {
+            let (body, _) = compiled(&format!(
+                "<style>.row::after {{ content: ''; display: table; clear: {side} }}</style>
+                 <div class='row'><div style='float:left; width:40%'>Customer</div></div>
+                 <p>After.</p>"
+            ));
+            let row =
+                all(&body, &|node| node["children"][0]["properties"]["style"]["float"] == "left");
+            assert_eq!(row.len(), 1, "{side}: {body}");
+            assert_eq!(
+                row[0]["children"][1],
+                json!({ "type": "view", "properties": { "style": { "clear": side } },
+                        "children": [] }),
+                "{side}"
+            );
+        }
     }
 
     /// The engine holds at most 1000 floats in a block formatting context. Past that the

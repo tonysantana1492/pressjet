@@ -1267,7 +1267,8 @@ pub struct Context<'a> {
     /// The text `::before` and `::after` generate for each element.
     pub before: &'a [Option<Generated>],
     pub after: &'a [Option<Generated>],
-    pub clears_floats: &'a [bool],
+    /// For each element, the side its `::after` clears when it generates a box (a clearfix).
+    pub clears_floats: &'a [Option<&'static str>],
     /// Whether the document floats anything (see [`float`]): only then do `clear` and the boxes
     /// that make a formatting context of their own reach the native document.
     pub floats: bool,
@@ -2184,12 +2185,12 @@ impl<'a> Context<'a> {
         }
 
         self.flush_block_run(index, &mut run, &mut output, &mut pending_break);
-        // A clearfix (`::after { content: ''; clear: both }`) ends the box below its floats, so
-        // the box holds them.
-        if holds_float && self.clears_floats[index] {
+        // A clearfix (`::after { content: ''; clear: both }`) ends the box below its floats of
+        // the side it clears, so the box holds them.
+        if holds_float && let Some(side) = self.clears_floats[index] {
             output.push(node(
                 "view",
-                with_style(Map::from_iter([("clear".into(), json!("both"))])),
+                with_style(Map::from_iter([("clear".into(), json!(side))])),
                 Vec::new(),
             ));
         }
