@@ -2253,7 +2253,7 @@ impl<'a> Builder<'a> {
                 }
                 if usize::from(node.floats_held) > super::float::MAXIMUM_FLOATS {
                     return Err(self.at(
-                        &format!(
+                        format!(
                             "a block formatting context holds at most {} floats",
                             super::float::MAXIMUM_FLOATS
                         ),
