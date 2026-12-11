@@ -360,6 +360,12 @@ impl TextBlock {
         self.shaped().lines_after(width, align, around, (from, 0.0))
     }
 
+    /// How many lines, up to `most`, the text from glyph `from` on takes at `width` beside no
+    /// float, as [`TextBlock::lines_from`] breaks it.
+    pub(super) fn count_lines_from(&self, width: f32, from: usize, most: usize) -> usize {
+        self.shaped().count_lines_from(width, from, most)
+    }
+
     /// The text with a `::first-line` style for the line it starts with.
     fn with_first_line(spans: Vec<Span>, bands: Rc<[Band]>, style: Style) -> Self {
         Self {

@@ -281,7 +281,10 @@ floats is laid out again until no line moves, at most 8 times (`/v1/check` repor
 has not settled by then as `unsettled_floats`). A box sized to its content, or an automatic
 table, beside floats is measured as if they were not there. A float never splits across pages,
 as a `wrap: false` box does not: one that does not fit the room left moves to the next page with
-the lines beside it, and one taller than a page overflows it (`outside_page`). The part of a text
+the lines beside it, and one taller than a page, or than the room a repeated `fixed` header
+leaves, overflows it (`outside_page`). Unlike Chromium, the paragraph written after a float
+that dropped below an earlier one moves to the next page whole with it, even its lines above
+the float. The part of a text
 that a page break moves on from beside floats is broken again there, at the width it has on the
 new page, and `orphans` and `widows` count its lines as broken there.
 

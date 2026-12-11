@@ -349,8 +349,11 @@ mapped onto `float` in this phase.
   pagination's existing rules apply: `should_break` moves a float that does not fit the room
   left to the next page, and everything after it in source order (the paragraph whose lines
   start beside it) goes with it; a float taller than a page stays and overflows, reported as
-  `outside_page` with the unsplittable-block fix (its text now names floats). As for any
-  `wrap: false` box, a float moved on is re-armed (`wrap: true`) on the next page.
+  `outside_page` with the unsplittable-block fix (its text now names floats). Unlike other
+  `wrap: false` boxes, a float moved on is not re-armed (`wrap` stays false), and a float that
+  starts its page's flow and still does not fit the room under the repeated nodes (a `fixed`
+  header) is refused there as one taller than a page: it stays whole and overflows. `plan_cut`
+  takes the list's parent `Display` to tell placed floats apart.
 - **The part a cut moves on is broken again.** `cut_text` marks the moving part of a text that
   had bands (`Node::resume`, the glyph it starts at) and empties its stale bands. `text_lines`,
   `measure_text`, `assign` and `settle` treat such a part as a text to break (with
@@ -360,13 +363,27 @@ mapped onto `float` in this phase.
   documents without floats take exactly the old path.
 - **Orphans and widows** count the moved lines as broken again at full width (`lines_moved`):
   the cut moves up until `widows` of them are left, or the text moves whole (or is cut where the
-  page ends when nothing else is on the page), as for any text. The layout report's moved-line
-  count is that number too.
-- **`holds_float` after a cut** is recounted on both parts of every cut view and on the page
-  (`float::recount`), so a remainder that no longer holds a float gets phase 2's Taffy style.
-- **Windowing test:** `a_tall_float_last_in_a_window_proves_nothing` (engine) fails if `assign`'s
-  proof takes the float's bottom; `a_tall_float_last_in_a_window_paginates_as_the_whole_column`
-  (paginate) checks both reaches give the same pages.
-- **Known limit:** a float dropped below an earlier float sits lower than the paragraph written
-  after it; when it moves on, that paragraph moves whole with it, even its lines above the
-  float.
+  page ends when nothing else is on the page), as for any text. Counting stops at `widows`
+  lines (`Shaped::count_lines_from`), so a long remainder is not broken whole for each try. The
+  layout report's moved-line count is the full count.
+- **`holds_float` after a cut** is recounted only on the part that moves on (each cut view's
+  moving part and the page's), which is laid out afresh on its own page: a remainder that no
+  longer holds a float gets phase 2's Taffy style. The part that stays keeps the value its cut
+  was planned with: recounting it would turn parent–child margin collapsing off in a room whose
+  float moved on, lay the staying part out taller than planned and push it past the page
+  (`the_part_that_stays_is_laid_out_as_its_cut_was_planned`).
+- **Windowing test:** `a_tall_float_last_in_a_window_proves_nothing` (engine) is the guard: it
+  fails if `assign`'s proof takes the float's bottom.
+  `a_tall_float_last_in_a_window_paginates_as_the_whole_column` (paginate) is only an
+  equivalence check that both reaches give the same pages; it passes with the guard removed too.
+- **Known deviation from Chromium:** a float dropped below an earlier float sits lower than the
+  paragraph written after it; when it moves on, that paragraph moves whole with it, even its
+  lines above the float, which Chromium would keep on the page.
+- **Cost, measured.** The Task 3 review's estimate of about 4× layout time for a float after
+  every paragraph is withdrawn: it was not reproduced. Release `speed` example, same 200
+  paragraphs with a float after each against the same boxes in the flow: 115.8 M against
+  102.0 M instructions per render (+13.6 % per document; +76 % per page, as the floats document
+  has 20 pages to the twin's 31), wall time 11.76 against 11.75 ms. With 400 paragraphs:
+  22.5 against 20.4 ms (39 and 62 pages). Windowing bounds the passes: each page's
+  `layout_page` settles in one pass, and windowed `layout_remaining` takes two (once four, from
+  no bands); no window failed its proof and the cap was not hit.

@@ -592,6 +592,28 @@ impl Shaped {
         })
     }
 
+    /// How many lines, up to `most`, the text from glyph `from` on takes at `width` beside no
+    /// float: the count [`Shaped::lines_after`] gives with no bands, stopped at `most`.
+    pub(super) fn count_lines_from(&self, width: f32, from: usize, most: usize) -> usize {
+        if self.runs.is_empty() {
+            return 0;
+        }
+
+        let mut start = from.min(self.glyphs.len());
+        let mut next_break = self.breaks.partition_point(|opportunity| opportunity.glyph <= start);
+        let mut choose = |start, limit, next_break: &mut usize| {
+            greedy::next(&self.glyphs, &self.breaks, start, limit, next_break)
+        };
+        let mut count = 0;
+
+        while start < self.glyphs.len() && count < most {
+            (start, ..) = self.line_at(start, width + 0.01, &mut next_break, &mut choose);
+            count += 1;
+        }
+
+        count
+    }
+
     /// The line starting at glyph `start`, no wider than `limit` unless a word that may not be
     /// broken is: where it ends, its inked width, whether it ends inside a word (and whether
     /// its first word did not fit `limit`), whether it ends at a drawn hyphen, and its glyphs
