@@ -4968,4 +4968,155 @@ mod chromium_parity {
         assert_eq!(checked + floating, expected, "{checked} of {all} fixtures");
         eprintln!("taffy styles checked for {checked} of {all} fixtures ({floating} with floats)");
     }
+
+    /// Floats of staggered heights side by side, and texts beside them: the bands of each text
+    /// are found in one sweep over the floats, so twice the floats take about twice the work,
+    /// not four times.
+    #[test]
+    fn the_bands_of_many_floats_take_work_in_proportion_to_them() {
+        let work = |count: usize| {
+            let floats = (0..count).map(|index| {
+                let height = 20.0 + (index % 97) as f64 * 0.5 + index as f64 * 0.01;
+                json!({ "type": "view", "properties": { "style": {
+                    "float": "left", "width": 0.2, "height": height } }, "children": [] })
+            });
+            let texts = (0..10).map(|_| {
+                json!({ "type": "text", "properties": {}, "children": ["Short words beside."] })
+            });
+            let layout = in_block_room(floats.chain(texts).collect());
+            let before = super::float::BAND_STEPS.get();
+            super::generate(Some(&layout), None, &LIMITS).expect("a PDF");
+            super::float::BAND_STEPS.get() - before
+        };
+        let (single, double) = (work(500), work(1000));
+
+        eprintln!("band steps: {single} for 500 floats, {double} for 1000");
+        assert!(double * 10 < single * 25, "{single} steps for 500 floats, {double} for 1000");
+    }
+
+    /// The sweep finds the same bands, bit for bit, as looking at every float for each stretch
+    /// between two edges did; and reading them from the first band that reaches a line, the same
+    /// insets and edges as reading them all.
+    #[test]
+    fn bands_found_in_a_sweep_equal_those_found_stretch_by_stretch() {
+        use super::float::{Band, Floated, Rect, bands, combine, insets, next_edge};
+        use super::style::Float;
+
+        fn stretch_by_stretch(floats: &[Floated], text: Rect) -> Vec<Band> {
+            let bottom = if text.height.is_finite() { text.height } else { f32::INFINITY };
+            let over: Vec<(Float, Rect)> = floats
+                .iter()
+                .map(|float| (float.side, Rect { top: float.rect.top - text.top, ..float.rect }))
+                .filter(|(side, float)| {
+                    *side != Float::None
+                        && float.top + float.height > 0.01
+                        && float.top < bottom - 0.01
+                        && float.width > 0.0
+                })
+                .collect();
+            let mut edges: Vec<f32> = over
+                .iter()
+                .flat_map(|(_, float)| [float.top.max(0.0), (float.top + float.height).min(bottom)])
+                .collect();
+            edges.sort_by(f32::total_cmp);
+            edges.dedup();
+            let mut found: Vec<Band> = Vec::new();
+            for pair in edges.windows(2) {
+                let (top, end) = (pair[0], pair[1]);
+                let (mut left, mut right) = (0.0_f32, 0.0_f32);
+                for (side, float) in over
+                    .iter()
+                    .filter(|(_, float)| float.top <= top && float.top + float.height >= end)
+                {
+                    if *side == Float::Left {
+                        left = left.max(float.left + float.width - text.left);
+                    } else {
+                        right = right.max(text.left + text.width - float.left);
+                    }
+                }
+                if left <= 0.0 && right <= 0.0 {
+                    continue;
+                }
+                match found.last_mut() {
+                    Some(last)
+                        if last.bottom == top && last.left == left && last.right == right =>
+                    {
+                        last.bottom = end;
+                    }
+                    _ => found.push(Band { top, bottom: end, left, right }),
+                }
+            }
+            found
+        }
+
+        let mut seed = 0x2545_f491_u32;
+        let mut next = |range: f32| {
+            seed ^= seed << 13;
+            seed ^= seed >> 17;
+            seed ^= seed << 5;
+            (seed % 10_000) as f32 / 10_000.0 * range
+        };
+        for round in 0..300 {
+            let count = 1 + round % 40;
+            let floats: Vec<Floated> = (0..count)
+                .map(|_| Floated {
+                    side: [Float::Left, Float::Right, Float::None][(next(3.0) as usize).min(2)],
+                    rect: Rect {
+                        left: next(400.0) - 50.0,
+                        top: (next(60.0) as i32 * 5) as f32 - 40.0,
+                        width: next(200.0),
+                        height: (next(30.0) as i32 * 5) as f32,
+                    },
+                })
+                .collect();
+            let height = if round % 3 == 0 { f32::INFINITY } else { next(300.0) };
+            let text = Rect { left: next(50.0), top: next(40.0), width: 300.0, height };
+            let found = bands(&floats, text);
+            assert_eq!(found, stretch_by_stretch(&floats, text), "round {round}");
+
+            for _ in 0..20 {
+                let (top, line) = (next(320.0) - 10.0, next(40.0));
+                let expected = found
+                    .iter()
+                    .take_while(|band| band.top < top + line || band.top <= top)
+                    .filter(|band| band.bottom > top)
+                    .fold((0.0_f32, 0.0_f32), |(l, r), band| (l.max(band.left), r.max(band.right)));
+                assert_eq!(insets(&found, top, line), expected, "round {round} at {top}");
+                let edge = found
+                    .iter()
+                    .flat_map(|band| [band.top, band.bottom])
+                    .filter(|edge| *edge > top)
+                    .reduce(f32::min);
+                assert_eq!(next_edge(&found, top), edge, "round {round} at {top}");
+            }
+
+            let other = bands(&floats[..count / 2], Rect { top: text.top + 7.0, ..text });
+            let together = combine(&found, &other);
+            let mut edges: Vec<f32> =
+                found.iter().chain(&other).flat_map(|band| [band.top, band.bottom]).collect();
+            edges.sort_by(f32::total_cmp);
+            edges.dedup();
+            let mut expected: Vec<Band> = Vec::new();
+            for pair in edges.windows(2) {
+                let (top, end) = (pair[0], pair[1]);
+                let (left, right) = found
+                    .iter()
+                    .chain(&other)
+                    .filter(|band| band.top <= top && band.bottom >= end)
+                    .fold((0.0_f32, 0.0_f32), |(l, r), band| (l.max(band.left), r.max(band.right)));
+                if left <= 0.0 && right <= 0.0 {
+                    continue;
+                }
+                match expected.last_mut() {
+                    Some(last)
+                        if last.bottom == top && last.left == left && last.right == right =>
+                    {
+                        last.bottom = end;
+                    }
+                    _ => expected.push(Band { top, bottom: end, left, right }),
+                }
+            }
+            assert_eq!(together, expected, "round {round}");
+        }
+    }
 }

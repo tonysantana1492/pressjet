@@ -12,6 +12,8 @@
 //! `float`, as in CSS. A BFC that holds no float keeps the Taffy style the engine always gave its
 //! nodes, so a document without floats lays out as before.
 
+use std::collections::BinaryHeap;
+
 use taffy::Style as TaffyStyle;
 use taffy::prelude::{AlignContent, Display as TaffyDisplay};
 
@@ -63,42 +65,53 @@ const ROUNDING: f32 = 0.01;
 /// `text`: sorted by `top`, not overlapping, the stretches with no float left out, and two
 /// adjoining stretches with the same insets merged into one. Each float takes the lines in from
 /// its own side, however far across the text box it reaches.
+///
+/// One sweep down the floats' edges finds them, keeping the floats met so far on each side by
+/// how far they reach in (a float that has ended is dropped when it comes to the top): time in
+/// `n log n` for `n` floats, as a page of untrusted input may hold many.
 pub(super) fn bands(floats: &[Floated], text: Rect) -> Vec<Band> {
     let bottom = if text.height.is_finite() { text.height } else { f32::INFINITY };
-    // Each float over the text box, from the text box's top.
-    let over: Vec<(Float, Rect)> = floats
+    // Each float over the text box, from the text box's top: where it starts and ends over the
+    // text box, its side and how far it takes the lines in from that side.
+    let mut over: Vec<(f32, f32, Float, f32)> = floats
         .iter()
-        .map(|float| (float.side, Rect { top: float.rect.top - text.top, ..float.rect }))
-        .filter(|(side, float)| {
-            *side != Float::None
-                && float.bottom() > ROUNDING
-                && float.top < bottom - ROUNDING
-                && float.width > 0.0
+        .filter_map(|float| {
+            step(1);
+            let rect = Rect { top: float.rect.top - text.top, ..float.rect };
+            let over = float.side != Float::None
+                && rect.bottom() > ROUNDING
+                && rect.top < bottom - ROUNDING
+                && rect.width > 0.0;
+            let inset = if float.side == Float::Left {
+                rect.right() - text.left
+            } else {
+                text.right() - rect.left
+            };
+            over.then(|| (rect.top.max(0.0), rect.bottom().min(bottom), float.side, inset))
         })
         .collect();
 
-    let mut edges: Vec<f32> = over
-        .iter()
-        .flat_map(|(_, float)| [float.top.max(0.0), float.bottom().min(bottom)])
-        .collect();
+    over.sort_by(|first, second| first.0.total_cmp(&second.0));
+    let mut edges: Vec<f32> = over.iter().flat_map(|float| [float.0, float.1]).collect();
     edges.sort_by(f32::total_cmp);
     edges.dedup();
 
     let mut bands: Vec<Band> = Vec::new();
+    let (mut lefts, mut rights) = (BinaryHeap::new(), BinaryHeap::new());
+    let mut met = over.iter().peekable();
 
+    // Each stretch between two edges: the floats over the whole of it are those that start at
+    // or above its top and end below it.
     for pair in edges.windows(2) {
         let (top, end) = (pair[0], pair[1]);
-        let (mut left, mut right) = (0.0_f32, 0.0_f32);
 
-        for (side, float) in
-            over.iter().filter(|(_, float)| float.top <= top && float.bottom() >= end)
-        {
-            if *side == Float::Left {
-                left = left.max(float.right() - text.left);
-            } else {
-                right = right.max(text.right() - float.left);
-            }
+        while let Some(&(_, finish, side, inset)) = met.next_if(|float| float.0 <= top) {
+            step(1);
+            let reach = Reach { inset, bottom: finish };
+            if side == Float::Left { lefts.push(reach) } else { rights.push(reach) }
         }
+        let left = widest(&mut lefts, top);
+        let right = widest(&mut rights, top);
 
         if left <= 0.0 && right <= 0.0 {
             continue;
@@ -115,26 +128,81 @@ pub(super) fn bands(floats: &[Floated], text: Rect) -> Vec<Band> {
     bands
 }
 
+/// How far a float takes the lines in from its side, and where it ends, ordered by the first.
+#[derive(Clone, Copy, Debug)]
+struct Reach {
+    inset: f32,
+    bottom: f32,
+}
+
+impl PartialEq for Reach {
+    fn eq(&self, other: &Self) -> bool {
+        self.cmp(other).is_eq()
+    }
+}
+
+impl Eq for Reach {}
+
+impl PartialOrd for Reach {
+    fn partial_cmp(&self, other: &Self) -> Option<std::cmp::Ordering> {
+        Some(self.cmp(other))
+    }
+}
+
+impl Ord for Reach {
+    fn cmp(&self, other: &Self) -> std::cmp::Ordering {
+        self.inset.total_cmp(&other.inset).then(self.bottom.total_cmp(&other.bottom))
+    }
+}
+
+/// The widest inset of the floats in `side` that reach below `top`, at least zero, dropping
+/// those that ended above it from the top of the heap.
+fn widest(side: &mut BinaryHeap<Reach>, top: f32) -> f32 {
+    step(1);
+    while side.peek().is_some_and(|reach| reach.bottom <= top) {
+        step(1);
+        side.pop();
+    }
+    side.peek().map_or(0.0, |reach| 0.0_f32.max(reach.inset))
+}
+
 /// How far `bands` take a line over `top..top + height` in from the left and right edges of
 /// its text box: the widest inset of each side among the bands the line reaches into. A line
 /// with no height is in the band its top is in.
 pub(super) fn insets(bands: &[Band], top: f32, height: f32) -> (f32, f32) {
     let bottom = top + height.max(0.0);
+    // The bands are sorted and do not overlap, so their bottoms are sorted too.
+    let first = bands.partition_point(|band| band.bottom <= top);
 
-    bands
+    bands[first..]
         .iter()
+        .inspect(|_| step(1))
         .take_while(|band| band.top < bottom || band.top <= top)
         .filter(|band| band.bottom > top)
         .fold((0.0, 0.0), |(left, right), band| (left.max(band.left), right.max(band.right)))
 }
 
+/// Counts `count` steps of the work done on bands, for tests that count them.
+#[inline]
+fn step(count: usize) {
+    #[cfg(test)]
+    BAND_STEPS.with(|steps| steps.set(steps.get() + count));
+    #[cfg(not(test))]
+    let _ = count;
+}
+
+#[cfg(test)]
+thread_local! {
+    /// How many steps this thread has taken finding and reading bands.
+    pub(super) static BAND_STEPS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
 /// The first place below `top` where `bands` change: the next band's top or bottom.
 pub(super) fn next_edge(bands: &[Band], top: f32) -> Option<f32> {
-    bands
-        .iter()
-        .flat_map(|band| [band.top, band.bottom])
-        .filter(|edge| *edge > top)
-        .reduce(f32::min)
+    // The edges are sorted: the first band ending below `top` holds the next one.
+    let band = bands.get(bands.partition_point(|band| band.bottom <= top))?;
+    step(1);
+    Some(if band.top > top { band.top } else { band.bottom })
 }
 
 /// The bands of `first` and `second` together: over each stretch, the wider inset of each side.
@@ -149,13 +217,21 @@ pub(super) fn combine(first: &[Band], second: &[Band]) -> Vec<Band> {
     edges.dedup();
 
     let mut bands: Vec<Band> = Vec::new();
+    // Each list is sorted and does not overlap: at most one band of each is over a stretch,
+    // the first that ends below its top.
+    let (mut at_first, mut at_second) = (0, 0);
 
     for pair in edges.windows(2) {
         let (top, end) = (pair[0], pair[1]);
-        let (left, right) = first
-            .iter()
-            .chain(second)
-            .filter(|band| band.top <= top && band.bottom >= end)
+        let over = |bands: &[Band], at: &mut usize| {
+            while bands.get(*at).is_some_and(|band| band.bottom <= top) {
+                *at += 1;
+            }
+            bands.get(*at).filter(|band| band.top <= top && band.bottom >= end).copied()
+        };
+        let (left, right) = [over(first, &mut at_first), over(second, &mut at_second)]
+            .into_iter()
+            .flatten()
             .fold((0.0_f32, 0.0_f32), |(left, right), band| {
                 (left.max(band.left), right.max(band.right))
             });
