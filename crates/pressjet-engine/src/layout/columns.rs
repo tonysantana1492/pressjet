@@ -1,9 +1,21 @@
 //! Multi-column layout, as CSS Multi-column Layout Level 1 lays it out: the `columns` view
-//! property, the `columnSpan: "all"` block property and the columns' geometry (§3).
+//! property, the `columnSpan: "all"` block property and the columns' geometry (§3), filling
+//! and balancing (§7).
+//!
+//! A columns view is a small page. Its content is laid out once, at the column width, in a
+//! block view of its own ([`flow_of`]); the cut machinery of pagination
+//! ([`paginate::plan_cut`], [`paginate::cut_view`]) then cuts it into column-high pieces, which
+//! are placed side by side and become the view's children. `orphans`, `widows`, `keepTogether`
+//! and `keepWithNext` hold between columns as they do between pages. Balancing finds the
+//! lowest column height at which the pieces are no more than the columns, by cutting the same
+//! laid-out content at other heights: it never lays it out again.
 
 use serde_json::Value;
 
-use super::style::Border;
+use super::engine::ChildScan;
+use super::paginate;
+use super::style::{Border, Display, Style};
+use super::tree::{Frame, Kind, Node};
 
 /// The most columns a view has, whether its `count` names them or its `width` fits them.
 pub(super) const MAXIMUM_COLUMNS: usize = 32;
@@ -19,6 +31,24 @@ pub(super) struct Columns {
     /// The line drawn in the middle of each gap between two columns that hold content.
     pub rule: Option<Border>,
     pub fill: Fill,
+}
+
+/// What a columns view keeps in its `columns`: the property, and, once the view was laid out,
+/// its content as written, in the block view every later layout of it starts from
+/// ([`flow_of`]), while its children are the columns that content was cut into. Kept here, not
+/// in a field of every node, so that nodes without columns are no larger.
+#[derive(Clone)]
+pub(super) struct ColumnsView {
+    pub columns: Columns,
+    pub flow: Option<Node>,
+}
+
+impl std::ops::Deref for ColumnsView {
+    type Target = Columns;
+
+    fn deref(&self) -> &Columns {
+        &self.columns
+    }
 }
 
 /// How the content is shared between the columns (CSS `column-fill`).
@@ -101,7 +131,6 @@ pub(super) fn read(value: &Value) -> Result<Columns, (&'static str, &'static str
 /// `content_width` wide, as CSS Multi-column §3.4 finds them, with `em` the view's font size
 /// for a gap the request does not give. Never more than [`MAXIMUM_COLUMNS`], and never a
 /// column narrower than nothing.
-#[cfg_attr(not(test), expect(dead_code, reason = "the columns are laid out by phase 4 task 2"))]
 pub(super) fn used(columns: &Columns, content_width: f32, em: f32) -> (usize, f32, f32) {
     let gap = columns.gap.unwrap_or(em);
     let fitting = columns.width.map(|width| {
@@ -123,6 +152,163 @@ pub(super) fn used(columns: &Columns, content_width: f32, em: f32) -> (usize, f3
     let width = ((content_width - (count - 1) as f32 * gap) / count as f32).max(0.0);
 
     (count, width, gap)
+}
+
+/// The most times balancing cuts the content, at most, to find the columns' height.
+const MAXIMUM_CUTS: usize = 12;
+/// How close to the lowest height that holds the content balancing stops, in points.
+const PRECISION: f32 = 0.5;
+/// How far content may reach past a column's foot, as a rounding error, and still fit.
+const SLACK: f32 = 0.01;
+
+/// The content of a columns view as one block view of its own, which every layout of the view
+/// starts from: the view's children, taken from it, in block flow whatever the view's display,
+/// in a box with no edges of its own. It starts a block formatting context, so its floats stay
+/// in the columns.
+pub(super) fn flow_of(view: &mut Node) -> Node {
+    let children = std::mem::take(&mut view.children);
+    let mut flow = view.clone();
+
+    flow.children = children;
+    flow.kind = Kind::View;
+    flow.style = Style { display: Display::Block, ..Style::default() };
+    flow.columns = None;
+    flow.anchor = None;
+    flow.role = None;
+    flow.fixed = None;
+    flow.hide_on_first_page = false;
+    flow.wrap = true;
+    flow.keep_together = false;
+    flow.keep_with_next = false;
+    flow.repeat_at_foot = false;
+    flow.page_break = false;
+    flow.forced_start = false;
+    flow.paged = None;
+    flow.page_margin = false;
+    flow.measured = false;
+    flow.unsettled = false;
+    flow.frame = Frame::default();
+    flow.window_end = flow.children.len();
+    flow.child_scan = ChildScan::of(&flow.children, &flow.style);
+    super::float::recount(&mut flow);
+
+    flow
+}
+
+/// Cuts laid-out content into pieces for up to `count` columns `height` points high, the first
+/// filled before the next as pages are: the pieces, each from the top of its column, and what
+/// is left when the columns cannot hold it all. A column holds nothing but content: no piece is
+/// made for content that is all used up.
+pub(super) fn fill(content: Node, count: usize, height: f32) -> (Vec<Node>, Option<Node>) {
+    let mut pieces = Vec::new();
+    let mut rest = Some(content).filter(|flow| paginate::holds_content(&flow.children));
+
+    while pieces.len() < count {
+        let Some(flow) = rest.take() else { break };
+        let plan = |height: f32| {
+            let children = &flow.children;
+            let display = flow.style.display;
+            paginate::plan_cut(height, height, children, children.len(), (false, false), display)
+        };
+        // A column too low for the first line or block of what is left still holds it, and it
+        // overflows the column, as in Chromium: each column takes some of the content.
+        let mut room = height;
+        let mut planned = plan(room);
+        while !planned.keeps_content(&flow.children) && room < flow.frame.height {
+            room = (room * 2.0).max(room + 1.0);
+            planned = plan(room);
+        }
+
+        if planned.keeps_all(flow.children.len()) {
+            pieces.push(flow);
+            break;
+        }
+
+        let (piece, more) = paginate::cut_view(flow, room, planned, Some(room));
+        pieces.push(piece);
+        rest = Some(more).filter(|flow| paginate::holds_content(&flow.children));
+    }
+
+    (pieces, rest)
+}
+
+/// The height of balanced columns: the lowest at which the content cut into `count` columns
+/// leaves nothing over and overflows no column, found by bisection between an even share of
+/// the content and all of it, with at most [`MAXIMUM_CUTS`] cuts, to within [`PRECISION`]. A
+/// block that may not be cut (`wrap: false`, `keepTogether`, an image) is never taller than
+/// the columns: they grow to hold it. The height is that of the tallest column at the height
+/// found.
+pub(super) fn balanced_height(content: &Node, count: usize) -> f32 {
+    let total = content.frame.height;
+    if count <= 1 || total <= 0.0 {
+        return total.max(0.0);
+    }
+
+    let tallest = content
+        .children
+        .iter()
+        .filter(|child| !child.style.absolute && !child.is_fixed())
+        .filter(|child| !child.wrap || child.keep_together)
+        .map(|child| child.frame.height)
+        .fold(0.0, f32::max);
+    // The height of the tallest column when the content fits `count` columns of `height`.
+    let fits = |height: f32| {
+        let (pieces, rest) = fill(content.clone(), count, height);
+        if rest.is_some() {
+            return None;
+        }
+        pieces.iter().try_fold(0.0_f32, |tallest, piece| {
+            let (content, edge) = paginate::reach(piece);
+            (content <= height + SLACK).then(|| tallest.max(edge.min(height)))
+        })
+    };
+
+    let mut low = (total / count as f32).max(tallest).min(total);
+    if let Some(tallest) = fits(low) {
+        return tallest;
+    }
+
+    let mut high = total;
+    let mut found = None;
+    for _ in 1..MAXIMUM_CUTS {
+        if high - low <= PRECISION {
+            break;
+        }
+        let middle = (low + high) / 2.0;
+        match fits(middle) {
+            Some(tallest) => {
+                high = middle;
+                found = Some(tallest);
+            }
+            None => low = middle,
+        }
+    }
+
+    found.unwrap_or(high)
+}
+
+/// Places the pieces side by side, from the left of the columns' content box: each in its
+/// column `width` points wide, `gap` points from the one before.
+pub(super) fn place(pieces: Vec<Node>, width: f32, gap: f32) -> Vec<Node> {
+    pieces
+        .into_iter()
+        .enumerate()
+        .map(|(index, mut piece)| {
+            piece.frame.left = index as f32 * (width + gap);
+            piece.frame.top = 0.0;
+            piece.frame.width = width;
+            piece
+        })
+        .collect()
+}
+
+/// Where the rules of a laid-out columns view are drawn, from the left of its border box: in
+/// the middle of each gap between two of its columns, which all hold content.
+pub(super) fn rules(view: &Node) -> impl Iterator<Item = f32> + '_ {
+    view.children
+        .iter()
+        .zip(view.children.iter().skip(1))
+        .map(|(before, after)| (before.frame.left + before.frame.width + after.frame.left) / 2.0)
 }
 
 #[cfg(test)]

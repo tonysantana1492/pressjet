@@ -898,7 +898,7 @@ pub struct Node {
     /// How many shared columns a cell spans, from its `columnSpan`.
     pub(super) span: u8,
     /// Set on a view that lays its content out in columns (its `columns`).
-    pub(super) columns: Option<Rc<super::columns::Columns>>,
+    pub(super) columns: Option<Rc<super::columns::ColumnsView>>,
     /// A block that takes the whole width of the columns it is in (`columnSpan: "all"`).
     #[cfg_attr(
         not(test),
@@ -1008,6 +1008,12 @@ impl Node {
 
         for child in self.children.iter_mut().take(end) {
             changed |= child.resolve_page_numbers(page_number, total_pages, windowed);
+        }
+
+        // The content a columns view is laid out from again carries the same numbers.
+        if let Some(view) = self.columns.as_mut().filter(|view| view.flow.is_some()) {
+            let flow = Rc::make_mut(view).flow.as_mut().expect("a columns view's content");
+            changed |= flow.resolve_page_numbers(page_number, total_pages, false);
         }
 
         if changed {
@@ -1184,6 +1190,11 @@ impl Node {
 
         for child in &mut self.children {
             changed |= child.resolve_page_numbers_reference(page_number, total_pages);
+        }
+
+        if let Some(view) = self.columns.as_mut().filter(|view| view.flow.is_some()) {
+            let flow = Rc::make_mut(view).flow.as_mut().expect("a columns view's content");
+            changed |= flow.resolve_page_numbers_reference(page_number, total_pages);
         }
 
         if changed {
@@ -1926,9 +1937,11 @@ impl<'a> Builder<'a> {
             .get("columns")
             .filter(|_| kind == "view")
             .map(|columns| {
-                super::columns::read(columns).map(Rc::new).map_err(|(reason, place)| {
-                    self.at(reason, &format!("/properties/columns{place}"))
-                })
+                super::columns::read(columns)
+                    .map(|columns| Rc::new(super::columns::ColumnsView { columns, flow: None }))
+                    .map_err(|(reason, place)| {
+                        self.at(reason, &format!("/properties/columns{place}"))
+                    })
             })
             .transpose()?;
         if columns.is_some() && self.in_columns {
@@ -1975,6 +1988,10 @@ impl<'a> Builder<'a> {
                         "/properties/autoTableColumns"
                     },
                 ));
+            }
+            // A flex view's children are block flow in its columns: its floats float there.
+            if style.display == super::style::Display::Flex {
+                style.display = super::style::Display::Block;
             }
         }
 

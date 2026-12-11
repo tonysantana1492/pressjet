@@ -5350,4 +5350,345 @@ mod chromium_parity {
         assert!(near(boxes["p"].0[1], 20.0), "{boxes:?}");
         assert!(boxes["after"].0[1] < 50.0, "{boxes:?}");
     }
+
+    /// `children` in a view named `cols` with `columns` and `style` added, 500 points wide unless
+    /// `style` sets a width, on an A4 page with 40 points of padding.
+    fn in_columns(
+        columns: serde_json::Value,
+        style: serde_json::Value,
+        children: Vec<serde_json::Value>,
+    ) -> serde_json::Value {
+        let mut style = style;
+        if style.get("width").is_none() {
+            style["width"] = json!(500);
+        }
+        let view = json!({ "type": "view",
+            "properties": { "id": "cols", "columns": columns, "style": style },
+            "children": children });
+        let page = json!({ "type": "page",
+            "properties": { "size": "A4", "style": { "padding": 40 } }, "children": [view] });
+        json!({ "type": "document", "properties": {}, "children": [page] })
+    }
+
+    /// One part of a named node that a columns layout placed: its box from the top left of the
+    /// columns' content box, and its number of lines.
+    #[derive(Debug, Clone, Copy)]
+    struct Part {
+        left: f32,
+        top: f32,
+        height: f32,
+        lines: usize,
+    }
+
+    /// What a columns layout placed on the first page.
+    #[derive(Debug)]
+    struct Placed {
+        /// The height of the content box of the view named `cols`.
+        height: f32,
+        /// How many children the view holds after layout: one per column used.
+        pieces: usize,
+        /// Every part of each named node, in the order painted, by name.
+        parts: Vec<(String, Part)>,
+    }
+
+    impl Placed {
+        fn of(&self, id: &str) -> Vec<Part> {
+            self.parts.iter().filter(|(name, _)| name == id).map(|(_, part)| *part).collect()
+        }
+
+        /// The column a part starts in, from its left edge, with columns `step` points apart.
+        fn column(part: Part, step: f32) -> usize {
+            (part.left / step).round() as usize
+        }
+    }
+
+    fn placed(layout: &serde_json::Value) -> Placed {
+        use crate::layout::tree::Node;
+
+        fn walk(node: &Node, x: f32, y: f32, origin: &mut Option<(f32, f32)>, placed: &mut Placed) {
+            let (left, top) = (x + node.frame.left, y + node.frame.top);
+            let frame = &node.frame;
+            if node.anchor.as_deref() == Some("cols") {
+                let inset = |side: usize| frame.padding[side] + frame.border[side];
+                *origin = Some((left + inset(3), top + inset(0)));
+                placed.height = frame.height - inset(0) - inset(2);
+                placed.pieces = node.children.len();
+            } else if let (Some(id), Some((x, y))) = (&node.anchor, *origin) {
+                let part = Part {
+                    left: left - x,
+                    top: top - y,
+                    height: frame.height,
+                    lines: node.lines.len(),
+                };
+                placed.parts.push((id.to_string(), part));
+            }
+            for child in &node.children {
+                walk(child, left, top, origin, placed);
+            }
+        }
+
+        let built = super::tree::build(Some(layout), &LIMITS, None).expect("a tree");
+        let pages = super::lay_out(built.pages, &LIMITS).expect("pages").pages;
+        let mut placed = Placed { height: 0.0, pieces: 0, parts: Vec::new() };
+        walk(&pages[0].node, 0.0, 0.0, &mut None, &mut placed);
+        placed
+    }
+
+    /// The height of one line of 10-point Helvetica, as the columns' texts are set.
+    fn line_height() -> f32 {
+        let placed = placed(&in_columns(
+            json!({ "count": 1 }),
+            json!({}),
+            vec![grid_text("a", json!({}), "Line")],
+        ));
+        placed.of("a")[0].height
+    }
+
+    fn line(id: &str) -> serde_json::Value {
+        grid_text(id, json!({}), &format!("Text {id}"))
+    }
+
+    /// The columns of the parts of each of `ids`, with three columns of 500 points 20 apart.
+    fn columns_of(placed: &Placed, ids: &[&str], step: f32) -> Vec<Vec<usize>> {
+        ids.iter()
+            .map(|id| placed.of(id).into_iter().map(|part| Placed::column(part, step)).collect())
+            .collect()
+    }
+
+    #[test]
+    fn six_equal_paragraphs_in_three_columns_put_two_in_each() {
+        let ids = ["a", "b", "c", "d", "e", "f"];
+        let paragraphs = ids
+            .iter()
+            .map(|id| grid_text(id, json!({ "marginBottom": 6 }), &format!("Paragraph {id}")))
+            .collect();
+        let placed = placed(&in_columns(json!({ "count": 3, "gap": 20 }), json!({}), paragraphs));
+        let step = (500.0 - 40.0) / 3.0 + 20.0;
+
+        assert_eq!(
+            columns_of(&placed, &ids, step),
+            vec![vec![0], vec![0], vec![1], vec![1], vec![2], vec![2]],
+            "{placed:?}"
+        );
+        assert_eq!(placed.pieces, 3, "{placed:?}");
+        // Each column starts its first paragraph at its top.
+        for id in ["a", "c", "e"] {
+            assert!(near(placed.of(id)[0].top, 0.0), "{placed:?}");
+        }
+        // Two lines and the margin between them: the columns are no taller than that.
+        assert!(near(placed.height, 2.0 * line_height() + 6.0), "{placed:?}");
+    }
+
+    #[test]
+    fn balanced_columns_differ_by_less_than_a_line() {
+        let text = format!("{PARAGRAPH} {PARAGRAPH} {PARAGRAPH} {PARAGRAPH}");
+        let placed = placed(&in_columns(
+            json!({ "count": 3, "gap": 20 }),
+            json!({}),
+            vec![grid_text("long", json!({}), &text)],
+        ));
+        let parts = placed.of("long");
+        let line = line_height();
+
+        assert_eq!(parts.len(), 3, "{placed:?}");
+        let heights: Vec<f32> = parts.iter().map(|part| part.lines as f32 * line).collect();
+        let tallest = heights.iter().copied().fold(0.0, f32::max);
+        let share = heights.iter().sum::<f32>() / 3.0;
+        // The columns are as tall as their tallest, which is less than a line above an even share
+        // of the lines: no lower height holds them in three columns. The columns before the last
+        // are filled to that height, so they differ by less than a line.
+        assert!((placed.height - tallest).abs() < 0.5, "{placed:?} {heights:?}");
+        assert!(tallest < share + line, "{heights:?}");
+        assert!((heights[0] - heights[1]).abs() < line, "{heights:?}");
+    }
+
+    #[test]
+    fn two_lines_in_three_columns_use_two() {
+        let placed = placed(&in_columns(
+            json!({ "count": 3, "gap": 20 }),
+            json!({}),
+            vec![line("a"), line("b")],
+        ));
+        let step = (500.0 - 40.0) / 3.0 + 20.0;
+
+        assert_eq!(columns_of(&placed, &["a", "b"], step), vec![vec![0], vec![1]], "{placed:?}");
+        assert_eq!(placed.pieces, 2, "{placed:?}");
+        assert!(near(placed.height, line_height()), "{placed:?}");
+    }
+
+    #[test]
+    fn an_unbreakable_block_sets_the_height_of_the_columns() {
+        for keep in [json!({ "keepTogether": true }), json!({ "wrap": false })] {
+            let mut block = json!({ "type": "view",
+                "properties": { "id": "block", "style": { "height": 100 } }, "children": [] });
+            for (key, value) in keep.as_object().expect("properties") {
+                block["properties"][key] = value.clone();
+            }
+            let placed = placed(&in_columns(
+                json!({ "count": 2, "gap": 20 }),
+                json!({}),
+                vec![block, line("a"), line("b"), line("c")],
+            ));
+            let step = (500.0 - 20.0) / 2.0 + 20.0;
+            let parts = placed.of("block");
+
+            assert_eq!(parts.len(), 1, "{keep} {placed:?}");
+            assert!(near(parts[0].height, 100.0), "{keep} {placed:?}");
+            assert!(near(placed.height, 100.0), "{keep} {placed:?}");
+            assert_eq!(
+                columns_of(&placed, &["a", "b", "c"], step),
+                vec![vec![1], vec![1], vec![1]],
+                "{keep} {placed:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_heading_with_keep_with_next_never_ends_a_column() {
+        let heading = || {
+            let mut heading = grid_text("heading", json!({}), "Heading");
+            heading["properties"]["keepWithNext"] = json!(true);
+            heading
+        };
+        let step = (500.0 - 20.0) / 2.0 + 20.0;
+        let height = line_height();
+
+        // Balanced: two lines a column would leave the heading at the foot of the first.
+        let placed_balanced = placed(&in_columns(
+            json!({ "count": 2, "gap": 20 }),
+            json!({}),
+            vec![line("a"), heading(), line("b"), line("c")],
+        ));
+        let columns = columns_of(&placed_balanced, &["a", "heading", "b", "c"], step);
+        assert_eq!(columns[1], columns[2], "{placed_balanced:?}");
+
+        // Filled: the first column has room for three lines, the heading would be the third.
+        let filled = placed(&in_columns(
+            json!({ "count": 2, "gap": 20, "fill": "auto" }),
+            json!({ "height": 3.0 * height + 1.0 }),
+            vec![line("a"), line("b"), heading(), line("c"), line("d")],
+        ));
+        assert_eq!(
+            columns_of(&filled, &["a", "b", "heading", "c", "d"], step),
+            vec![vec![0], vec![0], vec![1], vec![1], vec![1]],
+            "{filled:?}"
+        );
+    }
+
+    #[test]
+    fn orphans_and_widows_hold_between_columns() {
+        let text = format!("{PARAGRAPH} {PARAGRAPH} {PARAGRAPH}");
+        let paragraph = grid_text("p", json!({ "orphans": 3, "widows": 3 }), &text);
+        // The paragraph's lines at the width of one of two columns.
+        let whole = placed(&in_columns(
+            json!({ "count": 1 }),
+            json!({ "width": 240 }),
+            vec![grid_text("p", json!({}), &text)],
+        ))
+        .of("p")[0]
+            .lines;
+        let placed = placed(&in_columns(
+            json!({ "count": 2, "gap": 20 }),
+            json!({}),
+            vec![line("a"), line("b"), line("c"), paragraph],
+        ));
+        let parts = placed.of("p");
+
+        assert!(whole >= 6, "a paragraph of {whole} lines");
+        assert_eq!(parts.len(), 2, "{placed:?}");
+        assert!(parts[0].lines >= 3 && parts[1].lines >= 3, "{placed:?}");
+        assert_eq!(parts[0].lines + parts[1].lines, whole, "{placed:?}");
+    }
+
+    #[test]
+    fn fill_auto_fills_the_first_column_first() {
+        let ids = ["a", "b", "c", "d"];
+        let filled = placed(&in_columns(
+            json!({ "count": 3, "gap": 20, "fill": "auto" }),
+            json!({ "height": 100 }),
+            ids.iter().map(|id| line(id)).collect(),
+        ));
+        let step = (500.0 - 40.0) / 3.0 + 20.0;
+
+        assert_eq!(columns_of(&filled, &ids, step), vec![vec![0]; 4], "{filled:?}");
+        assert_eq!(filled.pieces, 1, "{filled:?}");
+        assert!(near(filled.height, 100.0), "{filled:?}");
+
+        // Balanced in the same height, the lines share the columns.
+        let balanced = placed(&in_columns(
+            json!({ "count": 3, "gap": 20 }),
+            json!({ "height": 100 }),
+            ids.iter().map(|id| line(id)).collect(),
+        ));
+        assert_eq!(balanced.pieces, 2, "{balanced:?}");
+    }
+
+    #[test]
+    fn columns_with_nothing_in_them_or_too_little_room_still_lay_out() {
+        let empty = placed(&in_columns(json!({ "count": 3 }), json!({}), vec![]));
+        assert_eq!((empty.pieces, empty.height), (0, 0.0), "{empty:?}");
+
+        // Columns lower than a line: each takes a line and overflows, and no line is lost.
+        let ids = ["a", "b", "c"];
+        let low = placed(&in_columns(
+            json!({ "count": 2, "gap": 20, "fill": "auto" }),
+            json!({ "height": 5 }),
+            ids.iter().map(|id| line(id)).collect(),
+        ));
+        let step = (500.0 - 20.0) / 2.0 + 20.0;
+        assert_eq!(columns_of(&low, &ids, step), vec![vec![0], vec![1], vec![2]], "{low:?}");
+        for id in ids {
+            assert_eq!(low.of(id)[0].lines, 1, "{low:?}");
+        }
+    }
+
+    /// The number of paths filled on the first page of `pdf`.
+    fn filled_paths(pdf: &[u8]) -> usize {
+        let pdf = Document::load_mem(pdf).expect("a PDF");
+        let content = pdf.get_page_content(pdf.get_pages()[&1]);
+        let operations = lopdf::content::Content::decode(&content).expect("content").operations;
+        operations
+            .iter()
+            .filter(|op| matches!(op.operator.as_str(), "f" | "f*" | "B" | "S"))
+            .count()
+    }
+
+    #[test]
+    fn a_rule_is_drawn_between_columns_that_hold_content() {
+        let rules = |count: usize, rule: &str| {
+            let ids = ["a", "b", "c"];
+            let layout = in_columns(
+                json!({ "count": 3, "gap": 20, "rule": rule }),
+                json!({}),
+                ids.iter().take(count).map(|id| line(id)).collect(),
+            );
+            filled_paths(&super::generate(Some(&layout), None, &LIMITS).expect("a PDF"))
+        };
+
+        // Two lines use two of the three columns: one rule between them, none after the second.
+        assert_eq!(rules(2, "2pt solid #ff0000"), 1);
+        assert_eq!(rules(3, "2pt solid #ff0000"), 2);
+        assert_eq!(rules(3, "2pt dashed #ff0000"), 2);
+        assert_eq!(rules(1, "2pt solid #ff0000"), 0);
+        assert_eq!(rules(3, "2pt none #ff0000"), 0);
+    }
+
+    #[test]
+    fn the_text_of_columns_reads_down_then_across() {
+        let words = ["Alpha", "Bravo", "Charlie", "Delta", "Echo", "Foxtrot"];
+        let layout = in_columns(
+            json!({ "count": 3, "gap": 20 }),
+            json!({}),
+            words.iter().map(|word| grid_text(word, json!({}), word)).collect(),
+        );
+        let pdf = super::generate(Some(&layout), None, &LIMITS).expect("a PDF");
+        let text = Document::load_mem(&pdf).expect("a PDF").extract_text(&[1]).expect("text");
+        let at: Vec<usize> =
+            words.iter().map(|word| text.find(word).expect("every word")).collect();
+
+        assert!(at.windows(2).all(|pair| pair[0] < pair[1]), "{text}");
+        // And the columns are really side by side.
+        let placed = placed(&layout);
+        assert_eq!(placed.pieces, 3, "{placed:?}");
+    }
 }

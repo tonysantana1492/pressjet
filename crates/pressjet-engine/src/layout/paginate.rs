@@ -85,7 +85,7 @@ struct Note {
 /// The cut of one list of children: a fate for each child up to where the cut was decided.
 /// Every later child moves on as it is.
 #[derive(Default)]
-struct Plan {
+pub(super) struct Plan {
     fates: Vec<Fate>,
     /// Indices of later `fixed` children whose copies also stay on this page.
     repeated_after: Vec<usize>,
@@ -118,6 +118,32 @@ impl Plan {
         if self.explains {
             self.notes.push((index, Note { reason, remaining: remaining.max(0.0), needed, lines }));
         }
+    }
+
+    /// Whether all of a list of `count` children stays on this page: nothing moves on.
+    pub(super) fn keeps_all(&self, count: usize) -> bool {
+        self.fates.len() >= count
+            && self.repeated_after.is_empty()
+            && self.fates.iter().all(|fate| matches!(fate, Fate::Stays | Fate::Repeats))
+    }
+
+    /// Whether some content that flows in a list of children stays on this page.
+    pub(super) fn keeps_content(&self, nodes: &VecDeque<Node>) -> bool {
+        fn kept(fate: &Fate, child: &Node) -> bool {
+            flows(child)
+                && match fate {
+                    Fate::Stays => has_content(child),
+                    Fate::Repeats | Fate::MovesOn { .. } => false,
+                    Fate::Cut(Cut::Text { kept }) => *kept > 0,
+                    Fate::Cut(Cut::View { plan, .. }) => plan
+                        .fates
+                        .iter()
+                        .zip(&child.children)
+                        .any(|(fate, child)| kept(fate, child)),
+                }
+        }
+
+        self.fates.iter().zip(nodes).any(|(fate, child)| kept(fate, child))
     }
 
     /// Whether nothing of the list stays on this page.
@@ -369,7 +395,13 @@ fn should_break(child: &Node, height: f32, content_before: bool) -> bool {
 
     let bottom = child.frame.top + child.frame.height;
 
-    (child.page_break && content_before) || (height < bottom && !child.wrap)
+    (child.page_break && content_before) || (height < bottom && !splits(child))
+}
+
+/// Whether a node may be cut across pages. A columns view moves on whole for now: its columns
+/// are filled and balanced on one page.
+fn splits(child: &Node) -> bool {
+    child.wrap && child.columns.is_none()
 }
 
 /// The cut inside a child, and whether text relaxed `orphans` and `widows` to find it.
@@ -542,29 +574,24 @@ fn grid_band_cut(grid: &Node, bands: &[Range<usize>], first: usize, band_top: f3
 }
 
 /// Decides how `height` points of a list of children divide between this page and the next.
+/// `room` is the height of an empty page, or column: what a node taller than it can never fit.
 /// Children from `window_end` on were left out of the last pass: they start well below the cut,
 /// so they move on untouched and reach further than anything the cut compares them with.
 /// `preceding_flow` says whether anything flows on this page before the list, and
 /// `content_before` whether any of it is content that flows: neither `fixed` nor absolute.
 /// `parent` is how the list's parent lays it out, which decides which children are floats.
-fn plan_cut(
+pub(super) fn plan_cut(
     height: f32,
-    content_area: f32,
+    room: f32,
     nodes: &VecDeque<Node>,
     window_end: usize,
     (preceding_flow, content_before): (bool, bool),
     parent: Display,
 ) -> Plan {
-    let mut plan = plan_fits(
-        height,
-        content_area,
-        nodes,
-        window_end,
-        (preceding_flow, content_before),
-        parent,
-    );
+    let mut plan =
+        plan_fits(height, room, nodes, window_end, (preceding_flow, content_before), parent);
 
-    keep_with_next(&mut plan, nodes, height, content_area, preceding_flow);
+    keep_with_next(&mut plan, nodes, height, room, preceding_flow);
 
     plan
 }
@@ -717,7 +744,7 @@ fn plan_fits(
             && !(preceding_flow || page_has_flow)
             && height < top + node_height;
 
-        if (node_height > content_area || float_short) && !child.wrap {
+        if (node_height > content_area || float_short) && !splits(child) {
             // It can neither be cut nor fit on any page: it stays and overflows. Only the
             // repeated nodes written before it are on this page.
             plan.note(index, Reason::TallerThanPage, remaining, node_height);
@@ -829,7 +856,7 @@ fn plan_fits(
         }
 
         // A node that fits may still hold a forced break: its own plan finds the cut there.
-        if child.breaks_inside && child.kind == Kind::View {
+        if child.breaks_inside && child.kind == Kind::View && child.columns.is_none() {
             let (cut, _) = plan_split(
                 child,
                 height,
@@ -928,7 +955,157 @@ fn cut_text(mut node: Node, kept: usize) -> (Node, Node) {
 }
 
 /// Carries a cut out on a view: its children divide by their own plan.
-fn cut_view(mut node: Node, available: f32, plan: Plan) -> (Node, Node) {
+///
+/// Pagination lays both parts out again. A cut of laid-out content into columns `room` points
+/// high does not: with `room` set, the frames of both parts are moved as a new layout would
+/// place them, the part that stays filling the column and the rest starting at its own top
+/// (see [`rebase_staying`] and [`rebase_rest`]).
+pub(super) fn cut_view(node: Node, available: f32, plan: Plan, room: Option<f32>) -> (Node, Node) {
+    let Some(room) = room else { return cut_view_unlaid(node, available, plan) };
+    let shapes = shapes(&plan, &node.children);
+    let (mut staying, mut rest) = cut_view_unlaid(node, available, plan);
+
+    rebase_staying(&mut staying, available, &shapes);
+    staying.frame.height = room;
+    let top = rest.frame.top;
+    rebase_rest(&mut rest, top, available, &shapes);
+    rest.frame.top = top;
+
+    (staying, rest)
+}
+
+/// How a cut divides one laid-out child, kept before the cut is carried out: what the frames of
+/// its parts are moved from.
+enum Shape {
+    Stays,
+    Repeats,
+    MovesOn,
+    /// A text: its top, the padding and border above its lines, and the height of the lines
+    /// that stay.
+    Text {
+        top: f32,
+        above: f32,
+        kept: f32,
+    },
+    /// A view: its top, where it is cut from its top, and the shapes of its children.
+    View {
+        top: f32,
+        available: f32,
+        children: Vec<Shape>,
+    },
+}
+
+fn shapes(plan: &Plan, nodes: &VecDeque<Node>) -> Vec<Shape> {
+    plan.fates
+        .iter()
+        .zip(nodes)
+        .map(|(fate, child)| match fate {
+            Fate::Stays => Shape::Stays,
+            Fate::Repeats => Shape::Repeats,
+            Fate::MovesOn { .. } => Shape::MovesOn,
+            Fate::Cut(Cut::Text { kept }) => Shape::Text {
+                top: child.frame.top,
+                above: child.frame.padding[TOP] + child.frame.border[TOP],
+                kept: line_top(child, *kept),
+            },
+            Fate::Cut(Cut::View { available, plan }) => Shape::View {
+                top: child.frame.top,
+                available: *available,
+                children: shapes(plan, &child.children),
+            },
+        })
+        .collect()
+}
+
+/// Gives the part of a laid-out view that a cut `available` points below its top keeps the
+/// frames a layout of it would: it ends at the cut, open at the bottom, and so do the parts of
+/// its children cut with it.
+fn rebase_staying(node: &mut Node, available: f32, shapes: &[Shape]) {
+    node.frame.height = available;
+    node.frame.padding[BOTTOM] = 0.0;
+    node.frame.border[BOTTOM] = 0.0;
+
+    // Every child but those that move on whole has a part here, in the order of the plan.
+    let mut kept = node.children.iter_mut();
+    for shape in shapes {
+        if matches!(shape, Shape::MovesOn) {
+            continue;
+        }
+        let Some(child) = kept.next() else { break };
+        match shape {
+            Shape::Text { above, kept, .. } => {
+                child.frame.height = above + kept;
+                child.frame.padding[BOTTOM] = 0.0;
+                child.frame.border[BOTTOM] = 0.0;
+            }
+            Shape::View { available, children, .. } => rebase_staying(child, *available, children),
+            Shape::Stays | Shape::Repeats | Shape::MovesOn => {}
+        }
+    }
+}
+
+/// Gives the part of a laid-out view that moves on from a cut `available` points below its
+/// top the frames a layout of it would: open at the top, it starts where its first content
+/// that flows starts (a margin at the cut is dropped), and its children are placed from there.
+/// `top` is where the view's top was in its parent; returns where the part starts there.
+fn rebase_rest(node: &mut Node, top: f32, available: f32, shapes: &[Shape]) -> f32 {
+    let mut start = f32::INFINITY;
+    // Every child but those that stay whole has a part here, in the order of the plan, and the
+    // children the plan never reached follow as they were.
+    let mut moved = node.children.iter_mut();
+    for shape in shapes {
+        if matches!(shape, Shape::Stays) {
+            continue;
+        }
+        let Some(child) = moved.next() else { break };
+        let starts = match shape {
+            Shape::Text { top, above, kept } => {
+                child.frame.top = top + above + kept;
+                child.frame.height -= above;
+                child.frame.padding[TOP] = 0.0;
+                child.frame.border[TOP] = 0.0;
+                child.frame.top
+            }
+            Shape::View { top, available, children } => {
+                rebase_rest(child, *top, *available, children)
+            }
+            Shape::Stays | Shape::Repeats | Shape::MovesOn => child.frame.top,
+        };
+        if flows(child) {
+            start = start.min(starts);
+        }
+    }
+    if let Some(next) = moved.find(|child| flows(child)) {
+        start = start.min(next.frame.top);
+    }
+
+    let shift = if start.is_finite() { start } else { available };
+    for child in &mut node.children {
+        child.frame.top -= shift;
+    }
+    node.frame.top = top + shift;
+    node.frame.height = (node.frame.height - shift).max(0.0);
+    node.frame.padding[TOP] = 0.0;
+    node.frame.border[TOP] = 0.0;
+
+    top + shift
+}
+
+/// Whether a list of children holds content that flows: what a column is filled with.
+pub(super) fn holds_content(nodes: &VecDeque<Node>) -> bool {
+    nodes.iter().any(|child| flows(child) && has_content(child))
+}
+
+/// How far down a laid-out view its children that flow reach: to the end of their content
+/// (without the bottom padding and border a cut may leave below it), and to their bottom edge.
+pub(super) fn reach(node: &Node) -> (f32, f32) {
+    node.children.iter().filter(|child| flows(child)).fold((0.0, 0.0), |(content, edge), child| {
+        let bottom = child.frame.top + child.frame.height;
+        (content.max(bottom - trailing_edge(child)), edge.max(bottom))
+    })
+}
+
+fn cut_view_unlaid(mut node: Node, available: f32, plan: Plan) -> (Node, Node) {
     let children = std::mem::take(&mut node.children);
     let had_height = node.style.height.is_some();
     let remaining = node.frame.height - available;
@@ -1085,7 +1262,7 @@ fn apply_plan(
                 moving.push(rest);
             }
             Fate::Cut(Cut::View { available, plan }) => {
-                let (kept, rest) = cut_view(child, available, plan);
+                let (kept, rest) = cut_view(child, available, plan, None);
 
                 staying.push_back(kept);
                 moving.push(rest);
