@@ -32,24 +32,28 @@ pub(super) enum Fill {
 }
 
 const KEYS: &str = "columns has only count, width, gap, rule and fill";
+/// The longest `rule` read, as the schema allows.
+const MAXIMUM_RULE: usize = 160;
 
 /// Reads a view's `columns`. A refusal gives its reason and where in `columns` it is.
 pub(super) fn read(value: &Value) -> Result<Columns, (&'static str, &'static str)> {
-    let fields = value.as_object().ok_or((KEYS, ""))?;
+    let fields = value.as_object().ok_or(("columns is an object with a count or a width", ""))?;
 
     if fields.keys().any(|key| !matches!(key.as_str(), "count" | "width" | "gap" | "rule" | "fill"))
     {
         return Err((KEYS, ""));
     }
 
-    let number = |key: &str, place: &'static str, valid: fn(f64) -> bool, reason: &'static str| {
+    // Checked as the f32 it is kept as: a width too small for one is 0, and no width.
+    let number = |key: &str, place: &'static str, valid: fn(f32) -> bool, reason: &'static str| {
         fields
             .get(key)
             .map(|value| {
                 value
                     .as_f64()
-                    .filter(|number| valid(*number) && *number <= 100_000.0)
+                    .filter(|number| *number <= 100_000.0)
                     .map(|number| number as f32)
+                    .filter(|number| valid(*number))
                     .ok_or((reason, place))
             })
             .transpose()
@@ -74,7 +78,7 @@ pub(super) fn read(value: &Value) -> Result<Columns, (&'static str, &'static str
     let rule = fields
         .get("rule")
         .map(|rule| {
-            rule.as_str().and_then(Border::parse).ok_or((
+            rule.as_str().filter(|rule| rule.len() <= MAXIMUM_RULE).and_then(Border::parse).ok_or((
                 "columns rule is a width, a style (solid, dashed, dotted or none) and a color",
                 "/rule",
             ))
@@ -103,7 +107,12 @@ pub(super) fn used(columns: &Columns, content_width: f32, em: f32) -> (usize, f3
     let fitting = columns.width.map(|width| {
         let fitting = ((content_width + gap) / (width + gap)).floor();
 
-        if fitting.is_finite() { fitting.clamp(1.0, MAXIMUM_COLUMNS as f32) as usize } else { 1 }
+        // A width so narrow that no number of columns holds it fills the cap.
+        if fitting.is_finite() {
+            fitting.clamp(1.0, MAXIMUM_COLUMNS as f32) as usize
+        } else {
+            MAXIMUM_COLUMNS
+        }
     });
     let count = match (columns.count.map(usize::from), fitting) {
         (Some(count), Some(fitting)) => count.min(fitting),
@@ -183,6 +192,54 @@ mod tests {
         assert_eq!(used(&columns(None, Some(0.5), Some(0.0)), 500.0, 12.0).0, 32);
         let (count, width, _) = used(&columns(Some(4), None, Some(400.0)), 500.0, 12.0);
         assert_eq!((count, width), (4, 0.0));
+        // The smallest width a float holds, with no gap, in no room or in some: never NaN.
+        let tiny = columns(None, Some(f32::MIN_POSITIVE * f32::EPSILON), Some(0.0));
+        assert_eq!(used(&tiny, 0.0, 12.0), (1, 0.0, 0.0));
+        assert_eq!(used(&tiny, 320.0, 12.0), (32, 10.0, 0.0));
+    }
+
+    #[test]
+    fn columns_on_a_grid_or_a_table_are_refused() {
+        let columns = json!({ "count": 2 });
+        let row = json!({ "type": "view", "properties": { "role": "row" }, "children": [
+            { "type": "text", "properties": { "role": "cell" }, "children": ["x"] }
+        ] });
+
+        for (properties, children, reason, place) in [
+            (
+                json!({ "columns": columns, "style": { "display": "grid" } }),
+                vec![],
+                "columns lay their content out in block flow, not in a grid",
+                "/properties/style/display",
+            ),
+            (
+                json!({ "columns": columns, "tableColumns": [1], "wrap": false }),
+                vec![row],
+                "columns lay their content out in block flow, not on table columns",
+                "/properties/tableColumns",
+            ),
+            (
+                json!({ "columns": columns, "autoTableColumns": true }),
+                vec![],
+                "columns lay their content out in block flow, not on table columns",
+                "/properties/autoTableColumns",
+            ),
+        ] {
+            let refusal = build(Some(&document(view(properties, children))), &LIMITS, None)
+                .err()
+                .expect("a refusal");
+
+            assert!(
+                refusal.contains(&format!("{reason} at /children/0/children/0{place}")),
+                "{refusal}"
+            );
+        }
+
+        // A flex view (the default), a block view and a fixed absolute view may hold columns.
+        for style in [json!({}), json!({ "display": "block" }), json!({ "position": "absolute" })] {
+            let view = view(json!({ "columns": columns, "style": style, "fixed": true }), vec![]);
+            assert!(build(Some(&document(view)), &LIMITS, None).is_ok(), "{style}");
+        }
     }
 
     #[test]
@@ -206,7 +263,15 @@ mod tests {
                 "columns has only count, width, gap, rule and fill",
                 "",
             ),
-            (json!(3), "columns has only count, width, gap, rule and fill", ""),
+            (json!(3), "columns is an object with a count or a width", ""),
+            (json!([3]), "columns is an object with a count or a width", ""),
+            // A width too small for a 32-bit float is no width.
+            (json!({ "width": 1e-50 }), "columns width is a number of points above 0", "/width"),
+            (
+                json!({ "count": 2, "rule": format!("1pt solid {}", "#".repeat(160)) }),
+                "columns rule is a width, a style (solid, dashed, dotted or none) and a color",
+                "/rule",
+            ),
         ] {
             let refusal = refusal(json!({ "columns": columns }));
 

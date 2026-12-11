@@ -1483,7 +1483,7 @@
                 "rule": { "type": "string", "maxLength": 160, "description": "A line in the middle of each gap, written as a border: \"<width> <style> <color>\", the style solid, dashed, dotted or none." },
                 "fill": { "enum": ["balance", "auto"], "default": "balance", "description": "balance makes the columns as equal in height as the content allows; auto fills each column before the next." }
               },
-              "description": "Sets the view's content in columns, as CSS multi-column layout: count columns, or as many of at least width as fit, or the smaller of the two. Columns do not nest."
+              "description": "Sets the view's content in columns, as CSS multi-column layout: count columns, or as many of at least width as fit, or the smaller of the two. The view is a block container: its children are laid out in block flow whatever its display, and columns are refused with display grid, tableColumns or autoTableColumns. Columns do not nest."
             },
             "tableColumns": {
               "type": "array", "minItems": 1, "maxItems": 256,

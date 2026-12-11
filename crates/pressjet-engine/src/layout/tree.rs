@@ -1957,6 +1957,26 @@ impl<'a> Builder<'a> {
                 );
             }
         };
+        // A columns view is a block container: its children are laid out in block flow,
+        // whatever its display, so it is never a grid or a table.
+        if columns.is_some() {
+            if style.display == super::style::Display::Grid {
+                return Err(self.at(
+                    "columns lay their content out in block flow, not in a grid",
+                    "/properties/style/display",
+                ));
+            }
+            if table_grid.is_some() || auto_table.is_some() {
+                return Err(self.at(
+                    "columns lay their content out in block flow, not on table columns",
+                    if table_grid.is_some() {
+                        "/properties/tableColumns"
+                    } else {
+                        "/properties/autoTableColumns"
+                    },
+                ));
+            }
+        }
 
         let mut node = Node {
             id,

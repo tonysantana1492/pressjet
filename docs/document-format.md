@@ -294,7 +294,10 @@ new page, and `orphans` and `widows` count its lines as broken there.
 
 **Columns.** The view property `columns` sets a view's content in columns, as CSS
 multi-column layout does: `{ "count": 3 }`, `{ "width": 150 }` or both, with an optional
-`gap`, `rule` and `fill`. `count` is an integer from 1 to 32; `width` is the narrowest a column
+`gap`, `rule` and `fill`. A `columns` view is a block container, as a CSS multi-column
+container is: its children are laid out in block flow whatever its `display` (the default
+flex, `block` or `flow-root`), so `columns` is refused together with `display: "grid"`,
+`tableColumns` or `autoTableColumns`; a fixed or absolute view may have columns. `count` is an integer from 1 to 32; `width` is the narrowest a column
 may be, in points above 0; at least one of them is needed. With only a `count` the view has
 that many columns; with only a `width`, as many as fit, `floor((W + gap) / (width + gap))` for a
 content box `W` wide and at least one; with both, the smaller of the two numbers. The columns
