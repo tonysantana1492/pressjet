@@ -275,6 +275,23 @@ fn starts_context(child: &Node, parent: Display) -> bool {
         && child.table_grid.is_none())
 }
 
+/// The most floats one BFC holds: a document with more is refused where it is built, as a grid
+/// with too many items is. Finding the bands of a text takes time in the number of floats before
+/// it in its BFC, for every text of the BFC and on every pass.
+pub const MAXIMUM_FLOATS: usize = 1000;
+
+/// How many floats the BFC `child`'s parent takes part in holds through `child`: one when it is
+/// a placed float, those it holds ([`Node::floats_held`]) when it takes part in that BFC.
+pub(super) fn held(child: &Node, parent: Display) -> u16 {
+    if is_placed(&child.style, parent) {
+        1
+    } else if starts_context(child, parent) {
+        0
+    } else {
+        child.floats_held
+    }
+}
+
 /// Whether the BFC `child`'s parent takes part in holds a float through `child`: `child` is a
 /// placed float, or takes part in that BFC and holds one ([`Node::holds_float`]).
 pub(super) fn holds(child: &Node, parent: Display) -> bool {

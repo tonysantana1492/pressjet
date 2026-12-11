@@ -741,7 +741,7 @@ fn refusal_fix(reason: &str) -> &'static str {
         ("Use SVG shapes and text without raster images", SVG_ELEMENT_FIX),
         ("Use solid colors and gradients for native SVG", SVG_ELEMENT_FIX),
     ];
-    const FIXES: [(&str, &str); 20] = [
+    const FIXES: [(&str, &str); 21] = [
         ("alternative text for every chart", CHART_ALT_FIX),
         (
             "unknown font family",
@@ -758,6 +758,10 @@ fn refusal_fix(reason: &str) -> &'static str {
         (
             "fontFeatureSettings",
             "Write an object of OpenType tags and integer values, such as { \"tnum\": 1, \"liga\": 0 }.",
+        ),
+        (
+            "holds at most 1000 floats",
+            "Put groups of floats in views with display \"flow-root\", at most 1000 in each.",
         ),
         ("unknown page size", "Use LETTER, A4, LEGAL or A5."),
         ("the root node must be a document", "Wrap the pages in { \"type\": \"document\" }."),

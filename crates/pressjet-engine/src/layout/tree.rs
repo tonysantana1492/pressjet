@@ -887,6 +887,9 @@ pub struct Node {
     /// a child is a float placed in block flow, or a child taking part in the same context holds
     /// one (see [`super::float`]).
     pub(super) holds_float: bool,
+    /// How many floats the block formatting context this node's content is in holds through
+    /// its children, at most [`super::float::MAXIMUM_FLOATS`] (counted when the tree is built).
+    pub(super) floats_held: u16,
     /// Set on a view that is or holds an automatic table: its narrowest content, which a style
     /// without a `minWidth` keeps it from going below, measured once from all its content and
     /// shared by the copies pagination makes, so that each page does not measure it again.
@@ -1975,6 +1978,7 @@ impl<'a> Builder<'a> {
             },
             has_auto_table: auto_table.is_some(),
             holds_float: false,
+            floats_held: 0,
             least_width: None,
             auto_table,
             span: column_span.map_or(1, |span| span.get().min(255) as u8),
@@ -2242,7 +2246,19 @@ impl<'a> Builder<'a> {
                         child.wrap = false;
                     }
                     node.holds_float |= super::float::holds(&child, node.style.display);
+                    node.floats_held = node
+                        .floats_held
+                        .saturating_add(super::float::held(&child, node.style.display));
                     node.children.push_back(child);
+                }
+                if usize::from(node.floats_held) > super::float::MAXIMUM_FLOATS {
+                    return Err(self.at(
+                        &format!(
+                            "a block formatting context holds at most {} floats",
+                            super::float::MAXIMUM_FLOATS
+                        ),
+                        "/children",
+                    ));
                 }
 
                 if flag("endnoteArea").unwrap_or(false) {

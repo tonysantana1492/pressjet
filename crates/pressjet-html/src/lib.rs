@@ -969,6 +969,16 @@ fn compile_within(
     }
     drop(built);
     context.report_unclamped();
+    if context.floats && float::limit(&mut page_nodes) > 0 {
+        context.diagnostics.warn(
+            "ignored_css",
+            format!(
+                "the property float has no effect past {} floats in one block formatting context",
+                float::MAXIMUM_FLOATS
+            ),
+            "Put groups of floats in boxes with display: flow-root, or use flex or grid for them.",
+        );
+    }
     if computed.iter().enumerate().any(|(index, style)| {
         style.get("float").is_some_and(|value| value != "none")
             && !context.placed_floats.contains(&index)
@@ -2713,6 +2723,37 @@ mod tests {
         // A document without floats is compiled as before: `clear` there changes nothing.
         let (body, _) = compiled("<p style='clear:both'>Alone.</p>");
         assert!(text_with(&body, "Alone.")["properties"]["style"].get("clear").is_none());
+    }
+
+    /// The engine holds at most 1000 floats in a block formatting context. Past that the
+    /// compiler keeps the rest in the flow, as it keeps a grid it cannot lay out natively, and
+    /// says so; floats in formatting contexts of their own count apart.
+    #[test]
+    fn floats_past_the_engine_s_limit_stay_in_the_flow_and_are_reported() {
+        let floats =
+            |count: usize| "<div style='float:left; width:1pt; height:1pt'></div>".repeat(count);
+        let floated = |body: &Value| {
+            all(body, &|node| node["properties"]["style"].get("float").is_some()).len()
+        };
+        let reported = |codes: &[String]| {
+            codes.iter().filter(|code| code.contains("past 1000 floats")).count()
+        };
+
+        let (body, codes) = compiled(&format!("{}<p>After.</p>", floats(1001)));
+        assert_eq!(floated(&body), 1000);
+        assert_eq!(reported(&codes), 1, "{codes:?}");
+
+        // Floats in a plain block count with the body's.
+        let (body, _) =
+            compiled(&format!("{}<div>{}</div><p>After.</p>", floats(600), floats(401)));
+        assert_eq!(floated(&body), 1000);
+
+        let (body, codes) = compiled(&format!(
+            "<div style='display:flow-root'>{0}</div><div style='display:flow-root'>{0}</div>",
+            floats(700)
+        ));
+        assert_eq!(floated(&body), 1400);
+        assert_eq!(reported(&codes), 0, "{codes:?}");
     }
 
     /// A float written before any text of its paragraph is anchored on the paragraph's first line:

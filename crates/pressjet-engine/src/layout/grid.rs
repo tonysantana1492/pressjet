@@ -500,6 +500,7 @@ pub(super) fn place_holder(item: &Node) -> Node {
         auto_table: None,
         has_auto_table: false,
         holds_float: false,
+        floats_held: 0,
         least_width: None,
         span: 1,
         page_margin: false,

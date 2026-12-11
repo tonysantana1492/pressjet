@@ -5119,4 +5119,44 @@ mod chromium_parity {
             assert_eq!(together, expected, "round {round}");
         }
     }
+
+    /// A formatting context holds at most 1000 floats, counted through the plain blocks in it;
+    /// one with more is refused where it is built, as a grid with too many items is. Floats in
+    /// formatting contexts of their own count apart.
+    #[test]
+    fn a_formatting_context_holds_at_most_a_thousand_floats() {
+        let float = || {
+            json!({ "type": "view", "properties": { "style": {
+                "float": "left", "width": 0.1, "height": 1 } }, "children": [] })
+        };
+        let floats = |count: usize| (0..count).map(|_| float()).collect::<Vec<_>>();
+        let block = |id: &str, display: &str, count: usize| {
+            holding(id, json!({ "display": display }), floats(count))
+        };
+
+        let layout = in_block_room(vec![block("a", "block", 600), block("b", "block", 401)]);
+        let error = super::generate(Some(&layout), None, &LIMITS).expect_err("refused");
+        assert!(error.contains("at most 1000 floats"), "{error}");
+        let report = super::check_layout(Some(&layout), None, &LIMITS);
+        let findings = report
+            .get("findings")
+            .or_else(|| report.get("diagnostics"))
+            .and_then(serde_json::Value::as_array)
+            .expect("diagnostics");
+        assert!(
+            findings.iter().any(|finding| finding["code"] == "invalid_document"
+                && finding["message"].as_str().is_some_and(|m| m.contains("1000 floats"))),
+            "{findings:#?}"
+        );
+
+        let layout = in_block_room(vec![block("a", "block", 600), block("b", "block", 400)]);
+        super::generate(Some(&layout), None, &LIMITS).expect("1000 floats fit");
+        // Three thousand floats, a thousand in each flow-root.
+        let layout = in_block_room(vec![
+            block("a", "flow-root", 1000),
+            block("b", "flow-root", 1000),
+            block("c", "flow-root", 1000),
+        ]);
+        super::generate(Some(&layout), None, &LIMITS).expect("a thousand in each context");
+    }
 }

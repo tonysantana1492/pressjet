@@ -16,6 +16,8 @@
 
 use std::collections::HashMap;
 
+use serde_json::Value;
+
 use crate::build::Computed;
 use crate::css::Declared;
 
@@ -71,4 +73,62 @@ pub fn makes_context(style: &Computed, declared: &HashMap<String, Declared>) -> 
 /// Whether any element of the document floats.
 pub fn any(computed: &[Computed]) -> bool {
     computed.iter().any(|style| side(style).is_some())
+}
+
+/// The most floats the engine holds in one block formatting context; it refuses a document with
+/// more.
+pub const MAXIMUM_FLOATS: usize = 1000;
+
+/// Keeps every block formatting context of the compiled pages (`pages`, the document's
+/// children) within [`MAXIMUM_FLOATS`]: past it, a box's `float` is taken away and the box stays
+/// in the flow, as the compiler keeps a grid the native grid cannot hold. Returns how many
+/// boxes it took the key from.
+///
+/// The contexts are the engine's, read from the native document: a page starts one, and so does
+/// every node but a view with `display: "block"` that neither floats nor is absolutely
+/// positioned in a block-flow parent (`float.rs` in the engine). A float counts where its parent
+/// is block flow.
+pub fn limit(pages: &mut [Value]) -> usize {
+    let mut dropped = 0;
+    for page in pages {
+        visit(page, &mut 0, &mut dropped);
+    }
+    dropped
+}
+
+/// Counts the floats of `node`'s children into `count`, those of the context its content is in,
+/// taking the key from those past the limit.
+fn visit(node: &mut Value, count: &mut usize, dropped: &mut usize) {
+    let block = matches!(style(node, "display"), Some("block" | "flow-root"));
+    let Some(children) = node.get_mut("children").and_then(Value::as_array_mut) else { return };
+
+    for child in children.iter_mut().filter(|child| child.is_object()) {
+        let absolute = style(child, "position") == Some("absolute");
+        if block && !absolute && matches!(style(child, "float"), Some("left" | "right")) {
+            if *count < MAXIMUM_FLOATS {
+                *count += 1;
+            } else if let Some(style) =
+                child.pointer_mut("/properties/style").and_then(Value::as_object_mut)
+            {
+                style.shift_remove("float");
+                *dropped += 1;
+            }
+        }
+        let kind = child.get("type").and_then(Value::as_str);
+        let takes_part = block
+            && !matches!(kind, Some("page" | "text" | "image" | "svg" | "barcode"))
+            && style(child, "display") == Some("block")
+            && style(child, "float").is_none_or(|side| side == "none")
+            && !absolute;
+        if takes_part {
+            visit(child, count, dropped);
+        } else {
+            visit(child, &mut 0, dropped);
+        }
+    }
+}
+
+/// The string value of a node's style key.
+fn style<'a>(node: &'a Value, key: &str) -> Option<&'a str> {
+    node.get("properties")?.get("style")?.get(key)?.as_str()
 }
