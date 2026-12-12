@@ -24,7 +24,7 @@ pressjet-html.workspace = true
 pressjet-pades = { workspace = true, features = ["network"] }
 axum = "0.8"
 multer = "3"
-deadpool-postgres = "0.14"
+deadpool-postgres = "0.15"
 hmac = "0.13"
 jsonwebtoken = { version = "12", default-features = false, features = ["rust_crypto"] }
 lettre = { version = "0.11", default-features = false, features = ["builder", "smtp-transport", "tokio1-rustls-tls", "pool"] }
