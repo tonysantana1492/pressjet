@@ -5692,6 +5692,36 @@ mod chromium_parity {
     }
 
     #[test]
+    fn what_follows_a_table_cut_between_columns_comes_under_its_last_row() {
+        let step = (500.0 - 20.0) / 2.0 + 20.0;
+        let rows = 12;
+        // The table alone in the flow, and one level deeper, inside a wrapper.
+        for wrapped in [false, true] {
+            let mut flow = table_in_columns(rows);
+            if wrapped {
+                flow = vec![json!({ "type": "view", "properties": {}, "children": flow })];
+            }
+            flow.push(line("after"));
+            let placed = placed(&in_columns(json!({ "count": 2, "gap": 20 }), json!({}), flow));
+            let after = placed.of("after");
+            let column = Placed::column(after[0], step);
+            let bottom = (0..rows)
+                .flat_map(|index| placed.of(&format!("r{index}")))
+                .chain(placed.of("foot"))
+                .filter(|part| Placed::column(*part, step) == column)
+                .map(|part| part.top + part.height)
+                .fold(0.0, f32::max);
+
+            assert_eq!(after.len(), 1, "wrapped {wrapped}: {placed:?}");
+            assert!(after[0].top >= bottom - 0.01, "wrapped {wrapped}: {placed:?}");
+            assert!(
+                after[0].top + after[0].height <= placed.height + 0.01,
+                "wrapped {wrapped}: {placed:?}"
+            );
+        }
+    }
+
+    #[test]
     fn a_grid_row_torn_between_columns_keeps_its_items_in_place() {
         let text = format!("{PARAGRAPH} {PARAGRAPH} {PARAGRAPH}");
         // A short item stretched to its row is cut after its line; one at the row's start

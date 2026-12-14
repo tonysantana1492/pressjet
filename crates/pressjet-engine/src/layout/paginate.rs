@@ -1068,19 +1068,24 @@ fn repeats_at_top(child: &Node) -> bool {
 /// Gives the part of a laid-out view that moves on from a cut `available` points below its
 /// top the frames a layout of it would: open at the top, it starts where its first content
 /// that flows starts (a margin at the cut is dropped), and its children are placed from there.
-/// `top` is where the view's top was in its parent; returns where the part starts there.
-fn rebase_rest(node: &mut Node, top: f32, available: f32, shapes: &[Shape]) -> f32 {
+/// `top` is where the view's top was in its parent. Returns where the part starts there, and
+/// how much taller it grew than the content it holds: the rows it repeats at its top (a
+/// table's header), its own and those of the parts inside it, which push what follows down.
+fn rebase_rest(node: &mut Node, top: f32, available: f32, shapes: &[Shape]) -> (f32, f32) {
     let mut start = f32::INFINITY;
+    // How much each child grew, by its place among the children.
+    let mut grown = vec![0.0_f32; node.children.len()];
     // Every child but those that stay whole has a part here, in the order of the plan, and the
     // children the plan never reached follow as they were.
     // A grid's place holders, which hold the places of the items of a torn band that stayed,
     // have no part in the plan.
-    let mut moved = node.children.iter_mut().filter(|child| !child.is_place_holder());
+    let mut moved =
+        node.children.iter_mut().enumerate().filter(|(_, child)| !child.is_place_holder());
     for shape in shapes {
         if matches!(shape, Shape::Stays) {
             continue;
         }
-        let Some(child) = moved.next() else { break };
+        let Some((index, child)) = moved.next() else { break };
         let starts = match shape {
             // A text cut after all its lines (a grid item stretched past them) leaves nothing
             // but its box below the cut: that part starts there.
@@ -1100,7 +1105,9 @@ fn rebase_rest(node: &mut Node, top: f32, available: f32, shapes: &[Shape]) -> f
                 child.frame.top
             }
             Shape::View { top, available, children } => {
-                rebase_rest(child, *top, *available, children)
+                let (starts, growth) = rebase_rest(child, *top, *available, children);
+                grown[index] = growth;
+                starts
             }
             Shape::Stays | Shape::Repeats | Shape::MovesOn => child.frame.top,
         };
@@ -1108,7 +1115,7 @@ fn rebase_rest(node: &mut Node, top: f32, available: f32, shapes: &[Shape]) -> f
             start = start.min(starts);
         }
     }
-    if let Some(next) = moved.find(|child| flows(child)) {
+    if let Some((_, next)) = moved.find(|(_, child)| flows(child)) {
         start = start.min(next.frame.top);
     }
 
@@ -1120,17 +1127,21 @@ fn rebase_rest(node: &mut Node, top: f32, available: f32, shapes: &[Shape]) -> f
         child.frame.top = header;
         header += child.frame.height;
     }
-    for child in &mut node.children {
+    // A child that grew pushes the children after it down by as much.
+    let mut pushed = 0.0;
+    for (child, growth) in node.children.iter_mut().zip(&grown) {
         if !repeats_at_top(child) && !child.style.absolute {
-            child.frame.top += header - shift;
+            child.frame.top += header - shift + pushed;
         }
+        pushed += growth;
     }
+    let growth = header + pushed;
     node.frame.top = top + shift;
-    node.frame.height = (node.frame.height - shift + header).max(0.0);
+    node.frame.height = (node.frame.height - shift + growth).max(0.0);
     node.frame.padding[TOP] = 0.0;
     node.frame.border[TOP] = 0.0;
 
-    top + shift
+    (top + shift, growth)
 }
 
 /// Whether a list of children holds content that flows: what a column is filled with.
