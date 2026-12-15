@@ -9,12 +9,21 @@
 //! and `keepWithNext` hold between columns as they do between pages. Balancing finds the
 //! lowest column height at which the pieces are no more than the columns, by cutting the same
 //! laid-out content at other heights: it never lays it out again.
+//!
+//! Across pages (§8.1), a columns view is cut as a paragraph is: its columns are filled to the
+//! room the page leaves, from the content the paginating pass kept laid out
+//! ([`ColumnsView::laid`]), and the rest goes on in a new row of columns on the next page, where
+//! only the last row is balanced. A block that spans the columns splits the view into rows of
+//! columns around it when the tree is built ([`split_at_spanners`]), so a fill never meets one.
+
+use std::collections::VecDeque;
+use std::rc::Rc;
 
 use serde_json::Value;
 
 use super::engine::ChildScan;
 use super::paginate;
-use super::style::{Border, Display, Style};
+use super::style::{Border, DEFAULT_FONT_SIZE, Display, LEFT, RIGHT, Style};
 use super::tree::{Frame, Kind, Node};
 
 /// The most columns a view has, whether its `count` names them or its `width` fits them.
@@ -41,6 +50,20 @@ pub(super) struct Columns {
 pub(super) struct ColumnsView {
     pub columns: Columns,
     pub flow: Option<Node>,
+    /// The content laid out at the column width by the last pass that lays out what is still
+    /// to be paginated, which the page's cut fills the columns from when they do not fit the
+    /// room the page leaves them ([`paginate`]). Unset after any other layout.
+    pub laid: Option<Node>,
+    /// Set on the part of a columns view that a page keeps when it cuts the view: its children
+    /// are its columns, filled to the room the page left, and every later layout of it places
+    /// them as they are. What did not fit went on, in another columns view, to the next page.
+    pub filled: bool,
+}
+
+impl ColumnsView {
+    pub(super) fn new(columns: Columns) -> Self {
+        ColumnsView { columns, flow: None, laid: None, filled: false }
+    }
 }
 
 impl std::ops::Deref for ColumnsView {
@@ -154,6 +177,16 @@ pub(super) fn used(columns: &Columns, content_width: f32, em: f32) -> (usize, f3
     (count, width, gap)
 }
 
+/// The used number of columns, their width and the gap between them in the content box of a
+/// laid-out view.
+pub(super) fn used_in(view: &Node, columns: &Columns) -> (usize, f32, f32) {
+    let frame = &view.frame;
+    let sides = frame.padding[LEFT] + frame.padding[RIGHT] + frame.border[LEFT];
+    let width = (frame.width - sides - frame.border[RIGHT]).max(0.0);
+
+    used(columns, width, view.style.font_size.unwrap_or(DEFAULT_FONT_SIZE))
+}
+
 /// The most times balancing cuts the content, at most, to find the columns' height.
 const MAXIMUM_CUTS: usize = 12;
 /// How close to the lowest height that holds the content balancing stops, in points.
@@ -173,26 +206,116 @@ pub(super) fn flow_of(view: &mut Node) -> Node {
     flow.kind = Kind::View;
     flow.style = Style { display: Display::Block, ..Style::default() };
     flow.columns = None;
-    flow.anchor = None;
-    flow.role = None;
-    flow.fixed = None;
-    flow.hide_on_first_page = false;
-    flow.wrap = true;
-    flow.keep_together = false;
-    flow.keep_with_next = false;
-    flow.repeat_at_foot = false;
-    flow.page_break = false;
-    flow.forced_start = false;
-    flow.paged = None;
-    flow.page_margin = false;
-    flow.measured = false;
-    flow.unsettled = false;
-    flow.frame = Frame::default();
+    plain(&mut flow);
     flow.window_end = flow.children.len();
     flow.child_scan = ChildScan::of(&flow.children, &flow.style);
     super::float::recount(&mut flow);
 
     flow
+}
+
+/// Splits a columns view whose children include blocks that span its columns
+/// (`columnSpan: "all"`, CSS Multi-column §6) into rows, as Chromium lays it out: the view
+/// becomes a block formatting context that holds, in order, a columns view for each run of
+/// children between two spanning blocks, and the spanning blocks themselves, at its whole
+/// width. Each row has the view's columns and no edges of its own, so the content before a
+/// spanning block is balanced above it and the content after it below it, and a fill never
+/// meets one. The view keeps its own box, edges, background and absolute children; a row with
+/// no children is not made. Only a child of the view spans: deeper in its content, a block with
+/// `columnSpan` stays in its column.
+pub(super) fn split_at_spanners(view: &mut Node) {
+    if !view.children.iter().any(spans) {
+        return;
+    }
+    let Some(columns) = view.columns.take() else { return };
+    let children = std::mem::take(&mut view.children);
+    let mut parts = VecDeque::with_capacity(children.len());
+    let mut run = VecDeque::new();
+
+    for child in children {
+        if spans(&child) {
+            if !run.is_empty() {
+                parts.push_back(row(view, &columns.columns, std::mem::take(&mut run)));
+            }
+            parts.push_back(child);
+        } else if child.style.absolute {
+            // Placed against the view's box, as against the columns container's in CSS.
+            parts.push_back(child);
+        } else {
+            run.push_back(child);
+        }
+    }
+    if !run.is_empty() {
+        parts.push_back(row(view, &columns.columns, run));
+    }
+
+    view.children = parts;
+    view.style.display = Display::FlowRoot;
+    view.breaks_inside = view.children.iter().any(|child| {
+        (child.page_break && !child.is_fixed()) || (child.breaks_inside && child.columns.is_none())
+    });
+    finish(view);
+}
+
+/// Whether a child of a columns view spans its columns.
+fn spans(child: &Node) -> bool {
+    child.spans_columns && !child.style.absolute && !child.is_fixed()
+}
+
+/// A row of the columns of `view`, with `children`: a columns view with no edges of its own,
+/// in the view's font, so that a gap of one em is the view's.
+fn row(view: &Node, columns: &Columns, children: VecDeque<Node>) -> Node {
+    let mut row = view.clone();
+
+    row.style =
+        Style { display: Display::Block, font_size: view.style.font_size, ..Style::default() };
+    row.columns = Some(Rc::new(ColumnsView::new(columns.clone())));
+    row.paint_index = children.front().map_or(view.paint_index, |child| child.paint_index);
+    row.paged_flags = children
+        .iter()
+        .fold(0, |flags, child| flags | (child.paged_flags & !super::paged::FOOTNOTE_AREA));
+    row.has_table_grid = children.iter().any(|child| child.has_table_grid);
+    row.has_auto_table = children.iter().any(|child| child.has_auto_table);
+    row.least_width = row.has_auto_table.then(Rc::default);
+    row.numbered = children.iter().any(|child| child.numbered);
+    row.breaks_inside =
+        children.iter().any(|child| (child.page_break && !child.is_fixed()) || child.breaks_inside);
+    row.children = children;
+    plain(&mut row);
+    finish(&mut row);
+    row
+}
+
+/// Clears what belongs to a view's own box, not to a box made from it to hold its content.
+fn plain(node: &mut Node) {
+    node.anchor = None;
+    node.role = None;
+    node.fixed = None;
+    node.hide_on_first_page = false;
+    node.wrap = true;
+    node.keep_together = false;
+    node.keep_with_next = false;
+    node.repeat_at_foot = false;
+    node.page_break = false;
+    node.forced_start = false;
+    node.spans_columns = false;
+    node.paged = None;
+    node.page_margin = false;
+    node.measured = false;
+    node.unsettled = false;
+    node.frame = Frame::default();
+}
+
+/// Counts again what a view knows of the children it now holds.
+fn finish(node: &mut Node) {
+    let display = node.style.display;
+    node.floats_held = node
+        .children
+        .iter()
+        .fold(0_u16, |held, child| held.saturating_add(super::float::held(child, display)));
+    super::float::recount(node);
+    node.window_end = node.children.len();
+    node.child_scan = ChildScan::of(&node.children, &node.style);
 }
 
 /// Cuts laid-out content into pieces for up to `count` columns `height` points high, the first
@@ -220,6 +343,10 @@ pub(super) fn fill(content: Node, count: usize, height: f32) -> (Vec<Node>, Opti
         }
 
         if planned.keeps_all(flow.children.len()) {
+            // The last column ends with the columns: a margin after its last block, which the
+            // height of the content counts, is not part of it.
+            let mut flow = flow;
+            flow.frame.height = flow.frame.height.min(room);
             pieces.push(flow);
             break;
         }
@@ -509,14 +636,18 @@ mod tests {
         let columns = json!({ "count": 3, "width": 120, "gap": 18, "rule": "1.5pt dashed #ff0000", "fill": "auto" });
         let spanner =
             json!({ "type": "text", "properties": { "columnSpan": "all" }, "children": ["Title"] });
+        let text = json!({ "type": "text", "properties": {}, "children": ["Text"] });
         let document = build(
-            Some(&document(view(json!({ "columns": columns }), vec![spanner]))),
+            Some(&document(view(json!({ "columns": columns }), vec![text, spanner]))),
             &LIMITS,
             None,
         )
         .expect("a valid layout");
+        // The spanning block splits the view: a row of columns holds the text before it.
         let view = &document.pages[0].node.children[0];
-        let columns = view.columns.as_deref().expect("columns");
+        assert!(view.columns.is_none());
+        assert_eq!(view.style.display, crate::layout::style::Display::FlowRoot);
+        let columns = view.children[0].columns.as_deref().expect("columns");
 
         assert_eq!((columns.count, columns.width, columns.gap), (Some(3), Some(120.0), Some(18.0)));
         assert_eq!(columns.fill, Fill::Auto);
@@ -524,8 +655,9 @@ mod tests {
         assert_eq!(rule.width, 1.5);
         assert_eq!(rule.style, crate::layout::style::BorderStyle::Dashed);
         assert_eq!((rule.color.red, rule.color.green, rule.color.blue), (255, 0, 0));
-        assert!(view.children[0].spans_columns);
-        assert!(!view.spans_columns);
+        assert!(view.children[1].spans_columns && view.children[1].columns.is_none());
+        assert!(!view.spans_columns && !view.children[0].spans_columns);
+        assert_eq!(view.children.len(), 2);
     }
 
     #[test]

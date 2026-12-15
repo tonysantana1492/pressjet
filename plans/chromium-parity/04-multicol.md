@@ -31,6 +31,26 @@ second fragmentation algorithm.
 - Columns do not nest in this phase: a `columns` view inside another is refused with a diagnostic.
 - A native document without `columns` renders the same bytes.
 
+## Decisions
+
+- **A forced break inside columns is a column break (Task 3).** `break: true` on a node inside a
+  `columns` view starts the next column, never the next page. A break in the last column starts
+  a new row of columns on the next page, as CSS §8.2 has extra columns go on in print. The
+  native format has no page break inside columns. Task 4 compiles `break-before/after: column`
+  to `break`. It compiles `break-before/after: page` (and `left`, `right`, `recto`, `verso`)
+  inside a multicol to the same column break, with a diagnostic, because CSS breaks the page
+  there. That keeps one break property with one meaning in columns; a true page break inside
+  columns can come later as its own value.
+- **Across pages, columns fill the room the page leaves (Task 3).** Whatever `fill` says, a
+  columns view taller than that room is filled column by column to it, and the rest goes on in
+  a new row of columns on the next page. Only the last row is balanced. This is how Chromium
+  prints: it balances and then caps the column height at the space left. When nothing of the
+  content fits the room (a line, the orphans of a paragraph, a `keepTogether` block that fits an
+  empty page) and content precedes the view on the page, the view moves on whole, as a
+  paragraph does.
+- **Only a child of the columns view spans (Task 3).** A `columnSpan: "all"` block deeper in
+  the content stays in its column.
+
 ## Review focus
 
 - **Content shorter than one line per column** (two lines, three columns): two columns used, no empty-height box, no division by zero. Task 2.

@@ -900,10 +900,6 @@ pub struct Node {
     /// Set on a view that lays its content out in columns (its `columns`).
     pub(super) columns: Option<Rc<super::columns::ColumnsView>>,
     /// A block that takes the whole width of the columns it is in (`columnSpan: "all"`).
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "spanning blocks are laid out by phase 4 task 3")
-    )]
     pub(super) spans_columns: bool,
     /// A box in the page's margin, as `@page` margin boxes are: laid out on the page's own
     /// geometry and drawn unscaled when the page's content shrinks to fit.
@@ -1938,7 +1934,7 @@ impl<'a> Builder<'a> {
             .filter(|_| kind == "view")
             .map(|columns| {
                 super::columns::read(columns)
-                    .map(|columns| Rc::new(super::columns::ColumnsView { columns, flow: None }))
+                    .map(|columns| Rc::new(super::columns::ColumnsView::new(columns)))
                     .map_err(|(reason, place)| {
                         self.at(reason, &format!("/properties/columns{place}"))
                     })
@@ -2440,6 +2436,10 @@ impl<'a> Builder<'a> {
 
                 node.numbered = node.children.iter().any(|child| child.numbered);
                 node.window_end = node.children.len();
+                // A block that spans the columns divides them into rows around it.
+                if node.columns.is_some() {
+                    super::columns::split_at_spanners(&mut node);
+                }
             }
         }
 

@@ -69,6 +69,21 @@ enum Cut {
     Text { kept: usize },
     /// The view's own children are cut `available` points below its top.
     View { available: f32, plan: Plan },
+    /// A columns view's content is filled into columns as tall as the room the page leaves.
+    Columns(Box<ColumnsCut>),
+}
+
+/// The cut of a columns view across pages, as Chromium prints one (CSS Multi-column §8.1):
+/// the columns are filled to the room left on the page, first to last, and the content they
+/// cannot hold goes on in a new row of columns on the next page. Only that last row is
+/// balanced, when the view is laid out there.
+struct ColumnsCut {
+    /// Points from the top of the view to the cut.
+    available: f32,
+    /// The columns that stay, placed in the view: none when the room holds nothing.
+    pieces: Vec<Node>,
+    /// The content the columns cannot hold, laid out.
+    rest: Option<Node>,
 }
 
 /// Why a plan decided the fate of one child, kept only during an inspected render.
@@ -135,6 +150,7 @@ impl Plan {
                     Fate::Stays => has_content(child),
                     Fate::Repeats | Fate::MovesOn { .. } => false,
                     Fate::Cut(Cut::Text { kept }) => *kept > 0,
+                    Fate::Cut(Cut::Columns(cut)) => !cut.pieces.is_empty(),
                     Fate::Cut(Cut::View { plan, .. }) => plan
                         .fates
                         .iter()
@@ -266,6 +282,7 @@ fn has_content(node: &Node) -> bool {
 fn kept_has_content(node: &Node, cut: &Cut) -> bool {
     match cut {
         Cut::Text { kept } => *kept > 0,
+        Cut::Columns(cut) => !cut.pieces.is_empty(),
         Cut::View { plan, .. } => {
             plan.keeps_nothing()
                 || !plan.repeated_after.is_empty()
@@ -311,7 +328,7 @@ fn keeps_every_child(view: &Node, cut: &Cut) -> bool {
         Fate::Stays | Fate::Repeats => true,
         Fate::Cut(Cut::Text { kept }) => *kept >= child.lines.len(),
         Fate::Cut(cut @ Cut::View { .. }) => keeps_every_child(child, cut),
-        Fate::MovesOn { .. } => false,
+        Fate::Cut(Cut::Columns(_)) | Fate::MovesOn { .. } => false,
     };
 
     plan.fates.len() >= view.children.len()
@@ -398,10 +415,68 @@ fn should_break(child: &Node, height: f32, content_before: bool) -> bool {
     (child.page_break && content_before) || (height < bottom && !splits(child))
 }
 
-/// Whether a node may be cut across pages. A columns view moves on whole for now: its columns
-/// are filled and balanced on one page.
+/// Whether a node may be cut across pages. A columns view is cut at any height, from the
+/// content the pass that laid it out kept ([`plan_columns`]).
 fn splits(child: &Node) -> bool {
-    child.wrap && child.columns.is_none()
+    child.wrap && child.columns.as_deref().is_none_or(|columns| columns.laid.is_some())
+}
+
+/// Whether a columns view with no set height holds more columns than it has: its forced breaks
+/// made them. In print, they go on in a new row on the next page (CSS Multi-column §8.2).
+fn overflows_columns(view: &Node) -> bool {
+    let Some(columns) = view.columns.as_deref().filter(|columns| columns.laid.is_some()) else {
+        return false;
+    };
+    !has_set_height(view) && view.children.len() > super::columns::used_in(view, columns).0
+}
+
+fn has_set_height(node: &Node) -> bool {
+    matches!(node.style.height, Some(Length::Points(_) | Length::Fraction(_)))
+}
+
+/// The cut of a columns view whose top is `height` points above the cut in its parent, or that
+/// holds more columns than it has: its content, kept laid out by the pass, filled into columns
+/// as tall as the room left, by the same cut as a page's, through [`super::columns::fill`].
+/// `content_area` is the height of an empty page. When something flows on the page before the
+/// view (`can_move`) and the room holds none of its content (a line, the orphans of a
+/// paragraph, a block kept together that fits an empty page), no column is filled: the view
+/// moves on whole, as a paragraph does.
+fn plan_columns(view: &Node, height: f32, content_area: f32, can_move: bool) -> Cut {
+    let frame = &view.frame;
+    let available = height - frame.top;
+    let room = (available - frame.padding[TOP] - frame.border[TOP]).max(0.0);
+    let cut = |pieces, rest| Cut::Columns(Box::new(ColumnsCut { available, pieces, rest }));
+    let Some((columns, laid)) = view
+        .columns
+        .as_deref()
+        .and_then(|columns| columns.laid.as_ref().map(|laid| (columns, laid)))
+    else {
+        return cut(Vec::new(), None);
+    };
+
+    if can_move {
+        let first = plan_cut(
+            room,
+            content_area,
+            &laid.children,
+            laid.children.len(),
+            (true, false),
+            laid.style.display,
+        );
+        if !first.keeps_content(&laid.children) {
+            return cut(Vec::new(), None);
+        }
+    }
+
+    let (count, column, gap) = super::columns::used_in(view, columns);
+    let (pieces, rest) = super::columns::fill(laid.clone(), count, room);
+    let mut pieces = super::columns::place(pieces, column, gap);
+    for piece in &mut pieces {
+        piece.frame.left += frame.padding[LEFT] + frame.border[LEFT];
+        piece.frame.top += frame.padding[TOP] + frame.border[TOP];
+    }
+
+    cut(pieces, rest)
 }
 
 /// The cut inside a child, and whether text relaxed `orphans` and `widows` to find it.
@@ -417,6 +492,9 @@ fn plan_split(
             let (kept, relaxed) = line_break(child, height, preceding_flow);
 
             (Cut::Text { kept }, relaxed)
+        }
+        Kind::View if child.columns.is_some() => {
+            (plan_columns(child, height, content_area, preceding_flow), false)
         }
         Kind::View if child.style.display == Display::Grid && child.table_grid.is_none() => {
             (plan_grid(child, height, content_area, preceding_flow, content_before), false)
@@ -774,7 +852,9 @@ fn plan_fits(
             return plan;
         }
 
-        if height + SAFETY_THRESHOLD < top + node_height {
+        if height + SAFETY_THRESHOLD < top + node_height
+            || (child.columns.is_some() && overflows_columns(child))
+        {
             let can_move = preceding_flow || page_has_flow;
             if child.keep_together && node_height <= content_area + SAFETY_THRESHOLD && can_move {
                 plan.note(index, Reason::KeepTogether, remaining, node_height);
@@ -784,6 +864,19 @@ fn plan_fits(
             }
             let (cut, relaxed) =
                 plan_split(child, height, content_area, can_move, page_has_content);
+
+            // Columns that hold all their content in the room left stay as they are: their
+            // balanced height passed the cut by less than balancing's precision.
+            if matches!(&cut, Cut::Columns(columns) if columns.rest.is_none()
+                && !columns.pieces.is_empty() && !has_set_height(child))
+            {
+                plan.note(index, Reason::ViewChildren, remaining, node_height);
+                plan.fates.push(Fate::Stays);
+                page_has_flow = true;
+                page_has_content |= flows(child);
+
+                continue;
+            }
 
             // Every child stays: only the view's own bottom padding and border reach past the
             // cut. Chromium does not start a fragment for that edge alone; a piece holding no
@@ -803,7 +896,9 @@ fn plan_fits(
             // line, or a view whose children all move on, but for a header row that keeps with
             // them. Cutting it would leave an empty piece on this page and drop its top padding
             // and border on the next.
-            let emptied = (can_move && matches!(&cut, Cut::Text { kept: 0 }))
+            let emptied = (can_move
+                && matches!(&cut, Cut::Text { kept: 0 } | Cut::Columns(_)
+                    if !kept_has_content(child, &cut)))
                 || (!child.children.is_empty()
                     && matches!(&cut, Cut::View { plan, .. } if plan.keeps_nothing()))
                 || keeps_only_leading_repeats(child, &cut);
@@ -845,7 +940,9 @@ fn plan_fits(
                         );
                     }
                 }
-                Cut::View { .. } => plan.note(index, Reason::ViewChildren, remaining, node_height),
+                Cut::View { .. } | Cut::Columns(_) => {
+                    plan.note(index, Reason::ViewChildren, remaining, node_height)
+                }
             }
             plan.fates.push(Fate::Cut(cut));
             page_has_flow = true;
@@ -1013,6 +1110,8 @@ fn shapes(plan: &Plan, nodes: &VecDeque<Node>) -> Vec<Shape> {
                 available: *available,
                 children: shapes(plan, &child.children),
             },
+            // Columns do not nest: no columns view is cut inside a column.
+            Fate::Cut(Cut::Columns(_)) => Shape::Stays,
         })
         .collect()
 }
@@ -1232,6 +1331,53 @@ fn cut_view_unlaid(mut node: Node, available: f32, plan: Plan) -> (Node, Node) {
     (staying, node)
 }
 
+/// Carries out the cut of a columns view across pages ([`ColumnsCut`]): the part that stays
+/// holds the columns filled to the room left, which every later layout of it keeps as they
+/// are; the part that moves on is a columns view of the content they could not hold, laid out
+/// again on the next page, open at the top. A view with a set height takes what it has left of
+/// it there, as a view cut across pages does.
+fn cut_columns(mut view: Node, cut: ColumnsCut) -> (Node, Node) {
+    let ColumnsCut { available, pieces, rest } = cut;
+    let property = view.columns.take().expect("a columns view").columns.clone();
+    let remaining = view.frame.height - available;
+    // The columns the pass balanced are made again, or not at all.
+    view.children.clear();
+
+    let mut staying = view.clone();
+    open_bottom(&mut staying);
+    // A view whose height sizes its content box is given the height of that box.
+    let (frame, content_box) = (view.frame, view.style.content_box);
+    let edge = |side: usize| {
+        if content_box { frame.padding[side] + frame.border[side] } else { 0.0 }
+    };
+    staying.style.height = Some(Length::Points((available - edge(TOP)).max(0.0)));
+    staying.columns = Some(Rc::new(super::columns::ColumnsView {
+        filled: true,
+        ..super::columns::ColumnsView::new(property.clone())
+    }));
+    staying.children = pieces.into();
+    staying.child_scan = ChildScan::of(&staying.children, &staying.style);
+    staying.window_end = staying.children.len();
+    super::float::recount(&mut staying);
+
+    open_top(&mut view);
+    if has_set_height(&view) {
+        view.style.height = Some(Length::Points((remaining - edge(BOTTOM)).max(0.0)));
+    }
+    let mut flow = rest.unwrap_or_else(|| super::columns::flow_of(&mut view.clone()));
+    // A margin at the cut is dropped on the next page, unless a forced break made the cut.
+    drop_margins_at_cut(&mut flow);
+    view.columns = Some(Rc::new(super::columns::ColumnsView {
+        flow: Some(flow),
+        ..super::columns::ColumnsView::new(property)
+    }));
+    view.child_scan = ChildScan::of(&view.children, &view.style);
+    view.window_end = 0;
+    super::float::recount(&mut view);
+
+    (staying, view)
+}
+
 /// Reports the decisions of a plan on one level: the first child that flows and does not stay
 /// whole, and every relaxed rule and overflowing child. The children below the cut move on only
 /// because the cut is above them, and the `fixed` ones repeat; neither is a decision. A child out
@@ -1326,6 +1472,12 @@ fn apply_plan(
                 staying.push_back(kept);
                 moving.push(rest);
             }
+            Fate::Cut(Cut::Columns(cut)) => {
+                let (kept, rest) = cut_columns(child, *cut);
+
+                staying.push_back(kept);
+                moving.push(rest);
+            }
         }
     }
 
@@ -1389,6 +1541,13 @@ fn kept_footnotes(
     }
     match cut {
         Some(Cut::View { plan, .. }) => plan_footnotes(plan, &node.children, top, seen, calls),
+        // The calls in the columns that stay, filled to the room left, not in those the pass
+        // balanced.
+        Some(Cut::Columns(cut)) => {
+            for piece in &cut.pieces {
+                kept_footnotes(piece, None, top, seen, calls);
+            }
+        }
         _ => {
             for child in &node.children {
                 kept_footnotes(child, None, top, seen, calls);
@@ -4279,5 +4438,325 @@ mod tests {
                 .any(|finding| finding["pointer"] == json!("/children/0/children/1/children/1")),
             "{report}"
         );
+    }
+
+    /// `children` in a columns view named `cols` with `columns`, on [`pages`]' LETTER page: 548
+    /// points wide, so two columns 20 points apart are 264 points wide, from 32 and 316.
+    fn columns_view(columns: Value, children: Vec<Value>) -> Value {
+        node("view", json!({ "id": "cols", "columns": columns }), children)
+    }
+
+    /// `count` one-line texts named `prefix0`, `prefix1`, ...
+    fn column_lines(prefix: &str, count: usize) -> Vec<Value> {
+        (0..count)
+            .map(|index| {
+                named_text(&format!("{prefix}{index}"), json!({}), &format!("Line {prefix}{index}"))
+            })
+            .collect()
+    }
+
+    /// Where the parts of the node named `id` are: page, column (of two 264 points wide, 20
+    /// apart, from 32), top and bottom.
+    fn column_spots(laid: &[LaidPage], id: &str) -> Vec<(usize, usize, f32, f32)> {
+        laid.iter()
+            .enumerate()
+            .flat_map(|(index, page)| {
+                pieces(page, id).into_iter().map(move |(node, left, top)| {
+                    let column = ((left - 32.0) / 284.0).round() as usize;
+                    (index, column, top, top + node.frame.height)
+                })
+            })
+            .collect()
+    }
+
+    /// The one part of each line, in order.
+    fn line_spots(laid: &[LaidPage], prefix: &str, count: usize) -> Vec<(usize, usize, f32, f32)> {
+        (0..count)
+            .map(|index| {
+                let spots = column_spots(laid, &format!("{prefix}{index}"));
+                assert_eq!(spots.len(), 1, "{prefix}{index}: {spots:?}");
+                spots[0]
+            })
+            .collect()
+    }
+
+    /// The lines read down then across, page after page.
+    fn assert_down_then_across(spots: &[(usize, usize, f32, f32)]) {
+        for pair in spots.windows(2) {
+            let ((page, column, top, _), (next_page, next_column, next_top, _)) =
+                (pair[0], pair[1]);
+            assert!(
+                (page, column) < (next_page, next_column)
+                    || ((page, column) == (next_page, next_column) && top < next_top),
+                "{spots:?}"
+            );
+        }
+    }
+
+    /// How many lines each column of a page holds.
+    fn per_column(spots: &[(usize, usize, f32, f32)], page: usize) -> Vec<usize> {
+        let mut counts = vec![0; 2];
+        for (_, column, _, _) in spots.iter().filter(|spot| spot.0 == page) {
+            counts[*column] += 1;
+        }
+        counts
+    }
+
+    #[test]
+    fn columns_fill_the_page_and_continue_on_the_next() {
+        let laid =
+            pages(vec![columns_view(json!({ "count": 2, "gap": 20 }), column_lines("l", 200))]);
+        let spots = line_spots(&laid, "l", 200);
+        let line = spots[0].3 - spots[0].2;
+
+        assert!(laid.len() >= 2, "{} pages", laid.len());
+        assert_down_then_across(&spots);
+        // Each column of the first page is filled to the foot of the page, and no line passes it.
+        for column in 0..2 {
+            let bottom = spots
+                .iter()
+                .filter(|spot| spot.0 == 0 && spot.1 == column)
+                .map(|spot| spot.3)
+                .fold(0.0, f32::max);
+            assert!(bottom <= 760.01 && bottom > 760.0 - line, "column {column}: {bottom}");
+        }
+        assert!(spots.iter().all(|spot| spot.3 <= 760.01), "{spots:?}");
+        // The rest starts at the top of the next page, in its first column.
+        let next = spots.iter().find(|spot| spot.0 == 1).expect("a line on the second page");
+        assert_eq!(next.1, 0, "{next:?}");
+        assert!((next.2 - 32.0).abs() < 0.01, "{next:?}");
+    }
+
+    #[test]
+    fn the_last_page_of_columns_is_balanced() {
+        let laid =
+            pages(vec![columns_view(json!({ "count": 2, "gap": 20 }), column_lines("l", 150))]);
+        let spots = line_spots(&laid, "l", 150);
+        let last = laid.len() - 1;
+
+        assert!(last >= 1, "{} pages", laid.len());
+        assert_down_then_across(&spots);
+        let counts = per_column(&spots, last);
+        assert!(counts[0] > 0 && counts[1] > 0, "{counts:?}");
+        assert!(counts[0].abs_diff(counts[1]) <= 1, "{counts:?}");
+        // The pages before the last are filled, not balanced: both columns reach the foot.
+        let line = spots[0].3 - spots[0].2;
+        let first = per_column(&spots, 0);
+        assert_eq!(first[0], first[1], "{first:?}");
+        assert!(first[0] as f32 * line > 728.0 - line, "{first:?}");
+    }
+
+    #[test]
+    fn columns_starting_low_on_a_page_use_the_room_left() {
+        let columns = || columns_view(json!({ "count": 2, "gap": 20 }), column_lines("l", 40));
+        let laid = pages(vec![filler(628.0), columns()]);
+        let spots = line_spots(&laid, "l", 40);
+        let line = spots[0].3 - spots[0].2;
+        let room = (100.0 / line).floor() as usize;
+
+        assert_down_then_across(&spots);
+        // The columns start under the filler and fill the 100 points left in both columns.
+        assert_eq!((spots[0].0, spots[0].1), (0, 0), "{spots:?}");
+        assert!((spots[0].2 - 660.0).abs() < 0.01, "{spots:?}");
+        assert_eq!(per_column(&spots, 0), vec![room, room], "{spots:?}");
+        assert!(spots.iter().all(|spot| spot.3 <= 760.01), "{spots:?}");
+        // What is left is balanced on the next page.
+        let counts = per_column(&spots, 1);
+        assert_eq!(counts[0] + counts[1], 40 - 2 * room, "{counts:?}");
+        assert!(counts[0].abs_diff(counts[1]) <= 1, "{counts:?}");
+
+        // Less room than a line: the columns move on whole, as a paragraph would.
+        let laid = pages(vec![filler(722.0), columns()]);
+        let spots = line_spots(&laid, "l", 40);
+        assert_eq!((spots[0].0, spots[0].1), (1, 0), "{spots:?}");
+        assert!((spots[0].2 - 32.0).abs() < 0.01, "{spots:?}");
+    }
+
+    #[test]
+    fn a_spanning_block_splits_the_columns_in_two_rows() {
+        let mut children = column_lines("a", 4);
+        children.push(node(
+            "text",
+            json!({ "id": "span", "columnSpan": "all", "style": { "fontSize": 10 } }),
+            vec![json!("A heading across the columns")],
+        ));
+        children.extend(column_lines("b", 4));
+        let laid = pages(vec![columns_view(json!({ "count": 2, "gap": 20 }), children)]);
+        let before = line_spots(&laid, "a", 4);
+        let after = line_spots(&laid, "b", 4);
+        let (span, left, top) = pieces(&laid[0], "span")[0];
+
+        assert_eq!(laid.len(), 1);
+        // Above the block, the content before it is balanced: two lines in each column.
+        assert_eq!(before.iter().map(|spot| spot.1).collect::<Vec<_>>(), [0, 0, 1, 1]);
+        assert!((before[0].2 - 32.0).abs() < 0.01 && (before[2].2 - 32.0).abs() < 0.01);
+        // The block takes the whole width, under the first row.
+        assert!((left - 32.0).abs() < 0.01 && (span.frame.width - 548.0).abs() < 0.01);
+        assert!((top - before[1].3).abs() < 0.01, "{top} {before:?}");
+        // Under it, the content after it is balanced in a row of its own.
+        assert_eq!(after.iter().map(|spot| spot.1).collect::<Vec<_>>(), [0, 0, 1, 1]);
+        let bottom = top + span.frame.height;
+        assert!((after[0].2 - bottom).abs() < 0.01 && (after[2].2 - bottom).abs() < 0.01);
+        // The view named `cols` is still one box holding all three.
+        let (cols, _, cols_top) = pieces(&laid[0], "cols")[0];
+        assert!((cols_top - 32.0).abs() < 0.01);
+        assert!((cols.frame.height - (after[1].3 - 32.0)).abs() < 0.01, "{}", cols.frame.height);
+    }
+
+    #[test]
+    fn a_footnote_called_in_a_column_goes_to_the_page_once() {
+        let called = |id: &str, note: &str| {
+            let body = node("text", json!({}), vec![json!(note)]);
+            let call =
+                node("text", json!({ "footnoteCall": "*", "footnoteBlock": false }), vec![body]);
+            node(
+                "text",
+                json!({ "id": id, "style": { "fontSize": 10 } }),
+                vec![json!("Called"), call],
+            )
+        };
+        let mut lines = column_lines("l", 200);
+        lines[100] = called("first", "The first note.");
+        lines[190] = called("second", "The second note.");
+        let area = node(
+            "view",
+            json!({ "fixed": true, "footnoteArea": true, "style": { "position": "absolute" } }),
+            vec![],
+        );
+        let laid = pages(vec![area, columns_view(json!({ "count": 2, "gap": 20 }), lines)]);
+
+        /// The pages that show a text holding `text`, once for each time they show it.
+        fn shown(laid: &[LaidPage], text: &str) -> Vec<usize> {
+            fn walk(node: &Node, text: &str, page: usize, found: &mut Vec<usize>) {
+                if let Some(block) = node.text.as_ref().filter(|_| !node.lines.is_empty())
+                    && block.spans().iter().any(|span| span.text.contains(text))
+                {
+                    found.push(page);
+                }
+                for child in &node.children {
+                    walk(child, text, page, found);
+                }
+            }
+            let mut found = Vec::new();
+            for (index, page) in laid.iter().enumerate() {
+                walk(&page.node, text, index, &mut found);
+            }
+            found
+        }
+
+        assert!(laid.len() >= 2, "{} pages", laid.len());
+        for (id, note) in [("first", "The first note."), ("second", "The second note.")] {
+            let call = column_spots(&laid, id);
+            assert_eq!(call.len(), 1, "{id}: {call:?}");
+            assert_eq!(shown(&laid, note), vec![call[0].0], "{id}: {call:?}");
+        }
+        // The first call is on the first page and the second on a later one.
+        assert_eq!(column_spots(&laid, "first")[0].0, 0);
+        assert!(column_spots(&laid, "second")[0].0 > 0);
+    }
+
+    #[test]
+    fn a_forced_break_in_columns_starts_the_next_column() {
+        let broken = |id: &str| {
+            node(
+                "text",
+                json!({ "id": id, "break": true, "style": { "fontSize": 10 } }),
+                vec![json!(id)],
+            )
+        };
+        let line = |id: &str| named_text(id, json!({}), id);
+
+        // A break starts the next column, on the same page.
+        let laid = pages(vec![columns_view(
+            json!({ "count": 2, "gap": 20 }),
+            vec![line("a"), line("a2"), broken("b"), line("c")],
+        )]);
+        assert_eq!(laid.len(), 1);
+        assert_eq!(column_spots(&laid, "a2")[0].1, 0);
+        assert_eq!(column_spots(&laid, "b")[0].1, 1);
+        assert_eq!(column_spots(&laid, "c")[0].1, 1);
+
+        // More breaks than columns: in print, the columns go on in a new row on the next page.
+        let laid = pages(vec![columns_view(
+            json!({ "count": 2, "gap": 20 }),
+            vec![line("a"), broken("b"), broken("c"), broken("d")],
+        )]);
+        let at = |id: &str| {
+            let spots = column_spots(&laid, id);
+            assert_eq!(spots.len(), 1, "{id}: {spots:?}");
+            (spots[0].0, spots[0].1)
+        };
+        assert_eq!([at("a"), at("b"), at("c"), at("d")], [(0, 0), (0, 1), (1, 0), (1, 1)]);
+        let (_, _, top, _) = column_spots(&laid, "c")[0];
+        assert!((top - 32.0).abs() < 0.01, "{top}");
+    }
+
+    #[test]
+    fn a_columns_view_with_a_set_height_goes_on_with_the_height_left() {
+        let view = node(
+            "view",
+            json!({ "id": "cols", "columns": { "count": 2, "gap": 20, "fill": "auto" },
+                    "style": { "height": 300 } }),
+            column_lines("l", 40),
+        );
+        let laid = pages(vec![filler(628.0), view]);
+        let heights: Vec<(usize, f32)> = laid
+            .iter()
+            .enumerate()
+            .flat_map(|(index, page)| {
+                pieces(page, "cols").into_iter().map(move |(node, _, _)| (index, node.frame.height))
+            })
+            .collect();
+        let spots = line_spots(&laid, "l", 40);
+
+        // A hundred points of it on the first page, and the two hundred left on the next.
+        assert_eq!(heights.len(), 2, "{heights:?}");
+        assert!((heights[0].1 - 100.0).abs() < 0.01 && heights[0].0 == 0, "{heights:?}");
+        assert!((heights[1].1 - 200.0).abs() < 0.01 && heights[1].0 == 1, "{heights:?}");
+        assert_down_then_across(&spots);
+        // Filled first to last on the next page too: its first column reaches its foot.
+        let line = spots[0].3 - spots[0].2;
+        assert_eq!(per_column(&spots, 1)[0], (200.0 / line).floor() as usize, "{spots:?}");
+    }
+
+    #[test]
+    fn a_heading_kept_with_columns_that_move_on_moves_with_them() {
+        let heading = node(
+            "text",
+            json!({ "id": "heading", "keepWithNext": true, "style": { "fontSize": 10 } }),
+            vec![json!("Heading")],
+        );
+        let columns = columns_view(json!({ "count": 2, "gap": 20 }), column_lines("l", 10));
+        let laid = pages(vec![filler(715.0), heading, columns]);
+        let heading = column_spots(&laid, "heading");
+        let first = line_spots(&laid, "l", 10)[0];
+
+        assert_eq!(heading.len(), 1);
+        assert_eq!(heading[0].0, 1, "{heading:?}");
+        assert_eq!(first.0, 1, "{first:?}");
+        assert!((first.2 - heading[0].3).abs() < 0.01, "{first:?} {heading:?}");
+    }
+
+    #[test]
+    fn no_column_reaches_past_the_columns_it_is_in() {
+        // Paragraphs with a bottom margin, balanced on one page and cut across two: the margin
+        // after the last one is not part of any column.
+        for count in [6, 120] {
+            let paragraphs = (0..count)
+                .map(|index| {
+                    named_text(&format!("p{index}"), json!({ "marginBottom": 6 }), "Paragraph")
+                })
+                .collect();
+            let page = node(
+                "page",
+                json!({ "size": "LETTER", "style": { "padding": 32 } }),
+                vec![columns_view(json!({ "count": 3, "gap": 20 }), paragraphs)],
+            );
+            let document = node("document", json!({}), vec![page]);
+            let report = crate::layout::check_layout(Some(&document), None, &LIMITS);
+            let findings = report["diagnostics"].as_array().expect("diagnostics");
+
+            assert!(findings.is_empty(), "{count}: {report}");
+        }
     }
 }
