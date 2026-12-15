@@ -216,7 +216,7 @@ fn is_numeric(token: &str) -> bool {
 }
 
 /// Whether the native style reads `text` as a color: it uses the same parser.
-fn is_color(text: &str) -> bool {
+pub fn is_color(text: &str) -> bool {
     csscolorparser::parse(text.trim()).is_ok()
 }
 

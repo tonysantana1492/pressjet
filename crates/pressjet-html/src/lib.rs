@@ -3,14 +3,15 @@
 //!
 //! The compiler reads what print templates use: the CSS cascade with the browser defaults,
 //! block flow with collapsing margins, inline formatting, flexbox, CSS grid on the engine's grid,
-//! lists with their markers, tables with repeated header rows, `position`, `@page` size, margins
-//! and margin boxes with page counters, `@font-face`, `@media print`, `text-align: justify`,
-//! `orphans`, `widows` and the `break-*` properties. What it cannot honour it reports as a
-//! diagnostic and leaves out, as a browser ignores what it does not know; a missing image or a
-//! font without a fallback stops it.
+//! multi-column layout on the engine's columns, lists with their markers, tables with repeated
+//! header rows, `position`, `@page` size, margins and margin boxes with page counters,
+//! `@font-face`, `@media print`, `text-align: justify`, `orphans`, `widows` and the `break-*`
+//! properties. What it cannot honour it reports as a diagnostic and leaves out, as a browser
+//! ignores what it does not know; a missing image or a font without a fallback stops it.
 
 mod build;
 mod chart;
+mod columns;
 mod counters;
 mod css;
 mod diagnostics;
@@ -815,10 +816,19 @@ fn compile_within(
         }
     }
     let floats = float::any(&computed);
+    let places = columns::places(&elements, &computed, &declared);
     let contexts: Vec<bool> = computed
         .iter()
         .zip(&declared)
-        .map(|(style, declared)| floats && float::makes_context(style, declared))
+        .enumerate()
+        .map(|(index, (style, declared))| {
+            floats
+                && (float::makes_context(style, declared)
+                    // Columns hold their floats, and sit beside those around them.
+                    || places.as_ref().is_some_and(|places| {
+                        places[index].container != columns::Container::None
+                    }))
+        })
         .collect();
     let mut context = Context {
         elements: &elements,
@@ -833,6 +843,7 @@ fn compile_within(
         clears_floats: &clears_floats,
         floats,
         contexts: &contexts,
+        places: places.as_deref(),
         running: &running,
         dynamic_running,
         notes: &notes,
@@ -862,8 +873,21 @@ fn compile_within(
         Vec::new()
     };
     context.root_size *= body_scale;
-    let content = body.and_then(|index| context.block(index)).map(|(content, _)| content);
+    let mut content = body.and_then(|index| context.block(index)).map(|(content, _)| content);
     context.root_size = root_size;
+    // The root has no box of its own here: its columns are a view around the body's.
+    if let Some(root) = html_index
+        && places
+            .as_ref()
+            .is_some_and(|places| places[root].container == columns::Container::Columns)
+        && let Some(body) = content.take()
+    {
+        let style = Map::from_iter([("style".into(), json!({ "display": "block" }))]);
+        let mut columned = build::node("view", style, vec![body]);
+
+        context.set_columns(root, &mut columned);
+        content = Some(columned);
+    }
 
     let mut sources = if named {
         content.map_or_else(
@@ -5130,5 +5154,518 @@ mod tests {
         let (body, _) = compiled("<p>x</p>");
 
         assert_eq!(body["layout"]["properties"]["lineMetrics"], json!("pixel"));
+    }
+
+    /// The one view with `columns` of a body.
+    fn columns_view(body: &Value) -> &Value {
+        let views = all(body, &|node| node["properties"].get("columns").is_some());
+        assert_eq!(views.len(), 1, "{body}");
+        views[0]
+    }
+
+    /// The `columns` a `<div>` with two paragraphs and this style compiles to, with the
+    /// diagnostics.
+    fn columns_of(style: &str) -> (Value, Vec<String>) {
+        let (body, codes) =
+            compiled(&format!("<div style='font-size:10pt; {style}'><p>One.</p><p>Two.</p></div>"));
+        let views = all(&body, &|node| node["properties"].get("columns").is_some());
+        assert!(views.len() <= 1, "{body}");
+        (views.first().map_or(Value::Null, |view| view["properties"]["columns"].clone()), codes)
+    }
+
+    #[test]
+    fn column_count_compiles_to_columns() {
+        let (body, codes) = compiled(
+            "<div style='column-count:3; column-gap:24px; padding:4pt'><p>One.</p><p>Two.</p></div>",
+        );
+        let view = columns_view(&body);
+        assert_eq!(view["type"], "view");
+        assert_eq!(view["properties"]["columns"], json!({ "count": 3, "gap": 18.0 }));
+        assert_eq!(view["properties"]["style"]["paddingTop"], 4.0);
+        assert_eq!(view["children"].as_array().map(Vec::len), Some(2));
+        assert!(codes.is_empty(), "{codes:?}");
+
+        // `normal` is one em of the element's own font, which the engine leaves by itself.
+        assert_eq!(columns_of("column-count:2; column-gap:normal").0, json!({ "count": 2 }));
+        assert_eq!(columns_of("column-count:2; gap:1pt 2em").0, json!({ "count": 2, "gap": 20.0 }));
+        // One column is a multi-column container too, and a width alone makes one.
+        assert_eq!(columns_of("column-count:1").0, json!({ "count": 1 }));
+        assert_eq!(columns_of("column-width:150px").0, json!({ "width": 112.5 }));
+        assert_eq!(
+            columns_of("column-count:2; column-fill:auto; height:90pt").0,
+            json!({ "count": 2, "fill": "auto" })
+        );
+        assert_eq!(columns_of("column-count:2; column-fill:balance").0, json!({ "count": 2 }));
+    }
+
+    #[test]
+    fn the_columns_shorthand_reads_count_and_width_in_any_order() {
+        let both = json!({ "count": 3, "width": 75.0 });
+
+        for value in ["3 100px", "100px 3", "  100PX   3 "] {
+            assert_eq!(columns_of(&format!("columns:{value}")).0, both, "{value}");
+        }
+        for value in ["3", "auto 3", "3 auto"] {
+            assert_eq!(columns_of(&format!("columns:{value}")).0, json!({ "count": 3 }), "{value}");
+        }
+        for value in ["100px", "auto 100px", "100px auto"] {
+            assert_eq!(
+                columns_of(&format!("columns:{value}")).0,
+                json!({ "width": 75.0 }),
+                "{value}"
+            );
+        }
+        for value in ["auto", "auto auto", "initial", "inherit"] {
+            assert_eq!(columns_of(&format!("columns:{value}")).0, Value::Null, "{value}");
+        }
+        // The shorthand resets the longhand it does not name, and reads a custom property.
+        assert_eq!(columns_of("column-width:9pt; columns:2").0, json!({ "count": 2 }));
+        assert_eq!(columns_of("--c:100px 3; columns:var(--c)").0, both);
+        assert_eq!(columns_of("--n:3; column-count:var(--n)").0, json!({ "count": 3 }));
+        assert_eq!(columns_of("--n:x; column-count:var(--n)").0, Value::Null);
+    }
+
+    /// A declaration that is not CSS is ignored, so an earlier one stands, as in Chromium.
+    #[test]
+    fn column_values_that_are_not_css_are_ignored() {
+        for value in ["0", "-1", "2.5", "3.0", "1e1", "abc", "3 4", "NaN", "none"] {
+            let (columns, codes) = columns_of(&format!("column-count:2; column-count:{value}"));
+            assert_eq!(columns, json!({ "count": 2 }), "{value}");
+            assert!(codes.is_empty(), "{value}: {codes:?}");
+        }
+        for value in ["-5px", "10", "50%", "NaNpx", "normal", "1px 2px"] {
+            let (columns, _) = columns_of(&format!("column-width:9pt; column-width:{value}"));
+            assert_eq!(columns, json!({ "width": 9.0 }), "{value}");
+        }
+        for value in ["3 4", "9pt 9pt", "auto auto auto", "0 100px", "3 -1px", "none", "3 inherit"]
+        {
+            let (columns, _) = columns_of(&format!("columns:2; columns:{value}"));
+            assert_eq!(columns, json!({ "count": 2 }), "{value}");
+        }
+        for value in ["-1px solid", "1px solid foo", "1px solid red blue", "auto solid", "1px fff"]
+        {
+            let (columns, _) = columns_of(&format!(
+                "column-count:2; column-rule:1pt dotted #123456; column-rule:{value}"
+            ));
+            assert_eq!(columns, json!({ "count": 2, "rule": "1 dotted #123456" }), "{value}");
+        }
+        for value in ["-1pt", "auto", "3"] {
+            let (columns, _) = columns_of(&format!("column-count:2; column-gap:{value}"));
+            assert_eq!(columns, json!({ "count": 2 }), "{value}");
+        }
+        // The older names of the breaks do not take the values of columns.
+        let (body, _) = compiled(
+            "<div style='column-count:2'><p>One.</p><p style='page-break-before:column'>Two.</p></div>",
+        );
+        assert!(text_with(&body, "Two.")["properties"].get("break").is_none());
+    }
+
+    /// A value CSS takes and the engine does not is clamped or left out, and reported: the
+    /// engine never refuses the document for it.
+    #[test]
+    fn column_values_the_engine_does_not_take_are_reported() {
+        for (style, expected, named) in [
+            ("column-count:40", json!({ "count": 32 }), "column-count: 40"),
+            ("column-count:99999999999999", json!({ "count": 32 }), "column-count: 9999"),
+            ("column-count:calc(1 + 1)", json!({ "count": 1 }), "column-count: calc(1 + 1)"),
+            ("column-width:1e9px", json!({ "width": 100_000.0 }), "column-width: 1e9px"),
+            ("column-width:10vw", json!({ "count": 1 }), "column-width: 10vw"),
+            ("columns:3 calc(1px + 1em)", json!({ "count": 3 }), "column-width: calc"),
+            ("column-count:2; column-gap:20%", json!({ "count": 2 }), "column-gap: 20%"),
+            (
+                "column-count:2; column-gap:1e9px",
+                json!({ "count": 2, "gap": 100_000.0 }),
+                "column-gap: 1e9px",
+            ),
+            ("columns:3 / 10em", json!({ "count": 3 }), "column-height"),
+        ] {
+            let (columns, codes) = columns_of(style);
+            assert_eq!(columns, expected, "{style}");
+            assert_eq!(codes.len(), 1, "{style}: {codes:?}");
+            assert!(codes[0].starts_with("ignored_css: "), "{style}: {codes:?}");
+            assert!(codes[0].contains(named), "{style}: {codes:?}");
+        }
+        // A width of nothing is used as 1px (CSS Multi-column §3.4), which is no difference.
+        let (columns, codes) = columns_of("column-width:0");
+        assert_eq!((columns, codes.len()), (json!({ "width": 0.75 }), 0));
+    }
+
+    #[test]
+    fn column_rule_compiles_to_a_border_string() {
+        let rule = |style: &str| {
+            let (columns, codes) = columns_of(&format!("color:#123456; column-count:2; {style}"));
+            (columns["rule"].clone(), codes)
+        };
+
+        for (value, expected) in [
+            ("1px solid #999", json!("0.75 solid #999")),
+            ("dashed red 2pt", json!("2 dashed red")),
+            ("thin dotted currentColor", json!("0.75 dotted #123456")),
+            ("solid", json!("2.25 solid #123456")),
+            ("thick solid rgb(1, 2, 3)", json!("3.75 solid rgb(1, 2, 3)")),
+            ("0 solid", Value::Null),
+            ("1px red", Value::Null),
+            ("none", Value::Null),
+            ("3px hidden", Value::Null),
+        ] {
+            let (found, codes) = rule(&format!("column-rule:{value}"));
+            assert_eq!(found, expected, "{value}");
+            assert!(codes.is_empty(), "{value}: {codes:?}");
+        }
+        assert_eq!(
+            rule("column-rule-style:solid; column-rule-width:4pt; column-rule-color:teal").0,
+            "4 solid teal"
+        );
+        // The styles the engine does not draw are drawn solid, and reported.
+        for line in ["double", "groove", "ridge", "inset", "outset"] {
+            let (found, codes) = rule(&format!("column-rule:3pt {line} red"));
+            assert_eq!(found, "3 solid red", "{line}");
+            assert_eq!(codes.len(), 1, "{line}: {codes:?}");
+            assert!(codes[0].contains(&format!("column-rule-style: {line}")), "{codes:?}");
+        }
+        // A color CSS takes and the engine does not read gives way to the text's.
+        let (found, codes) = rule("column-rule:3pt solid color-mix(in srgb, red, blue)");
+        assert_eq!(found, "3 solid #123456");
+        assert!(codes.len() == 1 && codes[0].contains("column-rule-color"), "{codes:?}");
+    }
+
+    #[test]
+    fn column_span_all_compiles() {
+        let (body, codes) = compiled(
+            "<article style='column-count:2'><p>One.</p><h2 style='column-span:all'>Heading</h2>
+             <p>Two.</p></article>",
+        );
+        let view = columns_view(&body);
+        assert_eq!(view["children"][1]["properties"]["columnSpan"], "all");
+        assert_eq!(view["children"][1]["properties"]["role"], "heading");
+        assert!(view["children"][0]["properties"].get("columnSpan").is_none());
+        assert!(codes.is_empty(), "{codes:?}");
+
+        // Only a view or a text spans: an image spans in a block of its own.
+        let (body, _) = compiled(
+            "<div style='column-count:2'><p>One.</p><img src='data:image/png;base64,AAAA' alt='Map'
+             style='display:block; column-span:all'><p>Two.</p></div>",
+        );
+        let image = &columns_view(&body)["children"][1];
+        assert_eq!(image["properties"]["columnSpan"], "all");
+        assert_eq!(image["children"][0]["type"], "image");
+
+        // It means nothing outside columns, on a float, an absolute or an inline element.
+        for html in [
+            "<h2 style='column-span:all'>Alone</h2>",
+            "<div style='column-count:2'><p>One.</p><h2 style='column-span:all; float:left'>H</h2></div>",
+            "<div style='column-count:2'><p>One.</p><h2 style='column-span:all; position:absolute'>H</h2></div>",
+            "<div style='column-count:2'><p>One <b style='column-span:all'>bold</b>.</p></div>",
+        ] {
+            let (body, codes) = compiled(html);
+            assert!(!body.to_string().contains("olumnSpan"), "{body}");
+            assert!(codes.is_empty(), "{codes:?}");
+        }
+    }
+
+    /// Only a child of the columns spans in the engine. One deeper stays in its column, and is
+    /// reported where CSS would have it span.
+    #[test]
+    fn a_nested_column_span_stays_in_its_column_and_says_so() {
+        for wrapper in ["", "padding:4pt", "position:relative"] {
+            let (body, codes) = compiled(&format!(
+                "<div style='column-count:2'><p>One.</p><div style='{wrapper}'><p>Two.</p>
+                 <h2 id='terms' style='column-span:all'>Heading</h2></div></div>"
+            ));
+            assert!(!body.to_string().contains("olumnSpan"), "{body}");
+            assert_eq!(codes.len(), 1, "{codes:?}");
+            assert!(codes[0].starts_with("html-multicol-span-nested: "), "{codes:?}");
+            assert!(codes[0].contains("<h2 id=\"terms\">"), "{codes:?}");
+        }
+        // In a formatting context of its own it does not span in a browser either.
+        for wrapper in ["display:flow-root", "overflow:hidden", "display:flex", "float:left"] {
+            let (body, codes) = compiled(&format!(
+                "<div style='column-count:2'><p>One.</p><div style='{wrapper}'><p>Two.</p>
+                 <h2 style='column-span:all'>Heading</h2></div></div>"
+            ));
+            assert!(!body.to_string().contains("olumnSpan"), "{body}");
+            assert!(!codes.iter().any(|code| code.contains("span")), "{wrapper}: {codes:?}");
+        }
+    }
+
+    #[test]
+    fn break_before_column_compiles_to_break() {
+        let breaks = |style: &str| {
+            let (body, _) = compiled(&format!(
+                "<div style='column-count:2'><p>One.</p><p style='{style}'>Two.</p><p>Three.</p></div>"
+            ));
+            ["Two.", "Three."].map(|text| text_with(&body, text)["properties"]["break"].clone())
+        };
+        let none = Value::Null;
+
+        assert_eq!(breaks("break-before:column"), [json!(true), none.clone()]);
+        assert_eq!(breaks("break-after:column"), [none.clone(), json!(true)]);
+        assert_eq!(breaks("-webkit-column-break-before:always"), [json!(true), none.clone()]);
+        assert_eq!(breaks("-webkit-column-break-after:always"), [none.clone(), json!(true)]);
+        // `always` is no value of `break-before`, and browsers ignore it.
+        assert_eq!(breaks("break-before:always"), [none.clone(), none]);
+
+        // Outside columns `column` breaks nothing, and the rest is read as ever.
+        let (body, _) = compiled(
+            "<p>One.</p><p style='break-before:column'>Two.</p><p style='break-before:page'>Three.</p>
+             <p style='break-before:always'>Four.</p>",
+        );
+        assert!(text_with(&body, "Two.")["properties"].get("break").is_none());
+        assert_eq!(text_with(&body, "Three.")["properties"]["break"], true);
+        assert_eq!(text_with(&body, "Four.")["properties"]["break"], true);
+    }
+
+    /// No column ends at a block that spans them all, nor after the last content, so a break of
+    /// the column there is none, as in Chromium.
+    #[test]
+    fn a_column_break_beside_a_spanning_block_is_none() {
+        for html in [
+            "<p>One.</p><h2 style='column-span:all; break-before:column'>H</h2><p>Two.</p>",
+            "<p style='break-after:column'>One.</p><h2 style='column-span:all'>H</h2><p>Two.</p>",
+            "<p>One.</p><h2 style='column-span:all; break-after:column'>H</h2><p>Two.</p>",
+            "<p>One.</p><p style='break-after:column'>Two.</p>",
+        ] {
+            let (body, _) =
+                compiled(&format!("<div style='column-count:2'>{html}</div><p>After.</p>"));
+            assert!(
+                all(&body, &|node| node["properties"].get("break").is_some()).is_empty(),
+                "{html}: {body}"
+            );
+        }
+    }
+
+    /// Chromium ignores a page break in columns. So does the compiler, and says so.
+    #[test]
+    fn a_page_break_in_columns_is_ignored_and_reported() {
+        for (style, named) in [
+            ("break-before:page", "break-before: page"),
+            ("break-before:left", "break-before: left"),
+            ("break-before:right", "break-before: right"),
+            ("break-before:recto", "break-before: recto"),
+            ("break-before:verso", "break-before: verso"),
+            ("page-break-before:always", "break-before: page"),
+            ("break-after:page", "break-after: page"),
+            ("break-after:verso", "break-after: verso"),
+            ("page-break-after:always", "break-after: page"),
+        ] {
+            for text in [
+                format!("<p style='{style}'>Two.</p>"),
+                format!("<section><div style='{style}'><p>Two.</p></div></section>"),
+            ] {
+                let (body, codes) = compiled(&format!(
+                    "<div style='column-count:2'><p>One.</p>{text}<p>Three.</p></div><p>After.</p>"
+                ));
+                assert!(
+                    all(&body, &|node| {
+                        node["properties"].get("break").is_some()
+                            || node["properties"].get("breakSide").is_some()
+                    })
+                    .is_empty(),
+                    "{style}: {body}"
+                );
+                assert_eq!(codes.len(), 1, "{style}: {codes:?}");
+                assert!(codes[0].starts_with("html-multicol-page-break: "), "{codes:?}");
+                assert!(codes[0].contains(named), "{style}: {codes:?}");
+            }
+        }
+
+        // The container's own breaks are around it, and a break of the column beside an ignored
+        // one of the page stays.
+        let (body, _) = compiled(
+            "<div style='column-count:2; break-before:page'><p style='break-after:page'>One.</p>
+             <p style='break-before:column'>Two.</p></div>",
+        );
+        assert_eq!(columns_view(&body)["properties"]["break"], true);
+        assert_eq!(text_with(&body, "Two.")["properties"]["break"], true);
+        // What is not printed is not reported.
+        let (_, codes) = compiled(
+            "<div style='column-count:2'><p>One.</p><p style='display:none; break-before:page'>Two.</p></div>",
+        );
+        assert!(codes.is_empty(), "{codes:?}");
+    }
+
+    /// A block that spans the columns stands between rows of them, on the page: a page break
+    /// before it is one, and so are those in its content. One after it is not, in Chromium.
+    #[test]
+    fn a_page_break_before_a_spanning_block_breaks_the_page() {
+        let spanner = |style: &str| {
+            let (body, codes) = compiled(&format!(
+                "<div style='column-count:2'><p>One.</p><h2 style='column-span:all; {style}'>H</h2>
+                 <p>Two.</p></div>"
+            ));
+            let view = columns_view(&body);
+            let properties = &view["children"][1]["properties"];
+
+            assert_eq!(properties["columnSpan"], "all");
+            assert!(view["children"][2]["properties"].get("break").is_none(), "{body}");
+            (properties["break"].clone(), properties["breakSide"].clone(), codes)
+        };
+
+        for (style, side) in [
+            ("break-before:page", Value::Null),
+            ("page-break-before:always", Value::Null),
+            ("break-before:left", json!("left")),
+            ("break-before:verso", json!("left")),
+            ("break-before:right", json!("right")),
+            ("break-before:recto", json!("right")),
+        ] {
+            assert_eq!(spanner(style), (json!("page"), side, Vec::new()), "{style}");
+        }
+        let (forced, _, codes) = spanner("break-after:page");
+        assert_eq!(forced, Value::Null);
+        assert!(
+            codes.len() == 1 && codes[0].starts_with("html-multicol-page-break: "),
+            "{codes:?}"
+        );
+
+        let (body, codes) = compiled(
+            "<div style='column-count:2'><p>One.</p><section style='column-span:all'><p>A</p>
+             <p style='break-before:page'>B</p><p style='break-before:column'>C</p>
+             <p style='break-inside:avoid-page'>D</p><p style='break-inside:avoid-column'>E</p>
+             </section><p>Two.</p></div>",
+        );
+        let get = |text: &str, key: &str| text_with(&body, text)["properties"].get(key).cloned();
+        assert_eq!(get("B", "break"), Some(json!("page")));
+        assert_eq!(get("C", "break"), None);
+        assert_eq!(get("D", "keepTogether"), Some(json!(true)));
+        assert_eq!(get("E", "keepTogether"), None);
+        assert!(codes.is_empty(), "{codes:?}");
+
+        // One deeper in the columns does not span here, so the page does not break there.
+        let (body, codes) = compiled(
+            "<div style='column-count:2'><p>One.</p><div><p>Two.</p>
+             <h2 style='column-span:all; break-before:left'>H</h2></div></div>",
+        );
+        assert!(!body.to_string().contains("\"break"), "{body}");
+        for code in ["html-multicol-span-nested", "html-multicol-page-break"] {
+            assert_eq!(
+                codes.iter().filter(|found| found.starts_with(code)).count(),
+                1,
+                "{codes:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn break_avoidance_in_columns_is_between_columns() {
+        let flags = |columns: &str, value: &str| {
+            let (body, _) = compiled(&format!(
+                "<div style='{columns}'><p style='break-inside:{value}; break-after:{value}'>One.</p>
+                 <p>Two.</p></div>"
+            ));
+            let properties = &text_with(&body, "One.")["properties"];
+            ["keepTogether", "keepWithNext"].map(|key| properties.get(key) == Some(&json!(true)))
+        };
+
+        for (value, inside, outside) in
+            [("avoid", true, true), ("avoid-column", true, false), ("avoid-page", false, true)]
+        {
+            assert_eq!(flags("column-count:2", value), [inside; 2], "{value} in columns");
+            assert_eq!(flags("", value), [outside; 2], "{value} outside columns");
+        }
+    }
+
+    #[test]
+    fn nested_multicol_keeps_the_inner_as_one_column_and_says_so() {
+        let (body, codes) = compiled(
+            "<div style='column-count:2'><p>Outer.</p><section><div style='column-count:3'>
+             <p>Inner.</p><p>More.</p><h2 style='column-span:all'>Wide</h2></div></section></div>",
+        );
+        assert_eq!(columns_view(&body)["properties"]["columns"]["count"], 2);
+        assert_eq!(codes.len(), 1, "{codes:?}");
+        assert!(codes[0].starts_with("html-multicol-nested: "), "{codes:?}");
+        // The inner one still starts a formatting context, and its spanning block is as wide.
+        let inner = all(&body, &|node| node["properties"]["style"]["display"] == "flow-root");
+        assert_eq!(inner.len(), 1, "{body}");
+        assert_eq!(inner[0]["children"][0]["children"][0], "Inner.");
+        assert!(!body.to_string().contains("olumnSpan"), "{body}");
+    }
+
+    /// CSS reads `column-count` only on block containers.
+    #[test]
+    fn only_block_containers_have_columns() {
+        for display in ["flex", "grid", "inline", "table", "inline-flex"] {
+            let (body, codes) = compiled(&format!(
+                "<div style='display:{display}; columns:2 90pt; column-gap:7pt'><b>One</b><b>Two</b></div>"
+            ));
+            assert!(!body.to_string().contains("\"columns\""), "{display}: {body}");
+            assert!(!codes.iter().any(|code| code.contains("column")), "{display}: {codes:?}");
+        }
+        // The gap keeps its meaning there.
+        let (body, _) = compiled(
+            "<div style='display:flex; column-count:2; column-gap:7pt'><b>One</b><b>Two</b></div>",
+        );
+        assert_eq!(
+            all(&body, &|node| node["properties"]["style"]["gap"] == "0 7").len(),
+            1,
+            "{body}"
+        );
+
+        for html in [
+            "<p style='column-count:2'>Only text.</p>",
+            "<p>Beside <span style='display:inline-block; column-count:2'>Only text.</span></p>",
+            "<ul><li style='column-count:2'>Only text.</li></ul>",
+            "<table><tr><td style='column-count:2'>Only text.</td><td>Other</td></tr></table>",
+            "<table><caption style='column-count:2'>Only text.</caption><tr><td>A</td></tr></table>",
+            "<div style='display:flex'><div style='column-count:2'>Only text.</div></div>",
+            "<div style='float:left; column-count:2'>Only text.</div>",
+            "<style>body { column-count:2 }</style>Only text.",
+            "<style>html { column-count:2 }</style>Only text.",
+        ] {
+            let (body, codes) = compiled(html);
+            let view = columns_view(&body);
+            assert!(view.to_string().contains("Only text."), "{html}: {body}");
+            assert!(!codes.iter().any(|code| code.contains("olumn")), "{html}: {codes:?}");
+        }
+        // A cell's columns are a block in it, which the cell centres whole.
+        let (body, _) = compiled("<table><tr><td style='column-count:2'>A</td></tr></table>");
+        let cell = all(&body, &|node| node["properties"]["role"] == "cell");
+        assert_eq!(cell[0]["children"][0]["properties"]["columns"]["count"], 2, "{body}");
+    }
+
+    #[test]
+    fn the_webkit_column_names_are_read_as_the_standard_ones() {
+        assert_eq!(
+            columns_of(
+                "-webkit-column-count:2; -webkit-column-gap:9pt; -webkit-column-rule:1pt solid red"
+            ),
+            (json!({ "count": 2, "gap": 9.0, "rule": "1 solid red" }), Vec::new())
+        );
+        assert_eq!(columns_of("-webkit-columns:3 100px").0, json!({ "count": 3, "width": 75.0 }));
+        let (body, _) = compiled(
+            "<div style='-webkit-column-width:90pt'><p style='-webkit-column-break-inside:avoid'>One.</p>
+             <h2 style='-webkit-column-span:all'>H</h2></div>",
+        );
+        assert_eq!(columns_view(&body)["children"][1]["properties"]["columnSpan"], "all");
+        assert_eq!(text_with(&body, "One.")["properties"]["keepTogether"], true);
+        // Chromium has no such name for `column-fill`.
+        let (columns, codes) = columns_of("column-count:2; -webkit-column-fill:auto");
+        assert_eq!(columns, json!({ "count": 2 }));
+        assert_eq!(codes.len(), 1, "{codes:?}");
+    }
+
+    /// Floats in columns stay in them, and the columns sit beside the floats around them.
+    #[test]
+    fn columns_are_a_formatting_context_among_floats() {
+        let (body, _) = compiled(
+            "<div style='float:left; width:40pt; height:40pt'></div>
+             <div style='column-count:2'><p>One.</p><p>Two.</p></div>",
+        );
+        assert_eq!(columns_view(&body)["properties"]["style"]["display"], "flow-root");
+    }
+
+    /// The columns of a document are found in one pass, and the spanning blocks in another, so
+    /// the work grows with the document whatever its nesting.
+    #[test]
+    fn columns_at_the_depth_limit_compile_on_a_small_stack() {
+        let depth = 400;
+        let html = format!(
+            "{}<h2 style='column-span:all'>Deep</h2>{}",
+            "<div style='column-count:2'><p>x</p>".repeat(depth),
+            "</div>".repeat(depth)
+        );
+        let body = compile_on_small_stack(html, SMALL_STACK).expect("compiles");
+
+        assert_eq!(columns_view(&body)["properties"]["columns"]["count"], 2);
     }
 }

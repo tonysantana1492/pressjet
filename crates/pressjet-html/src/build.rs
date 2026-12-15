@@ -8,6 +8,7 @@ use std::rc::Rc;
 
 use serde_json::{Map, Value, json};
 
+use crate::columns::{self, Break, Container, Place};
 use crate::css::{
     self, Declared, Length, PROPERTY_COST, StyleBudget, Variables, list_marker, tokens,
 };
@@ -74,7 +75,7 @@ fn group(name: &str) -> Group {
 }
 
 /// Properties the compiler reads; any other is reported once as ignored.
-const KNOWN: [&str; 115] = [
+const KNOWN: [&str; 122] = [
     "text-indent",
     "word-spacing",
     "z-index",
@@ -162,6 +163,13 @@ const KNOWN: [&str; 115] = [
     "flex-basis",
     "row-gap",
     "column-gap",
+    "column-count",
+    "column-width",
+    "column-rule-width",
+    "column-rule-style",
+    "column-rule-color",
+    "column-fill",
+    "column-span",
     "grid-template-columns",
     "grid-column-start",
     "grid-column-end",
@@ -765,7 +773,7 @@ fn round(value: f32) -> f32 {
     (value * 1000.0).round() / 1000.0
 }
 
-fn border_width(value: &str, computed: &Computed, root: f32) -> f32 {
+pub(crate) fn border_width(value: &str, computed: &Computed, root: f32) -> f32 {
     match value {
         "thin" => 0.75,
         "medium" => 2.25,
@@ -778,7 +786,7 @@ fn border_width(value: &str, computed: &Computed, root: f32) -> f32 {
 }
 
 /// The color a `currentcolor` border or background means.
-fn color_of(value: &str, computed: &Computed) -> String {
+pub(crate) fn color_of(value: &str, computed: &Computed) -> String {
     if value.eq_ignore_ascii_case("currentcolor") {
         computed.get("color").unwrap_or("#000000").to_owned()
     } else {
@@ -1274,6 +1282,9 @@ pub struct Context<'a> {
     pub floats: bool,
     /// For each element, whether it makes a block formatting context ([`float::makes_context`]).
     pub contexts: &'a [bool],
+    /// Where each element stands in the document's columns (see [`columns`]); `None` when the
+    /// document has none.
+    pub places: Option<&'a [Place]>,
     /// Elements taken out of the flow with `position: running(name)`, by name.
     pub notes: &'a HashMap<usize, usize>,
     /// The `::marker`, `::first-letter` and `::first-line` styles by element.
@@ -1374,7 +1385,7 @@ pub fn field_labels(elements: &[Element]) -> HashMap<&str, String> {
     labels
 }
 
-fn field_kind(element: &Element) -> Option<&'static str> {
+pub(crate) fn field_kind(element: &Element) -> Option<&'static str> {
     match element.name.as_str() {
         "textarea" => Some("multiline"),
         "select"
@@ -1984,6 +1995,82 @@ impl<'a> Context<'a> {
         &self.computed[index]
     }
 
+    /// Where an element stands in the document's columns.
+    fn place(&self, index: usize) -> Place {
+        self.places.map_or_else(Place::default, |places| places[index])
+    }
+
+    /// The break an element's `break-before` or `break-after` forces ([`Break::inside`]); outside
+    /// columns it is of the page, as the engine's plain `break` is.
+    fn forced_break(&self, index: usize, side: &str) -> Break {
+        let place = self.place(index);
+        let style = &self.computed[index];
+
+        if !is_in_flow(style) {
+            return Break::None;
+        }
+        if !place.inside {
+            return if is_forced_break(style.get(side)) { Break::Next } else { Break::None };
+        }
+        Break::inside(style, side, place)
+    }
+
+    /// Whether `break-inside` or `break-after` asks an element not to break there. In columns
+    /// that is between them too, so `avoid-page` alone asks nothing, as in Chromium.
+    fn avoids_break(&self, index: usize, name: &str) -> bool {
+        match self.computed[index].get(name) {
+            Some("avoid") => true,
+            Some("avoid-page") => !self.place(index).in_columns,
+            Some("avoid-column") => self.place(index).in_columns,
+            _ => false,
+        }
+    }
+
+    /// Makes `node`, whose children are an element's content, the columns the element asks for,
+    /// and settles which of its blocks span them.
+    pub fn set_columns(&mut self, index: usize, node: &mut Value) {
+        let mut nested = Vec::new();
+
+        if let Some(children) = node.get_mut("children").and_then(Value::as_array_mut) {
+            if children.is_empty() {
+                return;
+            }
+            columns::settle_spanners(children, &mut nested);
+        }
+        for element in nested {
+            if self.forced_break(element, "break-before") == Break::Page {
+                let value = self.computed[element].get("break-before").unwrap_or_default();
+                columns::report_page_break("break-before", value, self.diagnostics);
+            }
+            let mut name = self.elements[element].name.clone();
+            if let Some(id) = self.elements[element].attribute("id") {
+                name = format!("{name} id=\"{}\"", shorten(id));
+            }
+            self.diagnostics.warn(
+                "html-multicol-span-nested",
+                format!(
+                    "<{name}> has column-span: all inside another box of the columns, and stays \
+                     in its column"
+                ),
+                "Make it a direct child of the element that has the columns.",
+            );
+        }
+        let columns = columns::native(&self.computed[index], self.root_size, self.diagnostics);
+        set_property(node, "columns", Value::Object(columns));
+    }
+
+    /// Reports columns inside columns, which are laid out as one.
+    fn report_nested(&mut self, index: usize) {
+        self.diagnostics.warn(
+            "html-multicol-nested",
+            format!(
+                "the columns of <{}> are inside other columns, and are laid out as one column",
+                self.elements[index].name
+            ),
+            "Use a grid or a table for columns inside columns.",
+        );
+    }
+
     /// When sources are recorded, marks the nodes built for element `index` that no element of
     /// their own claimed: the node itself and what the compiler made for it.
     fn mark(&self, index: usize, value: &mut Value) {
@@ -2040,10 +2127,10 @@ impl<'a> Context<'a> {
     }
 
     /// The native children and any forced break after the last in-flow child.
-    fn block_children(&mut self, index: usize) -> (Vec<Value>, bool) {
+    fn block_children(&mut self, index: usize) -> (Vec<Value>, Break) {
         let mut output = Vec::new();
         let mut run: Vec<Inline> = Vec::new();
-        let mut pending_break = false;
+        let mut pending_break = Break::None;
         // Floats are placed only in block flow: a flex or grid container's children are its
         // items, and the compiler lays other boxes (a table cell, a list item) out otherwise.
         let block_flow =
@@ -2108,9 +2195,7 @@ impl<'a> Context<'a> {
                                 keys.insert("clear".into(), json!(clear));
                             }
                             set_style(&mut block, keys);
-                            if pending_break {
-                                set_property(&mut block, "break", json!(true));
-                            }
+                            pending_break.set(&mut block);
                             pending_break = break_after;
                             output.push(block);
                         }
@@ -2125,9 +2210,7 @@ impl<'a> Context<'a> {
                     {
                         self.flush_block_run(index, &mut run, &mut output, &mut pending_break);
                         if let Some((mut field, break_after)) = self.block(child) {
-                            if pending_break {
-                                set_property(&mut field, "break", json!(true));
-                            }
+                            pending_break.set(&mut field);
                             pending_break = break_after;
                             output.push(field);
                         }
@@ -2148,9 +2231,7 @@ impl<'a> Context<'a> {
                         if let Some((mut block, break_after)) = self.block(child) {
                             let style = self.style_of(child);
                             if is_in_flow(style) {
-                                if pending_break {
-                                    set_property(&mut block, "break", json!(true));
-                                }
+                                pending_break.set(&mut block);
                                 pending_break = break_after;
                                 if block_flow && let Some(clear) = float::clear(style) {
                                     set_style(
@@ -2165,13 +2246,13 @@ impl<'a> Context<'a> {
                             {
                                 set_style(&mut block, position);
                                 self.initial_positioned.push(block);
-                                if pending_break {
+                                if pending_break != Break::None {
                                     // Chromium advances the flow past a forced break at the
                                     // source position, even when the box paints on page one.
-                                    let mut properties = Map::new();
-                                    properties.insert("break".into(), json!(true));
-                                    output.push(node("view", properties, Vec::new()));
-                                    pending_break = false;
+                                    let mut empty = node("view", Map::new(), Vec::new());
+                                    pending_break.set(&mut empty);
+                                    output.push(empty);
+                                    pending_break = Break::None;
                                 }
                             } else {
                                 output.push(block);
@@ -2202,13 +2283,12 @@ impl<'a> Context<'a> {
         parent: usize,
         run: &mut Vec<Inline>,
         output: &mut Vec<Value>,
-        pending_break: &mut bool,
+        pending_break: &mut Break,
     ) {
         let first = output.len();
         self.flush(parent, run, output);
-        if *pending_break && let Some(block) = output.get_mut(first) {
-            set_property(block, "break", json!(true));
-            *pending_break = false;
+        if let Some(block) = output.get_mut(first) {
+            std::mem::take(pending_break).set(block);
         }
     }
 
@@ -2451,7 +2531,8 @@ impl<'a> Context<'a> {
                     set(&format!("padding-{side}"))
                         || set(&format!("border-{side}-style"))
                         || (matches!(*side, "left" | "right") && set(&format!("margin-{side}")))
-                });
+                })
+                || self.place(index).container != Container::None;
         if !boxed {
             return None;
         }
@@ -3058,13 +3139,15 @@ impl<'a> Context<'a> {
         node("field", properties, Vec::new())
     }
 
-    pub fn block(&mut self, index: usize) -> Option<(Value, bool)> {
+    pub(crate) fn block(&mut self, index: usize) -> Option<(Value, Break)> {
         let (mut value, break_after) = grow_stack(|| self.block_in(index))?;
 
         self.mark(index, &mut value);
         if let Some(name) = self.computed[index].get("page")
             && crate::paged::name(name)
             && name != "auto"
+            // Chromium starts no named page inside columns.
+            && !self.place(index).inside
         {
             set_property(&mut value, "__pageName", json!(name));
         }
@@ -3074,10 +3157,11 @@ impl<'a> Context<'a> {
                 "right" | "recto" => Some("right"),
                 _ => None,
             };
+            let forced = self.forced_break(index, "break-before");
             if let Some(right) = right
-                && is_in_flow(&self.computed[index])
+                && forced != Break::None
             {
-                set_property(&mut value, "break", json!(true));
+                forced.set(&mut value);
                 set_property(&mut value, "breakSide", json!(right));
             }
         }
@@ -3149,29 +3233,34 @@ impl<'a> Context<'a> {
         Some(values)
     }
 
-    fn block_in(&mut self, index: usize) -> Option<(Value, bool)> {
+    fn block_in(&mut self, index: usize) -> Option<(Value, Break)> {
         let name = self.elements[index].name.clone();
         let display = self.style_of(index).display().to_owned();
-        let style = self.style_of(index);
+        let style = &self.computed[index];
         let in_flow = is_in_flow(style);
-        let break_after = in_flow && is_forced_break(style.get("break-after"));
+        let break_after = self.forced_break(index, "break-after");
 
+        if display != "none" {
+            columns::report_page_breaks(style, self.place(index), self.diagnostics);
+        }
         if let Some(kind) = field_kind(&self.elements[index]) {
             if style.get("visibility") == Some("hidden") || display == "none" {
                 return None;
             }
             let mut value = self.form_field(index, kind);
-            if is_forced_break(style.get("break-before")) {
+            if self.place(index).inside {
+                self.forced_break(index, "break-before").set(&mut value);
+            } else if is_forced_break(style.get("break-before")) {
                 set_property(&mut value, "break", json!(true));
             }
             self.grid_item(index, &mut value);
-            return Some((value, break_after));
+            return Some((self.spanner(index, value), break_after));
         }
 
         if self.elements[index].is_image() {
             return self.image(index).map(|mut image| {
                 self.grid_item(index, &mut image);
-                (image, break_after)
+                (self.spanner(index, image), break_after)
             });
         }
 
@@ -3185,10 +3274,10 @@ impl<'a> Context<'a> {
         self.check_family(index);
 
         let (mut value, trailing_break) = match display.as_str() {
-            _ if self.elements[index].is_chart() => (self.chart(index)?, false),
-            "table" | "inline-table" => (self.table(index)?, false),
-            "grid" | "inline-grid" => (self.grid(index)?, false),
-            "list-item" => (self.list_item(index)?, false),
+            _ if self.elements[index].is_chart() => (self.chart(index)?, Break::None),
+            "table" | "inline-table" => (self.table(index)?, Break::None),
+            "grid" | "inline-grid" => (self.grid(index)?, Break::None),
+            "list-item" => (self.list_item(index)?, Break::None),
             _ => self.plain_block(index, &display)?,
         };
 
@@ -3206,8 +3295,34 @@ impl<'a> Context<'a> {
                 .parent
                 .is_some_and(|parent| self.style_of(parent).display() == "block");
         let value = if in_block { unwrap_plain_wrapper(value) } else { value };
+        let trailing_break = if in_flow { trailing_break } else { Break::None };
 
-        Some((value, break_after || (in_flow && trailing_break)))
+        Some((self.spanner(index, value), break_after.max(trailing_break)))
+    }
+
+    /// Notes on an element's node that it asks to span the columns it is in, for the columns to
+    /// settle ([`Self::set_columns`]). Only a view or a text spans: anything else goes in one.
+    fn spanner(&self, index: usize, value: Value) -> Value {
+        if !columns::spans(&self.computed[index], self.place(index)) {
+            return value;
+        }
+        let mut value = if matches!(value["type"].as_str(), Some("view" | "text")) {
+            value
+        } else {
+            let mut value = value;
+            let mut properties =
+                with_style(Map::from_iter([("display".to_owned(), json!("block"))]));
+
+            // The breaks beside it are the spanning view's.
+            if let Some(inner) = value["properties"].as_object_mut() {
+                for key in ["break", "breakSide", "keepWithNext"] {
+                    properties.extend(inner.shift_remove(key).map(|set| (key.to_owned(), set)));
+                }
+            }
+            node("view", properties, vec![value])
+        };
+        set_property(&mut value, columns::SPANNER, json!(index));
+        value
     }
 
     /// A `<pressjet-chart>`: the native chart, in a view that takes the element's box and flow
@@ -3296,7 +3411,7 @@ impl<'a> Context<'a> {
         }
     }
 
-    fn plain_block(&mut self, index: usize, display: &str) -> Option<(Value, bool)> {
+    fn plain_block(&mut self, index: usize, display: &str) -> Option<(Value, Break)> {
         let computed = &self.computed[index];
         let parent = self.elements[index].parent.map(|parent| &self.computed[parent]);
         let mut style = box_style(computed, self.root_size, parent);
@@ -3304,7 +3419,10 @@ impl<'a> Context<'a> {
         let clamp = text_clamp(computed);
         // A box with a formatting context of its own, in a document with floats: it sits beside
         // the floats outside it and holds those inside it (float.rs).
-        let context = !flex && self.floats && self.contexts[index];
+        // Columns inside columns are one column, but still keep their margins and floats in.
+        let container = self.place(index).container;
+        let context =
+            !flex && ((self.floats && self.contexts[index]) || container == Container::Nested);
 
         if flex {
             let direction = computed.get("flex-direction").unwrap_or("row");
@@ -3350,9 +3468,9 @@ impl<'a> Context<'a> {
 
         // Empty in-flow boxes can still separate pages. Keeping the box also preserves
         // empty pages between consecutive forced breaks.
-        let has_page_boundary = is_in_flow(computed)
-            && (is_forced_break(computed.get("break-before"))
-                || is_forced_break(computed.get("break-after")));
+        let has_page_boundary = ["break-before", "break-after"]
+            .into_iter()
+            .any(|side| self.forced_break(index, side) != Break::None);
         let (mut children, trailing_break) = self.block_children(index);
         if flex {
             // Items are laid out in `order`, the source order among equals.
@@ -3366,7 +3484,17 @@ impl<'a> Context<'a> {
         }
         // A normal block carries a forced break after its last in-flow child.
         // Flex and grid have their own propagation rules.
-        let trailing_break = display == "block" && trailing_break;
+        let trailing_break = match trailing_break {
+            _ if display != "block" => Break::None,
+            // No column follows the last of them.
+            _ if container != Container::None => Break::None,
+            // Nor does the page break after a block that spans them.
+            Break::Page if columns::spans(computed, self.place(index)) => {
+                columns::report_page_break("break-after", "page", self.diagnostics);
+                Break::None
+            }
+            trailing_break => trailing_break,
+        };
         // The block's own inline content has no style yet, and a lone child element that adds
         // nothing (no style, no other property) can take the block's box as well. A child with
         // styles of its own (a paragraph in a div, an absolutely placed span) keeps its box,
@@ -3376,7 +3504,11 @@ impl<'a> Context<'a> {
         // either keeps its own node when its typography needs its own inheritance boundary.
         // A formatting context keeps its box: its text, merged into it, would wrap the floats
         // beside it instead.
-        let only_text = children.len() == 1 && children[0]["type"] == "text" && !flex && !context;
+        let only_text = children.len() == 1
+            && children[0]["type"] == "text"
+            && !flex
+            && !context
+            && container == Container::None;
         let merge = only_text && {
             let child = &children[0];
             // A child text block with its own typography needs its own inheritance boundary.
@@ -3457,7 +3589,14 @@ impl<'a> Context<'a> {
             return None;
         }
 
-        Some((node("view", with_style(style), children), trailing_break))
+        let mut value = node("view", with_style(style), children);
+        match container {
+            Container::Columns => self.set_columns(index, &mut value),
+            Container::Nested => self.report_nested(index),
+            Container::None => {}
+        }
+
+        Some((value, trailing_break))
     }
 
     /// The flex item properties of a child of a flex container.
@@ -3500,17 +3639,13 @@ impl<'a> Context<'a> {
     fn flags(&self, index: usize, value: &mut Value, name: &str) {
         let computed = &self.computed[index];
 
-        if is_in_flow(computed) && is_forced_break(computed.get("break-before")) {
-            set_property(value, "break", json!(true));
-        }
+        self.forced_break(index, "break-before").set(value);
 
-        if computed.get("break-after") == Some("avoid")
-            || computed.get("break-after") == Some("avoid-page")
-        {
+        if self.avoids_break(index, "break-after") {
             set_property(value, "keepWithNext", json!(true));
         }
 
-        if matches!(computed.get("break-inside"), Some("avoid" | "avoid-page")) {
+        if self.avoids_break(index, "break-inside") {
             set_property(value, "keepTogether", json!(true));
         }
 
@@ -3676,7 +3811,14 @@ impl<'a> Context<'a> {
             with_style([("display".to_owned(), json!("block"))].into_iter().collect());
 
         body_properties.insert("role".into(), json!("listBody"));
-        children.push(node("view", body_properties, body));
+        let mut body = node("view", body_properties, body);
+        // The marker stays outside the columns, which are the item's content.
+        match self.place(index).container {
+            Container::Columns => self.set_columns(index, &mut body),
+            Container::Nested => self.report_nested(index),
+            Container::None => {}
+        }
+        children.push(body);
 
         let mut properties = with_style(style);
 
@@ -4024,6 +4166,8 @@ impl<'a> Context<'a> {
         if let Some(caption) = caption
             && let Some((mut value, _)) = self.block(caption)
         {
+            // The engine reads the children of a table's rows as cells, and columns are neither.
+            inner_columns(&mut value);
             set_property(&mut value, "role", json!("caption"));
             native_rows.push(value);
         }
@@ -4116,15 +4260,13 @@ impl<'a> Context<'a> {
 
             // Header and footer rows repeat on every page, so each moves whole, as Chromium
             // never splits them.
-            if matches!(row_computed.get("break-inside"), Some("avoid" | "avoid-page"))
-                || *header
-                || footer
-            {
+            if self.avoids_break(*row, "break-inside") || *header || footer {
                 properties.insert("wrap".into(), json!(false));
             }
 
             let mut native_row = node("view", properties, native_cells);
 
+            columns::report_page_breaks(&self.computed[*row], self.place(*row), self.diagnostics);
             self.mark(*row, &mut native_row);
             if let Some(tracks) = &grid_tracks {
                 grid_rows.push(native_row);
@@ -4270,6 +4412,9 @@ impl<'a> Context<'a> {
             _ => Some("center"),
         };
 
+        // A cell aligns its columns whole.
+        inner_columns(&mut value);
+
         if let Some(align) = align {
             value = middle(value, align);
         }
@@ -4367,6 +4512,23 @@ fn line_height(computed: &Computed) -> f32 {
                 _ => size * 1.2,
             }
         }),
+    }
+}
+
+/// Puts the columns of a table's cell or caption in a block of their own inside its box.
+fn inner_columns(value: &mut Value) {
+    let Some(columns) = value["properties"]
+        .as_object_mut()
+        .and_then(|properties| properties.shift_remove("columns"))
+    else {
+        return;
+    };
+    let mut properties = with_style(Map::from_iter([("display".to_owned(), json!("block"))]));
+    properties.insert("columns".into(), columns);
+
+    if let Some(children) = value.get_mut("children").and_then(Value::as_array_mut) {
+        let content = std::mem::take(children);
+        children.push(node("view", properties, content));
     }
 }
 

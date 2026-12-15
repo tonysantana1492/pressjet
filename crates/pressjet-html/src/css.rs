@@ -9,7 +9,7 @@ use std::rc::Rc;
 use simplecss::{Declaration, Element, Rule, Selector, StyleSheet};
 
 use crate::diagnostics::Diagnostics;
-use crate::paint;
+use crate::{columns, paint};
 
 /// What a browser applies before any author rule, as far as print templates rely on it.
 pub const USER_AGENT: &str = "
@@ -667,6 +667,9 @@ fn page_rule(text: &str) -> PageRule {
 
 /// The longhand properties a declaration sets, with their values.
 pub fn expand(name: &str, value: &str) -> Vec<(String, String)> {
+    if let Some(longhands) = columns::expand(name, value) {
+        return longhands;
+    }
     let parts = tokens(value);
     let four = |prefix: &str, suffix: &str| -> Vec<(String, String)> {
         let pick = |index: usize| -> String {
@@ -835,7 +838,12 @@ pub fn expand(name: &str, value: &str) -> Vec<(String, String)> {
         }
         "page-break-before" | "page-break-after" | "page-break-inside" => {
             let kind = &name["page-".len()..];
-            let value = if value == "always" { "page" } else { value };
+            let value = match value {
+                "always" => "page",
+                // The older names do not take the values of columns.
+                "column" | "avoid-column" => return Vec::new(),
+                other => other,
+            };
 
             vec![(kind.to_owned(), value.to_owned())]
         }
@@ -1113,7 +1121,7 @@ pub fn tokens(value: &str) -> Vec<String> {
     parts
 }
 
-fn is_border_style(value: &str) -> bool {
+pub fn is_border_style(value: &str) -> bool {
     matches!(
         value,
         "none"

@@ -73,6 +73,14 @@ All notable changes are listed here. The format follows
   starts the next column, and the new `break: "page"` starts a new page; elsewhere it is the
   same as `true`. Native
   documents without the property render as before.
+- HTML multi-column layout: `column-count`, `column-width`, `columns`, `column-gap`,
+  `column-rule`, `column-fill` and `column-span: all`, with their `-webkit-` names, compile to
+  the native columns, and `break-before`, `break-after` and `break-inside` take `column` and
+  `avoid-column`. A page break inside columns does nothing, as in Chromium, and is reported as
+  `html-multicol-page-break`; before a `column-span: all` block it starts a new page. Columns
+  inside columns are laid out as one column and reported as `html-multicol-nested`; a
+  `column-span: all` block that is not a direct child of the columns stays in its column and is
+  reported as `html-multicol-span-nested`. Before, these properties were ignored. HTML without columns compiles as before.
 
 ### Changed
 

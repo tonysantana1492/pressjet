@@ -33,15 +33,22 @@ second fragmentation algorithm.
 
 ## Decisions
 
-- **Inside columns, `break: true` breaks the column and `break: "page"` the page (Task 3).**
-  Tony's decision: CSS `break-before: page` inside a multicol breaks the page, as in Chromium.
+- **Inside native columns, `break: true` breaks the column and `break: "page"` the page (Task 3).**
   `break: true` on a node inside a `columns` view starts the next column; in the last column, it
   starts a new row of columns on the next page (CSS §8.2). `break: "page"` ends the row of
   columns there (what comes before it is balanced, as at the end of the columns) and the rest
   goes on in a new row on the next page; outside columns it is `true`. Like a spanner, it splits
   the view into rows when the tree is built (`columns::split_rows`), so a fill never meets one.
-  Task 4 compiles `break-before/after: column` to `true` and `page`, `left`, `right`, `recto` and
-  `verso` to `"page"` (with `breakSide`).
+  It stays in the engine, the schemas and the SDKs for authors of native documents who want it.
+- **In HTML, a page break inside columns is ignored and reported (Task 4).** Chromium 156 prints
+  `break-before` and `break-after: page`, `left`, `right`, `recto` and `verso` (and
+  `page-break-*: always`) inside a multicol as if they were not there. An earlier version of this
+  plan said that it breaks the page, which is wrong. Tony's decision of 2026-12-15: do the same,
+  and say so with the diagnostic `html-multicol-page-break`, which points to
+  `break-before: column`. The exceptions are Chromium's too: `break-before` on a direct
+  `column-span: all` block breaks the page (compiled to `break: "page"`, with `breakSide`), and
+  so do page breaks between the blocks inside one, which is not in the columns. `break-after` on
+  it is ignored and reported. `break-before/after: column` compiles to `break: true`.
 - **Across pages, columns fill the room the page leaves (Task 3).** Whatever `fill` says, a
   columns view taller than that room is filled column by column to it, and the rest goes on in
   a new row of columns on the next page. Only the last row is balanced. This is how Chromium

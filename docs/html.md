@@ -83,6 +83,12 @@ The server admits up to one in-flight binary upload or render per worker.
   (they are placed in source order), `justify-items`, `justify-self`, `place-self`, the inline
   half of `place-items`, `align-content` and `place-content`, or the `grid-template` and `grid`
   shorthands: write the longhands.
+- **Columns.** `column-count`, `column-width` and `columns` on a block compile to the engine's own
+  columns (the view property `columns` in the [document format](document-format.md)), with
+  `column-gap` or `gap`, `column-rule` and its longhands, and `column-fill`; `column-span: all` on
+  a block directly in the columns spans them. The `-webkit-column-*` names Chromium takes are read
+  too. As in CSS, they mean nothing on a flex or grid container, a table or an inline element. See
+  [columns](#columns) for breaks and limits.
 - **Wide content.** As in Chromium, content wider than the page, such as a table that a long
   URL widens, shrinks the whole document to fit, by one scale no smaller than two thirds; the
   page size, margins and `@page` margin boxes stay as they are.
@@ -148,9 +154,7 @@ The server admits up to one in-flight binary upload or render per worker.
   (`@top-left` … `@bottom-right`) with strings and `counter(page)` and `counter(pages)`;
   running elements (`position: running(name)` placed by `content: element(name)`);
   `::before` and `::after` content with strings, `attr()` and the page counters; `break-before`,
-  `break-after` and `break-inside` (and the `page-break-*` names); `@media print`. The document
-  format keeps page and column breaks apart inside `columns` (`break: "page"` and `break: true`)
-  for when the compiler lays out CSS multi-column elements, which it does not yet do.
+  `break-after` and `break-inside` (and the `page-break-*` names); `@media print`.
 - **Fonts and images.** `@font-face` with an embedded `data:` URL or an attached file; images
   as attachments or `data:` URLs, in blocks or in a line of text. Inline SVG shapes and paths
   render as raster images in the PDF. An inline SVG with `text` becomes a native `svg` node
@@ -223,6 +227,42 @@ a floated title, are taken to share its first line), so move it there. The engin
 1000 floats in one block formatting context: past that, the floats that follow are laid out where
 they are written, and `ignored_css` says so once. Inside block flow, margins in a
 formatting context that holds a float collapse through their parent's edge, as in CSS.
+
+### Columns
+
+Columns are balanced, and ones taller than the room left on a page fill it and go on on the next.
+In them:
+
+- `break-before` and `break-after: column` start the next column. Beside a block that spans the
+  columns, and after the last content, they do nothing. Outside columns `column` does nothing.
+- `break-before` and `break-after: page` (or `left`, `right`, `recto`, `verso`, and
+  `page-break-before` or `page-break-after: always`) do nothing, as in Chromium, and are reported
+  as `html-multicol-page-break`. Use `break-before: column` to start a new column, or end the
+  columns before the page break.
+- A block that spans the columns is not in one, so `break-before: page` on it does start a new
+  page, and so do page breaks between the blocks inside it. `break-after: page` on it does
+  nothing, and is reported.
+- `break-before: always` is not a CSS value, and does nothing in columns, as in Chromium. Outside
+  them PressJet reads it as `page`.
+- `break-inside` and `break-after: avoid` or `avoid-column` keep a box in one column, or with the
+  next one. `avoid-page` does nothing in columns, as in Chromium. A `page` name does not start a
+  page there.
+
+What the columns do not do is reported:
+
+- Columns inside columns are laid out as one column (`html-multicol-nested`).
+- A page break inside columns is ignored (`html-multicol-page-break`).
+- A block with `column-span: all` inside another box of the columns stays in its column, where a
+  browser spans it out of plain blocks (`html-multicol-span-nested` names it). Make it a direct
+  child of the element that has the columns.
+- `ignored_css` reports a `column-count` above 32 (laid out as 32), a percentage `column-gap`
+  (read as one em), a `double`, `groove`, `ridge`, `inset` or `outset` rule (drawn solid), and a
+  value with `calc()` or a unit the compiler does not read (`vw`, say).
+
+A `column-width` so narrow that more than 32 columns fit makes 32, which is not reported.
+`column-fill: auto` fills the first column first when the element has a `height`; without one, the
+columns that fit the page are balanced, where Chromium fills them to the foot of the page. A box
+sized by its content (a float without a width, say) takes the room it has when it holds columns.
 
 Text and images inside `<a>` can link to an HTTP(S) URL or a named destination in the PDF.
 For repeated HTML IDs, the first occurrence is the destination and CSS still sees all IDs.
@@ -312,10 +352,6 @@ as wide as its content up to the room it has. A word wider than the table overfl
 the page shrinks to fit. Other tables (fixed layout, stated column widths, or cells that span
 rows) estimate a shared width from text and declared inline image widths or width limits, so
 their column widths and page breaks can differ from Chromium's.
-
-The compiler does not yet write the native `columns` view property (`columns` in the
-[document format](document-format.md)): an element with `column-count` or `column-width` is laid
-out in one column.
 
 Inline images with baseline alignment reserve space below the line according to the
 containing font and line height. This covers the line spacing of thumbnails next to
