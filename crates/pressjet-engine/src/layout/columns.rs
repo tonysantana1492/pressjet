@@ -4,7 +4,7 @@
 //!
 //! A columns view is a small page. Its content is laid out once, at the column width, in a
 //! block view of its own ([`flow_of`]); the cut machinery of pagination
-//! ([`paginate::plan_cut`], [`paginate::cut_view`]) then cuts it into column-high pieces, which
+//! ([`paginate::plan_cut`], [`paginate::cut_column`]) then cuts it into column-high pieces, which
 //! are placed side by side and become the view's children. `orphans`, `widows`, `keepTogether`
 //! and `keepWithNext` hold between columns as they do between pages. Balancing finds the
 //! lowest column height at which the pieces are no more than the columns, by cutting the same
@@ -16,12 +16,13 @@
 //! only the last row is balanced. A block that spans the columns splits the view into rows of
 //! columns around it when the tree is built ([`split_at_spanners`]), so a fill never meets one.
 
+use std::cell::RefCell;
 use std::collections::VecDeque;
 use std::rc::Rc;
 
 use serde_json::Value;
 
-use super::engine::ChildScan;
+use super::engine::{ChildScan, Page};
 use super::paginate;
 use super::style::{Border, DEFAULT_FONT_SIZE, Display, LEFT, RIGHT, Style};
 use super::tree::{Frame, Kind, Node};
@@ -49,11 +50,14 @@ pub(super) struct Columns {
 #[derive(Clone)]
 pub(super) struct ColumnsView {
     pub columns: Columns,
+    /// The content as written, once the view was laid out. A part that a page's cut moved on
+    /// has none until it is placed: what is left of the content is in `laid`.
     pub flow: Option<Node>,
-    /// The content laid out at the column width by the last pass that lays out what is still
-    /// to be paginated, which the page's cut fills the columns from when they do not fit the
-    /// room the page leaves them ([`paginate`]). Unset after any other layout.
-    pub laid: Option<Node>,
+    /// The content while the view is still to be paginated: a page's cut fills the columns from
+    /// it when they do not fit the room the page leaves them ([`paginate`]), and leaves here
+    /// what goes on. A pass that lays out what is still to be paginated takes it and gives it
+    /// back laid out, so it is never copied whole. Unset after any other layout.
+    pub laid: RefCell<Option<Laid>>,
     /// Set on the part of a columns view that a page keeps when it cuts the view: its children
     /// are its columns, filled to the room the page left, and every later layout of it places
     /// them as they are. What did not fit went on, in another columns view, to the next page.
@@ -62,8 +66,21 @@ pub(super) struct ColumnsView {
 
 impl ColumnsView {
     pub(super) fn new(columns: Columns) -> Self {
-        ColumnsView { columns, flow: None, laid: None, filled: false }
+        ColumnsView { columns, flow: None, laid: RefCell::new(None), filled: false }
     }
+}
+
+/// The content of a columns view laid out in one column, as far as the columns of a page reach.
+#[derive(Clone)]
+pub(super) struct Laid {
+    /// The column width it was laid out at.
+    pub width: f32,
+    /// The page it was laid out for.
+    pub page: Page,
+    pub flow: Node,
+    /// What the pass left out of it starts at least this far down: at no height when it left
+    /// nothing out.
+    pub extent: f32,
 }
 
 impl std::ops::Deref for ColumnsView {
@@ -323,15 +340,41 @@ fn finish(node: &mut Node) {
 /// is left when the columns cannot hold it all. A column holds nothing but content: no piece is
 /// made for content that is all used up.
 pub(super) fn fill(content: Node, count: usize, height: f32) -> (Vec<Node>, Option<Node>) {
+    let (pieces, rest, _) = fill_from(content, count, height);
+
+    (pieces, rest)
+}
+
+/// Fills `count` columns `height` points high with a copy of what was laid out of the content,
+/// for a page to plan its cut with: the columns, and whether they hold all the content. When
+/// they reach what the pass left out (past a margin taller than a page, or a block taller than
+/// the columns), the content is laid out whole first.
+pub(super) fn fill_copy(laid: &mut Laid, count: usize, height: f32) -> (Vec<Node>, bool) {
+    let filled = fill_from(laid_copy(&mut laid.flow), count, height);
+    let (pieces, rest, _) = if filled.2 <= laid.extent {
+        filled
+    } else {
+        super::engine::lay_out_whole(laid);
+        fill_from(laid.flow.clone(), count, height)
+    };
+
+    (pieces, rest.is_none())
+}
+
+/// Fills columns as [`fill`] does: the pieces, what goes on, and how far down the content the
+/// columns looked: a column's height past its foot, where a block that a rule moves on may end.
+fn fill_from(content: Node, count: usize, height: f32) -> (Vec<Node>, Option<Node>, f32) {
     let mut pieces = Vec::new();
+    let mut looked = 0.0_f32;
+    // Where the column starts in the content as it was laid out.
+    let mut start = 0.0;
     let mut rest = Some(content).filter(|flow| paginate::holds_content(&flow.children));
 
     while pieces.len() < count {
-        let Some(flow) = rest.take() else { break };
+        let Some(mut flow) = rest.take() else { break };
         let plan = |height: f32| {
-            let children = &flow.children;
-            let display = flow.style.display;
-            paginate::plan_cut(height, height, children, children.len(), (false, false), display)
+            let (children, end) = (&flow.children, flow.window_end);
+            paginate::plan_cut(height, height, children, end, (false, false), flow.style.display)
         };
         // A column too low for the first line or block of what is left still holds it, and it
         // overflows the column, as in Chromium: each column takes some of the content.
@@ -341,22 +384,40 @@ pub(super) fn fill(content: Node, count: usize, height: f32) -> (Vec<Node>, Opti
             room = (room * 2.0).max(room + 1.0);
             planned = plan(room);
         }
+        looked = looked.max(start + room * 2.0);
 
         if planned.keeps_all(flow.children.len()) {
             // The last column ends with the columns: a margin after its last block, which the
             // height of the content counts, is not part of it.
-            let mut flow = flow;
             flow.frame.height = flow.frame.height.min(room);
             pieces.push(flow);
             break;
         }
 
-        let (piece, more) = paginate::cut_view(flow, room, planned, Some(room));
+        flow.frame.top = 0.0;
+        let (piece, more, moved) = paginate::cut_column(flow, room, planned);
+        start += moved;
         pieces.push(piece);
         rest = Some(more).filter(|flow| paginate::holds_content(&flow.children));
     }
 
-    (pieces, rest)
+    (pieces, rest, looked)
+}
+
+/// A copy of laid-out content without the nodes its pass left out.
+fn laid_copy(node: &mut Node) -> Node {
+    let (end, foot) = super::engine::laid_range(node, true);
+    let mut children = std::mem::take(&mut node.children);
+    let mut copy = node.clone();
+
+    copy.children = children.range_mut(..end).map(laid_copy).collect();
+    copy.children.extend(children.range_mut(foot..).map(laid_copy));
+    if copy.children.len() < children.len() {
+        copy.child_scan = ChildScan::of(&copy.children, &copy.style);
+    }
+    copy.window_end = copy.children.len();
+    node.children = children;
+    copy
 }
 
 /// The height of balanced columns: the lowest at which the content cut into `count` columns

@@ -1007,9 +1007,15 @@ impl Node {
         }
 
         // The content a columns view is laid out from again carries the same numbers.
-        if let Some(view) = self.columns.as_mut().filter(|view| view.flow.is_some()) {
-            let flow = Rc::make_mut(view).flow.as_mut().expect("a columns view's content");
-            changed |= flow.resolve_page_numbers(page_number, total_pages, false);
+        if let Some(view) = self.columns.as_mut() {
+            let view = Rc::make_mut(view);
+            for flow in view
+                .flow
+                .iter_mut()
+                .chain(view.laid.get_mut().iter_mut().map(|laid| &mut laid.flow))
+            {
+                changed |= flow.resolve_page_numbers(page_number, total_pages, false);
+            }
         }
 
         if changed {
@@ -1188,9 +1194,15 @@ impl Node {
             changed |= child.resolve_page_numbers_reference(page_number, total_pages);
         }
 
-        if let Some(view) = self.columns.as_mut().filter(|view| view.flow.is_some()) {
-            let flow = Rc::make_mut(view).flow.as_mut().expect("a columns view's content");
-            changed |= flow.resolve_page_numbers_reference(page_number, total_pages);
+        if let Some(view) = self.columns.as_mut() {
+            let view = Rc::make_mut(view);
+            for flow in view
+                .flow
+                .iter_mut()
+                .chain(view.laid.get_mut().iter_mut().map(|laid| &mut laid.flow))
+            {
+                changed |= flow.resolve_page_numbers_reference(page_number, total_pages);
+            }
         }
 
         if changed {
@@ -2113,7 +2125,9 @@ impl<'a> Builder<'a> {
             }
             Kind::Image => {
                 if kind == "svg" {
-                    let source = properties["src"].as_str().expect("validated SVG source");
+                    let Some(source) = properties.get("src").and_then(Value::as_str) else {
+                        return Err(self.at("svg requires a src string", "/properties/src"));
+                    };
                     let vector = super::vector::Vector::parse(source, &mut self.vector_allowance)
                         .map_err(|reason| self.at(reason, "/properties/src"))?;
                     node.vector = Some(Rc::new(vector));
@@ -2781,7 +2795,7 @@ impl<'a> Builder<'a> {
                     } else {
                         super::paged::GeneratedSpan::Footnote(
                             Rc::new(note),
-                            properties["footnoteBlock"] == Value::Bool(true),
+                            properties.get("footnoteBlock") == Some(&Value::Bool(true)),
                         )
                     };
                     marker.generated = Some(Rc::new(generated));
