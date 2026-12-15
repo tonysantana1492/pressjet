@@ -207,7 +207,8 @@ a letter or digit and a digit (`E-302`, `12-34`), as Chromium does. The HTML com
   view's `columns` it starts the next column instead, and `break: "page"` starts a new page
   there: the columns before it end and are balanced, and the rest goes on in a new row of
   columns on the next page. Outside columns, `"page"` is the same as `true`. In a row of cells
-  or a grid inside columns, it starts the next column.
+  or a grid inside columns, it starts the next column. The table rows and views it repeats on
+  the next page count toward the document's nodes.
 - A margin that meets a page break is dropped on the next page (unless a `break` forced it) and
   never pushes a node that fits onto the next page, as in CSS.
 - **`pageNumberText`** on a `text` node replaces its children with the template, filling in

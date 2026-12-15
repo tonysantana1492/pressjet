@@ -552,7 +552,7 @@ impl TextBlock {
 }
 
 /// The refusal of a `break` that is none of the values it takes.
-const INVALID_BREAK: &str = "break is true, false or \"page\"";
+pub(super) const INVALID_BREAK: &str = "break is true, false or \"page\"";
 
 /// The properties a node of `kind` may carry, or `None` for a kind the format does not have.
 pub(crate) fn properties_of(kind: &str) -> Option<&'static [&'static str]> {
@@ -1426,6 +1426,9 @@ struct Builder<'a> {
     in_columns: bool,
     /// The nodes with `break: "page"` in the content of the `columns` view being read.
     page_breaks: Vec<u32>,
+    /// How many nodes the breaks of the page in columns copied: they count toward the document's
+    /// nodes, but take no id of their own.
+    copied: usize,
     endnotes: Vec<Node>,
     assets: Option<&'a ImageAssets>,
     budget: PixelBudget,
@@ -1474,6 +1477,7 @@ impl<'a> Builder<'a> {
             in_footnote: false,
             in_columns: false,
             page_breaks: Vec::new(),
+            copied: 0,
             endnotes: Vec::new(),
             assets,
             budget: PixelBudget::new(limits.maximum_pixels),
@@ -1602,7 +1606,7 @@ impl<'a> Builder<'a> {
             paths.read(&self.path);
         }
 
-        if self.nodes > self.limits.maximum_nodes {
+        if self.nodes + self.copied > self.limits.maximum_nodes {
             return Err(self.at("node budget exceeded", ""));
         }
 
@@ -2473,7 +2477,10 @@ impl<'a> Builder<'a> {
                 // A block that spans the columns, or a break of the page, divides them into rows.
                 if node.columns.is_some() {
                     let page_breaks = std::mem::take(&mut self.page_breaks);
-                    super::columns::split_rows(&mut node, &page_breaks);
+                    let room = self.limits.maximum_nodes.saturating_sub(self.nodes + self.copied);
+                    // The rows a break of the page repeats are nodes as any other.
+                    self.copied += super::columns::split_rows(&mut node, &page_breaks, room)
+                        .ok_or_else(|| self.at("node budget exceeded", ""))?;
                 }
             }
         }

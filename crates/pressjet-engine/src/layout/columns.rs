@@ -207,7 +207,7 @@ pub(super) fn used_in(view: &Node, columns: &Columns) -> (usize, f32, f32) {
 /// The most times balancing cuts the content, at most, to find the columns' height.
 const MAXIMUM_CUTS: usize = 12;
 /// How close to the lowest height that holds the content balancing stops, in points.
-const PRECISION: f32 = 0.5;
+pub(super) const PRECISION: f32 = 0.5;
 /// How far content may reach past a column's foot, as a rounding error, and still fit.
 const SLACK: f32 = 0.01;
 /// What sums of the same heights in another order may differ by, in points.
@@ -245,11 +245,17 @@ pub(super) fn flow_of(view: &mut Node) -> Node {
 /// The view keeps its own box, edges, background and absolute children; a row with no children
 /// is not made. Only a child of the view spans: deeper in its content, a block with
 /// `columnSpan` stays in its column. A page break before all the content is the view's own.
-pub(super) fn split_rows(view: &mut Node, page_breaks: &[u32]) {
+///
+/// Returns how many nodes the page breaks copied (the rows they repeat, and the views they
+/// divide), or `None` when they would be more than `room`, before they are made. Spanning blocks
+/// copy nothing: they make at most one row more than there are of them.
+pub(super) fn split_rows(view: &mut Node, page_breaks: &[u32], room: usize) -> Option<usize> {
     if page_breaks.is_empty() && !view.children.iter().any(spans) {
-        return;
+        return Some(0);
     }
-    let mut sections = sections(std::mem::take(&mut view.children), page_breaks);
+    let mut left = room;
+    let mut sections = sections(std::mem::take(&mut view.children), page_breaks, &mut left)?;
+    let copied = Some(room - left);
 
     if let [only] = sections.as_mut_slice()
         && !only.content.iter().any(spans)
@@ -258,9 +264,9 @@ pub(super) fn split_rows(view: &mut Node, page_breaks: &[u32]) {
         view.page_break |= only.breaks && !view.style.absolute;
         view.breaks_inside = breaks_inside(view);
         finish(view);
-        return;
+        return copied;
     }
-    let Some(columns) = view.columns.take() else { return };
+    let Some(columns) = view.columns.take() else { return copied };
     let mut parts = VecDeque::new();
 
     for section in sections {
@@ -294,6 +300,8 @@ pub(super) fn split_rows(view: &mut Node, page_breaks: &[u32]) {
     view.style.display = Display::FlowRoot;
     view.breaks_inside = breaks_inside(view);
     finish(view);
+
+    copied
 }
 
 /// The content of columns between two breaks of the page.
@@ -308,14 +316,20 @@ struct Section {
 /// children is divided with them, as a cut would divide it: open where the break falls, and
 /// with the rows it repeats (a table's header and footer) in each part. In a row of cells or a
 /// grid, which a break cannot divide across, a break of the page stays one of the column.
-fn sections(children: VecDeque<Node>, page_breaks: &[u32]) -> Vec<Section> {
+/// `None` when that copies more than `left` nodes, which it takes the copies from.
+fn sections(
+    children: VecDeque<Node>,
+    page_breaks: &[u32],
+    left: &mut usize,
+) -> Option<Vec<Section>> {
     if page_breaks.is_empty() {
-        return vec![Section { breaks: false, content: children }];
+        return Some(vec![Section { breaks: false, content: children }]);
     }
     let repeats = |child: &Node| child.is_fixed() && !child.style.absolute;
     let mut sections = vec![Section::default()];
     let mut header: Vec<Node> = Vec::new();
     let mut footer: Vec<Node> = Vec::new();
+    let mut header_nodes = 0;
 
     for child in children {
         if repeats(&child) && child.repeat_at_foot {
@@ -323,13 +337,15 @@ fn sections(children: VecDeque<Node>, page_breaks: &[u32]) -> Vec<Section> {
             continue;
         }
         if repeats(&child) {
+            header_nodes += nodes(&child);
             header.push(child.clone());
         }
-        for (breaks, part) in divide(child, page_breaks) {
+        for (breaks, part) in divide(child, page_breaks, left)? {
             let last = sections.last_mut().expect("a section");
             if !breaks {
                 last.content.push_back(part);
             } else if last.content.iter().any(paginate::flows) {
+                *left = left.checked_sub(header_nodes)?;
                 let content = header.iter().cloned().chain([part]).collect();
                 sections.push(Section { breaks, content });
             } else {
@@ -338,16 +354,24 @@ fn sections(children: VecDeque<Node>, page_breaks: &[u32]) -> Vec<Section> {
             }
         }
     }
+    let footer_nodes: usize = footer.iter().map(nodes).sum();
+    *left = left.checked_sub(footer_nodes.saturating_mul(sections.len() - 1))?;
     for section in &mut sections {
         section.content.extend(footer.iter().cloned());
     }
 
-    sections
+    Some(sections)
+}
+
+/// How many nodes a node is, with those inside it.
+fn nodes(node: &Node) -> usize {
+    1 + node.children.iter().map(nodes).sum::<usize>()
 }
 
 /// The parts of a node between the breaks of the page in it, each with whether it starts with
 /// one: the node's own, or that of its first content, as CSS carries it up.
-fn divide(mut node: Node, page_breaks: &[u32]) -> Vec<(bool, Node)> {
+/// `None` when that copies more than `left` nodes, as [`sections`].
+fn divide(mut node: Node, page_breaks: &[u32], left: &mut usize) -> Option<Vec<(bool, Node)>> {
     let mut breaks = false;
     if node.page_break && paginate::flows(&node) && page_breaks.contains(&node.id) {
         breaks = true;
@@ -357,13 +381,14 @@ fn divide(mut node: Node, page_breaks: &[u32]) -> Vec<(bool, Node)> {
     }
     let stacks = node.kind == Kind::View && node.table_grid.is_none() && node.style.stacks();
     if !stacks || !paginate::flows(&node) {
-        return vec![(breaks, node)];
+        return Some(vec![(breaks, node)]);
     }
 
-    let sections = sections(std::mem::take(&mut node.children), page_breaks);
+    let sections = sections(std::mem::take(&mut node.children), page_breaks, left)?;
     let last = sections.len() - 1;
+    *left = left.checked_sub(last)?;
 
-    sections
+    let parts = sections
         .into_iter()
         .enumerate()
         .map(|(index, section)| {
@@ -382,15 +407,16 @@ fn divide(mut node: Node, page_breaks: &[u32]) -> Vec<(bool, Node)> {
             finish(&mut part);
             (section.breaks || (breaks && index == 0), part)
         })
-        .collect()
+        .collect();
+
+    Some(parts)
 }
 
-/// Whether a forced break falls inside a view: on a child, or inside one, but for the breaks
-/// between columns inside a columns view.
+/// Whether a forced break falls inside a view: on a child, or inside one. The breaks between the
+/// columns of a row of them count as well: when they make more columns than the row has, those go
+/// on on the next page, also when the view that holds the row fits.
 fn breaks_inside(view: &Node) -> bool {
-    view.children.iter().any(|child| {
-        (child.page_break && !child.is_fixed()) || (child.breaks_inside && child.columns.is_none())
-    })
+    view.children.iter().any(|child| (child.page_break && !child.is_fixed()) || child.breaks_inside)
 }
 
 /// Whether a child of a columns view spans its columns.
@@ -466,17 +492,18 @@ pub(super) fn fill(content: Node, count: usize, height: f32) -> (Vec<Node>, Opti
 /// Fills `count` columns `height` points high with a copy of what was laid out of the content,
 /// for a page to plan its cut with: the columns, and whether they hold all the content. When
 /// they reach what the pass left out (past a margin taller than a page, or a block taller than
-/// the columns), the content is laid out whole first.
+/// the columns), or have columns left for it, the content is laid out further first.
 pub(super) fn fill_copy(laid: &mut Laid, count: usize, height: f32) -> (Vec<Node>, bool) {
-    let filled = fill_from(laid_copy(&mut laid.flow), count, height);
-    let (pieces, rest, _) = if filled.2 <= laid.extent {
-        filled
-    } else {
-        super::engine::lay_out_whole(laid);
-        fill_from(laid.flow.clone(), count, height)
-    };
-
-    (pieces, rest.is_none())
+    loop {
+        let (pieces, rest, looked) = fill_from(laid_copy(&mut laid.flow), count, height);
+        let whole = laid.extent == f32::INFINITY;
+        // What was left out is not in the copy: after the last column it goes on, also when all
+        // the copy fits, but before it the columns would hold it.
+        if whole || (looked <= laid.extent && (rest.is_some() || pieces.len() >= count)) {
+            return (pieces, rest.is_none() && whole);
+        }
+        super::engine::lay_out_further(laid);
+    }
 }
 
 /// Fills columns as [`fill`] does: the pieces, what goes on, and how far down the content the
@@ -516,7 +543,7 @@ fn fill_from(content: Node, count: usize, height: f32) -> (Vec<Node>, Option<Nod
         let (piece, more, moved) = paginate::cut_column(flow, room, planned);
         start += moved;
         pieces.push(piece);
-        rest = Some(more).filter(|flow| paginate::holds_content(&flow.children));
+        rest = Some(more).filter(|flow| paginate::goes_on(&flow.children));
     }
 
     (pieces, rest, looked)

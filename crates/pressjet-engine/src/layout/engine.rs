@@ -1231,7 +1231,9 @@ fn lay_out_columns(
 ) -> super::columns::Laid {
     #[cfg(test)]
     let limit = limit.filter(|_| !WHOLE_COLUMNS.get());
-    let extent = limit.map(|limit| limit * (count + 1) as f32);
+    // A page's height for each column and one past the last, and a little for the margins that
+    // are dropped where a column starts: a window without it would miss on most pages.
+    let extent = limit.map(|limit| limit * (count as f32 * 1.0625 + 1.0));
     let left_out = extent.is_some_and(|extent| lay_out_flow(&mut flow, width, page, Some(extent)));
     if !left_out && extent.is_none() {
         lay_out_flow(&mut flow, width, page, None);
@@ -1241,10 +1243,74 @@ fn lay_out_columns(
     super::columns::Laid { width, page, flow, extent }
 }
 
-/// Lays out again, whole, content whose pass left some of it out.
-pub(super) fn lay_out_whole(laid: &mut super::columns::Laid) {
+/// Lays out twice as far down content whose pass left some of it out. Step by step, so that a
+/// column that looks a little past what was laid out never costs the rest of a long document.
+pub(super) fn lay_out_further(laid: &mut super::columns::Laid) {
+    // From a point at least, so that it always grows.
+    let extent = laid.extent.max(1.0) * 2.0;
+    let left_out = lay_out_flow(&mut laid.flow, laid.width, laid.page, Some(extent));
+    laid.extent = if left_out { extent } else { f32::INFINITY };
+}
+
+/// The columns of a view whose content a pass kept laid out without filling them, because a page
+/// was to cut it, as the last layout of the view makes them when the page keeps it whole after
+/// all: one with a set or greatest height, or that may not be cut, or in a view that may not.
+pub(super) fn unfilled_columns(view: &Node) -> Vec<Node> {
+    let Some(columns) = view.columns.as_deref().filter(|_| view.children.is_empty()) else {
+        return Vec::new();
+    };
+    let laid = columns.laid.borrow().clone();
+    let Some(mut laid) = laid else { return Vec::new() };
+    let frame = &view.frame;
+    let edges = frame.padding[TOP] + frame.padding[BOTTOM] + frame.border[TOP];
+    let height = (frame.height - edges - frame.border[BOTTOM]).max(0.0);
+    let limited = is_set(view.style.height) || view.style.max_height.is_some();
+    let (count, column, gap) = super::columns::used_in(view, columns);
+
     lay_out_flow(&mut laid.flow, laid.width, laid.page, None);
-    laid.extent = f32::INFINITY;
+    let balanced = super::columns::balanced_height(&laid.flow, count);
+    let height = if limited { height } else { balanced };
+    let pieces = fill_all(laid.flow, view, columns.fill, count, balanced, height);
+
+    super::columns::place(pieces, column, gap)
+        .into_iter()
+        .map(|mut piece| {
+            piece.frame.left += frame.padding[LEFT] + frame.border[LEFT];
+            piece.frame.top += frame.padding[TOP] + frame.border[TOP];
+            piece
+        })
+        .collect()
+}
+
+/// All the columns of a view that no page cuts: filled first to last in a set `height`, or else
+/// `balanced`, in no more than the height given.
+fn fill_all(
+    flow: Node,
+    view: &Node,
+    mode: super::columns::Fill,
+    count: usize,
+    balanced: f32,
+    height: f32,
+) -> Vec<Node> {
+    let fill = match mode {
+        super::columns::Fill::Auto if is_set(view.style.height) => height,
+        _ => balanced.min(height),
+    };
+    let (mut pieces, mut rest) = super::columns::fill(flow, count, fill);
+    // What the columns cannot hold goes on in more columns past the last, as Chromium lets it
+    // overflow; when a column cannot hold any of it, the rest overflows one.
+    while let Some(more) = rest.take() {
+        let (mut extra, after) = super::columns::fill(more, 1, fill);
+        match extra.pop() {
+            Some(piece) if super::paginate::holds_content(&piece.children) => {
+                pieces.push(piece);
+                rest = after;
+            }
+            _ => pieces.extend(after),
+        }
+    }
+
+    pieces
 }
 
 /// The size of a columns view: the width it is given, and the height of its balanced columns.
@@ -1391,24 +1457,7 @@ fn assign_columns(node: &mut Node, id: NodeId, reached: &mut Reached) {
     }
     *view.laid.get_mut() = paginating.then(|| laid.clone());
 
-    // Filled first to last in a set height; else balanced, in no more than the height given.
-    let fill = match fill_mode {
-        super::columns::Fill::Auto if is_set(node.style.height) => height,
-        _ => balanced.min(height),
-    };
-    let (mut pieces, mut rest) = super::columns::fill(laid.flow, count, fill);
-    // What the columns cannot hold goes on in more columns past the last, as Chromium lets it
-    // overflow; when a column cannot hold any of it, the rest overflows one.
-    while let Some(more) = rest.take() {
-        let (mut extra, after) = super::columns::fill(more, 1, fill);
-        match extra.pop() {
-            Some(piece) if super::paginate::holds_content(&piece.children) => {
-                pieces.push(piece);
-                rest = after;
-            }
-            _ => pieces.extend(after),
-        }
-    }
+    let pieces = fill_all(laid.flow, node, fill_mode, count, balanced, height);
 
     place(node, pieces);
 }
@@ -1444,6 +1493,10 @@ fn lay_out_flow(flow: &mut Node, width: f32, page: Page, extent: Option<f32>) ->
         let settled = !floats || !super::float::settle(flow, extent.is_some(), pass >= cap);
 
         if settled || pass >= cap {
+            if !reached.left_out {
+                // The window ended at the rows that repeat at the foot: nothing is past it.
+                flow.window_end = flow.children.len();
+            }
             return reached.left_out;
         }
         pass += 1;
