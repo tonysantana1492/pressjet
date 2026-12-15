@@ -345,3 +345,17 @@ func TestAViewSetsItsContentInColumns(t *testing.T) {
 		t.Fatalf("barcode = %+v, %v", barcode, err)
 	}
 }
+
+func TestBreakPage(t *testing.T) {
+	node := pressjet.Text(pressjet.TextProps{BreakPage: true}, "Terms")
+	assertJSONString(t, node, `{"type":"text","properties":{"break":"page"},"children":["Terms"]}`)
+
+	var page, plain pressjet.Properties
+	if err := json.Unmarshal([]byte(`{"break":"page"}`), &page); err != nil || !page.BreakPage || page.Break != nil {
+		t.Fatalf("page = %+v, %v", page, err)
+	}
+	if err := json.Unmarshal([]byte(`{"break":true}`), &plain); err != nil || plain.BreakPage ||
+		plain.Break == nil || !*plain.Break {
+		t.Fatalf("plain = %+v, %v", plain, err)
+	}
+}

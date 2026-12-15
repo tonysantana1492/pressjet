@@ -241,7 +241,7 @@ fn lines_moved(node: &Node, kept: usize, most: usize) -> usize {
 }
 
 /// The part of a cut node that stays loses its bottom edge; the part that moves loses its top.
-fn open_bottom(node: &mut Node) {
+pub(super) fn open_bottom(node: &mut Node) {
     node.style.margin[BOTTOM] = Length::ZERO;
     node.style.padding[BOTTOM] = Length::ZERO;
     node.style.border_width[BOTTOM] = 0.0;
@@ -249,7 +249,7 @@ fn open_bottom(node: &mut Node) {
     node.style.radius[BOTTOM_RIGHT] = Length::ZERO;
 }
 
-fn open_top(node: &mut Node) {
+pub(super) fn open_top(node: &mut Node) {
     node.style.margin[TOP] = Length::ZERO;
     node.style.padding[TOP] = Length::ZERO;
     node.style.border_width[TOP] = 0.0;
@@ -1781,6 +1781,12 @@ fn required_side(node: &Node) -> Option<bool> {
         && let Some(side) = node.paged.as_ref().and_then(|data| data.break_right)
     {
         return Some(side);
+    }
+    // Columns the last page laid out but did not fill keep their content aside.
+    if let Some(columns) = node.columns.as_deref().filter(|_| node.children.is_empty()) {
+        let laid = columns.laid.borrow();
+        let content = laid.as_ref().map(|laid| &laid.flow).filter(|_| node.forced_start);
+        return content.and_then(required_side);
     }
     node.children.iter().find(|child| flows(child)).and_then(required_side)
 }
@@ -4988,6 +4994,197 @@ mod tests {
                             && one.1.iter().zip(other.1).all(|(a, b)| (a - b).abs() < 0.01),
                         "{count} columns: {one:?} {other:?}"
                     );
+                }
+            }
+        }
+    }
+
+    /// A text named `id` with `break` set to `value`.
+    fn breaking(id: &str, value: Value) -> Value {
+        node(
+            "text",
+            json!({ "id": id, "break": value, "style": { "fontSize": 10 } }),
+            vec![json!(id)],
+        )
+    }
+
+    /// The page and column of each of the named lines.
+    fn page_and_column(laid: &[LaidPage], ids: &[&str]) -> Vec<(usize, usize)> {
+        ids.iter()
+            .map(|id| {
+                let spots = column_spots(laid, id);
+                assert_eq!(spots.len(), 1, "{id}: {spots:?}");
+                (spots[0].0, spots[0].1)
+            })
+            .collect()
+    }
+
+    #[test]
+    fn a_page_break_in_columns_ends_their_row_and_goes_on_on_the_next_page() {
+        let columns = json!({ "count": 2, "gap": 20 });
+        let mut children = column_lines("a", 4);
+        children.push(breaking("p", json!("page")));
+        children.extend(column_lines("b", 3));
+        let after = named_text("after", json!({}), "After");
+        let laid = pages(vec![columns_view(columns.clone(), children), after.clone()]);
+
+        assert_eq!(laid.len(), 2);
+        // Balanced before the break, as at the end of the columns, and after it.
+        assert_eq!(
+            page_and_column(&laid, &["a0", "a1", "a2", "a3"]),
+            [(0, 0), (0, 0), (0, 1), (0, 1)]
+        );
+        assert_eq!(
+            page_and_column(&laid, &["p", "b0", "b1", "b2"]),
+            [(1, 0), (1, 0), (1, 1), (1, 1)]
+        );
+        assert!((column_spots(&laid, "p")[0].2 - 32.0).abs() < 0.01);
+        assert_eq!(column_spots(&laid, "after")[0].0, 1);
+
+        // In the first column, with room left in it: the second column stays empty.
+        let laid = pages(vec![columns_view(
+            columns.clone(),
+            vec![named_text("a", json!({}), "a"), breaking("p", json!("page"))],
+        )]);
+        assert_eq!(page_and_column(&laid, &["a", "p"]), [(0, 0), (1, 0)]);
+
+        // Inside a wrapper, whose edges stay open at the break.
+        let inner = vec![
+            named_text("a1", json!({}), "a1"),
+            breaking("p", json!("page")),
+            named_text("b0", json!({}), "b0"),
+        ];
+        let wrapper = node("view", json!({ "id": "wrapper", "style": { "padding": 6 } }), inner);
+        let laid = pages(vec![columns_view(
+            columns,
+            vec![named_text("a0", json!({}), "a0"), wrapper, named_text("b1", json!({}), "b1")],
+        )]);
+        assert_eq!(laid.len(), 2);
+        let spots = page_and_column(&laid, &["a0", "a1", "p", "b0", "b1"]);
+        assert_eq!(spots.iter().map(|spot| spot.0).collect::<Vec<_>>(), [0, 0, 1, 1, 1]);
+        assert!((column_spots(&laid, "p")[0].2 - 32.0).abs() < 0.01, "no padding at the break");
+        assert_eq!(column_spots(&laid, "wrapper").len(), 2);
+    }
+
+    #[test]
+    fn a_page_break_in_a_long_column_row_comes_where_the_row_ends() {
+        // The row before the break takes two pages; the break starts the third.
+        let mut children = column_lines("a", 150);
+        children.push(breaking("p", json!("page")));
+        let laid = pages(vec![columns_view(json!({ "count": 2, "gap": 20 }), children)]);
+        let spots = line_spots(&laid, "a", 150);
+
+        assert_down_then_across(&spots);
+        assert_eq!(laid.len(), 3);
+        assert_eq!(page_and_column(&laid, &["p"]), [(2, 0)]);
+        let last = per_column(&spots, 1);
+        assert!(last[0].abs_diff(last[1]) <= 1, "{last:?}");
+    }
+
+    #[test]
+    fn a_page_break_at_the_start_of_columns_makes_no_empty_page() {
+        let columns = || {
+            columns_view(
+                json!({ "count": 2, "gap": 20 }),
+                vec![breaking("p", json!("page")), named_text("a", json!({}), "a")],
+            )
+        };
+        let laid = pages(vec![columns()]);
+        assert_eq!(laid.len(), 1);
+        assert_eq!(page_and_column(&laid, &["p", "a"]), [(0, 0), (0, 1)]);
+
+        // With content before the columns, the break is the columns' own, as that of the first
+        // child of any view.
+        let laid = pages(vec![named_text("before", json!({}), "before"), columns()]);
+        assert_eq!(laid.len(), 2);
+        assert_eq!(page_and_column(&laid, &["p", "a"]), [(1, 0), (1, 1)]);
+    }
+
+    #[test]
+    fn a_page_break_in_columns_repeats_a_table_header_and_takes_a_side() {
+        let cells = |id: &str, extra: Value| {
+            let mut properties = json!({ "id": id, "wrap": false, "style": { "flexDirection": "row", "height": 14 } });
+            for (key, value) in extra.as_object().expect("properties") {
+                properties[key] = value.clone();
+            }
+            node("view", properties, vec![text(id)])
+        };
+        let table = node(
+            "view",
+            json!({ "id": "table" }),
+            vec![
+                cells("head", json!({ "fixed": true })),
+                cells("r0", json!({})),
+                cells("r1", json!({ "break": "page" })),
+            ],
+        );
+        let laid = pages(vec![columns_view(json!({ "count": 2, "gap": 20 }), vec![table])]);
+        assert_eq!(laid.len(), 2);
+        assert_eq!(page_and_column(&laid, &["r0", "r1"]), [(0, 0), (1, 0)]);
+        assert_eq!(column_spots(&laid, "head").iter().map(|s| s.0).collect::<Vec<_>>(), [0, 1]);
+
+        // A side: the next right-hand page after page 1 is page 3.
+        let mut side = breaking("p", json!("page"));
+        side["properties"]["breakSide"] = json!("right");
+        let laid = pages(vec![columns_view(
+            json!({ "count": 2, "gap": 20 }),
+            vec![named_text("a", json!({}), "a"), side],
+        )]);
+        assert_eq!(laid.len(), 3);
+        assert_eq!(page_and_column(&laid, &["a", "p"]), [(0, 0), (2, 0)]);
+    }
+
+    #[test]
+    fn a_page_break_outside_columns_is_a_break() {
+        let layout = |value: Value| {
+            let inner = node(
+                "view",
+                json!({ "style": { "padding": 4 } }),
+                vec![text("x"), breaking("q", value.clone())],
+            );
+            fingerprint(&pages(vec![text("first"), breaking("p", value), inner]))
+        };
+        assert_eq!(layout(json!("page")), layout(json!(true)));
+
+        let inline = |value: Value| {
+            let span = node("text", json!({ "break": value }), vec![json!("b")]);
+            node("text", json!({}), vec![json!("a "), span])
+        };
+        for (block, place) in
+            [(breaking("p", json!("column")), ""), (inline(json!("column")), "/children/1")]
+        {
+            let page = node("page", json!({}), vec![block]);
+            let refusal = build(Some(&node("document", json!({}), vec![page])), &LIMITS, None)
+                .err()
+                .expect("a refusal");
+            let expected = format!(
+                "break is true, false or \"page\" at /children/0/children/0{place}/properties/break"
+            );
+            assert!(refusal.contains(&expected), "{refusal}");
+        }
+    }
+
+    /// The height that balances columns holds them: no line of the tallest is lost to rounding
+    /// and put in one column more than there are.
+    #[test]
+    fn balanced_columns_never_spill_into_one_more() {
+        for size in [7.3, 8.1, 9.0, 9.7, 10.0, 11.3] {
+            for margin in [0.0, 3.1, 5.0, 6.7] {
+                for count in 2..=4 {
+                    let paragraphs = (0..11)
+                        .map(|index| {
+                            node(
+                                "text",
+                                json!({ "style": { "fontSize": size, "marginBottom": margin } }),
+                                vec![json!(lorem(index * 5))],
+                            )
+                        })
+                        .collect();
+                    let laid =
+                        pages(vec![columns_view(json!({ "count": count, "gap": 14 }), paragraphs)]);
+                    let used = pieces(&laid[0], "cols")[0].0.children.len();
+
+                    assert!(used <= count, "{used} of {count} columns at {size} and {margin}");
                 }
             }
         }

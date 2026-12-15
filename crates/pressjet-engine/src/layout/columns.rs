@@ -13,8 +13,8 @@
 //! Across pages (§8.1), a columns view is cut as a paragraph is: its columns are filled to the
 //! room the page leaves, from the content the paginating pass kept laid out
 //! ([`ColumnsView::laid`]), and the rest goes on in a new row of columns on the next page, where
-//! only the last row is balanced. A block that spans the columns splits the view into rows of
-//! columns around it when the tree is built ([`split_at_spanners`]), so a fill never meets one.
+//! only the last row is balanced. A block that spans the columns and a break of the page split
+//! the view into rows of columns when the tree is built ([`split_rows`]), so a fill never meets one.
 
 use std::cell::RefCell;
 use std::collections::VecDeque;
@@ -210,6 +210,8 @@ const MAXIMUM_CUTS: usize = 12;
 const PRECISION: f32 = 0.5;
 /// How far content may reach past a column's foot, as a rounding error, and still fit.
 const SLACK: f32 = 0.01;
+/// What sums of the same heights in another order may differ by, in points.
+const ROUNDING: f32 = 0.002;
 
 /// The content of a columns view as one block view of its own, which every layout of the view
 /// starts from: the view's children, taken from it, in block flow whatever the view's display,
@@ -231,47 +233,164 @@ pub(super) fn flow_of(view: &mut Node) -> Node {
     flow
 }
 
-/// Splits a columns view whose children include blocks that span its columns
-/// (`columnSpan: "all"`, CSS Multi-column §6) into rows, as Chromium lays it out: the view
-/// becomes a block formatting context that holds, in order, a columns view for each run of
-/// children between two spanning blocks, and the spanning blocks themselves, at its whole
-/// width. Each row has the view's columns and no edges of its own, so the content before a
-/// spanning block is balanced above it and the content after it below it, and a fill never
-/// meets one. The view keeps its own box, edges, background and absolute children; a row with
-/// no children is not made. Only a child of the view spans: deeper in its content, a block with
-/// `columnSpan` stays in its column.
-pub(super) fn split_at_spanners(view: &mut Node) {
-    if !view.children.iter().any(spans) {
+/// Splits a columns view into rows of columns where its content cannot go on in them: around
+/// each block that spans them (`columnSpan: "all"`, CSS Multi-column §6), and at each break of
+/// the page (`break: "page"`) on a node of `page_breaks`, at any depth. As Chromium lays it
+/// out, the view becomes a block formatting context that holds, in order, a columns view for
+/// each run of content, and the spanning blocks, at its whole width. Each row has the view's
+/// columns and no edges of its own, so the content before a spanning block or a page break is
+/// balanced above it, and a fill never meets one. What follows a page break starts with a
+/// forced break of its own, which pagination carries out as any other.
+///
+/// The view keeps its own box, edges, background and absolute children; a row with no children
+/// is not made. Only a child of the view spans: deeper in its content, a block with
+/// `columnSpan` stays in its column. A page break before all the content is the view's own.
+pub(super) fn split_rows(view: &mut Node, page_breaks: &[u32]) {
+    if page_breaks.is_empty() && !view.children.iter().any(spans) {
+        return;
+    }
+    let mut sections = sections(std::mem::take(&mut view.children), page_breaks);
+
+    if let [only] = sections.as_mut_slice()
+        && !only.content.iter().any(spans)
+    {
+        view.children = std::mem::take(&mut only.content);
+        view.page_break |= only.breaks && !view.style.absolute;
+        view.breaks_inside = breaks_inside(view);
+        finish(view);
         return;
     }
     let Some(columns) = view.columns.take() else { return };
-    let children = std::mem::take(&mut view.children);
-    let mut parts = VecDeque::with_capacity(children.len());
-    let mut run = VecDeque::new();
+    let mut parts = VecDeque::new();
 
-    for child in children {
-        if spans(&child) {
-            if !run.is_empty() {
-                parts.push_back(row(view, &columns.columns, std::mem::take(&mut run)));
+    for section in sections {
+        let start = parts.len();
+        let mut run = VecDeque::new();
+
+        for child in section.content {
+            if spans(&child) {
+                if !run.is_empty() {
+                    parts.push_back(row(view, &columns.columns, std::mem::take(&mut run)));
+                }
+                parts.push_back(child);
+            } else if child.style.absolute {
+                // Placed against the view's box, as against the columns container's in CSS.
+                parts.push_back(child);
+            } else {
+                run.push_back(child);
             }
-            parts.push_back(child);
-        } else if child.style.absolute {
-            // Placed against the view's box, as against the columns container's in CSS.
-            parts.push_back(child);
-        } else {
-            run.push_back(child);
         }
-    }
-    if !run.is_empty() {
-        parts.push_back(row(view, &columns.columns, run));
+        if !run.is_empty() {
+            parts.push_back(row(view, &columns.columns, run));
+        }
+        if section.breaks
+            && let Some(first) = parts.range_mut(start..).find(|part| !part.style.absolute)
+        {
+            first.page_break = true;
+        }
     }
 
     view.children = parts;
     view.style.display = Display::FlowRoot;
-    view.breaks_inside = view.children.iter().any(|child| {
-        (child.page_break && !child.is_fixed()) || (child.breaks_inside && child.columns.is_none())
-    });
+    view.breaks_inside = breaks_inside(view);
     finish(view);
+}
+
+/// The content of columns between two breaks of the page.
+#[derive(Default)]
+struct Section {
+    /// Whether it starts with a break of the page.
+    breaks: bool,
+    content: VecDeque<Node>,
+}
+
+/// Divides children at the breaks of the page in them, at any depth. A view that stacks its
+/// children is divided with them, as a cut would divide it: open where the break falls, and
+/// with the rows it repeats (a table's header and footer) in each part. In a row of cells or a
+/// grid, which a break cannot divide across, a break of the page stays one of the column.
+fn sections(children: VecDeque<Node>, page_breaks: &[u32]) -> Vec<Section> {
+    if page_breaks.is_empty() {
+        return vec![Section { breaks: false, content: children }];
+    }
+    let repeats = |child: &Node| child.is_fixed() && !child.style.absolute;
+    let mut sections = vec![Section::default()];
+    let mut header: Vec<Node> = Vec::new();
+    let mut footer: Vec<Node> = Vec::new();
+
+    for child in children {
+        if repeats(&child) && child.repeat_at_foot {
+            footer.push(child);
+            continue;
+        }
+        if repeats(&child) {
+            header.push(child.clone());
+        }
+        for (breaks, part) in divide(child, page_breaks) {
+            let last = sections.last_mut().expect("a section");
+            if !breaks {
+                last.content.push_back(part);
+            } else if last.content.iter().any(paginate::flows) {
+                let content = header.iter().cloned().chain([part]).collect();
+                sections.push(Section { breaks, content });
+            } else {
+                last.breaks = true;
+                last.content.push_back(part);
+            }
+        }
+    }
+    for section in &mut sections {
+        section.content.extend(footer.iter().cloned());
+    }
+
+    sections
+}
+
+/// The parts of a node between the breaks of the page in it, each with whether it starts with
+/// one: the node's own, or that of its first content, as CSS carries it up.
+fn divide(mut node: Node, page_breaks: &[u32]) -> Vec<(bool, Node)> {
+    let mut breaks = false;
+    if node.page_break && paginate::flows(&node) && page_breaks.contains(&node.id) {
+        breaks = true;
+        node.page_break = false;
+        // The margin after a forced break is kept, and a side asked for is found.
+        node.forced_start = true;
+    }
+    let stacks = node.kind == Kind::View && node.table_grid.is_none() && node.style.stacks();
+    if !stacks || !paginate::flows(&node) {
+        return vec![(breaks, node)];
+    }
+
+    let sections = sections(std::mem::take(&mut node.children), page_breaks);
+    let last = sections.len() - 1;
+
+    sections
+        .into_iter()
+        .enumerate()
+        .map(|(index, section)| {
+            let mut part = node.clone();
+            if index < last {
+                paginate::open_bottom(&mut part);
+                part.keep_with_next = false;
+            }
+            if index > 0 {
+                paginate::open_top(&mut part);
+                part.style.height = None;
+                part.style.min_height = None;
+            }
+            part.children = section.content;
+            part.breaks_inside = breaks_inside(&part);
+            finish(&mut part);
+            (section.breaks || (breaks && index == 0), part)
+        })
+        .collect()
+}
+
+/// Whether a forced break falls inside a view: on a child, or inside one, but for the breaks
+/// between columns inside a columns view.
+fn breaks_inside(view: &Node) -> bool {
+    view.children.iter().any(|child| {
+        (child.page_break && !child.is_fixed()) || (child.breaks_inside && child.columns.is_none())
+    })
 }
 
 /// Whether a child of a columns view spans its columns.
@@ -295,9 +414,8 @@ fn row(view: &Node, columns: &Columns, children: VecDeque<Node>) -> Node {
     row.has_auto_table = children.iter().any(|child| child.has_auto_table);
     row.least_width = row.has_auto_table.then(Rc::default);
     row.numbered = children.iter().any(|child| child.numbered);
-    row.breaks_inside =
-        children.iter().any(|child| (child.page_break && !child.is_fixed()) || child.breaks_inside);
     row.children = children;
+    row.breaks_inside = breaks_inside(&row);
     plain(&mut row);
     finish(&mut row);
     row
@@ -441,7 +559,9 @@ pub(super) fn balanced_height(content: &Node, count: usize) -> f32 {
         }
         pieces.iter().try_fold(0.0_f32, |tallest, piece| {
             let (content, edge) = paginate::reach(piece);
-            (content <= height + SLACK).then(|| tallest.max(edge.min(height)))
+            // A little above the tallest column, so that filled to this height again, with the
+            // rounding of other sums, it keeps its last line.
+            (content <= height + SLACK).then(|| tallest.max((edge + ROUNDING).min(height)))
         })
     };
 

@@ -594,6 +594,9 @@ function readProperties(
       const chart = readChartProperty(key, value, path, source, bindings);
       props[key] = chart.kept;
       units += chart.units;
+    } else if (key === "break" && value === "page") {
+      units += 4;
+      props[key] = value;
     } else if (BOOLEAN_KEYS.has(key)) {
       if (typeof value !== "boolean") fail(path, `${key} must be a boolean`);
       props[key] = value;

@@ -192,6 +192,8 @@ fn property_units(key: &str, value: &Value, path: &str) -> Result<usize, String>
             }
             Ok(size)
         }
+        // A break may also be "page": the page's, also inside columns.
+        "break" if value == "page" => Ok(4),
         "fixed" | "hideOnFirstPage" | "wrap" | "break" | "keepTogether" | "keepWithNext"
         | "inlineBaseline" | "stacked" | "horizontal" | "valueLabels" | "grid" | "dataTable" => {
             value.is_boolean().then_some(0).ok_or_else(invalid)
@@ -825,11 +827,13 @@ mod tests {
         let columns =
             json!({"count":3,"width":120.5,"gap":18,"rule":"1pt solid #999","fill":"auto"});
         let template = page(json!(["view", {"columns": columns},
-            ["text", {"columnSpan":"all"}, "Title"], ["text", "Body"]]));
+            ["text", {"columnSpan":"all"}, "Title"], ["text", {"break":"page"}, "Body"]]));
         let layout = expand_template(&template, &json!({})).unwrap();
         let view = &layout["children"][0]["children"][0];
         assert_eq!(view["properties"]["columns"], columns);
         assert_eq!(view["children"][0]["properties"]["columnSpan"], "all");
+        assert_eq!(view["children"][1]["properties"]["break"], "page");
+        assert!(validate_template(&page(json!(["text", {"break":"column"}, "Body"]))).is_err());
 
         for properties in [
             json!({"columns":{"count":"3"}}),

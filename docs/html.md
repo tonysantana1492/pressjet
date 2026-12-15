@@ -148,7 +148,9 @@ The server admits up to one in-flight binary upload or render per worker.
   (`@top-left` … `@bottom-right`) with strings and `counter(page)` and `counter(pages)`;
   running elements (`position: running(name)` placed by `content: element(name)`);
   `::before` and `::after` content with strings, `attr()` and the page counters; `break-before`,
-  `break-after` and `break-inside` (and the `page-break-*` names); `@media print`.
+  `break-after` and `break-inside` (and the `page-break-*` names); `@media print`. The document
+  format keeps page and column breaks apart inside `columns` (`break: "page"` and `break: true`)
+  for when the compiler lays out CSS multi-column elements, which it does not yet do.
 - **Fonts and images.** `@font-face` with an embedded `data:` URL or an attached file; images
   as attachments or `data:` URLs, in blocks or in a line of text. Inline SVG shapes and paths
   render as raster images in the PDF. An inline SVG with `text` becomes a native `svg` node

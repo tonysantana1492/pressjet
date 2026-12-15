@@ -206,4 +206,9 @@ describe("builders", () => {
       hideOnFirstPage: true,
     });
   });
+
+  it("sends a break of the page", () => {
+    expect(text({ break: "page" }).properties).toEqual({ break: "page" });
+    expect(view({ break: "page" }).properties).toEqual({ break: "page" });
+  });
 });

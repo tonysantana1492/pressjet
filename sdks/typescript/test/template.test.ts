@@ -107,6 +107,7 @@ describe("document templates", () => {
     const viewSamples: Record<string, unknown> = {
       columns: { count: 3, width: 120.5, gap: 12, rule: "1pt solid #999999", fill: "auto" },
       columnSpan: "all",
+      break: "page",
     };
     const nodes = Object.fromEntries(
       ["document", "page", "view", "text", "image", "barcode"].map((kind) => {

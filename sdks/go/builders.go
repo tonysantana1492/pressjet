@@ -270,6 +270,9 @@ type Properties struct {
 	Wrap *bool `json:"wrap,omitempty"`
 	// Break starts the node on a new page.
 	Break *bool `json:"break,omitempty"`
+	// BreakPage starts the node on a new page also inside a view's columns, where Break starts
+	// the next column; sent as break "page". Elsewhere it is the same as Break.
+	BreakPage bool `json:"-"`
 	// KeepTogether moves a view or text whole when it fits on a page. Taller ones can split.
 	KeepTogether *bool `json:"keepTogether,omitempty"`
 	// PageNumberText replaces a text node's children; {pageNumber} and {totalPages} are filled in.
@@ -342,17 +345,24 @@ type Properties struct {
 	ID string `json:"id,omitempty"`
 }
 
-// MarshalJSON writes TableColumns or ColumnLayout as the "columns" property, and SpanColumns
-// as columnSpan "all", when they are set.
+// MarshalJSON writes TableColumns or ColumnLayout as the "columns" property, SpanColumns as
+// columnSpan "all" and BreakPage as break "page", when they are set.
 func (p Properties) MarshalJSON() ([]byte, error) {
 	type plain Properties
+	var pageBreak any
+	if p.BreakPage {
+		pageBreak = "page"
+	} else if p.Break != nil {
+		pageBreak = *p.Break
+	}
 	if p.Kind != "" {
 		return json.Marshal(struct {
 			plain
+			Break any `json:"break,omitempty"`
 			Value any `json:"value,omitempty"`
-		}{plain(p), p.FieldValue})
+		}{plain(p), pageBreak, p.FieldValue})
 	}
-	if p.TableColumns == nil && p.ColumnLayout == nil && !p.SpanColumns {
+	if p.TableColumns == nil && p.ColumnLayout == nil && !p.SpanColumns && !p.BreakPage {
 		return json.Marshal(plain(p))
 	}
 	var columns, span any
@@ -371,23 +381,33 @@ func (p Properties) MarshalJSON() ([]byte, error) {
 	}
 	return json.Marshal(struct {
 		plain
+		Break      any `json:"break,omitempty"`
 		Columns    any `json:"columns,omitempty"`
 		ColumnSpan any `json:"columnSpan,omitempty"`
-	}{plain(p), columns, span})
+	}{plain(p), pageBreak, columns, span})
 }
 
 // UnmarshalJSON preserves checkbox booleans and the existing barcode string value, and reads a
-// view's columns object into ColumnLayout and columnSpan "all" into SpanColumns.
+// view's columns object into ColumnLayout, columnSpan "all" into SpanColumns and break "page"
+// into BreakPage.
 func (p *Properties) UnmarshalJSON(data []byte) error {
 	type plain Properties
 	decoded := struct {
 		*plain
+		Break      json.RawMessage `json:"break"`
 		Value      json.RawMessage `json:"value"`
 		Columns    json.RawMessage `json:"columns"`
 		ColumnSpan json.RawMessage `json:"columnSpan"`
 	}{plain: (*plain)(p)}
 	if err := json.Unmarshal(data, &decoded); err != nil {
 		return err
+	}
+	if string(decoded.Break) == `"page"` {
+		p.BreakPage = true
+	} else if decoded.Break != nil {
+		if err := json.Unmarshal(decoded.Break, &p.Break); err != nil {
+			return err
+		}
 	}
 	if err := p.readColumns(decoded.Columns, decoded.ColumnSpan); err != nil || decoded.Value == nil {
 		return err
@@ -590,6 +610,7 @@ type ViewProps struct {
 	HideOnFirstPage *bool
 	Wrap            *bool
 	Break           *bool
+	BreakPage       bool
 	KeepTogether    *bool
 	KeepWithNext    *bool
 	// AutoTableColumns sizes the columns of the view's rows by their narrowest and widest
@@ -623,6 +644,7 @@ type TextProps struct {
 	HideOnFirstPage *bool
 	Wrap            *bool
 	Break           *bool
+	BreakPage       bool
 	KeepTogether    *bool
 	KeepWithNext    *bool
 	Role            Role
@@ -651,6 +673,7 @@ type ImageProps struct {
 	HideOnFirstPage *bool
 	Wrap            *bool
 	Break           *bool
+	BreakPage       bool
 	// KeepWithNext, Role, Alt and ID are described at [Properties].
 	KeepWithNext   *bool
 	Role           Role
@@ -677,6 +700,7 @@ type BarcodeProps struct {
 	HideOnFirstPage *bool
 	Wrap            *bool
 	Break           *bool
+	BreakPage       bool
 	// KeepWithNext, Role, Alt and ID are described at [Properties]. Alt is "Barcode" when empty.
 	KeepWithNext *bool
 	Role         Role
@@ -695,6 +719,7 @@ type SVGProps struct {
 	HideOnFirstPage *bool
 	Wrap            *bool
 	Break           *bool
+	BreakPage       bool
 	// KeepWithNext, Role, Alt and ID are described at [Properties].
 	KeepWithNext *bool
 	Role         Role
@@ -731,6 +756,7 @@ type ChartProps struct {
 	// KeepWithNext, Break and ID are described at [Properties].
 	KeepWithNext *bool
 	Break        *bool
+	BreakPage    bool
 	ID           string
 }
 
@@ -757,6 +783,7 @@ type TableProps struct {
 	// KeepWithNext, Break and ID are described at [Properties].
 	KeepWithNext *bool
 	Break        *bool
+	BreakPage    bool
 	ID           string
 }
 
@@ -804,7 +831,7 @@ func View(props ViewProps, nodes ...any) *Node {
 		Type: NodeView,
 		Properties: Properties{
 			Style: props.Style, Fixed: props.Fixed, HideOnFirstPage: props.HideOnFirstPage,
-			Wrap: props.Wrap, Break: props.Break,
+			Wrap: props.Wrap, Break: props.Break, BreakPage: props.BreakPage,
 			KeepTogether: props.KeepTogether, KeepWithNext: props.KeepWithNext,
 			AutoTableColumns: props.AutoTableColumns, RepeatAtFoot: props.RepeatAtFoot,
 			SharedColumn: props.SharedColumn, ColumnSpan: props.ColumnSpan,
@@ -822,7 +849,7 @@ func Text(props TextProps, content ...any) *Node {
 		Type: NodeText,
 		Properties: Properties{
 			Style: props.Style, Fixed: props.Fixed, HideOnFirstPage: props.HideOnFirstPage,
-			Wrap: props.Wrap, Break: props.Break,
+			Wrap: props.Wrap, Break: props.Break, BreakPage: props.BreakPage,
 			KeepTogether: props.KeepTogether, KeepWithNext: props.KeepWithNext,
 			Role: props.Role, Level: props.Level, Lang: props.Lang, Alt: props.Alt, ID: props.ID,
 			Href: props.Href, SharedColumn: props.SharedColumn, ColumnSpan: props.ColumnSpan,
@@ -839,7 +866,7 @@ func Image(props ImageProps) *Node {
 		Properties: Properties{
 			Src:   encodeSource(props.Src),
 			Style: props.Style, Fixed: props.Fixed, HideOnFirstPage: props.HideOnFirstPage,
-			Wrap: props.Wrap, Break: props.Break,
+			Wrap: props.Wrap, Break: props.Break, BreakPage: props.BreakPage,
 			KeepWithNext: props.KeepWithNext, Role: props.Role, Alt: props.Alt, ID: props.ID,
 			InlineBaseline: props.InlineBaseline, Href: props.Href,
 		},
@@ -858,7 +885,7 @@ func Barcode(props BarcodeProps) *Node {
 			Format: props.Format, Value: props.Value,
 			ErrorCorrection: props.ErrorCorrection, Columns: props.Columns,
 			Style: props.Style, Fixed: props.Fixed, HideOnFirstPage: props.HideOnFirstPage,
-			Wrap: props.Wrap, Break: props.Break,
+			Wrap: props.Wrap, Break: props.Break, BreakPage: props.BreakPage,
 			KeepWithNext: props.KeepWithNext, Role: props.Role, Alt: props.Alt, ID: props.ID,
 		},
 		Children: []any{},
@@ -875,7 +902,7 @@ func SVG(props SVGProps) *Node {
 		Properties: Properties{
 			Src:   props.Src,
 			Style: props.Style, Fixed: props.Fixed, HideOnFirstPage: props.HideOnFirstPage,
-			Wrap: props.Wrap, Break: props.Break,
+			Wrap: props.Wrap, Break: props.Break, BreakPage: props.BreakPage,
 			KeepWithNext: props.KeepWithNext, Role: props.Role, Alt: props.Alt, ID: props.ID,
 			Href: props.Href,
 		},
@@ -924,7 +951,7 @@ func Table(props TableProps) *Node {
 			TableColumns: props.Columns, Rows: rows, Style: props.Style,
 			HeaderStyle: props.HeaderStyle, RowStyle: props.RowStyle,
 			RepeatHeader: props.RepeatHeader, KeepWithNext: props.KeepWithNext,
-			Break: props.Break, ID: props.ID,
+			Break: props.Break, BreakPage: props.BreakPage, ID: props.ID,
 		},
 		Children: []any{},
 	}
@@ -955,7 +982,7 @@ func Chart(props ChartProps) *Node {
 			Stacked: props.Stacked, Horizontal: props.Horizontal, Legend: props.Legend,
 			ValueLabels: props.ValueLabels, Grid: props.Grid, DataTable: props.DataTable,
 			Axis: props.Axis, Style: props.Style, KeepWithNext: props.KeepWithNext,
-			Break: props.Break, ID: props.ID,
+			Break: props.Break, BreakPage: props.BreakPage, ID: props.ID,
 		},
 		Children: []any{},
 	}

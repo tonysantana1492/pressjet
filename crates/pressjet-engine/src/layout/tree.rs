@@ -551,6 +551,9 @@ impl TextBlock {
     }
 }
 
+/// The refusal of a `break` that is none of the values it takes.
+const INVALID_BREAK: &str = "break is true, false or \"page\"";
+
 /// The properties a node of `kind` may carry, or `None` for a kind the format does not have.
 pub(crate) fn properties_of(kind: &str) -> Option<&'static [&'static str]> {
     Some(match kind {
@@ -1421,6 +1424,8 @@ struct Builder<'a> {
     in_footnote: bool,
     /// While the content of a `columns` view is read: columns do not nest.
     in_columns: bool,
+    /// The nodes with `break: "page"` in the content of the `columns` view being read.
+    page_breaks: Vec<u32>,
     endnotes: Vec<Node>,
     assets: Option<&'a ImageAssets>,
     budget: PixelBudget,
@@ -1468,6 +1473,7 @@ impl<'a> Builder<'a> {
             limits,
             in_footnote: false,
             in_columns: false,
+            page_breaks: Vec::new(),
             endnotes: Vec::new(),
             assets,
             budget: PixelBudget::new(limits.maximum_pixels),
@@ -1653,7 +1659,6 @@ impl<'a> Builder<'a> {
             "fixed",
             "hideOnFirstPage",
             "wrap",
-            "break",
             "keepTogether",
             "keepWithNext",
             "inlineBaseline",
@@ -2003,6 +2008,21 @@ impl<'a> Builder<'a> {
             }
         }
 
+        // A break of the page: inside columns, it ends their row ([`super::columns::split_rows`]).
+        let page_break = match properties.get("break") {
+            None => false,
+            Some(Value::Bool(page_break)) => *page_break,
+            Some(value) if value == "page" => {
+                if self.in_columns {
+                    self.page_breaks.push(id);
+                }
+                true
+            }
+            Some(_) => {
+                return Err(self.at(INVALID_BREAK, "/properties/break"));
+            }
+        };
+
         let mut node = Node {
             id,
             kind: match kind {
@@ -2022,7 +2042,7 @@ impl<'a> Builder<'a> {
             repeat_at_foot,
             role,
             anchor: properties.get("id").and_then(Value::as_str).map(Rc::from),
-            page_break: flag("break").unwrap_or(false),
+            page_break,
             breaks_inside: false,
             forced_start: false,
             children: VecDeque::new(),
@@ -2450,9 +2470,10 @@ impl<'a> Builder<'a> {
 
                 node.numbered = node.children.iter().any(|child| child.numbered);
                 node.window_end = node.children.len();
-                // A block that spans the columns divides them into rows around it.
+                // A block that spans the columns, or a break of the page, divides them into rows.
                 if node.columns.is_some() {
-                    super::columns::split_at_spanners(&mut node);
+                    let page_breaks = std::mem::take(&mut self.page_breaks);
+                    super::columns::split_rows(&mut node, &page_breaks);
                 }
             }
         }
@@ -2676,6 +2697,10 @@ impl<'a> Builder<'a> {
 
         let container = Container { width: 0.0, height: 0.0 };
         let (kind, properties, nested) = self.inspect(child, Some("text"), depth + 1)?;
+        // A break does nothing in a line of text, but is read as on a node of its own.
+        if properties.get("break").is_some_and(|value| !value.is_boolean() && value != "page") {
+            return Err(self.at(INVALID_BREAK, "/properties/break"));
+        }
         if properties.contains_key("namedStrings") || properties.contains_key("marginContent") {
             return Err(
                 self.at("inline text cannot set named strings or margin content", "/properties")

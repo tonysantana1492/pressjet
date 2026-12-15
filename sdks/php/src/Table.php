@@ -38,7 +38,7 @@ final class Table extends Node
      * @param array<mixed>|null $rowStyle Styles of each body row, over its defaults.
      * @param bool|null $repeatHeader `false` prints the header row only on the table's first page.
      * @param bool|null $keepWithNext No page break between the table and the next node.
-     * @param bool|null $break Start the table on a new page.
+     * @param bool|'page'|null $break Start the table on a new page.
      * @param string|null $id A unique name, matching `^[A-Za-z0-9_.:-]{1,64}$`: the layout report
      *                        lists where the table was placed.
      */
@@ -50,7 +50,7 @@ final class Table extends Node
         ?array $rowStyle = null,
         ?bool $repeatHeader = null,
         ?bool $keepWithNext = null,
-        ?bool $break = null,
+        bool|string|null $break = null,
         ?string $id = null,
     ) {
         parent::__construct(

@@ -33,14 +33,15 @@ second fragmentation algorithm.
 
 ## Decisions
 
-- **A forced break inside columns is a column break (Task 3).** `break: true` on a node inside a
-  `columns` view starts the next column, never the next page. A break in the last column starts
-  a new row of columns on the next page, as CSS §8.2 has extra columns go on in print. The
-  native format has no page break inside columns. Task 4 compiles `break-before/after: column`
-  to `break`. It compiles `break-before/after: page` (and `left`, `right`, `recto`, `verso`)
-  inside a multicol to the same column break, with a diagnostic, because CSS breaks the page
-  there. That keeps one break property with one meaning in columns; a true page break inside
-  columns can come later as its own value.
+- **Inside columns, `break: true` breaks the column and `break: "page"` the page (Task 3).**
+  Tony's decision: CSS `break-before: page` inside a multicol breaks the page, as in Chromium.
+  `break: true` on a node inside a `columns` view starts the next column; in the last column, it
+  starts a new row of columns on the next page (CSS §8.2). `break: "page"` ends the row of
+  columns there (what comes before it is balanced, as at the end of the columns) and the rest
+  goes on in a new row on the next page; outside columns it is `true`. Like a spanner, it splits
+  the view into rows when the tree is built (`columns::split_rows`), so a fill never meets one.
+  Task 4 compiles `break-before/after: column` to `true` and `page`, `left`, `right`, `recto` and
+  `verso` to `"page"` (with `breakSide`).
 - **Across pages, columns fill the room the page leaves (Task 3).** Whatever `fill` says, a
   columns view taller than that room is filled column by column to it, and the rest goes on in
   a new row of columns on the next page. Only the last row is balanced. This is how Chromium

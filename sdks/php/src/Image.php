@@ -18,6 +18,7 @@ final class Image extends Node
      * @param string|null $bytes The raw PNG or JPEG file contents, base64-encoded by the SDK.
      * @param array<mixed>|null $style
      * @param bool|null $keepWithNext No page break between this image and the next node.
+     * @param bool|'page'|null $break Start this node on a new page; in `columns`, true starts the next column and 'page' the next page.
      * @param string|null $role Its place in a tagged (PDF/UA) document, such as `figure`, or
      *                          `artifact` for decoration.
      * @param string|null $alt Alternative text.
@@ -32,7 +33,7 @@ final class Image extends Node
         ?array $style = null,
         ?bool $fixed = null,
         ?bool $wrap = null,
-        ?bool $break = null,
+        bool|string|null $break = null,
         ?bool $keepWithNext = null,
         ?string $role = null,
         ?string $alt = null,

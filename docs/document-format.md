@@ -203,7 +203,11 @@ a letter or digit and a digit (`E-302`, `12-34`), as Chromium does. The HTML com
   rows moves the table on.
 - **`orphans`** and **`widows`** (styles, inherited, 2 by default) are the fewest lines of a
   paragraph left at the foot of a page and carried to the next.
-- **`break: true`** starts the node on a new page, also inside a container that fits.
+- **`break: true`** starts the node on a new page, also inside a container that fits. In a
+  view's `columns` it starts the next column instead, and `break: "page"` starts a new page
+  there: the columns before it end and are balanced, and the rest goes on in a new row of
+  columns on the next page. Outside columns, `"page"` is the same as `true`. In a row of cells
+  or a grid inside columns, it starts the next column.
 - A margin that meets a page break is dropped on the next page (unless a `break` forced it) and
   never pushes a node that fits onto the next page, as in CSS.
 - **`pageNumberText`** on a `text` node replaces its children with the template, filling in
@@ -309,7 +313,9 @@ or `none`. `fill: "balance"`, the default, makes the columns as equal in height 
 allows; `"auto"` fills each column before the next, as pages are filled. A block in the
 columns with `columnSpan: "all"` takes their whole width, as CSS `column-span: all`; on a table
 cell, `columnSpan` stays a number of columns. Columns do not nest: a `columns` view inside
-another is refused. A document without `columns` renders as before.
+another is refused. Columns taller than the room left on a page fill it and go on in a new row
+of columns on the next page, where the last row is balanced; `break` (see above) starts the next
+column, or with `"page"` the next page. A document without `columns` renders as before.
 
 **Box.** `width`, `height`, `minWidth`, `minHeight`, `maxWidth`, `maxHeight`, `padding*`,
 `margin*` (`padding: "8 16"` follows CSS: top/bottom then left/right; `paddingVertical`,

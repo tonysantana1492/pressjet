@@ -475,8 +475,11 @@ export interface BoxProperties {
   hideOnFirstPage?: boolean;
   /** `false` keeps the node on one page, moving it whole to the next. Defaults to `true`. */
   wrap?: boolean;
-  /** Start this node on a new page. */
-  break?: boolean;
+  /**
+   * Start this node on a new page. In a view's `columns`, `true` starts the next column and
+   * `"page"` the next page; elsewhere they are the same.
+   */
+  break?: boolean | "page";
   /** Start this node on a left or right page. */
   breakSide?: "left" | "right";
   /** The node's style. */
@@ -642,7 +645,7 @@ export interface TableProperties {
   /** No page break between the table and the start of the next node. */
   keepWithNext?: boolean;
   /** Start the table on a new page. */
-  break?: boolean;
+  break?: boolean | "page";
   /**
    * A unique name of 1 to 64 letters, digits, `_`, `.`, `:` or `-`. The layout report lists where
    * the node was placed ({@link CheckResult.anchors}), and the PDF carries it as a named destination.
@@ -717,7 +720,7 @@ export interface ChartProperties {
   /** No page break between the chart and the start of the next node. */
   keepWithNext?: boolean;
   /** Start the chart on a new page. */
-  break?: boolean;
+  break?: boolean | "page";
   /** A unique name of 1 to 64 letters, digits, `_`, `.`, `:` or `-`. */
   id?: string;
 }

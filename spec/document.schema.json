@@ -1009,7 +1009,7 @@
               "maximum": 65535
             },
             "break": {
-              "type": "boolean"
+              "enum": [true, false, "page"]
             },
             "appearance": {
               "type": "object",
@@ -1406,8 +1406,8 @@
               "description": "false keeps the node on one page, moving it whole to the next."
             },
             "break": {
-              "type": "boolean",
-              "description": "Start this node on a new page."
+              "enum": [true, false, "page"],
+              "description": "Start this node on a new page. In a view's columns, true starts it in the next column, and \"page\" ends their row and goes on on the next page; elsewhere \"page\" is true."
             },
             "keepWithNext": {
               "type": "boolean",
@@ -1584,8 +1584,8 @@
               "description": "false keeps the node on one page, moving it whole to the next."
             },
             "break": {
-              "type": "boolean",
-              "description": "Start this node on a new page."
+              "enum": [true, false, "page"],
+              "description": "Start this node on a new page. In a view's columns, true starts it in the next column, and \"page\" ends their row and goes on on the next page; elsewhere \"page\" is true."
             },
             "floatExclusion": {
               "type": "object",
@@ -1758,8 +1758,8 @@
               "description": "false keeps the node on one page, moving it whole to the next."
             },
             "break": {
-              "type": "boolean",
-              "description": "Start this node on a new page."
+              "enum": [true, false, "page"],
+              "description": "Start this node on a new page. In a view's columns, true starts it in the next column, and \"page\" ends their row and goes on on the next page; elsewhere \"page\" is true."
             },
             "src": {
               "type": "string",
@@ -1859,8 +1859,8 @@
               "description": "false keeps the node on one page, moving it whole to the next."
             },
             "break": {
-              "type": "boolean",
-              "description": "Start this node on a new page."
+              "enum": [true, false, "page"],
+              "description": "Start this node on a new page. In a view's columns, true starts it in the next column, and \"page\" ends their row and goes on on the next page; elsewhere \"page\" is true."
             },
             "src": {
               "type": "string",
@@ -1965,8 +1965,8 @@
               "description": "false keeps the node on one page, moving it whole to the next."
             },
             "break": {
-              "type": "boolean",
-              "description": "Start this node on a new page."
+              "enum": [true, false, "page"],
+              "description": "Start this node on a new page. In a view's columns, true starts it in the next column, and \"page\" ends their row and goes on on the next page; elsewhere \"page\" is true."
             },
             "format": {
               "enum": [
@@ -2170,8 +2170,8 @@
               "description": "No page break between the table and the start of the next node."
             },
             "break": {
-              "type": "boolean",
-              "description": "Start the table on a new page."
+              "enum": [true, false, "page"],
+              "description": "Start the table on a new page. In a view's columns, true starts it in the next column, and \"page\" ends their row and goes on on the next page; elsewhere \"page\" is true."
             },
             "id": {
               "type": "string",
@@ -2386,8 +2386,8 @@
               "description": "No page break between the chart and the start of the next node."
             },
             "break": {
-              "type": "boolean",
-              "description": "Start the chart on a new page."
+              "enum": [true, false, "page"],
+              "description": "Start the chart on a new page. In a view's columns, true starts it in the next column, and \"page\" ends their row and goes on on the next page; elsewhere \"page\" is true."
             },
             "id": {
               "type": "string",

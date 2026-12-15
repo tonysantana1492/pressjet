@@ -295,3 +295,7 @@ def test_pdf_fields_and_associated_files_preserve_values() -> None:
         page(text("Archived")), conformance="pdf-a-3b", associated_files=[attachment]
     )
     assert archive["properties"]["associatedFiles"] == [attachment]
+
+
+def test_a_break_may_be_the_pages() -> None:
+    assert text("Terms", break_="page")["properties"] == {"break": "page"}

@@ -392,7 +392,7 @@ BlockProperties = TypedDict(
         "fixed": bool,
         "hideOnFirstPage": bool,
         "wrap": bool,
-        "break": bool,
+        "break": bool | Literal["page"],
         "breakSide": PageSide,
         "keepWithNext": bool,
         "role": Role,
@@ -403,7 +403,9 @@ BlockProperties = TypedDict(
 )
 """What views, text, images and barcodes share. ``hideOnFirstPage`` (with ``fixed``) leaves the
 node off the first page it would repeat on, ``keepWithNext`` allows no page break before the
-next node, ``alt`` is the alternative text of an image, figure or barcode, and ``id`` (unique,
+next node, ``break`` starts the node on a new page (in a view's ``columns``, ``True`` starts the
+next column and ``"page"`` the next page), ``alt`` is the alternative text of an image, figure or
+barcode, and ``id`` (unique,
 matching ``^[A-Za-z0-9_.:-]{1,64}$``) names the node in the layout report's anchors and as a named
 destination in the PDF."""
 
@@ -574,7 +576,7 @@ TableProperties = TypedDict(
         "rowStyle": Style,
         "repeatHeader": bool,
         "keepWithNext": bool,
-        "break": bool,
+        "break": bool | Literal["page"],
         "id": str,
     },
     total=False,
@@ -642,7 +644,7 @@ ChartProperties = TypedDict(
         "axis": ChartAxis,
         "style": Style,
         "keepWithNext": bool,
-        "break": bool,
+        "break": bool | Literal["page"],
         "id": str,
     },
     total=False,

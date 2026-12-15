@@ -68,7 +68,10 @@ All notable changes are listed here. The format follows
 - Multi-column layout in native documents: the new view property `columns` (`count` from 1
   to 32, a minimum column `width`, `gap`, a `rule` written as a border and `fill`) sets the
   number and width of a view's columns as CSS multi-column layout does, and the block property
-  `columnSpan: "all"` marks a block that spans them. Nested `columns` are refused. Native
+  `columnSpan: "all"` marks a block that spans them. Nested `columns` are refused.
+  Columns taller than the room left on a page go on on the next one. `break: true` inside them
+  starts the next column, and the new `break: "page"` starts a new page; elsewhere it is the
+  same as `true`. Native
   documents without the property render as before.
 
 ### Changed
