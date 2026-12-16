@@ -3157,7 +3157,13 @@ impl<'a> Context<'a> {
                 "right" | "recto" => Some("right"),
                 _ => None,
             };
-            let forced = self.forced_break(index, "break-before");
+            // Outside columns every side breaks the page, `recto` and `verso` too, which
+            // `forced_break` does not read there.
+            let forced = match self.place(index).inside {
+                true => self.forced_break(index, "break-before"),
+                false if is_in_flow(&self.computed[index]) => Break::Next,
+                false => Break::None,
+            };
             if let Some(right) = right
                 && forced != Break::None
             {

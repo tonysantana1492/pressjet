@@ -5472,6 +5472,24 @@ mod tests {
         }
     }
 
+    /// Columns change no break outside them, in a document with columns or without.
+    #[test]
+    fn a_break_to_a_side_outside_columns_is_as_before() {
+        for (side, native) in
+            [("left", "left"), ("verso", "left"), ("right", "right"), ("recto", "right")]
+        {
+            for columns in ["", "<div style='column-count:2'><p>C</p></div>"] {
+                let (body, codes) =
+                    compiled(&format!("{columns}<p>A</p><p style='break-before:{side}'>B</p>"));
+                let properties = &text_with(&body, "B")["properties"];
+
+                assert_eq!(properties["break"], true, "{side}: {body}");
+                assert_eq!(properties["breakSide"], native, "{side}: {body}");
+                assert!(codes.is_empty(), "{codes:?}");
+            }
+        }
+    }
+
     /// Chromium ignores a page break in columns. So does the compiler, and says so.
     #[test]
     fn a_page_break_in_columns_is_ignored_and_reported() {
