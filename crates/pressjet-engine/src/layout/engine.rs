@@ -812,7 +812,10 @@ impl<'a> Pass<'a> {
             let min_content = self.min_content;
             let grid = node.style.display == Flow::Grid;
             for child in laid.children(node) {
-                let row = child.kind == Kind::View && child.table_grid.is_none();
+                // Columns are no row of cells: their content has a pass of its own.
+                let row = child.kind == Kind::View
+                    && child.table_grid.is_none()
+                    && child.columns.is_none();
                 children.push(match (&shared, &table) {
                     (Some(widths), _) if row => {
                         self.add_row(node, child, holds, |cell, style| {
@@ -925,7 +928,8 @@ impl<'a> Pass<'a> {
 fn shared_widths(node: &Node) -> Rc<[f32]> {
     let mut widths: Vec<f32> = Vec::new();
 
-    for cell in node.children.iter().flat_map(|row| row.children.iter()) {
+    let rows = node.children.iter().filter(|row| row.columns.is_none());
+    for cell in rows.flat_map(|row| row.children.iter()) {
         let Some(column) = cell.shared_column.map(usize::from) else { continue };
         if widths.len() <= column {
             widths.resize(column + 1, 0.0);

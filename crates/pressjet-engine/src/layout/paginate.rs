@@ -7539,4 +7539,49 @@ mod tests {
             assert_whole("a full page", &laid, "c0", 1, 32.0);
         }
     }
+
+    /// Columns directly in a table whose columns are sized by their content are a row of their
+    /// own, with no cells: their content is measured as theirs, not as cells side by side.
+    #[test]
+    fn columns_in_a_table_sized_by_its_content_keep_their_own_height() {
+        let cells = |text: &str| {
+            let cell = |column: usize| {
+                let mut cell = named_text(&format!("cell{column}"), json!({}), text);
+                cell["properties"]["sharedColumn"] = json!(column);
+                cell
+            };
+            row_of(json!({}), vec![cell(0), cell(1)])
+        };
+        for property in ["autoTableColumns", "sharedColumns"] {
+            let laid = |caption: Value| {
+                let mut table = node(
+                    "view",
+                    json!({ "id": "table" }),
+                    vec![caption, cells("x"), text("After")],
+                );
+                table["properties"][property] = json!(true);
+                table["properties"]["style"] = json!({ "width": 548 });
+                pages(vec![table, text("z")])
+            };
+            let columns = columns_view(json!({ "count": 2, "gap": 20 }), column_lines("a", 6));
+            let direct = laid(columns.clone());
+            let inside = laid(node("view", json!({}), vec![columns]));
+
+            for id in ["cols", "a0", "a3", "a5", "cell1", "table"] {
+                assert_eq!(
+                    column_spots(&direct, id),
+                    column_spots(&inside, id),
+                    "{property}: {id}"
+                );
+            }
+            assert_eq!(column_spots(&direct, "cols"), [(0, 0, 32.0, 65.0)], "{property}");
+            assert_eq!(column_spots(&direct, "a3"), [(0, 1, 32.0, 43.0)], "{property}");
+        }
+        // With no width of its own, the table is as wide as its widest content in one line.
+        let columns = columns_view(json!({ "count": 2, "gap": 20 }), column_lines("a", 6));
+        let table = node("view", json!({ "autoTableColumns": true }), vec![columns, cells("x")]);
+        let laid = pages(vec![table]);
+        let (_, top, bottom) = page_spots(&laid, "cols")[0];
+        assert!((bottom - top - 33.0).abs() < 0.02, "{top} to {bottom}");
+    }
 }

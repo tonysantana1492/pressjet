@@ -46,7 +46,9 @@ pub(super) fn width(table: &Node, measured: &AutoTable, least: bool) -> f32 {
 pub(super) fn columns(table: &Node) -> Rc<[(f32, f32)]> {
     let mut columns: Vec<(f32, f32)> = Vec::new();
 
-    for cell in table.children.iter().flat_map(|row| row.children.iter()) {
+    // A columns view is no row: what it holds is measured as its own content.
+    let rows = table.children.iter().filter(|row| row.columns.is_none());
+    for cell in rows.flat_map(|row| row.children.iter()) {
         let Some(column) = cell.shared_column.map(usize::from).filter(|_| cell.span == 1) else {
             continue;
         };
