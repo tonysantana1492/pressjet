@@ -696,6 +696,10 @@ pub(super) fn fill(content: Node, count: usize, room: Room, copies: &Rc<Copies>)
     // it fits no page, and does not wait for one.
     let mut divided = false;
     let mut bent = false;
+    // How the column is planned: for the next page, 0; for it, but as a first column, 1; for
+    // itself, 2; or as if no page held its first block, 3. A plan that gets no further gives way
+    // to the next.
+    let mut pass = 0;
     let mut rest = Some(content).filter(|flow| paginate::holds_content(&flow.children));
 
     while pieces.len() < count {
@@ -711,14 +715,16 @@ pub(super) fn fill(content: Node, count: usize, room: Room, copies: &Rc<Copies>)
         // A column too low for the first line or block of what is left still holds it, and it
         // overflows the column, as in Chromium: each column takes some of the content.
         let mut foot = height.max(LOWEST_COLUMN);
+        // With nothing before it in the column, a box whose first block would go on to the next
+        // page cannot go there: kept whole here, it would hold all that follows too.
+        let keeps = |plan: &paginate::Plan| !plan.stuck && plan.keeps_content(&flow.children);
         let mut early = None;
-        if higher {
-            // With nothing before it in the column, a box whose first block would go on to the
-            // next page cannot go there: kept whole here, it would hold all that follows too.
-            let keeps = |plan: &paginate::Plan| !plan.stuck && plan.keeps_content(&flow.children);
+        if higher && pass < 2 {
             let waits = !pieces.is_empty() && !divided;
             looked = looked.max(start + foot + next);
-            early = Some(plan(foot, next, waits)).filter(keeps);
+            if pass == 0 {
+                early = Some(plan(foot, next, waits)).filter(keeps);
+            }
             if early.is_none() && !pieces.is_empty() && keeps(&plan(next, next, true)) {
                 rest = Some(flow);
                 break;
@@ -727,16 +733,18 @@ pub(super) fn fill(content: Node, count: usize, room: Room, copies: &Rc<Copies>)
             // column, or overflows it.
             if early.is_none() && waits {
                 early = Some(plan(foot, next, false)).filter(keeps);
+                pass = 1;
             }
         }
-        let mut planned = early.unwrap_or_else(|| plan(foot, foot, false));
         // Where what is above its first block (the padding of a box, a repeated header) leaves
         // that too little room, the block is planned as one that fits no page: it overflows the
         // column, and what follows it goes on.
-        let keeps = |plan: &paginate::Plan| !plan.stuck && plan.keeps_content(&flow.children);
-        if !keeps(&planned) {
-            planned = Some(plan(foot, 0.0, false)).filter(keeps).unwrap_or(planned);
-        }
+        let mut planned = early.unwrap_or_else(|| {
+            let own = Some(plan(foot, foot, false)).filter(|plan| pass < 3 && keeps(plan));
+            pass = if own.is_some() { 2 } else { 3 };
+            own.or_else(|| Some(plan(foot, 0.0, false)).filter(keeps))
+                .unwrap_or_else(|| plan(foot, foot, false))
+        });
         while !planned.keeps_content(&flow.children) && foot < flow.frame.height {
             foot = (foot * 2.0).max(foot + 1.0);
             planned = plan(foot, foot, false);
@@ -755,12 +763,21 @@ pub(super) fn fill(content: Node, count: usize, room: Room, copies: &Rc<Copies>)
         // Each column uses up some of the content, so that the columns come to an end: a node, a
         // line or a forced break of it, or else some of the height of its boxes.
         let uses_up = planned.uses_up(&flow.children);
-        divided = higher && planned.divides_kept(&flow.children);
-        bent |= planned.bent;
+        let (divides, bends) = (planned.divides_kept(&flow.children), planned.bent);
         let before = flow.frame.height;
         flow.frame.top = 0.0;
         let (piece, more, moved) = paginate::cut_column(flow, foot, planned);
         let lower = before - more.frame.height >= LOWEST_COLUMN / 2.0;
+        if !uses_up && !lower && pass < 3 {
+            // All that is kept shows nothing, as the cell of a row that has ended: `more` is
+            // what the column started with.
+            pass += 1;
+            rest = Some(more);
+            continue;
+        }
+        pass = 0;
+        divided = higher && divides;
+        bent |= bends;
         if !uses_up && !lower {
             // All of it is still to come, and would be after any number of such columns: it
             // overflows this one.

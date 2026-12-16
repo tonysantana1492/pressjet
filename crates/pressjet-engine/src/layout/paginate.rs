@@ -311,8 +311,12 @@ fn line_break(node: &Node, height: f32, can_move: bool, in_columns: bool) -> (us
         while resumes(node) && kept > least && lines_moved(node, kept, widows) < widows {
             kept -= 1;
         }
+        // A column that could not hold the last lines the widows ask for, but for those that the
+        // orphans take, is too low: balancing looks for a higher one, as Chromium does.
+        let starts = node.lines[0].glyphs.start == 0;
+        let together = widows.min(if starts { count.saturating_sub(orphans) } else { count });
 
-        (kept, false)
+        (kept, !can_move && sliced < together)
     } else if sliced < orphans || count < orphans + widows {
         if can_move { (0, false) } else { (sliced, true) }
     } else {
@@ -7858,6 +7862,14 @@ mod tests {
             // Where both can hold, they do.
             (2, 3, 7, 2, 2, vec![vec![3, 2], vec![2]]),
             (2, 3, 4, 2, 2, vec![vec![2, 2]]),
+            // More widows than orphans: balanced columns are high enough for them.
+            (3, 0, 3, 1, 2, vec![vec![1, 2]]),
+            (2, 0, 2, 1, 2, vec![vec![1, 1]]),
+            (2, 3, 8, 1, 2, vec![vec![3, 3], vec![2]]),
+            (3, 0, 5, 2, 3, vec![vec![2, 3]]),
+            (3, 0, 6, 2, 3, vec![vec![3, 3]]),
+            (3, 0, 4, 1, 3, vec![vec![1, 3]]),
+            (3, 3, 13, 1, 3, vec![vec![3, 3, 3], vec![1, 3]]),
             // Less room than the orphans need: the text goes on to the next page.
             (2, 1, 3, 2, 2, vec![vec![], vec![2, 1]]),
             (2, 2, 5, 3, 1, vec![vec![], vec![3, 2]]),
@@ -7947,6 +7959,33 @@ mod tests {
                         vec![
                             flow(json!({ "flex": 1 }), vec![uncut(), text()]),
                             flow(json!({ "flex": 1 }), vec![block_of("r", 3, json!({}))]),
+                        ],
+                    )],
+                )],
+            ),
+            (
+                "a row under a repeated header in its cell",
+                vec![columns(
+                    padded(),
+                    vec![row_of(
+                        json!({}),
+                        vec![
+                            flow(
+                                json!({ "flex": 1 }),
+                                vec![flow(
+                                    plain(),
+                                    vec![
+                                        header(10.0),
+                                        node(
+                                            "view",
+                                            json!({ "wrap": false, "style": { "height": 700 } }),
+                                            vec![],
+                                        ),
+                                        text(),
+                                    ],
+                                )],
+                            ),
+                            flow(json!({ "flex": 1 }), vec![block_of("r", 1, json!({}))]),
                         ],
                     )],
                 )],
