@@ -604,6 +604,9 @@ pub(super) struct Filled {
     /// How far down the content the columns looked: a column's height past its foot, where a
     /// block that a rule moves on may end.
     looked: f32,
+    /// Whether a rule that keeps content together gave way in a cut
+    /// ([`Plan::bent`](paginate::Plan::bent)).
+    bent: bool,
     /// The nodes that the cuts copied.
     pub(super) charge: Charge,
 }
@@ -692,6 +695,7 @@ pub(super) fn fill(content: Node, count: usize, room: Room, copies: &Rc<Copies>)
     // Whether the column goes on with a block that had to be divided though it keeps together:
     // it fits no page, and does not wait for one.
     let mut divided = false;
+    let mut bent = false;
     let mut rest = Some(content).filter(|flow| paginate::holds_content(&flow.children));
 
     while pieces.len() < count {
@@ -743,6 +747,7 @@ pub(super) fn fill(content: Node, count: usize, room: Room, copies: &Rc<Copies>)
         // line or a forced break of it, or else some of the height of its boxes.
         let uses_up = planned.uses_up(&flow.children);
         divided = higher && planned.divides_kept(&flow.children);
+        bent |= planned.bent;
         let before = flow.frame.height;
         flow.frame.top = 0.0;
         let (piece, more, moved) = paginate::cut_column(flow, foot, planned);
@@ -767,7 +772,7 @@ pub(super) fn fill(content: Node, count: usize, room: Room, copies: &Rc<Copies>)
     let mut charge = Charge::none(copies);
     charge.add((made + rest.as_ref().map_or(0, weight)).saturating_sub(written));
 
-    Filled { pieces, rest, looked, charge }
+    Filled { pieces, rest, looked, bent, charge }
 }
 
 /// A copy of laid-out content without the nodes its pass left out.
@@ -790,8 +795,9 @@ fn laid_copy(node: &mut Node) -> Node {
 /// leaves nothing over and overflows no column, found by bisection between an even share of
 /// the content and all of it, with at most [`MAXIMUM_CUTS`] cuts, to within [`PRECISION`]. A
 /// block that may not be cut (`wrap: false`, `keepTogether`, an image) is never taller than
-/// the columns: they grow to hold it. The height is that of the tallest column at the height
-/// found.
+/// the columns: they grow to hold it, with what stays above it, and to keep the orphans and
+/// widows of their texts. A page with no room for that height fills them, and relaxes the rules
+/// where it has to. The height is that of the tallest column at the height found.
 pub(super) fn balanced_height(content: &Node, count: usize, copies: &Rc<Copies>) -> f32 {
     let total = content.frame.height;
     if count <= 1 || total <= 0.0 {
@@ -801,9 +807,9 @@ pub(super) fn balanced_height(content: &Node, count: usize, copies: &Rc<Copies>)
     let tallest = tallest_unbreakable(content);
     // The height of the tallest column when the content fits `count` columns of `height`.
     let fits = |height: f32| {
-        let Filled { pieces, rest, charge: _charge, .. } =
+        let Filled { pieces, rest, bent, charge: _charge, .. } =
             fill(content.clone(), count, Room { height, next: height }, copies);
-        if rest.is_some() {
+        if rest.is_some() || bent {
             return None;
         }
         pieces.iter().try_fold(0.0_f32, |tallest, piece| {
@@ -839,43 +845,21 @@ pub(super) fn balanced_height(content: &Node, count: usize, copies: &Rc<Copies>)
 }
 
 /// The height of the tallest block in laid-out content, at any depth, that a cut may not divide
-/// (`wrap: false`, `keepTogether`, an image), with what stays above it in any column: the nodes
-/// that keep with it, the rows that repeat over it, and the top edges of the views it starts. The
-/// columns are never lower than it.
+/// (`wrap: false`, `keepTogether`, an image): the columns are never lower than it.
 fn tallest_unbreakable(node: &Node) -> f32 {
-    let beside = node.style.is_row();
-    let (_, foot) = paginate::foot_rows(&node.children);
-    let mut repeats = 0.0;
-    let mut tallest = 0.0_f32;
-    let mut first = true;
-    // The top of the nodes that keep with the next, down to the child.
-    let mut chain: Option<f32> = None;
-
-    for (index, child) in node.children.iter().enumerate() {
-        if child.is_fixed() && !beside {
-            repeats += paginate::repeated_height(&node.children, index);
-        }
-        if child.is_fixed() || !paginate::flows(child) {
-            continue;
-        }
-        let top = child.frame.top;
-        let held = if !child.wrap || child.keep_together {
-            child.frame.height
-        } else if child.kind == Kind::View {
-            tallest_unbreakable(child)
-        } else {
-            0.0
-        };
-        if held > 0.0 {
-            let kept = chain.filter(|_| !beside).map_or(0.0, |start| top - start);
-            let above = if first || beside { top } else { repeats + kept };
-            tallest = tallest.max(above + held + foot);
-        }
-        chain = paginate::keeps_with_next(child).then(|| chain.unwrap_or(top));
-        first = false;
-    }
-
-    tallest
+    node.children
+        .iter()
+        .filter(|child| !child.style.absolute && !child.is_fixed() && !child.is_place_holder())
+        .map(|child| {
+            if !child.wrap || child.keep_together {
+                child.frame.height
+            } else if child.kind == Kind::View {
+                tallest_unbreakable(child)
+            } else {
+                0.0
+            }
+        })
+        .fold(0.0, f32::max)
 }
 
 /// Gives back the room that cutting left in the lists of a column: each part of a list keeps that

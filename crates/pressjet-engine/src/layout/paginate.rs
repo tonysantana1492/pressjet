@@ -130,6 +130,10 @@ pub(super) struct Plan {
     /// Whether the node of a list in columns that a break rule moves on stays uncut
     /// (`wrap: false`) there: it fits a column, under what repeats.
     uncut: bool,
+    /// Whether a rule that keeps content together gave way, as no cut could keep it: the orphans
+    /// or widows of a text, a `keepTogether` block, or a chain of `keepWithNext` with nothing
+    /// before it.
+    pub(super) bent: bool,
     /// Whether to keep notes: only while an inspected render runs.
     explains: bool,
     /// The reasons behind the fates, by child index. Empty unless `explains`.
@@ -547,7 +551,7 @@ fn keeps_only_leading_repeats(view: &Node, cut: &Cut) -> bool {
 /// (`repeatAtFoot`, as the HTML compiler writes a table's footer): where they start and how tall
 /// they are. Chromium draws a table's footer under the last row on every page the table reaches,
 /// so a cut leaves room for them. A trailing node that is only `fixed` reserves nothing.
-pub(super) fn foot_rows(nodes: &VecDeque<Node>) -> (usize, f32) {
+fn foot_rows(nodes: &VecDeque<Node>) -> (usize, f32) {
     let start = foot_start(nodes);
 
     if start == nodes.len() || !nodes.iter().take(start).any(flows) {
@@ -865,7 +869,7 @@ pub(super) fn flows(node: &Node) -> bool {
 
 /// Whether no cut may follow the node: its own `keepWithNext`, or that of the last child that
 /// flows in a view, as CSS carries `break-after` from a last child to its parent.
-pub(super) fn keeps_with_next(node: &Node) -> bool {
+fn keeps_with_next(node: &Node) -> bool {
     node.keep_with_next
         || (matches!(node.kind, Kind::View)
             && node.children.iter().rev().find(|child| flows(child)).is_some_and(keeps_with_next))
@@ -921,6 +925,7 @@ fn keep_with_next(
     let remaining = height - nodes[first].frame.top;
 
     if (earlier.is_none() && !preceding_flow) || chain_height > content_area {
+        plan.bent = true;
         plan.note(first, Reason::KeepWithNextChainTooTall, remaining, chain_height);
 
         return;
@@ -1162,6 +1167,9 @@ fn plan_fits(
                 return plan;
             }
 
+            plan.bent |= relaxed
+                || child.keep_together
+                || matches!(&cut, Cut::View { plan, .. } if plan.bent);
             match &cut {
                 Cut::Text { kept } => {
                     let lines = Some((*kept, lines_moved(child, *kept, usize::MAX)));
@@ -1214,6 +1222,7 @@ fn plan_fits(
                     || plan.fates.iter().any(|fate| !matches!(fate, Fate::Stays | Fate::Repeats)));
 
             if cut_inside {
+                plan.bent |= matches!(&cut, Cut::View { plan, .. } if plan.bent);
                 let emptied = matches!(&cut, Cut::View { plan, .. } if plan.keeps_nothing());
                 let (fate, reason) = if emptied && (preceding_flow || page_has_flow) {
                     // The view moves whole; when its own leading break is why, say so.
@@ -1255,7 +1264,7 @@ fn plan_fits(
 
 /// The height that a repeated node takes above what follows it in its column, with the space
 /// around it: none when it is out of the flow, or at the foot, whose rows [`foot_rows`] counts.
-pub(super) fn repeated_height(nodes: &VecDeque<Node>, index: usize) -> f32 {
+fn repeated_height(nodes: &VecDeque<Node>, index: usize) -> f32 {
     let node = &nodes[index];
     if node.style.absolute || node.repeat_at_foot {
         return 0.0;
@@ -7361,10 +7370,9 @@ mod tests {
         );
         let laid = pages(vec![low, filler(600.0), filler(600.0)]);
         assert_eq!(laid.len(), 2);
-        for page in 0..2 {
-            let lines: usize =
-                pieces(&laid[page], "b").iter().map(|(node, ..)| node.lines.len()).sum();
-            assert_eq!(lines, 8, "repeated on page {page}");
+        for page in &laid {
+            let lines: usize = pieces(page, "b").iter().map(|(node, ..)| node.lines.len()).sum();
+            assert_eq!(lines, 8, "repeated on each page");
         }
     }
 
@@ -7653,5 +7661,42 @@ mod tests {
                 number_pages(&mut pages(vec![filler(600.0), content])).expect_err("refused");
             assert!(error.contains("exceeds the printable page height"), "{error}");
         }
+    }
+
+    /// Balanced columns are as high as the orphans and widows of their texts need, as in
+    /// Chromium; only a page with no room for that relaxes them.
+    #[test]
+    fn balanced_columns_keep_the_orphans_and_widows_of_their_texts() {
+        let lines = |count: usize, style: Value, lines: usize, used: f32| {
+            let text = block_of("b", lines, json!({ "style": style }));
+            let columns = columns_view(json!({ "count": count, "gap": 20 }), vec![text]);
+            let laid =
+                if used > 0.0 { pages(vec![filler(used), columns]) } else { pages(vec![columns]) };
+            let shown = laid.iter().map(|page| {
+                pieces(page, "b").iter().map(|(node, ..)| node.lines.len()).collect::<Vec<_>>()
+            });
+            shown.collect::<Vec<_>>()
+        };
+        let rules = |orphans: usize, widows: usize| json!({ "orphans": orphans, "widows": widows });
+
+        for style in [json!({}), rules(2, 2)] {
+            for count in [2, 3] {
+                assert_eq!(lines(count, style.clone(), 2, 0.0), [[2]], "{count} {style}");
+                assert_eq!(lines(count, style.clone(), 3, 0.0), [[3]], "{count} {style}");
+            }
+            assert_eq!(lines(2, style.clone(), 4, 0.0), [[2, 2]], "{style}");
+            assert_eq!(lines(3, style.clone(), 4, 0.0), [[2, 2]], "{style}");
+            assert_eq!(lines(3, style.clone(), 7, 0.0), [[3, 2, 2]], "{style}");
+        }
+        // A text that asks for neither is divided line by line.
+        assert_eq!(lines(3, rules(1, 1), 2, 0.0), [[1, 1]]);
+        assert_eq!(lines(3, rules(1, 1), 3, 0.0), [[1, 1, 1]]);
+        assert_eq!(lines(2, rules(3, 4), 7, 0.0), [[3, 4]]);
+        assert_eq!(lines(2, rules(3, 4), 6, 0.0), [[6]]);
+        // Room for one line: both lines go on to the next page, as a text does outside columns.
+        assert_eq!(lines(2, rules(2, 2), 2, 713.0), [vec![], vec![2]]);
+        // No page holds the 70 lines that have to stay together: it is filled, and cut where it
+        // ends.
+        assert_eq!(lines(2, rules(70, 1), 80, 0.0), [[66, 14]]);
     }
 }
