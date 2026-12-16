@@ -3296,6 +3296,51 @@ mod chromium_parity {
     }
 
     #[test]
+    fn a_wide_float_with_row_spans_keeps_to_its_room() {
+        for own in [
+            "margin-left: 60pt",
+            "margin: 0 20pt",
+            "border: 6pt solid; padding: 8pt; border-collapse: separate",
+        ] {
+            for (layout, stated) in [("auto", false), ("auto", true), ("fixed", false)] {
+                for side in ["left", "right"] {
+                    let style = format!(
+                        "style='width: auto; table-layout: {layout}; float: {side}; {own}'"
+                    );
+                    let findings =
+                        findings(&format!("{ROWSPAN_STYLE}{}", joined_rows(&style, stated, 1)));
+
+                    // The body does not grow with a float, so only the sides count.
+                    assert!(
+                        findings.iter().all(|finding| {
+                            !finding.contains("outside_page")
+                                && !finding.contains("right edge")
+                                && !finding.contains("left edge")
+                        }),
+                        "{side}, {own}, {layout} {stated}: {findings:#?}"
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_float_with_row_spans_keeps_to_a_share_of_the_box_around_it() {
+        // Chromium 156 starts the last column at 276pt, and at 248pt for the short table.
+        let wide = joined_rows("style='width: auto; float: left; max-width: 50%'", false, 1);
+        let short = "<table style='width: auto; float: left; min-width: 50%'>\
+                     <tr><td rowspan='2'>One</td><td>Col a</td><td>End</td></tr>\
+                     <tr><td>Col b</td><td>End</td></tr></table>";
+
+        for (name, table) in [("most", wide.as_str()), ("least", short)] {
+            let texts = placed_texts(&format!("{ROWSPAN_STYLE}{table}<p>Beside</p>"));
+            let end = lefts_of(&texts, "End")[0];
+
+            assert!((2_000..3_000).contains(&end), "{name}: {end} in {texts:#?}");
+        }
+    }
+
+    #[test]
     fn a_flex_column_stretches_a_table_with_row_spans() {
         for (layout, width) in [("auto", ""), ("auto", "width='60'"), ("fixed", "")] {
             let texts = placed_texts(&format!(

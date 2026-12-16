@@ -780,8 +780,6 @@ impl<'a> Pass<'a> {
         NODES_LAID_OUT.with(|laid| laid.set(laid.get() + 1));
         let slot = self.order.len();
         let grid_item = std::mem::take(&mut self.grid_item);
-        let table = self.table.take();
-        let mut joined = None;
 
         self.order.push(NodeId::new(0));
 
@@ -793,7 +791,8 @@ impl<'a> Pass<'a> {
             self.tree.new_leaf_with_context(style, self.leaves.len() - 1)
         } else if let Some(grid) = &node.table_grid {
             style.display = Display::Grid;
-            style.grid_template_columns = match table {
+            let mut joined = None;
+            style.grid_template_columns = match self.table.take() {
                 Some((table, columns)) => {
                     let gap = super::table_auto::gap(node);
                     // A pass that measures content has no width to size the columns for.
@@ -814,7 +813,13 @@ impl<'a> Pass<'a> {
             if let Some((_, _, columns, gap, _)) = joined.as_ref().filter(|_| !self.measures) {
                 children.push(self.stand_in(grid, grid.content(columns, *gap))?);
             }
-            self.tree.new_with_children(style, &children)
+            let added = self.tree.new_with_children(style, &children);
+            if let (Ok(id), Some((grid, table, columns, gap, content))) =
+                (&added, joined.filter(|_| !self.measures))
+            {
+                self.groups.push(JoinedRows { id: *id, grid, table, columns, gap, content });
+            }
+            added
         } else {
             let laid = laid_out(node, self.windowed);
             let mut children = Vec::with_capacity(laid.count(node));
@@ -904,9 +909,6 @@ impl<'a> Pass<'a> {
         .map_err(|_| "Layout failed")?;
 
         self.order[slot] = id;
-        if let Some((grid, table, columns, gap, content)) = joined.filter(|_| !self.measures) {
-            self.groups.push(JoinedRows { id, grid, table, columns, gap, content });
-        }
 
         Ok(id)
     }
