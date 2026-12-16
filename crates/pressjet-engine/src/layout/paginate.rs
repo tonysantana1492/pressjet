@@ -1900,6 +1900,8 @@ fn comes_back(child: &Node, top: f32, room: f32) -> bool {
     }
     let mut alone = child.clone();
     alone.frame.top = top;
+    // Kept whole (`wrap: false`), it moves on once, and may then be cut.
+    alone.wrap = true;
     let nodes = VecDeque::from([alone]);
     let plan = plan_fits(room, room, &nodes, 1, Above::default(), Display::Block);
 
@@ -6641,6 +6643,19 @@ mod tests {
             assert_eq!(found[0].0, at.0, "{name}: {found:?}");
             assert!((found[0].1 - at.1).abs() < 1.0, "{name}: {found:?}");
         }
+    }
+
+    /// An absolute box kept whole that does not fit under its offset moves on once, and is then
+    /// cut there: it gets nearer by itself, and keeps its offset.
+    #[test]
+    fn an_absolute_box_kept_whole_is_cut_on_the_page_after() {
+        let mut low = absolute(json!({ "top": 700 }), column_lines("x", 10));
+        low["properties"]["wrap"] = json!(false);
+        let laid = pages(vec![low]);
+        let first = laid.iter().position(|page| !pieces(page, "x0").is_empty());
+
+        assert_eq!(first, Some(1));
+        assert!((pieces(&laid[1], "x0")[0].2 - 700.0).abs() < 1.0);
     }
 
     /// Pages that use up nothing of a box come again until the page budget refuses the document:
