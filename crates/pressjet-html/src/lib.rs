@@ -860,6 +860,7 @@ fn compile_within(
         places: places.as_deref(),
         left_columns: Vec::new(),
         in_columns: false,
+        item_notes: Default::default(),
         running: &running,
         dynamic_running,
         notes: &notes,
@@ -1024,6 +1025,9 @@ fn compile_within(
         return Err(diagnostics);
     }
     drop(built);
+    if context.item_notes.get() {
+        page_nodes.iter_mut().for_each(build::remove_item_notes);
+    }
     context.report_unclamped();
     if context.floats && float::limit(&mut page_nodes) > 0 {
         context.diagnostics.warn(
@@ -6236,5 +6240,33 @@ mod tests {
              column-count:2'><p>a</p></div></div>",
         );
         assert_eq!(all(&body, &|node| node["children"][0] == "a").len(), 1, "{body}");
+    }
+
+    /// What an item notes for its flex or grid parent stays out of the document when the item
+    /// does not reach that parent.
+    #[test]
+    fn the_notes_of_an_item_do_not_reach_the_document() {
+        for parent in ["flex", "inline-flex", "grid; grid-template-columns:1fr 1fr", "inline-grid"]
+        {
+            for item in ["order:2", "grid-column:1/3", "grid-row:span 2", "grid-area:foo"] {
+                for out in [
+                    "position:absolute; top:0; right:0",
+                    "position:absolute; top:0; left:0",
+                    "position:fixed; bottom:0; right:0",
+                    "position:fixed; bottom:0",
+                    "position:running(h)",
+                    "float:footnote",
+                ] {
+                    for columns in ["", "column-count:2"] {
+                        let (body, _) = compiled(&format!(
+                            "<style>@page {{ @top-left {{ content:element(h) }} }}</style>\
+                             <div style='{columns}'><div style='display:{parent}'><p>a</p>\
+                             <p style='{out}; {item}'>X</p></div></div>"
+                        ));
+                        assert!(!body.to_string().contains("pj"), "{parent} {item} {out}: {body}");
+                    }
+                }
+            }
+        }
     }
 }

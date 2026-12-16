@@ -1307,6 +1307,8 @@ pub struct Context<'a> {
     /// For each box with columns being built, the positioned boxes that left them, and whether
     /// each goes before them.
     pub left_columns: Vec<Vec<(bool, Value)>>,
+    /// Whether an item noted something for its flex or grid container.
+    pub item_notes: Cell<bool>,
     /// Whether what is being built goes in native columns.
     pub in_columns: bool,
     /// Elements taken out of the flow with `position: running(name)`, by name.
@@ -3558,6 +3560,7 @@ impl<'a> Context<'a> {
         let Some(properties) = value.get_mut("properties").and_then(Value::as_object_mut) else {
             return;
         };
+        let noted = properties.len();
         match self.style_of(parent).display() {
             "flex" | "inline-flex" => {
                 if let Some(order) = computed
@@ -3588,6 +3591,9 @@ impl<'a> Context<'a> {
                 }
             }
             _ => {}
+        }
+        if properties.len() > noted {
+            self.item_notes.set(true);
         }
     }
 
@@ -4894,6 +4900,23 @@ fn image_attribute_length(element: &Element, attribute: &str) -> Option<f32> {
 /// Properties a flex or grid item carries to its container, which removes them.
 const ORDER: &str = "pjOrder";
 const SPAN: &str = "pjGridSpan";
+/// Takes the notes of the items off a finished page: an item that is placed elsewhere (out of
+/// the columns, in a margin box or on the first page) is not met by its container.
+pub(crate) fn remove_item_notes(page: &mut Value) {
+    let mut pending = vec![page];
+
+    while let Some(node) = pending.pop() {
+        if let Some(properties) = node.get_mut("properties").and_then(Value::as_object_mut) {
+            for note in [ORDER, SPAN, PLACE] {
+                properties.shift_remove(note);
+            }
+        }
+        if let Some(children) = node.get_mut("children").and_then(Value::as_array_mut) {
+            pending.extend(children);
+        }
+    }
+}
+
 /// Where a grid item asks to be: its `gridRow` and `gridColumn`, or why the native grid cannot
 /// place it.
 const PLACE: &str = "pjGridPlace";
