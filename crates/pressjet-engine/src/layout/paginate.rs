@@ -1803,11 +1803,13 @@ pub(super) fn goes_on(nodes: &VecDeque<Node>) -> bool {
 pub(super) fn reach(node: &Node) -> (f32, f32) {
     node.children.iter().filter(|child| flows(child)).fold((0.0, 0.0), |(content, edge), child| {
         let bottom = child.frame.top + child.frame.height;
+        // Rows joined by spans stay whole, with the padding of their cells.
+        let foot = if child.table_grid.is_some() { 0.0 } else { trailing_edge(child) };
         let inside = match child.kind {
             Kind::View if !child.children.is_empty() => child.frame.top + reach(child).0,
             _ => 0.0,
         };
-        (content.max(bottom - trailing_edge(child)).max(inside), edge.max(bottom))
+        (content.max(bottom - foot).max(inside), edge.max(bottom))
     })
 }
 
@@ -8042,6 +8044,43 @@ mod tests {
             let error =
                 number_pages(&mut pages(vec![filler(600.0), content])).expect_err("refused");
             assert!(error.contains("exceeds the printable page height"), "{error}");
+        }
+    }
+
+    /// The padding at the foot of joined rows is part of their group: columns in which it alone
+    /// passes the foot of the page do not hold the group, which goes on to a page that does.
+    #[test]
+    fn joined_rows_go_on_when_only_their_padding_passes_the_foot() {
+        fn pad(value: &mut Value, padding: f32) {
+            if value["properties"]["role"] == "cell" {
+                value["properties"]["style"] = json!({ "fontSize": 10, "padding": padding });
+            }
+            let children = value.get_mut("children").and_then(Value::as_array_mut);
+            children.into_iter().flatten().for_each(|child| pad(child, padding));
+        }
+        for (size, padding) in [(2, 3.0), (2, 6.0), (4, 6.0), (3, 0.0)] {
+            for (groups, header) in [(1, false), (1, true), (3, true)] {
+                for step in 0..60 {
+                    let used = 728.0 - step as f32 * 2.0;
+                    let name = format!(
+                        "{groups} groups of {size} rows, {padding} of padding, {used} points \
+                         down, header: {header}"
+                    );
+                    let mut table = joined_rows(size, 11.0, header);
+                    pad(&mut table, padding);
+                    let rows = table["children"].as_array_mut().expect("rows");
+                    rows.truncate(groups + usize::from(header));
+                    let columns = columns_view(json!({ "count": 2, "gap": 20 }), vec![table]);
+                    let mut laid = pages(vec![filler(used), columns]);
+
+                    number_pages(&mut laid).unwrap_or_else(|error| panic!("{name}: {error}"));
+                    for group in 0..groups {
+                        let spots = page_spots(&laid, &format!("group{group}"));
+                        assert_eq!(spots.len(), 1, "{name}: {spots:?}");
+                        assert!(spots[0].2 <= 760.01, "{name}: {spots:?}");
+                    }
+                }
+            }
         }
     }
 
