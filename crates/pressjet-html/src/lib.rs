@@ -816,7 +816,7 @@ fn compile_within(
         }
     }
     let floats = float::any(&computed);
-    let places = columns::places(&elements, &computed, &declared, &mut diagnostics);
+    let places = columns::places(&elements, &computed, &declared, &before, &mut diagnostics);
     let contexts: Vec<bool> = computed
         .iter()
         .zip(&declared)
@@ -844,6 +844,7 @@ fn compile_within(
         floats,
         contexts: &contexts,
         places: places.as_deref(),
+        left_columns: Vec::new(),
         running: &running,
         dynamic_running,
         notes: &notes,
@@ -873,19 +874,24 @@ fn compile_within(
         Vec::new()
     };
     context.root_size *= body_scale;
+    context.left_columns.push(Vec::new());
     let mut content = body.and_then(|index| context.block(index)).map(|(content, _)| content);
+    let left = context.left_columns.pop().unwrap_or_default();
     context.root_size = root_size;
     // The root has no box of its own here: its columns are a view around the body's.
     if let Some(root) = html_index
         && places
             .as_ref()
             .is_some_and(|places| places[root].container == columns::Container::Columns)
-        && let Some(body) = content.take()
+        && (content.is_some() || !left.is_empty())
     {
         let style = Map::from_iter([("style".into(), json!({ "display": "block" }))]);
-        let mut columned = build::node("view", style, vec![body]);
+        let mut columned = build::node("view", style, content.take().into_iter().collect());
 
         context.set_columns(root, &mut columned);
+        if !left.is_empty() {
+            columns::inner(&mut columned, true, left);
+        }
         content = Some(columned);
     }
 
@@ -5723,5 +5729,158 @@ mod tests {
         let body = compile_on_small_stack(html, SMALL_STACK).expect("compiles");
 
         assert_eq!(columns_view(&body)["properties"]["columns"]["count"], 2);
+    }
+
+    /// The children of the view around the only columns of a document, and where the columns
+    /// stand in them.
+    fn around_columns(body: &Value) -> (Value, usize) {
+        let outer = all(body, &|node| {
+            node["children"].as_array().is_some_and(|children| {
+                children.iter().any(|child| child["properties"].get("columns").is_some())
+            })
+        });
+        assert_eq!(outer.len(), 1, "{body}");
+        let children = outer[0]["children"].as_array().expect("children");
+        let at = children.iter().position(|child| child["properties"].get("columns").is_some());
+
+        (outer[0].clone(), at.expect("the columns"))
+    }
+
+    /// The engine repeats a fixed box in every column, and places an absolute one against its
+    /// column: those that belong to the page, or to the box that has the columns, stand outside.
+    #[test]
+    fn positioned_boxes_leave_the_columns() {
+        for (style, after) in [
+            ("position:fixed; bottom:0; left:0", true),
+            ("position:fixed; top:0; left:0; right:0", false),
+            ("position:absolute; top:0; right:0", false),
+            ("position:absolute; bottom:5pt; right:0", true),
+        ] {
+            for html in [
+                format!("<p>a</p><div style='{style}'>X</div><p>b</p>"),
+                format!("<p>a</p><div><p>c</p><div style='{style}'>X</div></div><p>b</p>"),
+                format!(
+                    "<p>a</p><div style='column-span:all'><p>c</p><p style='{style}'>X</p></div>"
+                ),
+            ] {
+                for tag in ["div", "li"] {
+                    let (body, codes) = compiled(&format!(
+                        "<{tag} style='position:relative; column-count:2; border:1pt solid'>{html}</{tag}>"
+                    ));
+                    let (outer, at) = around_columns(&body);
+                    let children = outer["children"].as_array().expect("children");
+                    let place = children.iter().position(|node| node["children"][0] == "X");
+
+                    assert_eq!(place, Some(if after { at + 1 } else { at - 1 }), "{style}: {body}");
+                    let found = &children[place.unwrap_or_default()]["properties"];
+                    let fixed = style.starts_with("position:fixed");
+                    assert_eq!(found["style"]["position"], "absolute", "{body}");
+                    assert_eq!(found.get("fixed").is_some(), fixed, "{body}");
+                    assert!(
+                        children[at]["properties"]["style"].get("borderTop").is_none(),
+                        "the edges stay on the box: {body}"
+                    );
+                    assert!(codes.is_empty(), "{codes:?}");
+                }
+            }
+        }
+
+        // Columns on the body and on the root, and columns in a box that leaves the columns.
+        for root in ["body", "html"] {
+            let (body, codes) = compiled(&format!(
+                "<style>{root} {{ column-count: 2 }}</style><p>a</p>\
+                 <div style='position:fixed; bottom:0; left:0'>X</div><p>b</p>"
+            ));
+            let (outer, at) = around_columns(&body);
+            assert_eq!(outer["children"][at + 1]["children"][0], "X", "{body}");
+            assert!(codes.is_empty(), "{codes:?}");
+        }
+        let (body, codes) = compiled(
+            "<div style='column-count:2'><p>a</p><div style='position:fixed; bottom:0; left:0; \
+             column-count:3'><p>b</p><p style='break-before:column'>c</p></div></div>",
+        );
+        assert_eq!(all(&body, &|node| node["properties"].get("columns").is_some()).len(), 2);
+        assert_eq!(text_with(&body, "c")["properties"]["break"], true);
+        assert!(codes.is_empty(), "{codes:?}");
+
+        // The first box of the columns has its static position at their corner.
+        let (body, codes) = compiled(
+            "<div style='column-count:2'><div style='position:fixed; bottom:0'>X</div><p>a</p></div>",
+        );
+        let (outer, at) = around_columns(&body);
+        assert_eq!(outer["children"][at + 1]["children"][0], "X", "{body}");
+        assert!(codes.is_empty(), "{codes:?}");
+    }
+
+    /// A positioned box stays in its column where the box it is placed against is there, or where
+    /// its place in the flow decides where it goes.
+    #[test]
+    fn positioned_boxes_of_a_column_stay_in_it() {
+        for (html, reported) in [
+            (
+                "<div style='position:relative'><p>c</p><p style='position:absolute; top:0; right:0'>X</p></div>",
+                0,
+            ),
+            (
+                "<div style='transform:rotate(1deg)'><p>c</p><p style='position:fixed; top:0; right:0'>X</p></div>",
+                0,
+            ),
+            ("<p style='position:absolute'>X</p>", 0),
+            ("<p style='position:absolute; top:9pt'>X</p>", 1),
+            ("<p style='position:absolute; right:0'>X</p>", 1),
+            ("<p style='position:fixed; bottom:0'>X</p>", 1),
+            ("<p style='position:fixed'>X</p>", 1),
+        ] {
+            let (body, codes) =
+                compiled(&format!("<div style='column-count:2'><p>a</p>{html}<p>b</p></div>"));
+            let view = columns_view(&body);
+
+            let mut found = Vec::new();
+            find(view, &mut found, &|node| node["children"][0] == "X");
+            assert_eq!(found.len(), 1, "{html}: {body}");
+            assert!(
+                found[0]["properties"].get("fixed").is_none(),
+                "it would print in every column: {body}"
+            );
+            assert_eq!(codes.len(), reported, "{html}: {codes:?}");
+            assert!(
+                codes.iter().all(|code| code.starts_with("html-multicol-position: <p> ")),
+                "{codes:?}"
+            );
+        }
+    }
+
+    /// The columns of a list item and of a caption are a view in it, which takes its height. A
+    /// cell's height is only its least, and columns do not fill it in browsers.
+    #[test]
+    fn a_height_reaches_the_columns_of_a_list_item_and_a_caption() {
+        let style = "height:60pt; column-count:2; column-fill:auto";
+        for html in [
+            format!("<ul><li style='{style}'><p>a</p><p>b</p></li></ul>"),
+            format!(
+                "<table><caption style='{style}'><p>a</p><p>b</p></caption><tr><td>t</td></tr></table>"
+            ),
+            format!(
+                "<div style='{style}; position:relative'><p>a</p><p>b</p>\
+                 <p style='position:absolute; top:0; left:0'>X</p></div>"
+            ),
+        ] {
+            let (body, codes) = compiled(&html);
+            let (outer, at) = around_columns(&body);
+
+            assert_eq!(outer["children"][at]["properties"]["style"]["height"], "100%", "{body}");
+            assert!(codes.is_empty(), "{codes:?}");
+        }
+
+        for html in [
+            format!("<table><tr><td style='{style}'><p>a</p><p>b</p></td></tr></table>"),
+            "<div style='column-count:2; column-fill:auto'><p>a</p><p>b</p></div>".to_owned(),
+        ] {
+            let (body, codes) = compiled(&html);
+
+            assert!(columns_view(&body)["properties"]["style"].get("height").is_none(), "{body}");
+            assert_eq!(codes.len(), 1, "{codes:?}");
+            assert!(codes[0].starts_with("ignored_css: the declaration column-fill: auto "));
+        }
     }
 }

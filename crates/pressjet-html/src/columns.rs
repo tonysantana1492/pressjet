@@ -9,20 +9,25 @@
 //! itself: `break-before: page` on it, and the page breaks in its content, break the page.
 //! Outside columns every value is read as it was before columns.
 //!
+//! The engine places and repeats what is in a column against that column, so a positioned box
+//! whose containing block is the box with the columns, or around it, leaves them
+//! ([`Position::Leaves`]): the columns become a view inside the box, beside such boxes.
+//!
 //! What the native columns do not hold is reported: columns inside columns, which are laid out
 //! as one column (`html-multicol-nested`); a block that would span the columns from inside
 //! another box, which stays in its column (`html-multicol-span-nested`); a page break in columns
-//! (`html-multicol-page-break`); and values the engine does not take, which are clamped or left
-//! out (`ignored_css`).
+//! (`html-multicol-page-break`); a positioned box that would leave the columns but whose place in
+//! them is not known (`html-multicol-position`); and values the engine does not take, which are
+//! clamped or left out (`ignored_css`).
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use serde_json::{Map, Value, json};
 
-use crate::build::{Computed, border_width, color_of, field_kind};
+use crate::build::{Computed, Generated, border_width, color_of, field_kind, node};
 use crate::css::{self, Declared, Length};
 use crate::diagnostics::Diagnostics;
-use crate::dom::Element;
+use crate::dom::{Child, Element};
 use crate::{float, paint};
 
 /// The most columns the engine lays out.
@@ -48,6 +53,21 @@ pub(crate) enum Container {
     Nested,
 }
 
+/// Where an `absolute` or `fixed` box in columns is placed.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) enum Position {
+    /// In its column, as every box that is not positioned: the box it is placed against is
+    /// there, or it has no offsets and stands where the flow leaves it.
+    #[default]
+    Stays,
+    /// Against the box that has the columns, outside them. `first` is whether nothing of the
+    /// flow stands before it there, so that an axis without offsets starts at that box's edge.
+    Leaves { first: bool },
+    /// In its column although it belongs outside: an axis without offsets takes its place from
+    /// the flow, which only the layout knows.
+    Unknown,
+}
+
 /// Where an element stands in the document's columns.
 #[derive(Clone, Copy, Debug, Default)]
 pub(crate) struct Place {
@@ -64,6 +84,12 @@ pub(crate) struct Place {
     /// Whether a block here spans the columns in CSS: only plain blocks stand between it and
     /// the container, which is not one laid out as one column.
     reaches: bool,
+    /// Where it is placed, when it is `absolute` or `fixed`.
+    pub position: Position,
+    /// Whether a box between it and the container, or itself, holds its `absolute` descendants.
+    holds_absolute: bool,
+    /// The same for its `fixed` descendants.
+    holds_fixed: bool,
 }
 
 /// The place of every element, parents first as the elements are. `None` when the document has
@@ -72,21 +98,28 @@ pub(crate) fn places(
     elements: &[Element],
     computed: &[Computed],
     declared: &[HashMap<String, Declared>],
+    before: &[Option<Generated>],
     diagnostics: &mut Diagnostics,
 ) -> Option<Vec<Place>> {
     if !elements.iter().zip(computed).any(|(element, style)| is_container(element, style)) {
         return None;
     }
     let mut places: Vec<Place> = Vec::with_capacity(elements.len());
+    // The positioned boxes that stand before all the flow of their container.
+    let mut first = HashSet::new();
 
     for (index, element) in elements.iter().enumerate() {
         let style = &computed[index];
         let parent = element.parent.map(|parent| (parent, places[parent]));
         let in_content = parent.is_some_and(|(_, place)| place.container != Container::None);
-        let inside = in_content || parent.is_some_and(|(_, place)| place.inside);
+        // What is in a box that left the columns is outside them too.
+        let parent_inside = parent.is_some_and(|(_, place)| {
+            place.inside && !matches!(place.position, Position::Leaves { .. })
+        });
+        let inside = in_content || parent_inside;
         let in_columns = parent.is_some_and(|(parent, place)| {
             let in_spanner = place.direct && spans(&computed[parent], place);
-            !in_spanner && (in_content || place.in_columns)
+            !in_spanner && (in_content || (parent_inside && place.in_columns))
         });
         let direct = parent.is_some_and(|(_, place)| place.container == Container::Columns);
         let reaches = parent.is_some_and(|(parent, place)| match place.container {
@@ -94,6 +127,31 @@ pub(crate) fn places(
             Container::Nested => false,
             Container::None => place.reaches && is_plain(&computed[parent], &declared[parent]),
         });
+        let held = parent.filter(|_| parent_inside).map(|(_, place)| place).unwrap_or_default();
+        let position = match inside.then(|| position(style)).flatten() {
+            Some("absolute") if held.holds_absolute => Position::Stays,
+            Some("fixed") if held.holds_fixed => Position::Stays,
+            None => Position::Stays,
+            Some(kind) => {
+                let set = |names: [&str; 2]| {
+                    names.iter().any(|name| style.get(name).is_some_and(|value| value != "auto"))
+                };
+                let (across, down) = (set(["left", "right"]), set(["top", "bottom"]));
+                let first = direct && first.contains(&index);
+
+                match () {
+                    () if first || (across && down) => Position::Leaves { first },
+                    () if !across && !down && kind == "absolute" => Position::Stays,
+                    () => Position::Unknown,
+                }
+            }
+        };
+        let turns = style.get("transform").is_some_and(|value| value != "none");
+        let holds_fixed = inside && (held.holds_fixed || turns);
+        let holds_absolute = inside
+            && (held.holds_absolute
+                || turns
+                || style.get("position").is_some_and(|value| value != "static"));
         let in_note = is_note(style) || parent.is_some_and(|(_, place)| place.in_note);
         let container = match is_container(element, style) {
             false => Container::None,
@@ -109,13 +167,89 @@ pub(crate) fn places(
                 );
                 Container::None
             }
-            true if inside => Container::Nested,
+            true if inside && !matches!(position, Position::Leaves { .. }) => Container::Nested,
             true => Container::Columns,
         };
-        places.push(Place { container, inside, in_columns, direct, in_note, reaches });
+        if container == Container::Columns && before[index].is_none() {
+            first.extend(leading(element, computed));
+        }
+        places.push(Place {
+            container,
+            inside,
+            in_columns,
+            direct,
+            in_note,
+            reaches,
+            position,
+            holds_absolute,
+            holds_fixed,
+        });
     }
 
     Some(places)
+}
+
+/// The positioned children of a container that stand before anything of its flow.
+fn leading(element: &Element, computed: &[Computed]) -> Vec<usize> {
+    let mut leading = Vec::new();
+
+    for child in &element.children {
+        match child {
+            Child::Text(text) if text.trim().is_empty() => {}
+            Child::Text(_) => break,
+            Child::Element(child) if position(&computed[*child]).is_some() => leading.push(*child),
+            Child::Element(child) if computed[*child].get("display") == Some("none") => {}
+            Child::Element(_) => break,
+        }
+    }
+
+    leading
+}
+
+/// `absolute` or `fixed`, for an element that is.
+fn position(style: &Computed) -> Option<&str> {
+    style.get("position").filter(|position| matches!(*position, "absolute" | "fixed"))
+}
+
+/// Whether a positioned box goes before the columns it leaves: the engine puts one that hangs
+/// from the top on the page of what follows it, and one that stands on the bottom on the page of
+/// what comes before.
+pub(crate) fn goes_first(style: &Computed) -> bool {
+    let set = |name| style.get(name).is_some_and(|value| value != "auto");
+
+    set("top") || !set("bottom")
+}
+
+/// Moves the columns of a box to a view of their own in it, beside the positioned boxes that
+/// left them: the engine reads the children of some views as something else (a caption's), and
+/// `boxes` are placed against the box. `sized` is whether the box's height is the columns' too.
+pub(crate) fn inner(value: &mut Value, sized: bool, boxes: Vec<(bool, Value)>) {
+    let columns = value["properties"]
+        .as_object_mut()
+        .and_then(|properties| properties.shift_remove("columns"));
+    if columns.is_none() && boxes.is_empty() {
+        return;
+    }
+    let sized = sized && value["properties"]["style"].get("height").is_some();
+    let Some(children) = value.get_mut("children").and_then(Value::as_array_mut) else { return };
+    let content = std::mem::take(children);
+    let (before, after): (Vec<_>, Vec<_>) = boxes.into_iter().partition(|(first, _)| *first);
+
+    children.extend(before.into_iter().map(|(_, child)| child));
+    match columns {
+        Some(columns) => {
+            let mut style = Map::from_iter([("display".to_owned(), json!("block"))]);
+            if sized {
+                style.insert("height".into(), json!("100%"));
+            }
+            let mut properties = Map::from_iter([("style".to_owned(), Value::Object(style))]);
+
+            properties.insert("columns".into(), columns);
+            children.push(node("view", properties, content));
+        }
+        None => children.extend(content),
+    }
+    children.extend(after.into_iter().map(|(_, child)| child));
 }
 
 /// Whether an element is a multi-column container: a block container with a `column-count` or a
@@ -311,7 +445,18 @@ pub(crate) fn native(
         columns.insert("rule".into(), json!(rule));
     }
     if style.get("column-fill") == Some("auto") {
-        columns.insert("fill".into(), json!("auto"));
+        // The height of a cell is only its least.
+        let sized = style.get("height").is_some_and(|height| height != "auto")
+            && style.get("display") != Some("table-cell");
+        if !sized {
+            report(
+                "column-fill",
+                "auto",
+                "needs a box with a height, which a table cell's is not: the columns are balanced",
+            );
+        } else {
+            columns.insert("fill".into(), json!("auto"));
+        }
     }
 
     columns

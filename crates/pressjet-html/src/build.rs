@@ -8,7 +8,7 @@ use std::rc::Rc;
 
 use serde_json::{Map, Value, json};
 
-use crate::columns::{self, Break, Container, Place};
+use crate::columns::{self, Break, Container, Place, Position};
 use crate::css::{
     self, Declared, Length, PROPERTY_COST, StyleBudget, Variables, list_marker, tokens,
 };
@@ -1285,6 +1285,9 @@ pub struct Context<'a> {
     /// Where each element stands in the document's columns (see [`columns`]); `None` when the
     /// document has none.
     pub places: Option<&'a [Place]>,
+    /// For each box with columns being built, the positioned boxes that left them, and whether
+    /// each goes before them.
+    pub left_columns: Vec<Vec<(bool, Value)>>,
     /// Elements taken out of the flow with `position: running(name)`, by name.
     pub notes: &'a HashMap<usize, usize>,
     /// The `::marker`, `::first-letter` and `::first-line` styles by element.
@@ -2314,6 +2317,14 @@ impl<'a> Context<'a> {
         }
 
         let css_left = style.get("left").filter(|value| *value != "auto");
+        // In columns the flow leaves it at a column's edge, not at its ancestors'.
+        let place = self.place(index);
+        if place.inside
+            && css_left.is_none()
+            && !matches!(place.position, Position::Leaves { first: true })
+        {
+            return None;
+        }
         let mut left = 0.0;
         let mut ancestor = self.elements[index].parent;
         while let Some(parent) = ancestor {
@@ -3139,6 +3150,49 @@ impl<'a> Context<'a> {
         node("field", properties, Vec::new())
     }
 
+    /// The children of a box with the positioned boxes that left its columns.
+    fn columns_children(&mut self, index: usize) -> (Vec<Value>, Break, Vec<(bool, Value)>) {
+        let columns = self.place(index).container == Container::Columns;
+
+        if columns {
+            self.left_columns.push(Vec::new());
+        }
+        let (children, trailing_break) = self.block_children(index);
+        let left = if columns { self.left_columns.pop() } else { None };
+
+        (children, trailing_break, left.unwrap_or_default())
+    }
+
+    /// Takes a positioned box out of the columns it belongs outside of, or reports it.
+    fn leave_columns(&mut self, index: usize, value: Value) -> Option<Value> {
+        let style = &self.computed[index];
+
+        match self.place(index).position {
+            Position::Stays => {}
+            Position::Leaves { .. } => {
+                let on_first_page = style.get("position") == Some("absolute")
+                    && self.initial_absolute_position(index).is_some();
+
+                if !on_first_page && let Some(left) = self.left_columns.last_mut() {
+                    left.push((columns::goes_first(style), value));
+                    return None;
+                }
+            }
+            Position::Unknown => self.diagnostics.warn(
+                "html-multicol-position",
+                format!(
+                    "<{}> is position: {} in columns without an offset on each axis, and is \
+                     placed in its column, once",
+                    self.elements[index].name,
+                    style.get("position").unwrap_or_default()
+                ),
+                "Set left or right, and top or bottom, or put it first in the columns.",
+            ),
+        }
+
+        Some(value)
+    }
+
     pub(crate) fn block(&mut self, index: usize) -> Option<(Value, Break)> {
         let (mut value, break_after) = grow_stack(|| self.block_in(index))?;
 
@@ -3185,7 +3239,8 @@ impl<'a> Context<'a> {
                 ),
             }
         }
-        Some((value, break_after))
+
+        Some((self.leave_columns(index, value)?, break_after))
     }
 
     fn named_strings(&self, index: usize, declaration: &str) -> Option<Vec<(String, String)>> {
@@ -3477,7 +3532,7 @@ impl<'a> Context<'a> {
         let has_page_boundary = ["break-before", "break-after"]
             .into_iter()
             .any(|side| self.forced_break(index, side) != Break::None);
-        let (mut children, trailing_break) = self.block_children(index);
+        let (mut children, trailing_break, left) = self.columns_children(index);
         if flex {
             // Items are laid out in `order`, the source order among equals.
             let order = |child: &Value| child["properties"][ORDER].as_i64().unwrap_or(0);
@@ -3587,6 +3642,7 @@ impl<'a> Context<'a> {
         // An empty `clear` box still moves what follows below the floats (float.rs).
         let clears = self.floats && is_in_flow(computed) && float::clear(computed).is_some();
         if children.is_empty()
+            && left.is_empty()
             && !has_paint(&style)
             && !has_page_boundary
             && !has_spacing
@@ -3597,7 +3653,13 @@ impl<'a> Context<'a> {
 
         let mut value = node("view", with_style(style), children);
         match container {
-            Container::Columns => self.set_columns(index, &mut value),
+            Container::Columns => {
+                self.set_columns(index, &mut value);
+                if !left.is_empty() {
+                    // A cell's height is only its least.
+                    columns::inner(&mut value, computed.display() != "table-cell", left);
+                }
+            }
             Container::Nested => self.report_nested(index),
             Container::None => {}
         }
@@ -3655,7 +3717,10 @@ impl<'a> Context<'a> {
             set_property(value, "keepTogether", json!(true));
         }
 
-        if computed.get("position") == Some("fixed") {
+        // In a column a fixed box would repeat in each of them.
+        let place = self.place(index);
+        let repeats = !place.inside || matches!(place.position, Position::Leaves { .. });
+        if computed.get("position") == Some("fixed") && repeats {
             set_property(value, "fixed", json!(true));
         }
 
@@ -3706,7 +3771,7 @@ impl<'a> Context<'a> {
 
         style.insert("display".into(), json!("block"));
 
-        let (mut body, _) = self.block_children(index);
+        let (mut body, _, left) = self.columns_children(index);
 
         // The item's text is the lines the clamp counts, when the body is one text.
         if let [text] = body.as_mut_slice()
@@ -3820,7 +3885,16 @@ impl<'a> Context<'a> {
         let mut body = node("view", body_properties, body);
         // The marker stays outside the columns, which are the item's content.
         match self.place(index).container {
-            Container::Columns => self.set_columns(index, &mut body),
+            Container::Columns => {
+                self.set_columns(index, &mut body);
+                // The item's height is the columns'.
+                if style.contains_key("height") {
+                    set_style(&mut body, Map::from_iter([("height".into(), json!("100%"))]));
+                }
+                if !left.is_empty() {
+                    columns::inner(&mut body, true, left);
+                }
+            }
             Container::Nested => self.report_nested(index),
             Container::None => {}
         }
@@ -4173,7 +4247,7 @@ impl<'a> Context<'a> {
             && let Some((mut value, _)) = self.block(caption)
         {
             // The engine reads the children of a table's rows as cells, and columns are neither.
-            inner_columns(&mut value);
+            columns::inner(&mut value, true, Vec::new());
             set_property(&mut value, "role", json!("caption"));
             native_rows.push(value);
         }
@@ -4419,7 +4493,7 @@ impl<'a> Context<'a> {
         };
 
         // A cell aligns its columns whole.
-        inner_columns(&mut value);
+        columns::inner(&mut value, false, Vec::new());
 
         if let Some(align) = align {
             value = middle(value, align);
@@ -4518,23 +4592,6 @@ fn line_height(computed: &Computed) -> f32 {
                 _ => size * 1.2,
             }
         }),
-    }
-}
-
-/// Puts the columns of a table's cell or caption in a block of their own inside its box.
-fn inner_columns(value: &mut Value) {
-    let Some(columns) = value["properties"]
-        .as_object_mut()
-        .and_then(|properties| properties.shift_remove("columns"))
-    else {
-        return;
-    };
-    let mut properties = with_style(Map::from_iter([("display".to_owned(), json!("block"))]));
-    properties.insert("columns".into(), columns);
-
-    if let Some(children) = value.get_mut("children").and_then(Value::as_array_mut) {
-        let content = std::mem::take(children);
-        children.push(node("view", properties, content));
     }
 }
 
