@@ -327,8 +327,8 @@ columns after it on this page stay empty, as in Chromium. One that fits no page 
 overflows its column, where it is. An absolute box in the columns is not divided between them,
 unless the view that holds it is or a `break` in it starts the next column: what does not fit
 overflows its column, and `/v1/check` reports what passes the page as `outside_page`. Content that
-does not fit columns of a set `height` goes on in more columns to the right of the last, up to 14
-400 points away and 1000 columns; one last column then holds all that is left.
+does not fit columns of a set `height` goes on in more columns to the right of the last, up to
+14 400 points away and 1000 columns; one last column then holds all that is left.
 What the columns copy counts toward the document's node limit with the nodes it was written
 with: the boxes divided between them, and the `fixed` rows repeated in each, on all the pages
 together, where a text, drawing or barcode counts one node more for every 64 glyphs, path

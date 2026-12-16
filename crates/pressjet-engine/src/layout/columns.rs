@@ -713,7 +713,9 @@ pub(super) fn fill(content: Node, count: usize, room: Room, copies: &Rc<Copies>)
         let mut foot = height.max(LOWEST_COLUMN);
         let mut early = None;
         if higher {
-            let keeps = |plan: &paginate::Plan| plan.keeps_content(&flow.children);
+            // With nothing before it in the column, a box whose first block would go on to the
+            // next page cannot go there: kept whole here, it would hold all that follows too.
+            let keeps = |plan: &paginate::Plan| !plan.stuck && plan.keeps_content(&flow.children);
             let waits = !pieces.is_empty() && !divided;
             looked = looked.max(start + foot + next);
             early = Some(plan(foot, next, waits)).filter(keeps);
@@ -728,6 +730,13 @@ pub(super) fn fill(content: Node, count: usize, room: Room, copies: &Rc<Copies>)
             }
         }
         let mut planned = early.unwrap_or_else(|| plan(foot, foot, false));
+        // Where what is above its first block (the padding of a box, a repeated header) leaves
+        // that too little room, the block is planned as one that fits no page: it overflows the
+        // column, and what follows it goes on.
+        let keeps = |plan: &paginate::Plan| !plan.stuck && plan.keeps_content(&flow.children);
+        if !keeps(&planned) {
+            planned = Some(plan(foot, 0.0, false)).filter(keeps).unwrap_or(planned);
+        }
         while !planned.keeps_content(&flow.children) && foot < flow.frame.height {
             foot = (foot * 2.0).max(foot + 1.0);
             planned = plan(foot, foot, false);

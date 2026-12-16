@@ -136,6 +136,9 @@ pub(super) struct Plan {
     /// or widows of a text, a `keepTogether` block, or a chain of `keepWithNext` with nothing
     /// before it.
     pub(super) bent: bool,
+    /// Whether a node stays whole here, however tall, only because its first content does not
+    /// fit and nothing before it lets it move on: all that follows that content stays with it.
+    pub(super) stuck: bool,
     /// Whether to keep notes: only while an inspected render runs.
     explains: bool,
     /// The reasons behind the fates, by child index. Empty unless `explains`.
@@ -1167,6 +1170,7 @@ fn plan_fits(
                 // else flows on this page: moving it on would give the same page again, because
                 // the repeated nodes come along.
                 let (fate, reason) = if !can_move && !torn {
+                    plan.stuck = true;
                     (Fate::Stays, Reason::NoRoomToMove)
                 } else if torn {
                     (Fate::MovesOn { rearmed: false }, Reason::RowKeptWhole)
@@ -1184,6 +1188,7 @@ fn plan_fits(
             plan.bent |= relaxed
                 || child.keep_together
                 || matches!(&cut, Cut::View { plan, .. } if plan.bent);
+            plan.stuck |= matches!(&cut, Cut::View { plan, .. } if plan.stuck);
             match &cut {
                 Cut::Text { kept } => {
                     let lines = Some((*kept, lines_moved(child, *kept, usize::MAX)));
@@ -1237,6 +1242,7 @@ fn plan_fits(
 
             if cut_inside {
                 plan.bent |= matches!(&cut, Cut::View { plan, .. } if plan.bent);
+                plan.stuck |= matches!(&cut, Cut::View { plan, .. } if plan.stuck);
                 let emptied = matches!(&cut, Cut::View { plan, .. } if plan.keeps_nothing());
                 let (fate, reason) = if emptied && (preceding_flow || page_has_flow) {
                     // The view moves whole; when its own leading break is why, say so.
@@ -7863,5 +7869,172 @@ mod tests {
         let style = json!({ "orphans": 2, "widows": 2 });
         let laid = pages(vec![filler(702.0), block_of("b", 3, json!({ "style": style }))]);
         assert_whole("outside columns", &laid, "b", 1, 32.0);
+    }
+
+    /// A block at the start of columns, inside other boxes, that is taller than the columns but
+    /// no taller than those of the next page, cannot be moved there when nothing is above it: it
+    /// overflows its column, and what follows it goes on. No text ends off the page.
+    #[test]
+    fn what_follows_a_block_too_tall_for_the_first_column_goes_on() {
+        let flow =
+            |style: Value, children: Vec<Value>| node("view", json!({ "style": style }), children);
+        let plain = || json!({ "display": "block" });
+        let columns = |style: Value, children: Vec<Value>| {
+            let columns = json!({ "count": 2, "gap": 20 });
+            node("view", json!({ "id": "cols", "columns": columns, "style": style }), children)
+        };
+        // The page is 728 points high, the columns 698 or less.
+        let uncut = || node("view", json!({ "wrap": false, "style": { "height": 710 } }), vec![]);
+        let kept = || block_of("k", 64, json!({ "keepTogether": true }));
+        let text = || block_of("t", 90, json!({}));
+        let inside = |block: Value| flow(plain(), vec![block, text()]);
+        let wrapped = |deep: usize, block: Value| {
+            (0..deep).fold(inside(block), |inner, _| flow(plain(), vec![inner]))
+        };
+        let span = |child: Value| {
+            let mut child = child;
+            child["properties"]["columnSpan"] = json!("all");
+            child
+        };
+        let header = |height: f32| {
+            node("view", json!({ "fixed": true, "style": { "height": height } }), vec![])
+        };
+        let padded = || json!({ "paddingTop": 30 });
+        let grid = json!({ "display": "grid", "gridTemplateColumns": ["1fr", "1fr"] });
+
+        let cases = vec![
+            ("a padding", vec![columns(padded(), vec![inside(uncut())])]),
+            ("a margin", vec![columns(json!({ "marginTop": 30 }), vec![inside(uncut())])]),
+            ("a border", vec![columns(json!({ "borderTopWidth": 30 }), vec![inside(uncut())])]),
+            (
+                "a padding of its parent",
+                vec![flow(
+                    json!({ "display": "block", "paddingTop": 30 }),
+                    vec![columns(json!({}), vec![inside(uncut())])],
+                )],
+            ),
+            ("three boxes", vec![columns(padded(), vec![wrapped(2, uncut())])]),
+            ("six boxes", vec![columns(padded(), vec![wrapped(5, uncut())])]),
+            ("a kept text", vec![columns(padded(), vec![wrapped(1, kept())])]),
+            (
+                "a box with a padding",
+                vec![columns(
+                    padded(),
+                    vec![flow(
+                        json!({ "display": "block", "paddingTop": 3 }),
+                        vec![inside(uncut())],
+                    )],
+                )],
+            ),
+            (
+                "a repeated header in the box",
+                vec![columns(padded(), vec![flow(plain(), vec![header(5.0), inside(uncut())])])],
+            ),
+            (
+                "a repeated header that leaves the block no room",
+                vec![columns(json!({}), vec![flow(plain(), vec![header(30.0), uncut(), text()])])],
+            ),
+            (
+                "what follows the box",
+                vec![columns(padded(), vec![flow(plain(), vec![uncut()]), text()])],
+            ),
+            (
+                "a row",
+                vec![columns(
+                    padded(),
+                    vec![row_of(
+                        json!({}),
+                        vec![
+                            flow(json!({ "flex": 1 }), vec![uncut(), text()]),
+                            flow(json!({ "flex": 1 }), vec![block_of("r", 3, json!({}))]),
+                        ],
+                    )],
+                )],
+            ),
+            (
+                "a row of two",
+                vec![columns(
+                    padded(),
+                    vec![row_of(
+                        json!({}),
+                        vec![
+                            flow(json!({ "flex": 1 }), vec![uncut(), text()]),
+                            flow(json!({ "flex": 1 }), vec![uncut()]),
+                        ],
+                    )],
+                )],
+            ),
+            (
+                "a grid",
+                vec![columns(
+                    padded(),
+                    vec![flow(
+                        grid.clone(),
+                        vec![
+                            flow(json!({}), vec![uncut(), text()]),
+                            flow(json!({}), vec![uncut()]),
+                        ],
+                    )],
+                )],
+            ),
+            (
+                "after a spanner",
+                vec![columns(json!({}), vec![span(block_of("s", 3, json!({}))), inside(uncut())])],
+            ),
+            (
+                "before a spanner",
+                vec![columns(padded(), vec![inside(uncut()), span(block_of("s", 3, json!({})))])],
+            ),
+            (
+                "under a repeated header",
+                vec![header(10.0), columns(padded(), vec![inside(uncut())])],
+            ),
+            ("in the second child", vec![filler(20.0), columns(json!({}), vec![inside(uncut())])]),
+            (
+                "in the second child of a box",
+                vec![flow(
+                    plain(),
+                    vec![
+                        filler(20.0),
+                        flow(plain(), vec![columns(padded(), vec![wrapped(2, uncut())])]),
+                    ],
+                )],
+            ),
+            (
+                "in a cell",
+                vec![row_of(
+                    json!({}),
+                    vec![
+                        flow(
+                            json!({ "flex": 1, "paddingTop": 30 }),
+                            vec![columns(json!({}), vec![inside(uncut())])],
+                        ),
+                        flow(json!({ "flex": 1 }), vec![block_of("r", 3, json!({}))]),
+                    ],
+                )],
+            ),
+            (
+                "in a later column",
+                vec![
+                    filler(600.0),
+                    columns(json!({}), vec![block_of("a", 15, json!({})), wrapped(2, uncut())]),
+                ],
+            ),
+        ];
+        for (name, content) in cases {
+            let laid = pages(content);
+            let mut shown = 0;
+            for (index, page) in laid.iter().enumerate() {
+                for (node, _, top) in pieces(page, "t") {
+                    for line in node.lines.iter() {
+                        let foot = top + node.frame.padding[TOP] + line.y + line.height;
+                        assert!(foot < 761.0, "{name}: a line at {foot} on page {index}");
+                        shown += 1;
+                    }
+                }
+            }
+            assert_eq!(shown, 90, "{name}");
+            assert!(laid.len() <= 4, "{name}: {} pages", laid.len());
+        }
     }
 }
