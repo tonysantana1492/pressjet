@@ -805,11 +805,13 @@ fn visibility_opacity(
     if computed.get("visibility") == Some("hidden") {
         return Some((0.0, "hidden"));
     }
-    parent.filter(|parent| parent.get("visibility") == Some("hidden")).map(|_| {
-        let opacity =
-            computed.get("opacity").and_then(|value| value.parse::<f32>().ok()).unwrap_or(1.0);
-        (opacity, "visible")
-    })
+    parent
+        .filter(|parent| parent.get("visibility") == Some("hidden"))
+        .map(|_| (opacity(computed), "visible"))
+}
+
+fn opacity(computed: &Computed) -> f32 {
+    computed.get("opacity").and_then(|value| value.parse().ok()).unwrap_or(1.0)
 }
 
 fn box_style(computed: &Computed, root: f32, parent: Option<&Computed>) -> Map<String, Value> {
@@ -3254,27 +3256,48 @@ impl<'a> Context<'a> {
                 let on_first_page = style.get("position") == Some("absolute")
                     && self.initial_absolute_position(index).is_some();
 
-                if !on_first_page && let Some(left) = self.left_columns.last_mut() {
-                    // It inherits from the box that has the columns now, and keeps the text
-                    // style of the boxes in between.
-                    let columns = std::iter::successors(self.elements[index].parent, |&parent| {
-                        self.elements[parent].parent
-                    })
-                    .find(|&parent| {
-                        self.places
-                            .is_some_and(|places| places[parent].container == Container::Columns)
-                    });
+                if !on_first_page && !self.left_columns.is_empty() {
+                    // It inherits from the box that has the columns now, and keeps what the boxes
+                    // in between give it: text style, language and opacity.
+                    let between: Vec<usize> =
+                        std::iter::successors(self.elements[index].parent, |&parent| {
+                            self.elements[parent].parent
+                        })
+                        .take_while(|&parent| self.place(parent).container != Container::Columns)
+                        .collect();
+                    let columns =
+                        between.last().map_or(self.elements[index].parent, |&outermost| {
+                            self.elements[outermost].parent
+                        });
                     let mut native =
                         Native { style: Map::new(), computed: style, root_size: self.root_size };
                     text_style(style, columns.map(|index| &self.computed[index]), &mut native);
+                    let opacity: f32 =
+                        between.iter().map(|&index| opacity(&self.computed[index])).product();
+                    let lang = between.iter().find_map(|&index| {
+                        element_language(self.elements[index].attribute("lang"))
+                    });
                     if let Some(own) =
                         value["properties"].get_mut("style").and_then(Value::as_object_mut)
                     {
+                        if opacity < 1.0 {
+                            let own_opacity =
+                                own.get("opacity").and_then(Value::as_f64).unwrap_or(1.0);
+                            own.insert("opacity".into(), json!(own_opacity as f32 * opacity));
+                        }
                         for (key, inherited) in native.style {
                             own.entry(key).or_insert(inherited);
                         }
                     }
-                    left.push((columns::goes_first(style), value));
+                    if let Some(lang) = lang
+                        && matches!(value["type"].as_str(), Some("view" | "text"))
+                        && value["properties"].get("lang").is_none()
+                    {
+                        set_property(&mut value, "lang", json!(lang));
+                    }
+                    if let Some(left) = self.left_columns.last_mut() {
+                        left.push((columns::goes_first(style), value));
+                    }
                     return None;
                 }
             }

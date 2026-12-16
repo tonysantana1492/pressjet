@@ -900,11 +900,16 @@ fn compile_within(
     let left = context.left_columns.pop().unwrap_or_default();
     context.in_columns = false;
     context.root_size = root_size;
-    // The root has no box of its own here: its columns are a view around the body's.
+    // The root has no box of its own here: its columns are a view around the body's, unless the
+    // body leaves them.
     if let Some(root) = html_index
-        && places
-            .as_ref()
-            .is_some_and(|places| places[root].container == columns::Container::Columns)
+        && places.as_ref().is_some_and(|places| {
+            places[root].container == columns::Container::Columns
+                && !body.is_some_and(|body| {
+                    content.is_some()
+                        && matches!(places[body].position, columns::Position::Leaves { .. })
+                })
+        })
         && (content.is_some() || !left.is_empty())
     {
         let style = Map::from_iter([("style".into(), json!({ "display": "block" }))]);
@@ -6307,6 +6312,50 @@ mod tests {
                     "{codes:?}"
                 );
             }
+        }
+    }
+
+    /// A box that leaves the columns is still as faint as the boxes it is in, and in their
+    /// language.
+    #[test]
+    fn a_box_that_leaves_the_columns_keeps_the_opacity_and_the_language_around_it() {
+        let (body, _) = compiled(
+            "<div lang=de style='column-count:2; opacity:.9'><p>a</p>\
+             <div lang=es style='opacity:.5'><div style='opacity:.4'>\
+             <p style='position:fixed; bottom:0; left:0; opacity:.5'>X</p>\
+             <p lang=fr style='position:absolute; top:0; right:0'>Y</p></div></div>\
+             <p style='position:absolute; top:0; right:0'>Z</p></div>",
+        );
+        let of = |text: &str| text_with(&body, text)["properties"].clone();
+
+        assert_eq!(
+            of("X")["style"]["opacity"].as_f64().map(|value| (value * 1e3).round()),
+            Some(100.0)
+        );
+        assert_eq!(
+            of("Y")["style"]["opacity"].as_f64().map(|value| (value * 1e3).round()),
+            Some(200.0)
+        );
+        assert_eq!((&of("X")["lang"], &of("Y")["lang"]), (&json!("es"), &json!("fr")));
+        assert!(of("Z")["style"].get("opacity").is_none() && of("Z").get("lang").is_none());
+    }
+
+    /// A body that leaves the columns of the root is not laid out in them.
+    #[test]
+    fn a_positioned_body_leaves_the_columns_of_the_root() {
+        for body in [
+            "position:absolute; top:5pt",
+            "position:absolute; top:0; right:0",
+            "position:fixed; bottom:0",
+        ] {
+            let (body, _) = compiled(&format!(
+                "<html style='column-count:2'><body style='{body}'><p>t</p>\
+                 <div style='column-count:2'><p>a</p><p>b</p></div></body></html>"
+            ));
+            let columns = columns_view(&body);
+
+            assert_eq!(columns["children"].as_array().map(Vec::len), Some(2), "{body}");
+            text_with(&body, "t");
         }
     }
 }
