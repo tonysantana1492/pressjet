@@ -260,6 +260,33 @@ const (
 	DiagnosticHTMLTooLarge = "html_too_large"
 	// DiagnosticUnsupportedSVG is an inline SVG the renderer cannot draw.
 	DiagnosticUnsupportedSVG = "unsupported_svg"
+	// DiagnosticUnsupportedGeneratedContent is CSS generated content the print profile does not
+	// have; it is left out.
+	DiagnosticUnsupportedGeneratedContent = "unsupported_generated_content"
+	// DiagnosticDuplicateGeneratedDestination is a generated reference to an HTML id that several
+	// elements have; the first is used.
+	DiagnosticDuplicateGeneratedDestination = "duplicate_generated_destination"
+	// DiagnosticHiddenGeneratedDestination is a generated reference to an element with visibility:
+	// hidden.
+	DiagnosticHiddenGeneratedDestination = "hidden_generated_destination"
+	// DiagnosticUnsupportedFootnote is a footnote or endnote inside another.
+	DiagnosticUnsupportedFootnote = "unsupported_footnote"
+	// DiagnosticHTMLTableGrid is a table whose row and column spans cannot be placed: they
+	// overlap, or are too many.
+	DiagnosticHTMLTableGrid = "html-table-grid"
+	// DiagnosticHTMLGridFallback is a CSS grid the native grid cannot hold, laid out as rows of
+	// its column tracks.
+	DiagnosticHTMLGridFallback = "html-grid-fallback"
+	// DiagnosticHTMLMulticolNested is columns inside other columns, laid out as one column.
+	DiagnosticHTMLMulticolNested = "html-multicol-nested"
+	// DiagnosticHTMLMulticolSpanNested is column-span: all deeper than a child of the columns;
+	// the box stays in its column.
+	DiagnosticHTMLMulticolSpanNested = "html-multicol-span-nested"
+	// DiagnosticHTMLMulticolPageBreak is a page break inside columns; it is ignored.
+	DiagnosticHTMLMulticolPageBreak = "html-multicol-page-break"
+	// DiagnosticHTMLMulticolPosition is a positioned box in columns without the offsets that place
+	// it.
+	DiagnosticHTMLMulticolPosition = "html-multicol-position"
 )
 
 // Severities of a [Diagnostic].

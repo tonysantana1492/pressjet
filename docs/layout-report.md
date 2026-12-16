@@ -90,6 +90,16 @@ Lengths are points. "Past" an edge means by more than 0.5 pt.
 | `html_too_many_elements` | error | HTML only: the parser would create far more elements than the size of the HTML explains. | |
 | `html_too_large` | error | HTML only: more elements and comments, styles or layout nodes than a document within the server's node limit can hold. See [HTML](html.md). | |
 | `unsupported_svg` | error | HTML only: an inline SVG the renderer cannot draw. See [HTML](html.md). | |
+| `unsupported_generated_content` | warning | HTML only: generated content (`content`, `string-set`, a margin box, a footnote call or marker) with a function or argument the print profile does not have; the whole value is left out, or the default marker used. See [HTML](html.md). | |
+| `duplicate_generated_destination` | warning | HTML only: a generated reference, such as `target-counter()`, points to an `id` that several elements have; the first is used. | |
+| `hidden_generated_destination` | warning | HTML only: a generated reference, such as `target-counter()`, points to an element with `visibility: hidden`. | |
+| `unsupported_footnote` | error | HTML only: a footnote or endnote is inside another. | |
+| `html-table-grid` | error | HTML only: the `rowspan` and `colspan` of a table cannot be placed: cells overlap, a cell spans more than 64 rows, or a table with row spans has more than 256 columns. | |
+| `html-grid-fallback` | warning | HTML only: a CSS grid the native grid cannot hold; it is laid out as rows of its column tracks. See [HTML](html.md). | |
+| `html-multicol-nested` | warning | HTML only: columns inside other columns; the inner ones are laid out as one column. | |
+| `html-multicol-span-nested` | warning | HTML only: `column-span: all` inside another box of the columns; only a direct child spans them, and the box stays in its column. | |
+| `html-multicol-page-break` | warning | HTML only: a page break inside columns, which is ignored, except `break-before` on a block that spans them. | |
+| `html-multicol-position` | warning | HTML only: a box with `position: absolute` or `fixed` in columns has no offsets that tell its place, and is placed in its column, or a fixed one at the left edge of the columns. | |
 
 ## What it does not see
 

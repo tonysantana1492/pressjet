@@ -6583,4 +6583,66 @@ mod tests {
         }
         assert_ne!(least("", "40pt"), least("column-gap:0", "40pt"));
     }
+
+    /// The codes are a contract: a report with one the schema does not name is refused by it.
+    #[test]
+    fn every_code_is_in_the_schema_the_contract_and_the_sdks() {
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let read = |path: &str| std::fs::read_to_string(root.join(path)).expect(path);
+        let schema: Value = serde_json::from_str(&read("spec/check.schema.json")).expect("JSON");
+        let published: Vec<&str> = schema
+            .pointer("/$defs/diagnostic/properties/code/enum")
+            .and_then(Value::as_array)
+            .expect("the codes")
+            .iter()
+            .map(|code| code.as_str().expect("a string"))
+            .collect();
+
+        let mut emitted = std::collections::BTreeSet::new();
+        for entry in std::fs::read_dir(root.join("crates/pressjet-html/src")).expect("the sources")
+        {
+            let path = entry.expect("an entry").path();
+            let source = std::fs::read_to_string(&path).expect("a source");
+            let source = source.split("#[cfg(test)]\nmod tests {").next().unwrap_or_default();
+
+            // The file that defines `warn` and `error` passes the code on.
+            if path.ends_with("diagnostics.rs") {
+                continue;
+            }
+            for call in [".warn(", ".error("] {
+                for (at, _) in source.match_indices(call) {
+                    let argument = source[at + call.len()..].trim_start();
+                    let code = argument.strip_prefix('"').and_then(|rest| rest.split('"').next());
+                    let line = source[..at].lines().count();
+
+                    emitted.insert(
+                        code.unwrap_or_else(|| {
+                            panic!("{}:{line}: the code is not a literal", path.display())
+                        })
+                        .to_owned(),
+                    );
+                }
+            }
+        }
+        assert!(emitted.len() >= 19, "{emitted:?}");
+
+        let missing: Vec<_> =
+            emitted.iter().filter(|code| !published.contains(&code.as_str())).collect();
+        assert!(missing.is_empty(), "not in spec/check.schema.json: {missing:?}");
+
+        for (path, open, close) in [
+            ("docs/layout-report.md", "| `", "` |"),
+            ("sdks/typescript/src/types.ts", "\"", "\""),
+            ("sdks/python/src/pressjet/_client.py", "= \"", "\""),
+            ("sdks/go/client.go", "= \"", "\""),
+            ("sdks/php/src/DiagnosticCode.php", "= '", "'"),
+        ] {
+            let text = read(path);
+            let missing: Vec<_> = published
+                .iter()
+                .filter(|code| !text.contains(&format!("{open}{code}{close}")))
+                .collect();
+            assert!(missing.is_empty(), "not in {path}: {missing:?}");
+        }
+    }
 }

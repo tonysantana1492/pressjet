@@ -132,6 +132,10 @@ All notable changes are listed here. The format follows
   `column-span: all`, or an `overflow-x` or `overflow-y` that hides or scrolls) keeps the default
   margins of its first and last children when it comes first or last in the body or in a table
   cell, as in Chromium. `display: flow-root` and `overflow: hidden` did already.
+- `check.schema.json`, the table of diagnostics and the code lists of the SDKs name every code the
+  HTML compiler reports. They lacked `html-table-grid`, `html-grid-fallback`, the codes of
+  columns, `unsupported_generated_content`, `unsupported_footnote`,
+  `duplicate_generated_destination` and `hidden_generated_destination`.
 - Footnote calls and generated text such as `target-counter()` take the document language, so
   `hyphens: auto` no longer reports them as having none.
 - Inline-block elements with a size, padding, border or background are drawn as boxes in their

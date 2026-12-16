@@ -167,7 +167,17 @@
             "html_too_deep",
             "html_too_many_elements",
             "html_too_large",
-            "unsupported_svg"
+            "unsupported_svg",
+            "unsupported_generated_content",
+            "duplicate_generated_destination",
+            "hidden_generated_destination",
+            "unsupported_footnote",
+            "html-table-grid",
+            "html-grid-fallback",
+            "html-multicol-nested",
+            "html-multicol-span-nested",
+            "html-multicol-page-break",
+            "html-multicol-position"
           ]
         },
         "severity": {
