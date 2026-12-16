@@ -423,6 +423,12 @@ pub(crate) fn spans(style: &Computed, place: Place) -> bool {
         && !is_out_of_flow(style)
 }
 
+/// Whether the `page` of an element names the page it is on: not in a column, only at a block
+/// that spans them or in it.
+pub(crate) fn takes_page_name(style: &Computed, place: Place) -> bool {
+    !place.in_columns || (place.direct && spans(style, place))
+}
+
 /// A forced break, as the engine's `break` takes it. The later wins where two meet.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) enum Break {

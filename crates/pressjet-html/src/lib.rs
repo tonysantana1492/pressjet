@@ -6052,4 +6052,87 @@ mod tests {
             assert_eq!(codes.len(), 1, "{codes:?}");
         }
     }
+
+    /// A named page starts at a block that spans the columns, or in one, and lasts until the
+    /// next, as in Chromium.
+    #[test]
+    fn a_named_page_starts_at_a_spanning_block() {
+        let pages = |content: &str| -> Vec<String> {
+            let (body, codes) = compiled(&format!(
+                "<style>@page w {{ size: 400pt 200pt }}</style><div style='column-count:2'>\
+                 <p>a</p>{content}</div><p>z</p>"
+            ));
+            assert!(codes.is_empty(), "{codes:?}");
+            assert!(!body.to_string().contains("__"), "{body}");
+            body["layout"]["children"]
+                .as_array()
+                .expect("pages")
+                .iter()
+                .map(|page| {
+                    ["a", "S", "T", "b", "c", "z"]
+                        .into_iter()
+                        .filter(|text| {
+                            let mut found = Vec::new();
+                            find(page, &mut found, &|node| node["children"][0] == *text);
+                            !found.is_empty()
+                        })
+                        .collect()
+                })
+                .collect()
+        };
+        let spanner =
+            |style: &str, text: &str| format!("<h2 style='column-span:all; {style}'>{text}</h2>");
+
+        assert_eq!(pages(&format!("{}<p>b</p>", spanner("page:w", "S"))), ["a", "Sb", "z"]);
+        assert_eq!(
+            pages(&format!("{}<p>b</p>{}<p>c</p>", spanner("page:w", "S"), spanner("", "T"))),
+            ["a", "Sb", "Tcz"]
+        );
+        assert_eq!(
+            pages("<div style='column-span:all'><p>S</p><p style='page:w'>T</p></div><p>b</p>"),
+            ["aS", "Tb", "z"]
+        );
+        assert_eq!(
+            pages("<div style='column-span:all'><p style='page:w'>S</p><p>T</p></div><p>b</p>"),
+            ["a", "S", "Tbz"]
+        );
+        // Nor does a box that left the columns; a fixed one is on every page.
+        let html = "<style>@page w { size: 400pt 200pt }</style><div style='column-count:2'>\
+                    <h2 style='column-span:all; page:w'>S</h2><p>b</p>\
+                    <h2 style='column-span:all'>T</h2>\
+                    <p style='position:absolute; top:0; right:0'>X</p>\
+                    <p id=f style='position:fixed; bottom:0; left:0'>F</p></div>";
+        let (body, _) = compiled(html);
+        let sheets = body["layout"]["children"].as_array().expect("pages");
+        let texts = |page| {
+            let mut found = Vec::new();
+            find(page, &mut found, &|node| node["type"] == "text");
+            found.iter().filter_map(|node| node["children"][0].as_str()).collect::<String>()
+        };
+        assert_eq!(sheets.iter().map(texts).collect::<Vec<_>>(), ["XSbF", "TF"], "{body}");
+        // In a column a name starts no page.
+        assert_eq!(pages("<p style='page:w'>b</p>"), ["abz"]);
+    }
+
+    /// A fixed box beside columns is copied to every named page of them, and charged for it.
+    #[test]
+    fn fixed_boxes_on_many_named_pages_are_charged() {
+        let html = format!(
+            "<div style='column-count:2'>{}{}</div>",
+            "<p style='position:fixed; top:0; left:0'>F</p>".repeat(1_000),
+            "<h2 style='column-span:all; page:w'>S</h2><h2 style='column-span:all'>T</h2>"
+                .repeat(1_000),
+        );
+        let request = json!({ "version": 1, "html": html });
+        let refused = compile(request.as_object().expect("an object"), &["Helvetica".to_owned()]);
+
+        assert!(refused.is_err(), "a million boxes");
+
+        // A positioned box that has the columns itself is the only child of its parent.
+        let (body, _) = compiled(
+            "<h1 style='page:w'>S</h1><div><div style='position:absolute; top:0; right:0; \
+             column-count:2'><p>a</p></div></div>",
+        );
+        assert_eq!(all(&body, &|node| node["children"][0] == "a").len(), 1, "{body}");
+    }
 }

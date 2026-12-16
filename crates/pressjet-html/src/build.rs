@@ -1236,6 +1236,25 @@ pub(crate) fn node(kind: &str, properties: Map<String, Value>, children: Vec<Val
     native_node(kind, properties, children)
 }
 
+/// A copy of a node, charged to the node budget for its nodes and the length of its texts, as
+/// one node per 64 bytes. `None` once the budget is spent.
+pub(crate) fn copy(value: &Value) -> Option<Value> {
+    let mut size = 0;
+    let mut pending = vec![value];
+
+    while let Some(value) = pending.pop() {
+        size += 1;
+        match value.get("children").and_then(Value::as_array) {
+            Some(children) => pending.extend(children),
+            None => size += value.as_str().map_or(0, |text| text.len() / 64),
+        }
+    }
+    NODES_LEFT.with(|left| {
+        left.set(left.get().and_then(|remaining| remaining.checked_sub(size)));
+        left.get().map(|_| value.clone())
+    })
+}
+
 /// A native node built from its parts without charging the node budget. The parts are moved in:
 /// `json!` would copy every descendant at every level.
 pub(crate) fn native_node(
@@ -3203,8 +3222,8 @@ impl<'a> Context<'a> {
         if let Some(name) = self.computed[index].get("page")
             && crate::paged::name(name)
             && name != "auto"
-            // Chromium starts no named page inside columns.
-            && !self.place(index).inside
+            // Chromium starts no named page in a column, only at a block that spans them.
+            && columns::takes_page_name(&self.computed[index], self.place(index))
         {
             set_property(&mut value, "__pageName", json!(name));
         }
