@@ -212,7 +212,7 @@ def check_paginated_spans(binary, directory):
                      f"<td>A{index}</td><td>B{index}</td></tr>"
                      f"<tr><td>C{index}</td><td>D{index}</td></tr></tbody>" for index in range(12))
     request["html"] = request["html"].replace("</table>", groups + "</table>")
-    request["stylesheets"] = ["@page { size: 340pt 160pt; margin: 14pt }"]
+    request["stylesheets"] = ["@page { size: 340pt 200pt; margin: 14pt }"]
     path = render(binary, directory, "paged-rowspans", request)
     with pymupdf.open(path) as pdf:
         pages = [page.get_text().split() for page in pdf]
