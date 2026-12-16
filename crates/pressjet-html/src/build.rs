@@ -2227,6 +2227,9 @@ impl<'a> Context<'a> {
                         run.push(Inline::Image(piece));
                     } else if absolute
                         || is_block(&display) && display != "inline-block"
+                        // `position: fixed` makes a block of it, which can have columns.
+                        || self.style_of(child).get("position") == Some("fixed")
+                            && self.place(child).container != Container::None
                         || self.has_block_child(child)
                     {
                         self.flush_block_run(index, &mut run, &mut output, &mut pending_break);
@@ -3336,8 +3339,8 @@ impl<'a> Context<'a> {
 
         let (mut value, trailing_break) = match display.as_str() {
             _ if self.elements[index].is_chart() => (self.chart(index)?, Break::None),
-            "table" | "inline-table" => (self.table(index)?, Break::None),
-            "grid" | "inline-grid" => (self.grid(index)?, Break::None),
+            "table" | "inline-table" => (self.or_spanner(index, Self::table)?, Break::None),
+            "grid" | "inline-grid" => (self.or_spanner(index, Self::grid)?, Break::None),
             "list-item" => (self.list_item(index)?, Break::None),
             _ => self.plain_block(index, &display)?,
         };
@@ -3363,6 +3366,22 @@ impl<'a> Context<'a> {
 
     /// Notes on an element's node that it asks to span the columns it is in, for the columns to
     /// settle ([`Self::set_columns`]). Only a view or a text spans: anything else goes in one.
+    /// A box as `build` builds it, or an empty one for a block that spans columns and has
+    /// nothing in it: it still ends the columns above it.
+    fn or_spanner(
+        &mut self,
+        index: usize,
+        build: impl FnOnce(&mut Self, usize) -> Option<Value>,
+    ) -> Option<Value> {
+        build(self, index).or_else(|| {
+            columns::spans(&self.computed[index], self.place(index)).then(|| {
+                let block = Map::from_iter([("display".to_owned(), json!("block"))]);
+
+                node("view", with_style(block), Vec::new())
+            })
+        })
+    }
+
     fn spanner(&self, index: usize, value: Value) -> Value {
         if !columns::spans(&self.computed[index], self.place(index)) {
             return value;
@@ -3643,12 +3662,32 @@ impl<'a> Context<'a> {
         let clears = self.floats && is_in_flow(computed) && float::clear(computed).is_some();
         if children.is_empty()
             && left.is_empty()
+            && !columns::spans(computed, self.place(index))
             && !has_paint(&style)
             && !has_page_boundary
             && !has_spacing
             && !clears
         {
             return None;
+        }
+
+        // A link that is the columns gives its target to the texts in them.
+        if container != Container::None
+            && self.elements[index].name == "a"
+            && let Some(href) =
+                self.elements[index].attribute("href").filter(|href| supported_href(href))
+        {
+            for child in children.iter_mut().filter(|child| child["type"] == "text") {
+                if let Some(properties) = child["properties"].as_object_mut() {
+                    properties.entry("href").or_insert_with(|| json!(href));
+                }
+            }
+        }
+
+        // An empty block that spans columns ends those above it and starts those below.
+        let spans = columns::spans(computed, self.place(index));
+        if spans && children.is_empty() && !has_paint(&style) {
+            separate_margins(&mut style);
         }
 
         let mut value = node("view", with_style(style), children);
@@ -4896,6 +4935,17 @@ fn flex_keyword(value: &str) -> &str {
         "start" | "left" | "normal" => "flex-start",
         "end" | "right" => "flex-end",
         other => other,
+    }
+}
+
+/// Keeps the top and bottom margins of an empty box apart, where CSS does and the engine
+/// collapses them.
+fn separate_margins(style: &mut Map<String, Value>) {
+    let margin = |key: &str| style.get(key).and_then(Value::as_f64).filter(|points| *points > 0.0);
+
+    if let (Some(top), Some(bottom)) = (margin("marginTop"), margin("marginBottom")) {
+        style.insert("marginTop".into(), json!(top + bottom));
+        style.insert("marginBottom".into(), json!(0.0));
     }
 }
 

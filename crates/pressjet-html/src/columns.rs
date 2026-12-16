@@ -68,6 +68,111 @@ pub(crate) enum Position {
     Unknown,
 }
 
+/// What the generated content of an element, `::before` or `::after`, asks of columns: the
+/// longhands and their values.
+type Asked = (usize, Vec<(&'static str, String)>);
+
+/// The generated boxes that ask for columns, to span them or to break them, by their declared
+/// styles. The compiler makes text of them, and [`report_generated`] says so.
+pub(crate) fn generated(declared: &[HashMap<String, Declared>]) -> Vec<Asked> {
+    let mut asked = Vec::new();
+
+    for (index, declared) in declared.iter().enumerate() {
+        let value = |name: &str| declared.get(name).map(|value| value.value.as_str());
+        let display = value("display").unwrap_or("inline");
+        let out = matches!(value("position"), Some("absolute" | "fixed"))
+            || matches!(value("float"), Some("left" | "right"));
+        let block = matches!(display, "block" | "flow-root" | "list-item");
+        let mut asks = Vec::new();
+
+        for name in ["column-count", "column-width"] {
+            if (out || block || display == "inline-block")
+                && let Some(value) = value(name).filter(|value| *value != "auto")
+            {
+                asks.push((name, value.to_owned()));
+            }
+        }
+        if block && !out {
+            if value("column-span") == Some("all") {
+                asks.push(("column-span", "all".to_owned()));
+            }
+            for name in ["break-before", "break-after"] {
+                if value(name) == Some("column") {
+                    asks.push((name, "column".to_owned()));
+                }
+            }
+        }
+        if !asks.is_empty() {
+            asked.push((index, asks));
+        }
+    }
+
+    asked
+}
+
+/// Reports what the generated content of elements asks of columns and would have in CSS.
+pub(crate) fn report_generated(
+    side: &str,
+    asked: Vec<Asked>,
+    content: &[Option<Generated>],
+    computed: &[Computed],
+    places: Option<&[Place]>,
+    diagnostics: &mut Diagnostics,
+) {
+    for (index, asks) in asked {
+        let style = &computed[index];
+        if content[index].is_none() || style.get("display") == Some("none") {
+            continue;
+        }
+        let place = places.map(|places| places[index]).unwrap_or_default();
+        let in_columns = place.container != Container::None
+            || (place.in_columns && !(place.direct && spans(style, place)));
+
+        for (name, value) in asks {
+            if in_columns || matches!(name, "column-count" | "column-width") {
+                diagnostics.warn(
+                    "ignored_css",
+                    format!(
+                        "the declaration {name}: {} has no effect on {side}, whose content is set \
+                         as text of its element",
+                        shorten(&value)
+                    ),
+                    "Put the content in an element of its own.",
+                );
+            }
+        }
+    }
+}
+
+/// Reports the rules between the tracks of grids and the items of flex boxes, which browsers
+/// draw and the engine does not.
+pub(crate) fn report_rules(
+    elements: &[Element],
+    computed: &[Computed],
+    root_size: f32,
+    diagnostics: &mut Diagnostics,
+) {
+    for (element, style) in elements.iter().zip(computed) {
+        let items = element.children.iter().filter(|child| match child {
+            Child::Text(text) => !text.trim().is_empty(),
+            Child::Element(child) => computed[*child].get("display") != Some("none"),
+        });
+        if matches!(style.get("display"), Some("grid" | "inline-grid" | "flex" | "inline-flex"))
+            && items.take(2).count() == 2
+            && rule(style, root_size, &mut |_, _, _| {}).is_some()
+        {
+            diagnostics.warn(
+                "ignored_css",
+                format!(
+                    "the column-rule of <{}> is not drawn: only columns have one",
+                    element.name
+                ),
+                "Give the items a border instead.",
+            );
+        }
+    }
+}
+
 /// Where an element stands in the document's columns.
 #[derive(Clone, Copy, Debug, Default)]
 pub(crate) struct Place {
@@ -258,17 +363,15 @@ fn is_container(element: &Element, style: &Computed) -> bool {
     let set = |name| style.get(name).is_some_and(|value| value != "auto");
 
     (set("column-count") || set("column-width"))
-        && matches!(
-            style.get("display"),
+        && match style.get("display") {
             Some(
-                "block"
-                    | "flow-root"
-                    | "inline-block"
-                    | "list-item"
-                    | "table-cell"
-                    | "table-caption"
-            )
-        )
+                "block" | "flow-root" | "inline-block" | "list-item" | "table-cell"
+                | "table-caption",
+            ) => true,
+            // CSS makes a block of an inline box that is out of the flow.
+            None | Some("inline") => is_out_of_flow(style),
+            _ => false,
+        }
         && !element.is_image()
         && !element.is_chart()
         && field_kind(element).is_none()

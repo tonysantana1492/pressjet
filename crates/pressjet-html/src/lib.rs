@@ -600,6 +600,7 @@ fn compile_within(
             })
             .collect()
     };
+    let asked = [columns::generated(&before), columns::generated(&after)];
     let before = generated(false, before, &mut budget, &mut diagnostics);
     let mut clears_floats: Vec<Option<&'static str>> = vec![None; elements.len()];
     for (clear, style) in clears_floats.iter_mut().zip(&after) {
@@ -817,6 +818,19 @@ fn compile_within(
     }
     let floats = float::any(&computed);
     let places = columns::places(&elements, &computed, &declared, &before, &mut diagnostics);
+    for ((side, content), asked) in
+        [("::before", &before), ("::after", &after)].into_iter().zip(asked)
+    {
+        columns::report_generated(
+            side,
+            asked,
+            content,
+            &computed,
+            places.as_deref(),
+            &mut diagnostics,
+        );
+    }
+    columns::report_rules(&elements, &computed, root_size, &mut diagnostics);
     let contexts: Vec<bool> = computed
         .iter()
         .zip(&declared)
@@ -5881,6 +5895,122 @@ mod tests {
             assert!(columns_view(&body)["properties"]["style"].get("height").is_none(), "{body}");
             assert_eq!(codes.len(), 1, "{codes:?}");
             assert!(codes[0].starts_with("ignored_css: the declaration column-fill: auto "));
+        }
+    }
+
+    #[test]
+    fn a_link_that_is_the_columns_keeps_its_target() {
+        let (body, codes) = compiled(
+            "<a href='https://example.com/' style='display:block; column-count:2'>one<br>two</a>",
+        );
+        let view = columns_view(&body);
+
+        assert_eq!(view["children"][0]["properties"]["href"], "https://example.com/", "{body}");
+        assert!(codes.is_empty(), "{codes:?}");
+
+        let (body, _) = compiled(
+            "<div style='column-count:2'><p>a</p>\
+             <a href='https://example.com/' style='display:block; column-count:2'>one</a></div>",
+        );
+        assert_eq!(text_with(&body, "one")["properties"]["href"], "https://example.com/");
+    }
+
+    #[test]
+    fn an_empty_spanning_block_still_splits_the_columns() {
+        for empty in [
+            "<div style='column-span:all'></div>",
+            "<div style='column-span:all'> </div>",
+            "<div style='column-span:all; display:flex'></div>",
+            "<div style='column-span:all; display:grid'></div>",
+            "<table style='column-span:all'></table>",
+            "<div style='column-span:all'><p style='position:fixed; top:0; left:0'>X</p></div>",
+        ] {
+            let (body, codes) =
+                compiled(&format!("<div style='column-count:2'><p>a</p>{empty}<p>b</p></div>"));
+            let view = columns_view(&body);
+
+            assert_eq!(view["children"].as_array().map(Vec::len), Some(3), "{empty}: {body}");
+            assert_eq!(view["children"][1]["properties"]["columnSpan"], "all", "{body}");
+            assert!(codes.is_empty(), "{codes:?}");
+        }
+        let (body, _) = compiled(
+            "<div style='column-count:2'><p>a</p><div style='column-span:all; display:none'></div>\
+             <p>b</p></div>",
+        );
+        assert_eq!(columns_view(&body)["children"].as_array().map(Vec::len), Some(2));
+    }
+
+    /// Generated content is text in its element, not a box: what asks for columns is reported.
+    #[test]
+    fn columns_on_generated_content_are_reported() {
+        let codes = |host: &str, style: &str| {
+            compiled(&format!(
+                "<style>.g::before {{ content: 'G'; {style} }} .g::after {{ content: 'H'; {style} }}\
+                 </style><div style='{host}' class=g><p>a</p><p>b</p></div>"
+            ))
+            .1
+        };
+        for (style, named) in [
+            ("display:block; column-span:all", "column-span"),
+            ("display:block; break-after:column", "break-after"),
+            ("display:block; break-before:column", "break-before"),
+            ("display:block; column-count:2", "column-count"),
+            ("float:left; column-width:60pt", "column-width"),
+        ] {
+            let found = codes("column-count:2", style);
+            assert_eq!(found.len(), 2, "{style}: {found:?}");
+            for (code, side) in found.iter().zip(["::before", "::after"]) {
+                assert!(
+                    code.starts_with("ignored_css: ")
+                        && code.contains(named)
+                        && code.contains(side),
+                    "{style}: {found:?}"
+                );
+            }
+        }
+        // Without effect in CSS too.
+        for (host, style) in [
+            ("column-count:2", "column-span:all; break-after:column; column-count:2"),
+            ("color:red", "display:block; column-span:all; break-after:column"),
+            ("column-count:2", "display:block; column-span:none; column-count:auto"),
+        ] {
+            assert!(codes(host, style).is_empty(), "{style}: {:?}", codes(host, style));
+        }
+    }
+
+    /// CSS makes a block of an inline element that floats or is absolutely placed.
+    #[test]
+    fn inline_elements_out_of_the_flow_have_columns() {
+        for style in [
+            "float:left; width:100pt",
+            "position:absolute; top:0; left:0",
+            "position:fixed; top:0; left:0",
+        ] {
+            let (body, codes) = compiled(&format!(
+                "<div><span style='{style}; column-count:2'>a<br>b</span>k</div>"
+            ));
+
+            assert_eq!(columns_view(&body)["properties"]["columns"]["count"], 2, "{body}");
+            assert!(codes.is_empty(), "{codes:?}");
+        }
+        let (_, codes) = compiled("<div><span style='column-count:2'>a</span></div>");
+        assert!(codes.is_empty(), "{codes:?}");
+    }
+
+    /// Chromium draws the rule between the tracks of a grid and the items of a flex box too.
+    #[test]
+    fn a_column_rule_on_a_grid_or_a_flex_box_is_reported() {
+        for display in ["grid", "flex", "inline-flex", "inline-grid"] {
+            let codes = |rule: &str| {
+                compiled(&format!("<div style='display:{display}; {rule}'><p>a</p><p>b</p></div>"))
+                    .1
+            };
+            let found = codes("column-rule:1pt solid red");
+
+            assert_eq!(found.len(), 1, "{display}: {found:?}");
+            assert!(found[0].starts_with("ignored_css: ") && found[0].contains("column-rule"));
+            assert!(codes("column-rule:1pt none red").is_empty());
+            assert!(codes("column-rule:0 solid red").is_empty());
         }
     }
 }
