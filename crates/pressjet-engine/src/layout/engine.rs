@@ -1168,6 +1168,8 @@ struct Reached {
     keeps_laid: bool,
     /// Whether the pass left some children out.
     left_out: bool,
+    /// Why the document is refused, when its columns copy more nodes than it may have.
+    refused: Option<String>,
 }
 
 /// The height of the page a pass lays out, when it has one, and its vertical padding: what an
@@ -1210,7 +1212,7 @@ fn columns_content(view: &Node) -> (Node, Source) {
     let columns = view.columns.as_deref();
     let kept = columns.and_then(|columns| {
         let laid = columns.laid.borrow();
-        columns.flow.clone().or_else(|| laid.as_ref().map(|laid| laid.flow.clone()))
+        columns.flow.as_deref().cloned().or_else(|| laid.as_ref().map(|laid| laid.flow.clone()))
     });
 
     match kept {
@@ -1268,9 +1270,12 @@ pub(super) fn unfilled_columns(view: &Node) -> Vec<Node> {
     let (count, column, gap) = super::columns::used_in(view, columns);
 
     lay_out_flow(&mut laid.flow, laid.width, laid.page, None);
-    let balanced = super::columns::balanced_height(&laid.flow, count);
+    let balanced = super::columns::balanced_height(&laid.flow, count, columns.copies());
     let height = if limited { height } else { balanced };
-    let pieces = fill_all(laid.flow, view, columns.fill, count, balanced, height);
+    let copies = columns.copies();
+    let pitch = column + gap;
+    let (pieces, _) =
+        fill_all(laid.flow, view, columns.fill, count, (balanced, height), pitch, copies);
 
     super::columns::place(pieces, column, gap)
         .into_iter()
@@ -1289,14 +1294,15 @@ fn fill_all(
     view: &Node,
     mode: super::columns::Fill,
     count: usize,
-    balanced: f32,
-    height: f32,
-) -> Vec<Node> {
+    (balanced, height): (f32, f32),
+    pitch: f32,
+    copies: &Rc<super::columns::Copies>,
+) -> (Vec<Node>, super::columns::Charge) {
     let fill = match mode {
         super::columns::Fill::Auto if is_set(view.style.height) => height,
         _ => balanced.min(height),
     };
-    super::columns::fill_all(flow, count, fill)
+    super::columns::fill_all(flow, count, fill, pitch, copies)
 }
 
 /// The size of a columns view: the width it is given, and the height of its balanced columns.
@@ -1359,8 +1365,11 @@ fn measure_columns(
         let content = lay_out_columns(content, column, count, page, limit);
         let share = content.flow.frame.height / count as f32;
         let cut = limit.is_some_and(|limit| share > limit);
-        let balanced =
-            if cut { share } else { super::columns::balanced_height(&content.flow, count) };
+        let balanced = if cut {
+            share
+        } else {
+            super::columns::balanced_height(&content.flow, count, columns.copies())
+        };
 
         laid.borrow_mut().push(LaidColumns { id, laid: content, balanced, cut, source });
         balanced
@@ -1377,6 +1386,7 @@ fn measure_columns(
 /// are only placed again.
 fn assign_columns(node: &mut Node, id: NodeId, reached: &mut Reached) {
     let Some(view) = node.columns.clone() else { return };
+    let copies = Rc::clone(view.copies());
     let frame = node.frame;
     let inset = |side: usize| frame.padding[side] + frame.border[side];
     let width = (frame.width - inset(LEFT) - inset(RIGHT)).max(0.0);
@@ -1420,14 +1430,14 @@ fn assign_columns(node: &mut Node, id: NodeId, reached: &mut Reached) {
             let (flow, source) = found
                 .map_or_else(|| columns_content(node), |found| (found.laid.flow, found.source));
             let laid = lay_out_columns(flow, column, count, reached.page, None);
-            let balanced = super::columns::balanced_height(&laid.flow, count);
+            let balanced = super::columns::balanced_height(&laid.flow, count, &copies);
             LaidColumns { id, laid, balanced, cut: false, source }
         }
     };
 
     if source == Source::Children {
         let flow = super::columns::flow_of(node);
-        Rc::make_mut(node.columns.as_mut().expect("a columns view")).flow = Some(flow);
+        Rc::make_mut(node.columns.as_mut().expect("a columns view")).flow = Some(Rc::new(flow));
     }
     let view = Rc::make_mut(node.columns.as_mut().expect("a columns view"));
     if cut {
@@ -1439,13 +1449,18 @@ fn assign_columns(node: &mut Node, id: NodeId, reached: &mut Reached) {
     }
     if !paginating && view.flow.is_none() {
         // What a page's cut left of the content is laid out again from here on.
-        view.flow = Some(laid.flow.clone());
+        view.flow = Some(Rc::new(laid.flow.clone()));
     }
     *view.laid.get_mut() = paginating.then(|| laid.clone());
+    // The columns of the last layout go before the new ones are made.
+    view.charge = super::columns::Charge::none(&copies);
+    node.children.clear();
 
-    let pieces = fill_all(laid.flow, node, fill_mode, count, balanced, height);
+    let (pieces, charge) =
+        fill_all(laid.flow, node, fill_mode, count, (balanced, height), column + gap, &copies);
 
     place(node, pieces);
+    Rc::make_mut(node.columns.as_mut().expect("a columns view")).charge = charge;
 }
 
 /// Breaks into lines, in the frames they have, the texts of laid-out content that lost theirs:
@@ -1553,6 +1568,7 @@ fn flow_pass(
         page,
         keeps_laid: false,
         left_out: false,
+        refused: None,
     };
     assign(flow, &tree, &order, &mut cursor, extent.is_some(), 0.0, &mut reached);
 
@@ -1633,6 +1649,9 @@ fn assign(
 
     if node.columns.is_some() {
         assign_columns(node, id, reached);
+        if let Some(Err(refused)) = node.columns.as_ref().map(|columns| columns.copies().check()) {
+            reached.refused = Some(refused);
+        }
         return;
     }
 
@@ -1879,9 +1898,13 @@ fn one_pass(
         page: page_box,
         keeps_laid: height.is_none(),
         left_out: false,
+        refused: None,
     };
 
     assign(page, &tree, &order, &mut cursor, windowed, 0.0, &mut reached);
+    if let Some(refused) = reached.refused {
+        return Err(refused);
+    }
 
     Ok((reached.proven, floats))
 }

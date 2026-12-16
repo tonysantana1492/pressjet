@@ -318,8 +318,14 @@ another is refused. Columns taller than the room left on a page fill it and go o
 of columns on the next page, where the last row is balanced; `break` (see above) starts the next
 column, or with `"page"` the next page. An absolute box in the columns is not divided between
 them, unless the view that holds it is or a `break` in it starts the next column: what does not
-fit overflows its column, and `/v1/check` reports what passes the page as `outside_page`. A
-document without `columns` renders as before.
+fit overflows its column, and `/v1/check` reports what passes the page as `outside_page`.
+Content that does not fit columns of a set `height` goes on in more columns to the right of the
+last, up to 14 400 points away and 1000 columns; one last column then holds all that is left.
+What the columns copy counts toward the document's node limit with the nodes it was written
+with: the boxes divided between them, and the `fixed` rows repeated in each, on all the pages
+together, where a text, drawing or barcode counts one node more for every 64 glyphs, path
+segments or modules, and each run of one style in a line as 8 glyphs more. A document that needs more is refused with `limit_exceeded`. A document
+without `columns` renders as before.
 
 **Box.** `width`, `height`, `minWidth`, `minHeight`, `maxWidth`, `maxHeight`, `padding*`,
 `margin*` (`padding: "8 16"` follows CSS: top/bottom then left/right; `paddingVertical`,

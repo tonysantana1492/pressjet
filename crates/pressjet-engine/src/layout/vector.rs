@@ -276,9 +276,15 @@ pub(super) struct Vector {
     texts: Vec<Text>,
     /// The id prefix of the groups that stand for `texts`; empty without text.
     text_id: String,
+    /// How many path segments and glyphs it draws.
+    drawn: usize,
 }
 
 impl Vector {
+    pub fn drawn(&self) -> usize {
+        self.drawn
+    }
+
     pub fn parse(source: &str, remaining: &mut Allowance) -> Result<Self, &'static str> {
         if source.len() > MAXIMUM_BYTES {
             return Err(BYTE_BUDGET);
@@ -386,8 +392,11 @@ impl Vector {
             ..Default::default()
         };
         let tree = usvg::Tree::from_str(&source, &options).map_err(|_| ARTWORK)?;
+        let allowed = remaining.segments;
         validate(tree.root(), &mut Budget { segments: &mut remaining.segments, nodes: 0 })?;
-        Ok(Self { tree, texts, text_id })
+        let glyphs: usize = texts.iter().map(Text::glyphs).sum();
+        let drawn = allowed - remaining.segments + glyphs;
+        Ok(Self { tree, texts, text_id, drawn })
     }
 
     pub fn size(&self) -> (f32, f32) {

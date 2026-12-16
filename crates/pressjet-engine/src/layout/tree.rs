@@ -1012,11 +1012,8 @@ impl Node {
         // The content a columns view is laid out from again carries the same numbers.
         if let Some(view) = self.columns.as_mut() {
             let view = Rc::make_mut(view);
-            for flow in view
-                .flow
-                .iter_mut()
-                .chain(view.laid.get_mut().iter_mut().map(|laid| &mut laid.flow))
-            {
+            let written = view.flow.iter_mut().filter(|flow| flow.numbered).map(Rc::make_mut);
+            for flow in written.chain(view.laid.get_mut().iter_mut().map(|laid| &mut laid.flow)) {
                 changed |= flow.resolve_page_numbers(page_number, total_pages, false);
             }
         }
@@ -1199,11 +1196,8 @@ impl Node {
 
         if let Some(view) = self.columns.as_mut() {
             let view = Rc::make_mut(view);
-            for flow in view
-                .flow
-                .iter_mut()
-                .chain(view.laid.get_mut().iter_mut().map(|laid| &mut laid.flow))
-            {
+            let written = view.flow.iter_mut().filter(|flow| flow.numbered).map(Rc::make_mut);
+            for flow in written.chain(view.laid.get_mut().iter_mut().map(|laid| &mut laid.flow)) {
                 changed |= flow.resolve_page_numbers_reference(page_number, total_pages);
             }
         }
@@ -1429,6 +1423,8 @@ struct Builder<'a> {
     /// How many nodes the breaks of the page in columns copied: they count toward the document's
     /// nodes, but take no id of their own.
     copied: usize,
+    /// What cutting content into columns may copy besides, once the document is laid out.
+    column_copies: Rc<super::columns::Copies>,
     endnotes: Vec<Node>,
     assets: Option<&'a ImageAssets>,
     budget: PixelBudget,
@@ -1478,6 +1474,7 @@ impl<'a> Builder<'a> {
             in_columns: false,
             page_breaks: Vec::new(),
             copied: 0,
+            column_copies: Rc::default(),
             endnotes: Vec::new(),
             assets,
             budget: PixelBudget::new(limits.maximum_pixels),
@@ -1955,7 +1952,9 @@ impl<'a> Builder<'a> {
             .filter(|_| kind == "view")
             .map(|columns| {
                 super::columns::read(columns)
-                    .map(|columns| Rc::new(super::columns::ColumnsView::new(columns)))
+                    .map(|columns| {
+                        Rc::new(super::columns::ColumnsView::new(columns, &self.column_copies))
+                    })
                     .map_err(|(reason, place)| {
                         self.at(reason, &format!("/properties/columns{place}"))
                     })
@@ -3110,6 +3109,8 @@ fn build_with(
     if pages.is_empty() {
         return Err(format!("{INVALID}: a document needs at least one page"));
     }
+    let written = builder.nodes + builder.copied;
+    builder.column_copies.set_limit(limits.maximum_nodes.saturating_sub(written));
 
     if !builder.fields.is_empty() && standards.archival.is_some() {
         return Err(builder.at(

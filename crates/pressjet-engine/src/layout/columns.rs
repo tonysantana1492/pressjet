@@ -16,7 +16,7 @@
 //! only the last row is balanced. A block that spans the columns and a break of the page split
 //! the view into rows of columns when the tree is built ([`split_rows`]), so a fill never meets one.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::VecDeque;
 use std::rc::Rc;
 
@@ -51,8 +51,9 @@ pub(super) struct Columns {
 pub(super) struct ColumnsView {
     pub columns: Columns,
     /// The content as written, once the view was laid out. A part that a page's cut moved on
-    /// has none until it is placed: what is left of the content is in `laid`.
-    pub flow: Option<Node>,
+    /// has none until it is placed: what is left of the content is in `laid`. Shared by the
+    /// copies of a view that every page repeats.
+    pub flow: Option<Rc<Node>>,
     /// The content while the view is still to be paginated: a page's cut fills the columns from
     /// it when they do not fit the room the page leaves them ([`paginate`]), and leaves here
     /// what goes on. A pass that lays out what is still to be paginated takes it and gives it
@@ -62,11 +63,96 @@ pub(super) struct ColumnsView {
     /// are its columns, filled to the room the page left, and every later layout of it places
     /// them as they are. What did not fit went on, in another columns view, to the next page.
     pub filled: bool,
+    /// The nodes copied into the view's children, its columns.
+    pub charge: Charge,
 }
 
 impl ColumnsView {
-    pub(super) fn new(columns: Columns) -> Self {
-        ColumnsView { columns, flow: None, laid: RefCell::new(None), filled: false }
+    pub(super) fn new(columns: Columns, copies: &Rc<Copies>) -> Self {
+        ColumnsView {
+            columns,
+            flow: None,
+            laid: RefCell::new(None),
+            filled: false,
+            charge: Charge::none(copies),
+        }
+    }
+
+    pub(super) fn copies(&self) -> &Rc<Copies> {
+        &self.charge.copies
+    }
+}
+
+/// The nodes that cutting content into columns copies, for all the columns views of a document:
+/// the rows repeated in each column, and the boxes that go on from one to the next, each by its
+/// [`weight`]. Those alive at once, in the pages finished, the page being cut and the columns
+/// tried for it, count toward the document's `maximum_nodes` with the nodes it was written with.
+#[derive(Default)]
+pub(super) struct Copies {
+    /// How many may be alive: what the nodes of the document leave.
+    limit: Cell<usize>,
+    alive: Cell<usize>,
+    refused: Cell<bool>,
+}
+
+impl Copies {
+    pub(super) fn set_limit(&self, limit: usize) {
+        self.limit.set(limit);
+    }
+
+    /// Why the document is refused, once a fill stopped because it needed more.
+    pub(super) fn check(&self) -> Result<(), String> {
+        if self.refused.get() { Err(TOO_MANY_COPIES.into()) } else { Ok(()) }
+    }
+
+    fn room(&self) -> usize {
+        if self.refused.get() { 0 } else { self.limit.get().saturating_sub(self.alive.get()) }
+    }
+}
+
+const TOO_MANY_COPIES: &str =
+    "Invalid visual layout: node budget exceeded by what the columns of a view repeat at ";
+
+/// Copied nodes, counted as alive for as long as this is ([`Copies`]).
+pub(super) struct Charge {
+    copies: Rc<Copies>,
+    nodes: usize,
+}
+
+impl Charge {
+    pub(super) fn none(copies: &Rc<Copies>) -> Self {
+        Charge { copies: Rc::clone(copies), nodes: 0 }
+    }
+
+    pub(super) fn copies(&self) -> &Rc<Copies> {
+        &self.copies
+    }
+
+    fn add(&mut self, nodes: usize) {
+        self.nodes += nodes;
+        self.copies.alive.set(self.copies.alive.get() + nodes);
+        if self.copies.alive.get() > self.copies.limit.get() {
+            self.copies.refused.set(true);
+        }
+    }
+
+    /// Takes over what `other` counts, which stays counted once.
+    fn merge(&mut self, mut other: Charge) {
+        self.nodes += std::mem::take(&mut other.nodes);
+    }
+}
+
+impl Clone for Charge {
+    fn clone(&self) -> Self {
+        let mut charge = Charge::none(&self.copies);
+        charge.add(self.nodes);
+        charge
+    }
+}
+
+impl Drop for Charge {
+    fn drop(&mut self) {
+        self.copies.alive.set(self.copies.alive.get() - self.nodes);
     }
 }
 
@@ -215,8 +301,11 @@ const ROUNDING: f32 = 0.002;
 /// The least height a column is filled to, in points: a pixel, as in Chromium, so that a box in
 /// columns of no height is not cut into strips without end.
 const LOWEST_COLUMN: f32 = 0.75;
-/// How many columns past the last the height of the content alone makes, at most.
-const MAXIMUM_OVERFLOW: f32 = 10_000.0;
+/// How far to the right of the columns those past the last are still cut one by one, in points:
+/// the widest a page can be, so that none of the others is on it.
+const FURTHEST_OVERFLOW: f32 = 14_400.0;
+/// How many columns past the last there are, at most, however narrow.
+const MAXIMUM_OVERFLOW: f32 = 1_000.0;
 
 /// The content of a columns view as one block view of its own, which every layout of the view
 /// starts from: the view's children, taken from it, in block flow whatever the view's display,
@@ -281,7 +370,7 @@ pub(super) fn split_rows(view: &mut Node, page_breaks: &[u32], room: usize) -> O
         for child in section.content {
             if spans(&child) {
                 if !run.is_empty() {
-                    parts.push_back(row(view, &columns.columns, std::mem::take(&mut run)));
+                    parts.push_back(row(view, &columns, std::mem::take(&mut run)));
                 }
                 parts.push_back(child);
             } else if child.style.absolute {
@@ -292,7 +381,7 @@ pub(super) fn split_rows(view: &mut Node, page_breaks: &[u32], room: usize) -> O
             }
         }
         if !run.is_empty() {
-            parts.push_back(row(view, &columns.columns, run));
+            parts.push_back(row(view, &columns, run));
         }
         if section.breaks
             && let Some(first) = parts.range_mut(start..).find(|part| !part.style.absolute)
@@ -373,6 +462,28 @@ fn nodes(node: &Node) -> usize {
     1 + node.children.iter().map(nodes).sum::<usize>()
 }
 
+/// How much of a text, a drawing or a barcode a copy draws for each node it counts as besides
+/// its own: glyphs, path segments or modules.
+const DRAWN_PER_NODE: usize = 64;
+/// How many glyphs a run of a line costs to draw besides its own: its font, color, background and
+/// decorations.
+const DRAWN_PER_RUN: usize = 8;
+
+/// What the copy of a laid-out node counts as: a node, with those inside it, and more for what
+/// takes long to draw, so that a long text is not repeated in thousands of columns for nothing.
+fn weight(node: &Node) -> usize {
+    let text = node.text.as_deref().filter(|_| !node.lines.is_empty()).map_or(0, |text| {
+        let lines = node.lines.iter().map(|line| line.drawn(text.shaped()));
+
+        lines.map(|(glyphs, runs)| glyphs + runs * DRAWN_PER_RUN).sum()
+    });
+    let drawn = text
+        + node.vector.as_ref().map_or(0, |vector| vector.drawn())
+        + node.barcode.as_ref().map_or(0, |barcode| barcode.symbol.dark.len());
+
+    1 + drawn / DRAWN_PER_NODE + node.children.iter().map(weight).sum::<usize>()
+}
+
 /// The parts of a node between the breaks of the page in it, each with whether it starts with
 /// one: the node's own, or that of its first content, as CSS carries it up.
 /// `None` when that copies more than `left` nodes, as [`sections`].
@@ -431,12 +542,12 @@ fn spans(child: &Node) -> bool {
 
 /// A row of the columns of `view`, with `children`: a columns view with no edges of its own,
 /// in the view's font, so that a gap of one em is the view's.
-fn row(view: &Node, columns: &Columns, children: VecDeque<Node>) -> Node {
+fn row(view: &Node, columns: &ColumnsView, children: VecDeque<Node>) -> Node {
     let mut row = view.clone();
 
     row.style =
         Style { display: Display::Block, font_size: view.style.font_size, ..Style::default() };
-    row.columns = Some(Rc::new(ColumnsView::new(columns.clone())));
+    row.columns = Some(Rc::new(ColumnsView::new(columns.columns.clone(), columns.copies())));
     row.paint_index = children.front().map_or(view.paint_index, |child| child.paint_index);
     row.paged_flags = children
         .iter()
@@ -493,30 +604,48 @@ pub(super) struct Filled {
     /// How far down the content the columns looked: a column's height past its foot, where a
     /// block that a rule moves on may end.
     looked: f32,
+    /// The nodes that the cuts copied.
+    pub(super) charge: Charge,
 }
 
-/// All the columns of content that no page cuts, filled as [`fill`] does. What the first `count`
-/// cannot hold goes on in more columns past the last, as Chromium lets it overflow. Those are at
-/// least as high as makes [`MAXIMUM_OVERFLOW`] of them enough for the height of the content, so
-/// that a tall empty box in very low columns does not become millions.
-pub(super) fn fill_all(content: Node, count: usize, height: f32) -> Vec<Node> {
-    let Filled { mut pieces, rest, .. } = fill(content, count, height);
+/// All the columns of content that no page cuts, filled as [`fill`] does, with the nodes copied
+/// into them. What the first `count` cannot hold goes on in more columns past the last, as
+/// Chromium lets it overflow, each `pitch` points right of the one before. Where no page reaches
+/// any more ([`FURTHEST_OVERFLOW`]), one last column holds all that is left, so that a tall box
+/// in very low columns does not become thousands of pieces that nobody can see.
+pub(super) fn fill_all(
+    content: Node,
+    count: usize,
+    height: f32,
+    pitch: f32,
+    copies: &Rc<Copies>,
+) -> (Vec<Node>, Charge) {
+    let Filled { mut pieces, rest, mut charge, .. } = fill(content, count, height, copies);
     if let Some(more) = rest {
-        let height = height.max(more.frame.height / MAXIMUM_OVERFLOW);
-        pieces.extend(fill(more, usize::MAX, height).pieces);
+        let overflow = (FURTHEST_OVERFLOW / pitch).ceil().clamp(1.0, MAXIMUM_OVERFLOW) as usize;
+        let more = fill(more, overflow, height, copies);
+
+        pieces.extend(more.pieces);
+        pieces.extend(more.rest);
+        charge.merge(more.charge);
     }
 
-    pieces
+    (pieces, charge)
 }
 
 /// Fills `count` columns `height` points high with a copy of what was laid out of the content,
 /// for a page to plan its cut with: the columns, and whether they hold all the content. When
 /// they reach what the pass left out (past a margin taller than a page, or a block taller than
 /// the columns), or have columns left for it, the content is laid out further first.
-pub(super) fn fill_copy(laid: &mut Laid, count: usize, height: f32) -> (Filled, bool) {
+pub(super) fn fill_copy(
+    laid: &mut Laid,
+    count: usize,
+    height: f32,
+    copies: &Rc<Copies>,
+) -> (Filled, bool) {
     // Each turn lays out twice as much, until the columns need no more or nothing is left out.
     loop {
-        let filled = fill(laid_copy(&mut laid.flow), count, height);
+        let filled = fill(laid_copy(&mut laid.flow), count, height, copies);
         let whole = laid.extent == f32::INFINITY;
         // What was left out is not in the copy: after the last column it goes on, also when all
         // the copy fits, but before it the columns would hold it.
@@ -531,8 +660,12 @@ pub(super) fn fill_copy(laid: &mut Laid, count: usize, height: f32) -> (Filled, 
 
 /// Cuts laid-out content into pieces for up to `count` columns `height` points high, the first
 /// filled before the next as pages are. A column holds nothing but content: no piece is made for
-/// content that is all used up.
-pub(super) fn fill(content: Node, count: usize, height: f32) -> Filled {
+/// content that is all used up. Stops when the cuts copy more nodes than the document has left
+/// ([`Copies::check`]).
+pub(super) fn fill(content: Node, count: usize, height: f32, copies: &Rc<Copies>) -> Filled {
+    let written = weight(&content);
+    let room = written.saturating_add(copies.room());
+    let mut made = 0;
     let mut pieces = Vec::new();
     let mut looked = 0.0_f32;
     // Where the column starts in the content as it was laid out.
@@ -551,18 +684,19 @@ pub(super) fn fill(content: Node, count: usize, height: f32) -> Filled {
         };
         // A column too low for the first line or block of what is left still holds it, and it
         // overflows the column, as in Chromium: each column takes some of the content.
-        let mut room = height.max(LOWEST_COLUMN);
-        let mut planned = plan(room);
-        while !planned.keeps_content(&flow.children) && room < flow.frame.height {
-            room = (room * 2.0).max(room + 1.0);
-            planned = plan(room);
+        let mut foot = height.max(LOWEST_COLUMN);
+        let mut planned = plan(foot);
+        while !planned.keeps_content(&flow.children) && foot < flow.frame.height {
+            foot = (foot * 2.0).max(foot + 1.0);
+            planned = plan(foot);
         }
-        looked = looked.max(start + room * 2.0);
+        looked = looked.max(start + foot * 2.0);
 
         if planned.keeps_all(flow.children.len()) {
             // The last column ends with the columns: a margin after its last block, which the
             // height of the content counts, is not part of it.
-            flow.frame.height = flow.frame.height.min(room);
+            flow.frame.height = flow.frame.height.min(foot);
+            made += weight(&flow);
             pieces.push(flow);
             break;
         }
@@ -572,21 +706,29 @@ pub(super) fn fill(content: Node, count: usize, height: f32) -> Filled {
         let uses_up = planned.uses_up(&flow.children);
         let before = flow.frame.height;
         flow.frame.top = 0.0;
-        let (piece, more, moved) = paginate::cut_column(flow, room, planned);
+        let (piece, more, moved) = paginate::cut_column(flow, foot, planned);
         let lower = before - more.frame.height >= LOWEST_COLUMN / 2.0;
         if !uses_up && !lower {
             // All of it is still to come, and would be after any number of such columns: it
             // overflows this one.
+            made += weight(&more);
             pieces.push(more);
             looked = f32::INFINITY;
             break;
         }
         start += moved;
+        made += weight(&piece);
         pieces.push(piece);
         rest = Some(more).filter(|flow| paginate::goes_on(&flow.children));
+        if made > room {
+            break;
+        }
     }
 
-    Filled { pieces, rest, looked }
+    let mut charge = Charge::none(copies);
+    charge.add((made + rest.as_ref().map_or(0, weight)).saturating_sub(written));
+
+    Filled { pieces, rest, looked, charge }
 }
 
 /// A copy of laid-out content without the nodes its pass left out.
@@ -611,7 +753,7 @@ fn laid_copy(node: &mut Node) -> Node {
 /// block that may not be cut (`wrap: false`, `keepTogether`, an image) is never taller than
 /// the columns: they grow to hold it. The height is that of the tallest column at the height
 /// found.
-pub(super) fn balanced_height(content: &Node, count: usize) -> f32 {
+pub(super) fn balanced_height(content: &Node, count: usize, copies: &Rc<Copies>) -> f32 {
     let total = content.frame.height;
     if count <= 1 || total <= 0.0 {
         return total.max(0.0);
@@ -620,7 +762,8 @@ pub(super) fn balanced_height(content: &Node, count: usize) -> f32 {
     let tallest = tallest_unbreakable(content);
     // The height of the tallest column when the content fits `count` columns of `height`.
     let fits = |height: f32| {
-        let Filled { pieces, rest, .. } = fill(content.clone(), count, height);
+        let Filled { pieces, rest, charge: _charge, .. } =
+            fill(content.clone(), count, height, copies);
         if rest.is_some() {
             return None;
         }
@@ -674,6 +817,13 @@ fn tallest_unbreakable(node: &Node) -> f32 {
         .fold(0.0, f32::max)
 }
 
+/// Gives back the room that cutting left in the lists of a column: each part of a list keeps that
+/// of the whole one, which a header in columns would otherwise hold on every page.
+fn trim(node: &mut Node) {
+    node.children.shrink_to_fit();
+    node.children.iter_mut().filter(|child| !child.children.is_empty()).for_each(trim);
+}
+
 /// Places the pieces side by side, from the left of the columns' content box: each in its
 /// column `width` points wide, `gap` points from the one before.
 pub(super) fn place(pieces: Vec<Node>, width: f32, gap: f32) -> Vec<Node> {
@@ -681,6 +831,7 @@ pub(super) fn place(pieces: Vec<Node>, width: f32, gap: f32) -> Vec<Node> {
         .into_iter()
         .enumerate()
         .map(|(index, mut piece)| {
+            trim(&mut piece);
             piece.frame.left = index as f32 * (width + gap);
             piece.frame.top = 0.0;
             piece.frame.width = width;

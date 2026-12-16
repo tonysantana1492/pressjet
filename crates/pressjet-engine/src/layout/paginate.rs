@@ -37,6 +37,7 @@ use std::rc::Rc;
 
 use super::paged::{FOOTNOTE, GeneratedSpan};
 use crate::inspect::{BreakEntry, Decision, Reason};
+use crate::layout::columns::Charge;
 use crate::layout::engine::{ChildScan, Reach, foot_start, layout_page, layout_remaining};
 use crate::layout::grid::GridCut;
 use crate::layout::style::{
@@ -85,6 +86,8 @@ struct ColumnsCut {
     pieces: Vec<Node>,
     /// Whether the columns hold all the content.
     holds_all: bool,
+    /// The nodes copied into `pieces`.
+    _charge: Option<Charge>,
 }
 
 /// Why a plan decided the fate of one child, kept only during an inspected render.
@@ -592,9 +595,10 @@ fn plan_columns(view: &Node, height: f32, content_area: f32, can_move: bool) -> 
     let frame = &view.frame;
     let available = height - frame.top;
     let room = (available - frame.padding[TOP] - frame.border[TOP]).max(0.0);
-    let cut =
-        |pieces, holds_all| Cut::Columns(Box::new(ColumnsCut { available, pieces, holds_all }));
-    let nothing = || cut(Vec::new(), false);
+    let cut = |pieces, holds_all, _charge| {
+        Cut::Columns(Box::new(ColumnsCut { available, pieces, holds_all, _charge }))
+    };
+    let nothing = || cut(Vec::new(), false, None);
     let Some(columns) = view.columns.as_deref() else { return nothing() };
     let mut laid = columns.laid.borrow_mut();
     let Some(laid) = laid.as_mut() else { return nothing() };
@@ -614,9 +618,9 @@ fn plan_columns(view: &Node, height: f32, content_area: f32, can_move: bool) -> 
     }
 
     let (count, column, gap) = super::columns::used_in(view, columns);
-    let (filled, holds_all) = super::columns::fill_copy(laid, count, room);
+    let (filled, holds_all) = super::columns::fill_copy(laid, count, room, columns.copies());
 
-    cut(place_in(view, filled.pieces, column, gap), holds_all)
+    cut(place_in(view, filled.pieces, column, gap), holds_all, Some(filled.charge))
 }
 
 /// Places columns in the content box of a laid-out columns view.
@@ -1735,7 +1739,9 @@ fn cut_columns(mut view: Node, cut: ColumnsCut) -> (Node, Option<Node>) {
     let room = (available - view.frame.padding[TOP] - view.frame.border[TOP]).max(0.0);
     let (count, column, gap) = super::columns::used_in(&view, &property);
     let super::columns::Laid { width, page, flow, .. } = laid;
-    let super::columns::Filled { pieces, rest, .. } = super::columns::fill(flow, count, room);
+    let copies = columns.charge.copies();
+    let super::columns::Filled { pieces, rest, charge, .. } =
+        super::columns::fill(flow, count, room, copies);
     // The columns the pass balanced are made again, or not at all.
     view.children.clear();
 
@@ -1749,7 +1755,8 @@ fn cut_columns(mut view: Node, cut: ColumnsCut) -> (Node, Option<Node>) {
     staying.style.height = Some(Length::Points((available - edge(TOP)).max(0.0)));
     staying.columns = Some(Rc::new(super::columns::ColumnsView {
         filled: true,
-        ..super::columns::ColumnsView::new(property.clone())
+        charge,
+        ..super::columns::ColumnsView::new(property.clone(), copies)
     }));
     staying.children = place_in(&staying, pieces, column, gap).into();
     staying.child_scan = ChildScan::of(&staying.children, &staying.style);
@@ -1763,7 +1770,7 @@ fn cut_columns(mut view: Node, cut: ColumnsCut) -> (Node, Option<Node>) {
     if has_set_height(&view) {
         view.style.height = Some(Length::Points((remaining - edge(BOTTOM)).max(0.0)));
     }
-    let mut going_on = super::columns::ColumnsView::new(property);
+    let mut going_on = super::columns::ColumnsView::new(property, copies);
     match rest {
         Some(mut flow) => {
             // A margin at the cut is dropped on the next page, unless a forced break made it.
@@ -1771,7 +1778,9 @@ fn cut_columns(mut view: Node, cut: ColumnsCut) -> (Node, Option<Node>) {
             *going_on.laid.get_mut() =
                 Some(super::columns::Laid { width, page, flow, extent: 0.0 });
         }
-        None => going_on.flow = Some(super::columns::flow_of(&mut view.clone())),
+        None => {
+            going_on.flow = Some(Rc::new(super::columns::flow_of(&mut view.clone())));
+        }
     }
     view.columns = Some(Rc::new(going_on));
     view.child_scan = ChildScan::of(&view.children, &view.style);
@@ -6575,6 +6584,149 @@ mod tests {
             let (inside, outside) = (boxes(&laid, id), boxes(&outside, id));
             assert_eq!(inside[..2], outside[..2], "{id}");
         }
+    }
+
+    /// A native document of one page with `children`.
+    fn one_page(children: Vec<Value>) -> Value {
+        let page = node("page", json!({ "size": "LETTER", "style": { "padding": 32 } }), children);
+
+        node("document", json!({}), vec![page])
+    }
+
+    fn paginated(document: &Value, nodes: usize, pages: usize) -> Result<Vec<LaidPage>, String> {
+        let limits = Limits { maximum_nodes: nodes, ..LIMITS };
+        let built = build(Some(document), &limits, None).expect("a valid document");
+
+        paginate(built.pages.into_iter().next().expect("one page"), 1, pages)
+    }
+
+    fn count_nodes(node: &Node) -> usize {
+        1 + node.children.iter().map(count_nodes).sum::<usize>()
+    }
+
+    /// A columns view 1 point high around a box `height` points high inside `wrappers` views.
+    fn low_columns(columns: Value, wrappers: usize, height: f32) -> Value {
+        let mut content = node("view", json!({ "style": { "height": height } }), vec![]);
+        for _ in 0..wrappers {
+            let style = json!({ "backgroundColor": "#eeeeee" });
+            content = node("view", json!({ "style": style }), vec![content]);
+        }
+
+        node("view", json!({ "columns": columns, "style": { "height": 1 } }), vec![content])
+    }
+
+    /// A tall box in low columns is cut as far right as a page can reach, and the rest of it
+    /// stays whole in one last column, however many such views there are.
+    #[test]
+    fn columns_past_any_page_are_one() {
+        let views = (0..50).map(|_| low_columns(json!({ "count": 2 }), 0, 14_000.0)).collect();
+        let laid = paginated(&one_page(views), 10_000, 4).expect("a page");
+
+        for view in &laid[0].node.children {
+            let columns = &view.children;
+            let last = columns.back().expect("columns");
+            let before = columns[columns.len() - 2].frame.left;
+
+            assert!(columns.len() < 60, "{} columns", columns.len());
+            assert!((14_400.0..15_100.0).contains(&before), "cut as far as {before}");
+            // All the height there was is still there.
+            let height: f32 = columns.iter().map(|column| column.frame.height).sum();
+            assert!((13_990.0..14_010.0).contains(&height), "{height} points of it");
+            assert!(last.frame.height > 13_900.0, "the last holds {}", last.frame.height);
+        }
+        assert!(count_nodes(&laid[0].node) < 8_000);
+    }
+
+    /// The text past the last column is cut line by line as far as a page reaches, and none of
+    /// it is lost in the column that holds the rest.
+    #[test]
+    fn the_last_column_past_any_page_keeps_its_text() {
+        let lines = 120;
+        let content = named_text("long", json!({}), &vec!["w"; lines].join("\n"));
+        let columns = json!({ "count": 1, "gap": 100 });
+        let view =
+            node("view", json!({ "columns": columns, "style": { "height": 11 } }), vec![content]);
+        let laid = paginated(&one_page(vec![view]), 10_000, 4).expect("a page");
+        let shown: Vec<usize> =
+            pieces(&laid[0], "long").iter().map(|(node, ..)| node.lines.len()).collect();
+
+        assert_eq!(shown.iter().sum::<usize>(), lines);
+        assert!(shown.len() > 20, "{} columns", shown.len());
+        assert!(shown[..shown.len() - 1].iter().all(|lines| *lines == 1), "{shown:?}");
+    }
+
+    /// What the columns copy counts toward the document's nodes, for all its columns views
+    /// together: the rows they repeat and the boxes they divide.
+    #[test]
+    fn copies_in_columns_count_toward_the_nodes() {
+        let narrow = json!({ "width": 1, "gap": 0 });
+        let refused = |children: Vec<Value>, nodes: usize| {
+            let error = paginated(&one_page(children), nodes, 8).err();
+            error.map(|error| {
+                assert!(error.contains("node budget exceeded"), "{error}");
+                error
+            })
+        };
+        // A row of 200 empty cells repeated in each of a thousand columns.
+        let cells = (0..200).map(|_| node("view", json!({}), vec![])).collect();
+        let header = node("view", json!({ "fixed": true }), cells);
+        let row = node("view", json!({ "style": { "height": 14_000 } }), vec![]);
+        let table = node("view", json!({}), vec![header, row]);
+        let properties = json!({ "columns": narrow, "style": { "height": 1, "width": 1 } });
+        let view = node("view", properties, vec![table]);
+        assert!(refused(vec![view], 20_000).is_some());
+
+        // About 48 columns of 23 nodes each: two of them fit where three do not.
+        let deep = || low_columns(json!({ "count": 2 }), 21, 14_000.0);
+        assert!(refused(vec![deep(), deep()], 3_000).is_none());
+        assert!(refused(vec![deep(), deep(), deep()], 3_000).is_some());
+
+        // A long text repeated in each column counts by what it draws.
+        let long = named_text("long", json!({ "height": 1 }), &"word ".repeat(2_000));
+        let header = node("view", json!({ "fixed": true }), vec![long]);
+        let row = node("view", json!({ "style": { "height": 2_000 } }), vec![]);
+        let table = node("view", json!({}), vec![header, row]);
+        let view = node(
+            "view",
+            json!({ "columns": { "count": 1, "gap": 0 }, "style": { "height": 40, "width": 50 } }),
+            vec![table],
+        );
+        assert!(refused(vec![view], 5_000).is_some());
+
+        // One long text in many styles is cut across columns, and no part of it is a copy.
+        let styled = |index: usize| {
+            let color = if index.is_multiple_of(2) { "#cc0000" } else { "#00cc00" };
+            node("text", json!({ "style": { "color": color } }), vec![json!("word ")])
+        };
+        let spans = (0..2_000).map(styled).collect();
+        let text = node("text", json!({ "style": { "fontSize": 10 } }), spans);
+        let view = node("view", json!({ "columns": { "count": 8 } }), vec![text]);
+        let written = 2_010;
+        assert!(refused(vec![view], written + 60).is_none());
+    }
+
+    /// What the pages already finished repeat in their columns stays alive, and counts; what
+    /// the columns of a page were tried with does not once it is gone.
+    #[test]
+    fn copies_of_finished_pages_count_and_tried_ones_do_not() {
+        let cells = (0..20).map(|_| node("view", json!({}), vec![])).collect();
+        let header = node("view", json!({ "fixed": true }), cells);
+        let body = node("view", json!({ "style": { "height": 728 * 4 * 20 } }), vec![]);
+        let table = node("view", json!({}), vec![header, body]);
+        let view = node("view", json!({ "columns": { "count": 4 } }), vec![table]);
+        let document = one_page(vec![view]);
+
+        // 20 pages of 4 columns of 23 nodes, more or less.
+        let laid = paginated(&document, 2_500, 40).expect("20 pages");
+        assert_eq!(laid.len(), 20);
+        let error = paginated(&document, 1_200, 40).err().expect("a refusal");
+        assert!(error.contains("node budget exceeded"), "{error}");
+
+        // A long text copies a box per column, and every page tries its columns several times.
+        let text = named_text("long", json!({}), &vec!["w"; 60 * 3 * 30].join("\n"));
+        let view = node("view", json!({ "columns": { "count": 3 } }), vec![text]);
+        let laid = paginated(&one_page(vec![view]), 400, 40).expect("30 pages or so");
+        assert!(laid.len() > 20, "{} pages", laid.len());
     }
 
     /// Random rows of text cells that cross pages, the same on every run: each ends, and shows

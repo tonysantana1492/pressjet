@@ -71,8 +71,8 @@ All notable changes are listed here. The format follows
   `columnSpan: "all"` marks a block that spans them. Nested `columns` are refused.
   Columns taller than the room left on a page go on on the next one. `break: true` inside them
   starts the next column, and the new `break: "page"` starts a new page; elsewhere it is the
-  same as `true`. Native
-  documents without the property render as before.
+  same as `true`. The boxes divided between columns and the rows repeated in each count toward
+  the document's node limit. Native documents without the property render as before.
 - HTML multi-column layout: `column-count`, `column-width`, `columns`, `column-gap`,
   `column-rule`, `column-fill` and `column-span: all`, with their `-webkit-` names, compile to
   the native columns, and `break-before`, `break-after` and `break-inside` take `column` and
