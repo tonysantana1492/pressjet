@@ -316,7 +316,10 @@ columns with `columnSpan: "all"` takes their whole width, as CSS `column-span: a
 cell, `columnSpan` stays a number of columns. Columns do not nest: a `columns` view inside
 another is refused. Columns taller than the room left on a page fill it and go on in a new row
 of columns on the next page, where the last row is balanced; `break` (see above) starts the next
-column, or with `"page"` the next page. A document without `columns` renders as before.
+column, or with `"page"` the next page. An absolute box in the columns is not divided between
+them, unless the view that holds it is or a `break` in it starts the next column: what does not
+fit overflows its column, and `/v1/check` reports what passes the page as `outside_page`. A
+document without `columns` renders as before.
 
 **Box.** `width`, `height`, `minWidth`, `minHeight`, `maxWidth`, `maxHeight`, `padding*`,
 `margin*` (`padding: "8 16"` follows CSS: top/bottom then left/right; `paddingVertical`,

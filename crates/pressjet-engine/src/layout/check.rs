@@ -2767,6 +2767,32 @@ mod tests {
     }
 
     #[test]
+    fn text_of_an_absolute_box_in_columns_past_the_page_is_reported() {
+        let absolute = |style: Value, lines: &str| {
+            let mut style = style;
+            style["position"] = json!("absolute");
+            node("view", json!({ "style": style }), vec![text(json!({}), lines)])
+        };
+        for (name, held) in [
+            ("below the page", absolute(json!({ "top": 2000 }), "Low")),
+            ("taller than the page", absolute(json!({}), &vec!["line"; 200].join("\n"))),
+        ] {
+            for wrapped in [false, true] {
+                let held = held.clone();
+                let held = if wrapped { node("view", json!({}), vec![held]) } else { held };
+                let report = report(&document(vec![node(
+                    "view",
+                    json!({ "columns": { "count": 2 } }),
+                    vec![held, text(json!({}), "After")],
+                )]));
+
+                assert_eq!(report["ok"], json!(false), "{name}, wrapped {wrapped}: {report}");
+                assert!(codes(&report).contains(&"outside_page".to_owned()), "{name}: {report}");
+            }
+        }
+    }
+
+    #[test]
     fn content_taller_than_its_fixed_parent_is_reported() {
         let report = report(&document(vec![node(
             "view",

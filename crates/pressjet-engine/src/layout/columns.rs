@@ -493,9 +493,6 @@ pub(super) struct Filled {
     /// How far down the content the columns looked: a column's height past its foot, where a
     /// block that a rule moves on may end.
     looked: f32,
-    /// Whether the columns used up some of the content ([`paginate::Plan::uses_up`]), and not
-    /// only some of the height of its boxes.
-    pub(super) uses_up: bool,
 }
 
 /// All the columns of content that no page cuts, filled as [`fill`] does. What the first `count`
@@ -538,7 +535,6 @@ pub(super) fn fill_copy(laid: &mut Laid, count: usize, height: f32) -> (Filled, 
 pub(super) fn fill(content: Node, count: usize, height: f32) -> Filled {
     let mut pieces = Vec::new();
     let mut looked = 0.0_f32;
-    let mut used_up = false;
     // Where the column starts in the content as it was laid out.
     let mut start = 0.0;
     let mut rest = Some(content).filter(|flow| paginate::holds_content(&flow.children));
@@ -568,14 +564,12 @@ pub(super) fn fill(content: Node, count: usize, height: f32) -> Filled {
             // height of the content counts, is not part of it.
             flow.frame.height = flow.frame.height.min(room);
             pieces.push(flow);
-            used_up = true;
             break;
         }
 
         // Each column uses up some of the content, so that the columns come to an end: a node, a
         // line or a forced break of it, or else some of the height of its boxes.
         let uses_up = planned.uses_up(&flow.children);
-        used_up |= uses_up;
         let before = flow.frame.height;
         flow.frame.top = 0.0;
         let (piece, more, moved) = paginate::cut_column(flow, room, planned);
@@ -592,7 +586,7 @@ pub(super) fn fill(content: Node, count: usize, height: f32) -> Filled {
         rest = Some(more).filter(|flow| paginate::goes_on(&flow.children));
     }
 
-    Filled { pieces, rest, looked, uses_up: used_up }
+    Filled { pieces, rest, looked }
 }
 
 /// A copy of laid-out content without the nodes its pass left out.

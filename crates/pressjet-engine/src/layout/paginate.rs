@@ -85,8 +85,6 @@ struct ColumnsCut {
     pieces: Vec<Node>,
     /// Whether the columns hold all the content.
     holds_all: bool,
-    /// Whether filling them used up some of it ([`Plan::uses_up`]).
-    uses_up: bool,
 }
 
 /// Why a plan decided the fate of one child, kept only during an inspected render.
@@ -206,43 +204,8 @@ impl Plan {
             Fate::MovesOn { rearmed } => breaks && *rearmed && child.page_break,
             Fate::Cut(Cut::Text { kept }) => *kept > 0,
             Fate::Cut(Cut::View { plan, .. }) => plan.takes(&child.children, breaks),
-            Fate::Cut(Cut::Columns(cut)) => cut.uses_up,
+            Fate::Cut(Cut::Columns(cut)) => !cut.pieces.is_empty(),
         })
-    }
-
-    /// Keeps on this page, overflowing it, the first child that flows of those that were to be cut
-    /// or to move on, or the absolute ones when none does: what follows goes on.
-    fn keep_first(&mut self, nodes: &VecDeque<Node>) {
-        let moves = |fate: &Fate| !matches!(fate, Fate::Stays | Fate::Repeats);
-        let mut first = None;
-        for (index, child) in nodes.iter().enumerate().take(self.fates.len()) {
-            if first.is_none() && moves(&self.fates[index]) {
-                first = flows(child).then_some(index);
-                // Of a view that holds more, only what is in the way.
-                if let Fate::Cut(Cut::View { plan, .. }) = &mut self.fates[index]
-                    && plan.grid_cut.is_none()
-                    && child.children.iter().any(flows)
-                {
-                    plan.keep_first(&child.children);
-                    if !plan.keeps_all(child.children.len()) {
-                        continue;
-                    }
-                }
-                self.notes.retain(|(noted, _)| *noted != index);
-                self.note(index, Reason::NoRoomToMove, 0.0, child.frame.height);
-                self.fates[index] = Fate::Stays;
-            }
-        }
-        if let Some(index) = first {
-            let repeated = self.fates.iter().enumerate().skip(index + 1);
-            let mut repeated: Vec<usize> = repeated
-                .filter(|(_, fate)| matches!(fate, Fate::Repeats))
-                .map(|(index, _)| index)
-                .collect();
-            self.fates.truncate(index + 1);
-            repeated.append(&mut self.repeated_after);
-            self.repeated_after = repeated;
-        }
     }
 
     /// Leaves the absolute boxes of a list whole where they are when the box that holds the list
@@ -568,10 +531,9 @@ fn plan_columns(view: &Node, height: f32, content_area: f32, can_move: bool) -> 
     let frame = &view.frame;
     let available = height - frame.top;
     let room = (available - frame.padding[TOP] - frame.border[TOP]).max(0.0);
-    let cut = |pieces, holds_all, uses_up| {
-        Cut::Columns(Box::new(ColumnsCut { available, pieces, holds_all, uses_up }))
-    };
-    let nothing = || cut(Vec::new(), false, false);
+    let cut =
+        |pieces, holds_all| Cut::Columns(Box::new(ColumnsCut { available, pieces, holds_all }));
+    let nothing = || cut(Vec::new(), false);
     let Some(columns) = view.columns.as_deref() else { return nothing() };
     let mut laid = columns.laid.borrow_mut();
     let Some(laid) = laid.as_mut() else { return nothing() };
@@ -593,7 +555,7 @@ fn plan_columns(view: &Node, height: f32, content_area: f32, can_move: bool) -> 
     let (count, column, gap) = super::columns::used_in(view, columns);
     let (filled, holds_all) = super::columns::fill_copy(laid, count, room);
 
-    cut(place_in(view, filled.pieces, column, gap), holds_all, filled.uses_up)
+    cut(place_in(view, filled.pieces, column, gap), holds_all)
 }
 
 /// Places columns in the content box of a laid-out columns view.
@@ -2077,36 +2039,6 @@ fn required_side(node: &Node) -> Option<bool> {
     node.children.iter().find(|child| flows(child)).and_then(required_side)
 }
 
-/// The pages in a row that used up none of the content ([`Plan::uses_up`]), and how tall what
-/// they were cut from was. They took strips off a box, which must leave less of it.
-#[derive(Default)]
-struct Unused {
-    pages: usize,
-    height: f32,
-}
-
-impl Unused {
-    /// Whether the same pages would follow without end: this one and the two before it, a left and
-    /// a right one, used up nothing, and left no less.
-    fn repeats(&mut self, plan: &Plan, page: &Node) -> bool {
-        if plan.uses_up(&page.children) {
-            *self = Self::default();
-            return false;
-        }
-        let height = page
-            .children
-            .iter()
-            .take(page.window_end)
-            .filter(|child| !child.is_fixed())
-            .map(|child| child.frame.top.max(0.0) + child.frame.height)
-            .sum();
-        self.pages =
-            if self.pages > 0 && height < self.height - EDGE_SLACK { 1 } else { self.pages + 1 };
-        self.height = height;
-        self.pages > 2
-    }
-}
-
 pub struct LaidPage {
     pub width: f32,
     pub height: f32,
@@ -2184,7 +2116,6 @@ fn paginate_untimed(
     }
     let mut pages = Vec::new();
     let mut pending = Some(node);
-    let mut unused = Unused::default();
 
     while let Some(mut page) = pending.take() {
         if pages.len() >= maximum_pages {
@@ -2236,7 +2167,7 @@ fn paginate_untimed(
         let padding_bottom = page.frame.padding[BOTTOM];
         let wrap_area = height - padding_bottom;
         let content_area = height - padding_bottom - padding_top;
-        let (mut plan, area) = if let Some(template) = &template {
+        let (plan, area) = if let Some(template) = &template {
             plan_with_footnotes(&page, width, height, template)?
         } else {
             let plan = plan_cut(
@@ -2249,9 +2180,6 @@ fn paginate_untimed(
             );
             (plan, None)
         };
-        if unused.repeats(&plan, &page) {
-            plan.keep_first(&page.children);
-        }
         let children = std::mem::take(&mut page.children);
         let (staying, moving, scan) = apply_plan(&page.style, children, page.child_scan, plan);
         let mut current = page.clone();
@@ -6168,46 +6096,77 @@ mod tests {
         }
     }
 
-    /// A page that uses up nothing of what is left, as the two before it did, does not come again
-    /// until the page budget refuses the document: the box that is in the way overflows it, and
-    /// what follows goes on.
-    #[test]
-    fn pages_that_use_up_nothing_come_to_an_end() {
-        let edge = |style: Value| node("view", json!({ "style": style }), vec![]);
-        let stuck = [
-            edge(json!({ "paddingBottom": 900 })),
-            edge(json!({ "borderBottomWidth": 900 })),
-            absolute(json!({ "top": 2000 }), vec![text("Low")]),
-        ];
-        for (stuck, wrapped) in stuck.iter().flat_map(|stuck| [(stuck, false), (stuck, true)]) {
-            let fixed = node("view", json!({ "id": "head", "fixed": true }), vec![text("Head")]);
-            let lines = (0..90).map(|index| named_text(&format!("a{index}"), json!({}), "a"));
-            let held: Vec<Value> = std::iter::once(stuck.clone()).chain(lines).collect();
-            let mut children = vec![fixed];
-            if wrapped {
-                children.push(node("view", json!({}), held));
-            } else {
-                children.extend(held);
-            }
-            let laid = pages(children);
+    /// The pages of `children`, or why there are none.
+    fn try_pages(children: Vec<Value>) -> Result<Vec<LaidPage>, String> {
+        let page = node("page", json!({ "size": "LETTER", "style": { "padding": 32 } }), children);
+        let document = build(Some(&node("document", json!({}), vec![page])), &LIMITS, None)
+            .expect("a valid layout");
 
-            assert!(laid.len() <= 6, "{} pages", laid.len());
-            for index in 0..90 {
-                let id = format!("a{index}");
-                let spots: Vec<_> = laid.iter().flat_map(|page| pieces(page, &id)).collect();
-                assert_eq!(spots.len(), 1, "{id}");
-                assert!(spots[0].2 < 760.0, "{id} is on its page, wrapped {wrapped}: {stuck}");
-            }
-            assert!(laid.iter().all(|page| pieces(page, "head").len() == 1));
-        }
-
-        // A set height is used up page by page, however many pages that takes.
-        let laid = pages(vec![filler(7_280.0), named_text("after", json!({}), "after")]);
-        assert_eq!((laid.len(), pieces(&laid[10], "after").len()), (11, 1));
+        paginate(document.pages.into_iter().next().expect("one page"), 1, LIMITS.maximum_pages)
     }
 
-    /// Random small contents of columns, the same on every run: each renders, in pages and columns
-    /// its content accounts for, and shows every line it holds that does not repeat once.
+    /// Pages that use up nothing of a box come again until the page budget refuses the document:
+    /// rendered, it would miss what the box holds or repeat its edge. The same boxes are refused
+    /// among the parts a spanner divides columns into, which are on the page like any other.
+    #[test]
+    fn pages_that_use_up_nothing_are_refused() {
+        let edge = |style: Value| node("view", json!({ "style": style }), vec![]);
+        let wrapped = |children: Vec<Value>| node("view", json!({}), children);
+        let spanner =
+            |style: Value| node("view", json!({ "columnSpan": "all", "style": style }), vec![]);
+        let tall = || edge(json!({ "paddingBottom": 900 }));
+        let low = || absolute(json!({ "top": 2000 }), vec![text("Low")]);
+        let pushed = || absolute(json!({ "marginTop": 900 }), vec![text("Low")]);
+        let columns = |children: Vec<Value>| columns_view(json!({ "count": 2 }), children);
+
+        for (name, children) in [
+            ("padding", vec![tall(), text("x")]),
+            ("border", vec![edge(json!({ "borderBottomWidth": 900 })), text("x")]),
+            ("padding in a wrapper", vec![wrapped(vec![tall(), text("x")])]),
+            ("an absolute box below the page", vec![low(), text("x")]),
+            (
+                "a spanner's padding",
+                vec![columns(vec![text("x"), spanner(json!({ "paddingBottom": 900 })), text("y")])],
+            ),
+            (
+                "an absolute box between rows of columns",
+                vec![columns(vec![
+                    pushed(),
+                    node("view", json!({ "break": true }), vec![]),
+                    spanner(json!({})),
+                ])],
+            ),
+        ] {
+            let error = try_pages(children).err().unwrap_or_else(|| panic!("{name} renders"));
+            assert_eq!(error, "PDF page budget exceeded", "{name}");
+        }
+    }
+
+    /// Pages with little or nothing on them are no reason to refuse a document.
+    #[test]
+    fn near_empty_pages_that_use_something_up_all_render() {
+        let wrapped = |children: Vec<Value>| node("view", json!({}), children);
+        let broken = || node("view", json!({ "break": true }), vec![]);
+        let mut texts = vec![text("a")];
+        texts.extend((0..12).map(|index| breaking(&format!("b{index}"), json!(true))));
+        let mut empty = vec![text("a")];
+        empty.extend((0..12).map(|_| broken()));
+        empty.push(text("z"));
+
+        for (name, children, count) in [
+            ("breaks in a row", texts, 13),
+            ("empty views that break", empty, 13),
+            ("a tall empty box", vec![filler(7_280.0), text("x")], 11),
+            ("a tall empty box in a wrapper", vec![wrapped(vec![filler(7_280.0), text("x")])], 11),
+        ] {
+            assert_eq!(pages(children).len(), count, "{name}");
+        }
+    }
+
+    /// Random small contents of columns, the same on every run: each comes to an end, and shows
+    /// every line it holds that does not repeat once. Only what is on the page itself may be
+    /// refused for pages that use up nothing: what a spanner or a break of the page divides the
+    /// columns into, or an edge of the columns view taller than a page.
     #[test]
     fn random_contents_of_columns_end_and_lose_nothing() {
         struct Mix {
@@ -6299,6 +6258,7 @@ mod tests {
             }
         }
 
+        let mut refused = 0;
         for seed in 0..400_u32 {
             let state = seed.wrapping_mul(2_654_435_761).wrapping_add(12_345);
             let mut mix = Mix { state, lines: Vec::new() };
@@ -6321,8 +6281,22 @@ mod tests {
             let built = build(Some(&node("document", json!({}), vec![page])), &LIMITS, None)
                 .unwrap_or_else(|error| panic!("seed {seed}: {error}\n{document}"));
             let source = built.pages.into_iter().next().expect("one page");
-            let laid = paginate(source, 1, LIMITS.maximum_pages)
-                .unwrap_or_else(|error| panic!("seed {seed}: {error}\n{document}"));
+            let laid = match paginate(source, 1, LIMITS.maximum_pages) {
+                Ok(laid) => laid,
+                Err(error) => {
+                    let written = document.to_string();
+                    let style = &document["properties"]["style"];
+                    let edge = |name: &str| style[name].as_f64().is_some_and(|edge| edge > 728.0);
+                    let on_the_page = written.contains(r#""columnSpan":"all""#)
+                        || written.contains(r#""break":"page""#)
+                        || edge("paddingBottom")
+                        || edge("borderBottomWidth");
+                    assert_eq!(error, "PDF page budget exceeded", "seed {seed}\n{document}");
+                    assert!(on_the_page, "seed {seed} is refused\n{document}");
+                    refused += 1;
+                    continue;
+                }
+            };
 
             for id in &mix.lines {
                 let shown: usize = laid
@@ -6333,5 +6307,6 @@ mod tests {
                 assert_eq!(shown, 1, "seed {seed}: {id}\n{document}");
             }
         }
+        assert!(refused < 80, "{refused} of 400 refused");
     }
 }
