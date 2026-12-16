@@ -2368,7 +2368,7 @@ impl<'a> Context<'a> {
         let place = self.place(index);
         if place.inside
             && css_left.is_none()
-            && !matches!(place.position, Position::Leaves { first: true })
+            && !matches!(place.position, Position::Leaves { first: true, .. })
         {
             return None;
         }
@@ -3239,7 +3239,18 @@ impl<'a> Context<'a> {
 
         match self.place(index).position {
             Position::Stays => {}
-            Position::Leaves { .. } => {
+            Position::Leaves { guess, .. } => {
+                if guess {
+                    self.diagnostics.warn(
+                        "html-multicol-position",
+                        format!(
+                            "<{}> is position: fixed in columns without left or right, and is \
+                             placed at the left edge of the columns",
+                            self.elements[index].name
+                        ),
+                        "Set left or right.",
+                    );
+                }
                 let on_first_page = style.get("position") == Some("absolute")
                     && self.initial_absolute_position(index).is_some();
 

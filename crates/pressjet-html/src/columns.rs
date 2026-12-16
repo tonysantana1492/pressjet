@@ -62,9 +62,12 @@ pub(crate) enum Position {
     Stays,
     /// Against the box that has the columns, outside them. `first` is whether nothing of the
     /// flow stands before it there, so that an axis without offsets starts at that box's edge.
-    Leaves { first: bool },
+    /// `guess` is whether it has no offset across, and the flow has it elsewhere than at that
+    /// edge, or may.
+    Leaves { first: bool, guess: bool },
     /// In its column although it belongs outside: an axis without offsets takes its place from
-    /// the flow, which only the layout knows.
+    /// the flow, which only the layout knows. A fixed box only stays for want of `top` and
+    /// `bottom`: every page needs its footer, at the left edge at worst.
     Unknown,
 }
 
@@ -209,6 +212,8 @@ pub(crate) struct Place {
     holds_absolute: bool,
     /// The same for its `fixed` descendants.
     holds_fixed: bool,
+    /// Whether a block here starts at the left edge of its column.
+    flush: bool,
 }
 
 /// The place of every element, parents first as the elements are. `None` when the document has
@@ -218,14 +223,15 @@ pub(crate) fn places(
     computed: &[Computed],
     declared: &[HashMap<String, Declared>],
     before: &[Option<Generated>],
+    root_size: f32,
     diagnostics: &mut Diagnostics,
 ) -> Option<Vec<Place>> {
     if !elements.iter().zip(computed).any(|(element, style)| is_container(element, style)) {
         return None;
     }
     let mut places: Vec<Place> = Vec::with_capacity(elements.len());
-    // The positioned boxes that stand before all the flow of their container.
-    let mut first = HashSet::new();
+    // The elements that stand before all the flow of their container, or start it.
+    let mut leading = HashSet::new();
 
     for (index, element) in elements.iter().enumerate() {
         let style = &computed[index];
@@ -246,6 +252,12 @@ pub(crate) fn places(
             Container::Nested => false,
             Container::None => place.reaches && is_plain(&computed[parent], &declared[parent]),
         });
+        let flush = parent.is_some_and(|(parent, place)| {
+            direct
+                || (place.flush
+                    && place.reaches
+                    && starts_at_its_edge(&computed[parent], root_size))
+        });
         let held = parent.filter(|_| parent_inside).map(|(_, place)| place).unwrap_or_default();
         let position = match inside.then(|| position(style)).flatten() {
             Some("absolute") if held.holds_absolute => Position::Stays,
@@ -256,10 +268,28 @@ pub(crate) fn places(
                     names.iter().any(|name| style.get(name).is_some_and(|value| value != "auto"))
                 };
                 let (across, down) = (set(["left", "right"]), set(["top", "bottom"]));
-                let first = direct && first.contains(&index);
+                let leads = leading.contains(&index);
+                let first = direct && leads;
+                // Where the flow would have it: an inline box, beside what its line holds.
+                let inline = !matches!(style.get("display"), Some(display) if !display.starts_with("inline"));
+                let known = flush
+                    && style.get("direction") != Some("rtl")
+                    && match inline {
+                        true => {
+                            leads
+                                && matches!(
+                                    style.get("text-align"),
+                                    None | Some("left" | "start" | "justify")
+                                )
+                        }
+                        false => leads || !in_columns,
+                    };
+                let fixed = kind == "fixed" && down;
 
                 match () {
-                    () if first || (across && down) => Position::Leaves { first },
+                    () if first || fixed || (across && down) => {
+                        Position::Leaves { first, guess: fixed && !across && !known }
+                    }
                     () if !across && !down && kind == "absolute" => Position::Stays,
                     () => Position::Unknown,
                 }
@@ -289,8 +319,13 @@ pub(crate) fn places(
             true if inside && !matches!(position, Position::Leaves { .. }) => Container::Nested,
             true => Container::Columns,
         };
-        if container == Container::Columns && before[index].is_none() {
-            first.extend(leading(element, computed));
+        let starts = match container {
+            Container::Columns => true,
+            Container::Nested => false,
+            Container::None => inside && leading.contains(&index),
+        };
+        if starts && before[index].is_none() {
+            leading.extend(before_flow(element, computed));
         }
         places.push(Place {
             container,
@@ -302,14 +337,30 @@ pub(crate) fn places(
             position,
             holds_absolute,
             holds_fixed,
+            flush,
         });
     }
 
     Some(places)
 }
 
-/// The positioned children of a container that stand before anything of its flow.
-fn leading(element: &Element, computed: &[Computed]) -> Vec<usize> {
+/// Whether the blocks in a box start at its left edge.
+fn starts_at_its_edge(style: &Computed, root_size: f32) -> bool {
+    let none = |name: &str| {
+        style.get(name).is_none_or(|value| {
+            matches!(css::length(value, style.font_size, root_size), Some(Length::Points(0.0)))
+        })
+    };
+    let border = match style.get("border-left-style") {
+        None | Some("none" | "hidden") => true,
+        Some(_) => none("border-left-width"),
+    };
+
+    border && none("margin-left") && none("padding-left")
+}
+
+/// The children of a box up to the first of its flow: the positioned ones and that one.
+fn before_flow(element: &Element, computed: &[Computed]) -> Vec<usize> {
     let mut leading = Vec::new();
 
     for child in &element.children {
@@ -318,7 +369,10 @@ fn leading(element: &Element, computed: &[Computed]) -> Vec<usize> {
             Child::Text(_) => break,
             Child::Element(child) if position(&computed[*child]).is_some() => leading.push(*child),
             Child::Element(child) if computed[*child].get("display") == Some("none") => {}
-            Child::Element(_) => break,
+            Child::Element(child) => {
+                leading.push(*child);
+                break;
+            }
         }
     }
 

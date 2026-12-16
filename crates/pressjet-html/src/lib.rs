@@ -817,7 +817,8 @@ fn compile_within(
         }
     }
     let floats = float::any(&computed);
-    let places = columns::places(&elements, &computed, &declared, &before, &mut diagnostics);
+    let places =
+        columns::places(&elements, &computed, &declared, &before, root_size, &mut diagnostics);
     for ((side, content), asked) in
         [("::before", &before), ("::after", &after)].into_iter().zip(asked)
     {
@@ -5893,7 +5894,7 @@ mod tests {
             ("<p style='position:absolute'>X</p>", 0),
             ("<p style='position:absolute; top:9pt'>X</p>", 1),
             ("<p style='position:absolute; right:0'>X</p>", 1),
-            ("<p style='position:fixed; bottom:0'>X</p>", 1),
+            ("<p style='position:fixed; right:0'>X</p>", 1),
             ("<p style='position:fixed'>X</p>", 1),
         ] {
             let (body, codes) =
@@ -6266,6 +6267,45 @@ mod tests {
                         assert!(!body.to_string().contains("pj"), "{parent} {item} {out}: {body}");
                     }
                 }
+            }
+        }
+    }
+
+    /// A footer or a header without left or right prints on every page, from the left edge of
+    /// the columns. That is reported where the flow would have it elsewhere.
+    #[test]
+    fn a_fixed_box_without_left_or_right_stands_at_the_left_of_the_columns() {
+        let fixed = "<p style='position:fixed; bottom:0; width:100%'>X</p>";
+        for (html, reported) in [
+            (format!("{fixed}<p>a</p>"), false),
+            (format!("<main>{fixed}<p>a</p></main>"), false),
+            (format!("<main><section>{fixed}<p>a</p></section></main>"), false),
+            (format!("<p>a</p><div style='column-span:all'><p>S</p>{fixed}</div>"), false),
+            (format!("<p>a</p>{fixed}"), true),
+            (format!("<main><p>a</p>{fixed}</main>"), true),
+            (format!("<main style='padding-left:9pt'>{fixed}<p>a</p></main>"), true),
+            (format!("<ul><li>{fixed}<p>a</p></li></ul>"), true),
+            ("<p>a <b style='position:fixed; bottom:0'>X</b></p>".to_owned(), true),
+        ] {
+            for html in [html.clone(), html.replace("bottom", "top")] {
+                let (body, codes) =
+                    compiled(&format!("<div style='column-count:2'>{html}<p>b</p></div>"));
+                let (outer, _) = around_columns(&body);
+                let found: Vec<_> = outer["children"]
+                    .as_array()
+                    .expect("children")
+                    .iter()
+                    .filter(|node| node["children"][0] == "X")
+                    .collect();
+
+                assert_eq!(found.len(), 1, "{html}: {body}");
+                assert_eq!(found[0]["properties"]["fixed"], true, "{body}");
+                assert_eq!(codes.len(), usize::from(reported), "{html}: {codes:?}");
+                assert!(
+                    codes.iter().all(|code| code.starts_with("html-multicol-position: ")
+                        && code.contains("left edge")),
+                    "{codes:?}"
+                );
             }
         }
     }
