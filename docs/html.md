@@ -287,8 +287,11 @@ What the columns do not do is reported:
 
 A `column-width` so narrow that more than 32 columns fit makes 32, which is not reported. Nor is
 this: a text field, a text area or a list in the flow of a column is at most as wide as the column,
-unless it has a `max-width`. A browser lets it cover the next column or leave the page, where a PDF
-field cannot be.
+and in a table, a grid, a float or another box sized by its content it shrinks to half the column if
+it must. A browser lets it cover the next column or leave the page, where a PDF field cannot be and
+the document is refused. That can still happen to a control with a `max-width`, with a `min-width`
+wider than the room, or out of the flow, beside a label wider than what is left, by the padding and
+border of a control that does not have `box-sizing: border-box`, or where the columns leave the page.
 `column-fill: auto` fills the first column first when the element has a `height`, a list item or a
 caption too. Without one the columns that fit the page are balanced, where Chromium fills them to
 the foot of the page, and on a table cell, whose height is only its least, they are always
