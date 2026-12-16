@@ -595,6 +595,14 @@ fn foot_rows(nodes: &VecDeque<Node>) -> (usize, f32) {
     (start, nodes.range(start..).map(|node| node.frame.height).sum())
 }
 
+/// [`foot_rows`] of a list in columns: with the margins above the rows, such as the spacing of a
+/// table's borders, which takes room as well.
+fn foot_rows_in_columns(nodes: &VecDeque<Node>) -> (usize, f32) {
+    let (start, height) = foot_rows(nodes);
+
+    (start, height + nodes.range(start..).map(|node| node.frame.margin[TOP]).sum::<f32>())
+}
+
 /// Whether the node starts the next page before anything of it is placed: a forced `break`, or a
 /// node that may not split and does not fit. A margin that does not fit never moves a node: as in
 /// CSS, a margin that meets a page break is dropped. `content_before` says whether content that
@@ -1016,7 +1024,8 @@ fn plan_fits(
     let mut plan = Plan::new();
     // A table's footer repeats under the last row that stays: the rows share what it leaves.
     // Every pass lays the footer out, also when the window ends before it.
-    let (foot, foot_height) = foot_rows(nodes);
+    let (foot, foot_height) =
+        if in_columns { foot_rows_in_columns(nodes) } else { foot_rows(nodes) };
     let height = height - foot_height;
     repeats += foot_height;
     let foot_after_window = if foot >= end { foot } else { nodes.len() };
@@ -1816,7 +1825,7 @@ pub(super) fn reach(node: &Node) -> (f32, f32) {
     );
 
     // A table's footer comes under the last row.
-    match foot_rows(&node.children) {
+    match foot_rows_in_columns(&node.children) {
         (_, foot) if foot > 0.0 => (edge + foot, edge + foot),
         _ => (content, edge),
     }
@@ -8104,11 +8113,14 @@ mod tests {
         };
         let row = |content: &str| node("view", json!({ "role": "row" }), vec![cell(content)]);
         for before in [0, 1, 2] {
-            for grid in [false, true] {
-                for step in 0..60 {
-                    let used = 728.0 - step as f32 * 2.0;
-                    let name = format!("{before} lines, {used} points down, a grid: {grid}");
+            for (count, grid, gap) in [(2, false, 0), (2, true, 0), (1, true, 3), (2, true, 3)] {
+                for step in 0..100 {
+                    let used = 728.0 - step as f32;
+                    let name = format!(
+                        "{before} lines, {count} columns {used} points down, a grid: {grid}, {gap}"
+                    );
                     let mut foot = json!({ "id": "foot", "wrap": false, "repeatAtFoot": true });
+                    foot["style"] = json!({ "marginTop": gap });
                     if grid {
                         foot["tableColumns"] = json!([1]);
                     }
@@ -8119,7 +8131,7 @@ mod tests {
                     ];
                     let mut content = column_lines("p", before);
                     content.push(node("view", json!({}), table));
-                    let columns = columns_view(json!({ "count": 2, "gap": 12 }), content);
+                    let columns = columns_view(json!({ "count": count, "gap": 12 }), content);
                     let mut laid = pages(vec![filler(used), columns]);
 
                     number_pages(&mut laid).unwrap_or_else(|error| panic!("{name}: {error}"));
