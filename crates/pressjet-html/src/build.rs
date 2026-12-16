@@ -3113,6 +3113,13 @@ impl<'a> Context<'a> {
                 style.insert(side.into(), json!(points.clamp(12.0, 750.0)));
             }
         }
+        // In the last of several narrow columns even the default width passes the edge of the
+        // page, where no widget can be: it stops at its column, or at the least size, instead of
+        // refusing the document.
+        if self.in_columns && is_in_flow(computed) && !matches!(kind, "checkbox" | "radio") {
+            style.entry("maxWidth").or_insert_with(|| json!("100%"));
+            style.entry("minWidth").or_insert(json!(12.0));
+        }
         let mut properties = Map::new();
         properties.insert("name".into(), Value::from(name));
         properties.insert("label".into(), Value::from(label));

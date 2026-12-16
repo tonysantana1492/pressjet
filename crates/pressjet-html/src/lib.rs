@@ -6383,4 +6383,35 @@ mod tests {
         assert_eq!(z("bottom:0; z-index:-1", "top:0; z-index:-1"), [Some(-2), Some(-1)]);
         assert_eq!(z("top:0; right:0", "bottom:0"), [None, None]);
     }
+
+    /// A control is wider than a narrow column by default, and past the page in the last one,
+    /// which refuses the document: it is as wide as its column at most.
+    #[test]
+    fn a_control_is_no_wider_than_its_column() {
+        let limit = |html: &str| {
+            let (body, _) = compiled(html);
+            let fields = all(&body, &|node| node["type"] == "field");
+
+            assert_eq!(fields.len(), 1, "{body}");
+            let style = &fields[0]["properties"]["style"];
+            // Nor narrower than a widget can be, however narrow the column is.
+            assert_eq!(style["minWidth"] == 12.0, style["maxWidth"] == "100%", "{body}");
+            style["maxWidth"].clone()
+        };
+        for control in ["<input name=a", "<textarea name=a", "<select name=a"] {
+            for (style, parent, expected) in [
+                ("", "column-count:3", json!("100%")),
+                ("width:300pt", "column-count:3", json!("100%")),
+                ("max-width:40pt; min-width:20pt", "column-count:3", json!(40.0)),
+                ("", "", Value::Null),
+                ("position:absolute; top:0; right:0", "column-count:3", Value::Null),
+                ("column-span:all; display:block", "column-count:3", json!("100%")),
+            ] {
+                let end = if control.contains("textarea") { "</textarea>" } else { "" };
+                let html =
+                    format!("<div style='{parent}'><p>a</p>{control} style='{style}'>{end}</div>");
+                assert_eq!(limit(&html), expected, "{html}");
+            }
+        }
+    }
 }
