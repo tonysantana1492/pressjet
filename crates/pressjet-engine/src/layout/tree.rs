@@ -902,6 +902,8 @@ pub struct Node {
     pub(super) span: u8,
     /// Set on a view that lays its content out in columns (its `columns`).
     pub(super) columns: Option<Rc<super::columns::ColumnsView>>,
+    /// Whether this node or a descendant is such a view, but for what repeats on every page.
+    pub(super) holds_columns: bool,
     /// A block that takes the whole width of the columns it is in (`columnSpan: "all"`).
     pub(super) spans_columns: bool,
     /// A box in the page's margin, as `@page` margin boxes are: laid out on the page's own
@@ -2085,6 +2087,7 @@ impl<'a> Builder<'a> {
             least_width: None,
             auto_table,
             span: column_span.map_or(1, |span| span.get().min(255) as u8),
+            holds_columns: columns.is_some(),
             columns,
             spans_columns,
             page_margin: flag("pageMargin").unwrap_or(false),
@@ -2349,6 +2352,7 @@ impl<'a> Builder<'a> {
                     }
                     node.paged_flags |= child.paged_flags & !super::paged::FOOTNOTE_AREA;
                     node.has_table_grid |= child.has_table_grid;
+                    node.holds_columns |= child.holds_columns && !child.is_fixed();
                     node.has_auto_table |= child.has_auto_table;
                     // A float never splits across pages, as a `wrap: false` box does not.
                     if super::float::is_placed(&child.style, node.style.display) {
