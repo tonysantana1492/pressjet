@@ -17,6 +17,7 @@ use crate::layout::style::{
     Align, BOTTOM, DEFAULT_FONT_SIZE, Direction, Display as Flow, LEFT, Length, RIGHT, Style, TOP,
     Wrap,
 };
+use crate::layout::table_auto::AutoTable;
 use crate::layout::text::Line;
 use crate::layout::tree::{Frame, Kind, Node, no_bands, no_lines};
 
@@ -707,6 +708,25 @@ fn plan_next_cut(page: &mut Node, room: f32) -> usize {
     count
 }
 
+/// The narrowest and widest content of each column of an automatic table.
+type ColumnContent = Rc<[(f32, f32)]>;
+
+/// A group of joined rows of an automatic table, whose columns are sized for the width the
+/// table turns out to have.
+struct JoinedRows<'a> {
+    id: NodeId,
+    grid: &'a super::table_grid::Grid,
+    table: Rc<AutoTable>,
+    columns: ColumnContent,
+    gap: f32,
+    /// The content width its columns are sized for, when it is known.
+    content: Option<f32>,
+}
+
+/// How many times a pass sizes the columns of joined rows again: once for each level of tables
+/// nested in their cells, as the width of an inner table follows from its cell's.
+const MAXIMUM_TABLE_PASSES: usize = 8;
+
 struct Pass<'a> {
     tree: TaffyTree<usize>,
     leaves: Vec<&'a Node>,
@@ -718,9 +738,19 @@ struct Pass<'a> {
     /// Whether the pass measures min-content: an automatic table without a width then takes its
     /// narrowest content, as its min-content contribution, instead of its widest.
     min_content: bool,
+    /// Whether the pass measures the content of a node, and lays out no page.
+    measures: bool,
     /// Set while adding a child of a CSS grid, and taken by the node it is added for: an
     /// automatic table there fits its track instead of taking its widest content.
     grid_item: bool,
+    /// Set while adding a group of joined rows of an automatic table, and taken by the node it
+    /// is added for: the table, and the content of its columns.
+    table: Option<(Rc<AutoTable>, ColumnContent)>,
+    /// The groups of joined rows the pass added in automatic tables.
+    groups: Vec<JoinedRows<'a>>,
+    /// The narrowest and widest content of each automatic table with joined rows, which a leaf
+    /// in its first group stands for (see [`Self::stand_in`]).
+    contents: Vec<(f32, f32)>,
     /// Whether the pass placed a float, measured a text beside one, or met a root an earlier
     /// pass left unsettled: its page settles the texts' bands after it
     /// ([`super::float::settle`]).
@@ -766,10 +796,35 @@ impl<'a> Pass<'a> {
             self.tree.new_leaf_with_context(style, self.leaves.len() - 1)
         } else if let Some(grid) = &node.table_grid {
             style.display = Display::Grid;
-            style.grid_template_columns = grid.columns();
+            let mut joined = None;
+            style.grid_template_columns = match self.table.take() {
+                Some((table, columns)) => {
+                    let gap = super::table_auto::gap(node);
+                    // A pass that measures content has no width to size the columns for.
+                    let content = if self.measures { None } else { table.room.get() };
+                    // Tracks that are parts of the width would be parts of its least width, where
+                    // the width is not known, and so no room at all.
+                    if style.min_size.width == length(0.0) {
+                        style.min_size.width = auto();
+                    }
+                    let tracks = grid.shared_columns(&columns, content, gap);
+                    joined = Some((grid, table, columns, gap, content));
+                    tracks
+                }
+                None => grid.columns(),
+            };
             style.grid_template_rows = vec![auto(); grid.rows.len()];
-            let children = self.grid_children(node, grid)?;
-            self.tree.new_with_children(style, &children)
+            let mut children = self.grid_children(node, grid)?;
+            if let Some((_, _, columns, gap, _)) = joined.as_ref().filter(|_| !self.measures) {
+                children.push(self.stand_in(grid, grid.content(columns, *gap))?);
+            }
+            let added = self.tree.new_with_children(style, &children);
+            if let (Ok(id), Some((grid, table, columns, gap, content))) =
+                (&added, joined.filter(|_| !self.measures))
+            {
+                self.groups.push(JoinedRows { id: *id, grid, table, columns, gap, content });
+            }
+            added
         } else {
             let laid = laid_out(node, self.windowed);
             let mut children = Vec::with_capacity(laid.count(node));
@@ -847,6 +902,11 @@ impl<'a> Pass<'a> {
                             super::grid::item(&child.style, &mut style);
                             self.grid_item = true;
                         }
+                        if child.table_grid.is_some()
+                            && let (Some(table), Some(columns)) = (&node.auto_table, &table)
+                        {
+                            self.table = Some((table.clone(), columns.clone()));
+                        }
                         self.add(child, style, inner)?
                     }
                 });
@@ -859,6 +919,99 @@ impl<'a> Pass<'a> {
         self.order[slot] = id;
 
         Ok(id)
+    }
+
+    /// A leaf without height over every column of a group of joined rows, as narrow and as wide
+    /// as the content of its whole table. It gives a box around the table the size the table
+    /// asks for: the same on every page, whatever rows the page has, and whatever width the
+    /// tracks have, which only the room the table gets sets.
+    fn stand_in(
+        &mut self,
+        grid: &super::table_grid::Grid,
+        content: (f32, f32),
+    ) -> Result<NodeId, String> {
+        let style = TaffyStyle {
+            grid_row: line(1),
+            grid_column: taffy::geometry::Line { start: line(1), end: span(grid.column_count()) },
+            ..TaffyStyle::default()
+        };
+        self.contents.push(content);
+
+        self.tree
+            .new_leaf_with_context(style, usize::MAX - (self.contents.len() - 1))
+            .map_err(|_| "Table layout failed".to_owned())
+    }
+
+    /// Lays the tree out in `space`, each leaf sized by `measure`, and again while the columns of
+    /// its joined rows settle for the width their tables got.
+    fn compute(
+        &mut self,
+        root: NodeId,
+        space: Size<AvailableSpace>,
+        measure: impl Fn(&'a Node, NodeId, Size<Option<f32>>, Size<AvailableSpace>) -> Size<f32>,
+    ) -> Result<(), String> {
+        for layout in 1..=MAXIMUM_TABLE_PASSES {
+            let (leaves, contents) = (&self.leaves, &self.contents);
+
+            self.tree
+                .compute_layout_with_measure(root, space, |input, id, context, style| {
+                    compute_leaf_layout(
+                        input,
+                        style,
+                        |_, _| 0.0,
+                        |known, available| {
+                            let Some(leaf) = context.map(|leaf| *leaf) else { return Size::ZERO };
+                            let Some(node) = leaves.get(leaf) else {
+                                let content = contents[usize::MAX - leaf];
+                                return stand_in_size(content, known, available);
+                            };
+
+                            measure(node, id, known, available)
+                        },
+                    )
+                })
+                .map_err(|_| "Layout failed")?;
+
+            // The columns of the last layout stand, sized for it or not.
+            if layout == MAXIMUM_TABLE_PASSES || !self.settle_columns()? {
+                break;
+            }
+        }
+
+        Ok(())
+    }
+
+    /// Sizes the columns of joined rows for the width their automatic table was laid out at. The
+    /// width does not follow from the columns ([`Self::stand_in`]), so this settles. Returns
+    /// whether any changed, and the pass is to be laid out again.
+    fn settle_columns(&mut self) -> Result<bool, String> {
+        let failed = |_| "Table layout failed".to_owned();
+        let mut changed = false;
+
+        for group in &mut self.groups {
+            let layout = self.tree.layout(group.id).map_err(failed)?;
+            let edges = layout.padding.left
+                + layout.padding.right
+                + layout.border.left
+                + layout.border.right;
+            let content = layout.size.width - edges;
+            if group.content.is_some_and(|known| (known - content).abs() < 0.01) {
+                continue;
+            }
+            group.table.room.set(Some(content));
+            // The columns of a group of unknown width are right when their content fits.
+            let shared = group.content.replace(content).is_none();
+            if shared && group.grid.fits(&group.columns, content, group.gap) {
+                continue;
+            }
+            let mut style = self.tree.style(group.id).map_err(failed)?.clone();
+            style.grid_template_columns =
+                group.grid.shared_columns(&group.columns, Some(content), group.gap);
+            self.tree.set_style(group.id, style).map_err(failed)?;
+            changed = true;
+        }
+
+        Ok(changed)
     }
 
     /// A row of a table whose cells `size` sizes from the table's columns: to a shared column's
@@ -923,6 +1076,21 @@ impl<'a> Pass<'a> {
     }
 }
 
+/// The size of a leaf that stands for the `content` of a table (see [`Pass::stand_in`]).
+fn stand_in_size(
+    (least, most): (f32, f32),
+    known: Size<Option<f32>>,
+    available: Size<AvailableSpace>,
+) -> Size<f32> {
+    let width = known.width.unwrap_or(match available.width {
+        AvailableSpace::MinContent => least,
+        AvailableSpace::MaxContent => most,
+        AvailableSpace::Definite(room) => room.clamp(least, most),
+    });
+
+    Size { width, height: known.height.unwrap_or(0.0) }
+}
+
 /// The widest content of each shared column across every row of `node`: the width each takes
 /// laid out with no limit, as a grid sizes a content track for all its rows.
 fn shared_widths(node: &Node) -> Rc<[f32]> {
@@ -969,7 +1137,11 @@ fn measure_width(
         windowed: false,
         unpinned,
         min_content: space == AvailableSpace::MinContent,
+        measures: true,
         grid_item: false,
+        table: None,
+        groups: Vec::new(),
+        contents: Vec::new(),
         floats: false,
     };
     pass.tree.disable_rounding();
@@ -977,32 +1149,19 @@ fn measure_width(
     let mut style = taffy_style(&node.style);
     let holds = super::float::apply(&mut style, node, None, false);
     let Ok(id) = pass.add(node, style, holds) else { return 0.0 };
-    let leaves = &pass.leaves;
     let none = no_bands();
     let space = Size { width: space, height: AvailableSpace::MaxContent };
     let laid = RefCell::new(Vec::new());
-    let measured = pass.tree.compute_layout_with_measure(id, space, |input, id, context, style| {
-        compute_leaf_layout(
-            input,
-            style,
-            |_, _| 0.0,
-            |known, available| {
-                let Some(leaf) = context.map(|leaf| *leaf) else { return Size::ZERO };
-                let node = leaves[leaf];
-
-                // Measured without the floats beside its texts: a known limit of floats.
-                match node.kind {
-                    Kind::Image | Kind::Barcode => measure_image(node, known, available, None, 0.0),
-                    Kind::View => {
-                        measure_columns(node, known, available, (None, 0.0), None, id, &laid)
-                    }
-                    _ => measure_text(node, known, available, &none),
-                }
-            },
-        )
+    // Measured without the floats beside its texts: a known limit of floats.
+    let measured = pass.compute(id, space, |node, id, known, available| match node.kind {
+        Kind::Image | Kind::Barcode => measure_image(node, known, available, None, 0.0),
+        Kind::View => measure_columns(node, known, available, (None, 0.0), None, id, &laid),
+        _ => measure_text(node, known, available, &none),
     });
 
-    let Ok(layout) = measured.and_then(|()| pass.tree.layout(id)) else { return 0.0 };
+    let Ok(layout) = measured.and_then(|()| pass.tree.layout(id).map_err(|_| String::new())) else {
+        return 0.0;
+    };
     if own_box && node.style.content_box {
         let (padding, border) = (layout.padding, layout.border);
         layout.size.width - padding.left - padding.right - border.left - border.right
@@ -1524,7 +1683,11 @@ fn flow_pass(
             windowed: extent.is_some(),
             unpinned: None,
             min_content: false,
+            measures: false,
             grid_item: false,
+            table: None,
+            groups: Vec::new(),
+            contents: Vec::new(),
             floats: false,
         };
         pass.tree.disable_rounding();
@@ -1533,33 +1696,16 @@ fn flow_pass(
         let holds = super::float::apply(&mut style, flow, None, false);
         style.size.width = length(width);
         let root = pass.add(flow, style, holds)?;
-        let leaves = &pass.leaves;
         let space =
             Size { width: AvailableSpace::Definite(width), height: AvailableSpace::MaxContent };
         let (height, padding) = page;
 
-        pass.tree
-            .compute_layout_with_measure(root, space, |input, _, context, style| {
-                compute_leaf_layout(
-                    input,
-                    style,
-                    |_, _| 0.0,
-                    |known, available| {
-                        let Some(leaf) = context.map(|leaf| *leaf) else { return Size::ZERO };
-                        let node = leaves[leaf];
-
-                        match node.kind {
-                            Kind::Image | Kind::Barcode => {
-                                measure_image(node, known, available, height, padding)
-                            }
-                            // Columns do not nest: no view is measured in columns.
-                            Kind::View => Size::ZERO,
-                            _ => measure_text(node, known, available, &node.bands),
-                        }
-                    },
-                )
-            })
-            .map_err(|_| "Layout failed")?;
+        pass.compute(root, space, |node, _, known, available| match node.kind {
+            Kind::Image | Kind::Barcode => measure_image(node, known, available, height, padding),
+            // Columns do not nest: no view is measured in columns.
+            Kind::View => Size::ZERO,
+            _ => measure_text(node, known, available, &node.bands),
+        })?;
 
         (pass.tree, pass.order, pass.floats)
     };
@@ -1809,7 +1955,11 @@ fn one_pass(
             windowed,
             unpinned: None,
             min_content: false,
+            measures: false,
             grid_item: false,
+            table: None,
+            groups: Vec::new(),
+            contents: Vec::new(),
             floats: false,
         };
 
@@ -1850,46 +2000,26 @@ fn one_pass(
 
         pass.order[slot] = root;
 
-        let leaves = &pass.leaves;
-
         let space = Size {
             width: AvailableSpace::Definite(width),
             height: height.map_or(AvailableSpace::MaxContent, AvailableSpace::Definite),
         };
 
-        pass.tree
-            .compute_layout_with_measure(root, space, |input, id, context, style| {
-                compute_leaf_layout(
-                    input,
-                    style,
-                    |_, _| 0.0,
-                    |known, available| {
-                        let Some(leaf) = context.map(|leaf| *leaf) else { return Size::ZERO };
-                        let node = leaves[leaf];
-
-                        match node.kind {
-                            Kind::Image | Kind::Barcode => measure_image(
-                                node,
-                                known,
-                                available,
-                                height,
-                                padding_top + padding_bottom,
-                            ),
-                            Kind::View => measure_columns(
-                                node,
-                                known,
-                                available,
-                                page_box,
-                                height.is_none().then_some(content_area),
-                                id,
-                                &measured_columns,
-                            ),
-                            _ => measure_text(node, known, available, &node.bands),
-                        }
-                    },
-                )
-            })
-            .map_err(|_| "Layout failed")?;
+        pass.compute(root, space, |node, id, known, available| match node.kind {
+            Kind::Image | Kind::Barcode => {
+                measure_image(node, known, available, height, padding_top + padding_bottom)
+            }
+            Kind::View => measure_columns(
+                node,
+                known,
+                available,
+                page_box,
+                height.is_none().then_some(content_area),
+                id,
+                &measured_columns,
+            ),
+            _ => measure_text(node, known, available, &node.bands),
+        })?;
 
         (pass.tree, pass.order, pass.floats)
     };

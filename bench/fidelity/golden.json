@@ -121,11 +121,11 @@
       "tree": "9e5e9d39b0658555a22d015073f778746b5431a30b3b375f9baf117714b85e13"
     },
     "table-rowspan": {
-      "baseline": "a3222e9",
-      "pdf": "a3993e5e068d721c90b37e8455219b0fdd99b746237d32c75eeff36cb08ea8da",
-      "baseline_pdf": "a3993e5e068d721c90b37e8455219b0fdd99b746237d32c75eeff36cb08ea8da",
-      "reason": "HTML pixel line metrics: lines round the font's own metrics and baselines snap to whole CSS px, as Chromium does; automatic table layout by min/max content (row-span heights still differ); lines whose layout differs from Chromium by 0.1-1.1 px now miss by exactly 1 px (follow-ups: heading/info-grid parity, LayoutUnit line-height quantization, per-box pixel snapping). Chromium tolerant 3.7430% on main -> 4.0723% (pages 1/1->1/1, text differs->differs).",
-      "tree": "89800df01bd56599274d1538dcfa6a4aba4f6744c56f5837516f00502c68cde7"
+      "baseline": "1cdafb9",
+      "pdf": "159e84ad9f016b75a70a4860571477ac7738ed044c9d3c417b41dcc9bae0e2c4",
+      "baseline_pdf": "159e84ad9f016b75a70a4860571477ac7738ed044c9d3c417b41dcc9bae0e2c4",
+      "reason": "Columns of a table with rowspan line up in every row, at Chromium's widths",
+      "tree": "2398adf2cea1a2c9f222ec203acefda7b79dd58fe06e3a3f325179f1f8b0111e"
     },
     "table-page-break": {
       "baseline": "a3222e9",

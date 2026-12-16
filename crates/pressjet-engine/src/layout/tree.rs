@@ -2329,6 +2329,10 @@ impl<'a> Builder<'a> {
                 node.children.reserve_exact(children.len());
                 let outer_columns = self.in_columns;
                 self.in_columns |= node.columns.is_some();
+                // Joined rows are held by a view no table without them has: it is no level of its
+                // own, so a table nests as deep with them. Its rows and cells count, which bounds
+                // how many such views nest.
+                let depth = if node.table_grid.is_some() { depth } else { depth + 1 };
                 for (index, child) in children.iter().enumerate() {
                     let style = &node.style;
                     let mut child = self.within(index, |builder| {
@@ -2336,7 +2340,7 @@ impl<'a> Builder<'a> {
                             return Err(builder.at("text must be inside a text node", ""));
                         }
 
-                        builder.node(child, kind, style, container, depth + 1)
+                        builder.node(child, kind, style, container, depth)
                     })?;
 
                     if child.paged.as_ref().is_some_and(|paged| paged.is_margin())

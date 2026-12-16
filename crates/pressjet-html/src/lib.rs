@@ -5185,6 +5185,32 @@ mod tests {
     }
 
     #[test]
+    fn a_table_with_row_spans_shares_its_columns_between_its_groups_of_rows() {
+        let rows = "<tr><td rowspan='2'>a</td><td>b</td></tr><tr><td>c</td></tr>\
+                    <tr><td>d</td><td>e</td></tr>";
+        let table = |html: &str| {
+            let (body, _) = compiled(html);
+            let tables = all(&body, &|node| node["properties"]["role"] == "table");
+            tables[0].clone()
+        };
+
+        // Sized by its content, up to its room.
+        let automatic = table(&format!("<table>{rows}</table>"));
+        assert_eq!(automatic["properties"]["autoTableColumns"], json!(true));
+        assert_eq!(automatic["properties"]["style"]["maxWidth"], json!("100%"));
+
+        // With a stated column width or a fixed layout it fills its room, as it did.
+        for html in [
+            format!("<table style='table-layout: fixed'>{rows}</table>"),
+            format!("<table>{}</table>", rows.replace("<td>b", "<td width='40'>b")),
+        ] {
+            let stated = table(&html);
+            assert_eq!(stated["properties"]["autoTableColumns"], json!(true), "{html}");
+            assert_eq!(stated["properties"]["style"]["width"], json!("100%"), "{html}");
+        }
+    }
+
+    #[test]
     fn the_compiled_document_asks_for_pixel_line_metrics() {
         let (body, _) = compiled("<p>x</p>");
 
