@@ -6002,8 +6002,11 @@ mod tests {
     fn a_column_rule_on_a_grid_or_a_flex_box_is_reported() {
         for display in ["grid", "flex", "inline-flex", "inline-grid"] {
             let codes = |rule: &str| {
-                compiled(&format!("<div style='display:{display}; {rule}'><p>a</p><p>b</p></div>"))
-                    .1
+                compiled(&format!(
+                    "<div style='display:{display}; grid-template-columns:1fr 1fr; {rule}'>\
+                     <p>a</p><p>b</p></div>"
+                ))
+                .1
             };
             let found = codes("column-rule:1pt solid red");
 
@@ -6011,6 +6014,42 @@ mod tests {
             assert!(found[0].starts_with("ignored_css: ") && found[0].contains("column-rule"));
             assert!(codes("column-rule:1pt none red").is_empty());
             assert!(codes("column-rule:0 solid red").is_empty());
+        }
+    }
+
+    #[test]
+    fn column_values_are_read_as_browsers_read_them() {
+        // `calc()` without a unit is the count, wherever it stands.
+        for value in ["calc(3) 100px", "100px calc(3)"] {
+            let (columns, codes) = columns_of(&format!("columns:{value}"));
+            assert_eq!(columns["width"], 75.0, "{value}");
+            assert_eq!(codes.len(), 1, "{codes:?}");
+            assert!(codes[0].contains("column-count"), "{codes:?}");
+        }
+        // A value that is no CSS leaves the earlier one.
+        assert_eq!(columns_of("column-width:60pt; column-width:10foo").0["width"], 60.0);
+        for wrong in ["-5pt", "5foo", "5", "auto", "red"] {
+            let (columns, codes) =
+                columns_of(&format!("column-count:2; column-gap:40pt; column-gap:{wrong}"));
+            assert_eq!(columns["gap"], 40.0, "{wrong}");
+            assert!(codes.is_empty(), "{codes:?}");
+        }
+        for wrong in ["gap:5foo", "gap:5pt 5foo", "grid-column-gap:5"] {
+            let (columns, _) = columns_of(&format!("column-count:2; column-gap:40pt; {wrong}"));
+            assert_eq!(columns["gap"], 40.0, "{wrong}");
+        }
+        assert_eq!(
+            columns_of("column-count:2; column-gap:40pt; column-gap:normal").0.get("gap"),
+            None
+        );
+        // A system color is a color, though not one the engine knows.
+        for rule in [
+            "column-rule:1pt solid CanvasText",
+            "column-rule:1pt solid; column-rule-color:CanvasText",
+        ] {
+            let (columns, codes) = columns_of(&format!("column-count:2; {rule}"));
+            assert_eq!(columns["rule"], "1 solid #000000", "{rule}");
+            assert_eq!(codes.len(), 1, "{codes:?}");
         }
     }
 }

@@ -144,6 +144,19 @@ pub(crate) fn report_generated(
     }
 }
 
+/// Whether a grid or a flex box has items side by side, with room for a rule between them.
+fn has_tracks(style: &Computed) -> bool {
+    let set = |name| style.get(name).is_some_and(|value| value != "none");
+    let columns = |name| style.get(name).is_some_and(|value| value.starts_with("column"));
+
+    match style.get("display") {
+        Some("grid" | "inline-grid") => {
+            set("grid-template-columns") || set("grid-template-areas") || columns("grid-auto-flow")
+        }
+        _ => !columns("flex-direction") || style.get("flex-wrap").is_some_and(|v| v != "nowrap"),
+    }
+}
+
 /// Reports the rules between the tracks of grids and the items of flex boxes, which browsers
 /// draw and the engine does not.
 pub(crate) fn report_rules(
@@ -159,6 +172,7 @@ pub(crate) fn report_rules(
         });
         if matches!(style.get("display"), Some("grid" | "inline-grid" | "flex" | "inline-flex"))
             && items.take(2).count() == 2
+            && has_tracks(style)
             && rule(style, root_size, &mut |_, _, _| {}).is_some()
         {
             diagnostics.warn(
@@ -615,7 +629,8 @@ fn rule(
 
     if text.len() > MAXIMUM_RULE {
         report("column-rule-color", value, "is not read: the rule takes the text's color");
-        return Some(format!("{width} {line} {}", current())).filter(|rule| rule.len() <= 160);
+        return Some(format!("{width} {line} {}", current()))
+            .filter(|rule| rule.len() <= MAXIMUM_RULE);
     }
     Some(text)
 }
@@ -633,16 +648,49 @@ fn count(value: &str) -> Option<u32> {
 /// Whether a value is a length CSS takes where no negative one is: 0, a number from 0 with a
 /// unit, or a calculation, which the compiler does not read.
 fn is_length(value: &str) -> bool {
-    let digits = value
-        .find(|character: char| !(character.is_ascii_digit() || matches!(character, '.' | '+')))
-        .unwrap_or(value.len());
-    let (number, unit) = value.split_at(digits);
+    const UNITS: [&str; 19] = [
+        "px", "pt", "pc", "in", "cm", "mm", "q", "em", "rem", "ex", "rex", "ch", "rch", "cap",
+        "rcap", "ic", "ric", "lh", "rlh",
+    ];
 
-    is_calculation(value)
-        || number.parse::<f32>().is_ok_and(|number| {
-            (unit.is_empty() && number == 0.0)
-                || (!unit.is_empty() && unit.bytes().all(|byte| byte.is_ascii_alphanumeric()))
+    (is_calculation(value) && has_unit(value))
+        || css::dimension(value).is_some_and(|(number, unit)| match unit {
+            "" => number == 0.0,
+            unit => number >= 0.0 && (UNITS.contains(&unit) || is_viewport_or_container(unit)),
         })
+}
+
+/// The units of the viewport (`vmin`, `svw`) and of containers (`cqi`).
+fn is_viewport_or_container(unit: &str) -> bool {
+    let side = unit
+        .strip_prefix("cq")
+        .or_else(|| unit.strip_prefix(['s', 'l', 'd']).unwrap_or(unit).strip_prefix('v'));
+
+    side.is_some_and(|side| matches!(side, "w" | "h" | "i" | "b" | "min" | "max"))
+}
+
+/// Whether a calculation is of lengths: one of its numbers has a unit. Without any it gives a
+/// number, which is a count.
+fn has_unit(value: &str) -> bool {
+    value.as_bytes().windows(2).any(|pair| {
+        (pair[0].is_ascii_digit() || pair[0] == b'.')
+            && (pair[1].is_ascii_alphabetic() || pair[1] == b'%')
+    })
+}
+
+/// Whether a value is a `column-gap` in CSS: `normal`, or a length or percentage from 0. A
+/// keyword every property takes and a `var()`, read later, are too.
+pub(crate) fn is_gap(value: &str) -> bool {
+    let value = value.trim().to_ascii_lowercase();
+
+    value == "normal"
+        || css::css_wide_keyword(&value).is_some()
+        || value.contains("var(")
+        || is_length(&value)
+        || value
+            .strip_suffix('%')
+            .and_then(|number| number.parse::<f32>().ok())
+            .is_some_and(|number| number >= 0.0)
 }
 
 fn is_function(value: &str) -> bool {
@@ -655,10 +703,57 @@ fn is_calculation(value: &str) -> bool {
         && ["calc(", "min(", "max(", "clamp("].iter().any(|name| value.starts_with(name))
 }
 
-/// Whether a value is a color: one the engine reads, `currentcolor`, or a function, whose
-/// value it may not read.
+/// The colors of CSS that take their value from the system, which the engine does not know.
+const SYSTEM_COLORS: [&str; 42] = [
+    "accentcolor",
+    "accentcolortext",
+    "activetext",
+    "buttonborder",
+    "buttonface",
+    "buttontext",
+    "canvas",
+    "canvastext",
+    "field",
+    "fieldtext",
+    "graytext",
+    "highlight",
+    "highlighttext",
+    "linktext",
+    "mark",
+    "marktext",
+    "selecteditem",
+    "selecteditemtext",
+    "visitedtext",
+    "activeborder",
+    "activecaption",
+    "appworkspace",
+    "background",
+    "buttonhighlight",
+    "buttonshadow",
+    "captiontext",
+    "inactiveborder",
+    "inactivecaption",
+    "inactivecaptiontext",
+    "infobackground",
+    "infotext",
+    "menu",
+    "menutext",
+    "scrollbar",
+    "threeddarkshadow",
+    "threedface",
+    "threedhighlight",
+    "threedlightshadow",
+    "threedshadow",
+    "window",
+    "windowframe",
+    "windowtext",
+];
+
+/// Whether a value is a color: one the engine reads, `currentcolor`, a system color, or a
+/// function, whose value it may not read.
 fn is_color(value: &str) -> bool {
     value.eq_ignore_ascii_case("currentcolor")
+        || SYSTEM_COLORS.iter().any(|color| value.eq_ignore_ascii_case(color))
         || (is_function(value) && !is_calculation(value))
         // The color parser also reads `fff` without its `#`, which is no CSS.
         || (paint::is_color(value) && !value.bytes().all(|byte| byte.is_ascii_hexdigit()))
@@ -695,7 +790,9 @@ pub(crate) fn expand(name: &str, value: &str) -> Option<Vec<(String, String)>> {
         | "-webkit-column-rule-style"
         | "-webkit-column-rule-color"
         | "-webkit-column-span" => expand(&name["-webkit-".len()..], value),
-        "-webkit-column-gap" => own("column-gap", value),
+        "-webkit-column-gap" => expand("column-gap", value),
+        "column-gap" if is_gap(&word) => own(name, value),
+        "column-gap" => Some(Vec::new()),
         "-webkit-column-break-before"
         | "-webkit-column-break-after"
         | "-webkit-column-break-inside" => {
@@ -707,7 +804,9 @@ pub(crate) fn expand(name: &str, value: &str) -> Option<Vec<(String, String)>> {
                 _ => Some(Vec::new()),
             }
         }
-        "column-count" => when(word == "auto" || count(&word).is_some() || is_calculation(&word)),
+        "column-count" => when(
+            word == "auto" || count(&word).is_some() || (is_calculation(&word) && !has_unit(&word)),
+        ),
         "column-width" => when(word == "auto" || is_length(&word)),
         "column-fill" => when(matches!(word.as_str(), "auto" | "balance")),
         "column-span" => when(matches!(word.as_str(), "all" | "none")),
@@ -738,7 +837,7 @@ fn columns(value: &str) -> Option<Vec<(String, String)>> {
         return None;
     }
     for word in words.iter().filter(|word| *word != "auto") {
-        let slot = if count(word).is_some() || (width.is_some() && is_calculation(word)) {
+        let slot = if count(word).is_some() || (is_calculation(word) && !has_unit(word)) {
             &mut number
         } else if is_length(word) {
             &mut width
