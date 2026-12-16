@@ -82,7 +82,11 @@ All notable changes are listed here. The format follows
   `html-multicol-page-break`; before a `column-span: all` block it starts a new page. Columns
   inside columns are laid out as one column and reported as `html-multicol-nested`; a
   `column-span: all` block that is not a direct child of the columns stays in its column and is
-  reported as `html-multicol-span-nested`. Before, these properties were ignored. HTML without columns compiles as before.
+  reported as `html-multicol-span-nested`. A fixed or absolute box in columns is placed outside
+  them, against the box that has them; one whose place depends on the text around it stays in its
+  column and is reported as `html-multicol-position`. A `page` name on a block that spans the
+  columns starts that page. A `column-rule` on a grid or a flex box is reported as `ignored_css`.
+  Before, these properties were ignored. HTML without columns compiles as before.
 
 ### Changed
 
@@ -162,6 +166,10 @@ All notable changes are listed here. The format follows
   properties `placeholder` and `placeholderColor`, without becoming the field's value.
 - An `auto` grid column lines up across rows and pages, as wide as its widest content, as
   Chromium sizes it, through the new native `sharedColumns` and `sharedColumn` properties.
+- A form field with `break-before: left`, `right`, `recto` or `verso` no longer refuses the
+  document.
+- An invalid `gap` or `column-gap` (a bare number, an unknown unit, a negative length) is ignored,
+  as in browsers, and an earlier valid one stands.
 
 ## 0.1.0-beta.12
 

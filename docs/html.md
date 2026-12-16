@@ -87,8 +87,11 @@ The server admits up to one in-flight binary upload or render per worker.
   columns (the view property `columns` in the [document format](document-format.md)), with
   `column-gap` or `gap`, `column-rule` and its longhands, and `column-fill`; `column-span: all` on
   a block directly in the columns spans them. The `-webkit-column-*` names Chromium takes are read
-  too. As in CSS, they mean nothing on a flex or grid container, a table or an inline element. See
-  [columns](#columns) for breaks and limits.
+  too. As in CSS, a flex or grid container, a table or an inline element is never made into
+  columns, though an inline element that floats or is out of the flow is a block and can be. A
+  browser draws a `column-rule` between the tracks of a grid and the items of a flex box too;
+  PressJet does not, and reports it as `ignored_css`. See [columns](#columns) for breaks and
+  limits.
 - **Wide content.** As in Chromium, content wider than the page, such as a table that a long
   URL widens, shrinks the whole document to fit, by one scale no smaller than two thirds; the
   page size, margins and `@page` margin boxes stay as they are.
@@ -242,11 +245,17 @@ In them:
 - A block that spans the columns is not in one, so `break-before: page` on it does start a new
   page, and so do page breaks between the blocks inside it. `break-after: page` on it does
   nothing, and is reported.
+- A `page` name on a block that spans the columns, or inside one, starts that page, which lasts
+  until the next such block, as in Chromium. In a column it does nothing.
 - `break-before: always` is not a CSS value, and does nothing in columns, as in Chromium. Outside
   them PressJet reads it as `page`.
 - `break-inside` and `break-after: avoid` or `avoid-column` keep a box in one column, or with the
-  next one. `avoid-page` does nothing in columns, as in Chromium. A `page` name does not start a
-  page there.
+  next one. `avoid-page` does nothing in columns, as in Chromium.
+
+A `position: fixed` or absolute box in columns is placed against the box that has the columns, not
+against its column, and a fixed one prints once on every page that box is on. In the native
+document it stands beside the columns: before them when it has a `top`, after them when it has only
+a `bottom`. An absolute box inside a positioned block of a column stays there with it.
 
 What the columns do not do is reported:
 
@@ -255,15 +264,25 @@ What the columns do not do is reported:
 - A block with `column-span: all` inside another box of the columns stays in its column, where a
   browser spans it out of plain blocks (`html-multicol-span-nested` names it). Make it a direct
   child of the element that has the columns.
+- A fixed or absolute box that would be outside the columns but has no offset on one axis (neither
+  `left` nor `right`, or neither `top` nor `bottom`) takes that place from the text around it, so
+  it stays in its column and is placed against that, once (`html-multicol-position`). Give it an
+  offset on each axis, or make it the first child of the columns. An absolute box with no offsets
+  at all stands where it is written, as in CSS, and is not reported.
+- `::before` and `::after` are set as text of their element, not as blocks: `column-span: all`, a
+  column break and columns on them are ignored (`ignored_css`).
 - Columns on a footnote or an endnote, or inside one, are ignored (`ignored_css`): a note holds
   only lines of text.
 - `ignored_css` reports a `column-count` above 32 (laid out as 32), a percentage `column-gap`
-  (read as one em), a `double`, `groove`, `ridge`, `inset` or `outset` rule (drawn solid), and a
-  value with `calc()` or a unit the compiler does not read (`vw`, say).
+  (read as one em), a `double`, `groove`, `ridge`, `inset` or `outset` rule (drawn solid), a rule
+  in a system color such as `CanvasText` (drawn in the text's color), and a value with `calc()` or
+  a unit the compiler does not read (`vw`, say).
 
 A `column-width` so narrow that more than 32 columns fit makes 32, which is not reported.
-`column-fill: auto` fills the first column first when the element has a `height`; without one, the
-columns that fit the page are balanced, where Chromium fills them to the foot of the page. A box
+`column-fill: auto` fills the first column first when the element has a `height`, a list item or a
+caption too. Without one the columns that fit the page are balanced, where Chromium fills them to
+the foot of the page, and on a table cell, whose height is only its least, they are always
+balanced, where Chromium puts everything in the first; both are reported as `ignored_css`. A box
 sized by its content (a float without a width, say) takes the room it has when it holds columns.
 
 Text and images inside `<a>` can link to an HTTP(S) URL or a named destination in the PDF.
