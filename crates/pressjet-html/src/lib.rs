@@ -2229,6 +2229,40 @@ mod tests {
     }
 
     #[test]
+    fn quirks_mode_keeps_the_margins_inside_a_formatting_context() {
+        let kept = |body: &Value, text: &str, side: &str| {
+            let found = all(body, &|node| node["children"][0] == text);
+            assert_eq!(found.len(), 1, "{body}");
+            found[0]["properties"]["style"].get(side).is_some()
+        };
+
+        for (style, context) in [
+            ("column-count:2", true),
+            ("column-width:60pt", true),
+            ("columns:auto", false),
+            ("column-span:all", true),
+            ("display:flow-root", true),
+            ("overflow:hidden", true),
+            ("overflow-x:hidden", true),
+            ("overflow-y:auto", true),
+            ("overflow:clip", false),
+            ("position:relative", false),
+            ("", false),
+        ] {
+            let inner =
+                format!("<section><div style='{style}'><p>One</p><p>Two</p></div></section>");
+            for html in [inner.clone(), format!("<table><tr><td>{inner}</td></tr></table>")] {
+                let (body, _) = compiled(&html);
+                assert_eq!(kept(&body, "One", "marginTop"), context, "{html}");
+                assert_eq!(kept(&body, "Two", "marginBottom"), context, "{html}");
+                let (body, _) = compiled(&format!("<!doctype html>{html}"));
+                assert!(kept(&body, "One", "marginTop"), "{html}");
+                assert!(kept(&body, "Two", "marginBottom"), "{html}");
+            }
+        }
+    }
+
+    #[test]
     fn a_quirks_table_does_not_inherit_the_font() {
         // The compiled tree states only what differs from the parent, so a text's effective
         // value is the nearest ancestor that sets it.
@@ -6484,8 +6518,8 @@ mod tests {
                 let found = tracks(&with);
 
                 assert_eq!(found.len(), 1, "{html}: {with}");
-                // Half of a column, which is 180.8 points at most, less the padding of a cell.
-                assert!((85.0..=90.4).contains(&least(found[0])), "{html}: {with}");
+                // Half of a column, which is 172.8 points at most, less the padding of a cell.
+                assert!((85.0..=86.4).contains(&least(found[0])), "{html}: {with}");
                 assert_eq!(found[0]["children"][0]["type"], "field", "{with}");
                 assert!(tracks(&body("", &html)).is_empty(), "{html}");
                 assert!(!with.to_string().contains("pj"), "{with}");
@@ -6507,7 +6541,7 @@ mod tests {
         let html =
             "<div style='float:left; padding:0 60pt'><input name=q style='width:50pt'></div>";
         let with = body("column-count:3", html);
-        assert_eq!(least(tracks(&with)[0]), 30.4);
+        assert_eq!(least(tracks(&with)[0]), 26.4);
         // What is around the columns does not matter.
         let around = "<div style='float:left; column-count:3'><p>a</p><input name=q></div>";
         assert!(tracks(&body("", around)).is_empty());
@@ -6525,5 +6559,28 @@ mod tests {
             let html = html.replace("CONTROL", control);
             assert!(tracks(&body("column-count:3", &html)).is_empty(), "{html}");
         }
+    }
+
+    #[test]
+    fn a_control_shrinks_with_columns_one_em_apart() {
+        let least = |gap: &str, size: &str| {
+            let html = format!(
+                "<body style='font-size:{size}'><div style='column-count:3; {gap}'><p>a</p>\
+                 <table><tr><td>n<td><input name=q></table></div>"
+            );
+            let (body, _) = compiled(&html);
+            let found = all(&body, &|node| {
+                node["properties"]["style"]["gridTemplateColumns"][0]
+                    .as_str()
+                    .is_some_and(|track| track.ends_with(", max-content)"))
+            });
+            assert_eq!(found.len(), 1, "{body}");
+            found[0]["properties"]["style"]["gridTemplateColumns"][0].clone()
+        };
+
+        for size in ["10pt", "40pt"] {
+            assert_eq!(least("", size), least("column-gap:1em", size), "{size}");
+        }
+        assert_ne!(least("", "40pt"), least("column-gap:0", "40pt"));
     }
 }

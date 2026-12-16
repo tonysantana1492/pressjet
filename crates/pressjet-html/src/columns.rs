@@ -465,7 +465,7 @@ fn keep_paint_order(boxes: &mut [(bool, Value)]) {
 
 /// Whether an element is a multi-column container: a block container with a `column-count` or a
 /// `column-width`. CSS reads neither on an inline, flex, grid, table or replaced box.
-fn is_container(element: &Element, style: &Computed) -> bool {
+pub(crate) fn is_container(element: &Element, style: &Computed) -> bool {
     let set = |name| style.get(name).is_some_and(|value| value != "auto");
 
     (set("column-count") || set("column-width"))

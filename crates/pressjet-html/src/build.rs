@@ -1951,7 +1951,8 @@ pub enum Edge {
 
 /// In quirks mode, browsers discard the default content margins adjoining the top or bottom
 /// edge of the body or of a table cell, through nested blocks. A border, padding or non-block
-/// content of a nested block ends the chain; an author's margin stays.
+/// content of a nested block ends the chain, and so does a block that makes a formatting context
+/// of its own, whose margins stay inside it; an author's margin stays.
 pub fn discard_quirky_margins(
     container: usize,
     edge: Edge,
@@ -1976,7 +1977,10 @@ pub fn discard_quirky_margins(
                 || padded.is_some_and(|value| {
                     !matches!(value, Length::Points(0.0) | Length::Percent(0.0))
                 })
-                || style.get(border).is_some_and(|value| !matches!(value, "none" | "hidden"))))
+                || style.get(border).is_some_and(|value| !matches!(value, "none" | "hidden"))
+                || float::makes_context(style, &declared[parent])
+                || columns::is_container(&elements[parent], style)
+                || style.get("column-span") == Some("all")))
             || matches!(style.get("white-space"), Some("pre" | "pre-wrap" | "break-spaces"))
             || declared[parent]
                 .get("overflow")
@@ -5063,29 +5067,35 @@ const SPAN: &str = "pjGridSpan";
 /// elsewhere (out of the columns, in a margin box or on the first page) is not met by its
 /// container. A control noted as [`TRACK`] gets one where its column has no room for it.
 pub(crate) fn settle_item_notes(page: &mut Value, width: f64) {
-    let mut pending = vec![(page, width)];
+    // The compiler sets the font size of a page; the engine's own default is never met.
+    let mut pending = vec![(page, width, 12.0)];
 
-    while let Some((node, room)) = pending.pop() {
+    while let Some((node, room, inherited)) = pending.pop() {
         let mut inner = room;
+        let mut font_size = inherited;
         if let Some(properties) = node.get_mut("properties").and_then(Value::as_object_mut) {
             for note in [ORDER, SPAN, PLACE] {
                 properties.shift_remove(note);
             }
-            inner = room_inside(properties, room);
+            if let Some(size) = properties.get("style").and_then(|style| style.get("fontSize")) {
+                font_size = size.as_f64().unwrap_or(inherited);
+            }
+            inner = room_inside(properties, room, font_size);
             if properties.shift_remove(TRACK).is_some() {
                 set_in_track(node, room);
                 continue;
             }
         }
         if let Some(children) = node.get_mut("children").and_then(Value::as_array_mut) {
-            pending.extend(children.iter_mut().map(|child| (child, inner)));
+            pending.extend(children.iter_mut().map(|child| (child, inner, font_size)));
         }
     }
 }
 
 /// The width of the content of a native node in a box with this much `room`, or of one of its
-/// columns, as far as lengths in points tell: never less than it is.
-fn room_inside(properties: &Map<String, Value>, room: f64) -> f64 {
+/// columns, as far as lengths in points tell: never less than it is. Columns without a gap are
+/// one em apart, as in the engine: the node's `font_size`.
+fn room_inside(properties: &Map<String, Value>, room: f64, font_size: f64) -> f64 {
     let number =
         |of: &str, key: &str| properties.get(of).and_then(|of| of.get(key)).and_then(Value::as_f64);
     let sides = ["marginLeft", "marginRight", "paddingLeft", "paddingRight"];
@@ -5095,7 +5105,7 @@ fn room_inside(properties: &Map<String, Value>, room: f64) -> f64 {
         room = room.min(width);
     }
     if properties.contains_key("columns") {
-        let gap = number("columns", "gap").unwrap_or(0.0);
+        let gap = number("columns", "gap").unwrap_or(font_size);
         let fitting =
             number("columns", "width").map(|width| ((room + gap) / (width + gap)).floor());
         let count = match (number("columns", "count"), fitting) {

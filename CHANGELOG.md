@@ -128,6 +128,10 @@ All notable changes are listed here. The format follows
   refused the document with "PDF page budget exceeded" or left the longer text out until the
   others had ended, after a gap or an empty page; and a forced break in a cell beside one falls
   once. Some native rows that did render change: their text moves up to the page where it fits.
+- In HTML without a doctype, a box that makes a formatting context of its own (columns,
+  `column-span: all`, or an `overflow-x` or `overflow-y` that hides or scrolls) keeps the default
+  margins of its first and last children when it comes first or last in the body or in a table
+  cell, as in Chromium. `display: flow-root` and `overflow: hidden` did already.
 - Footnote calls and generated text such as `target-counter()` take the document language, so
   `hyphens: auto` no longer reports them as having none.
 - Inline-block elements with a size, padding, border or background are drawn as boxes in their
