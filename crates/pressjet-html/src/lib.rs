@@ -6017,42 +6017,6 @@ mod tests {
         }
     }
 
-    #[test]
-    fn column_values_are_read_as_browsers_read_them() {
-        // `calc()` without a unit is the count, wherever it stands.
-        for value in ["calc(3) 100px", "100px calc(3)"] {
-            let (columns, codes) = columns_of(&format!("columns:{value}"));
-            assert_eq!(columns["width"], 75.0, "{value}");
-            assert_eq!(codes.len(), 1, "{codes:?}");
-            assert!(codes[0].contains("column-count"), "{codes:?}");
-        }
-        // A value that is no CSS leaves the earlier one.
-        assert_eq!(columns_of("column-width:60pt; column-width:10foo").0["width"], 60.0);
-        for wrong in ["-5pt", "5foo", "5", "auto", "red"] {
-            let (columns, codes) =
-                columns_of(&format!("column-count:2; column-gap:40pt; column-gap:{wrong}"));
-            assert_eq!(columns["gap"], 40.0, "{wrong}");
-            assert!(codes.is_empty(), "{codes:?}");
-        }
-        for wrong in ["gap:5foo", "gap:5pt 5foo", "grid-column-gap:5"] {
-            let (columns, _) = columns_of(&format!("column-count:2; column-gap:40pt; {wrong}"));
-            assert_eq!(columns["gap"], 40.0, "{wrong}");
-        }
-        assert_eq!(
-            columns_of("column-count:2; column-gap:40pt; column-gap:normal").0.get("gap"),
-            None
-        );
-        // A system color is a color, though not one the engine knows.
-        for rule in [
-            "column-rule:1pt solid CanvasText",
-            "column-rule:1pt solid; column-rule-color:CanvasText",
-        ] {
-            let (columns, codes) = columns_of(&format!("column-count:2; {rule}"));
-            assert_eq!(columns["rule"], "1 solid #000000", "{rule}");
-            assert_eq!(codes.len(), 1, "{codes:?}");
-        }
-    }
-
     /// A named page starts at a block that spans the columns, or in one, and lasts until the
     /// next, as in Chromium.
     #[test]
@@ -6112,6 +6076,78 @@ mod tests {
         assert_eq!(sheets.iter().map(texts).collect::<Vec<_>>(), ["XSbF", "TF"], "{body}");
         // In a column a name starts no page.
         assert_eq!(pages("<p style='page:w'>b</p>"), ["abz"]);
+    }
+
+    #[test]
+    fn column_values_are_read_as_browsers_read_them() {
+        // `calc()` without a unit is the count, wherever it stands.
+        for value in ["calc(3) 100px", "100px calc(3)"] {
+            let (columns, codes) = columns_of(&format!("columns:{value}"));
+            assert_eq!(columns["width"], 75.0, "{value}");
+            assert_eq!(codes.len(), 1, "{codes:?}");
+            assert!(codes[0].contains("column-count"), "{codes:?}");
+        }
+        // A value that is no CSS leaves the earlier one.
+        assert_eq!(columns_of("column-width:60pt; column-width:10foo").0["width"], 60.0);
+        for wrong in ["-5pt", "5foo", "5", "auto", "red"] {
+            let (columns, codes) =
+                columns_of(&format!("column-count:2; column-gap:40pt; column-gap:{wrong}"));
+            assert_eq!(columns["gap"], 40.0, "{wrong}");
+            assert!(codes.is_empty(), "{codes:?}");
+        }
+        for wrong in ["gap:5foo", "gap:5pt 5foo", "grid-column-gap:5"] {
+            let (columns, _) = columns_of(&format!("column-count:2; column-gap:40pt; {wrong}"));
+            assert_eq!(columns["gap"], 40.0, "{wrong}");
+        }
+        assert_eq!(
+            columns_of("column-count:2; column-gap:40pt; column-gap:normal").0.get("gap"),
+            None
+        );
+        // A system color is a color, though not one the engine knows.
+        for rule in [
+            "column-rule:1pt solid CanvasText",
+            "column-rule:1pt solid; column-rule-color:CanvasText",
+        ] {
+            let (columns, codes) = columns_of(&format!("column-count:2; {rule}"));
+            assert_eq!(columns["rule"], "1 solid #000000", "{rule}");
+            assert_eq!(codes.len(), 1, "{codes:?}");
+        }
+    }
+
+    #[test]
+    fn a_column_break_after_the_last_child_of_a_box_is_after_the_box() {
+        for html in [
+            "<div style='display:flow-root'><p>b</p><p style='break-after:column'>c</p></div>",
+            "<ul><li><p>b</p><p style='break-after:column'>c</p></li></ul>",
+        ] {
+            let (body, codes) =
+                compiled(&format!("<div style='column-count:2'><p>a</p>{html}<p>d</p></div>"));
+            assert_eq!(text_with(&body, "d")["properties"]["break"], true, "{body}");
+            assert!(codes.is_empty(), "{codes:?}");
+        }
+        // Page breaks outside columns are as before.
+        let (body, _) = compiled(
+            "<div style='display:flow-root'><p style='break-after:page'>c</p></div><p>d</p>",
+        );
+        assert!(text_with(&body, "d")["properties"].get("break").is_none());
+    }
+
+    #[test]
+    fn a_form_field_breaks_to_a_side() {
+        for (side, native) in [("left", "left"), ("recto", "right"), ("right", "right")] {
+            let (body, codes) = compiled(&format!(
+                "<p>a</p><input name=f style='display:block; break-before:{side}'><p>b</p>"
+            ));
+            let sides = all(&body, &|node| node["properties"].get("breakSide").is_some());
+
+            assert_eq!(sides.len(), 1, "{body}");
+            assert_eq!(sides[0]["type"], "view", "a field takes no side: {body}");
+            assert_eq!(sides[0]["properties"]["break"], true);
+            assert_eq!(sides[0]["properties"]["breakSide"], native);
+            assert_eq!(sides[0]["children"][0]["type"], "field");
+            assert!(sides[0]["children"][0]["properties"].get("break").is_none(), "{body}");
+            assert!(codes.is_empty(), "{codes:?}");
+        }
     }
 
     /// A fixed box beside columns is copied to every named page of them, and charged for it.

@@ -3185,6 +3185,16 @@ impl<'a> Context<'a> {
         (children, trailing_break, left.unwrap_or_default())
     }
 
+    /// Whether an element's parent lays its children out as blocks, not as flex or grid items.
+    fn in_block_flow(&self, index: usize) -> bool {
+        self.elements[index].parent.is_none_or(|parent| {
+            !matches!(
+                self.style_of(parent).display(),
+                "flex" | "inline-flex" | "grid" | "inline-grid"
+            )
+        })
+    }
+
     /// Takes a positioned box out of the columns it belongs outside of, or reports it.
     fn leave_columns(&mut self, index: usize, value: Value) -> Option<Value> {
         let style = &self.computed[index];
@@ -3243,6 +3253,17 @@ impl<'a> Context<'a> {
             if let Some(right) = right
                 && forced != Break::None
             {
+                if value["type"] == "field" {
+                    if !self.in_block_flow(index) {
+                        return Some((self.leave_columns(index, value)?, break_after));
+                    }
+                    // A native field breaks, but to no side: the block around it does.
+                    if let Some(field) = value["properties"].as_object_mut() {
+                        field.shift_remove("break");
+                    }
+                    let block = Map::from_iter([("display".to_owned(), json!("block"))]);
+                    value = node("view", with_style(block), vec![value]);
+                }
                 forced.set(&mut value);
                 set_property(&mut value, "breakSide", json!(right));
             }
@@ -3360,7 +3381,7 @@ impl<'a> Context<'a> {
             _ if self.elements[index].is_chart() => (self.chart(index)?, Break::None),
             "table" | "inline-table" => (self.or_spanner(index, Self::table)?, Break::None),
             "grid" | "inline-grid" => (self.or_spanner(index, Self::grid)?, Break::None),
-            "list-item" => (self.list_item(index)?, Break::None),
+            "list-item" => self.list_item(index)?,
             _ => self.plain_block(index, &display)?,
         };
 
@@ -3584,6 +3605,16 @@ impl<'a> Context<'a> {
         // A normal block carries a forced break after its last in-flow child.
         // Flex and grid have their own propagation rules.
         let trailing_break = match trailing_break {
+            // A column, unlike a page, also breaks after the last child of these boxes.
+            Break::Next
+                if self.place(index).in_columns
+                    && container == Container::None
+                    && (display == "flow-root"
+                        || (display == "flex"
+                            && computed.get("flex-direction") == Some("column"))) =>
+            {
+                Break::Next
+            }
             _ if display != "block" => Break::None,
             // No column follows the last of them.
             _ if container != Container::None => Break::None,
@@ -3822,14 +3853,20 @@ impl<'a> Context<'a> {
         }
     }
 
-    fn list_item(&mut self, index: usize) -> Option<Value> {
+    fn list_item(&mut self, index: usize) -> Option<(Value, Break)> {
         let computed = self.computed[index].clone();
         let parent = self.elements[index].parent.map(|parent| self.computed[parent].clone());
         let mut style = box_style(&computed, self.root_size, parent.as_ref());
 
         style.insert("display".into(), json!("block"));
 
-        let (mut body, _, left) = self.columns_children(index);
+        let (mut body, trailing_break, left) = self.columns_children(index);
+        // Outside columns the break after the last child of an item is not read.
+        let place = self.place(index);
+        let trailing_break = match place.in_columns && place.container == Container::None {
+            true if trailing_break == Break::Next => Break::Next,
+            _ => Break::None,
+        };
 
         // The item's text is the lines the clamp counts, when the body is one text.
         if let [text] = body.as_mut_slice()
@@ -3962,7 +3999,7 @@ impl<'a> Context<'a> {
 
         properties.insert("role".into(), json!("listItem"));
 
-        Some(node("view", properties, children))
+        Some((node("view", properties, children), trailing_break))
     }
 
     /// The number of a list item: its place among its siblings, from the list's start.
