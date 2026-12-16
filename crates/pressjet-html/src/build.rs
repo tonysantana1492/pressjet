@@ -3054,6 +3054,22 @@ impl<'a> Context<'a> {
         Some(image)
     }
 
+    /// Whether a box between an element and the columns it is in may be as wide as its content.
+    fn in_fitted_box(&self, index: usize) -> bool {
+        std::iter::successors(self.elements[index].parent, |&index| self.elements[index].parent)
+            .take_while(|&index| self.place(index).container != Container::Columns)
+            .any(|index| {
+                let style = &self.computed[index];
+
+                !matches!(
+                    self.style_of(index).display(),
+                    "block" | "flow-root" | "list-item" | "inline" | "contents" | "flex"
+                ) || style.get("float").is_some_and(|side| side != "none")
+                    || !is_in_flow(style)
+                    || !self.in_block_flow(index)
+            })
+    }
+
     fn radio_group_label(&self, index: usize) -> Option<String> {
         let mut ancestor = self.elements[index].parent;
         while let Some(index) = ancestor {
@@ -3116,11 +3132,22 @@ impl<'a> Context<'a> {
         // In the last of several narrow columns even the default width passes the edge of the
         // page, where no widget can be: it stops at its column, or at the least size, instead of
         // refusing the document.
+        let mut properties = Map::new();
         if self.in_columns && is_in_flow(computed) && !matches!(kind, "checkbox" | "radio") {
+            // A percentage already gives way in a box as wide as its content, and so does an
+            // item that grows; a length needs a track that does.
+            if !style.contains_key("maxWidth")
+                && !style.contains_key("flex")
+                && style["width"].is_number()
+                && style["height"].is_number()
+                && self.in_fitted_box(index)
+            {
+                properties.insert(TRACK.into(), json!(true));
+                self.item_notes.set(true);
+            }
             style.entry("maxWidth").or_insert_with(|| json!("100%"));
             style.entry("minWidth").or_insert(json!(12.0));
         }
-        let mut properties = Map::new();
         properties.insert("name".into(), Value::from(name));
         properties.insert("label".into(), Value::from(label));
         properties.insert("kind".into(), Value::from(kind));
@@ -4946,21 +4973,104 @@ fn image_attribute_length(element: &Element, attribute: &str) -> Option<f32> {
 /// Properties a flex or grid item carries to its container, which removes them.
 const ORDER: &str = "pjOrder";
 const SPAN: &str = "pjGridSpan";
-/// Takes the notes of the items off a finished page: an item that is placed elsewhere (out of
-/// the columns, in a margin box or on the first page) is not met by its container.
-pub(crate) fn remove_item_notes(page: &mut Value) {
-    let mut pending = vec![page];
+/// Takes the notes of the items off a finished page of this `width`: an item that is placed
+/// elsewhere (out of the columns, in a margin box or on the first page) is not met by its
+/// container. A control noted as [`TRACK`] gets one where its column has no room for it.
+pub(crate) fn settle_item_notes(page: &mut Value, width: f64) {
+    let mut pending = vec![(page, width)];
 
-    while let Some(node) = pending.pop() {
+    while let Some((node, room)) = pending.pop() {
+        let mut inner = room;
         if let Some(properties) = node.get_mut("properties").and_then(Value::as_object_mut) {
             for note in [ORDER, SPAN, PLACE] {
                 properties.shift_remove(note);
             }
+            inner = room_inside(properties, room);
+            if properties.shift_remove(TRACK).is_some() {
+                set_in_track(node, room);
+                continue;
+            }
         }
         if let Some(children) = node.get_mut("children").and_then(Value::as_array_mut) {
-            pending.extend(children);
+            pending.extend(children.iter_mut().map(|child| (child, inner)));
         }
     }
+}
+
+/// The width of the content of a native node in a box with this much `room`, or of one of its
+/// columns, as far as lengths in points tell: never less than it is.
+fn room_inside(properties: &Map<String, Value>, room: f64) -> f64 {
+    let number =
+        |of: &str, key: &str| properties.get(of).and_then(|of| of.get(key)).and_then(Value::as_f64);
+    let sides = ["marginLeft", "marginRight", "paddingLeft", "paddingRight"];
+    let mut room = room - sides.iter().filter_map(|side| number("style", side)).sum::<f64>();
+
+    if let Some(width) = number("style", "width") {
+        room = room.min(width);
+    }
+    if properties.contains_key("columns") {
+        let gap = number("columns", "gap").unwrap_or(0.0);
+        let fitting =
+            number("columns", "width").map(|width| ((room + gap) / (width + gap)).floor());
+        let count = match (number("columns", "count"), fitting) {
+            (Some(count), Some(fitting)) => count.min(fitting),
+            (count, fitting) => count.or(fitting).unwrap_or(1.0),
+        };
+        let count = count.max(1.0);
+
+        room = (room - gap * (count - 1.0)) / count;
+    }
+    room.max(0.0)
+}
+
+/// Note on a control that stands in a track of its own, see [`set_in_track`].
+const TRACK: &str = "pjTrack";
+
+/// Puts a control in a grid of one track that goes from half the `room` of its column to its own
+/// width, so that a box as wide as its content shrinks with the column. One that leaves room for
+/// a label stays as it is: some tables share their width by the least widths of their cells.
+fn set_in_track(control: &mut Value, room: f64) {
+    let Some(properties) = control["properties"].as_object_mut() else { return };
+    let Some(style) = properties.get_mut("style").and_then(Value::as_object_mut) else { return };
+    let own = style.get("width").and_then(Value::as_f64).unwrap_or(0.0);
+    if own <= room * 0.75 {
+        return;
+    }
+    let least = style.get("minWidth").and_then(Value::as_f64).unwrap_or(12.0);
+    let least = ((room / 2.0).min(own).max(least) * 100.0).round() / 100.0;
+    let mut outer = Map::from_iter([
+        ("display".to_owned(), json!("grid")),
+        ("gridTemplateColumns".to_owned(), json!([format!("minmax({least}pt, max-content)")])),
+    ]);
+
+    // What places the control in its parent places the track.
+    for key in [
+        "marginTop",
+        "marginRight",
+        "marginBottom",
+        "marginLeft",
+        "float",
+        "clear",
+        "alignSelf",
+        "gridColumn",
+        "gridRow",
+    ] {
+        if let Some(value) = style.shift_remove(key) {
+            outer.insert(key.into(), value);
+        }
+    }
+    let broken = properties.shift_remove("break");
+    let mut properties = with_style(outer);
+    if let Some(broken) = broken {
+        properties.insert("break".into(), broken);
+    }
+    let mut track = node("view", properties, Vec::new());
+
+    if let Some(source) = control.get(SOURCE) {
+        track[SOURCE] = source.clone();
+    }
+    track["children"] = json!([control.take()]);
+    *control = track;
 }
 
 /// Where a grid item asks to be: its `gridRow` and `gridColumn`, or why the native grid cannot

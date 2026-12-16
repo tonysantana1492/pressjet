@@ -950,6 +950,7 @@ fn compile_within(
         sources.push(("endnotes".to_owned(), Some(body)));
     }
     let mut page_nodes = Vec::new();
+    let mut page_widths = Vec::new();
     // An unchanged @page profile can reuse the compiled stationery. Different physical
     // sections keep their own page size and their own copy of the page margins.
     for (index, (name, body)) in sources.into_iter().enumerate() {
@@ -1015,6 +1016,7 @@ fn compile_within(
             properties.insert("pageReset".into(), json!(reset));
         }
         page_nodes.push(build::node("page", properties, children));
+        page_widths.push(page.width);
     }
 
     if built.spent() {
@@ -1027,7 +1029,9 @@ fn compile_within(
     }
     drop(built);
     if context.item_notes.get() {
-        page_nodes.iter_mut().for_each(build::remove_item_notes);
+        for (page, width) in page_nodes.iter_mut().zip(page_widths) {
+            build::settle_item_notes(page, width.into());
+        }
     }
     context.report_unclamped();
     if context.floats && float::limit(&mut page_nodes) > 0 {
@@ -6413,6 +6417,87 @@ mod tests {
                     format!("<div style='{parent}'><p>a</p>{control} style='{style}'>{end}</div>");
                 assert_eq!(limit(&html), expected, "{html}");
             }
+        }
+    }
+
+    /// In a box as wide as its content a limit of 100% is none: there a control stands in a
+    /// track that goes from the least size of a widget to its own width.
+    #[test]
+    fn a_control_in_a_box_as_wide_as_its_content_shrinks_with_the_column() {
+        let body = |columns: &str, html: &str| {
+            compiled(&format!("<div style='{columns}'><p>a</p>{html}</div>")).0
+        };
+        fn tracks(body: &Value) -> Vec<&Value> {
+            all(body, &|node| {
+                node["properties"]["style"]["gridTemplateColumns"][0]
+                    .as_str()
+                    .is_some_and(|track| track.ends_with(", max-content)"))
+            })
+        }
+        let least = |track: &Value| {
+            let track = track["properties"]["style"]["gridTemplateColumns"][0].as_str();
+            let (_, least) = track.expect("track").split_once('(').expect("minmax");
+
+            least.split_once("pt").expect("points").0.parse::<f64>().expect("number")
+        };
+        let table = "<table><tr><td>n<td>CONTROL</table>";
+        let control = "<input name=q style='margin:3pt; float:left; break-before:column'>";
+
+        for html in [
+            table,
+            "<div style='display:grid; grid-template-columns:auto 1fr'><p>n</p>CONTROL</div>",
+            "<div style='float:left'><p>CONTROL</p></div>",
+            "<p>b <span style='display:inline-block'>CONTROL</span></p>",
+            "<table><tr><td><div style='display:flex'><p>n</p>CONTROL</div></table>",
+        ] {
+            for control in
+                ["<input name=q>", "<textarea name=q></textarea>", "<select name=q></select>"]
+            {
+                let html = html.replace("CONTROL", control);
+                let with = body("column-count:3", &html);
+                let found = tracks(&with);
+
+                assert_eq!(found.len(), 1, "{html}: {with}");
+                // Half of a column, which is 180.8 points at most, less the padding of a cell.
+                assert!((85.0..=90.4).contains(&least(found[0])), "{html}: {with}");
+                assert_eq!(found[0]["children"][0]["type"], "field", "{with}");
+                assert!(tracks(&body("", &html)).is_empty(), "{html}");
+                assert!(!with.to_string().contains("pj"), "{with}");
+            }
+        }
+        // What places the control is of the track.
+        let inner = "<div style='float:left; width:60pt'><div>CONTROL</div></div>";
+        let with = body("column-count:3", &inner.replace("CONTROL", control));
+        let track = tracks(&with)[0];
+
+        assert_eq!(track["properties"]["style"]["marginLeft"], 3.0, "{with}");
+        assert_eq!(track["properties"]["style"]["float"], "left", "{with}");
+        let field = &track["children"][0]["properties"];
+        assert!(field["style"].get("marginLeft").is_none() && field.get("break").is_none());
+
+        // With room for it beside a label it keeps its width, and it is never made wider.
+        let html = table.replace("CONTROL", "<input name=q>");
+        assert!(tracks(&body("column-count:2", &html)).is_empty());
+        let html =
+            "<div style='float:left; padding:0 60pt'><input name=q style='width:50pt'></div>";
+        let with = body("column-count:3", html);
+        assert_eq!(least(tracks(&with)[0]), 30.4);
+        // What is around the columns does not matter.
+        let around = "<div style='float:left; column-count:3'><p>a</p><input name=q></div>";
+        assert!(tracks(&body("", around)).is_empty());
+        for (html, control) in [
+            ("CONTROL", "<input name=q>"),
+            ("<div><p>CONTROL</p></div>", "<input name=q>"),
+            ("<div style='display:flex'><p>n</p>CONTROL</div>", "<input name=q>"),
+            (table, "<input type=checkbox name=q>"),
+            (table, "<input name=q style='width:100%'>"),
+            (table, "<input name=q style='height:50%'>"),
+            (table, "<input name=q style='max-width:90pt'>"),
+            (table, "<input name=q style='position:absolute; top:0; right:0'>"),
+            ("<div style='display:flex'>CONTROL</div>", "<input name=q style='flex:1'>"),
+        ] {
+            let html = html.replace("CONTROL", control);
+            assert!(tracks(&body("column-count:3", &html)).is_empty(), "{html}");
         }
     }
 }

@@ -595,8 +595,8 @@ pub(crate) fn report_page_break(side: &str, value: &str, diagnostics: &mut Diagn
     );
 }
 
-/// The native `columns` of a multi-column container, an `element` named so in what is reported. A value the engine does not take is
-/// clamped or left out, and reported.
+/// The native `columns` of a multi-column container. A value the engine does not take is clamped
+/// or left out, and reported under the name of the `element`.
 pub(crate) fn native(
     element: &str,
     style: &Computed,
