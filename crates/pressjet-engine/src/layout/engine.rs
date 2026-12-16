@@ -434,7 +434,7 @@ impl ChildScan {
     }
 
     /// How many leading children hold every pinned child.
-    fn pinned_end(self, children: usize) -> usize {
+    pub(super) fn pinned_end(self, children: usize) -> usize {
         children - self.after_pinned
     }
 }

@@ -120,6 +120,9 @@ pub(super) struct Above {
     /// The height that what repeats around the list takes from the next page as well: a header
     /// above it, a footer below it.
     pub(super) repeats: f32,
+    /// Whether every page the list goes on to plans its cut again, however little is left of it:
+    /// the list of the page itself, or of a box with a forced break in it, in such a list.
+    pub(super) again: bool,
 }
 
 /// The cut of one list of children: a fate for each child up to where the cut was decided.
@@ -147,6 +150,10 @@ pub(super) struct Plan {
     grid_cut: Option<GridCut>,
     /// Whether a forced break of an absolute box, or inside one, made the cut of a column.
     absolute_break: bool,
+    /// The height that every later page has for the list ([`Above::again`]), when it is planned
+    /// there again: an absolute box below that goes on to the page its offset falls on
+    /// ([`bring_up`]).
+    again: Option<f32>,
 }
 
 impl Plan {
@@ -699,6 +706,19 @@ fn place_in(view: &Node, pieces: Vec<Node>, column: f32, gap: f32) -> Vec<Node> 
 
 /// The cut inside a child, and whether text relaxed `orphans` and `widows` to find it.
 fn plan_split(child: &Node, height: f32, content_area: f32, above: Above) -> (Cut, bool) {
+    let above = Above { again: above.again && child.breaks_inside, ..above };
+    let mut split = plan_child(child, height, content_area, above);
+
+    if above.again
+        && let Cut::View { plan, .. } = &mut split.0
+    {
+        plan.again = Some(content_area - above.repeats);
+    }
+    split
+}
+
+/// [`plan_split`], but for what later pages do with the child.
+fn plan_child(child: &Node, height: f32, content_area: f32, above: Above) -> (Cut, bool) {
     match child.kind {
         Kind::Text => {
             let (kept, relaxed) = line_break(child, height, above.flow, above.in_columns);
@@ -977,8 +997,14 @@ fn plan_fits(
     above: Above,
     parent: Display,
 ) -> Plan {
-    let Above { flow: preceding_flow, content: content_before, in_columns, beside, mut repeats } =
-        above;
+    let Above {
+        flow: preceding_flow,
+        content: content_before,
+        in_columns,
+        beside,
+        mut repeats,
+        again,
+    } = above;
     let end = window_end.min(nodes.len());
     let mut plan = Plan::new();
     // A table's footer repeats under the last row that stays: the rows share what it leaves.
@@ -1010,6 +1036,7 @@ fn plan_fits(
         in_columns,
         beside: false,
         repeats,
+        again,
     };
     // The cells of a row with nothing to show that are to move on ([`shows_nothing`]), with the
     // cut that each gets when it keeps its place instead.
@@ -1772,9 +1799,114 @@ pub(super) fn reach(node: &Node) -> (f32, f32) {
     })
 }
 
+/// Where a page's cut falls in a list, for the absolute boxes below it ([`bring_up`]).
+#[derive(Clone, Copy)]
+struct Below {
+    /// Whether the list is that of the page itself, which is as tall on every page.
+    page: bool,
+    /// The cut, from the top of the list's box.
+    cut: f32,
+    /// The height of the list that this page uses up.
+    used: f32,
+}
+
+/// Raises the absolute boxes of a list that its cut moves on, and that are too low for any later
+/// page ([`Plan::again`]), by what this page uses up of the list: they go on to the page their
+/// offset falls on, as in Chromium. As far down as before they would come along to every page
+/// without end. Any other box keeps its place in the part that moves on. Returns the ids of the
+/// boxes it raised.
+fn bring_up(node: &mut Node, plan: &Plan, at: Below) -> Vec<u32> {
+    let mut raised = Vec::new();
+    let Some(room) = plan.again.filter(|_| at.used > 0.0) else { return raised };
+    let goes_on = |index: usize| {
+        plan.fates.get(index).is_none_or(|fate| !matches!(fate, Fate::Stays | Fate::Repeats))
+    };
+
+    for index in 0..node.child_scan.pinned_end(node.children.len()) {
+        let child = &node.children[index];
+        let whole = match plan.fates.get(index) {
+            None | Some(Fate::MovesOn { .. }) => true,
+            Some(Fate::Cut(cut)) => !kept_has_content(child, cut),
+            Some(_) => false,
+        };
+        if !child.style.absolute || child.is_fixed() || child.is_place_holder() || !whole {
+            continue;
+        }
+        let top = child.frame.top;
+        let border = if at.page { 0.0 } else { node.frame.border[TOP] };
+        let mut flow = (0..node.children.len()).filter(|index| flows(&node.children[*index]));
+        // Where a layout of the part that moves on would put it, by what its place depends on.
+        let next = match (child.style.inset[TOP], child.style.inset[BOTTOM]) {
+            (Some(Length::Points(_)), _) => top - border,
+            (Some(Length::Fraction(_)), _) | (_, Some(Length::Points(_) | Length::Fraction(_)))
+                if at.page =>
+            {
+                top
+            }
+            (Some(Length::Fraction(_)), _) => continue,
+            (_, Some(Length::Points(_))) if !has_set_height(node) && !flow.any(goes_on) => {
+                top - node.frame.height
+            }
+            (_, Some(Length::Points(_) | Length::Fraction(_))) => continue,
+            // In a box that is no block, its place without an offset does not follow the flow.
+            _ if !node.style.display.is_block()
+                || !flow.take_while(|before| *before < index).any(goes_on) =>
+            {
+                child.frame.margin[TOP] + if at.page { at.cut - at.used } else { 0.0 }
+            }
+            _ => continue,
+        };
+        if next + child.frame.height <= room || !comes_back(child, next, room) {
+            continue;
+        }
+        let child = &mut node.children[index];
+        child.style.inset[TOP] =
+            Some(Length::Points((top - at.used).max(at.cut - at.used) - child.frame.margin[TOP]));
+        child.style.inset[BOTTOM] = None;
+        child.measured = false;
+        raised.push(child.id);
+    }
+    raised
+}
+
+/// Whether an absolute box `top` points down a page with `room` points, with nothing before it,
+/// would move on from there as well, showing nothing.
+fn comes_back(child: &Node, top: f32, room: f32) -> bool {
+    if room <= top {
+        return true;
+    }
+    let mut alone = child.clone();
+    alone.frame.top = top;
+    let nodes = VecDeque::from([alone]);
+    let plan = plan_fits(room, room, &nodes, 1, Above::default(), Display::Block);
+
+    match plan.fates.first() {
+        Some(Fate::MovesOn { .. }) => true,
+        Some(Fate::Cut(cut)) => !kept_has_content(&nodes[0], cut),
+        _ => false,
+    }
+}
+
+/// Puts the boxes that [`bring_up`] raised before the others of a list that stacks, which their
+/// place does not depend on: the next page then places them also when its own cut comes before
+/// the end of the list. Returns the list's scan.
+fn put_first(node: &mut Node, raised: &[u32]) -> ChildScan {
+    if node.style.stacks() {
+        for id in raised.iter().rev() {
+            let found = node.children.iter().position(|child| child.id == *id);
+            if let Some(child) = found.and_then(|index| node.children.remove(index)) {
+                node.children.push_front(child);
+            }
+        }
+    }
+    ChildScan::of(&node.children, &node.style)
+}
+
 /// Carries a cut out on a view: its children divide by their own plan. Pagination lays both
 /// parts out again.
 fn cut_view(mut node: Node, available: f32, plan: Plan) -> (Node, Node) {
+    let place = Below { page: false, cut: available, used: available };
+    let raised = bring_up(&mut node, &plan, place);
     let children = std::mem::take(&mut node.children);
     let had_height = node.style.height.is_some();
     let remaining = node.frame.height - available;
@@ -1832,6 +1964,8 @@ fn cut_view(mut node: Node, available: f32, plan: Plan) -> (Node, Node) {
     node.children = moving;
     if let Some(cut) = grid_cut {
         super::grid::split(&mut staying, &mut node, cut);
+    } else if !raised.is_empty() {
+        scan = put_first(&mut node, &raised);
     }
     staying.child_scan = ChildScan::of(&staying.children, &staying.style);
     node.child_scan = scan;
@@ -2183,7 +2317,7 @@ fn plan_with_footnotes(
             bottom - top,
             &page.children,
             page.window_end,
-            Above::default(),
+            Above { again: true, ..Above::default() },
             page.style.display,
         );
         calls.clear();
@@ -2417,7 +2551,7 @@ fn paginate_untimed(
         let padding_bottom = page.frame.padding[BOTTOM];
         let wrap_area = height - padding_bottom;
         let content_area = height - padding_bottom - padding_top;
-        let (plan, area) = if let Some(template) = &template {
+        let (mut plan, area) = if let Some(template) = &template {
             plan_with_footnotes(&page, width, height, template)?
         } else {
             let plan = plan_cut(
@@ -2425,13 +2559,22 @@ fn paginate_untimed(
                 content_area,
                 &page.children,
                 page.window_end,
-                Above::default(),
+                Above { again: true, ..Above::default() },
                 page.style.display,
             );
             (plan, None)
         };
+        plan.again = Some(wrap_area);
+        let place = Below { page: true, cut: wrap_area, used: content_area };
+        let raised = bring_up(&mut page, &plan, place);
         let children = std::mem::take(&mut page.children);
-        let (staying, moving, scan) = apply_plan(&page.style, children, page.child_scan, plan);
+        let (staying, mut moving, mut scan) =
+            apply_plan(&page.style, children, page.child_scan, plan);
+        if !raised.is_empty() {
+            page.children = moving;
+            scan = put_first(&mut page, &raised);
+            moving = std::mem::take(&mut page.children);
+        }
         let mut current = page.clone();
 
         current.child_scan = ChildScan::of(&staying, &current.style);
@@ -6355,9 +6498,95 @@ mod tests {
         paginate(document.pages.into_iter().next().expect("one page"), 1, LIMITS.maximum_pages)
     }
 
+    /// An absolute box below the cut goes on to the page its offset falls on, instead of coming
+    /// along to every page as far down as before, until the page budget refused the document.
+    #[test]
+    fn an_absolute_box_below_the_page_goes_on_to_the_page_of_its_offset() {
+        let mark = |style: Value| absolute(style, vec![named_text("x", json!({}), "x")]);
+        let relative = |before: usize, style: Value, after: usize| {
+            let mut children = column_lines("a", before);
+            children.push(breaking("b", json!(true)));
+            children.extend(column_lines("c", after));
+            children.push(mark(style));
+            vec![node("view", json!({}), children)]
+        };
+        let top = |top: f64| json!({ "top": top });
+        // A page has 728 points for its content, below 32 of padding.
+        for (name, children, at) in [
+            ("after a forced break", relative(3, top(800.0), 3), (1, 104.0)),
+            ("two pages down", relative(3, top(1_500.0), 3), (2, 76.0)),
+            ("with content on three pages", relative(3, top(800.0), 100), (1, 104.0)),
+            ("a line that does not fit the foot", relative(3, top(722.0), 3), (1, 32.0)),
+            ("by its margin", relative(3, json!({ "marginTop": 800 }), 0), (1, 104.0)),
+            (
+                "by its margin, after the flow of a block",
+                {
+                    let mut children = relative(3, json!({ "marginTop": 800 }), 0);
+                    children[0]["properties"]["style"] = json!({ "display": "block" });
+                    children
+                },
+                (2, 115.0),
+            ),
+            (
+                "between rows of columns",
+                vec![columns_view(
+                    json!({ "count": 2 }),
+                    vec![
+                        mark(json!({ "marginTop": 900 })),
+                        node("view", json!({ "break": true }), vec![]),
+                        node("view", json!({ "columnSpan": "all" }), vec![]),
+                    ],
+                )],
+                (1, 204.0),
+            ),
+            ("from the bottom of its box", relative(3, json!({ "bottom": -800 }), 3), (2, 137.0)),
+            (
+                "below other content",
+                {
+                    let mut children = vec![filler(100.0)];
+                    children.extend(relative(3, top(800.0), 3));
+                    children
+                },
+                (1, 204.0),
+            ),
+            (
+                "on the page itself",
+                {
+                    let mut children = column_lines("a", 3);
+                    children.push(mark(top(800.0)));
+                    children.extend(column_lines("c", 100));
+                    children
+                },
+                (1, 72.0),
+            ),
+            (
+                "beside columns with a forced break",
+                {
+                    let mut lines = column_lines("a", 140);
+                    lines.push(breaking("b", json!(true)));
+                    let columns = columns_view(json!({ "count": 2 }), lines);
+                    vec![node("view", json!({}), vec![columns, mark(top(800.0))])]
+                },
+                (1, 104.0),
+            ),
+        ] {
+            let laid = try_pages(children).unwrap_or_else(|error| panic!("{name}: {error}"));
+            let found: Vec<(usize, f32)> = laid
+                .iter()
+                .enumerate()
+                .flat_map(|(page, laid)| {
+                    pieces(laid, "x").into_iter().map(move |(_, _, top)| (page, top))
+                })
+                .collect();
+            assert_eq!(found.len(), 1, "{name}: shown {found:?}");
+            assert_eq!(found[0].0, at.0, "{name}: {found:?}");
+            assert!((found[0].1 - at.1).abs() < 1.0, "{name}: {found:?}");
+        }
+    }
+
     /// Pages that use up nothing of a box come again until the page budget refuses the document:
-    /// rendered, it would miss what the box holds or repeat its edge. The same boxes are refused
-    /// among the parts a spanner divides columns into, which are on the page like any other.
+    /// rendered, it would repeat its edge. The same boxes are refused among the parts a spanner
+    /// divides columns into, which are on the page like any other.
     #[test]
     fn pages_that_use_up_nothing_are_refused() {
         let edge = |style: Value| node("view", json!({ "style": style }), vec![]);
@@ -6365,26 +6594,15 @@ mod tests {
         let spanner =
             |style: Value| node("view", json!({ "columnSpan": "all", "style": style }), vec![]);
         let tall = || edge(json!({ "paddingBottom": 900 }));
-        let low = || absolute(json!({ "top": 2000 }), vec![text("Low")]);
-        let pushed = || absolute(json!({ "marginTop": 900 }), vec![text("Low")]);
         let columns = |children: Vec<Value>| columns_view(json!({ "count": 2 }), children);
 
         for (name, children) in [
             ("padding", vec![tall(), text("x")]),
             ("border", vec![edge(json!({ "borderBottomWidth": 900 })), text("x")]),
             ("padding in a wrapper", vec![wrapped(vec![tall(), text("x")])]),
-            ("an absolute box below the page", vec![low(), text("x")]),
             (
                 "a spanner's padding",
                 vec![columns(vec![text("x"), spanner(json!({ "paddingBottom": 900 })), text("y")])],
-            ),
-            (
-                "an absolute box between rows of columns",
-                vec![columns(vec![
-                    pushed(),
-                    node("view", json!({ "break": true }), vec![]),
-                    spanner(json!({})),
-                ])],
             ),
         ] {
             let error = try_pages(children).err().unwrap_or_else(|| panic!("{name} renders"));
