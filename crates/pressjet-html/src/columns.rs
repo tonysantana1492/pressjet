@@ -59,17 +59,20 @@ pub(crate) struct Place {
     pub in_columns: bool,
     /// Whether it is directly in columns the engine lays out, where a block can span them.
     direct: bool,
+    /// Whether it is a note or in one, which holds lines of text and no boxes.
+    in_note: bool,
     /// Whether a block here spans the columns in CSS: only plain blocks stand between it and
     /// the container, which is not one laid out as one column.
     reaches: bool,
 }
 
 /// The place of every element, parents first as the elements are. `None` when the document has
-/// no multi-column container.
+/// no multi-column container. Columns in a note are left out, and reported.
 pub(crate) fn places(
     elements: &[Element],
     computed: &[Computed],
     declared: &[HashMap<String, Declared>],
+    diagnostics: &mut Diagnostics,
 ) -> Option<Vec<Place>> {
     if !elements.iter().zip(computed).any(|(element, style)| is_container(element, style)) {
         return None;
@@ -91,12 +94,25 @@ pub(crate) fn places(
             Container::Nested => false,
             Container::None => place.reaches && is_plain(&computed[parent], &declared[parent]),
         });
+        let in_note = is_note(style) || parent.is_some_and(|(_, place)| place.in_note);
         let container = match is_container(element, style) {
             false => Container::None,
+            true if in_note => {
+                diagnostics.warn(
+                    "ignored_css",
+                    format!(
+                        "the columns of <{}> are in a footnote or an endnote, which holds only \
+                         lines of text, and are ignored",
+                        element.name
+                    ),
+                    "Put the columns outside the note.",
+                );
+                Container::None
+            }
             true if inside => Container::Nested,
             true => Container::Columns,
         };
-        places.push(Place { container, inside, in_columns, direct, reaches });
+        places.push(Place { container, inside, in_columns, direct, in_note, reaches });
     }
 
     Some(places)
@@ -119,7 +135,6 @@ fn is_container(element: &Element, style: &Computed) -> bool {
                     | "table-caption"
             )
         )
-        && !matches!(style.get("float"), Some("footnote" | "endnote"))
         && !element.is_image()
         && !element.is_chart()
         && field_kind(element).is_none()
@@ -134,9 +149,13 @@ fn is_plain(style: &Computed, declared: &HashMap<String, Declared>) -> bool {
         && !float::makes_context(style, declared)
 }
 
+fn is_note(style: &Computed) -> bool {
+    matches!(style.get("float"), Some("footnote" | "endnote"))
+}
+
 fn is_out_of_flow(style: &Computed) -> bool {
     float::side(style).is_some()
-        || matches!(style.get("float"), Some("footnote" | "endnote"))
+        || is_note(style)
         || style.get("position").is_some_and(|position| {
             matches!(position, "absolute" | "fixed") || position.starts_with("running(")
         })

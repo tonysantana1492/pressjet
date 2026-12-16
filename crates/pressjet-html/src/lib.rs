@@ -816,7 +816,7 @@ fn compile_within(
         }
     }
     let floats = float::any(&computed);
-    let places = columns::places(&elements, &computed, &declared);
+    let places = columns::places(&elements, &computed, &declared, &mut diagnostics);
     let contexts: Vec<bool> = computed
         .iter()
         .zip(&declared)
@@ -5431,6 +5431,44 @@ mod tests {
                 all(&body, &|node| node["properties"].get("break").is_some()).is_empty(),
                 "{html}: {body}"
             );
+        }
+    }
+
+    /// A note holds lines of text and no boxes: columns in one, or on it, are left out.
+    #[test]
+    fn columns_in_a_note_are_ignored_and_reported() {
+        for (note, named) in [
+            ("<b style='float:footnote; display:block; column-count:2'>N</b>", "<b>"),
+            (
+                "<b style='float:footnote'>n <i style='display:inline-block; column-count:2'>N</i></b>",
+                "<i>",
+            ),
+            (
+                "<b style='float:endnote'><u><i style='display:inline-block; columns:60pt'>N</i></u></b>",
+                "<i>",
+            ),
+            ("<div style='float:footnote'><p style='column-count:2'>N</p></div>", "<p>"),
+        ] {
+            for html in
+                [format!("<p>a{note}</p>"), format!("<div style='column-count:2'>a{note}</div>")]
+            {
+                let (body, codes) = compiled(&html);
+                let columns = all(&body, &|node| node["properties"].get("columns").is_some());
+                let views = all(&body, &|node| {
+                    node["type"] == "view" && node.to_string().contains("\"N\"")
+                });
+
+                assert_eq!(columns.len(), usize::from(html.starts_with("<div style")), "{body}");
+                assert!(
+                    views.iter().all(|view| view.to_string().contains("footnoteCall")),
+                    "a box in a note: {body}"
+                );
+                assert_eq!(codes.len(), 1, "{html}: {codes:?}");
+                assert!(
+                    codes[0].starts_with("ignored_css: ") && codes[0].contains(named),
+                    "{html}: {codes:?}"
+                );
+            }
         }
     }
 

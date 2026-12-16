@@ -255,6 +255,8 @@ What the columns do not do is reported:
 - A block with `column-span: all` inside another box of the columns stays in its column, where a
   browser spans it out of plain blocks (`html-multicol-span-nested` names it). Make it a direct
   child of the element that has the columns.
+- Columns on a footnote or an endnote, or inside one, are ignored (`ignored_css`): a note holds
+  only lines of text.
 - `ignored_css` reports a `column-count` above 32 (laid out as 32), a percentage `column-gap`
   (read as one em), a `double`, `groove`, `ridge`, `inset` or `outset` rule (drawn solid), and a
   value with `calc()` or a unit the compiler does not read (`vw`, say).
