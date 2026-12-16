@@ -5817,6 +5817,21 @@ mod tests {
         assert_eq!(text_with(&body, "c")["properties"]["break"], true);
         assert!(codes.is_empty(), "{codes:?}");
 
+        // It keeps the text style of the boxes it leaves.
+        let (body, _) = compiled(
+            "<div style='column-count:2; color:blue'><p>a</p><div style='color:red; \
+             font-size:20pt; text-align:center'><p style='position:fixed; bottom:0; left:0'>X</p>\
+             <p style='position:absolute; top:0; right:0'>Y</p></div></div>",
+        );
+        for text in ["X", "Y"] {
+            let style = &text_with(&body, text)["properties"]["style"];
+            assert_eq!(
+                (&style["color"], &style["fontSize"], &style["textAlign"]),
+                (&json!("red"), &json!(20.0), &json!("center")),
+                "{body}"
+            );
+        }
+
         // The first box of the columns has its static position at their corner.
         let (body, codes) = compiled(
             "<div style='column-count:2'><div style='position:fixed; bottom:0'>X</div><p>a</p></div>",

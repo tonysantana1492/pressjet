@@ -3196,7 +3196,7 @@ impl<'a> Context<'a> {
     }
 
     /// Takes a positioned box out of the columns it belongs outside of, or reports it.
-    fn leave_columns(&mut self, index: usize, value: Value) -> Option<Value> {
+    fn leave_columns(&mut self, index: usize, mut value: Value) -> Option<Value> {
         let style = &self.computed[index];
 
         match self.place(index).position {
@@ -3206,6 +3206,25 @@ impl<'a> Context<'a> {
                     && self.initial_absolute_position(index).is_some();
 
                 if !on_first_page && let Some(left) = self.left_columns.last_mut() {
+                    // It inherits from the box that has the columns now, and keeps the text
+                    // style of the boxes in between.
+                    let columns = std::iter::successors(self.elements[index].parent, |&parent| {
+                        self.elements[parent].parent
+                    })
+                    .find(|&parent| {
+                        self.places
+                            .is_some_and(|places| places[parent].container == Container::Columns)
+                    });
+                    let mut native =
+                        Native { style: Map::new(), computed: style, root_size: self.root_size };
+                    text_style(style, columns.map(|index| &self.computed[index]), &mut native);
+                    if let Some(own) =
+                        value["properties"].get_mut("style").and_then(Value::as_object_mut)
+                    {
+                        for (key, inherited) in native.style {
+                            own.entry(key).or_insert(inherited);
+                        }
+                    }
                     left.push((columns::goes_first(style), value));
                     return None;
                 }
