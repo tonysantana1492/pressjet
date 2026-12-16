@@ -188,12 +188,18 @@ impl Plan {
 
     /// Whether some content that flows in a list of children stays on this page.
     pub(super) fn keeps_content(&self, nodes: &VecDeque<Node>) -> bool {
+        // What is left of a text with a set height has no line, but takes its room.
+        fn takes_room(child: &Node) -> bool {
+            child.lines.is_empty() && child.style.height.is_some() && child.frame.height > 0.0
+        }
         fn kept(fate: &Fate, child: &Node) -> bool {
             flows(child)
                 && match fate {
-                    Fate::Stays => has_content(child),
+                    Fate::Stays => {
+                        has_content(child) || (child.kind == Kind::Text && takes_room(child))
+                    }
                     Fate::Repeats | Fate::MovesOn { .. } => false,
-                    Fate::Cut(Cut::Text { kept }) => *kept > 0,
+                    Fate::Cut(Cut::Text { kept }) => *kept > 0 || takes_room(child),
                     Fate::Cut(Cut::Columns(cut)) => !cut.pieces.is_empty(),
                     // Of a view with nothing in it that flows, the cut divides the box itself.
                     Fate::Cut(Cut::View { plan, .. }) => {
@@ -1623,10 +1629,15 @@ fn rebase_rest(
         let starts = match shape {
             // A text cut after all its lines (a grid item stretched past them) leaves nothing
             // but its box below the cut: that part starts there.
-            Shape::Text { top, .. } if child.lines.is_empty() => {
-                let bottom = top + child.frame.height;
+            Shape::Text { top, kept, .. } if child.lines.is_empty() => {
+                let sized = child.style.height.is_some();
+                let bottom = top + child.frame.height + if sized { *kept } else { 0.0 };
                 child.frame.top = available.min(bottom);
                 child.frame.height = bottom - child.frame.top;
+                // The next page lays it out with what is left of its height.
+                if sized {
+                    child.style.height = Some(Length::Points(child.frame.height));
+                }
                 child.frame.padding[TOP] = 0.0;
                 child.frame.border[TOP] = 0.0;
                 child.frame.top
@@ -6496,6 +6507,33 @@ mod tests {
             .expect("a valid layout");
 
         paginate(document.pages.into_iter().next().expect("one page"), 1, LIMITS.maximum_pages)
+    }
+
+    /// What a cut leaves of a text with a set height, as HTML makes of a `<div>` with one, may
+    /// hold no line: it still takes its height, and the block after it goes on to a column with
+    /// room for it.
+    #[test]
+    fn the_rest_of_a_text_with_a_height_takes_room_in_a_column() {
+        for count in [1, 2, 3] {
+            for height in [300, 500, 1_000, 2_500] {
+                for block in [200, 500, 700] {
+                    let sized = named_text("a", json!({ "height": height }), "x");
+                    let style = json!({ "height": block });
+                    let uncut =
+                        node("view", json!({ "id": "u", "wrap": false, "style": style }), vec![]);
+                    let columns = columns_view(json!({ "count": count }), vec![sized, uncut]);
+                    let laid = pages(vec![filler(600.0), columns]);
+                    let found: Vec<f32> = laid
+                        .iter()
+                        .flat_map(|page| pieces(page, "u").into_iter().map(|(_, _, top)| top))
+                        .collect();
+
+                    let name = format!("{count} columns, {height} and {block}");
+                    assert_eq!(found.len(), 1, "{name}");
+                    assert!(found[0] + block as f32 <= 761.0, "{name}: at {}", found[0]);
+                }
+            }
+        }
     }
 
     /// An absolute box below the cut goes on to the page its offset falls on, instead of coming
