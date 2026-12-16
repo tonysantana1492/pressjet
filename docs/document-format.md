@@ -318,7 +318,7 @@ default; a page without room for that height fills them instead. A block in the 
 `columnSpan` stays a number of columns. Columns do not nest: a `columns` view inside another is
 refused. Columns taller than the room left on a page fill it and go on in a new row of columns on
 the next page, where the last row is balanced; `break` (see above) starts the next column, or with
-`"page"` the next page. A block that has to stay
+`"page"` the next page, and the top margin of the block after it is kept. A block that has to stay
 whole (`wrap: false`, `keepTogether`, the `orphans` and `widows` of a text, a `keepWithNext` heading
 with its block) and does not fit the columns a page has left, but fits a column of the next page,
 goes on there with all that follows it, and the columns after it on this page stay empty, as in

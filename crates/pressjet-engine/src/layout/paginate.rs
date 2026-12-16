@@ -50,6 +50,8 @@ use crate::layout::tree::{Kind, Node, PageSource, Renumbered, no_bands};
 const SAFETY_THRESHOLD: f32 = 0.001;
 /// How far a last line kept whole may reach into the bottom edge it sits on, beyond that edge.
 const EDGE_SLACK: f32 = 1.0;
+/// How far from an edge the rounding of sums may leave a frame that is at it.
+const ROUNDING: f32 = 0.001;
 const DEFAULT_WIDOWS: usize = 2;
 const DEFAULT_ORPHANS: usize = 2;
 
@@ -1602,6 +1604,10 @@ fn rebase_rest(
                 }
                 starts
             }
+            // The margin after a forced break is kept, as at the top of a page.
+            Shape::MovesOn if stacks && flows(child) && starts_with_forced_break(child) => {
+                child.frame.top - margin_above(child).max(0.0)
+            }
             Shape::Stays | Shape::Repeats | Shape::MovesOn => child.frame.top,
         };
         if child.style.absolute {
@@ -1665,6 +1671,26 @@ fn rebase_rest(
     }
 
     (top + shift, growth)
+}
+
+/// The top margin of a laid-out node, with those of its first descendants that collapse through
+/// its top edge: they stand above its frame.
+fn margin_above(node: &Node) -> f32 {
+    let (mut most, mut least) = (0.0_f32, 0.0_f32);
+    let mut node = Some(node);
+
+    while let Some(inner) = node {
+        most = most.max(inner.frame.margin[TOP]);
+        least = least.min(inner.frame.margin[TOP]);
+        let open = inner.kind == Kind::View
+            && inner.style.stacks()
+            && inner.frame.padding[TOP] + inner.frame.border[TOP] == 0.0;
+        // A margin that does not collapse with the node's is inside it, above the child.
+        node = (inner.children.iter().find(|child| flows(child)))
+            .filter(|child| open && child.frame.top.abs() < ROUNDING);
+    }
+
+    most + least
 }
 
 /// Leaves a box that holds nothing that flows, cut through its bottom padding or border, only
@@ -7698,5 +7724,78 @@ mod tests {
         // No page holds the 70 lines that have to stay together: it is filled, and cut where it
         // ends.
         assert_eq!(lines(2, rules(70, 1), 80, 0.0), [[66, 14]]);
+    }
+
+    /// The top margin of a block after a forced break of the column is kept, as after one of the
+    /// page; after any other end of a column it is dropped.
+    #[test]
+    fn a_margin_after_a_forced_column_break_is_kept() {
+        let broken = |margin: Value| {
+            let mut text = block_of("b", 2, json!({ "break": true }));
+            text["properties"]["style"]["marginTop"] = margin;
+            text
+        };
+        let inside =
+            |style: Value, text: Value| node("view", json!({ "style": style }), vec![text]);
+        let block = |margin: f32| json!({ "display": "block", "marginTop": margin });
+        let before = || block_of("a", 1, json!({ "style": { "marginBottom": 6 } }));
+
+        for (name, text, kept) in [
+            ("its own", broken(json!(10)), 10.0),
+            ("none", broken(json!(0)), 0.0),
+            ("in a block", inside(block(0.0), broken(json!(10))), 10.0),
+            ("under that of its block", inside(block(4.0), broken(json!(10))), 14.0),
+            (
+                "under a padding",
+                inside(
+                    json!({ "display": "block", "marginTop": 3, "paddingTop": 5 }),
+                    broken(json!(10)),
+                ),
+                18.0,
+            ),
+            (
+                "in a block that goes on",
+                node(
+                    "view",
+                    json!({ "style": { "display": "block" } }),
+                    vec![block_of("d", 1, json!({})), broken(json!(10))],
+                ),
+                10.0,
+            ),
+        ] {
+            let columns = |content: Vec<Value>| {
+                node(
+                    "view",
+                    json!({ "id": "cols", "columns": { "count": 2, "gap": 20 },
+                    "style": { "display": "block" } }),
+                    content,
+                )
+            };
+            let laid = pages(vec![columns(vec![before(), text.clone()])]);
+            let spots = column_spots(&laid, "b");
+            assert_eq!(spots.len(), 1, "{name}: {spots:?}");
+            assert_eq!((spots[0].0, spots[0].1), (0, 1), "{name}: {spots:?}");
+            assert!((spots[0].2 - 32.0 - kept).abs() < 0.02, "{name}: {spots:?}");
+            // The columns are as high as the margin and the text, but for balancing's precision.
+            let (_, _, top, bottom) = column_spots(&laid, "cols")[0];
+            let high = (kept + 22.0_f32).max(11.0);
+            assert!((bottom - top - high).abs() < 0.51, "{name}: {top} to {bottom}");
+
+            // The break of the last column starts the next page: the margin is as there.
+            let mut content = vec![before(), block_of("e", 1, json!({ "break": true }))];
+            content.push(text);
+            let laid = pages(vec![columns(content)]);
+            let spots = column_spots(&laid, "b");
+            assert_eq!(spots.len(), 1, "{name}, next page: {spots:?}");
+            assert_eq!((spots[0].0, spots[0].1), (1, 0), "{name}, next page: {spots:?}");
+            assert!((spots[0].2 - 32.0 - kept).abs() < 0.02, "{name}, next page: {spots:?}");
+        }
+
+        // 66 lines fill a column: no break is forced before the text, and its margin is dropped.
+        let mut content = column_lines("l", 66);
+        content.push(block_of("b", 100, json!({ "style": { "marginTop": 10 } })));
+        let laid = pages(vec![columns_view(json!({ "count": 2, "gap": 20 }), content)]);
+        assert_eq!(column_spots(&laid, "b")[0].1, 1);
+        assert!((column_spots(&laid, "b")[0].2 - 32.0).abs() < 0.02);
     }
 }
