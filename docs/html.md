@@ -285,7 +285,10 @@ What the columns do not do is reported:
   in a system color such as `CanvasText` (drawn in the text's color), and a value with `calc()` or
   a unit the compiler does not read (`vw`, say).
 
-A `column-width` so narrow that more than 32 columns fit makes 32, which is not reported.
+A `column-width` so narrow that more than 32 columns fit makes 32, which is not reported. Nor is
+this: a text field, a text area or a list in the flow of a column is at most as wide as the column,
+unless it has a `max-width`. A browser lets it cover the next column or leave the page, where a PDF
+field cannot be.
 `column-fill: auto` fills the first column first when the element has a `height`, a list item or a
 caption too. Without one the columns that fit the page are balanced, where Chromium fills them to
 the foot of the page, and on a table cell, whose height is only its least, they are always
