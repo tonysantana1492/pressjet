@@ -1801,16 +1801,25 @@ pub(super) fn goes_on(nodes: &VecDeque<Node>) -> bool {
 /// The content of a view is looked for inside it, at any depth: a block that may not be cut,
 /// kept whole where a cut ends its parent, reaches past that parent's frame.
 pub(super) fn reach(node: &Node) -> (f32, f32) {
-    node.children.iter().filter(|child| flows(child)).fold((0.0, 0.0), |(content, edge), child| {
-        let bottom = child.frame.top + child.frame.height;
-        // Rows joined by spans stay whole, with the padding of their cells.
-        let foot = if child.table_grid.is_some() { 0.0 } else { trailing_edge(child) };
-        let inside = match child.kind {
-            Kind::View if !child.children.is_empty() => child.frame.top + reach(child).0,
-            _ => 0.0,
-        };
-        (content.max(bottom - foot).max(inside), edge.max(bottom))
-    })
+    let (content, edge) = node.children.iter().filter(|child| flows(child)).fold(
+        (0.0, 0.0),
+        |(content, edge), child| {
+            let bottom = child.frame.top + child.frame.height;
+            // Rows joined by spans stay whole, with the padding of their cells.
+            let foot = if child.table_grid.is_some() { 0.0 } else { trailing_edge(child) };
+            let inside = match child.kind {
+                Kind::View if !child.children.is_empty() => child.frame.top + reach(child).0,
+                _ => 0.0,
+            };
+            (f32::max(content, bottom - foot).max(inside), f32::max(edge, bottom))
+        },
+    );
+
+    // A table's footer comes under the last row.
+    match foot_rows(&node.children) {
+        (_, foot) if foot > 0.0 => (edge + foot, edge + foot),
+        _ => (content, edge),
+    }
 }
 
 /// Where a page's cut falls in a list, for the absolute boxes below it ([`bring_up`]).
@@ -8078,6 +8087,45 @@ mod tests {
                         let spots = page_spots(&laid, &format!("group{group}"));
                         assert_eq!(spots.len(), 1, "{name}: {spots:?}");
                         assert!(spots[0].2 <= 760.01, "{name}: {spots:?}");
+                    }
+                }
+            }
+        }
+    }
+
+    /// Balanced columns are high enough for a table's footer under the block that ends its last
+    /// one: a footer whose cells make a grid of their own refused the document where it passed
+    /// the foot of the page.
+    #[test]
+    fn balanced_columns_hold_the_footer_of_a_table() {
+        let cell = |content: &str| {
+            let style = json!({ "paddingTop": 4, "paddingBottom": 4 });
+            node("view", json!({ "role": "cell", "style": style }), vec![text(content)])
+        };
+        let row = |content: &str| node("view", json!({ "role": "row" }), vec![cell(content)]);
+        for before in [0, 1, 2] {
+            for grid in [false, true] {
+                for step in 0..60 {
+                    let used = 728.0 - step as f32 * 2.0;
+                    let name = format!("{before} lines, {used} points down, a grid: {grid}");
+                    let mut foot = json!({ "id": "foot", "wrap": false, "repeatAtFoot": true });
+                    if grid {
+                        foot["tableColumns"] = json!([1]);
+                    }
+                    let kept = json!({ "id": "kept", "wrap": false });
+                    let table = vec![
+                        node("view", kept, vec![row("a"), row("b")]),
+                        node("view", foot, vec![row("F")]),
+                    ];
+                    let mut content = column_lines("p", before);
+                    content.push(node("view", json!({}), table));
+                    let columns = columns_view(json!({ "count": 2, "gap": 12 }), content);
+                    let mut laid = pages(vec![filler(used), columns]);
+
+                    number_pages(&mut laid).unwrap_or_else(|error| panic!("{name}: {error}"));
+                    assert_eq!(page_spots(&laid, "kept").len(), 1, "{name}");
+                    for spot in page_spots(&laid, "foot") {
+                        assert!(spot.2 <= 760.01, "{name}: the footer at {spot:?}");
                     }
                 }
             }
