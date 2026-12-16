@@ -626,15 +626,16 @@ fn overflows_columns(view: &Node) -> bool {
 }
 
 /// Whether the columns a pass balanced are no taller than those filled to the room a page's cut
-/// leaves them, but for balancing's precision.
+/// leaves them, but for balancing's precision. Rows joined by spans may not pass the room at all:
+/// the document is refused for a group that passes its page ([`check_table_grid_fits`]).
 fn balanced_within(view: &Node, cut: &ColumnsCut) -> bool {
     let room = cut.available - view.frame.padding[TOP] - view.frame.border[TOP];
 
     !view.children.is_empty()
-        && view
-            .children
-            .iter()
-            .all(|column| column.frame.height <= room + super::columns::PRECISION + EDGE_SLACK)
+        && view.children.iter().all(|column| {
+            column.frame.height <= room + super::columns::PRECISION + EDGE_SLACK
+                && check_table_grid_fits(column, -column.frame.top, room).is_ok()
+        })
 }
 
 fn has_set_height(node: &Node) -> bool {
@@ -7923,6 +7924,32 @@ mod tests {
         }
 
         node("view", json!({ "style": { "display": "block" } }), children)
+    }
+
+    /// A table kept together that is taller than a page by less than balancing's slack is cut
+    /// between its groups of joined rows, like any taller one: no group passes the page.
+    #[test]
+    fn a_kept_table_a_little_taller_than_a_page_is_cut_between_its_joined_rows() {
+        for step in 0..=12 {
+            let over = step as f32 * 0.25;
+            let mut table = joined_rows(2, (728.0 + over - 13.0) / 6.0, true);
+            table["properties"]["keepTogether"] = json!(true);
+            let empty = node("view", json!({ "break": true }), vec![]);
+            let content =
+                vec![named_text("a", json!({}), "a"), breaking("b", json!(true)), empty, table];
+            let columns = columns_view(json!({ "count": 2 }), content);
+            let page = node(
+                "page",
+                json!({ "size": "LETTER", "style": { "padding": 32, "display": "block" } }),
+                vec![columns],
+            );
+            let document = build(Some(&node("document", json!({}), vec![page])), &LIMITS, None)
+                .expect("a valid layout");
+            let source = document.pages.into_iter().next().expect("one page");
+            let mut laid = paginate(source, 1, LIMITS.maximum_pages).expect("pages");
+
+            number_pages(&mut laid).unwrap_or_else(|error| panic!("{over} over: {error}"));
+        }
     }
 
     /// Rows joined by a cell that spans them move on to a column that holds them, wherever on
