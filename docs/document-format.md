@@ -332,8 +332,19 @@ does not fit columns of a set `height` goes on in more columns to the right of t
 What the columns copy counts toward the document's node limit with the nodes it was written
 with: the boxes divided between them, and the `fixed` rows repeated in each, on all the pages
 together, where a text, drawing or barcode counts one node more for every 64 glyphs, path
-segments or modules, and each run of one style in a line as 8 glyphs more. A document that needs more is refused with `limit_exceeded`. A document
-without `columns` renders as before.
+segments or modules, and each run of one style in a line as 8 glyphs more. A document that needs
+more is refused with `limit_exceeded`.
+
+On a page with columns in its flow, an absolute box placed below the foot of the page goes on to
+the page its offset falls on, as in Chromium. Only pages with columns do this: on any other, keep
+the box within the page. The notes of footnotes called in columns stand at the foot of the page, as
+wide as the page, below all its columns; [Generated page content](#generated-page-content) tells
+which notes a page refuses.
+
+A document without `columns` renders as it did before they were added, except for rows of texts of
+different lengths, which are now cut across pages through every cell. An empty `text` keeps its
+place in such a row, so give each cell a `width` or `flex: 1`: beside a long text with neither, the
+other cells may become very narrow or pass the edge of the page.
 
 **Box.** `width`, `height`, `minWidth`, `minHeight`, `maxWidth`, `maxHeight`, `padding*`,
 `margin*` (`padding: "8 16"` follows CSS: top/bottom then left/right; `paddingVertical`,
@@ -530,6 +541,13 @@ same engine. See [HTML](html.md) for what the compiler reads.
   call's text in that property and one body `text` node in its children.
   Use `footnoteBlock: true` to keep the citing block together. Use
   `role: "note"` on the body for tagged PDFs.
+- A note stands on the page of its call, in columns too: a page ends before the first line whose
+  note has no room below it, and that line starts the next page. A text note taller than a page
+  goes on, on pages of its own, when it is the only note called on its page. The document is
+  refused with `invalid_document`, "A footnote and its citation do not fit together on a page",
+  when a page would have to end before its first call: the notes called by what would fill the
+  page are together about as tall as the page, or the first line calls more than fits below it.
+  Use fewer or shorter notes, or start a new page between them.
 
 A page can set `pageReset` to initialize the logical page counter. Its
 `pageGeometry` overrides can change physical dimensions and padding

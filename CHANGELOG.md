@@ -81,7 +81,8 @@ All notable changes are listed here. The format follows
   starts a new page; elsewhere it is the same as `true`. The boxes divided between columns and the
   rows repeated in each count toward the document's node limit. In a page with columns in its flow,
   an absolute box placed below the foot of the page goes on to the page its offset falls on, as in
-  Chromium. Native documents without the property render as before.
+  Chromium. Native documents without the property render as before, except for the rows of texts
+  under Fixed.
 - HTML multi-column layout: `column-count`, `column-width`, `columns`, `column-gap`,
   `column-rule`, `column-fill` and `column-span: all`, with their `-webkit-` names, compile to
   the native columns, and `break-before`, `break-after` and `break-inside` take `column` and
@@ -127,7 +128,13 @@ All notable changes are listed here. The format follows
   text with no lines left, or an empty one, beside a longer text no longer stops the cut, which
   refused the document with "PDF page budget exceeded" or left the longer text out until the
   others had ended, after a gap or an empty page; and a forced break in a cell beside one falls
-  once. Some native rows that did render change: their text moves up to the page where it fits.
+  once. Some native rows that did render change: their text moves up to the page where it fits,
+  and an empty text cell keeps its place in its row. Where a long text beside it has neither
+  `width` nor `flex`, the text takes the room it asks for, and the cells beside it may become very
+  narrow or pass the edge of the page: give each cell of such a row a `width`, or `flex: 1` to
+  share the row.
+- A native footnote call without `footnoteBlock` stays inline with its text, and an `svg` node
+  without a `src` string is refused with `invalid_document`.
 - In HTML without a doctype, a box that makes a formatting context of its own (columns,
   `column-span: all`, or an `overflow-x` or `overflow-y` that hides or scrolls) keeps the default
   margins of its first and last children when it comes first or last in the body or in a table

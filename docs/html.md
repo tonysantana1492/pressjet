@@ -341,8 +341,11 @@ An in-flow footnote has a numbered call and a body at the bottom of the page. Us
 `::footnote-call` and `::footnote-marker` with quoted text and `counter(footnote)` to format
 the markers. The default placement moves the citation line when needed.
 Use `footnote-policy: block` to move the citing text block as a unit when possible.
-Long text notes can continue on a dedicated page. Keep note bodies to inline text and
-links. The footnote area supports a top border and vertical padding.
+A text note taller than a page goes on, on pages of its own, when it is the only note called on
+its page. Notes that cannot share a page with their calls refuse the document
+(`invalid_document`), in columns too: [when](document-format.md#generated-page-content). Shorten
+them, or use endnotes. Keep note bodies to inline text and links. The footnote area supports a top
+border and vertical padding.
 
 Use `position: running(name)` with `element(name, first)`, `start`, `last`, or
 `first-except` to update styled artwork and text in a margin. The renderer selects
