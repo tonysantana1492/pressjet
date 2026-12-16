@@ -120,8 +120,9 @@ pub(super) struct Above {
     /// The height that what repeats around the list takes from the next page as well: a header
     /// above it, a footer below it.
     pub(super) repeats: f32,
-    /// Whether every page the list goes on to plans its cut again, however little is left of it:
-    /// the list of the page itself, or of a box with a forced break in it, in such a list.
+    /// Whether the flow of the page holds columns, and every page the list goes on to plans its
+    /// cut again, however little is left of it: the list of the page itself, or of a box with a
+    /// forced break in it, in such a list.
     pub(super) again: bool,
 }
 
@@ -595,6 +596,14 @@ fn foot_rows(nodes: &VecDeque<Node>) -> (usize, f32) {
     (start, nodes.range(start..).map(|node| node.frame.height).sum())
 }
 
+/// [`foot_rows`] of a list in columns: with the margins above the rows, such as the spacing of a
+/// table's borders, which takes room as well.
+fn foot_rows_in_columns(nodes: &VecDeque<Node>) -> (usize, f32) {
+    let (start, height) = foot_rows(nodes);
+
+    (start, height + nodes.range(start..).map(|node| node.frame.margin[TOP]).sum::<f32>())
+}
+
 /// Whether the node starts the next page before anything of it is placed: a forced `break`, or a
 /// node that may not split and does not fit. A margin that does not fit never moves a node: as in
 /// CSS, a margin that meets a page break is dropped. `content_before` says whether content that
@@ -1016,7 +1025,8 @@ fn plan_fits(
     let mut plan = Plan::new();
     // A table's footer repeats under the last row that stays: the rows share what it leaves.
     // Every pass lays the footer out, also when the window ends before it.
-    let (foot, foot_height) = foot_rows(nodes);
+    let (foot, foot_height) =
+        if in_columns { foot_rows_in_columns(nodes) } else { foot_rows(nodes) };
     let height = height - foot_height;
     repeats += foot_height;
     let foot_after_window = if foot >= end { foot } else { nodes.len() };
@@ -1801,14 +1811,36 @@ pub(super) fn goes_on(nodes: &VecDeque<Node>) -> bool {
 /// The content of a view is looked for inside it, at any depth: a block that may not be cut,
 /// kept whole where a cut ends its parent, reaches past that parent's frame.
 pub(super) fn reach(node: &Node) -> (f32, f32) {
-    node.children.iter().filter(|child| flows(child)).fold((0.0, 0.0), |(content, edge), child| {
-        let bottom = child.frame.top + child.frame.height;
-        let inside = match child.kind {
-            Kind::View if !child.children.is_empty() => child.frame.top + reach(child).0,
-            _ => 0.0,
-        };
-        (content.max(bottom - trailing_edge(child)).max(inside), edge.max(bottom))
-    })
+    let (content, edge) = node.children.iter().filter(|child| flows(child)).fold(
+        (0.0, 0.0),
+        |(content, edge), child| {
+            let bottom = child.frame.top + child.frame.height;
+            // Rows joined by spans stay whole, with the padding of their cells.
+            let foot = if child.table_grid.is_some() { 0.0 } else { trailing_edge(child) };
+            let inside = match child.kind {
+                Kind::View if !child.children.is_empty() => child.frame.top + reach(child).0,
+                _ => 0.0,
+            };
+            (f32::max(content, bottom - foot).max(inside), f32::max(edge, bottom))
+        },
+    );
+
+    // A table's footer comes under the last row.
+    match foot_rows_in_columns(&node.children) {
+        (_, foot) if foot > 0.0 => (edge + foot, edge + foot),
+        _ => (content, edge),
+    }
+}
+
+#[cfg(test)]
+thread_local! {
+    /// How many children [`bring_up`] and [`put_first`] looked at.
+    static RAISING_STEPS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+fn count_step() {
+    #[cfg(test)]
+    RAISING_STEPS.with(|steps| steps.set(steps.get() + 1));
 }
 
 /// Where a page's cut falls in a list, for the absolute boxes below it ([`bring_up`]).
@@ -1830,11 +1862,15 @@ struct Below {
 fn bring_up(node: &mut Node, plan: &Plan, at: Below) -> Vec<u32> {
     let mut raised = Vec::new();
     let Some((room, area)) = plan.again.filter(|_| at.used > 0.0) else { return raised };
-    let goes_on = |index: usize| {
-        plan.fates.get(index).is_none_or(|fate| !matches!(fate, Fate::Stays | Fate::Repeats))
-    };
+    // The first child in the flow that goes on, if any does.
+    let first_moving = (0..node.children.len()).find(|index| {
+        count_step();
+        flows(&node.children[*index])
+            && !matches!(plan.fates.get(*index), Some(Fate::Stays | Fate::Repeats))
+    });
 
     for index in 0..node.child_scan.pinned_end(node.children.len()) {
+        count_step();
         let child = &node.children[index];
         let whole = match plan.fates.get(index) {
             None | Some(Fate::MovesOn { .. }) => true,
@@ -1846,7 +1882,6 @@ fn bring_up(node: &mut Node, plan: &Plan, at: Below) -> Vec<u32> {
         }
         let frame = &node.frame;
         let margin = child.frame.margin[TOP];
-        let mut flow = (0..node.children.len()).filter(|index| flows(&node.children[*index]));
         // Where the box is here, and how far down a layout of the part that moves on puts it at
         // least, by what its place depends on. Content that goes on, or a height of the box's
         // own list that is divided, brings a box placed from the bottom nearer by itself, and
@@ -1857,7 +1892,7 @@ fn bring_up(node: &mut Node, plan: &Plan, at: Below) -> Vec<u32> {
             }
             (Some(Length::Fraction(_)), _) | (_, Some(Length::Fraction(_))) => continue,
             (_, Some(Length::Points(_))) => {
-                if has_set_height(node) || flow.any(goes_on) {
+                if has_set_height(node) || first_moving.is_some() {
                     continue;
                 }
                 let above_foot = child.frame.top - frame.height;
@@ -1870,8 +1905,7 @@ fn bring_up(node: &mut Node, plan: &Plan, at: Below) -> Vec<u32> {
             }
             // In a box that is no block, its place without an offset does not follow the flow.
             _ => {
-                if node.style.display.is_block()
-                    && flow.take_while(|before| *before < index).any(goes_on)
+                if node.style.display.is_block() && first_moving.is_some_and(|first| first < index)
                 {
                     continue;
                 }
@@ -1920,14 +1954,36 @@ fn comes_back(child: &Node, top: f32, room: f32, area: f32) -> bool {
 /// the end of the list. Returns the list's scan.
 fn put_first(node: &mut Node, raised: &[u32]) -> ChildScan {
     if node.style.stacks() {
-        for id in raised.iter().rev() {
-            let found = node.children.iter().position(|child| child.id == *id);
-            if let Some(child) = found.and_then(|index| node.children.remove(index)) {
-                node.children.push_front(child);
-            }
-        }
+        let raised: HashSet<u32> = raised.iter().copied().collect();
+        let (mut first, others): (VecDeque<Node>, VecDeque<Node>) =
+            std::mem::take(&mut node.children).into_iter().partition(|child| {
+                count_step();
+                raised.contains(&child.id)
+            });
+        first.extend(others);
+        node.children = first;
     }
     ChildScan::of(&node.children, &node.style)
+}
+
+/// The least height left for the part of a view below a cut `available` points under its top: a
+/// page uses it up as it does a set height.
+fn rest_of_least_height(view: &Node, available: f32) -> Option<Length> {
+    let frame = &view.frame;
+
+    match view.style.min_height? {
+        Length::Points(least) => {
+            let edge = frame.padding[TOP] + frame.border[TOP];
+            let least = if view.style.content_box { least + edge } else { least };
+            Some(Length::Points((least - available).max(0.0)))
+        }
+        // A share that makes the view taller than its content is all of its height.
+        _ => {
+            let content = reach(view).1 + frame.padding[BOTTOM] + frame.border[BOTTOM];
+            (content + SAFETY_THRESHOLD < frame.height)
+                .then(|| Length::Points((frame.height - available).max(0.0)))
+        }
+    }
 }
 
 /// Carries a cut out on a view: its children divide by their own plan. Pagination lays both
@@ -1935,6 +1991,11 @@ fn put_first(node: &mut Node, raised: &[u32]) -> ChildScan {
 fn cut_view(mut node: Node, available: f32, plan: Plan) -> (Node, Node) {
     let place = Below { page: false, cut: available, used: available };
     let raised = bring_up(&mut node, &plan, place);
+    // Pages that plan the rest again would not come to an end if it stayed as tall on each.
+    let least = match plan.again {
+        Some(_) => rest_of_least_height(&node, available),
+        None => node.style.min_height,
+    };
     let children = std::mem::take(&mut node.children);
     let had_height = node.style.height.is_some();
     let remaining = node.frame.height - available;
@@ -1943,6 +2004,7 @@ fn cut_view(mut node: Node, available: f32, plan: Plan) -> (Node, Node) {
     open_bottom(&mut staying);
     staying.style.height = Some(Length::Points(available));
     open_top(&mut node);
+    node.style.min_height = least;
 
     if had_height && remaining != 0.0 {
         node.style.height = Some(Length::Points(remaining));
@@ -2345,7 +2407,7 @@ fn plan_with_footnotes(
             bottom - top,
             &page.children,
             page.window_end,
-            Above { again: true, ..Above::default() },
+            Above { again: page.holds_columns, ..Above::default() },
             page.style.display,
         );
         calls.clear();
@@ -2587,12 +2649,12 @@ fn paginate_untimed(
                 content_area,
                 &page.children,
                 page.window_end,
-                Above { again: true, ..Above::default() },
+                Above { again: page.holds_columns, ..Above::default() },
                 page.style.display,
             );
             (plan, None)
         };
-        plan.again = Some((wrap_area, content_area));
+        plan.again = page.holds_columns.then_some((wrap_area, content_area));
         let place = Below { page: true, cut: wrap_area, used: content_area };
         let raised = bring_up(&mut page, &plan, place);
         let children = std::mem::take(&mut page.children);
@@ -2751,6 +2813,7 @@ mod tests {
     use std::collections::HashSet;
     use std::rc::Rc;
 
+    use super::RAISING_STEPS;
     use super::{LaidPage, number_pages, number_pages_reference, paginate, paginate_with};
     use crate::layout::drop_first_copies;
     use crate::layout::engine::{
@@ -6553,8 +6616,22 @@ mod tests {
         }
     }
 
-    /// An absolute box below the cut goes on to the page its offset falls on, instead of coming
-    /// along to every page as far down as before, until the page budget refused the document.
+    /// Columns that end the flow of a page, for the rules of a flow with columns in it.
+    fn short_columns() -> Value {
+        columns_view(json!({ "count": 2 }), vec![text("k")])
+    }
+
+    /// The pages and the heights at which the text `x` is shown.
+    fn spots_of_x(laid: &[LaidPage]) -> Vec<(usize, f32)> {
+        let on = |(page, laid)| {
+            pieces(laid, "x").into_iter().map(move |(_, _, top)| (page, top)).collect::<Vec<_>>()
+        };
+        laid.iter().enumerate().flat_map(on).collect()
+    }
+
+    /// In a flow with columns, an absolute box below the cut goes on to the page its offset falls
+    /// on, instead of coming along to every page as far down as before, until the page budget
+    /// refused the document. Without columns it is still refused.
     #[test]
     fn an_absolute_box_below_the_page_goes_on_to_the_page_of_its_offset() {
         let mark = |style: Value| absolute(style, vec![named_text("x", json!({}), "x")]);
@@ -6634,17 +6711,84 @@ mod tests {
                 (1, 104.0),
             ),
         ] {
+            // Without columns, only what looped on every page is refused, as ever.
+            let holds_columns = name.contains("columns");
+            if !holds_columns && !name.ends_with("as before") {
+                let error = try_pages(children.clone()).err();
+                let error = error.unwrap_or_else(|| panic!("{name} renders without columns"));
+                assert_eq!(error, "PDF page budget exceeded", "{name}");
+            }
+            let mut children = children;
+            if !holds_columns {
+                children.push(short_columns());
+            }
             let laid = try_pages(children).unwrap_or_else(|error| panic!("{name}: {error}"));
-            let found: Vec<(usize, f32)> = laid
-                .iter()
-                .enumerate()
-                .flat_map(|(page, laid)| {
-                    pieces(laid, "x").into_iter().map(move |(_, _, top)| (page, top))
-                })
-                .collect();
+            let found = spots_of_x(&laid);
             assert_eq!(found.len(), 1, "{name}: shown {found:?}");
             assert_eq!(found[0].0, at.0, "{name}: {found:?}");
             assert!((found[0].1 - at.1).abs() < 1.0, "{name}: {found:?}");
+        }
+    }
+
+    /// A box with a `minHeight` taller than a page and a forced break in it, with an absolute box
+    /// below: without columns in the flow it renders as ever, the box off the last page; with
+    /// them the box goes on to its page, and the pages come to an end.
+    #[test]
+    fn a_least_height_with_a_break_and_an_absolute_box_below_still_renders() {
+        let mark =
+            |top: f64| absolute(json!({ "top": top }), vec![named_text("x", json!({}), "x")]);
+        for least in [800.0, 1_100.0, 1_500.0, 3_000.0] {
+            for top in [735.0, 800.0, 1_000.0, 1_400.0] {
+                for first in [false, true] {
+                    let mut held = vec![text("a"), breaking("b", json!(true))];
+                    held.insert(if first { 0 } else { 2 }, mark(top));
+                    let style = json!({ "minHeight": least });
+                    let view = node("view", json!({ "style": style }), held);
+                    let name = format!("at least {least}, box at {top}, first: {first}");
+
+                    let laid = try_pages(vec![view.clone()])
+                        .unwrap_or_else(|error| panic!("{name}, no columns: {error}"));
+                    assert_eq!(laid.len(), 3, "{name}, no columns");
+
+                    let laid = try_pages(vec![view, short_columns()])
+                        .unwrap_or_else(|error| panic!("{name}: {error}"));
+                    let page = (top / 728.0) as usize;
+                    let found = spots_of_x(&laid);
+                    assert_eq!(found.len(), 1, "{name}: {found:?}");
+                    assert_eq!(found[0].0, page, "{name}: {found:?}");
+                    let at = top as f32 - page as f32 * 728.0 + 32.0;
+                    assert!((found[0].1 - at).abs() < 1.0, "{name}: {found:?}");
+                }
+            }
+        }
+    }
+
+    /// Looking for the boxes to raise takes a number of steps in proportion to the children.
+    #[test]
+    fn raising_absolute_boxes_takes_one_pass_over_their_list() {
+        let steps = |count: usize, style: Value, after: bool| {
+            let mut marks: Vec<Value> =
+                (0..count).map(|_| absolute(style.clone(), vec![])).collect();
+            if after {
+                marks.extend(column_lines("a", count));
+            }
+            marks.push(short_columns());
+            let before = RAISING_STEPS.get();
+            let pages = try_pages(marks).map_or(LIMITS.maximum_pages, |laid| laid.len());
+            (RAISING_STEPS.get() - before) / pages
+        };
+
+        for style in [
+            json!({ "bottom": -5 }),
+            json!({ "marginTop": 9_000 }),
+            json!({ "top": 9_000 }),
+            json!({ "top": 735 }),
+        ] {
+            for after in [false, true] {
+                let (few, many) =
+                    (steps(200, style.clone(), after), steps(800, style.clone(), after));
+                assert!(many <= few * 5 + 50, "{style}, lines after: {after}: {few}, then {many}");
+            }
         }
     }
 
@@ -6654,11 +6798,13 @@ mod tests {
     fn an_absolute_box_kept_whole_is_cut_on_the_page_after() {
         let mut low = absolute(json!({ "top": 700 }), column_lines("x", 10));
         low["properties"]["wrap"] = json!(false);
-        let laid = pages(vec![low]);
-        let first = laid.iter().position(|page| !pieces(page, "x0").is_empty());
+        for children in [vec![low.clone()], vec![low, short_columns()]] {
+            let laid = pages(children);
+            let first = laid.iter().position(|page| !pieces(page, "x0").is_empty());
 
-        assert_eq!(first, Some(1));
-        assert!((pieces(&laid[1], "x0")[0].2 - 700.0).abs() < 1.0);
+            assert_eq!(first, Some(1));
+            assert!((pieces(&laid[1], "x0")[0].2 - 700.0).abs() < 1.0);
+        }
     }
 
     /// One taller than any page stays where its offset puts it, and overflows.
@@ -6667,15 +6813,18 @@ mod tests {
         let mut tall = absolute(json!({ "top": 720 }), column_lines("x", 70));
         tall["properties"]["wrap"] = json!(false);
         let children = vec![text("a"), breaking("b", json!(true)), tall];
-        let laid = pages(vec![node("view", json!({}), children)]);
+        let view = node("view", json!({}), children);
+        for children in [vec![view.clone()], vec![view, short_columns()]] {
+            let laid = pages(children);
 
-        assert_eq!(laid.len(), 2);
-        assert!((pieces(&laid[1], "x0")[0].2 - 752.0).abs() < 1.0);
+            assert_eq!(laid.len(), 2);
+            assert!((pieces(&laid[1], "x0")[0].2 - 752.0).abs() < 1.0);
+        }
     }
 
     /// Pages that use up nothing of a box come again until the page budget refuses the document:
-    /// rendered, it would repeat its edge. The same boxes are refused among the parts a spanner
-    /// divides columns into, which are on the page like any other.
+    /// rendered, it would miss what the box holds or repeat its edge. The same edges are refused
+    /// among the parts a spanner divides columns into, which are on the page like any other.
     #[test]
     fn pages_that_use_up_nothing_are_refused() {
         let edge = |style: Value| node("view", json!({ "style": style }), vec![]);
@@ -6683,9 +6832,11 @@ mod tests {
         let spanner =
             |style: Value| node("view", json!({ "columnSpan": "all", "style": style }), vec![]);
         let tall = || edge(json!({ "paddingBottom": 900 }));
+        let low = || absolute(json!({ "top": 2000 }), vec![text("Low")]);
         let columns = |children: Vec<Value>| columns_view(json!({ "count": 2 }), children);
 
         for (name, children) in [
+            ("an absolute box below the page", vec![low(), text("x")]),
             ("padding", vec![tall(), text("x")]),
             ("border", vec![edge(json!({ "borderBottomWidth": 900 })), text("x")]),
             ("padding in a wrapper", vec![wrapped(vec![tall(), text("x")])]),
@@ -8042,6 +8193,85 @@ mod tests {
             let error =
                 number_pages(&mut pages(vec![filler(600.0), content])).expect_err("refused");
             assert!(error.contains("exceeds the printable page height"), "{error}");
+        }
+    }
+
+    /// The padding at the foot of joined rows is part of their group: columns in which it alone
+    /// passes the foot of the page do not hold the group, which goes on to a page that does.
+    #[test]
+    fn joined_rows_go_on_when_only_their_padding_passes_the_foot() {
+        fn pad(value: &mut Value, padding: f32) {
+            if value["properties"]["role"] == "cell" {
+                value["properties"]["style"] = json!({ "fontSize": 10, "padding": padding });
+            }
+            let children = value.get_mut("children").and_then(Value::as_array_mut);
+            children.into_iter().flatten().for_each(|child| pad(child, padding));
+        }
+        for (size, padding) in [(2, 3.0), (2, 6.0), (4, 6.0), (3, 0.0)] {
+            for (groups, header) in [(1, false), (1, true), (3, true)] {
+                for step in 0..60 {
+                    let used = 728.0 - step as f32 * 2.0;
+                    let name = format!(
+                        "{groups} groups of {size} rows, {padding} of padding, {used} points \
+                         down, header: {header}"
+                    );
+                    let mut table = joined_rows(size, 11.0, header);
+                    pad(&mut table, padding);
+                    let rows = table["children"].as_array_mut().expect("rows");
+                    rows.truncate(groups + usize::from(header));
+                    let columns = columns_view(json!({ "count": 2, "gap": 20 }), vec![table]);
+                    let mut laid = pages(vec![filler(used), columns]);
+
+                    number_pages(&mut laid).unwrap_or_else(|error| panic!("{name}: {error}"));
+                    for group in 0..groups {
+                        let spots = page_spots(&laid, &format!("group{group}"));
+                        assert_eq!(spots.len(), 1, "{name}: {spots:?}");
+                        assert!(spots[0].2 <= 760.01, "{name}: {spots:?}");
+                    }
+                }
+            }
+        }
+    }
+
+    /// Balanced columns are high enough for a table's footer under the block that ends its last
+    /// one: a footer whose cells make a grid of their own refused the document where it passed
+    /// the foot of the page.
+    #[test]
+    fn balanced_columns_hold_the_footer_of_a_table() {
+        let cell = |content: &str| {
+            let style = json!({ "paddingTop": 4, "paddingBottom": 4 });
+            node("view", json!({ "role": "cell", "style": style }), vec![text(content)])
+        };
+        let row = |content: &str| node("view", json!({ "role": "row" }), vec![cell(content)]);
+        for before in [0, 1, 2] {
+            for (count, grid, gap) in [(2, false, 0), (2, true, 0), (1, true, 3), (2, true, 3)] {
+                for step in 0..100 {
+                    let used = 728.0 - step as f32;
+                    let name = format!(
+                        "{before} lines, {count} columns {used} points down, a grid: {grid}, {gap}"
+                    );
+                    let mut foot = json!({ "id": "foot", "wrap": false, "repeatAtFoot": true });
+                    foot["style"] = json!({ "marginTop": gap });
+                    if grid {
+                        foot["tableColumns"] = json!([1]);
+                    }
+                    let kept = json!({ "id": "kept", "wrap": false });
+                    let table = vec![
+                        node("view", kept, vec![row("a"), row("b")]),
+                        node("view", foot, vec![row("F")]),
+                    ];
+                    let mut content = column_lines("p", before);
+                    content.push(node("view", json!({}), table));
+                    let columns = columns_view(json!({ "count": count, "gap": 12 }), content);
+                    let mut laid = pages(vec![filler(used), columns]);
+
+                    number_pages(&mut laid).unwrap_or_else(|error| panic!("{name}: {error}"));
+                    assert_eq!(page_spots(&laid, "kept").len(), 1, "{name}");
+                    for spot in page_spots(&laid, "foot") {
+                        assert!(spot.2 <= 760.01, "{name}: the footer at {spot:?}");
+                    }
+                }
+            }
         }
     }
 

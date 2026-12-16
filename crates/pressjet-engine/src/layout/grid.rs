@@ -504,6 +504,7 @@ pub(super) fn place_holder(item: &Node) -> Node {
         least_width: None,
         span: 1,
         columns: None,
+        holds_columns: false,
         spans_columns: false,
         page_margin: false,
         frame: item.frame,
