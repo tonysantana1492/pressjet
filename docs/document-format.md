@@ -312,22 +312,23 @@ more than 32. `gap` (points, 0 or more) is the space between two columns, one em
 `"<width> <style> <color>"` (`"1pt solid #999999"`), with the style `solid`, `dashed`, `dotted` or
 `none`. `fill: "balance"`, the default, makes the columns as equal in height as the content allows;
 `"auto"` fills each column before the next, as pages are filled. Balanced columns are as high as the
-`orphans` and `widows` of their texts need, so a paragraph of two or three lines is not divided by
-default; a page without room for that height fills them instead. A block in the columns with
-`columnSpan: "all"` takes their whole width, as CSS `column-span: all`; on a table cell,
-`columnSpan` stays a number of columns. Columns do not nest: a `columns` view inside another is
-refused. Columns taller than the room left on a page fill it and go on in a new row of columns on
-the next page, where the last row is balanced; `break` (see above) starts the next column, or with
-`"page"` the next page, and the top margin of the block after it is kept. A block that has to stay
-whole (`wrap: false`, `keepTogether`, the `orphans` and `widows` of a text, a `keepWithNext` heading
-with its block) and does not fit the columns a page has left, but fits a column of the next page,
-goes on there with all that follows it, and the columns after it on this page stay empty, as in
-Chromium. One that fits no page is divided, or overflows its column, where it is. An absolute box in
-the columns is not divided between them, unless the view that holds it is or a `break` in it starts
-the next column: what does not fit overflows its column, and `/v1/check` reports what passes the
-page as `outside_page`. Content that does not fit columns of a set `height` goes on in more columns
-to the right of the last, up to 14 400 points away and 1000 columns; one last column then holds all
-that is left.
+`orphans` of their texts need, so a paragraph of two lines is not divided by default; a page without
+room for that height fills them instead. Between columns, the last of a page included, `widows`
+gives way to `orphans` where both cannot hold, as in Chromium: three lines are divided into two and
+one, and no column is left empty for it. A block in the columns with `columnSpan: "all"` takes their
+whole width, as CSS `column-span: all`; on a table cell, `columnSpan` stays a number of columns.
+Columns do not nest: a `columns` view inside another is refused. Columns taller than the room left
+on a page fill it and go on in a new row of columns on the next page, where the last row is
+balanced; `break` (see above) starts the next column, or with `"page"` the next page, and the top
+margin of the block after it is kept. A block that has to stay whole (`wrap: false`, `keepTogether`,
+the `orphans` of a text, a `keepWithNext` heading with its block) and does not fit the columns a
+page has left, but fits a column of the next page, goes on there with all that follows it, and the
+columns after it on this page stay empty, as in Chromium. One that fits no page is divided, or
+overflows its column, where it is. An absolute box in the columns is not divided between them,
+unless the view that holds it is or a `break` in it starts the next column: what does not fit
+overflows its column, and `/v1/check` reports what passes the page as `outside_page`. Content that
+does not fit columns of a set `height` goes on in more columns to the right of the last, up to 14
+400 points away and 1000 columns; one last column then holds all that is left.
 What the columns copy counts toward the document's node limit with the nodes it was written
 with: the boxes divided between them, and the `fixed` rows repeated in each, on all the pages
 together, where a text, drawing or barcode counts one node more for every 64 glyphs, path

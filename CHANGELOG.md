@@ -70,11 +70,12 @@ All notable changes are listed here. The format follows
   number and width of a view's columns as CSS multi-column layout does, and the block property
   `columnSpan: "all"` marks a block that spans them. Nested `columns` are refused.
   Columns taller than the room left on a page go on on the next one, and a block kept whole that
-  only a column of the next page can hold waits for it. Balanced columns keep the `orphans` and
-  `widows` of their texts. `break: true` inside them starts the next column, where the top margin of
-  the block is kept, and the new `break: "page"` starts a new page; elsewhere it is the same as
-  `true`. The boxes divided between columns and the rows repeated in each count toward the
-  document's node limit. Native documents without the property render as before.
+  only a column of the next page can hold waits for it. Balanced columns keep the `orphans` of their
+  texts, and `widows` gives way to them between columns, as in Chromium. `break: true` inside them
+  starts the next column, where the top margin of the block is kept, and the new `break: "page"`
+  starts a new page; elsewhere it is the same as `true`. The boxes divided between columns and the
+  rows repeated in each count toward the document's node limit. Native documents without the
+  property render as before.
 - HTML multi-column layout: `column-count`, `column-width`, `columns`, `column-gap`,
   `column-rule`, `column-fill` and `column-span: all`, with their `-webkit-` names, compile to
   the native columns, and `break-before`, `break-after` and `break-inside` take `column` and

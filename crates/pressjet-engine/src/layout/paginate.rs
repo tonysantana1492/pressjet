@@ -285,7 +285,11 @@ fn line_top(node: &Node, index: usize) -> f32 {
 /// relaxed to find them. `can_move` says whether anything else flows on this page before the
 /// text: when nothing does, a paragraph whose rules leave no cut point is cut where the page ends
 /// instead of moving on to an identical page.
-fn line_break(node: &Node, height: f32, can_move: bool) -> (usize, bool) {
+///
+/// Between columns (`in_columns`) the orphans alone are a rule, as in Chromium: once they fit, the
+/// widows take what lines they can without them, and the text is cut here in any case. So is it
+/// in the last column of a page, whose end is one of the page as well.
+fn line_break(node: &Node, height: f32, can_move: bool, in_columns: bool) -> (usize, bool) {
     let count = node.lines.len();
     // The lines start below the text's own top padding and border.
     let available = height - node.frame.top - node.frame.padding[TOP] - node.frame.border[TOP];
@@ -298,6 +302,14 @@ fn line_break(node: &Node, height: f32, can_move: bool) -> (usize, bool) {
 
     if sliced == 0 || sliced == count {
         (sliced, false)
+    } else if in_columns && sliced >= orphans {
+        let least = orphans.max(1);
+        let mut kept = sliced.min(count.saturating_sub(widows)).max(least);
+        while resumes(node) && kept > least && lines_moved(node, kept, widows) < widows {
+            kept -= 1;
+        }
+
+        (kept, false)
     } else if sliced < orphans || count < orphans + widows {
         if can_move { (0, false) } else { (sliced, true) }
     } else {
@@ -682,7 +694,7 @@ fn place_in(view: &Node, pieces: Vec<Node>, column: f32, gap: f32) -> Vec<Node> 
 fn plan_split(child: &Node, height: f32, content_area: f32, above: Above) -> (Cut, bool) {
     match child.kind {
         Kind::Text => {
-            let (kept, relaxed) = line_break(child, height, above.flow);
+            let (kept, relaxed) = line_break(child, height, above.flow, above.in_columns);
 
             (Cut::Text { kept }, relaxed)
         }
@@ -2130,7 +2142,7 @@ fn split_footnote(
 ) -> Result<FootnoteArea, String> {
     let child = area.children.pop_front().ok_or("Missing footnote body")?;
     let bottom_edge = area.frame.padding[BOTTOM] + area.frame.border[BOTTOM];
-    let (kept, _) = line_break(&child, available - bottom_edge, false);
+    let (kept, _) = line_break(&child, available - bottom_edge, false, false);
     if kept == 0 {
         return Err("A footnote and its citation do not fit together on a page".into());
     }
@@ -7216,10 +7228,11 @@ mod tests {
         }
     }
 
-    /// The orphans and widows of a paragraph hold in low columns when the next page has the
-    /// room for them, and are relaxed, as before, when no page has it.
+    /// The orphans of a paragraph hold in low columns when the next page has the room for them,
+    /// and are relaxed, as before, when no page has it; the widows hold where the orphans let
+    /// them.
     #[test]
-    fn orphans_and_widows_wait_for_the_next_page_in_low_columns() {
+    fn orphans_wait_for_the_next_page_in_low_columns() {
         let columns = || json!({ "count": 2, "gap": 20 });
         let lines = |before: usize, count: usize, orphans: usize, widows: usize| {
             let style = json!({ "style": { "orphans": orphans, "widows": widows } });
@@ -7689,10 +7702,10 @@ mod tests {
         }
     }
 
-    /// Balanced columns are as high as the orphans and widows of their texts need, as in
-    /// Chromium; only a page with no room for that relaxes them.
+    /// Balanced columns are as high as the orphans of their texts need, and no higher for the
+    /// widows alone, as in Chromium; only a page with no room for the orphans relaxes them.
     #[test]
-    fn balanced_columns_keep_the_orphans_and_widows_of_their_texts() {
+    fn balanced_columns_keep_the_orphans_of_their_texts() {
         let lines = |count: usize, style: Value, lines: usize, used: f32| {
             let text = block_of("b", lines, json!({ "style": style }));
             let columns = columns_view(json!({ "count": count, "gap": 20 }), vec![text]);
@@ -7708,7 +7721,7 @@ mod tests {
         for style in [json!({}), rules(2, 2)] {
             for count in [2, 3] {
                 assert_eq!(lines(count, style.clone(), 2, 0.0), [[2]], "{count} {style}");
-                assert_eq!(lines(count, style.clone(), 3, 0.0), [[3]], "{count} {style}");
+                assert_eq!(lines(count, style.clone(), 3, 0.0), [[2, 1]], "{count} {style}");
             }
             assert_eq!(lines(2, style.clone(), 4, 0.0), [[2, 2]], "{style}");
             assert_eq!(lines(3, style.clone(), 4, 0.0), [[2, 2]], "{style}");
@@ -7718,7 +7731,8 @@ mod tests {
         assert_eq!(lines(3, rules(1, 1), 2, 0.0), [[1, 1]]);
         assert_eq!(lines(3, rules(1, 1), 3, 0.0), [[1, 1, 1]]);
         assert_eq!(lines(2, rules(3, 4), 7, 0.0), [[3, 4]]);
-        assert_eq!(lines(2, rules(3, 4), 6, 0.0), [[6]]);
+        assert_eq!(lines(2, rules(3, 4), 6, 0.0), [[3, 3]]);
+        assert_eq!(lines(2, rules(4, 1), 4, 0.0), [[4]]);
         // Room for one line: both lines go on to the next page, as a text does outside columns.
         assert_eq!(lines(2, rules(2, 2), 2, 713.0), [vec![], vec![2]]);
         // No page holds the 70 lines that have to stay together: it is filled, and cut where it
@@ -7797,5 +7811,57 @@ mod tests {
         let laid = pages(vec![columns_view(json!({ "count": 2, "gap": 20 }), content)]);
         assert_eq!(column_spots(&laid, "b")[0].1, 1);
         assert!((column_spots(&laid, "b")[0].2 - 32.0).abs() < 0.02);
+    }
+
+    /// Between columns a text keeps its orphans, and its widows give way where both cannot
+    /// hold, also in the last column of a page, whose end is one of the page: the parts here are
+    /// those of Chromium. Outside columns both hold, as before.
+    #[test]
+    fn widows_give_way_between_columns_and_orphans_do_not() {
+        // How many lines each piece of one text has, page after page. `room` is how many lines
+        // the columns hold on the first page, where something is above them; 0 for a whole page.
+        let parts = |count: usize, room: usize, lines: usize, orphans: usize, widows: usize| {
+            let style = json!({ "orphans": orphans, "widows": widows });
+            let text = block_of("b", lines, json!({ "style": style }));
+            let columns = columns_view(json!({ "count": count, "gap": 10 }), vec![text]);
+            let laid = match room {
+                0 => pages(vec![columns]),
+                room => pages(vec![filler(724.0 - 11.0 * room as f32), columns]),
+            };
+            let shown = laid.iter().map(|page| {
+                pieces(page, "b").iter().map(|(node, ..)| node.lines.len()).collect::<Vec<_>>()
+            });
+            shown.collect::<Vec<_>>()
+        };
+
+        for (count, room, lines, orphans, widows, expected) in [
+            // Balanced on a page with room for more.
+            (2, 0, 2, 2, 2, vec![vec![2]]),
+            (2, 0, 3, 2, 2, vec![vec![2, 1]]),
+            (3, 0, 5, 2, 2, vec![vec![2, 2, 1]]),
+            (4, 0, 7, 2, 2, vec![vec![2, 2, 2, 1]]),
+            (2, 0, 4, 2, 2, vec![vec![2, 2]]),
+            // Low on a page: no column is left empty and no page added for the widows.
+            (2, 2, 3, 2, 2, vec![vec![2, 1]]),
+            (4, 2, 7, 2, 2, vec![vec![2, 2, 2, 1]]),
+            (2, 3, 5, 3, 3, vec![vec![3, 2]]),
+            (2, 5, 13, 2, 2, vec![vec![5, 5], vec![2, 1]]),
+            // The last column ends with the page, and is cut like the others.
+            (2, 2, 5, 2, 2, vec![vec![2, 2], vec![1]]),
+            (3, 2, 7, 2, 2, vec![vec![2, 2, 2], vec![1]]),
+            // Where both can hold, they do.
+            (2, 3, 7, 2, 2, vec![vec![3, 2], vec![2]]),
+            (2, 3, 4, 2, 2, vec![vec![2, 2]]),
+            // Less room than the orphans need: the text goes on to the next page.
+            (2, 1, 3, 2, 2, vec![vec![], vec![2, 1]]),
+            (2, 2, 5, 3, 1, vec![vec![], vec![3, 2]]),
+        ] {
+            let name = format!("{lines} lines in {count} columns, room {room}, {orphans}/{widows}");
+            assert_eq!(parts(count, room, lines, orphans, widows), expected, "{name}");
+        }
+
+        let style = json!({ "orphans": 2, "widows": 2 });
+        let laid = pages(vec![filler(702.0), block_of("b", 3, json!({ "style": style }))]);
+        assert_whole("outside columns", &laid, "b", 1, 32.0);
     }
 }
