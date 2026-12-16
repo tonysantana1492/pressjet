@@ -152,8 +152,8 @@ pub(super) struct Plan {
     absolute_break: bool,
     /// The height that every later page has for the list ([`Above::again`]), when it is planned
     /// there again: an absolute box below that goes on to the page its offset falls on
-    /// ([`bring_up`]).
-    again: Option<f32>,
+    /// ([`bring_up`]). With it, the height of an empty page.
+    again: Option<(f32, f32)>,
 }
 
 impl Plan {
@@ -719,7 +719,7 @@ fn plan_split(child: &Node, height: f32, content_area: f32, above: Above) -> (Cu
     if above.again
         && let Cut::View { plan, .. } = &mut split.0
     {
-        plan.again = Some(content_area - above.repeats);
+        plan.again = Some((content_area - above.repeats, content_area));
     }
     split
 }
@@ -1829,7 +1829,7 @@ struct Below {
 /// boxes it raised.
 fn bring_up(node: &mut Node, plan: &Plan, at: Below) -> Vec<u32> {
     let mut raised = Vec::new();
-    let Some(room) = plan.again.filter(|_| at.used > 0.0) else { return raised };
+    let Some((room, area)) = plan.again.filter(|_| at.used > 0.0) else { return raised };
     let goes_on = |index: usize| {
         plan.fates.get(index).is_none_or(|fate| !matches!(fate, Fate::Stays | Fate::Repeats))
     };
@@ -1879,7 +1879,7 @@ fn bring_up(node: &mut Node, plan: &Plan, at: Below) -> Vec<u32> {
             }
         };
         let offset = matches!(child.style.inset[TOP], Some(Length::Points(_)));
-        if next < room && !(offset && comes_back(child, next, room)) {
+        if next < room && !(offset && comes_back(child, next, room, area)) {
             continue;
         }
         let child = &mut node.children[index];
@@ -1893,22 +1893,25 @@ fn bring_up(node: &mut Node, plan: &Plan, at: Below) -> Vec<u32> {
 }
 
 /// Whether an absolute box `top` points down a page with `room` points, with nothing before it,
-/// would move on from there as well, showing nothing.
-fn comes_back(child: &Node, top: f32, room: f32) -> bool {
+/// would move on from there as well, showing nothing. `area` is the height of an empty page.
+fn comes_back(child: &Node, top: f32, room: f32, area: f32) -> bool {
     if top + child.frame.height <= room {
         return false;
     }
     let mut alone = child.clone();
     alone.frame.top = top;
-    // Kept whole (`wrap: false`), it moves on once, and may then be cut.
-    alone.wrap = true;
-    let nodes = VecDeque::from([alone]);
-    let plan = plan_fits(room, room, &nodes, 1, Above::default(), Display::Block);
+    let mut nodes = VecDeque::from([alone]);
 
-    match plan.fates.first() {
-        Some(Fate::MovesOn { .. }) => true,
-        Some(Fate::Cut(cut)) => !kept_has_content(&nodes[0], cut),
-        _ => false,
+    loop {
+        let plan = plan_fits(room, area, &nodes, 1, Above::default(), Display::Block);
+
+        match plan.fates.first() {
+            // Kept whole (`wrap: false`), it moves on once, and may be cut after that.
+            Some(Fate::MovesOn { rearmed: true }) if !nodes[0].wrap => nodes[0].wrap = true,
+            Some(Fate::MovesOn { .. }) => return true,
+            Some(Fate::Cut(cut)) => return !kept_has_content(&nodes[0], cut),
+            _ => return false,
+        }
     }
 }
 
@@ -2589,7 +2592,7 @@ fn paginate_untimed(
             );
             (plan, None)
         };
-        plan.again = Some(wrap_area);
+        plan.again = Some((wrap_area, content_area));
         let place = Below { page: true, cut: wrap_area, used: content_area };
         let raised = bring_up(&mut page, &plan, place);
         let children = std::mem::take(&mut page.children);
@@ -6656,6 +6659,18 @@ mod tests {
 
         assert_eq!(first, Some(1));
         assert!((pieces(&laid[1], "x0")[0].2 - 700.0).abs() < 1.0);
+    }
+
+    /// One taller than any page stays where its offset puts it, and overflows.
+    #[test]
+    fn an_absolute_box_taller_than_a_page_keeps_its_offset() {
+        let mut tall = absolute(json!({ "top": 720 }), column_lines("x", 70));
+        tall["properties"]["wrap"] = json!(false);
+        let children = vec![text("a"), breaking("b", json!(true)), tall];
+        let laid = pages(vec![node("view", json!({}), children)]);
+
+        assert_eq!(laid.len(), 2);
+        assert!((pieces(&laid[1], "x0")[0].2 - 752.0).abs() < 1.0);
     }
 
     /// Pages that use up nothing of a box come again until the page budget refuses the document:
