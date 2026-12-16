@@ -1844,36 +1844,47 @@ fn bring_up(node: &mut Node, plan: &Plan, at: Below) -> Vec<u32> {
         if !child.style.absolute || child.is_fixed() || child.is_place_holder() || !whole {
             continue;
         }
-        let top = child.frame.top;
-        let border = if at.page { 0.0 } else { node.frame.border[TOP] };
+        let frame = &node.frame;
+        let margin = child.frame.margin[TOP];
         let mut flow = (0..node.children.len()).filter(|index| flows(&node.children[*index]));
-        // Where a layout of the part that moves on would put it, by what its place depends on.
-        let next = match (child.style.inset[TOP], child.style.inset[BOTTOM]) {
-            (Some(Length::Points(_)), _) => top - border,
-            (Some(Length::Fraction(_)), _) | (_, Some(Length::Points(_) | Length::Fraction(_)))
-                if at.page =>
-            {
-                top
+        // Where the box is here, and how far down a layout of the part that moves on puts it at
+        // least, by what its place depends on. Content that goes on, or a height of the box's
+        // own list that is divided, brings a box placed from the bottom nearer by itself, and
+        // so does a share of a height. A cut drops the margin of what goes on, not its offset.
+        let (top, next) = match (child.style.inset[TOP], child.style.inset[BOTTOM]) {
+            (Some(Length::Points(_)), _) => {
+                (child.frame.top, child.frame.top - if at.page { 0.0 } else { frame.border[TOP] })
             }
-            (Some(Length::Fraction(_)), _) => continue,
-            (_, Some(Length::Points(_))) if !has_set_height(node) && !flow.any(goes_on) => {
-                top - node.frame.height
+            (Some(Length::Fraction(_)), _) | (_, Some(Length::Fraction(_))) => continue,
+            (_, Some(Length::Points(_))) => {
+                if has_set_height(node) || flow.any(goes_on) {
+                    continue;
+                }
+                let above_foot = child.frame.top - frame.height;
+                if at.page {
+                    let foot = frame.padding[BOTTOM];
+                    (above_foot + at.cut + foot, above_foot + frame.padding[TOP] + foot)
+                } else {
+                    (child.frame.top, above_foot)
+                }
             }
-            (_, Some(Length::Points(_) | Length::Fraction(_))) => continue,
             // In a box that is no block, its place without an offset does not follow the flow.
-            _ if !node.style.display.is_block()
-                || !flow.take_while(|before| *before < index).any(goes_on) =>
-            {
-                child.frame.margin[TOP] + if at.page { at.cut - at.used } else { 0.0 }
+            _ => {
+                if node.style.display.is_block()
+                    && flow.take_while(|before| *before < index).any(goes_on)
+                {
+                    continue;
+                }
+                (child.frame.top, margin + if at.page { at.cut - at.used } else { 0.0 })
             }
-            _ => continue,
         };
-        if next + child.frame.height <= room || !comes_back(child, next, room) {
+        let offset = matches!(child.style.inset[TOP], Some(Length::Points(_)));
+        if next < room && !(offset && comes_back(child, next, room)) {
             continue;
         }
         let child = &mut node.children[index];
         child.style.inset[TOP] =
-            Some(Length::Points((top - at.used).max(at.cut - at.used) - child.frame.margin[TOP]));
+            Some(Length::Points((top - at.used).max(at.cut - at.used) - margin));
         child.style.inset[BOTTOM] = None;
         child.measured = false;
         raised.push(child.id);
@@ -1884,8 +1895,8 @@ fn bring_up(node: &mut Node, plan: &Plan, at: Below) -> Vec<u32> {
 /// Whether an absolute box `top` points down a page with `room` points, with nothing before it,
 /// would move on from there as well, showing nothing.
 fn comes_back(child: &Node, top: f32, room: f32) -> bool {
-    if room <= top {
-        return true;
+    if top + child.frame.height <= room {
+        return false;
     }
     let mut alone = child.clone();
     alone.frame.top = top;
@@ -6597,6 +6608,15 @@ mod tests {
                     children
                 },
                 (1, 72.0),
+            ),
+            (
+                "at the foot of the last page, as before",
+                {
+                    let mut children = vec![mark(json!({ "bottom": 40 }))];
+                    children.extend(column_lines("a", 100));
+                    children
+                },
+                (1, 741.0),
             ),
             (
                 "beside columns with a forced break",
