@@ -5952,6 +5952,11 @@ mod tests {
             assert!(columns_view(&body)["properties"]["style"].get("height").is_none(), "{body}");
             assert_eq!(codes.len(), 1, "{codes:?}");
             assert!(codes[0].starts_with("ignored_css: the declaration column-fill: auto "));
+            let what = match html.contains("<td") {
+                true => "of <td> has no effect: the height of a cell is only its least",
+                false => "of <div> has no effect without a height",
+            };
+            assert!(codes[0].contains(what), "{codes:?}");
         }
     }
 
@@ -6168,6 +6173,9 @@ mod tests {
             let (columns, _) = columns_of(&format!("column-count:2; column-gap:40pt; {wrong}"));
             assert_eq!(columns["gap"], 40.0, "{wrong}");
         }
+        // Chromium takes an `env()`, which is not read here, over the earlier value.
+        let (columns, codes) = columns_of("column-count:2; gap:40pt; gap:env(x, 5px)");
+        assert!(columns.get("gap").is_none() && codes.len() == 1, "{columns} {codes:?}");
         assert_eq!(
             columns_of("column-count:2; column-gap:40pt; column-gap:normal").0.get("gap"),
             None
@@ -6357,5 +6365,22 @@ mod tests {
             assert_eq!(columns["children"].as_array().map(Vec::len), Some(2), "{body}");
             text_with(&body, "t");
         }
+    }
+
+    /// Boxes that leave the columns on either side of them paint in the order of the source.
+    #[test]
+    fn boxes_that_leave_the_columns_paint_in_source_order() {
+        let z = |first: &str, second: &str| {
+            let (body, _) = compiled(&format!(
+                "<div style='column-count:2'><p>a</p>\
+                 <p style='position:absolute; left:0; {first}'>X</p>\
+                 <p style='position:absolute; left:0; right:0; {second}'>Y</p></div>"
+            ));
+            ["X", "Y"].map(|text| text_with(&body, text)["properties"]["style"]["zIndex"].as_i64())
+        };
+        assert_eq!(z("bottom:0", "top:0; right:0"), [Some(0), Some(1)]);
+        assert_eq!(z("bottom:0; z-index:4", "top:0; right:0"), [Some(4), None]);
+        assert_eq!(z("bottom:0; z-index:-1", "top:0; z-index:-1"), [Some(-2), Some(-1)]);
+        assert_eq!(z("top:0; right:0", "bottom:0"), [None, None]);
     }
 }

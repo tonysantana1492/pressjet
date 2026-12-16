@@ -400,7 +400,7 @@ pub(crate) fn goes_first(style: &Computed) -> bool {
 /// Moves the columns of a box to a view of their own in it, beside the positioned boxes that
 /// left them: the engine reads the children of some views as something else (a caption's), and
 /// `boxes` are placed against the box. `sized` is whether the box's height is the columns' too.
-pub(crate) fn inner(value: &mut Value, sized: bool, boxes: Vec<(bool, Value)>) {
+pub(crate) fn inner(value: &mut Value, sized: bool, mut boxes: Vec<(bool, Value)>) {
     let columns = value["properties"]
         .as_object_mut()
         .and_then(|properties| properties.shift_remove("columns"));
@@ -410,6 +410,7 @@ pub(crate) fn inner(value: &mut Value, sized: bool, boxes: Vec<(bool, Value)>) {
     let sized = sized && value["properties"]["style"].get("height").is_some();
     let Some(children) = value.get_mut("children").and_then(Value::as_array_mut) else { return };
     let content = std::mem::take(children);
+    keep_paint_order(&mut boxes);
     let (before, after): (Vec<_>, Vec<_>) = boxes.into_iter().partition(|(first, _)| *first);
 
     children.extend(before.into_iter().map(|(_, child)| child));
@@ -427,6 +428,26 @@ pub(crate) fn inner(value: &mut Value, sized: bool, boxes: Vec<(bool, Value)>) {
         None => children.extend(content),
     }
     children.extend(after.into_iter().map(|(_, child)| child));
+}
+
+/// Gives the boxes a `zIndex` in the order of the source, which is the order they paint in, where
+/// standing before and after the columns would change it.
+fn keep_paint_order(boxes: &mut [(bool, Value)]) {
+    let layer = |value: &Value| value["properties"]["style"]["zIndex"].as_i64().unwrap_or_default();
+    let mut wanted: Vec<usize> = (0..boxes.len()).collect();
+    wanted.sort_by_key(|&index| layer(&boxes[index].1));
+    let mut painted = wanted.clone();
+    painted.sort_by_key(|&index| (layer(&boxes[index].1), !boxes[index].0));
+
+    if painted == wanted {
+        return;
+    }
+    let below = wanted.iter().filter(|&&index| layer(&boxes[index].1) < 0).count() as i64;
+    for (rank, index) in (-below..).zip(wanted) {
+        if let Some(style) = boxes[index].1["properties"]["style"].as_object_mut() {
+            style.insert("zIndex".into(), json!(rank));
+        }
+    }
 }
 
 /// Whether an element is a multi-column container: a block container with a `column-count` or a
@@ -561,9 +582,10 @@ pub(crate) fn report_page_break(side: &str, value: &str, diagnostics: &mut Diagn
     );
 }
 
-/// The native `columns` of a multi-column container. A value the engine does not take is
+/// The native `columns` of a multi-column container, an `element` named so in what is reported. A value the engine does not take is
 /// clamped or left out, and reported.
 pub(crate) fn native(
+    element: &str,
     style: &Computed,
     root_size: f32,
     diagnostics: &mut Diagnostics,
@@ -630,10 +652,14 @@ pub(crate) fn native(
         let sized = style.get("height").is_some_and(|height| height != "auto")
             && style.get("display") != Some("table-cell");
         if !sized {
+            let why = match style.get("display") {
+                Some("table-cell") => ": the height of a cell is only its least",
+                _ => " without a height",
+            };
             report(
                 "column-fill",
                 "auto",
-                "needs a box with a height, which a table cell's is not: the columns are balanced",
+                &format!("of <{element}> has no effect{why}, and the columns are balanced"),
             );
         } else {
             columns.insert("fill".into(), json!("auto"));
@@ -743,13 +769,14 @@ fn has_unit(value: &str) -> bool {
 }
 
 /// Whether a value is a `column-gap` in CSS: `normal`, or a length or percentage from 0. A
-/// keyword every property takes and a `var()`, read later, are too.
+/// keyword every property takes, a `var()`, read later, and an `env()`, which is not read, are too.
 pub(crate) fn is_gap(value: &str) -> bool {
     let value = value.trim().to_ascii_lowercase();
 
     value == "normal"
         || css::css_wide_keyword(&value).is_some()
         || value.contains("var(")
+        || value.contains("env(")
         || is_length(&value)
         || value
             .strip_suffix('%')

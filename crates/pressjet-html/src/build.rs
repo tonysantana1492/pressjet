@@ -2083,7 +2083,12 @@ impl<'a> Context<'a> {
                 "Make it a direct child of the element that has the columns.",
             );
         }
-        let columns = columns::native(&self.computed[index], self.root_size, self.diagnostics);
+        let columns = columns::native(
+            &self.elements[index].name,
+            &self.computed[index],
+            self.root_size,
+            self.diagnostics,
+        );
         set_property(node, "columns", Value::Object(columns));
     }
 
@@ -3500,8 +3505,6 @@ impl<'a> Context<'a> {
         Some((self.spanner(index, value), break_after.max(trailing_break)))
     }
 
-    /// Notes on an element's node that it asks to span the columns it is in, for the columns to
-    /// settle ([`Self::set_columns`]). Only a view or a text spans: anything else goes in one.
     /// A box as `build` builds it, or an empty one for a block that spans columns and has
     /// nothing in it: it still ends the columns above it.
     fn or_spanner(
@@ -3518,6 +3521,8 @@ impl<'a> Context<'a> {
         })
     }
 
+    /// Notes on an element's node that it asks to span the columns it is in, for the columns to
+    /// settle ([`Self::set_columns`]). Only a view or a text spans: anything else goes in one.
     fn spanner(&self, index: usize, value: Value) -> Value {
         if !columns::spans(&self.computed[index], self.place(index)) {
             return value;
