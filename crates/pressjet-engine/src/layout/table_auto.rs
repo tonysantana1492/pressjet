@@ -5,12 +5,13 @@
 //! once, from its cells that span one column, and each cell then takes flex factors that make
 //! a row share its width as the browser's algorithm does.
 
-use std::cell::OnceCell;
+use std::cell::{Cell, OnceCell};
 use std::rc::Rc;
 
 use taffy::prelude::{AvailableSpace, length};
 
 use super::engine::content_width;
+use super::style::Length;
 use super::tree::Node;
 
 /// What an automatic table measures once and shares with the copies pagination makes of it.
@@ -22,7 +23,13 @@ pub(super) struct AutoTable {
     /// [`width`]).
     least: OnceCell<f32>,
     most: OnceCell<f32>,
+    /// The content width its groups of joined rows had in the last pass, which the next one
+    /// sizes their columns for.
+    pub(super) room: Cell<Option<f32>>,
 }
+
+/// Below this, the widest content of all the columns together counts as none.
+pub(super) const EMPTY: f32 = 0.001;
 
 /// The width of an automatic table whose style gives none: its widest content, so that,
 /// limited by its `maxWidth`, it is as wide as its content up to its room, as a browser sizes
@@ -45,22 +52,82 @@ pub(super) fn width(table: &Node, measured: &AutoTable, least: bool) -> f32 {
 /// count: a table nested in a cell measures its own columns when the cell is measured.
 pub(super) fn columns(table: &Node) -> Rc<[(f32, f32)]> {
     let mut columns: Vec<(f32, f32)> = Vec::new();
+    // The cells over several columns of joined rows: the columns their content sizes, and what
+    // the others, and the gaps they cover, leave of it.
+    let mut spanning: Vec<(Vec<usize>, f32, f32)> = Vec::new();
 
-    for cell in table.children.iter().flat_map(|row| row.children.iter()) {
-        let Some(column) = cell.shared_column.map(usize::from).filter(|_| cell.span == 1) else {
-            continue;
-        };
+    let measured = |cell: &Node| {
+        let least = content_width(cell, AvailableSpace::MinContent);
+        (least, content_width(cell, AvailableSpace::MaxContent).max(least))
+    };
+    let mut widen = |column: usize, (least, most): (f32, f32)| {
         if columns.len() <= column {
             columns.resize(column + 1, (0.0, 0.0));
         }
-        let least = content_width(cell, AvailableSpace::MinContent);
-        let most = content_width(cell, AvailableSpace::MaxContent).max(least);
         let (narrowest, widest) = &mut columns[column];
         *narrowest = narrowest.max(least);
         *widest = widest.max(most);
+    };
+    for row in table.children.iter() {
+        if let Some(grid) = &row.table_grid {
+            let gap = gap(row);
+            for (row, positions) in row.children.iter().zip(&grid.rows) {
+                for (cell, position) in row.children.iter().zip(positions) {
+                    let first = position.column as usize - 1;
+                    let span = first..first + usize::from(position.width);
+                    if span.len() == 1 {
+                        widen(first, measured(cell));
+                        continue;
+                    }
+                    let mut covered = gap * (span.len() - 1) as f32;
+                    let mut sized = Vec::with_capacity(span.len());
+                    for column in span {
+                        widen(column, (0.0, 0.0));
+                        match grid.stated(column) {
+                            (Some(points), _) => covered += points,
+                            (None, true) => sized.push(column),
+                            (None, false) => {}
+                        }
+                    }
+                    if !sized.is_empty() {
+                        let (least, most) = measured(cell);
+                        spanning.push((sized, least - covered, most - covered));
+                    }
+                }
+            }
+            continue;
+        }
+        for cell in row.children.iter() {
+            if let Some(column) = cell.shared_column.filter(|_| cell.span == 1) {
+                widen(usize::from(column), measured(cell));
+            }
+        }
+    }
+
+    // A cell over several columns of joined rows widens them, the narrowest cells first, where
+    // together they are narrower than its content: each by its share of their widest content.
+    spanning.sort_by_key(|(sized, ..)| sized.len());
+    for (sized, least, most) in spanning {
+        let (narrowest, widest) = sized.iter().fold((0.0, 0.0), |sums, column| {
+            (sums.0 + columns[*column].0, sums.1 + columns[*column].1)
+        });
+        for column in &sized {
+            let column = &mut columns[*column];
+            let share = if widest > EMPTY { column.1 / widest } else { 1.0 / sized.len() as f32 };
+            column.0 += (least - narrowest).max(0.0) * share;
+            column.1 = (column.1 + (most - widest).max(0.0) * share).max(column.0);
+        }
     }
 
     columns.into()
+}
+
+/// The space between the columns of a group of joined rows, in points.
+pub(super) fn gap(group: &Node) -> f32 {
+    match group.style.column_gap {
+        Length::Points(points) => points,
+        _ => 0.0,
+    }
 }
 
 /// A table cell's flex sizes, so that a row of them shares its width as automatic table layout
@@ -75,8 +142,6 @@ pub(super) fn size_cell(cell: &Node, columns: &[(f32, f32)], style: &mut taffy::
     // Flexbox gives out only part of the room when the factors sum to less than one, so the
     // shrink factors are scaled up together; their proportions are what count.
     const SCALE: f32 = 1000.0;
-    // Below this, the widest content of all the columns together counts as none.
-    const EMPTY: f32 = 0.001;
     let empty = columns.iter().map(|(_, widest)| widest).sum::<f32>() < EMPTY;
     style.flex_basis = length(most);
     style.flex_grow = if empty {

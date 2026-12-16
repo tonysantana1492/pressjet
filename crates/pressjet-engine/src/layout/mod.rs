@@ -3048,6 +3048,261 @@ mod chromium_parity {
         );
     }
 
+    const ROWSPAN_STYLE: &str = "<style>@page { size: A4; margin: 15mm } body { margin: 0; \
+         font: 9pt/12pt Archivo } table { border-collapse: collapse; width: 100% } \
+         td, th { border: 1px solid #666; padding: 3pt; text-align: left }</style>";
+
+    /// The left edges of the texts that start with `word`, each once, in tenths of a point.
+    fn lefts_of(texts: &[(usize, String, f32)], word: &str) -> Vec<i32> {
+        let mut lefts: Vec<i32> = texts
+            .iter()
+            .filter(|(_, text, _)| text.starts_with(word))
+            .map(|(_, _, left)| (left * 10.0).round() as i32)
+            .collect();
+        lefts.sort_unstable();
+        lefts.dedup();
+        lefts
+    }
+
+    #[test]
+    fn the_columns_of_a_table_with_row_spans_line_up_in_every_row() {
+        let long = "A note about the service that takes several lines in its cell. ".repeat(4);
+        let head = "<thead><tr><th>Code</th><th>Col description</th><th>Amount</th></tr></thead>";
+        let span = "<tr><td rowspan='2'>Group one</td><td>Col a</td><td>1</td></tr>\
+                    <tr><td>Col b</td><td>1</td></tr>";
+        let plain = format!("<tr><td>Art 5</td><td>Col {long}</td><td>1</td></tr>");
+        let foot = "<tfoot><tr><td colspan='2'>Total</td><td>9</td></tr></tfoot>";
+
+        for (name, attributes, table) in [
+            ("long cell", "", format!("{head}<tbody>{span}{plain}</tbody>")),
+            ("no header", "", format!("<tbody>{plain}{span}</tbody>")),
+            ("footer", "", format!("{head}<tbody>{span}{plain}</tbody>{foot}")),
+            (
+                "pages",
+                "",
+                format!("{head}<tbody>{}</tbody>{foot}", [span, &plain].concat().repeat(40)),
+            ),
+            (
+                "spaced",
+                "style='border-collapse: separate'",
+                format!("{head}<tbody>{span}{plain}</tbody>"),
+            ),
+            ("own width", "style='width: auto'", format!("{head}<tbody>{span}{plain}</tbody>")),
+            (
+                "fixed layout",
+                "style='table-layout: fixed'",
+                format!("{head}<tbody>{span}{plain}</tbody>"),
+            ),
+            (
+                "one stated width",
+                "",
+                format!(
+                    "{}<tbody>{span}{plain}</tbody>",
+                    head.replace("<th>Amount", "<th width='80'>Amount")
+                ),
+            ),
+        ] {
+            let texts =
+                placed_texts(&format!("{ROWSPAN_STYLE}<table {attributes}>{table}</table>"));
+
+            assert_eq!(lefts_of(&texts, "Col").len(), 1, "{name}: {texts:#?}");
+        }
+    }
+
+    #[test]
+    fn a_row_span_leaves_the_columns_where_the_table_has_them_without_it() {
+        let long = "A note about the service that takes several lines in its cell. ".repeat(4);
+        let table = |first: &str, second: &str| {
+            format!(
+                "{ROWSPAN_STYLE}<table><tr><th>Code</th><th>Col description</th><th>End</th></tr>\
+                 <tr><td {first}>Group one</td><td>Col a</td><td>End</td></tr>\
+                 <tr>{second}<td>Col b</td><td>End</td></tr>\
+                 <tr><td>Art 5</td><td>Col {long}</td><td>End</td></tr></table>"
+            )
+        };
+        let spanned = placed_texts(&table("rowspan='2'", ""));
+        let plain = placed_texts(&table("", "<td></td>"));
+
+        for word in ["Col", "End"] {
+            let (spanned, plain) = (lefts_of(&spanned, word), lefts_of(&plain, word));
+
+            assert_eq!((spanned.len(), plain.len()), (1, 1), "{word}: {spanned:?} {plain:?}");
+            // Flexible rows leave the cells' edges out of what each column gives up, so they are
+            // a little off what joined rows, and Chromium, make of the same content.
+            assert!((spanned[0] - plain[0]).abs() < 25, "{word}: {spanned:?} {plain:?}");
+        }
+    }
+
+    #[test]
+    fn a_table_with_row_spans_and_no_width_is_as_wide_as_its_content() {
+        let html = format!(
+            "{ROWSPAN_STYLE}<table style='width: auto'><tr><td rowspan='2'>One</td><td>Col a</td>\
+             <td>End</td></tr><tr><td>Col b</td><td>End</td></tr></table>"
+        );
+        let texts = placed_texts(&html);
+
+        assert!(lefts_of(&texts, "End")[0] < 1_500, "{texts:#?}");
+    }
+
+    #[test]
+    fn a_table_that_states_an_automatic_width_stops_at_its_room() {
+        let long = "A note about the service that takes several lines in its cell. ".repeat(4);
+
+        for (name, first, second) in [("plain", "", "<td></td>"), ("joined", "rowspan='2'", "")] {
+            for layout in ["auto", "fixed"] {
+                let html = format!(
+                    "{ROWSPAN_STYLE}<table style='width: auto; table-layout: {layout}; \
+                     margin: 5pt 30pt'><tr><td {first}>One</td><td>Col {long}</td><td>End</td></tr>\
+                     <tr>{second}<td>Col b</td><td>End</td></tr></table>"
+                );
+                let findings = findings(&html);
+
+                assert!(
+                    findings.iter().all(|finding| !finding.contains("outside_page")),
+                    "{name} {layout}: {findings:#?}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn a_cell_over_two_columns_widens_the_columns_of_a_table_with_row_spans() {
+        let html = format!(
+            "{ROWSPAN_STYLE}<table style='width: auto'><tr><td rowspan='2'>One</td><td>a</td>\
+             <td>b</td><td>End</td></tr><tr><td colspan='2'>Extraordinarily</td><td>End</td></tr>\
+             </table>"
+        );
+        let texts = placed_texts(&html);
+        let word = texts.iter().find(|(_, text, _)| text == "Extraordinarily").expect("the word");
+        let end = lefts_of(&texts, "End");
+
+        assert_eq!(end.len(), 1, "{texts:#?}");
+        // The word and the padding after it end before the next column's text starts.
+        assert!(end[0] as f32 / 10.0 > word.2 + 55.0, "{texts:#?}");
+        assert!(findings(&html).iter().all(|finding| !finding.contains("overflows_parent")));
+    }
+
+    /// A table with joined rows whose second column has far more text than its room, and a
+    /// column of a stated width when `stated`.
+    fn joined_rows(attributes: &str, stated: bool, groups: usize) -> String {
+        let long = "A note about the service that takes several lines in its cell. ".repeat(4);
+        let width = if stated { "width='80'" } else { "" };
+        let rows = format!(
+            "<tr><td rowspan='2'>Group one</td><td>Col a</td><td>End</td></tr>\
+             <tr><td>Col b</td><td>End</td></tr>\
+             <tr><td>Art 5</td><td>Col {long}</td><td>End</td></tr>"
+        )
+        .repeat(groups);
+
+        format!(
+            "<table {attributes}><thead><tr><th>Code</th><th>Col description</th>\
+             <th {width}>End</th></tr></thead><tbody>{rows}</tbody></table>"
+        )
+    }
+
+    #[test]
+    fn a_table_with_row_spans_beside_other_content_keeps_its_share_of_the_room() {
+        // Where Chromium 156 starts the last column and the note, in tenths of a point.
+        let note = "Note text beside the table that goes on for a few words more ".repeat(3);
+        let held = format!("<div>{}</div>", joined_rows("style='width: 100%'", false, 1));
+
+        for (name, table) in [
+            ("in a box", held),
+            ("stated width", joined_rows("style='width: auto'", true, 1)),
+            ("fixed layout", joined_rows("style='width: auto; table-layout: fixed'", false, 1)),
+        ] {
+            let texts = placed_texts(&format!(
+                "{ROWSPAN_STYLE}<div style='display: flex'>{table}<div>{note}</div></div>"
+            ));
+            let (columns, end) = (lefts_of(&texts, "Col"), lefts_of(&texts, "End"));
+            let note = lefts_of(&texts, "Note");
+
+            assert_eq!((columns.len(), end.len()), (1, 1), "{name}: {texts:#?}");
+            assert!(end[0] > 2_500, "{name}: the columns gave up their room: {texts:#?}");
+            assert!(note[0] > end[0] + 150, "{name}: the note is over the table: {texts:#?}");
+        }
+    }
+
+    #[test]
+    fn a_table_with_row_spans_beside_other_content_keeps_its_room_over_pages() {
+        let note = "Note text beside the table that goes on for a few words more ".repeat(3);
+        let table = joined_rows("style='width: 100%'", false, 30);
+        let texts = placed_texts(&format!(
+            "{ROWSPAN_STYLE}<div style='display: flex'><div>{table}</div><div>{note}</div></div>"
+        ));
+        let pages = texts.iter().map(|(page, ..)| page + 1).max().unwrap_or_default();
+
+        assert!((2..=4).contains(&pages), "{pages} pages: {texts:#?}");
+        for page in 0..pages {
+            let on_page: Vec<_> = texts.iter().filter(|text| text.0 == page).cloned().collect();
+            for word in ["Col", "End"] {
+                assert_eq!(lefts_of(&on_page, word).len(), 1, "{word} on {page}: {on_page:#?}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_table_with_row_spans_keeps_its_auto_margins() {
+        for (margin, left) in [("0 auto", 1_500), ("0 0 0 auto", 2_550), ("0 30pt", 740)] {
+            for (layout, stated) in [("auto", true), ("fixed", false)] {
+                let style = format!(
+                    "style='width: auto; max-width: 300pt; margin: {margin}; \
+                     table-layout: {layout}'"
+                );
+                let texts =
+                    placed_texts(&format!("{ROWSPAN_STYLE}{}", joined_rows(&style, stated, 1)));
+                let code = lefts_of(&texts, "Code");
+
+                assert!((code[0] - left).abs() < 40, "{margin} {layout}: {code:?}, not {left}");
+            }
+        }
+    }
+
+    #[test]
+    fn tables_with_row_spans_nest_as_deep_as_tables_without() {
+        for attributes in ["", "style='width: auto; table-layout: fixed'"] {
+            let mut html = "Innermost".to_owned();
+            for _ in 0..7 {
+                html = format!(
+                    "<table {attributes}><tr><td rowspan='2'>Col</td><td>{html}</td></tr>\
+                     <tr><td>End</td></tr></table>"
+                );
+            }
+            let texts = placed_texts(&html);
+
+            assert!(texts.iter().any(|(_, text, _)| text == "Innermost"), "{texts:#?}");
+        }
+    }
+
+    #[test]
+    fn the_columns_of_nested_tables_with_row_spans_line_up() {
+        let inner = joined_rows("", true, 1).replace("Col", "Inner").replace("End", "Last");
+        let texts = placed_texts(&format!(
+            "{ROWSPAN_STYLE}{}",
+            joined_rows("", true, 1).replacen("Col a", &inner, 1)
+        ));
+
+        for word in ["Col", "End", "Inner", "Last"] {
+            assert_eq!(lefts_of(&texts, word).len(), 1, "{word}: {texts:#?}");
+        }
+    }
+
+    #[test]
+    fn a_cell_over_a_column_of_a_stated_width_widens_the_others() {
+        let long = "A note about the service that takes several lines in its cell. ".repeat(4);
+        let html = format!(
+            "{ROWSPAN_STYLE}<div style='width: 260pt'><table><tr><td rowspan='2'>One</td>\
+             <td width='40'>a</td><td>b</td><td>End {long}</td></tr><tr>\
+             <td colspan='2'>Extraordinarily_long_joined_word</td><td>End</td></tr></table></div>"
+        );
+        let findings = findings(&html);
+
+        assert!(
+            findings.iter().all(|finding| !finding.contains("overflows_parent")),
+            "{findings:#?}"
+        );
+    }
+
     /// Each text leaf of the laid-out pages, with its left edge on its page and its page.
     fn placed_texts(html: &str) -> Vec<(usize, String, f32)> {
         use crate::layout::tree::Node;

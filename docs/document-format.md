@@ -435,7 +435,11 @@ your fonts cover the text. Check complex scripts and emoji with the fonts and re
 - **`tableColumns`** on a view with `wrap: false` lays out its `row` children on shared tracks.
   Each row contains `cell` or `headerCell` children. Use positive weights, point lengths such
   as `"96pt"`, or percentages such as `"30%"` for the tracks. Cell spans determine their
-  positions. The view stays together across page breaks.
+  positions. The view stays together across page breaks. On its own, a group makes a weighted
+  column no narrower than its own longest word; in a view with `autoTableColumns`, the weighted
+  columns of every group are measured over the whole table instead, as `autoTableColumns` sizes
+  them, so the groups line up. A cell with `columnSpan` then widens the weighted columns it
+  spans when they are narrower than its content. Columns in points or percentages keep their width.
 - **`conformance`** on the document asks for `pdf-a-2b` (archiving: embedded output intent, XMP
   and identification), `pdf-ua-1` (accessibility: a tag tree in reading order, with repeated
   headers, footers and watermarks as artifacts) or both. PDF/UA needs `title` and `lang`, PDF/A
@@ -512,8 +516,8 @@ document that sets none of these properties breaks and renders as before. See
 ## Limits
 
 Each server sets its own limits (`GET /v1/info` reports them). The defaults: 200 pages, 20,000
-nodes, nesting 32 deep, 24 million image pixels, 100,000 characters per string, numbers within
-±100,000.
+nodes, nesting 32 deep (a group with `tableColumns` is not counted as a level), 24 million
+image pixels, 100,000 characters per string, numbers within ±100,000.
 
 ## Coming from react-pdf
 

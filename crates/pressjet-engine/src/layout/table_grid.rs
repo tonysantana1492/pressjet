@@ -3,6 +3,8 @@
 use serde_json::Value;
 use taffy::prelude::{GridTemplateComponent, auto, fr, length, minmax, percent};
 
+use super::table_auto::EMPTY;
+
 const MAX_COLUMNS: usize = 256;
 const MAX_ROWS: usize = 1024;
 
@@ -118,6 +120,136 @@ impl Grid {
                 Track::Weight(weight) => minmax(auto(), fr(weight)),
             })
             .collect()
+    }
+
+    /// The tracks of a group of joined rows in an automatic table, the same for every group of
+    /// the table: its weighted columns take the narrowest and widest content that `columns`
+    /// gives for the whole table, not the group's own.
+    ///
+    /// With the group's `content` width known they are as wide as a browser makes them
+    /// ([`Self::widths`]), as parts of that width: a share is not a length, so the tracks give
+    /// the group no width of their own where its container asks for its content. Until a pass
+    /// has found the width, and to measure the table itself, the columns share the room by their
+    /// widest content and keep their narrowest: the same widths when the widest content fits.
+    pub(super) fn shared_columns(
+        &self,
+        columns: &[(f32, f32)],
+        content: Option<f32>,
+        gap: f32,
+    ) -> Vec<GridTemplateComponent<String>> {
+        if let Some(content) = content.filter(|content| *content > 0.0) {
+            let widths = self.widths(columns, content, gap).into_iter().enumerate();
+            return widths
+                .map(|(index, width)| match self.tracks[index] {
+                    Track::Points(points) => length(points),
+                    Track::Fraction(fraction) => percent(fraction),
+                    Track::Weight(_) => {
+                        let least = columns.get(index).map_or(0.0, |(least, _)| *least);
+                        minmax(length(least.min(width)), percent(width / content))
+                    }
+                })
+                .collect();
+        }
+        let empty = self.weighted(columns).map(|(_, most)| most).sum::<f32>() < EMPTY;
+
+        self.tracks
+            .iter()
+            .enumerate()
+            .map(|(index, track)| match *track {
+                Track::Points(points) => length(points),
+                Track::Fraction(fraction) => percent(fraction),
+                Track::Weight(_) if empty => minmax(length(0.0), fr(1.0)),
+                Track::Weight(_) => {
+                    let (least, most) = columns.get(index).copied().unwrap_or_default();
+                    minmax(length(least), fr(most))
+                }
+            })
+            .collect()
+    }
+
+    /// The width of each column in a group `content` points wide, as a browser's automatic table
+    /// layout gives it: the stated widths first, then the weighted columns, which take their
+    /// widest content and a share of the room left over in proportion to it, or, short of that,
+    /// their narrowest content and a share of the room by how much wider they would be.
+    fn widths(&self, columns: &[(f32, f32)], content: f32, gap: f32) -> Vec<f32> {
+        let (least, most) = self
+            .weighted(columns)
+            .fold((0.0, 0.0), |sums, column| (sums.0 + column.0, sums.1 + column.1));
+        let room = self.room(content, gap);
+        let weighted = self.weighted(columns).count().max(1) as f32;
+
+        self.tracks
+            .iter()
+            .enumerate()
+            .map(|(index, track)| {
+                let (narrowest, widest) = match *track {
+                    Track::Points(points) => return points,
+                    Track::Fraction(fraction) => return fraction * content,
+                    Track::Weight(_) => columns.get(index).copied().unwrap_or_default(),
+                };
+                if most < EMPTY {
+                    room.max(0.0) / weighted
+                } else if room >= most {
+                    widest * room / most
+                } else if room > least {
+                    narrowest + (room - least) * (widest - narrowest) / (most - least)
+                } else {
+                    narrowest
+                }
+            })
+            .collect()
+    }
+
+    /// The narrowest and widest content of a whole row: its stated lengths, its weighted columns
+    /// and the gaps between them.
+    pub(super) fn content(&self, columns: &[(f32, f32)], gap: f32) -> (f32, f32) {
+        let stated: f32 = self
+            .tracks
+            .iter()
+            .map(|track| if let Track::Points(points) = track { *points } else { 0.0 })
+            .sum();
+        let stated = stated + gap * (self.tracks.len() - 1) as f32;
+
+        self.weighted(columns)
+            .fold((stated, stated), |sums, (least, most)| (sums.0 + least, sums.1 + most))
+    }
+
+    /// The length a column states, if it does, and whether its content sizes it.
+    pub(super) fn stated(&self, column: usize) -> (Option<f32>, bool) {
+        match self.tracks[column] {
+            Track::Points(points) => (Some(points), false),
+            Track::Fraction(_) => (None, false),
+            Track::Weight(_) => (None, true),
+        }
+    }
+
+    /// Whether the weighted columns have room for their widest content.
+    pub(super) fn fits(&self, columns: &[(f32, f32)], content: f32, gap: f32) -> bool {
+        self.room(content, gap) >= self.weighted(columns).map(|(_, most)| most).sum()
+    }
+
+    /// What a group `content` points wide leaves for its weighted columns.
+    fn room(&self, content: f32, gap: f32) -> f32 {
+        let stated: f32 = self
+            .tracks
+            .iter()
+            .map(|track| match *track {
+                Track::Points(points) => points,
+                Track::Fraction(fraction) => fraction * content,
+                Track::Weight(_) => 0.0,
+            })
+            .sum();
+
+        content - stated - gap * (self.tracks.len() - 1) as f32
+    }
+
+    /// The narrowest and widest content of each weighted column.
+    fn weighted(&self, columns: &[(f32, f32)]) -> impl Iterator<Item = (f32, f32)> {
+        self.tracks
+            .iter()
+            .enumerate()
+            .filter(|(_, track)| matches!(track, Track::Weight(_)))
+            .map(|(index, _)| columns.get(index).copied().unwrap_or_default())
     }
 
     pub(super) fn column_count(&self) -> u16 {

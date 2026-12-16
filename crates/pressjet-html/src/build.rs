@@ -4000,8 +4000,7 @@ impl<'a> Context<'a> {
             .collect();
         // A `table-layout: auto` table whose columns are all sized by their content leaves the
         // columns to the engine's automatic table layout, as Chromium sizes them.
-        let auto_columns = grid.is_none()
-            && computed.get("table-layout") != Some("fixed")
+        let auto_columns = computed.get("table-layout") != Some("fixed")
             && columns <= usize::from(u8::MAX) + 1
             && widths.iter().all(Option::is_none);
         let row_count = rows.len();
@@ -4163,17 +4162,55 @@ impl<'a> Context<'a> {
             style.insert("paddingBottom".into(), json!(spacing));
         }
 
+        let element_is_table = self.elements[index].name == "table";
+        // The groups of joined rows of a table with stated widths or a fixed layout share its
+        // columns too, at the width the table had without that: the engine measures them once.
+        let placed = !matches!(computed.get("position"), Some("absolute" | "fixed"));
+        let sized = style.get("width").is_some_and(|width| width != "auto");
+        let shares = grid.is_some() && !auto_columns && (sized || (element_is_table && placed));
+        // In a flex row a table asks for its content, not for the whole row.
+        let in_flex_row = parent.as_ref().is_some_and(|parent| {
+            matches!(parent.display(), "flex" | "inline-flex")
+                && !parent.get("flex-direction").is_some_and(|way| way.starts_with("column"))
+        });
+        let stretches = shares && !sized && !in_flex_row;
+
         // An automatic table without a width is as wide as its content, as a browser sizes it,
         // up to the room it has: it sits in a column that does not stretch it, aligned by its
         // auto margins, and the column takes its vertical margins so they still collapse. Only
         // a <table> is held so: the column would take the role another element (a list laid out
         // as a table) gives its box.
-        let fits = auto_columns
-            && self.elements[index].name == "table"
+        let fits = (auto_columns || (shares && in_flex_row))
+            && element_is_table
             && computed.get("width").is_none_or(|width| width == "auto")
-            && !style.contains_key("width")
-            && !matches!(computed.get("position"), Some("absolute" | "fixed"));
+            && !sized
+            && placed;
         let mut holder = Map::new();
+        // A margin at its side that is not automatic would push a table as wide as its room out
+        // of it: a box that takes the margins leaves it the room between them. Automatic ones
+        // stay with the table, and place one that a maximum width keeps narrower.
+        let held = stretches
+            && ["marginLeft", "marginRight"].iter().any(|side| {
+                style
+                    .get(*side)
+                    .is_some_and(|margin| margin != "auto" && margin.as_f64() != Some(0.0))
+            });
+        if held {
+            for side in ["marginTop", "marginRight", "marginBottom", "marginLeft"] {
+                if let Some(margin) = style.remove(side) {
+                    if margin == "auto" {
+                        style.insert(side.into(), margin);
+                    } else {
+                        holder.insert(side.into(), margin);
+                    }
+                }
+            }
+        }
+        if stretches {
+            // The table's own border and padding stay inside its room.
+            style.insert("boxSizing".into(), json!("border-box"));
+            style.insert("width".into(), json!("100%"));
+        }
         if fits {
             for side in ["marginTop", "marginBottom"] {
                 if let Some(margin) = style.remove(side) {
@@ -4196,12 +4233,12 @@ impl<'a> Context<'a> {
         let mut properties = with_style(style);
 
         properties.insert("role".into(), json!("table"));
-        if auto_columns {
+        if auto_columns || shares {
             properties.insert("autoTableColumns".into(), json!(true));
         }
 
         let table = node("view", properties, native_rows);
-        Some(if fits { node("view", with_style(holder), vec![table]) } else { table })
+        Some(if fits || held { node("view", with_style(holder), vec![table]) } else { table })
     }
 
     fn cell(
