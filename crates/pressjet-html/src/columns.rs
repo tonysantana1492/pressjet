@@ -316,6 +316,7 @@ pub(crate) fn places(
                 );
                 Container::None
             }
+            true if body_is_out_of_flow(element, elements, computed) => Container::None,
             true if inside && !matches!(position, Position::Leaves { .. }) => Container::Nested,
             true => Container::Columns,
         };
@@ -377,6 +378,18 @@ fn before_flow(element: &Element, computed: &[Computed]) -> Vec<usize> {
     }
 
     leading
+}
+
+/// Whether an element is the root of a positioned body: that is all it holds, so there is
+/// nothing to lay out in its columns.
+fn body_is_out_of_flow(root: &Element, elements: &[Element], computed: &[Computed]) -> bool {
+    root.name == "html"
+        && root.children.iter().any(|child| match child {
+            Child::Element(child) => {
+                elements[*child].name == "body" && position(&computed[*child]).is_some()
+            }
+            Child::Text(_) => false,
+        })
 }
 
 /// `absolute` or `fixed`, for an element that is. The compiler lays the parts of a table out in

@@ -900,16 +900,11 @@ fn compile_within(
     let left = context.left_columns.pop().unwrap_or_default();
     context.in_columns = false;
     context.root_size = root_size;
-    // The root has no box of its own here: its columns are a view around the body's, unless the
-    // body leaves them.
+    // The root has no box of its own here: its columns are a view around the body's.
     if let Some(root) = html_index
-        && places.as_ref().is_some_and(|places| {
-            places[root].container == columns::Container::Columns
-                && !body.is_some_and(|body| {
-                    content.is_some()
-                        && matches!(places[body].position, columns::Position::Leaves { .. })
-                })
-        })
+        && places
+            .as_ref()
+            .is_some_and(|places| places[root].container == columns::Container::Columns)
         && (content.is_some() || !left.is_empty())
     {
         let style = Map::from_iter([("style".into(), json!({ "display": "block" }))]);
@@ -6348,22 +6343,28 @@ mod tests {
         assert!(of("Z")["style"].get("opacity").is_none() && of("Z").get("lang").is_none());
     }
 
-    /// A body that leaves the columns of the root is not laid out in them.
+    /// A body out of the flow leaves the columns of the root empty: it is placed against the
+    /// page, not against the columns, which have no height.
     #[test]
-    fn a_positioned_body_leaves_the_columns_of_the_root() {
+    fn a_positioned_body_is_laid_out_as_without_the_columns_of_the_root() {
         for body in [
+            "position:absolute; bottom:0; left:0",
+            "position:absolute; bottom:0",
             "position:absolute; top:5pt",
             "position:absolute; top:0; right:0",
+            "position:absolute",
             "position:fixed; bottom:0",
         ] {
-            let (body, _) = compiled(&format!(
-                "<html style='column-count:2'><body style='{body}'><p>t</p>\
-                 <div style='column-count:2'><p>a</p><p>b</p></div></body></html>"
-            ));
-            let columns = columns_view(&body);
-
-            assert_eq!(columns["children"].as_array().map(Vec::len), Some(2), "{body}");
-            text_with(&body, "t");
+            let [with, without] = ["column-count:2", ""].map(|root| {
+                compiled(&format!(
+                    "<html style='{root}'><body style='{body}'><p>t</p>\
+                     <p style='position:absolute; bottom:0; right:0'>X</p>\
+                     <div style='column-count:2'><p>a</p><p>b</p></div></body></html>"
+                ))
+                .0
+            });
+            assert_eq!(with, without, "{body}");
+            columns_view(&with);
         }
     }
 
