@@ -255,7 +255,10 @@ In them:
 A `position: fixed` or absolute box in columns is placed against the box that has the columns, not
 against its column, and a fixed one prints once on every page that box is on. In the native
 document it stands beside the columns: before them when it has a `top`, after them when it has only
-a `bottom`. An absolute box inside a positioned block of a column stays there with it.
+a `bottom`, and that is the order a screen reader takes. It keeps the text style, the language and
+the opacity of the boxes it is written in, but not their `z-index`: text in a column with a higher
+one is painted under the box all the same. An absolute box inside a positioned block of a column
+stays there with it.
 
 What the columns do not do is reported:
 
@@ -269,6 +272,10 @@ What the columns do not do is reported:
   it stays in its column and is placed against that, once (`html-multicol-position`). Give it an
   offset on each axis, or make it the first child of the columns. An absolute box with no offsets
   at all stands where it is written, as in CSS, and is not reported.
+- A fixed box with a `top` or a `bottom` and neither `left` nor `right`, as many footers are, does
+  leave the columns, and prints on every page from the left edge of the box that has them. Where
+  a browser may place it elsewhere, because text comes before it or a box around it is indented,
+  it is reported too.
 - `::before` and `::after` are set as text of their element, not as blocks: `column-span: all`, a
   column break and columns on them are ignored (`ignored_css`).
 - Columns on a footnote or an endnote, or inside one, are ignored (`ignored_css`): a note holds

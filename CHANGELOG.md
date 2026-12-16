@@ -85,7 +85,7 @@ All notable changes are listed here. The format follows
   `column-span: all` block that is not a direct child of the columns stays in its column and is
   reported as `html-multicol-span-nested`. A fixed or absolute box in columns is placed outside
   them, against the box that has them; one whose place depends on the text around it stays in its
-  column and is reported as `html-multicol-position`. A `page` name on a block that spans the
+  column, or a fixed one at their left edge, and is reported as `html-multicol-position`. A `page` name on a block that spans the
   columns starts that page. A `column-rule` on a grid or a flex box is reported as `ignored_css`.
   Before, these properties were ignored. HTML without columns compiles as before.
 
