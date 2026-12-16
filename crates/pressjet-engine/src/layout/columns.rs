@@ -212,6 +212,11 @@ pub(super) const PRECISION: f32 = 0.5;
 const SLACK: f32 = 0.01;
 /// What sums of the same heights in another order may differ by, in points.
 const ROUNDING: f32 = 0.002;
+/// The least height a column is filled to, in points: a pixel, as in Chromium, so that a box in
+/// columns of no height is not cut into strips without end.
+const LOWEST_COLUMN: f32 = 0.75;
+/// How many columns past the last the height of the content alone makes, at most.
+const MAXIMUM_OVERFLOW: f32 = 10_000.0;
 
 /// The content of a columns view as one block view of its own, which every layout of the view
 /// starts from: the view's children, taken from it, in block flow whatever the view's display,
@@ -479,38 +484,61 @@ fn finish(node: &mut Node) {
     node.child_scan = ChildScan::of(&node.children, &node.style);
 }
 
-/// Cuts laid-out content into pieces for up to `count` columns `height` points high, the first
-/// filled before the next as pages are: the pieces, each from the top of its column, and what
-/// is left when the columns cannot hold it all. A column holds nothing but content: no piece is
-/// made for content that is all used up.
-pub(super) fn fill(content: Node, count: usize, height: f32) -> (Vec<Node>, Option<Node>) {
-    let (pieces, rest, _) = fill_from(content, count, height);
+/// Content cut into columns ([`fill`]).
+pub(super) struct Filled {
+    /// The columns, each from its top.
+    pub(super) pieces: Vec<Node>,
+    /// What is left when the columns cannot hold it all.
+    pub(super) rest: Option<Node>,
+    /// How far down the content the columns looked: a column's height past its foot, where a
+    /// block that a rule moves on may end.
+    looked: f32,
+    /// Whether the columns used up some of the content ([`paginate::Plan::uses_up`]), and not
+    /// only some of the height of its boxes.
+    pub(super) uses_up: bool,
+}
 
-    (pieces, rest)
+/// All the columns of content that no page cuts, filled as [`fill`] does. What the first `count`
+/// cannot hold goes on in more columns past the last, as Chromium lets it overflow. Those are at
+/// least as high as makes [`MAXIMUM_OVERFLOW`] of them enough for the height of the content, so
+/// that a tall empty box in very low columns does not become millions.
+pub(super) fn fill_all(content: Node, count: usize, height: f32) -> Vec<Node> {
+    let Filled { mut pieces, rest, .. } = fill(content, count, height);
+    if let Some(more) = rest {
+        let height = height.max(more.frame.height / MAXIMUM_OVERFLOW);
+        pieces.extend(fill(more, usize::MAX, height).pieces);
+    }
+
+    pieces
 }
 
 /// Fills `count` columns `height` points high with a copy of what was laid out of the content,
 /// for a page to plan its cut with: the columns, and whether they hold all the content. When
 /// they reach what the pass left out (past a margin taller than a page, or a block taller than
 /// the columns), or have columns left for it, the content is laid out further first.
-pub(super) fn fill_copy(laid: &mut Laid, count: usize, height: f32) -> (Vec<Node>, bool) {
+pub(super) fn fill_copy(laid: &mut Laid, count: usize, height: f32) -> (Filled, bool) {
+    // Each turn lays out twice as much, until the columns need no more or nothing is left out.
     loop {
-        let (pieces, rest, looked) = fill_from(laid_copy(&mut laid.flow), count, height);
+        let filled = fill(laid_copy(&mut laid.flow), count, height);
         let whole = laid.extent == f32::INFINITY;
         // What was left out is not in the copy: after the last column it goes on, also when all
         // the copy fits, but before it the columns would hold it.
-        if whole || (looked <= laid.extent && (rest.is_some() || pieces.len() >= count)) {
-            return (pieces, rest.is_none() && whole);
+        let enough = filled.rest.is_some() || filled.pieces.len() >= count;
+        if whole || (filled.looked <= laid.extent && enough) {
+            let holds_all = whole && filled.rest.is_none();
+            return (filled, holds_all);
         }
         super::engine::lay_out_further(laid);
     }
 }
 
-/// Fills columns as [`fill`] does: the pieces, what goes on, and how far down the content the
-/// columns looked: a column's height past its foot, where a block that a rule moves on may end.
-fn fill_from(content: Node, count: usize, height: f32) -> (Vec<Node>, Option<Node>, f32) {
+/// Cuts laid-out content into pieces for up to `count` columns `height` points high, the first
+/// filled before the next as pages are. A column holds nothing but content: no piece is made for
+/// content that is all used up.
+pub(super) fn fill(content: Node, count: usize, height: f32) -> Filled {
     let mut pieces = Vec::new();
     let mut looked = 0.0_f32;
+    let mut used_up = false;
     // Where the column starts in the content as it was laid out.
     let mut start = 0.0;
     let mut rest = Some(content).filter(|flow| paginate::holds_content(&flow.children));
@@ -519,11 +547,15 @@ fn fill_from(content: Node, count: usize, height: f32) -> (Vec<Node>, Option<Nod
         let Some(mut flow) = rest.take() else { break };
         let plan = |height: f32| {
             let (children, end) = (&flow.children, flow.window_end);
-            paginate::plan_cut(height, height, children, end, (false, false), flow.style.display)
+            let above = paginate::Above { in_columns: true, ..Default::default() };
+            let mut plan =
+                paginate::plan_cut(height, height, children, end, above, flow.style.display);
+            plan.keep_absolute_with(children, || false);
+            plan
         };
         // A column too low for the first line or block of what is left still holds it, and it
         // overflows the column, as in Chromium: each column takes some of the content.
-        let mut room = height;
+        let mut room = height.max(LOWEST_COLUMN);
         let mut planned = plan(room);
         while !planned.keeps_content(&flow.children) && room < flow.frame.height {
             room = (room * 2.0).max(room + 1.0);
@@ -536,17 +568,31 @@ fn fill_from(content: Node, count: usize, height: f32) -> (Vec<Node>, Option<Nod
             // height of the content counts, is not part of it.
             flow.frame.height = flow.frame.height.min(room);
             pieces.push(flow);
+            used_up = true;
             break;
         }
 
+        // Each column uses up some of the content, so that the columns come to an end: a node, a
+        // line or a forced break of it, or else some of the height of its boxes.
+        let uses_up = planned.uses_up(&flow.children);
+        used_up |= uses_up;
+        let before = flow.frame.height;
         flow.frame.top = 0.0;
         let (piece, more, moved) = paginate::cut_column(flow, room, planned);
+        let lower = before - more.frame.height >= LOWEST_COLUMN / 2.0;
+        if !uses_up && !lower {
+            // All of it is still to come, and would be after any number of such columns: it
+            // overflows this one.
+            pieces.push(more);
+            looked = f32::INFINITY;
+            break;
+        }
         start += moved;
         pieces.push(piece);
         rest = Some(more).filter(|flow| paginate::goes_on(&flow.children));
     }
 
-    (pieces, rest, looked)
+    Filled { pieces, rest, looked, uses_up: used_up }
 }
 
 /// A copy of laid-out content without the nodes its pass left out.
@@ -580,7 +626,7 @@ pub(super) fn balanced_height(content: &Node, count: usize) -> f32 {
     let tallest = tallest_unbreakable(content);
     // The height of the tallest column when the content fits `count` columns of `height`.
     let fits = |height: f32| {
-        let (pieces, rest) = fill(content.clone(), count, height);
+        let Filled { pieces, rest, .. } = fill(content.clone(), count, height);
         if rest.is_some() {
             return None;
         }

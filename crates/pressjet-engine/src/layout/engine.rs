@@ -1296,21 +1296,7 @@ fn fill_all(
         super::columns::Fill::Auto if is_set(view.style.height) => height,
         _ => balanced.min(height),
     };
-    let (mut pieces, mut rest) = super::columns::fill(flow, count, fill);
-    // What the columns cannot hold goes on in more columns past the last, as Chromium lets it
-    // overflow; when a column cannot hold any of it, the rest overflows one.
-    while let Some(more) = rest.take() {
-        let (mut extra, after) = super::columns::fill(more, 1, fill);
-        match extra.pop() {
-            Some(piece) if super::paginate::holds_content(&piece.children) => {
-                pieces.push(piece);
-                rest = after;
-            }
-            _ => pieces.extend(after),
-        }
-    }
-
-    pieces
+    super::columns::fill_all(flow, count, fill)
 }
 
 /// The size of a columns view: the width it is given, and the height of its balanced columns.
