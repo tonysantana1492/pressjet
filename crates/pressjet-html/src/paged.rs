@@ -333,7 +333,7 @@ impl PageSelector {
 }
 
 /// Drops the page names in a box out of the flow, which start no page.
-fn remove_page_names(node: &mut Value) {
+pub(crate) fn remove_page_names(node: &mut Value) {
     if let Some(properties) = node.get_mut("properties").and_then(Value::as_object_mut) {
         properties.shift_remove("__pageName");
     }

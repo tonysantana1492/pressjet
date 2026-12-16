@@ -6124,6 +6124,9 @@ mod tests {
         ));
         assert!(!body.to_string().contains("__"), "{body}");
         assert_eq!(body["layout"]["children"].as_array().map(Vec::len), Some(2), "{body}");
+        let (body, _) =
+            compiled("<p>a</p><p style='page:w; position:absolute; top:0; left:0'>b</p>");
+        assert!(!body.to_string().contains("__"), "{body}");
         // In a column a name starts no page.
         assert_eq!(pages("<p style='page:w'>b</p>"), ["abz"]);
     }
@@ -6198,6 +6201,13 @@ mod tests {
             assert!(sides[0]["children"][0]["properties"].get("break").is_none(), "{body}");
             assert!(codes.is_empty(), "{codes:?}");
         }
+        // A flex item stays the field, and breaks.
+        let (body, _) = compiled(
+            "<div style='display:flex'><input name=f style='break-before:recto'><p>b</p></div>",
+        );
+        let fields = all(&body, &|node| node["type"] == "field");
+        assert_eq!(fields[0]["properties"]["break"], true, "{body}");
+        assert!(fields[0]["properties"].get("breakSide").is_none(), "{body}");
     }
 
     /// A fixed box beside columns is copied to every named page of them, and charged for it.

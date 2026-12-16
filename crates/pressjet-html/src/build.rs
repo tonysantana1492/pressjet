@@ -2274,6 +2274,7 @@ impl<'a> Context<'a> {
                                 && let Some(position) = self.initial_absolute_position(child)
                             {
                                 set_style(&mut block, position);
+                                crate::paged::remove_page_names(&mut block);
                                 self.initial_positioned.push(block);
                                 if pending_break != Break::None {
                                     // Chromium advances the flow past a forced break at the
@@ -3294,11 +3295,9 @@ impl<'a> Context<'a> {
             if let Some(right) = right
                 && forced != Break::None
             {
-                if value["type"] == "field" {
-                    if !self.in_block_flow(index) {
-                        return Some((self.leave_columns(index, value)?, break_after));
-                    }
-                    // A native field breaks, but to no side: the block around it does.
+                // A native field breaks, but to no side: a block around it does. A flex or grid
+                // item stays the field, and only breaks.
+                if value["type"] == "field" && self.in_block_flow(index) {
                     if let Some(field) = value["properties"].as_object_mut() {
                         field.shift_remove("break");
                     }
@@ -3306,7 +3305,9 @@ impl<'a> Context<'a> {
                     value = node("view", with_style(block), vec![value]);
                 }
                 forced.set(&mut value);
-                set_property(&mut value, "breakSide", json!(right));
+                if value["type"] != "field" {
+                    set_property(&mut value, "breakSide", json!(right));
+                }
             }
         }
         if let Some(declaration) = self.computed[index].get("string-set")
