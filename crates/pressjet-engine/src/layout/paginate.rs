@@ -7584,4 +7584,74 @@ mod tests {
         let (_, top, bottom) = page_spots(&laid, "cols")[0];
         assert!((bottom - top - 33.0).abs() < 0.02, "{top} to {bottom}");
     }
+
+    /// A table with a repeated header, if `header`, and three groups of `size` rows that a cell
+    /// joins, named `group0` to `group2`, as the HTML compiler writes one.
+    fn joined_rows(size: usize, height: f32, header: bool) -> Value {
+        let cell = |span: usize| {
+            let properties = json!({ "role": "cell", "rowSpan": span, "style": { "fontSize": 10, "height": height } });
+            node("text", properties, vec![json!("x")])
+        };
+        let mut children = Vec::new();
+        if header {
+            let style = json!({ "height": 13 });
+            children.push(node("view", json!({ "fixed": true, "style": style }), vec![]));
+        }
+        for group in 0..3 {
+            let rows = (0..size)
+                .map(|row| {
+                    let cells = if row == 0 { vec![cell(size), cell(1)] } else { vec![cell(1)] };
+                    node("view", json!({ "role": "row" }), cells)
+                })
+                .collect();
+            let id = format!("group{group}");
+            let properties = json!({ "id": id, "wrap": false, "tableColumns": [1, 1] });
+            children.push(node("view", properties, rows));
+        }
+
+        node("view", json!({ "style": { "display": "block" } }), children)
+    }
+
+    /// Rows joined by a cell that spans them move on to a column that holds them, wherever on
+    /// the page their columns start: the document is refused only for a group that no page holds.
+    #[test]
+    fn joined_rows_in_columns_are_refused_only_when_no_page_holds_them() {
+        for size in 2..=8 {
+            for (count, header, before) in [
+                (2, false, 3),
+                (2, true, 3),
+                (3, false, 3),
+                (3, true, 0),
+                (2, false, 0),
+                (3, true, 5),
+            ] {
+                for used in (0..728).step_by(29) {
+                    let name = format!(
+                        "{size} rows after {before} lines in {count} columns {used} points down, \
+                         header: {header}"
+                    );
+                    let mut content = column_lines("a", before);
+                    content.push(joined_rows(size, 11.0, header));
+                    content.extend(column_lines("c", 4));
+                    let columns = columns_view(json!({ "count": count, "gap": 20 }), content);
+                    let mut laid = pages(vec![filler(used as f32), columns]);
+
+                    number_pages(&mut laid).unwrap_or_else(|error| panic!("{name}: {error}"));
+                    for group in 0..3 {
+                        let spots = page_spots(&laid, &format!("group{group}"));
+                        assert_eq!(spots.len(), 1, "{name}: {spots:?}");
+                        assert!(spots[0].2 <= 760.01, "{name}: {spots:?}");
+                    }
+                }
+            }
+        }
+
+        // 40 rows of 19 points are 760, more than a page, in columns or not.
+        let table = || joined_rows(40, 19.0, false);
+        for content in [table(), columns_view(json!({ "count": 2 }), vec![table()])] {
+            let error =
+                number_pages(&mut pages(vec![filler(600.0), content])).expect_err("refused");
+            assert!(error.contains("exceeds the printable page height"), "{error}");
+        }
+    }
 }
