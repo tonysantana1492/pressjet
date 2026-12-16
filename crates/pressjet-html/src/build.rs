@@ -1307,6 +1307,8 @@ pub struct Context<'a> {
     /// For each box with columns being built, the positioned boxes that left them, and whether
     /// each goes before them.
     pub left_columns: Vec<Vec<(bool, Value)>>,
+    /// Whether what is being built goes in native columns.
+    pub in_columns: bool,
     /// Elements taken out of the flow with `position: running(name)`, by name.
     pub notes: &'a HashMap<usize, usize>,
     /// The `::marker`, `::first-letter` and `::first-line` styles by element.
@@ -2177,7 +2179,9 @@ impl<'a> Context<'a> {
                         continue;
                     }
                     let display = self.style_of(child).display().to_owned();
-                    let absolute = self.style_of(child).get("position") == Some("absolute");
+                    // A fixed box is laid out as an absolute one where it leaves its columns.
+                    let absolute = self.style_of(child).get("position") == Some("absolute")
+                        || matches!(self.place(child).position, Position::Leaves { .. });
 
                     if display == "none" || self.elements[child].name == "head" {
                         continue;
@@ -2248,7 +2252,7 @@ impl<'a> Context<'a> {
                         || is_block(&display) && display != "inline-block"
                         // `position: fixed` makes a block of it, which can have columns.
                         || self.style_of(child).get("position") == Some("fixed")
-                            && self.place(child).container != Container::None
+                            && self.container(child) != Container::None
                         || self.has_block_child(child)
                     {
                         self.flush_block_run(index, &mut run, &mut output, &mut pending_break);
@@ -2565,7 +2569,7 @@ impl<'a> Context<'a> {
                         || set(&format!("border-{side}-style"))
                         || (matches!(*side, "left" | "right") && set(&format!("margin-{side}")))
                 })
-                || self.place(index).container != Container::None;
+                || self.container(index) != Container::None;
         if !boxed {
             return None;
         }
@@ -3172,15 +3176,28 @@ impl<'a> Context<'a> {
         node("field", properties, Vec::new())
     }
 
+    /// What an element with columns is laid out as. The engine refuses columns in columns, so
+    /// those in a positioned box that was not taken out of them, such as one in the middle of
+    /// nested inline elements, are one column.
+    fn container(&self, index: usize) -> Container {
+        match self.place(index).container {
+            Container::Columns if self.in_columns => Container::Nested,
+            container => container,
+        }
+    }
+
     /// The children of a box with the positioned boxes that left its columns.
     fn columns_children(&mut self, index: usize) -> (Vec<Value>, Break, Vec<(bool, Value)>) {
-        let columns = self.place(index).container == Container::Columns;
+        if self.container(index) != Container::Columns {
+            let (children, trailing_break) = self.block_children(index);
 
-        if columns {
-            self.left_columns.push(Vec::new());
+            return (children, trailing_break, Vec::new());
         }
+        self.left_columns.push(Vec::new());
+        self.in_columns = true;
         let (children, trailing_break) = self.block_children(index);
-        let left = if columns { self.left_columns.pop() } else { None };
+        self.in_columns = false;
+        let left = self.left_columns.pop();
 
         (children, trailing_break, left.unwrap_or_default())
     }
@@ -3245,7 +3262,12 @@ impl<'a> Context<'a> {
     }
 
     pub(crate) fn block(&mut self, index: usize) -> Option<(Value, Break)> {
-        let (mut value, break_after) = grow_stack(|| self.block_in(index))?;
+        let leaves = matches!(self.place(index).position, Position::Leaves { .. });
+        let in_columns = self.in_columns;
+        self.in_columns = in_columns && !leaves;
+        let built = grow_stack(|| self.block_in(index));
+        self.in_columns = in_columns;
+        let (mut value, break_after) = built?;
 
         self.mark(index, &mut value);
         if let Some(name) = self.computed[index].get("page")
@@ -3559,7 +3581,7 @@ impl<'a> Context<'a> {
         // A box with a formatting context of its own, in a document with floats: it sits beside
         // the floats outside it and holds those inside it (float.rs).
         // Columns inside columns are one column, but still keep their margins and floats in.
-        let container = self.place(index).container;
+        let container = self.container(index);
         let context =
             !flex && ((self.floats && self.contexts[index]) || container == Container::Nested);
 
@@ -3882,7 +3904,7 @@ impl<'a> Context<'a> {
         let (mut body, trailing_break, left) = self.columns_children(index);
         // Outside columns the break after the last child of an item is not read.
         let place = self.place(index);
-        let trailing_break = match place.in_columns && place.container == Container::None {
+        let trailing_break = match place.in_columns && self.container(index) == Container::None {
             true if trailing_break == Break::Next => Break::Next,
             _ => Break::None,
         };
@@ -3998,7 +4020,7 @@ impl<'a> Context<'a> {
         body_properties.insert("role".into(), json!("listBody"));
         let mut body = node("view", body_properties, body);
         // The marker stays outside the columns, which are the item's content.
-        match self.place(index).container {
+        match self.container(index) {
             Container::Columns => {
                 self.set_columns(index, &mut body);
                 // The item's height is the columns'.

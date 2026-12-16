@@ -859,6 +859,7 @@ fn compile_within(
         contexts: &contexts,
         places: places.as_deref(),
         left_columns: Vec::new(),
+        in_columns: false,
         running: &running,
         dynamic_running,
         notes: &notes,
@@ -889,8 +890,13 @@ fn compile_within(
     };
     context.root_size *= body_scale;
     context.left_columns.push(Vec::new());
+    context.in_columns = places
+        .as_ref()
+        .zip(html_index)
+        .is_some_and(|(places, root)| places[root].container == columns::Container::Columns);
     let mut content = body.and_then(|index| context.block(index)).map(|(content, _)| content);
     let left = context.left_columns.pop().unwrap_or_default();
+    context.in_columns = false;
     context.root_size = root_size;
     // The root has no box of its own here: its columns are a view around the body's.
     if let Some(root) = html_index
@@ -5832,6 +5838,26 @@ mod tests {
             );
         }
 
+        // An inline box too, once; not a table's cell, nor a box deep in inline ones.
+        for inline in ["", "display:inline-block; background:red; "] {
+            let (body, _) = compiled(&format!(
+                "<div style='column-count:2'><p>a <span style='{inline}position:fixed; top:0; \
+                 right:0'>X</span> b</p></div>"
+            ));
+            let (outer, at) = around_columns(&body);
+            assert_eq!(body.to_string().matches("\"X\"").count(), 1, "{body}");
+            assert_eq!(outer["children"][at - 1]["children"][0], "X", "{body}");
+        }
+        for html in [
+            "<table><tr><td style='position:fixed; top:0; left:0'><p style='column-count:2'>b</p>",
+            "<p><span>a <b style='position:absolute; top:0; left:0'>\
+             <i style='display:inline-block; column-count:2'>b</i></b></span></p>",
+        ] {
+            let (body, codes) = compiled(&format!("<div style='column-count:2'>{html}"));
+            columns_view(&body);
+            assert!(codes.iter().any(|code| code.contains("multicol-nested")), "{codes:?}");
+        }
+
         // The first box of the columns has its static position at their corner.
         let (body, codes) = compiled(
             "<div style='column-count:2'><div style='position:fixed; bottom:0'>X</div><p>a</p></div>",
@@ -6089,6 +6115,15 @@ mod tests {
             found.iter().filter_map(|node| node["children"][0].as_str()).collect::<String>()
         };
         assert_eq!(sheets.iter().map(texts).collect::<Vec<_>>(), ["XSbF", "TF"], "{body}");
+        // A form field is in the document once, and a name in such a box starts no page.
+        let (body, _) = compiled(&html.replace(">F<", "><input name=f><b style='page:w'>F</b><"));
+        assert_eq!(all(&body, &|node| node["type"] == "field").len(), 1, "{body}");
+        let (body, _) = compiled(&html.replace(
+            ">X</p>",
+            "></p><div style='position:absolute; top:0; right:0'><p style='page:w'>Y</p><p>Z</p></div>",
+        ));
+        assert!(!body.to_string().contains("__"), "{body}");
+        assert_eq!(body["layout"]["children"].as_array().map(Vec::len), Some(2), "{body}");
         // In a column a name starts no page.
         assert_eq!(pages("<p style='page:w'>b</p>"), ["abz"]);
     }

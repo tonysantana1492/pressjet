@@ -325,9 +325,13 @@ fn leading(element: &Element, computed: &[Computed]) -> Vec<usize> {
     leading
 }
 
-/// `absolute` or `fixed`, for an element that is.
+/// `absolute` or `fixed`, for an element that is. The compiler lays the parts of a table out in
+/// it whatever their position.
 fn position(style: &Computed) -> Option<&str> {
-    style.get("position").filter(|position| matches!(*position, "absolute" | "fixed"))
+    style
+        .get("position")
+        .filter(|position| matches!(*position, "absolute" | "fixed"))
+        .filter(|_| !style.get("display").is_some_and(|display| display.starts_with("table-")))
 }
 
 /// Whether a positioned box goes before the columns it leaves: the engine puts one that hangs

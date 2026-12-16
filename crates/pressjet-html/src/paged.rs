@@ -332,6 +332,24 @@ impl PageSelector {
     }
 }
 
+/// Drops the page names in a box out of the flow, which start no page.
+fn remove_page_names(node: &mut Value) {
+    if let Some(properties) = node.get_mut("properties").and_then(Value::as_object_mut) {
+        properties.shift_remove("__pageName");
+    }
+    if let Some(children) = node.get_mut("children").and_then(Value::as_array_mut) {
+        children.iter_mut().for_each(remove_page_names);
+    }
+}
+
+fn holds_field(node: &Value) -> bool {
+    node["type"] == "field"
+        || node
+            .get("children")
+            .and_then(Value::as_array)
+            .is_some_and(|children| children.iter().any(holds_field))
+}
+
 pub(crate) fn split_named(mut node: Value, inherited: &str) -> Vec<(String, Value)> {
     let key = node
         .get_mut("properties")
@@ -357,7 +375,7 @@ pub(crate) fn split_named(mut node: Value, inherited: &str) -> Vec<(String, Valu
     let is_positioned = |child: &Value| child["properties"]["style"]["position"] == "absolute";
     let has_columns =
         |child: &Value| child["properties"].get("columns").is_some() && !is_positioned(child);
-    let (positioned, children): (Vec<_>, Vec<_>) = match children.iter().position(has_columns) {
+    let (mut positioned, children): (Vec<_>, Vec<_>) = match children.iter().position(has_columns) {
         Some(at) => children
             .into_iter()
             .enumerate()
@@ -387,13 +405,17 @@ pub(crate) fn split_named(mut node: Value, inherited: &str) -> Vec<(String, Valu
             }
         }
     }
+    for (_, child) in &mut positioned {
+        remove_page_names(child);
+    }
     let last = groups.len().saturating_sub(1);
     for (index, (_, group)) in groups.iter_mut().enumerate() {
         let mut at = 0;
 
         for (before, child) in &positioned {
-            // A fixed box is on every page, an absolute one on the first or the last of its box.
-            let fixed = child["properties"].get("fixed").is_some();
+            // A fixed box is on every page, an absolute one on the first or the last of its box,
+            // and so is one with a form field, whose name is only once in a document.
+            let fixed = child["properties"].get("fixed").is_some() && !holds_field(child);
             if !fixed && index != if *before { 0 } else { last } {
                 continue;
             }
