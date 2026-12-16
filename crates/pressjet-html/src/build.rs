@@ -2179,9 +2179,7 @@ impl<'a> Context<'a> {
                         continue;
                     }
                     let display = self.style_of(child).display().to_owned();
-                    // A fixed box is laid out as an absolute one where it leaves its columns.
-                    let absolute = self.style_of(child).get("position") == Some("absolute")
-                        || matches!(self.place(child).position, Position::Leaves { .. });
+                    let absolute = self.style_of(child).get("position") == Some("absolute");
 
                     if display == "none" || self.elements[child].name == "head" {
                         continue;
@@ -2192,6 +2190,26 @@ impl<'a> Context<'a> {
                         {
                             self.flush_block_run(index, &mut run, &mut output, &mut pending_break);
                             output.push(marker);
+                        }
+                        continue;
+                    }
+
+                    // A box that leaves the columns does not part the line it is written in.
+                    if matches!(self.place(child).position, Position::Leaves { .. }) {
+                        if let Some((mut block, _)) = self.block(child) {
+                            if let Some(position) = self.initial_absolute_position(child) {
+                                set_style(&mut block, position);
+                                crate::paged::remove_page_names(&mut block);
+                                self.initial_positioned.push(block);
+                            } else {
+                                self.flush_block_run(
+                                    index,
+                                    &mut run,
+                                    &mut output,
+                                    &mut pending_break,
+                                );
+                                output.push(block);
+                            }
                         }
                         continue;
                     }

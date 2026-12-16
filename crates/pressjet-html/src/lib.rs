@@ -5847,6 +5847,12 @@ mod tests {
             let (outer, at) = around_columns(&body);
             assert_eq!(body.to_string().matches("\"X\"").count(), 1, "{body}");
             assert_eq!(outer["children"][at - 1]["children"][0], "X", "{body}");
+            let line = all(&body, &|node| {
+                node["children"].as_array().is_some_and(|texts| {
+                    texts.iter().filter_map(Value::as_str).collect::<String>() == "a b"
+                })
+            });
+            assert_eq!(line.len(), 1, "the line stays whole: {body}");
         }
         for html in [
             "<table><tr><td style='position:fixed; top:0; left:0'><p style='column-count:2'>b</p>",
