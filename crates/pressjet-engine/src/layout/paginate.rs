@@ -40,7 +40,7 @@ use crate::inspect::{BreakEntry, Decision, Reason};
 use crate::layout::engine::{ChildScan, Reach, foot_start, layout_page, layout_remaining};
 use crate::layout::grid::GridCut;
 use crate::layout::style::{
-    BOTTOM, BOTTOM_LEFT, BOTTOM_RIGHT, Display, LEFT, Length, RIGHT, Style, TOP, TOP_LEFT,
+    Align, BOTTOM, BOTTOM_LEFT, BOTTOM_RIGHT, Display, LEFT, Length, RIGHT, Style, TOP, TOP_LEFT,
     TOP_RIGHT,
 };
 use crate::layout::tree::{Kind, Node, PageSource, Renumbered, no_bands};
@@ -108,6 +108,8 @@ pub(super) struct Above {
     /// Whether the cut is one between columns. The size of a box out of the flow makes no cut
     /// there ([`plan_absolute`]).
     pub(super) in_columns: bool,
+    /// Whether the list is laid out side by side, as the cells of a row or of a grid's band are.
+    pub(super) beside: bool,
 }
 
 /// The cut of one list of children: a fate for each child up to where the cut was decided.
@@ -369,6 +371,65 @@ fn kept_has_content(node: &Node, cut: &Cut) -> bool {
     }
 }
 
+/// Whether the cut of a cell shows some of its content on this page: a line, a block, or a box
+/// with a height of its own. A box that is only as tall as its row shows none.
+fn shows_content(cell: &Node, cut: &Cut) -> bool {
+    match cut {
+        Cut::Text { kept } => *kept > 0,
+        Cut::Columns(cut) => !cut.pieces.is_empty(),
+        Cut::View { plan, .. } => {
+            cell.style.min_height.is_some()
+                || has_set_height(cell)
+                || !plan.repeated_after.is_empty()
+                || plan.fates.iter().zip(&cell.children).any(|(fate, child)| match fate {
+                    Fate::Stays => {
+                        has_content(child)
+                            && (child.kind != Kind::View
+                                || !child.children.is_empty()
+                                || child.style.min_height.is_some()
+                                || has_set_height(child))
+                    }
+                    Fate::Repeats => true,
+                    Fate::Cut(cut) => shows_content(child, cut),
+                    Fate::MovesOn { .. } => false,
+                })
+        }
+    }
+}
+
+/// Cuts the cells with nothing to show that were to move on from a row: a cell after them shows
+/// something on this page, and is laid out beside them.
+fn keep_places(plan: &mut Plan, passed: &mut Vec<(usize, Cut)>) {
+    for (index, cut) in passed.drain(..) {
+        plan.fates[index] = Fate::Cut(cut);
+    }
+}
+
+/// Whether the cut of a cell shows nothing of it on this page because it has nothing to show: a
+/// text with no lines, or whose lines are all on earlier pages, or a view with nothing but such
+/// cells, stretched as far as the row goes. The cells beside it are cut as if it were not there:
+/// it would be there again, the same, on every page the row goes on to. One with a height of its
+/// own is a box that gets shorter from page to page.
+fn shows_nothing(cell: &Node, cut: &Cut) -> bool {
+    if cell.style.min_height.is_some() || has_set_height(cell) {
+        return false;
+    }
+    match cut {
+        Cut::Text { .. } => cell.lines.is_empty(),
+        Cut::View { plan, .. } => {
+            plan.repeated_after.is_empty()
+                && plan.fates.len() == cell.children.len()
+                && plan.fates.iter().zip(&cell.children).all(|(fate, child)| match fate {
+                    Fate::Stays => child.kind == Kind::Text && !has_content(child),
+                    Fate::Cut(cut) => shows_nothing(child, cut),
+                    Fate::Repeats => true,
+                    Fate::MovesOn { .. } => child.kind == Kind::Text && !has_content(child),
+                })
+        }
+        Cut::Columns(_) => false,
+    }
+}
+
 /// A row is torn when, after the cut, a cell with content keeps none of it on this page while
 /// another cell does.
 /// The bottom padding and border at the end of a node, with those of the boxes inside it that end
@@ -544,7 +605,7 @@ fn plan_columns(view: &Node, height: f32, content_area: f32, can_move: bool) -> 
             content_area,
             &laid.flow.children,
             laid.flow.window_end,
-            Above { flow: true, content: false, in_columns: true },
+            Above { flow: true, in_columns: true, ..Above::default() },
             laid.flow.style.display,
         );
         if !first.keeps_content(&laid.flow.children) {
@@ -587,6 +648,7 @@ fn plan_split(child: &Node, height: f32, content_area: f32, above: Above) -> (Cu
         _ => {
             let available = height - child.frame.top;
             let (children, end) = (&child.children, child.window_end);
+            let above = Above { beside: child.style.is_row(), ..above };
             let mut plan =
                 plan_cut(available, content_area, children, end, above, child.style.display);
             if above.in_columns {
@@ -700,7 +762,7 @@ fn plan_grid(grid: &Node, height: f32, content_area: f32, above: Above) -> Cut {
         content_area,
         &grid.children,
         bands[first].end,
-        above,
+        Above { beside: true, ..above },
         grid.style.display,
     );
     plan.grid_cut =
@@ -848,7 +910,7 @@ fn plan_fits(
     above: Above,
     parent: Display,
 ) -> Plan {
-    let Above { flow: preceding_flow, content: content_before, in_columns } = above;
+    let Above { flow: preceding_flow, content: content_before, in_columns, beside } = above;
     let end = window_end.min(nodes.len());
     let mut plan = Plan::new();
     // A table's footer repeats under the last row that stays: the rows share what it leaves.
@@ -873,7 +935,10 @@ fn plan_fits(
     let mut cut_above = false;
     // Whether content that flows stays on this page before the child, for its forced break.
     let mut page_has_content = content_before;
-    let over = |flow: bool, content: bool| Above { flow, content, in_columns };
+    let over = |flow: bool, content: bool| Above { flow, content, in_columns, beside: false };
+    // The cells of a row with nothing to show that are to move on ([`shows_nothing`]), with the
+    // cut that each gets when it keeps its place instead.
+    let mut passed_cells = Vec::new();
 
     for (index, child) in nodes.iter().enumerate().take(end) {
         let top = child.frame.top;
@@ -995,6 +1060,26 @@ fn plan_fits(
             // line, or a view whose children all move on, but for a header row that keeps with
             // them. Cutting it would leave an empty piece on this page and drop its top padding
             // and border on the next.
+            if beside && shows_nothing(child, &cut) {
+                // A text moves on, and with it the cells after it, unless one of them shows
+                // something on this page: then they keep their places in the row.
+                let text = matches!(&cut, Cut::Text { .. });
+                if (text && can_move) || !passed_cells.is_empty() {
+                    plan.note(index, Reason::NothingLeftHere, remaining, node_height);
+                    passed_cells.push((index, cut));
+                    plan.fates.push(Fate::MovesOn { rearmed: false });
+                } else {
+                    let (reason, lines) = if text {
+                        (Reason::TextLines, Some((0, 0)))
+                    } else {
+                        (Reason::ViewChildren, None)
+                    };
+                    plan.note_lines(index, reason, remaining, node_height, lines);
+                    plan.fates.push(Fate::Cut(cut));
+                }
+                cut_above |= flows(child);
+                continue;
+            }
             let emptied = (can_move
                 && matches!(&cut, Cut::Text { kept: 0 } | Cut::Columns(_)
                     if !kept_has_content(child, &cut)))
@@ -1046,14 +1131,18 @@ fn plan_fits(
             // Columns cut by the page go on on the next page: what follows them goes after
             // them, also when their forced breaks, not their height, made the cut.
             let columns = matches!(&cut, Cut::Columns(_));
+            // A cell of a row aligned to its end may have all its lines below the cut: the cells
+            // beside it then have nothing above them yet, to break after or to move on from.
+            let shown = !beside || shows_content(child, &cut);
             plan.fates.push(Fate::Cut(cut));
             if columns {
                 plan.repeated_after = repeated_from(index + 1);
                 return plan;
             }
-            page_has_flow = true;
+            page_has_flow |= shown;
             cut_above |= flows(child);
-            page_has_content |= flows(child);
+            page_has_content |= flows(child) && shown;
+            keep_places(&mut plan, &mut passed_cells);
 
             continue;
         }
@@ -1095,6 +1184,7 @@ fn plan_fits(
         }
 
         plan.fates.push(Fate::Stays);
+        keep_places(&mut plan, &mut passed_cells);
         let marker = child.paged_flags & super::paged::RUNNING != 0
             && child.paged.as_ref().is_some_and(|paged| paged.running_name.is_some());
         page_has_flow |= !marker;
@@ -1311,6 +1401,7 @@ fn rebase_staying(node: &mut Node, available: f32, shapes: &[Shape]) {
     node.frame.border[BOTTOM] = 0.0;
 
     // Every child but those that move on whole has a part here, in the order of the plan.
+    let stretches = stretches_cells(node);
     let mut kept = node.children.iter_mut();
     for shape in shapes {
         if matches!(shape, Shape::MovesOn) {
@@ -1318,6 +1409,14 @@ fn rebase_staying(node: &mut Node, available: f32, shapes: &[Shape]) {
         }
         let Some(child) = kept.next() else { break };
         match shape {
+            // A cell stretched to the height of its row goes on to the foot of the part.
+            Shape::Text { top, .. }
+                if stretches && child.style.align_self.is_none() && !has_set_height(child) =>
+            {
+                child.frame.height = available - top;
+                child.frame.padding[BOTTOM] = 0.0;
+                child.frame.border[BOTTOM] = 0.0;
+            }
             Shape::Text { above, kept, .. } => {
                 child.frame.height = above + kept;
                 child.frame.padding[BOTTOM] = 0.0;
@@ -1342,6 +1441,11 @@ fn rebase_staying(node: &mut Node, available: f32, shapes: &[Shape]) {
             bottom += foot.frame.height;
         }
     }
+}
+
+/// Whether the children of a row are as tall as the row, but for those that say otherwise.
+fn stretches_cells(node: &Node) -> bool {
+    node.style.is_row() && node.style.align_items == Align::Stretch
 }
 
 /// Whether a child repeats at the top of every part of its parent, as a table's header row
@@ -1376,6 +1480,9 @@ fn rebase_rest(
     let mut grown = vec![0.0_f32; laid];
     // The absolute children below the cut, by their place.
     let mut below = Vec::new();
+    // The cells of a row cut beside each other, which go on from the same height.
+    let stretches = stretches_cells(node);
+    let mut cells = Vec::new();
     // Every child but those that stay whole has a part here, in the order of the plan, and the
     // children the plan never reached follow as they were.
     // A grid's place holders, which hold the places of the items of a torn band that stayed,
@@ -1430,6 +1537,11 @@ fn rebase_rest(
             }
             // Its place moves nothing of the flow.
             grown[index] = 0.0;
+        } else if stretches
+            && child.style.align_self.is_none()
+            && matches!(shape, Shape::Text { .. } | Shape::View { .. })
+        {
+            cells.push(index);
         }
         if flows(child) && has_content(child) {
             start = start.min(starts);
@@ -1460,6 +1572,13 @@ fn rebase_rest(
     for index in below {
         let child = &mut node.children[index];
         child.frame.top = (child.frame.top + header - shift).max(0.0);
+    }
+    for index in cells {
+        let cell = &mut node.children[index];
+        if !has_set_height(cell) {
+            cell.frame.height += cell.frame.top - header;
+        }
+        cell.frame.top = header;
     }
     let growth = header + pushed;
     node.frame.top = top + shift;
@@ -6160,6 +6279,416 @@ mod tests {
             ("a tall empty box in a wrapper", vec![wrapped(vec![filler(7_280.0), text("x")])], 11),
         ] {
             assert_eq!(pages(children).len(), count, "{name}");
+        }
+    }
+
+    /// A text named `id` of `count` one-line paragraphs, 11 points each: 66 fill a page.
+    fn lined(id: &str, count: usize, style: Value) -> Value {
+        let mut style = style;
+        if style.get("flex").is_none() && style.get("width").is_none() {
+            style["flex"] = json!(1);
+        }
+        named_text(id, style, &vec!["w"; count].join("\n"))
+    }
+
+    fn row_of(style: Value, cells: Vec<Value>) -> Value {
+        let mut style = style;
+        style["flexDirection"] = json!("row");
+        node("view", json!({ "style": style }), cells)
+    }
+
+    /// Requires every line of the named texts once and above the foot of its page, and returns
+    /// on which pages each text has some.
+    fn pages_of_lines(name: &str, laid: &[LaidPage], texts: &[(&str, usize)]) -> Vec<Vec<usize>> {
+        texts
+            .iter()
+            .map(|(id, count)| {
+                let mut shown = 0;
+                let mut on = Vec::new();
+                for (index, page) in laid.iter().enumerate() {
+                    for (node, _, top) in pieces(page, id) {
+                        for line in node.lines.iter() {
+                            let foot = top + node.frame.padding[TOP] + line.y + 10.0;
+                            assert!(foot < 761.0, "{name}: {id} at {foot} on page {index}");
+                        }
+                        shown += node.lines.len();
+                        if !node.lines.is_empty() && on.last() != Some(&index) {
+                            on.push(index);
+                        }
+                    }
+                }
+                assert_eq!(shown, *count, "{name}: lines of {id} on pages {on:?}");
+                on
+            })
+            .collect()
+    }
+
+    /// The text cells of a row go on to their ends, each at its own pace: one whose lines are
+    /// all on earlier pages, or that never had any, neither ends the cut of the row before the
+    /// cells after it nor counts as content on the page.
+    #[test]
+    fn every_text_cell_of_a_row_is_cut_to_its_end() {
+        let cell = |id: &str, count: usize| lined(id, count, json!({}));
+        let plain = |cells: Vec<Value>| row_of(json!({}), cells);
+        let view = |children: Vec<Value>| node("view", json!({ "style": { "flex": 1 } }), children);
+        let (a, b, long) = (("a", 1), ("b", 1), ("long", 160));
+        let abl = || vec![cell("a", 1), cell("b", 1), cell("long", 160)];
+        let boxed = json!({ "flex": 1, "padding": 5, "borderWidth": 1, "borderColor": "#ff0000", "backgroundColor": "#eeeeee" });
+        let header = node("view", json!({ "fixed": true, "style": { "height": 22 } }), vec![]);
+        // What is laid out, the texts in it, and the pages the last of them is on.
+        type Case<'a> = (&'a str, Vec<Value>, Vec<(&'a str, usize)>, Vec<usize>);
+        let cases: Vec<Case> = vec![
+            ("long last", vec![plain(abl())], vec![a, b, long], vec![0, 1, 2]),
+            (
+                "long in the middle",
+                vec![plain(vec![cell("a", 1), cell("long", 160), cell("b", 1)])],
+                vec![a, b, long],
+                vec![0, 1, 2],
+            ),
+            (
+                "long first",
+                vec![plain(vec![cell("long", 160), cell("a", 1), cell("b", 1)])],
+                vec![a, b, long],
+                vec![0, 1, 2],
+            ),
+            (
+                "after an empty cell",
+                vec![plain(vec![node("text", json!({}), vec![]), cell("long", 160)])],
+                vec![long],
+                vec![0, 1, 2],
+            ),
+            (
+                "between empty cells",
+                vec![plain(vec![
+                    cell("a", 1),
+                    node("text", json!({}), vec![]),
+                    cell("long", 160),
+                    node("text", json!({}), vec![]),
+                ])],
+                vec![a, long],
+                vec![0, 1, 2],
+            ),
+            (
+                "several that end on different pages",
+                vec![plain(vec![
+                    cell("c", 100),
+                    cell("a", 1),
+                    cell("d", 230),
+                    cell("b", 1),
+                    cell("long", 290),
+                ])],
+                vec![("c", 100), a, ("d", 230), b, ("long", 290)],
+                vec![0, 1, 2, 3, 4],
+            ),
+            (
+                "the same the other way round",
+                vec![plain(vec![
+                    cell("c", 290),
+                    cell("a", 1),
+                    cell("d", 230),
+                    cell("b", 1),
+                    cell("long", 100),
+                ])],
+                vec![("c", 290), a, ("d", 230), b, ("long", 100)],
+                vec![0, 1],
+            ),
+            (
+                "padding, borders and backgrounds",
+                vec![plain(vec![
+                    lined("a", 1, boxed.clone()),
+                    lined("b", 1, boxed.clone()),
+                    lined("long", 160, boxed),
+                ])],
+                vec![a, b, long],
+                vec![0, 1, 2],
+            ),
+            (
+                "from its first line, after content on the page",
+                vec![filler(500.0), plain(abl())],
+                vec![a, b, long],
+                vec![0, 1, 2, 3],
+            ),
+            (
+                "under a header that repeats",
+                vec![header, plain(abl())],
+                vec![a, b, long],
+                vec![0, 1, 2],
+            ),
+            (
+                "a row in a wrapper, and text after it",
+                vec![node("view", json!({}), vec![plain(abl()), lined("after", 3, json!({}))])],
+                vec![a, b, long, ("after", 3)],
+                vec![2],
+            ),
+            (
+                "rows in a row",
+                vec![plain(vec![
+                    row_of(json!({ "flex": 1 }), vec![cell("a", 1), cell("b", 1)]),
+                    row_of(
+                        json!({ "flex": 1 }),
+                        vec![cell("c", 1), cell("d", 1), cell("long", 160)],
+                    ),
+                ])],
+                vec![a, b, ("c", 1), ("d", 1), long],
+                vec![0, 1, 2],
+            ),
+            (
+                "a grid",
+                vec![node(
+                    "view",
+                    json!({ "style": { "display": "grid", "gridTemplateColumns": ["1fr", "1fr", "1fr"] } }),
+                    abl(),
+                )],
+                vec![a, b, long],
+                vec![0, 1, 2],
+            ),
+            (
+                "orphans and widows",
+                vec![plain(vec![
+                    cell("a", 1),
+                    cell("b", 1),
+                    lined("long", 160, json!({ "orphans": 40, "widows": 40 })),
+                ])],
+                vec![a, b, long],
+                vec![0, 1, 2],
+            ),
+            (
+                // It moves on once, to a page of its own, and only there is the rule relaxed.
+                "more orphans than a page holds",
+                vec![plain(vec![cell("a", 1), lined("long", 160, json!({ "orphans": 90 }))])],
+                vec![a, long],
+                vec![1, 2, 3],
+            ),
+            (
+                "views that hold text",
+                vec![plain(vec![
+                    view(vec![cell("a", 1)]),
+                    view(vec![cell("b", 1)]),
+                    cell("c", 1),
+                    view(vec![cell("long", 160)]),
+                ])],
+                vec![a, b, ("c", 1), long],
+                vec![0, 1, 2],
+            ),
+        ];
+        for (name, children, texts, last) in cases {
+            let laid = try_pages(children).unwrap_or_else(|error| panic!("{name}: {error}"));
+            let on = pages_of_lines(name, &laid, &texts);
+            assert_eq!(on.last(), Some(&last), "{name}");
+            assert!(
+                on.iter().all(|pages| pages.windows(2).all(|two| two[0] + 1 == two[1])),
+                "{name}: {on:?}"
+            );
+            assert_eq!(laid.len(), on.iter().flatten().max().unwrap() + 1, "{name}");
+        }
+
+        for align in ["flex-start", "center", "flex-end", "stretch"] {
+            let laid = try_pages(vec![row_of(json!({ "alignItems": align }), abl())])
+                .unwrap_or_else(|error| panic!("{align}: {error}"));
+            pages_of_lines(align, &laid, &[a, b, long]);
+            assert_eq!(laid.len(), 3, "{align}");
+        }
+    }
+
+    /// A break at the start of a cell falls once, when a cell beside it shows something on its
+    /// page, and not again beside the rest of one that is used up.
+    #[test]
+    fn a_break_in_a_cell_beside_a_used_up_one_falls_once() {
+        let cell = |children: Vec<Value>| node("view", json!({ "style": { "flex": 1 } }), children);
+        let broken = |count: usize| {
+            cell(vec![node(
+                "view",
+                json!({ "break": true }),
+                vec![named_text("long", json!({}), &vec!["w"; count].join("\n"))],
+            )])
+        };
+        let side = || lined("a", 1, json!({}));
+        for (name, first, count, last) in [
+            ("a text cell", side(), 160, 4),
+            ("a view that holds a text", cell(vec![named_text("a", json!({}), "w")]), 160, 4),
+            (
+                "a row of them",
+                row_of(json!({ "flex": 1 }), vec![side(), lined("b", 1, json!({}))]),
+                160,
+                4,
+            ),
+            ("less than a page", side(), 20, 2),
+        ] {
+            let laid = try_pages(vec![row_of(json!({}), vec![first, broken(count)])])
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            let on = pages_of_lines(name, &laid, &[("a", 1), ("long", count)]);
+            assert_eq!(on, [vec![0], (1..last).collect()], "{name}");
+        }
+
+        // An empty view is no content to break after, when it only reaches as far as the row.
+        let laid = try_pages(vec![row_of(json!({}), vec![cell(vec![]), broken(160)])])
+            .expect("it renders");
+        pages_of_lines("an empty view", &laid, &[("long", 160)]);
+        assert!(laid.len() <= 4);
+    }
+
+    /// A cell whose first line does not fit the room left moves on whole, and the row goes on.
+    #[test]
+    fn a_text_cell_whose_first_line_does_not_fit_moves_whole() {
+        let mut big = named_text("big", json!({ "flex": 1 }), "w\nw");
+        big["properties"]["style"]["fontSize"] = json!(40);
+        for cells in [
+            vec![lined("a", 1, json!({})), big.clone(), lined("long", 160, json!({}))],
+            vec![lined("long", 160, json!({})), lined("a", 1, json!({})), big.clone()],
+            vec![big.clone(), lined("a", 1, json!({})), lined("long", 160, json!({}))],
+        ] {
+            let laid =
+                try_pages(vec![filler(700.0), row_of(json!({}), cells)]).expect("it renders");
+            let texts = [("a", 1), ("big", 2), ("long", 160)];
+            let on = pages_of_lines("a big first line", &laid, &texts);
+            assert_eq!(on[1], [1], "{on:?}");
+            assert_eq!(laid.len(), 4);
+        }
+    }
+
+    /// In columns a row of text cells is cut as on pages of the height of the columns: every
+    /// line, and the boxes of the cells, stretched to the foot.
+    #[test]
+    fn a_row_of_text_cells_in_columns_is_cut_as_on_pages() {
+        let cells = || {
+            let style = json!({ "backgroundColor": "#eeeeee", "paddingLeft": 3 });
+            vec![
+                lined("a", 1, style.clone()),
+                lined("b", 1, style.clone()),
+                lined("long", 160, style),
+            ]
+        };
+        let laid = pages(vec![columns_view(
+            json!({ "count": 2, "gap": 20 }),
+            vec![row_of(json!({}), cells()), named_text("after", json!({}), "after")],
+        )]);
+        let texts = [("a", 1), ("b", 1), ("long", 160), ("after", 1)];
+        pages_of_lines("columns", &laid, &texts);
+        assert_eq!(laid.len(), 2);
+
+        let outside = pages(vec![row_of(json!({}), cells())]);
+        let boxes = |laid: &[LaidPage], id: &str| -> Vec<(f32, f32)> {
+            column_spots(laid, id).iter().map(|spot| (spot.2, spot.3)).collect()
+        };
+        // The first two columns are as high as a page.
+        for id in ["a", "b", "long"] {
+            let (inside, outside) = (boxes(&laid, id), boxes(&outside, id));
+            assert_eq!(inside[..2], outside[..2], "{id}");
+        }
+    }
+
+    /// Random rows of text cells that cross pages, the same on every run: each ends, and shows
+    /// every line of its cells once.
+    #[test]
+    fn random_rows_of_text_cells_end_and_lose_nothing() {
+        struct Mix {
+            state: u32,
+            texts: Vec<(String, usize)>,
+        }
+        impl Mix {
+            fn pick(&mut self, choices: usize) -> usize {
+                self.state = self.state.wrapping_mul(1_103_515_245).wrapping_add(12_345);
+                (self.state >> 16) as usize % choices
+            }
+
+            /// Some padding, borders and a background, most often none.
+            fn edges(&mut self) -> Value {
+                let mut style = json!({});
+                if self.pick(5) == 0 {
+                    style["padding"] = json!([2, 5, 12][self.pick(3)]);
+                }
+                if self.pick(5) == 0 {
+                    style["borderWidth"] = json!(1);
+                    style["borderColor"] = json!("#cc0000");
+                }
+                if self.pick(6) == 0 {
+                    style["backgroundColor"] = json!("#eeeeee");
+                }
+                style
+            }
+
+            fn text(&mut self) -> Value {
+                let id = format!("text{}", self.texts.len());
+                let count = [0, 1, 1, 2, 5, 40, 90, 150, 220][self.pick(9)];
+                let mut style = self.edges();
+                for rule in ["orphans", "widows"] {
+                    if self.pick(10) == 0 {
+                        style[rule] = json!([1, 4, 30][self.pick(3)]);
+                    }
+                }
+                let mut text = lined(&id, count, style);
+                match self.pick(25) {
+                    0 => text["properties"]["break"] = json!(true),
+                    1 => text["properties"]["keepTogether"] = json!(true),
+                    2 => text["properties"]["keepWithNext"] = json!(true),
+                    _ => {}
+                }
+                self.texts.push((id, count));
+                text
+            }
+
+            fn cell(&mut self, depth: usize) -> Value {
+                match self.pick(if depth == 0 { 7 } else { 11 }) {
+                    0..=6 => self.text(),
+                    7 => self.row(depth - 1),
+                    _ => {
+                        let mut style = self.edges();
+                        style["flex"] = json!(1);
+                        let children = (0..self.pick(4)).map(|_| self.child(depth - 1)).collect();
+                        node("view", json!({ "style": style }), children)
+                    }
+                }
+            }
+
+            fn row(&mut self, depth: usize) -> Value {
+                let mut style = self.edges();
+                style["flex"] = json!(1);
+                if self.pick(4) == 0 {
+                    style["alignItems"] = json!(["flex-start", "center", "flex-end"][self.pick(3)]);
+                }
+                let cells = (0..=self.pick(5)).map(|_| self.cell(depth)).collect();
+                let mut row = row_of(style, cells);
+                if self.pick(20) == 0 {
+                    row["properties"]["break"] = json!(true);
+                }
+                row
+            }
+
+            fn child(&mut self, depth: usize) -> Value {
+                let mut child = match self.pick(10) {
+                    0..=1 => self.text(),
+                    2 => node("view", json!({ "style": { "height": 300 } }), vec![]),
+                    _ => self.row(depth),
+                };
+                // Only the cells of a row share its width.
+                child["properties"]["style"].as_object_mut().expect("a style").remove("flex");
+                child
+            }
+        }
+
+        for seed in 0..400_u32 {
+            let state = seed.wrapping_mul(2_654_435_761).wrapping_add(12_345);
+            let mut mix = Mix { state, texts: Vec::new() };
+            let children: Vec<Value> = (0..=mix.pick(3)).map(|_| mix.child(2)).collect();
+            let properties = json!({ "size": "LETTER", "style": { "padding": 32 } });
+            let page = node("page", properties, children);
+            let document = node("document", json!({}), vec![page]);
+            let built = build(Some(&document), &LIMITS, None)
+                .unwrap_or_else(|error| panic!("seed {seed}: {error}\n{document}"));
+            let mut source = built.pages.into_iter().next().expect("one page");
+            // Wide enough that no cell breaks a line.
+            source.width = 8000.0;
+            let laid = paginate(source, 1, 100)
+                .unwrap_or_else(|error| panic!("seed {seed}: {error}\n{document}"));
+
+            for (id, count) in &mix.texts {
+                let shown: usize = laid
+                    .iter()
+                    .flat_map(|page| pieces(page, id))
+                    .map(|(node, ..)| node.lines.len())
+                    .sum();
+                assert_eq!(shown, *count, "seed {seed}: lines of {id}\n{document}");
+            }
         }
     }
 

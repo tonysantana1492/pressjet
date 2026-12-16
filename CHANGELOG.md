@@ -108,6 +108,11 @@ All notable changes are listed here. The format follows
 - Pagination adds no blank page before the continuation of a section that starts on a right-hand
   page, and no page holding only a table's repeated header when its last row ends at the bottom
   of a page.
+- A row whose cells are texts of different lengths is cut across pages through every cell. A
+  text with no lines left, or an empty one, beside a longer text no longer stops the cut, which
+  refused the document with "PDF page budget exceeded" or left the longer text out until the
+  others had ended, after a gap or an empty page; and a forced break in a cell beside one falls
+  once. Some native rows that did render change: their text moves up to the page where it fits.
 - Footnote calls and generated text such as `target-counter()` take the document language, so
   `hyphens: auto` no longer reports them as having none.
 - Inline-block elements with a size, padding, border or background are drawn as boxes in their
