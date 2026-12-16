@@ -309,7 +309,8 @@ its longest word it is when it does not. Without a width, the table is as wide a
 up to the room it has. A word wider than the table overflows it, and the page shrinks to fit.
 A table with `rowspan` is sized so too, and its columns line up in every row, also when some
 columns have a stated width; only the part of a table beside a float, which Chromium moves
-below it, has other columns than the part under the float. Other tables (fixed layout, or
+below it, has other columns than the part under the float. Rows joined by a `rowspan` stay
+together, so a group of them taller than the page is refused. Other tables (fixed layout, or
 stated column widths without `rowspan`) estimate a shared width from text and declared inline
 image widths or width limits, so their column widths and page breaks can differ from
 Chromium's; a fixed layout with `rowspan` sizes its columns by their content, where Chromium

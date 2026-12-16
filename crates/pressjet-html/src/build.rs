@@ -4168,28 +4168,43 @@ impl<'a> Context<'a> {
         let placed = !matches!(computed.get("position"), Some("absolute" | "fixed"));
         let sized = style.get("width").is_some_and(|width| width != "auto");
         let shares = grid.is_some() && !auto_columns && (sized || (element_is_table && placed));
-        // In a flex row a table asks for its content, not for the whole row.
-        let in_flex_row = parent.as_ref().is_some_and(|parent| {
-            matches!(parent.display(), "flex" | "inline-flex")
-                && !parent.get("flex-direction").is_some_and(|way| way.starts_with("column"))
+        // A flex item and a float are as wide as their content by themselves, and the box around
+        // them places them: there such a table is a box of its own, with the margins and the
+        // alignment it states, and only needs its room as the most it takes. A flex column that
+        // stretches its items makes the table as wide as itself.
+        let flex_parent =
+            parent.as_ref().filter(|parent| matches!(parent.display(), "flex" | "inline-flex"));
+        let stretched_item = flex_parent.is_some_and(|parent| {
+            parent.get("flex-direction").is_some_and(|way| way.starts_with("column"))
+                && parent
+                    .get("align-items")
+                    .is_none_or(|align| matches!(align, "normal" | "stretch"))
+                && !["margin-left", "margin-right"]
+                    .iter()
+                    .any(|side| computed.get(side) == Some("auto"))
         });
-        let stretches = shares && !sized && !in_flex_row;
+        let floats = computed.get("float").is_some_and(|side| side != "none");
+        let loose = grid.is_some() && element_is_table && placed && !sized;
+        let placed_by_parent = loose && !stretched_item && (floats || flex_parent.is_some());
+        let stretches = loose && !placed_by_parent && (shares || stretched_item);
 
         // An automatic table without a width is as wide as its content, as a browser sizes it,
         // up to the room it has: it sits in a column that does not stretch it, aligned by its
         // auto margins, and the column takes its vertical margins so they still collapse. Only
         // a <table> is held so: the column would take the role another element (a list laid out
         // as a table) gives its box.
-        let fits = (auto_columns || (shares && in_flex_row))
+        let fits = auto_columns
             && element_is_table
             && computed.get("width").is_none_or(|width| width == "auto")
             && !sized
-            && placed;
+            && placed
+            && !placed_by_parent
+            && !stretches;
         let mut holder = Map::new();
-        // A margin at its side that is not automatic would push a table as wide as its room out
-        // of it: a box that takes the margins leaves it the room between them. Automatic ones
+        // A margin at its side that is not automatic would push a table that takes all its room
+        // out of it: a box that takes the margins leaves it the room between them. Automatic ones
         // stay with the table, and place one that a maximum width keeps narrower.
-        let held = stretches
+        let held = (stretches || (fits && grid.is_some()))
             && ["marginLeft", "marginRight"].iter().any(|side| {
                 style
                     .get(*side)
@@ -4210,6 +4225,9 @@ impl<'a> Context<'a> {
             // The table's own border and padding stay inside its room.
             style.insert("boxSizing".into(), json!("border-box"));
             style.insert("width".into(), json!("100%"));
+        }
+        if placed_by_parent {
+            style.entry("maxWidth").or_insert_with(|| json!("100%"));
         }
         if fits {
             for side in ["marginTop", "marginBottom"] {

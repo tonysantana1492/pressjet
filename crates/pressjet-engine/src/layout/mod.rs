@@ -3161,6 +3161,12 @@ mod chromium_parity {
                     findings.iter().all(|finding| !finding.contains("outside_page")),
                     "{name} {layout}: {findings:#?}"
                 );
+                // A table without row spans still passes its room by the margins at its sides.
+                assert!(
+                    name == "plain"
+                        || findings.iter().all(|finding| !finding.contains("overflows_parent")),
+                    "{name} {layout}: {findings:#?}"
+                );
             }
         }
     }
@@ -3256,6 +3262,78 @@ mod chromium_parity {
                 assert!((code[0] - left).abs() < 40, "{margin} {layout}: {code:?}, not {left}");
             }
         }
+    }
+
+    #[test]
+    fn a_table_with_row_spans_is_placed_by_the_box_around_it() {
+        let column = "display: flex; flex-direction: column";
+        let row = "display: flex";
+
+        // The least and the most of where Chromium starts the first column, in tenths of a
+        // point, for a table of some 150 to 200 points in a room of 510.
+        for (name, parent, own, least, most) in [
+            ("float", "", "float: right", 3_200, 4_300),
+            ("centered item", &*format!("{column}; align-items: center"), "", 1_800, 2_400),
+            ("item at the end", &*format!("{column}; align-items: flex-end"), "", 3_200, 4_300),
+            ("automatic margin", row, "margin-left: auto", 3_000, 4_000),
+            ("automatic margins", column, "margin: 0 auto", 1_800, 2_400),
+        ] {
+            for (layout, width) in [("auto", ""), ("auto", "width='60'"), ("fixed", "")] {
+                let texts = placed_texts(&format!(
+                    "{ROWSPAN_STYLE}<div style='{parent}'>\
+                     <table style='width: auto; table-layout: {layout}; {own}'>\
+                     <tr><td rowspan='2'>Code one</td><td>Column a</td><td {width}>End</td></tr>\
+                     <tr><td>Column b</td><td>End</td></tr></table><div>Note</div></div>"
+                ));
+                let code = lefts_of(&texts, "Code");
+
+                assert!(
+                    (least..=most).contains(&code[0]),
+                    "{name}, {layout} {width}: {code:?}, not {least} to {most}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn a_flex_column_stretches_a_table_with_row_spans() {
+        for (layout, width) in [("auto", ""), ("auto", "width='60'"), ("fixed", "")] {
+            let texts = placed_texts(&format!(
+                "{ROWSPAN_STYLE}<div style='display: flex; flex-direction: column'>\
+                 <table style='width: auto; table-layout: {layout}'>\
+                 <tr><td rowspan='2'>Code one</td><td>Column a</td><td {width}>End</td></tr>\
+                 <tr><td>Column b</td><td>End</td></tr></table></div>"
+            ));
+
+            assert!(lefts_of(&texts, "End")[0] > 4_000, "{layout} {width}: {texts:#?}");
+        }
+    }
+
+    #[test]
+    fn the_widest_cell_of_a_column_stays_on_one_line_beside_row_spans() {
+        for size in 80..120 {
+            let html = format!(
+                "<style>@page {{ size: A4; margin: 15mm }} body {{ margin: 0; \
+                 font: {}pt Archivo }} table {{ border-collapse: collapse }} \
+                 td {{ border: 1px solid; padding: 6px }}</style>\
+                 <table><tr><td rowspan='2'>Entrega parcial</td><td>Precio unitario</td>\
+                 <td>Pago a 30</td></tr><tr><td>Producto A</td><td>12.450,00 EUR</td></tr></table>",
+                size as f32 / 10.0
+            );
+            let compiled = compiled(&html);
+            let built =
+                super::tree::build(compiled.body.get("layout"), &LIMITS, None).expect("a tree");
+            let pages = super::lay_out(built.pages, &LIMITS).expect("pages").pages;
+
+            assert_eq!(most_lines(&pages[0].node), 1, "at {size} tenths of a point");
+        }
+    }
+
+    /// The most lines a text in `node` takes.
+    fn most_lines(node: &crate::layout::tree::Node) -> usize {
+        let own = node.lines.len();
+
+        node.children.iter().map(most_lines).fold(own, usize::max)
     }
 
     #[test]

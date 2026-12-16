@@ -932,8 +932,9 @@ impl<'a> Pass<'a> {
             .map_err(|_| "Table layout failed".to_owned())
     }
 
-    /// Sizes the columns of joined rows for the width their automatic table was laid out at.
-    /// The width does not follow from the columns ([`Self::stand_in`]), so this settles. Returns whether any changed, and the pass is to be laid out again.
+    /// Sizes the columns of joined rows for the width their automatic table was laid out at. The
+    /// width does not follow from the columns ([`Self::stand_in`]), so this settles. Returns
+    /// whether any changed, and the pass is to be laid out again.
     fn settle_columns(&mut self) -> Result<bool, String> {
         let failed = |_| "Table layout failed".to_owned();
         let mut changed = false;

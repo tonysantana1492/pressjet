@@ -143,10 +143,7 @@ impl Grid {
                 .map(|(index, width)| match self.tracks[index] {
                     Track::Points(points) => length(points),
                     Track::Fraction(fraction) => percent(fraction),
-                    Track::Weight(_) => {
-                        let least = columns.get(index).map_or(0.0, |(least, _)| *least);
-                        minmax(length(least.min(width)), percent(width / content))
-                    }
+                    Track::Weight(_) => percent(width / content),
                 })
                 .collect();
         }
