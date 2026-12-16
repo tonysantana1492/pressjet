@@ -316,7 +316,11 @@ columns with `columnSpan: "all"` takes their whole width, as CSS `column-span: a
 cell, `columnSpan` stays a number of columns. Columns do not nest: a `columns` view inside
 another is refused. Columns taller than the room left on a page fill it and go on in a new row
 of columns on the next page, where the last row is balanced; `break` (see above) starts the next
-column, or with `"page"` the next page. An absolute box in the columns is not divided between
+column, or with `"page"` the next page. A block that has to stay whole (`wrap: false`,
+`keepTogether`, the `orphans` and `widows` of a text, a `keepWithNext` heading with its block) and
+does not fit the columns a page has left, but fits a column of the next page, goes on there with
+all that follows it, and the columns after it on this page stay empty, as in Chromium. One that
+fits no page is divided, or overflows its column, where it is. An absolute box in the columns is not divided between
 them, unless the view that holds it is or a `break` in it starts the next column: what does not
 fit overflows its column, and `/v1/check` reports what passes the page as `outside_page`.
 Content that does not fit columns of a set `height` goes on in more columns to the right of the
