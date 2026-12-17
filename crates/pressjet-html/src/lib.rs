@@ -18,6 +18,7 @@ mod diagnostics;
 mod dom;
 mod float;
 mod grid;
+mod margins;
 mod paged;
 mod paint;
 mod selectors;
@@ -689,6 +690,16 @@ fn compile_within(
             }
         }
     }
+    margins::collapse(
+        &margins::Styles {
+            elements: &elements,
+            declared: &declared,
+            before: &before,
+            after: &after,
+            root_size,
+        },
+        &mut computed,
+    );
     let mut notes = HashMap::new();
     let mut footnote_count = 0;
     let mut endnote_count = 0;
@@ -1255,7 +1266,34 @@ fn page_box(pages: &[&css::PageRule], root_size: f32, diagnostics: &mut Diagnost
         }
     }
 
+    snap_margins(&mut page);
+
     page
+}
+
+/// Puts the content of a page on whole CSS pixels, as Chromium prints it: its corner on the
+/// nearest pixel, and its width and height rounded up, as far as the page goes.
+fn snap_margins(page: &mut PageBox) {
+    const PIXEL: f32 = 0.75;
+    // An allowance for lengths written in points, inches or millimetres.
+    const SLACK: f32 = 0.01;
+
+    let [top, right, bottom, left] = page.margins;
+    let snapped = |length: f32, start: f32, end: f32| {
+        let content = length - start - end;
+
+        if start < 0.0 || end < 0.0 || content <= 0.0 {
+            return (start, end);
+        }
+        let start = (start / PIXEL + 0.5 + SLACK / 2.0).floor() * PIXEL;
+        let content = (content / PIXEL - SLACK).ceil() * PIXEL;
+
+        (start, (((length - start - content) * 1000.0).round() / 1000.0).max(0.0))
+    };
+    let (top, bottom) = snapped(page.height, top, bottom);
+    let (left, right) = snapped(page.width, left, right);
+
+    page.margins = [top, right, bottom, left];
 }
 
 /// A CSS page size as the native `size`, with its width and height in points.
@@ -2207,25 +2245,167 @@ mod tests {
         );
     }
 
+    /// Chromium rounds a border down to whole pixels, but never to nothing.
+    #[test]
+    fn borders_are_whole_pixels_wide() {
+        for (width, expected) in [
+            ("0.25pt", 0.75),
+            ("0.5pt", 0.75),
+            ("1px", 0.75),
+            ("1pt", 0.75),
+            ("1.5pt", 1.5),
+            ("2.9px", 1.5),
+            ("3pt", 3.0),
+            ("thin", 0.75),
+            ("medium", 2.25),
+        ] {
+            let (body, _) = compiled(&format!("<p style='border:{width} solid red'>Text</p>"));
+            let style = &text_with(&body, "Text")["properties"]["style"];
+            let border = format!("{expected} solid red");
+
+            assert!(style.to_string().contains(&border), "{width}: {style}");
+        }
+        let (body, _) = compiled("<p style='border:0 solid red'>Text</p>");
+        assert!(!text_with(&body, "Text").to_string().contains("solid"));
+    }
+
+    /// The corners Chromium 156 printed for these margins.
+    #[test]
+    fn the_content_of_a_page_starts_on_a_whole_pixel() {
+        for (page, pixels) in [
+            ("size: A4; margin: 40.4px", [40.0, 753.0, 40.0]),
+            ("size: A4; margin: 40.5px", [41.0, 754.0, 41.0]),
+            ("size: Letter; margin: 0.8in 0.9in 0.9in", [77.0, 730.0, 86.0]),
+            ("size: A4; margin: 15mm", [57.0, 738.0, 57.0]),
+            ("size: Letter; margin: 0.75in", [72.0, 744.0, 72.0]),
+        ] {
+            let mut diagnostics = crate::diagnostics::Diagnostics::default();
+            let rule = crate::css::page_rule(page);
+            let found = crate::page_box(&[&rule], 12.0, &mut diagnostics);
+            let [top, right, _, left] = found.margins;
+            let found = [top, found.width - right, left].map(|points| points / 0.75);
+
+            for (found, expected) in found.iter().zip(pixels) {
+                assert!((found - expected).abs() < 0.01, "{page}: {found} {expected}");
+            }
+        }
+        // Content that fills the page stays in it.
+        let (body, _) = compiled("<style>@page { size: A4; margin: 0 }</style><p>Text</p>");
+        let style = &body["layout"]["children"][0]["properties"]["style"];
+        assert_eq!([&style["paddingRight"], &style["paddingBottom"]], [&json!(0.0), &json!(0.0)]);
+    }
+
+    #[test]
+    fn a_margin_collapses_with_those_of_the_boxes_around_it() {
+        let body_margin = 6.0;
+        for (markup, first, last) in [
+            ("<p>A</p><p>B</p>", [12.0, 0.0], [12.0, 0.0]),
+            ("<main><section><p>A</p></section></main><p>B</p>", [12.0, 0.0], [12.0, 0.0]),
+            // The larger margin wins, and a negative one is added to it.
+            ("<p style='margin:3pt 0'>A</p><p style='margin:3pt 0'>B</p>", [6.0, 0.0], [6.0, 0.0]),
+            ("<p style='margin-top:-4pt'>A</p><p>B</p>", [2.0, 0.0], [12.0, 0.0]),
+            (
+                "<div style='margin-top:-4pt'><p style='margin-top:20pt'>A</p></div><p>B</p>",
+                [16.0, 0.0],
+                [12.0, 0.0],
+            ),
+            // Text, padding, a border, a formatting context and a percentage keep them apart.
+            ("Text<p>A</p><p>B</p>Text", [body_margin, 12.0], [body_margin, 12.0]),
+            (
+                "<div style='padding:1pt'><p>A</p><p>B</p></div>",
+                [body_margin, 12.0],
+                [body_margin, 12.0],
+            ),
+            (
+                "<div style='border:1pt solid'><p>A</p><p>B</p></div>",
+                [body_margin, 12.0],
+                [body_margin, 12.0],
+            ),
+            (
+                "<div style='display:flow-root'><p>A</p><p>B</p></div>",
+                [body_margin, 12.0],
+                [body_margin, 12.0],
+            ),
+            (
+                "<div style='display:flex'><p>A</p><p>B</p></div>",
+                [body_margin, 12.0],
+                [body_margin, 12.0],
+            ),
+            // A box with a height of its own keeps the last margin; boxes out of the flow and
+            // empty anchors do not count.
+            (
+                "<p>A</p><div style='min-height:90pt'><p>B</p></div>",
+                [12.0, 0.0],
+                [body_margin, 12.0],
+            ),
+            (
+                "<div style='position:absolute'>Z</div><a id='x'></a><p>A</p><p>B</p>",
+                [12.0, 0.0],
+                [12.0, 0.0],
+            ),
+        ] {
+            let (body, _) = compiled(&format!("<!doctype html><body>{markup}</body>"));
+            let page = &body["layout"]["children"][0];
+            let outer = page["children"]
+                .as_array()
+                .and_then(|children| children.iter().find(|child| child["type"] == "view"))
+                .unwrap_or_else(|| panic!("{markup}: {page}"));
+            let side = |node: &Value, side: &str| {
+                node["properties"]["style"][side].as_f64().unwrap_or_default()
+            };
+
+            assert_eq!(
+                [side(outer, "marginTop"), side(text_with(&body, "A"), "marginTop")],
+                first,
+                "{markup}"
+            );
+            assert_eq!(
+                [side(outer, "marginBottom"), side(text_with(&body, "B"), "marginBottom")],
+                last,
+                "{markup}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_block_split_between_named_pages_keeps_its_margins_apart() {
+        let (body, _) = compiled(
+            "<!doctype html><style>@page wide { size: landscape } .wide { page: wide }</style>\
+             <h1 style='margin-top:30pt'>First</h1><p class='wide'>Second</p>",
+        );
+
+        assert_eq!(body["layout"]["children"].as_array().map(Vec::len), Some(2));
+        for page in body["layout"]["children"].as_array().unwrap() {
+            let outer = page["children"].as_array().and_then(|children| children.last()).unwrap();
+            assert_eq!(outer["properties"]["style"]["marginTop"], json!(6.0), "{page}");
+        }
+    }
+
     #[test]
     fn quirks_mode_discards_only_adjoining_default_top_margins() {
         let markup = "<div style='position:fixed'>Header</div><section><h4>First</h4><h4>Second</h4></section>";
+        // The heading's margin collapses with the body's 6 pt, and is dropped in quirks mode.
         for (html, expected_first) in [
-            (markup.to_owned(), None),
-            (format!("<!doctype html>{markup}"), Some(15.96)),
-            (markup.replace("<section>", "<section style='padding-top:1pt'>"), Some(15.96)),
-            (markup.replace("<h4>First", "<h4 style='margin-top:20pt'>First"), Some(20.0)),
+            (markup.to_owned(), 6.0),
+            (format!("<!doctype html>{markup}"), 15.96),
+            (markup.replace("<section>", "<section style='padding-top:1pt'>"), 15.96),
+            (markup.replace("<h4>First", "<h4 style='margin-top:20pt'>First"), 20.0),
         ] {
             let (body, _) = compiled(&html);
-            let headings = all(&body, &|node| node["properties"]["role"] == "heading");
-            assert_eq!(headings.len(), 2);
-            let top = |i: usize| headings[i]["properties"]["style"]["marginTop"].as_f64();
-            match expected_first {
-                Some(expected) => assert!((top(0).unwrap() - expected).abs() < 0.01),
-                None => assert_eq!(top(0), None),
-            }
-            assert!((top(1).unwrap() - 15.96).abs() < 0.01);
+
+            assert!((margin_over(&body, "First", "marginTop") - expected_first).abs() < 0.01);
+            let second = text_with(&body, "Second");
+            let second = second["properties"]["style"]["marginTop"].as_f64().unwrap();
+            assert!((second - 15.96).abs() < 0.01);
         }
+    }
+
+    /// The largest margin on one side of a text and of the boxes around it.
+    fn margin_over(body: &Value, text: &str, side: &str) -> f64 {
+        all(body, &|node| node.to_string().contains(&format!("\"{text}\"")))
+            .iter()
+            .filter_map(|node| node["properties"]["style"][side].as_f64())
+            .fold(0.0, f64::max)
     }
 
     #[test]
@@ -2256,8 +2436,8 @@ mod tests {
                 assert_eq!(kept(&body, "One", "marginTop"), context, "{html}");
                 assert_eq!(kept(&body, "Two", "marginBottom"), context, "{html}");
                 let (body, _) = compiled(&format!("<!doctype html>{html}"));
-                assert!(kept(&body, "One", "marginTop"), "{html}");
-                assert!(kept(&body, "Two", "marginBottom"), "{html}");
+                assert_eq!(margin_over(&body, "One", "marginTop"), 12.0, "{html}");
+                assert_eq!(margin_over(&body, "Two", "marginBottom"), 12.0, "{html}");
             }
         }
     }
@@ -2484,8 +2664,8 @@ mod tests {
     fn page_sized_visible_bodies_fragment_while_nested_and_clipped_sizes_stay() {
         let html = |overflow| {
             format!(
-                "<style>@page {{ size: 200pt 300pt; margin: 20pt; }}
-                 body {{ width: 200pt; height: 300pt; margin: 0; {overflow} }}
+                "<style>@page {{ size: 225pt 300pt; margin: 22.5pt; }}
+                 body {{ width: 225pt; height: 300pt; margin: 0; {overflow} }}
                  section {{ width: 100pt; height: 60pt; }}</style>
                  <section><p>Item</p><p>A second block</p></section>"
             )
@@ -2585,7 +2765,7 @@ mod tests {
     #[test]
     fn absolute_first_page_anchor_keeps_its_source_break() {
         let (body, _) = compiled(
-            "<style>@page { margin: 20pt; } body { margin: 0; }</style>
+            "<style>@page { margin: 21pt; } body { margin: 0; }</style>
              <section style='padding-left: 5pt'>
                <p style='break-after: page'>First</p>
                <aside style='position: absolute; top: 7pt'>Overlay</aside>
@@ -2598,8 +2778,8 @@ mod tests {
         let page = &body["layout"]["children"][0]["children"];
         assert_eq!(page.as_array().unwrap().len(), 2);
         assert_eq!(page[0]["children"], json!(["Overlay"]));
-        assert_eq!(page[0]["properties"]["style"]["top"], json!(27.0));
-        assert_eq!(page[0]["properties"]["style"]["left"], json!(25.0));
+        assert_eq!(page[0]["properties"]["style"]["top"], json!(28.0));
+        assert_eq!(page[0]["properties"]["style"]["left"], json!(26.0));
         let breaks = all(&body, &|node| node["properties"]["break"] == true);
         assert_eq!(breaks.len(), 1);
         assert_eq!(breaks[0]["children"], json!([]));
@@ -2681,10 +2861,14 @@ mod tests {
         assert_eq!(row.len(), 1);
         let note = all(&kept, &|node| node["children"] == json!(["Footer note"]));
         assert!(note[0]["properties"]["style"]["borderTop"].is_string());
-        for text in ["Placed", "Half"] {
+        // The paragraph's last margin passes through its wrapper, up to the box with a height.
+        for (text, style) in [
+            ("Placed", json!({ "display": "block" })),
+            ("Half", json!({ "marginBottom": 12.0, "display": "block" })),
+        ] {
             let wrapper = all(&kept, &|node| node["children"][0]["children"] == json!([text]));
             assert_eq!(wrapper.len(), 1);
-            assert_eq!(wrapper[0]["properties"]["style"], json!({ "display": "block" }));
+            assert_eq!(wrapper[0]["properties"]["style"], style);
         }
         let footer = all(&kept, &|node| node["children"] == json!(["Footer"]));
         assert_eq!(footer[0]["properties"]["fixed"], json!(true));
@@ -3795,13 +3979,13 @@ mod tests {
     fn typography_and_clamps_inherit_through_elements_that_set_none() {
         let (body, codes) = compiled(
             "<div style=\"hyphens:auto\"><div><p>Deep paragraph</p></div></div>\
-             <div style=\"text-wrap:balance;font-variant-numeric:tabular-nums\">\
+             <div style=\"padding:1px;text-wrap:balance;font-variant-numeric:tabular-nums\">\
                <p style=\"text-wrap:inherit\">Inherited wrap</p>\
                <p style=\"text-wrap:unset;font-variant-numeric:unset\">Unset wrap</p>\
                <p style=\"hyphens:inherit\">Inherit with none</p>\
              </div>\
              <p style=\"hyphens:unset\">Unset alone</p>\
-             <div style=\"line-clamp:2;text-overflow:ellipsis\">\
+             <div style=\"padding:1px;line-clamp:2;text-overflow:ellipsis\">\
                <p style=\"line-clamp:inherit\">Clamp inherited</p>\
                <p style=\"text-overflow:inherit;white-space:nowrap;overflow:hidden\">\
                  Overflow inherited</p>\
@@ -3815,7 +3999,7 @@ mod tests {
         // Written once, on the element that sets them, and inherited by the native tree below.
         assert_eq!(hyphenated.len(), 1, "{body}");
         assert_eq!(hyphenated[0]["children"][0]["children"][0], "Deep paragraph");
-        assert_eq!(style_of("Deep paragraph"), json!({ "marginBottom": 12.0 }));
+        assert_eq!(style_of("Deep paragraph"), json!({}));
         assert_eq!(balanced.len(), 1, "{body}");
         assert_eq!(balanced[0]["properties"]["style"]["fontVariantNumeric"], "tabular-nums");
         for label in ["Inherited wrap", "Unset wrap", "Inherit with none", "Unset alone"] {
@@ -3830,10 +4014,7 @@ mod tests {
         };
 
         assert_eq!(style_of("Clamp inherited"), clamp(2));
-        // The last paragraph of a quirks-mode body drops its default bottom margin.
-        let mut last = clamp(1);
-        last.as_object_mut().expect("a style").shift_remove("marginBottom");
-        assert_eq!(style_of("Overflow inherited"), last);
+        assert_eq!(style_of("Overflow inherited"), clamp(1));
         // The box that holds the paragraphs takes no clamp of its own.
         assert_eq!(ignored(&codes).len(), 1, "{codes:?}");
         assert!(ignored(&codes)[0].contains("line-clamp: 2 has no effect here"), "{codes:?}");
@@ -5166,7 +5347,8 @@ mod tests {
     #[test]
     fn an_auto_table_asks_for_automatic_columns() {
         let (body, _) = compiled(
-            "<table style='margin: 6px auto'><tr><td>a</td><td>a longer cell</td></tr></table>",
+            "<body style='padding: 1px'><table style='margin: 6px auto'><tr><td>a</td>\
+             <td>a longer cell</td></tr></table>",
         );
         let tables = all(&body, &|node| node["properties"]["role"] == "table");
         let table = tables[0];
@@ -5342,7 +5524,7 @@ mod tests {
             let (columns, _) = columns_of(&format!(
                 "column-count:2; column-rule:1pt dotted #123456; column-rule:{value}"
             ));
-            assert_eq!(columns, json!({ "count": 2, "rule": "1 dotted #123456" }), "{value}");
+            assert_eq!(columns, json!({ "count": 2, "rule": "0.75 dotted #123456" }), "{value}");
         }
         for value in ["-1pt", "auto", "3"] {
             let (columns, _) = columns_of(&format!("column-count:2; column-gap:{value}"));
@@ -5394,7 +5576,7 @@ mod tests {
 
         for (value, expected) in [
             ("1px solid #999", json!("0.75 solid #999")),
-            ("dashed red 2pt", json!("2 dashed red")),
+            ("dashed red 2pt", json!("1.5 dashed red")),
             ("thin dotted currentColor", json!("0.75 dotted #123456")),
             ("solid", json!("2.25 solid #123456")),
             ("thick solid rgb(1, 2, 3)", json!("3.75 solid rgb(1, 2, 3)")),
@@ -5409,7 +5591,7 @@ mod tests {
         }
         assert_eq!(
             rule("column-rule-style:solid; column-rule-width:4pt; column-rule-color:teal").0,
-            "4 solid teal"
+            "3.75 solid teal"
         );
         // The styles the engine does not draw are drawn solid, and reported.
         for line in ["double", "groove", "ridge", "inset", "outset"] {
@@ -5780,7 +5962,7 @@ mod tests {
             columns_of(
                 "-webkit-column-count:2; -webkit-column-gap:9pt; -webkit-column-rule:1pt solid red"
             ),
-            (json!({ "count": 2, "gap": 9.0, "rule": "1 solid red" }), Vec::new())
+            (json!({ "count": 2, "gap": 9.0, "rule": "0.75 solid red" }), Vec::new())
         );
         assert_eq!(columns_of("-webkit-columns:3 100px").0, json!({ "count": 3, "width": 75.0 }));
         let (body, _) = compiled(
@@ -6245,7 +6427,7 @@ mod tests {
             "column-rule:1pt solid; column-rule-color:CanvasText",
         ] {
             let (columns, codes) = columns_of(&format!("column-count:2; {rule}"));
-            assert_eq!(columns["rule"], "1 solid #000000", "{rule}");
+            assert_eq!(columns["rule"], "0.75 solid #000000", "{rule}");
             assert_eq!(codes.len(), 1, "{codes:?}");
         }
     }
@@ -6518,8 +6700,8 @@ mod tests {
                 let found = tracks(&with);
 
                 assert_eq!(found.len(), 1, "{html}: {with}");
-                // Half of a column, which is 172.8 points at most, less the padding of a cell.
-                assert!((85.0..=86.4).contains(&least(found[0])), "{html}: {with}");
+                // Half of a column, which is 173 points at most, less the padding of a cell.
+                assert!((85.0..=86.5).contains(&least(found[0])), "{html}: {with}");
                 assert_eq!(found[0]["children"][0]["type"], "field", "{with}");
                 assert!(tracks(&body("", &html)).is_empty(), "{html}");
                 assert!(!with.to_string().contains("pj"), "{with}");
@@ -6541,7 +6723,7 @@ mod tests {
         let html =
             "<div style='float:left; padding:0 60pt'><input name=q style='width:50pt'></div>";
         let with = body("column-count:3", html);
-        assert_eq!(least(tracks(&with)[0]), 26.4);
+        assert_eq!(least(tracks(&with)[0]), 26.5);
         // What is around the columns does not matter.
         let around = "<div style='float:left; column-count:3'><p>a</p><input name=q></div>";
         assert!(tracks(&body("", around)).is_empty());

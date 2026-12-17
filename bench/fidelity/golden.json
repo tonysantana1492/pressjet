@@ -44,256 +44,256 @@
       "pdf": "96e4d30b47e54b269a0d540f7214011d356bd3c4dfb564666947d9666ad6183f"
     },
     "notice": {
-      "baseline": "a3222e9",
-      "pdf": "27a81c491652cc8e978b529235d8f9f084e9cdc2f0233b0320cf819923ddf4a7",
-      "baseline_pdf": "27a81c491652cc8e978b529235d8f9f084e9cdc2f0233b0320cf819923ddf4a7",
-      "reason": "HTML pixel line metrics: lines round the font's own metrics and baselines snap to whole CSS px, as Chromium does; lines whose layout differs from Chromium by 0.1-1.1 px now miss by exactly 1 px (follow-ups: heading/info-grid parity, LayoutUnit line-height quantization, per-box pixel snapping). Chromium tolerant 3.8903% on main -> 3.1539% (pages 2/2->2/2, text same->same).",
-      "tree": "b48831769c9e47c63a633c7d163a112940bdf5fa559003352410c98aeeca527b"
+      "baseline": "da69296",
+      "pdf": "b8f17466e1fa25ed92085c9003ce15866c136036dfc0d7df71b4cf2dc91fabbe",
+      "baseline_pdf": "b8f17466e1fa25ed92085c9003ce15866c136036dfc0d7df71b4cf2dc91fabbe",
+      "reason": "Margins collapse through a parent's edge, and the page corner, borders and half leading sit on whole CSS pixels, as in Chromium",
+      "tree": "8c2c126a77bc83f25f1f626338faa5ac696ad3c77a96e70a2ed1ef46e4db0635"
     },
     "addendum": {
-      "baseline": "a3222e9",
-      "pdf": "bec05642656b46b0da9acff67bf3f063e573940c7a3d1e5255bf1eb79530c98c",
-      "baseline_pdf": "bec05642656b46b0da9acff67bf3f063e573940c7a3d1e5255bf1eb79530c98c",
-      "reason": "HTML pixel line metrics: lines round the font's own metrics and baselines snap to whole CSS px, as Chromium does; lines whose layout differs from Chromium by 0.1-1.1 px now miss by exactly 1 px (follow-ups: heading/info-grid parity, LayoutUnit line-height quantization, per-box pixel snapping). Chromium tolerant 7.7715% on main -> 6.9346% (pages 4/4->4/4, text same->same).",
-      "tree": "03f9f78f395b9354242cf92b13f964ee5ed48d5f45a04d8e2211bb80fb593b93"
+      "baseline": "da69296",
+      "pdf": "082f2c11679353259630eefe8720b27d31847d1953fa27129751f8776be0d68b",
+      "baseline_pdf": "082f2c11679353259630eefe8720b27d31847d1953fa27129751f8776be0d68b",
+      "reason": "Margins collapse through a parent's edge, and the page corner, borders and half leading sit on whole CSS pixels, as in Chromium",
+      "tree": "013aca9cd01e9edfb960a1d4114b7855d5019faebff54493aedfecffddd679a7"
     },
     "lease10": {
-      "baseline": "a3222e9",
-      "pdf": "9574c2cf5ae2c63a198b58052dbb3611338c8d646d25a3fce799069831bdde87",
-      "baseline_pdf": "9574c2cf5ae2c63a198b58052dbb3611338c8d646d25a3fce799069831bdde87",
-      "reason": "HTML pixel line metrics: lines round the font's own metrics and baselines snap to whole CSS px, as Chromium does; lines whose layout differs from Chromium by 0.1-1.1 px now miss by exactly 1 px (follow-ups: heading/info-grid parity, LayoutUnit line-height quantization, per-box pixel snapping). Chromium tolerant 8.0878% on main -> 7.3676% (pages 10/10->10/10, text same->same).",
-      "tree": "646b30220e53f17cef20639f6f88fca13a7d340374c6e54c723ccfe22c10e85f"
+      "baseline": "da69296",
+      "pdf": "22971f58d36339832be24011ec16e97b6770267a56f529ce0db08129f88ddcde",
+      "baseline_pdf": "22971f58d36339832be24011ec16e97b6770267a56f529ce0db08129f88ddcde",
+      "reason": "Margins collapse through a parent's edge, and the page corner, borders and half leading sit on whole CSS pixels, as in Chromium",
+      "tree": "12a09df1f3949cff6ff0e33c572456f7ab36789ef9e4b95c759b7a827087be5e"
     },
     "lease20": {
-      "baseline": "a3222e9",
-      "pdf": "7c26ddc5fd75be478759cc32de0232140627398c09290ee8428215c7794ee94e",
-      "baseline_pdf": "7c26ddc5fd75be478759cc32de0232140627398c09290ee8428215c7794ee94e",
-      "reason": "HTML pixel line metrics: lines round the font's own metrics and baselines snap to whole CSS px, as Chromium does; lines whose layout differs from Chromium by 0.1-1.1 px now miss by exactly 1 px (follow-ups: heading/info-grid parity, LayoutUnit line-height quantization, per-box pixel snapping). Chromium tolerant 9.5320% on main -> 8.6892% (pages 20/20->20/20, text same->same).",
-      "tree": "0bce0aaf513ef9dc3ca4812e6d2dd5fdca537c95ab4e0cae3a9d080c9aa08acc"
+      "baseline": "da69296",
+      "pdf": "f70b357523c77fbe5272f7f11b36193504f79554681549e131bbd5f0d217d3a1",
+      "baseline_pdf": "f70b357523c77fbe5272f7f11b36193504f79554681549e131bbd5f0d217d3a1",
+      "reason": "Margins collapse through a parent's edge, and the page corner, borders and half leading sit on whole CSS pixels, as in Chromium",
+      "tree": "fab46a54143493398a4aec1e658f8c4b740352690839b02b2372aa9fd3dfe425"
     },
     "lease50": {
-      "baseline": "a3222e9",
-      "pdf": "be954ac37a0636ed09ce047cf9412502f0504f3a0abd4090954d70709c9cc9e2",
-      "baseline_pdf": "be954ac37a0636ed09ce047cf9412502f0504f3a0abd4090954d70709c9cc9e2",
-      "reason": "HTML pixel line metrics: lines round the font's own metrics and baselines snap to whole CSS px, as Chromium does; lines whose layout differs from Chromium by 0.1-1.1 px now miss by exactly 1 px (follow-ups: heading/info-grid parity, LayoutUnit line-height quantization, per-box pixel snapping). Chromium tolerant 10.3530% on main -> 9.4407% (pages 47/47->47/47, text same->same).",
-      "tree": "d18467bba27a1a9de6762e3d0dc02ace972a1da5e321344ab693741233c49f2d"
+      "baseline": "da69296",
+      "pdf": "05dc18212f7537332b9ac254c33c830996f4c0a85dd1552222050a60e2c18ad8",
+      "baseline_pdf": "05dc18212f7537332b9ac254c33c830996f4c0a85dd1552222050a60e2c18ad8",
+      "reason": "Margins collapse through a parent's edge, and the page corner, borders and half leading sit on whole CSS pixels, as in Chromium",
+      "tree": "fb44021abfa43e0e4faf7e2ed2f26f31d407529ba27f7b878ede7c6b08e58510"
     },
     "table-80-rows": {
-      "baseline": "a3222e9",
+      "baseline": "da69296",
       "pdf": "6e3dbdd964f167098933b7c85e95ae8f9e01fe20eb2969e2ba6f3f0ac3119384",
       "baseline_pdf": "6e3dbdd964f167098933b7c85e95ae8f9e01fe20eb2969e2ba6f3f0ac3119384",
-      "reason": "HTML pixel line metrics: lines round the font's own metrics and baselines snap to whole CSS px, as Chromium does; quirks tables reset their font, text now matches Chromium. Chromium tolerant 2.9892% on main -> 0.8399% (pages 3/3->3/3, text differs->same).",
+      "reason": "Margins collapse through a parent's edge, and the page corner, borders and half leading sit on whole CSS pixels, as in Chromium",
       "tree": "644cc786552f597d53c97e22d9b5481b3d33f16b3c5806120f2e71d2c55f6cd2"
     },
     "site-html": {
-      "baseline": "a3222e9",
-      "pdf": "0e910e227e21ad370b44ea7298d5fa72548cc60c9f9aab3f94c3062cbc516d5d",
-      "baseline_pdf": "0e910e227e21ad370b44ea7298d5fa72548cc60c9f9aab3f94c3062cbc516d5d",
-      "reason": "HTML pixel line metrics: lines round the font's own metrics and baselines snap to whole CSS px, as Chromium does; automatic table layout by min/max content. Chromium tolerant 3.7116% on main -> 1.8847% (pages 1/1->1/1, text same->same).",
-      "tree": "617975cd719d07792843fc098457904ffe7b966a4f90be39f427ba66915ffa57"
+      "baseline": "da69296",
+      "pdf": "1bd41e92be3a8cc134b8e87a2f4459da18f944bc262e73576ba6dd111f91d02b",
+      "baseline_pdf": "1bd41e92be3a8cc134b8e87a2f4459da18f944bc262e73576ba6dd111f91d02b",
+      "reason": "Margins collapse through a parent's edge, and the page corner, borders and half leading sit on whole CSS pixels, as in Chromium",
+      "tree": "4d9c6a2cea8a6653baaefb4cd0dd6da989f7a00013fd92efdfa143572b40733d"
     },
     "statement": {
-      "baseline": "a3222e9",
-      "pdf": "19301e1ca305175c1c6c0829d9082700b0c15cf61592fe888bfc752248c20876",
-      "baseline_pdf": "19301e1ca305175c1c6c0829d9082700b0c15cf61592fe888bfc752248c20876",
-      "reason": "HTML pixel line metrics: lines round the font's own metrics and baselines snap to whole CSS px, as Chromium does; table rows by min/max content; lines whose layout differs from Chromium by 0.1-1.1 px now miss by exactly 1 px (follow-ups: heading/info-grid parity, LayoutUnit line-height quantization, per-box pixel snapping). Chromium tolerant 5.9547% on main -> 5.5508% (pages 2/2->2/2, text differs->differs).",
-      "tree": "89f3764c2e7f38255b73b98eb8f650b5801530be87dec67e04d57f76b0ad602f"
+      "baseline": "da69296",
+      "pdf": "283eefc8bed3c6a6763e7ab98566ef5b2c86f0aa1500a8221c2e2620f7fe94ef",
+      "baseline_pdf": "283eefc8bed3c6a6763e7ab98566ef5b2c86f0aa1500a8221c2e2620f7fe94ef",
+      "reason": "Margins collapse through a parent's edge, and the page corner, borders and half leading sit on whole CSS pixels, as in Chromium",
+      "tree": "ec71692a48eff1052b83f361ed97c7262f2009fbf25543d92d7e386b72a46a3f"
     },
     "intake": {
-      "baseline": "a3222e9",
-      "pdf": "dc5e6b8e2a738023beb145a76f90b32ea4f6e17d9c9df8ec709f9a3dadbf9761",
-      "baseline_pdf": "dc5e6b8e2a738023beb145a76f90b32ea4f6e17d9c9df8ec709f9a3dadbf9761",
-      "reason": "HTML pixel line metrics: lines round the font's own metrics and baselines snap to whole CSS px, as Chromium does; lines whose layout differs from Chromium by 0.1-1.1 px now miss by exactly 1 px (follow-ups: heading/info-grid parity, LayoutUnit line-height quantization, per-box pixel snapping). Chromium tolerant 3.1734% on main -> 3.1992% (pages 1/1->1/1, text differs->differs).",
-      "tree": "5d9dc2ee95648d727c737fca1c2dabae3999f05492a8425886e50af7610e1643"
+      "baseline": "da69296",
+      "pdf": "39cf8b0d2e073d08ff837ff66af0cb6948a46414406b6d3da6df3c33cc263d3f",
+      "baseline_pdf": "39cf8b0d2e073d08ff837ff66af0cb6948a46414406b6d3da6df3c33cc263d3f",
+      "reason": "Margins collapse through a parent's edge, and the page corner, borders and half leading sit on whole CSS pixels, as in Chromium",
+      "tree": "9318a9caac60ba03faa6d29dc7cbd801504212e77ffcef060a50dc0dbc2aa5ee"
     },
     "simple-invoice": {
-      "baseline": "a3222e9",
-      "pdf": "da4e8c1956e4a79d4f80cca63982bd00c32b265e5ce34ef2d6edeced03e78ecc",
-      "baseline_pdf": "da4e8c1956e4a79d4f80cca63982bd00c32b265e5ce34ef2d6edeced03e78ecc",
-      "reason": "HTML pixel line metrics: lines round the font's own metrics and baselines snap to whole CSS px, as Chromium does; lines whose layout differs from Chromium by 0.1-1.1 px now miss by exactly 1 px (follow-ups: heading/info-grid parity, LayoutUnit line-height quantization, per-box pixel snapping). Chromium tolerant 1.0607% on main -> 1.0934% (pages 1/1->1/1, text same->same).",
-      "tree": "043205d21af20f6fff9dd387de273d0f90266c0887a9d6de93e21c56eb938a28"
+      "baseline": "da69296",
+      "pdf": "1d38941d17bd1331d4eafff6e6d819dc86ae2b18eecc0c3f0ed696e6e6063288",
+      "baseline_pdf": "1d38941d17bd1331d4eafff6e6d819dc86ae2b18eecc0c3f0ed696e6e6063288",
+      "reason": "Margins collapse through a parent's edge, and the page corner, borders and half leading sit on whole CSS pixels, as in Chromium",
+      "tree": "7a0b8ab5b78420b49b1a096ab41e6b5a16518292f59bc33b859ba8d742c9af83"
     },
     "table-auto-widths": {
-      "baseline": "a3222e9",
-      "pdf": "07d12483c1500757b62c6a652116af924b016a85bd6c2c1c52b885da20dec18f",
-      "baseline_pdf": "07d12483c1500757b62c6a652116af924b016a85bd6c2c1c52b885da20dec18f",
-      "reason": "HTML pixel line metrics: lines round the font's own metrics and baselines snap to whole CSS px, as Chromium does; automatic table layout by min/max content. Chromium tolerant 3.7539% on main -> 3.2900% (pages 1/1->1/1, text same->same).",
-      "tree": "9e5e9d39b0658555a22d015073f778746b5431a30b3b375f9baf117714b85e13"
+      "baseline": "da69296",
+      "pdf": "d8df1244a41e7e76fc59d28ae2825a44f7e7f51634c780e951304c483c8d5fe4",
+      "baseline_pdf": "d8df1244a41e7e76fc59d28ae2825a44f7e7f51634c780e951304c483c8d5fe4",
+      "reason": "Margins collapse through a parent's edge, and the page corner, borders and half leading sit on whole CSS pixels, as in Chromium",
+      "tree": "6305c33e3a489910c5ff9ad1310ff191154e2074f549b0f2d97eb9c091e73cab"
     },
     "table-rowspan": {
-      "baseline": "1cdafb9",
-      "pdf": "159e84ad9f016b75a70a4860571477ac7738ed044c9d3c417b41dcc9bae0e2c4",
-      "baseline_pdf": "159e84ad9f016b75a70a4860571477ac7738ed044c9d3c417b41dcc9bae0e2c4",
-      "reason": "Columns of a table with rowspan line up in every row, at Chromium's widths",
-      "tree": "2398adf2cea1a2c9f222ec203acefda7b79dd58fe06e3a3f325179f1f8b0111e"
+      "baseline": "da69296",
+      "pdf": "9a032bfe92102961780e9d601b458509cfc963c38d3079d62557037931fa5298",
+      "baseline_pdf": "9a032bfe92102961780e9d601b458509cfc963c38d3079d62557037931fa5298",
+      "reason": "Margins collapse through a parent's edge, and the page corner, borders and half leading sit on whole CSS pixels, as in Chromium",
+      "tree": "fb36abe4fca6ac40eff9010d13ea6032673e08bbd054b2682264c645a7c6a448"
     },
     "table-page-break": {
-      "baseline": "a3222e9",
-      "pdf": "ab4fec376dc18f4529b3618429c503aa08f18d14cf15ef45746b4ae0ad188e88",
-      "baseline_pdf": "ab4fec376dc18f4529b3618429c503aa08f18d14cf15ef45746b4ae0ad188e88",
-      "reason": "HTML pixel line metrics: lines round the font's own metrics and baselines snap to whole CSS px, as Chromium does; thead keeps with the first body row, rows per page as Chromium, text now matches. Chromium tolerant 11.2057% on main -> 7.8001% (pages 3/3->3/3, text differs->same).",
-      "tree": "0d5adc7d634eb5b7bad0f0790b240ecf762de6ac723934abab43a006188fd4aa"
+      "baseline": "da69296",
+      "pdf": "53bc29f30e97a045144e580593bb274aebf561bdb2247ebdc8ec88d6067d1a5a",
+      "baseline_pdf": "53bc29f30e97a045144e580593bb274aebf561bdb2247ebdc8ec88d6067d1a5a",
+      "reason": "Margins collapse through a parent's edge, and the page corner, borders and half leading sit on whole CSS pixels, as in Chromium",
+      "tree": "c4f1dae40fd9f0c9b40c6d57e755c6ab32889633a73194c412179e0ec5991999"
     },
     "mixed-font-baseline": {
-      "baseline": "a3222e9",
-      "pdf": "246cd52e6cd03424af7565cc6b85e59a41b53d83588d85fdac9739a64435d222",
-      "baseline_pdf": "246cd52e6cd03424af7565cc6b85e59a41b53d83588d85fdac9739a64435d222",
-      "reason": "HTML pixel line metrics: lines round the font's own metrics and baselines snap to whole CSS px, as Chromium does; lines whose layout differs from Chromium by 0.1-1.1 px now miss by exactly 1 px (follow-ups: heading/info-grid parity, LayoutUnit line-height quantization, per-box pixel snapping). Chromium tolerant 1.8936% on main -> 1.9053% (pages 1/1->1/1, text same->same).",
-      "tree": "5f3542d8c1fc7e6345e3d7b4c13557e0679f604fc2c35851f724db9e7bef3b65"
+      "baseline": "da69296",
+      "pdf": "6844612f68bf5f9ab71f8b6c47eda1ba892577216b3cbd8470c2cd0f72bbe86b",
+      "baseline_pdf": "6844612f68bf5f9ab71f8b6c47eda1ba892577216b3cbd8470c2cd0f72bbe86b",
+      "reason": "Margins collapse through a parent's edge, and the page corner, borders and half leading sit on whole CSS pixels, as in Chromium",
+      "tree": "4e6c95a2888b84c8ac71367c102b2aea9a57a0a4cefffe7c83ffe2daebe83113"
     },
     "inline-image": {
-      "baseline": "a3222e9",
-      "pdf": "dee1ea94cfb8ecb6406778d9bda7756bf91a955a2e6f4314dda462e0c5c96e32",
-      "baseline_pdf": "dee1ea94cfb8ecb6406778d9bda7756bf91a955a2e6f4314dda462e0c5c96e32",
-      "reason": "HTML pixel line metrics: lines round the font's own metrics and baselines snap to whole CSS px, as Chromium does; lines whose layout differs from Chromium by 0.1-1.1 px now miss by exactly 1 px (follow-ups: heading/info-grid parity, LayoutUnit line-height quantization, per-box pixel snapping). Chromium tolerant 4.3077% on main -> 4.9623% (pages 1/1->1/1, text same->same).",
-      "tree": "c768c479caa109e11b18492ecc1c89aca8e701303ae95e6e520f69a03efca830"
+      "baseline": "da69296",
+      "pdf": "380396663b7204c622928fe5d9758b0179bc2a2f034023c06b75de4e876be881",
+      "baseline_pdf": "380396663b7204c622928fe5d9758b0179bc2a2f034023c06b75de4e876be881",
+      "reason": "Margins collapse through a parent's edge, and the page corner, borders and half leading sit on whole CSS pixels, as in Chromium",
+      "tree": "170939a83ce786541f5442843e44962953408dca3d9fe23e477eaa44a6f83f80"
     },
     "inline-svg": {
-      "baseline": "a3222e9",
-      "pdf": "65effe556b9327820cdf5668d8eb9f78146f7ca52b22696ebfb4daded37f218e",
-      "baseline_pdf": "65effe556b9327820cdf5668d8eb9f78146f7ca52b22696ebfb4daded37f218e",
-      "reason": "HTML pixel line metrics: lines round the font's own metrics and baselines snap to whole CSS px, as Chromium does; lines whose layout differs from Chromium by 0.1-1.1 px now miss by exactly 1 px (follow-ups: heading/info-grid parity, LayoutUnit line-height quantization, per-box pixel snapping). Chromium tolerant 1.4607% on main -> 1.4691% (pages 1/1->1/1, text same->same).",
-      "tree": "c34b51f76e1db54595c52e827748f81452e72c8b342c9ef264f62c00e4f9104f"
+      "baseline": "da69296",
+      "pdf": "fb74242b08e5f0a6bb8dd973ddc0a741681db18443a1b85570061193f983ea16",
+      "baseline_pdf": "fb74242b08e5f0a6bb8dd973ddc0a741681db18443a1b85570061193f983ea16",
+      "reason": "Margins collapse through a parent's edge, and the page corner, borders and half leading sit on whole CSS pixels, as in Chromium",
+      "tree": "c653239a89e64e369b8c248c2fe1c69bd6c8734103c046c656b0e8516c251bed"
     },
     "floats": {
-      "baseline": "de25457",
-      "pdf": "f5b5af0f5a4397209d4652c21e700684b29edba77b171b542e85d12753ff7f22",
-      "baseline_pdf": "f5b5af0f5a4397209d4652c21e700684b29edba77b171b542e85d12753ff7f22",
-      "reason": "Native CSS floats: the left and right floats sit side by side at the top as in Chromium and the paragraph wraps between them (the emulation stacked both floats above full-width text); the overflow-hidden card now holds its float beside the text, as in Chromium.",
-      "tree": "0c5867aacc38d2b92de314e4f37819e8a83a8d7aae032ddf5a958c3fca4e19b0"
+      "baseline": "da69296",
+      "pdf": "18486b50318de253feb6f2835f40cd09f1e59d7fb3acd0ec843ded4e9030e315",
+      "baseline_pdf": "18486b50318de253feb6f2835f40cd09f1e59d7fb3acd0ec843ded4e9030e315",
+      "reason": "Margins collapse through a parent's edge, and the page corner, borders and half leading sit on whole CSS pixels, as in Chromium",
+      "tree": "d6d7284c30b183ed522009ac0b236527ff18689d2d6c909f5d73edcd809f0135"
     },
     "margin-boxes": {
-      "baseline": "a3222e9",
-      "pdf": "cf69bb9a0aefd502952c175349404083ef1f42633266568583f5fcd2f6a79745",
-      "baseline_pdf": "cf69bb9a0aefd502952c175349404083ef1f42633266568583f5fcd2f6a79745",
-      "reason": "HTML pixel line metrics: lines round the font's own metrics and baselines snap to whole CSS px, as Chromium does; lines whose layout differs from Chromium by 0.1-1.1 px now miss by exactly 1 px (follow-ups: heading/info-grid parity, LayoutUnit line-height quantization, per-box pixel snapping). Chromium tolerant 0.7150% on main -> 0.7382% (pages 3/3->3/3, text differs->differs).",
-      "tree": "a606b4eb3570b504017c30f247d1e390b1420c92774fb8cb4b9ca5de75e168a0"
+      "baseline": "da69296",
+      "pdf": "118d8870e61c2b7e48ac15b349d2b1a79a8a47df782962a8bf2b4f5f598b1931",
+      "baseline_pdf": "118d8870e61c2b7e48ac15b349d2b1a79a8a47df782962a8bf2b4f5f598b1931",
+      "reason": "Margins collapse through a parent's edge, and the page corner, borders and half leading sit on whole CSS pixels, as in Chromium",
+      "tree": "013f8833838c1ea5875b0080042475a2c5c73f4fc9b143a0fc62caf52995b806"
     },
     "lists-nested": {
-      "baseline": "a3222e9",
-      "pdf": "d31c9e9b0efee8c81e11cbfe096dcd681213347261b858fcedf561c95df706fb",
-      "baseline_pdf": "d31c9e9b0efee8c81e11cbfe096dcd681213347261b858fcedf561c95df706fb",
-      "reason": "HTML pixel line metrics: lines round the font's own metrics and baselines snap to whole CSS px, as Chromium does. Chromium tolerant 3.3578% on main -> 3.3630% (pages 1/1->1/1, text differs->differs).",
-      "tree": "ce1d1f262bee3b83c36c18e81abcb744649a9f33ad927e9c3a9415e6b9456ee7"
+      "baseline": "da69296",
+      "pdf": "4163664c9af8b04cf9d07f3079966939926150f8ef8f0a570bb66e58d98f9398",
+      "baseline_pdf": "4163664c9af8b04cf9d07f3079966939926150f8ef8f0a570bb66e58d98f9398",
+      "reason": "Margins collapse through a parent's edge, and the page corner, borders and half leading sit on whole CSS pixels, as in Chromium",
+      "tree": "edb5a92175977186d70453124b716f00994b8909a47e395d710112ba58897981"
     },
     "justify-hyphenate": {
-      "baseline": "de25457",
-      "pdf": "50d126508b5850fa9f513dd25821afffb02111aff1dde8f729f5582eb84b4309",
-      "baseline_pdf": "50d126508b5850fa9f513dd25821afffb02111aff1dde8f729f5582eb84b4309",
-      "reason": "The two-column block is made of floats: the columns now sit side by side as in Chromium (the emulation stacked them), and the paragraphs below follow at Chromium's height.",
-      "tree": "90d81a0820e766a0f01886fdcdaf5892a262e09ad87aa817d35643404415effb"
+      "baseline": "da69296",
+      "pdf": "5598ae788cf105f018881667c374d04efd381f24198c0b5d4d9f42bf8b2ee2f7",
+      "baseline_pdf": "5598ae788cf105f018881667c374d04efd381f24198c0b5d4d9f42bf8b2ee2f7",
+      "reason": "Margins collapse through a parent's edge, and the page corner, borders and half leading sit on whole CSS pixels, as in Chromium",
+      "tree": "9f4239a72520b26e0b1eb2356503f4d5ab51e5201010726fc47a957c01304ab8"
     },
     "rtl-arabic-hebrew": {
-      "baseline": "a3222e9",
-      "pdf": "9410a56cb990a6f281fa20d51e621c1a2df8417af49d36d220f8e2a889c89456",
-      "baseline_pdf": "9410a56cb990a6f281fa20d51e621c1a2df8417af49d36d220f8e2a889c89456",
-      "reason": "HTML pixel line metrics: lines round the font's own metrics and baselines snap to whole CSS px, as Chromium does. Chromium tolerant 2.8439% on main -> 2.8484% (pages 1/1->1/1, text differs->differs).",
-      "tree": "3f208b57fd585a1420573dae281a45ca1221be8aa700b274b16e628d60961ea7"
+      "baseline": "da69296",
+      "pdf": "d33c5f796ecde46cd8235bed6dd11eb4489d27ce6d073b06b9d0a55cbbce6672",
+      "baseline_pdf": "d33c5f796ecde46cd8235bed6dd11eb4489d27ce6d073b06b9d0a55cbbce6672",
+      "reason": "Margins collapse through a parent's edge, and the page corner, borders and half leading sit on whole CSS pixels, as in Chromium",
+      "tree": "beac9c0cff89e99fab9301b06ee2611ee373295430a8454a41d7fd65afe573bf"
     },
     "borders-radius-backgrounds": {
-      "baseline": "a3222e9",
-      "pdf": "b358ddc58de43f92f2083ad8cb67552e37adf68058fd698e1ed3585f1072009b",
-      "baseline_pdf": "b358ddc58de43f92f2083ad8cb67552e37adf68058fd698e1ed3585f1072009b",
-      "reason": "HTML pixel line metrics: lines round the font's own metrics and baselines snap to whole CSS px, as Chromium does. Chromium tolerant 2.3350% on main -> 2.3994% (pages 1/1->1/1, text differs->differs).",
-      "tree": "567c8759ba591fb347228bfc701ff1fb2781ecff454f9196165713a5f779d831"
+      "baseline": "da69296",
+      "pdf": "584159108e290cdc48fdb0de34484f938845673de190ec0743de4144619602b7",
+      "baseline_pdf": "584159108e290cdc48fdb0de34484f938845673de190ec0743de4144619602b7",
+      "reason": "Margins collapse through a parent's edge, and the page corner, borders and half leading sit on whole CSS pixels, as in Chromium",
+      "tree": "907e9b8c686785c040656d37868656c00daaf834a44ed4fb620983d100aacb31"
     },
     "gradient-card": {
-      "baseline": "a3222e9",
-      "pdf": "bacc37a72247f051b79d2cb2f66ec1b2942c8e391591c50c05b0cbd0275a2a53",
-      "baseline_pdf": "bacc37a72247f051b79d2cb2f66ec1b2942c8e391591c50c05b0cbd0275a2a53",
-      "reason": "HTML pixel line metrics: lines round the font's own metrics and baselines snap to whole CSS px, as Chromium does. Chromium tolerant 0.4183% on main -> 0.2947% (pages 1/1->1/1, text same->same).",
-      "tree": "f4cad9235c24b75ce00d2640ec1996881e7ed7ff1a1b7f82fb9a76a11e3f9339"
+      "baseline": "da69296",
+      "pdf": "319946a38c7e509c56f3a4dd8d2b79c9d8a27bda8f7035db338fb1bca1085d18",
+      "baseline_pdf": "319946a38c7e509c56f3a4dd8d2b79c9d8a27bda8f7035db338fb1bca1085d18",
+      "reason": "Margins collapse through a parent's edge, and the page corner, borders and half leading sit on whole CSS pixels, as in Chromium",
+      "tree": "c7d1cb88ab39234688ba4baa3f4e1afa8ff5f64a14c05ad9463027c25778beee"
     },
     "shadow-card": {
-      "baseline": "a3222e9",
-      "pdf": "f67a603e394bdb4f60b0bc2282eaa143e370f6362687436553d84e7fe33576d1",
-      "baseline_pdf": "f67a603e394bdb4f60b0bc2282eaa143e370f6362687436553d84e7fe33576d1",
-      "reason": "HTML pixel line metrics: lines round the font's own metrics and baselines snap to whole CSS px, as Chromium does; lines whose layout differs from Chromium by 0.1-1.1 px now miss by exactly 1 px (follow-ups: heading/info-grid parity, LayoutUnit line-height quantization, per-box pixel snapping). Chromium tolerant 2.6909% on main -> 2.7442% (pages 1/1->1/1, text same->same).",
-      "tree": "0d1ae368291010d120db1d1016e849861605f112ad83a4b4644d866ebe715aab"
+      "baseline": "da69296",
+      "pdf": "2c2e4f8f700676420a162c1445ea2777b074f77776683c7780f2704e5fdc9874",
+      "baseline_pdf": "2c2e4f8f700676420a162c1445ea2777b074f77776683c7780f2704e5fdc9874",
+      "reason": "Margins collapse through a parent's edge, and the page corner, borders and half leading sit on whole CSS pixels, as in Chromium",
+      "tree": "3569068c4fc0352875b28c731cbcdf9bf9e688d4333082a253cfb37ca9f2e515"
     },
     "line-height-normal": {
-      "baseline": "a3222e9",
-      "pdf": "e7319798e21edb114d101e6a905c0dacddb602dd70a4e42fe0dd66370f733c4d",
-      "baseline_pdf": "e7319798e21edb114d101e6a905c0dacddb602dd70a4e42fe0dd66370f733c4d",
-      "reason": "HTML pixel line metrics: lines round the font's own metrics and baselines snap to whole CSS px, as Chromium does; every Liberation and Archivo size has Chromium's line pitch (left: margin collapse across section edges, DejaVu Sans family name); lines whose layout differs from Chromium by 0.1-1.1 px now miss by exactly 1 px (follow-ups: heading/info-grid parity, LayoutUnit line-height quantization, per-box pixel snapping). Chromium tolerant 5.2824% on main -> 4.8686% (pages 6/6->6/6, text same->same).",
-      "tree": "ec085fa2c78acc6822e01af20afcec003ee454ee180f758254ca4ee732b5d7a7"
+      "baseline": "da69296",
+      "pdf": "4f9b1624dfbd34158e31a88878341eced7b1a0cf0ea8f47ea57bba2eeddf25b9",
+      "baseline_pdf": "4f9b1624dfbd34158e31a88878341eced7b1a0cf0ea8f47ea57bba2eeddf25b9",
+      "reason": "Margins collapse through a parent's edge, and the page corner, borders and half leading sit on whole CSS pixels, as in Chromium",
+      "tree": "793a12bab742d91c6153fda2b7d1aceeb1cc34e9594f03697da55e6023df1b5c"
     },
     "table-quirks-font": {
-      "baseline": "a3222e9",
-      "pdf": "8e21223c977214316b207d49aabdab92ad5fe51d4887f5074166683de10332a0",
-      "baseline_pdf": "8e21223c977214316b207d49aabdab92ad5fe51d4887f5074166683de10332a0",
-      "reason": "HTML pixel line metrics: lines round the font's own metrics and baselines snap to whole CSS px, as Chromium does; quirks tables reset the inherited font, text now matches Chromium. Chromium tolerant 5.5124% on main -> 1.5444% (pages 1/1->1/1, text differs->same).",
-      "tree": "52fd4bce6263caac91b8239637e6296f45b9db296ed1440cf592294009bc14be"
+      "baseline": "da69296",
+      "pdf": "8f1df5a6caa391acdb1f1577437f948857e224a124797bb32254244f2bfe0b1c",
+      "baseline_pdf": "8f1df5a6caa391acdb1f1577437f948857e224a124797bb32254244f2bfe0b1c",
+      "reason": "Margins collapse through a parent's edge, and the page corner, borders and half leading sit on whole CSS pixels, as in Chromium",
+      "tree": "68f67171538971db9a810928c9d239552be1ba9996fa8363f7b99d0bfbe1713d"
     },
     "table-auto-min-max": {
-      "baseline": "a3222e9",
-      "pdf": "1eb9f0093837196b79e7793c5b93f38bb0b0d1f96e48d4536bac612d07113f81",
-      "baseline_pdf": "1eb9f0093837196b79e7793c5b93f38bb0b0d1f96e48d4536bac612d07113f81",
-      "reason": "HTML pixel line metrics: lines round the font's own metrics and baselines snap to whole CSS px, as Chromium does; automatic table layout by min/max content sizes tables to their content as Chromium (text differs only by a few cell wraps; colspan cells do not feed widths yet). Chromium tolerant 8.1556% on main -> 7.5730% (pages 1/1->1/1, text same->differs).",
-      "tree": "b0f796055a7addf2a1dd88645d3c236cfda653e71e430904b87862fa272bc06a"
+      "baseline": "da69296",
+      "pdf": "e60a4487ec60bb8e29d53e605fdcc35e063eac4a7b6115b20071486b38f905dc",
+      "baseline_pdf": "e60a4487ec60bb8e29d53e605fdcc35e063eac4a7b6115b20071486b38f905dc",
+      "reason": "Margins collapse through a parent's edge, and the page corner, borders and half leading sit on whole CSS pixels, as in Chromium",
+      "tree": "5c819c35ae07e15c12e3aa558083c098e816b75a3d1242fd370b8d12dded9d51"
     },
     "table-long-cells": {
-      "baseline": "a3222e9",
-      "pdf": "401fe5f3e9cce5d171fd554f0b813f74f7f8610c8b4ddfcc7e75aa211f671653",
-      "baseline_pdf": "401fe5f3e9cce5d171fd554f0b813f74f7f8610c8b4ddfcc7e75aa211f671653",
-      "reason": "HTML pixel line metrics: lines round the font's own metrics and baselines snap to whole CSS px, as Chromium does; rows split and tfoot repeats as Chromium, text now matches. Chromium tolerant 9.7119% on main -> 7.8343% (pages 3/3->3/3, text differs->same).",
-      "tree": "095746b7102f55773ce3ba9c8c77159bb5c404631ceb90b201b69e35c3257995"
+      "baseline": "da69296",
+      "pdf": "23a170da6ed6ab0efbd9706beaf41f1e3a6f4f1e561c785b253e679529dd64e4",
+      "baseline_pdf": "23a170da6ed6ab0efbd9706beaf41f1e3a6f4f1e561c785b253e679529dd64e4",
+      "reason": "Margins collapse through a parent's edge, and the page corner, borders and half leading sit on whole CSS pixels, as in Chromium",
+      "tree": "dbf61d354e092af6d4f07c2b1262bebd993325997208a8d9a1921257d286829f"
     },
     "break-hyphen-digit": {
-      "baseline": "a3222e9",
-      "pdf": "a3e12f2a4063d4bb52773f5db8497e1ca2765d0dea8f7d5c3804dda4dd19dac4",
-      "baseline_pdf": "a3e12f2a4063d4bb52773f5db8497e1ca2765d0dea8f7d5c3804dda4dd19dac4",
-      "reason": "HTML pixel line metrics: lines round the font's own metrics and baselines snap to whole CSS px, as Chromium does; a line may break after a hyphen before a digit, text now matches Chromium. Chromium tolerant 3.9264% on main -> 3.3820% (pages 1/1->1/1, text differs->same).",
-      "tree": "be42c847f53dbd7a2328b37516189dcbd5f153cf70f87a65fc14da9f98f43a27"
+      "baseline": "da69296",
+      "pdf": "e6a28733e3a2098b1266f93bf282194ce0a3db93c2752d7a613dd2ffd0777218",
+      "baseline_pdf": "e6a28733e3a2098b1266f93bf282194ce0a3db93c2752d7a613dd2ffd0777218",
+      "reason": "Margins collapse through a parent's edge, and the page corner, borders and half leading sit on whole CSS pixels, as in Chromium",
+      "tree": "d45774916a0107601f768761328fddfb47c62b0363cbe33e7d6391de395d7223"
     },
     "grid-tracks": {
-      "baseline": "1a83265",
-      "pdf": "943666d0cd11c9f4fffbba23572a28ca584df0a9f2dc6b0bdbe75763d5bd062e",
-      "baseline_pdf": "943666d0cd11c9f4fffbba23572a28ca584df0a9f2dc6b0bdbe75763d5bd062e",
-      "reason": "Native CSS grid (taffy grid algorithm) instead of the proportional-rows emulation: the fixed 120 px, fr and auto tracks take Chromium's widths, the two-row spanning item sits in column four as in Chromium and the cells flow into the remaining columns in Chromium's order; text now the same as Chromium; tolerant 1.6933% -> 1.2133% (main 1.8189%)",
-      "tree": "0418457a77ecb46043727efb6ca2e929985369b6404f9fbc6370c6443755ac3b"
+      "baseline": "da69296",
+      "pdf": "1809a022d167b279c42833a1b420ab7dd14e8f5e7220a2b62de8575811ce8f5d",
+      "baseline_pdf": "1809a022d167b279c42833a1b420ab7dd14e8f5e7220a2b62de8575811ce8f5d",
+      "reason": "Margins collapse through a parent's edge, and the page corner, borders and half leading sit on whole CSS pixels, as in Chromium",
+      "tree": "b5737ab348e5da490b4962dfeaecdc17c3e2d3d2d67a05b3696b50a2b0e19b20"
     },
     "grid-areas": {
-      "baseline": "1a83265",
-      "pdf": "1c599275e9e72da2b8e3082642519aed948c6f3087987a64acfeec6a5af129ee",
-      "baseline_pdf": "1c599275e9e72da2b8e3082642519aed948c6f3087987a64acfeec6a5af129ee",
-      "reason": "Native CSS grid with grid-template-areas: header, sidebar, main and footer land in their named areas and the auto rows follow, as in Chromium (the emulation put the sidebar beside the header and the footer over the image); text now the same as Chromium; tolerant 12.6160% -> 1.1111% (main 12.6323%)",
-      "tree": "44a2098754b33f331f2acfb2544258444aaf3ffc3c80c7a213d9fa083ea7bf55"
+      "baseline": "da69296",
+      "pdf": "27cab03b887f1c28c05dd7a211aac6ef0fd10eae1ffc4870f9ebfff8a1043b62",
+      "baseline_pdf": "27cab03b887f1c28c05dd7a211aac6ef0fd10eae1ffc4870f9ebfff8a1043b62",
+      "reason": "Margins collapse through a parent's edge, and the page corner, borders and half leading sit on whole CSS pixels, as in Chromium",
+      "tree": "e892ef9604677a7043f18f303589f38f7443e5417fa5dfe777a7ad4c65137bfb"
     },
     "grid-page-break": {
-      "baseline": "1a83265",
-      "pdf": "8b1d6304ecaae3cd55e577219358adf5a8507c35b99312b2c075cd10b880c0ae",
-      "baseline_pdf": "8b1d6304ecaae3cd55e577219358adf5a8507c35b99312b2c075cd10b880c0ae",
-      "reason": "Native CSS grid broken between its rows: page 1 unchanged; on page 2 the last card (Card 40) alone in its row now keeps the width of its column track, as in Chromium, where the emulation widened it; page split 1-27 / 28-40 unchanged (Chromium 1-30 / 31-40); tolerant 11.8228% -> 11.8214% (main 11.7068%)",
-      "tree": "abf03b9bb58507ad2c3034275359298c22822b54801b7747248c40341bd32e7b"
+      "baseline": "da69296",
+      "pdf": "62c21d64e7c57a725a3a62894bc3a5b4a16a3247b19efea9a3bc2067e6a627af",
+      "baseline_pdf": "62c21d64e7c57a725a3a62894bc3a5b4a16a3247b19efea9a3bc2067e6a627af",
+      "reason": "Margins collapse through a parent's edge, and the page corner, borders and half leading sit on whole CSS pixels, as in Chromium",
+      "tree": "3f0704d2c7224eed239bc1ff63189a0dfc940b7fb68fb5da937b466177a92bc4"
     },
     "float-wrap": {
-      "baseline": "de25457",
-      "pdf": "51d52cff0f8beecdcdd45c0e27556e9d7563eb26a7b8b83148fd44874fa201e0",
-      "baseline_pdf": "51d52cff0f8beecdcdd45c0e27556e9d7563eb26a7b8b83148fd44874fa201e0",
-      "reason": "Native CSS floats: text wraps beside Float 1 left and then beside the lower Float 2 right, returning to the full measure below each, as in Chromium (the emulation stacked both floats above the text).",
-      "tree": "1849cf2eaf65fa48ba5390be18503d31d403fea035996c0527c78943c5d9b5ba"
+      "baseline": "da69296",
+      "pdf": "068bd480a6403e9f970b1863bbecbe9f9e72249cec7165593ce6ad367727417b",
+      "baseline_pdf": "068bd480a6403e9f970b1863bbecbe9f9e72249cec7165593ce6ad367727417b",
+      "reason": "Margins collapse through a parent's edge, and the page corner, borders and half leading sit on whole CSS pixels, as in Chromium",
+      "tree": "0ad6a35358efd70e5412678d6d640361666ba44a720b1c2421a899f269e82006"
     },
     "float-clear": {
-      "baseline": "de25457",
-      "pdf": "2f8ecf585e166b33202c0bf19a648c49c7fa71a46fe106d9b89fe180ffb1a7e3",
-      "baseline_pdf": "2f8ecf585e166b33202c0bf19a648c49c7fa71a46fe106d9b89fe180ffb1a7e3",
-      "reason": "Native CSS floats and clear: Floats 1-5 line up across the top and Float 5 drops below when the row is full, text flows beside them, clear:left/both move below the floats of that side, Float 6 right sits beside the cleared-left text and the flow-root box sits beside Float 7, as in Chromium (the emulation stacked every float).",
-      "tree": "33b9b84457406c40091b7d44e1a1598e7af8f68920e649a2c71194df72ba4110"
+      "baseline": "da69296",
+      "pdf": "db0df317df61862150f5292b66bcbf70227239d482260a317e29b65748b86999",
+      "baseline_pdf": "db0df317df61862150f5292b66bcbf70227239d482260a317e29b65748b86999",
+      "reason": "Margins collapse through a parent's edge, and the page corner, borders and half leading sit on whole CSS pixels, as in Chromium",
+      "tree": "0b739739c96954fe0db49f983bc29a5321e7db5209bb82c404172fe63f602380"
     },
     "multicol-balance": {
-      "baseline": "266828e",
-      "pdf": "216d1dba0741673663faa6591c467788bbfc23fec8c7ff734cf7c4fea9a4c4d0",
-      "baseline_pdf": "216d1dba0741673663faa6591c467788bbfc23fec8c7ff734cf7c4fea9a4c4d0",
-      "reason": "Native CSS columns: the three columns with their rules and the columns by width stand side by side and balanced as in Chromium; before, the text ran in one column.",
-      "tree": "29634b2ea7cbeaf42231500f6a91d90eb833d3d4f89dbd771de26966a206c665"
+      "baseline": "da69296",
+      "pdf": "32cb9160ed46ce2e6dedeeb6de9866ee803b081b6b4760826e0f6db436fd4043",
+      "baseline_pdf": "32cb9160ed46ce2e6dedeeb6de9866ee803b081b6b4760826e0f6db436fd4043",
+      "reason": "Margins collapse through a parent's edge, and the page corner, borders and half leading sit on whole CSS pixels, as in Chromium",
+      "tree": "e222f34f4c5b7dff5a6e4ab9eda2413b46583a16a15da758c68dc9d55320ba42"
     },
     "multicol-page-break": {
-      "baseline": "266828e",
-      "pdf": "f21cb5a3f1f875516084e69a0db7baccb27f4102dac8d644327a5f75dd7a23bf",
-      "baseline_pdf": "f21cb5a3f1f875516084e69a0db7baccb27f4102dac8d644327a5f75dd7a23bf",
-      "reason": "Native CSS columns: two columns go on across three pages, broken where Chromium breaks them, with the spanning heading at the foot of page 2; before, the text ran in one column. Page 1 stands 6 pt lower than Chromium, whose body margin collapses with the heading's.",
-      "tree": "b18f78c18032fa0b0319083cb5418031e5d0d1ef2eea09b03d70a29cd8ed312f"
+      "baseline": "da69296",
+      "pdf": "20110092d0e79d976061d266f4c1a2a6eeac3944b378ec7f909cdd6d3a3bb8c1",
+      "baseline_pdf": "20110092d0e79d976061d266f4c1a2a6eeac3944b378ec7f909cdd6d3a3bb8c1",
+      "reason": "Margins collapse through a parent's edge, and the page corner, borders and half leading sit on whole CSS pixels, as in Chromium",
+      "tree": "e167f0e50a9c0ad3cff4f188165237474ebd01cfad1f3efdf39065212cb5e092"
     }
   }
 }

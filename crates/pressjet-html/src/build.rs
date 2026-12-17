@@ -256,7 +256,7 @@ impl Computed {
         self.values.get(name).map(String::as_str)
     }
 
-    fn display(&self) -> &str {
+    pub(crate) fn display(&self) -> &str {
         self.get("display").unwrap_or("inline")
     }
 }
@@ -773,8 +773,12 @@ fn round(value: f32) -> f32 {
     (value * 1000.0).round() / 1000.0
 }
 
+/// The width of a border, an outline or a column rule in points. It is a whole number of CSS
+/// pixels, rounded down but never to zero (CSS Values 4, "snap a length as a border width").
 pub(crate) fn border_width(value: &str, computed: &Computed, root: f32) -> f32 {
-    match value {
+    const PIXEL: f32 = 0.75;
+
+    let width = match value {
         "thin" => 0.75,
         "medium" => 2.25,
         "thick" => 3.75,
@@ -782,7 +786,13 @@ pub(crate) fn border_width(value: &str, computed: &Computed, root: f32) -> f32 {
             Some(Length::Points(points)) => points,
             _ => 0.0,
         },
+    };
+
+    if width <= 0.0 {
+        return width;
     }
+    // A width written in points or inches can come out a hair under its pixels.
+    ((width / PIXEL + 0.001).floor() * PIXEL).max(PIXEL)
 }
 
 /// The color a `currentcolor` border or background means.
@@ -5351,11 +5361,11 @@ fn has_paint(style: &Map<String, Value>) -> bool {
     })
 }
 
-fn is_in_flow(style: &Computed) -> bool {
+pub(crate) fn is_in_flow(style: &Computed) -> bool {
     !matches!(style.get("position"), Some("absolute" | "fixed"))
 }
 
-fn is_forced_break(value: Option<&str>) -> bool {
+pub(crate) fn is_forced_break(value: Option<&str>) -> bool {
     matches!(value, Some("page" | "always" | "left" | "right"))
 }
 
@@ -5462,7 +5472,7 @@ fn collapse(text: &str, last_space: &mut bool) -> String {
     out
 }
 
-fn is_collapsible_space(character: char) -> bool {
+pub(crate) fn is_collapsible_space(character: char) -> bool {
     matches!(character, ' ' | '\n' | '\t' | '\r' | '\u{c}')
 }
 

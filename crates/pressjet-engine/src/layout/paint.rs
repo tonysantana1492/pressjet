@@ -820,14 +820,14 @@ fn paint_text(surface: &mut Surface, node: &Node, bounds: Bounds, tags: &mut Tag
     let mut drawn = std::mem::take(&mut tags.glyphs);
     // As Chromium draws it, a text laid out with pixel line metrics sits on a whole CSS pixel
     // from the corner of the page's content box: the exact baseline, rounded, half a pixel
-    // upwards (with a little allowance for float arithmetic). Its lines keep their exact layout.
+    // downwards (with a little allowance for float arithmetic). Its lines keep their exact layout.
     let pixel_baselines = shaped.spans.iter().any(|span| span.pixel_metrics);
     for line in node.lines.iter() {
         let mut baseline = origin_y + line.y + line.ascent;
         if pixel_baselines {
             const PIXEL: f32 = 0.75;
             let top = tags.content_top;
-            baseline = top + ((baseline - top) / PIXEL - 0.501).ceil() * PIXEL;
+            baseline = top + ((baseline - top) / PIXEL + 0.501).floor() * PIXEL;
         }
         let mut pen = origin_x + line.x;
         let (glyphs, runs, range) = line.content(shaped);
