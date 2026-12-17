@@ -29,7 +29,10 @@ use lopdf::{Dictionary, Document, Object, ObjectId};
 use hayro::hayro_interpret::hayro_syntax::content::UntypedIter;
 use hayro::hayro_interpret::hayro_syntax::object::Object as Syntax;
 
-use super::pixels::{Coding, MAX_IMAGE_PIXELS, decoded_pixels, inline_image_pixels};
+use super::pixels::{
+    Coding, FUNCTION_OPERATIONS, MAX_IMAGE_PIXELS, MAX_PIECES, PIECE_WORK, decoded_pixels,
+    inline_image_pixels,
+};
 use super::{Deadline, RedactionError, Result};
 
 /// Content operators one redaction may interpret per pass, with forms, patterns, glyph
@@ -74,9 +77,10 @@ const MAX_SUMMARISED: u64 = 2 * MAX_OPERATORS;
 pub(super) const MAX_EVENTS: u64 = 1 << 24;
 /// Events visited between two reads of the clock.
 const EVENT_STRIDE: u64 = 4_096;
-/// Triangles one mesh shading may make, a patch counting as the 722 it is split into.
+/// Triangles one mesh shading may make, a patch counting as [`PATCH_TRIANGLES`].
 pub(super) const MAX_MESH_TRIANGLES: u64 = 1 << 18;
-/// Triangles the interpreter splits one patch of a patch mesh into: a 20 by 20 grid.
+/// Triangles one patch of a patch mesh counts as: a 20 by 20 grid. The interpreter halves a patch
+/// until its pieces are small, which the measuring pass charges.
 pub(super) const PATCH_TRIANGLES: u64 = 2 * 19 * 19;
 
 const PAINTS: &[&str] = &["f", "F", "f*", "B", "B*", "b", "b*", "S", "s"];
@@ -162,6 +166,8 @@ struct Found<'d> {
     functions: Vec<&'d Object>,
     spaces: Vec<&'d Object>,
     shadings: Vec<&'d Object>,
+    /// Whether a graphics state or soft mask has a transfer function.
+    transfers: bool,
 }
 
 /// A resource dictionary, identified by its place in the parsed document.
@@ -181,6 +187,8 @@ struct Walker<'d> {
     largest_tint: Tint,
     /// Whether the streams being costed are ones only the rasterizer interprets.
     hidden: bool,
+    /// Whether a graphics state or soft mask of the document has a transfer function.
+    transfers: bool,
     summaries: HashMap<ObjectId, Rc<Summary>>,
     costs: HashMap<(ObjectId, usize, bool), Cost>,
     glyphs: HashMap<(usize, usize), Cost>,
@@ -217,6 +225,7 @@ pub(super) fn totals(document: &Document, deadline: &Deadline) -> Result<Totals>
         glyph_paints: 0,
         largest_tint: Tint::default(),
         hidden: false,
+        transfers: false,
         summaries: HashMap::new(),
         costs: HashMap::new(),
         glyphs: HashMap::new(),
@@ -231,6 +240,7 @@ pub(super) fn totals(document: &Document, deadline: &Deadline) -> Result<Totals>
     for object in document.objects.values() {
         collect(object, 0, &mut found);
     }
+    walker.transfers = found.transfers;
     // Every function is costed, and refused past the limits, whether or not it is used.
     for function in &found.functions {
         walker.function_cost(function, 0)?;
@@ -318,6 +328,7 @@ fn collect<'d>(object: &'d Object, depth: u8, found: &mut Found<'d>) {
     if dictionary.has(b"ShadingType") {
         found.shadings.push(object);
     }
+    found.transfers |= dictionary.has(b"TR") || dictionary.has(b"TR2");
     for (_, value) in dictionary.iter() {
         collect(value, depth + 1, found);
     }
@@ -706,6 +717,22 @@ impl<'d> Walker<'d> {
         Ok(triangles)
     }
 
+    /// The function operations the pieces of a mesh of `triangles` triangles take at most. The
+    /// interpreter halves triangles whose colours it cannot blend directly: those without a
+    /// function, in a colour space other than device gray or RGB or under a transfer function. It
+    /// makes [`MAX_PIECES`] of the visible part of their boxes, but of a thin triangle up to
+    /// twice the root of that part of its box is visible.
+    fn mesh_pieces(&self, shading: &Dictionary, triangles: u64) -> u64 {
+        let space = shading.get(b"ColorSpace").ok().and_then(|space| self.resolve(space));
+        let direct =
+            matches!(space.and_then(name), Some(b"DeviceGray" | b"G" | b"DeviceRGB" | b"RGB"));
+        if shading.has(b"Function") || direct && !self.transfers {
+            return 0;
+        }
+        let meshes = triangles.min(2 * triangles.isqrt().saturating_add(1));
+        meshes.saturating_mul(MAX_PIECES as u64).saturating_mul(PIECE_WORK * FUNCTION_OPERATIONS)
+    }
+
     /// A shading's function operations once per use, and per device pixel.
     fn shading(&mut self, shading: &'d Dictionary, scope: Scope<'d>) -> Result<(u64, u64)> {
         let function = match shading.get(b"Function") {
@@ -1022,6 +1049,7 @@ impl<'d> Walker<'d> {
                                 &mut cost.evaluations,
                                 per_pixel.saturating_add(1).saturating_mul(area),
                             );
+                            add(&mut cost.evaluations, self.mesh_pieces(shading, triangles));
                         }
                     }
                     Event::Form(key) => {
@@ -1129,7 +1157,10 @@ impl<'d> Walker<'d> {
                                 add(&mut cost.evaluations, per_use);
                                 if self.hidden {
                                     let area = PAGE_PIXELS.saturating_mul(triangles.max(1));
-                                    let each = per_pixel.saturating_add(1).saturating_mul(area);
+                                    let each = per_pixel
+                                        .saturating_add(1)
+                                        .saturating_mul(area)
+                                        .saturating_add(self.mesh_pieces(shading, triangles));
                                     add(&mut cost.evaluations, each.saturating_mul(cost.paints));
                                 }
                             }

@@ -1591,6 +1591,105 @@ fn mesh_shadings_are_bounded_and_charged_for_their_triangles() {
     assert!(pixels::measure(&source, &unbounded).unwrap() >= 400 * 400);
 }
 
+/// A mesh without flags other than 0, with 16-bit coordinates between -32768 and 32767 and 8-bit
+/// colour components: `shapes` holds the points of each triangle (type 4) or patch (type 7).
+fn mesh_of(doc: &mut Document, kind: i64, space: &str, shapes: &[Vec<(i32, i32)>]) -> Object {
+    let components = if space == "DeviceCMYK" { 4 } else { 1 };
+    let mut decode: Vec<Object> = [-32768, 32767, -32768, 32767].map(Object::from).to_vec();
+    decode.extend((0..components).flat_map(|_| [Object::from(0), Object::from(1)]));
+    let mut data = Vec::new();
+    for shape in shapes {
+        let point = |&(x, y): &(i32, i32)| {
+            [x, y].into_iter().flat_map(|v| ((v + 32768) as u16).to_be_bytes()).collect::<Vec<_>>()
+        };
+        if kind == 4 {
+            for (index, vertex) in shape.iter().enumerate() {
+                data.push(0);
+                data.extend(point(vertex));
+                data.extend(vec![index as u8 * 100; components]);
+            }
+        } else {
+            data.push(0);
+            data.extend(shape.iter().flat_map(point));
+            data.extend((0..4u8).flat_map(|corner| vec![corner * 60; components]));
+        }
+    }
+    let mesh = dictionary! {
+        "ShadingType" => kind, "ColorSpace" => space, "BitsPerCoordinate" => 16,
+        "BitsPerComponent" => 8, "BitsPerFlag" => 8, "Decode" => decode
+    };
+    doc.add_object(Stream::new(mesh, data)).into()
+}
+
+/// A patch's control points in the order of its data, from their columns and rows.
+fn patch_of(at: impl Fn(i32, i32) -> (i32, i32)) -> Vec<(i32, i32)> {
+    let mut order = vec![(0, 0), (0, 1), (0, 2), (0, 3), (1, 3), (2, 3), (3, 3), (3, 2), (3, 1)];
+    order.extend([(3, 0), (2, 0), (1, 0), (1, 1), (1, 2), (2, 2), (2, 1)]);
+    order.into_iter().map(|(column, row)| at(column, row)).collect()
+}
+
+/// The work of a page painting one mesh, or why it is refused.
+fn mesh_work(kind: i64, space: &str, shapes: &[Vec<(i32, i32)>]) -> Result<u64> {
+    let mut doc = Document::with_version("1.7");
+    let mesh = mesh_of(&mut doc, kind, space, shapes);
+    let resources = dictionary! { "Shading" => dictionary! { "Sh0" => mesh } };
+    let pdf = page_with(&mut doc, b"/Sh0 sh\n", resources, dictionary! {});
+    let unbounded = Deadline::after_reads(None);
+    pixels::measure(&Source::open(&pdf, &Limits::default(), &unbounded)?, &unbounded)
+}
+
+#[test]
+fn mesh_shadings_are_charged_for_the_pieces_they_are_halved_into() {
+    // A patch over the 400 pixel page has 64 by 64 pieces of some 6 pixels, and is accepted.
+    let page = mesh_work(7, "DeviceCMYK", &[patch_of(|i, j| (i * 67, j * 67))]).unwrap();
+    assert!((4_096 * pixels::PIECE_WORK..1_000_000).contains(&page), "{page}");
+
+    // One control point far away asks for the most pieces, almost all of the box being off the
+    // page but a good part of the pieces on it. Ten such patches take seconds to paint.
+    let far =
+        || patch_of(|i, j| if (i, j) == (3, 3) { (30_000, 30_000) } else { (i * 40, j * 40) });
+    let one = mesh_work(7, "DeviceCMYK", &[far()]).unwrap();
+    assert!(one > 200_000 * pixels::PIECE_WORK, "{one}");
+    let many: Vec<_> = (0..10).map(|_| far()).collect();
+    assert!(matches!(mesh_work(7, "DeviceCMYK", &many), Err(RedactionError::LimitExceeded)));
+
+    // So do long thin triangles whose boxes lie mostly off the page.
+    let thin = || vec![(0, 0), (30_000, 30_000), (1, 0)];
+    let one = mesh_work(4, "DeviceCMYK", &[thin()]).unwrap();
+    assert!(one > 10_000 * pixels::PIECE_WORK, "{one}");
+    let many: Vec<_> = (0..200).map(|_| thin()).collect();
+    assert!(matches!(mesh_work(4, "DeviceCMYK", &many), Err(RedactionError::LimitExceeded)));
+}
+
+#[test]
+fn meshes_only_the_rasterizer_sees_are_charged_for_their_pieces() {
+    let opened = |space: &str, transfer: bool| {
+        let mut doc = Document::with_version("1.7");
+        let mesh = mesh_of(&mut doc, 4, space, &[vec![(0, 0), (200, 0), (0, 200)]]);
+        let cell = doc.add_object(Stream::new(
+            dictionary! {
+                "Type" => "Pattern", "PatternType" => 1, "PaintType" => 1, "TilingType" => 1,
+                "BBox" => vec![0.into(), 0.into(), 200.into(), 200.into()],
+                "XStep" => 200, "YStep" => 200,
+                "Resources" => dictionary! { "Shading" => dictionary! { "Sh0" => mesh } }
+            },
+            b"/Sh0 sh\n".to_vec(),
+        ));
+        let mut resources = dictionary! { "Pattern" => dictionary! { "P0" => cell } };
+        if transfer {
+            let state = dictionary! { "TR" => "Identity" };
+            resources.set("ExtGState", dictionary! { "G0" => state });
+        }
+        let content = b"/Pattern cs /P0 scn 0 0 200 200 re f\n";
+        let pdf = page_with(&mut doc, content, resources, dictionary! {});
+        Source::open(&pdf, &Limits::default(), &Deadline::after_reads(None)).is_ok()
+    };
+    // A gray triangle is blended whole, unless a transfer function may apply; a CMYK one is halved.
+    assert!(opened("DeviceGray", false));
+    assert!(!opened("DeviceGray", true));
+    assert!(!opened("DeviceCMYK", false));
+}
+
 #[test]
 fn deeply_nested_operands_do_not_exhaust_a_small_stack() {
     for content in ["[".repeat(1_000_000), "<<".repeat(500_000)] {
