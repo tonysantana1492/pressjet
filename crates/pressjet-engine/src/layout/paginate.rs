@@ -939,6 +939,20 @@ pub(super) fn flows(node: &Node) -> bool {
             || !node.paged.as_ref().is_some_and(|paged| paged.running_name.is_some()))
 }
 
+/// Whether a view that a page leaves empty would be left so by every later page: all it holds
+/// is in the flow and past its own foot, shifted there by an offset, and no break is left to spend
+/// or absolute box to raise ([`bring_up`]).
+fn stays_below(view: &Node) -> bool {
+    let shifted =
+        |child: &Node| flows(child) && !child.page_break && child.frame.top >= view.frame.height;
+
+    !view.children.is_empty() && view.children.iter().all(shifted) && !holds_absolute(view)
+}
+
+fn holds_absolute(node: &Node) -> bool {
+    node.children.iter().any(|child| child.style.absolute || holds_absolute(child))
+}
+
 /// Whether the place of a child of a list, laid out as `parent` says, follows what flows before
 /// it: not that of a repeated node, nor that of an absolute box with an offset, or in a box that
 /// is no block.
@@ -1213,6 +1227,15 @@ fn plan_fits(
             if keeps_every_child(child, &cut)
                 && top + node_height - height <= trailing_edge(child) + EDGE_SLACK
             {
+                // Right under the last row comes the table's footer: in columns, which are only
+                // as high as the rows and the footer need, that edge would push it past the foot.
+                if in_columns && foot_height > 0.0 && can_move {
+                    plan.note(index, Reason::NothingLeftHere, remaining, node_height);
+                    plan.fates.push(Fate::MovesOn { rearmed: false });
+                    plan.repeated_after = repeated_from(index + 1);
+
+                    return plan;
+                }
                 plan.note(index, Reason::ViewChildren, remaining, node_height);
                 plan.fates.push(Fate::Stays);
                 page_has_flow = true;
@@ -1330,6 +1353,15 @@ fn plan_fits(
                 plan.bent |= matches!(&cut, Cut::View { plan, .. } if plan.bent);
                 plan.stuck |= matches!(&cut, Cut::View { plan, .. } if plan.stuck);
                 let emptied = matches!(&cut, Cut::View { plan, .. } if plan.keeps_nothing());
+                // Nothing of it would ever come nearer: boxes shifted below the page.
+                if again && emptied && !(preceding_flow || page_has_flow) && stays_below(child) {
+                    plan.note(index, Reason::NoRoomToMove, remaining, node_height);
+                    plan.fates.push(Fate::Stays);
+                    page_has_flow = true;
+                    page_has_content |= flows(child);
+
+                    continue;
+                }
                 let (fate, reason) = if emptied && (preceding_flow || page_has_flow) {
                     // The view moves whole; when its own leading break is why, say so.
                     let reason = if starts_with_forced_break(child) {
@@ -6793,6 +6825,34 @@ mod tests {
         }
     }
 
+    /// The same with a box in the flow that is shifted a page down: no page reaches it, so the
+    /// pages end without it, as they do without columns.
+    #[test]
+    fn a_least_height_with_a_break_and_a_box_shifted_off_the_page_still_renders() {
+        for top in [735, 800, 1_500] {
+            for least in [800, 1_500] {
+                let shifted = json!({ "position": "relative", "top": top });
+                let held = vec![
+                    text("a"),
+                    breaking("b", json!(true)),
+                    node(
+                        "view",
+                        json!({ "style": shifted }),
+                        vec![named_text("x", json!({}), "x")],
+                    ),
+                ];
+                let style = json!({ "minHeight": least });
+                let view = node("view", json!({ "style": style }), held);
+                let name = format!("at least {least}, shifted by {top}");
+
+                try_pages(vec![view.clone()])
+                    .unwrap_or_else(|error| panic!("{name}, no columns: {error}"));
+                try_pages(vec![view, short_columns()])
+                    .unwrap_or_else(|error| panic!("{name}: {error}"));
+            }
+        }
+    }
+
     /// A box with a `minHeight` taller than a page and a forced break in it, with an absolute box
     /// below: without columns in the flow it renders as ever, the box off the last page; with
     /// them the box goes on to its page, and the pages come to an end.
@@ -7483,6 +7543,56 @@ mod tests {
                     .map(|(node, ..)| node.lines.len())
                     .sum();
                 assert_eq!(shown, *count, "seed {seed}: lines of {id}\n{document}");
+            }
+        }
+    }
+
+    /// Rows with padding above a table's footer are shared between balanced columns as without it:
+    /// the columns are no higher than the rows and the footer need, and no page follows.
+    #[test]
+    fn padded_rows_above_a_footer_balance() {
+        for padding in [0.0, 2.0, 4.0, 6.0] {
+            let cell = |content: &str| {
+                let style = json!({ "flex": 1, "paddingTop": padding, "paddingBottom": padding });
+                node("view", json!({ "role": "cell", "style": style }), vec![text(content)])
+            };
+            let row = |name: String| {
+                let properties =
+                    json!({ "id": name, "role": "row", "style": { "flexDirection": "row" } });
+                node("view", properties, vec![cell("a"), cell("b")])
+            };
+            for count in 4..24_usize {
+                for after in 0..3 {
+                    let name = format!("{count} rows with {padding}, {after} lines after");
+                    let mut rows: Vec<Value> =
+                        (0..count).map(|index| row(format!("r{index}"))).collect();
+                    rows.push(node(
+                        "view",
+                        json!({ "id": "foot", "wrap": false, "repeatAtFoot": true }),
+                        vec![row("f".into())],
+                    ));
+                    let mut content = vec![node("view", json!({ "role": "table" }), rows)];
+                    content.extend(column_lines("p", after));
+                    let laid = pages(vec![columns_view(json!({ "count": 2, "gap": 20 }), content)]);
+
+                    assert_eq!(laid.len(), 1, "{name}");
+                    let height = column_spots(&laid, "r0")[0].3 - 32.0;
+                    let foot =
+                        column_spots(&laid, "foot").iter().map(|spot| spot.3).fold(0.0, f32::max);
+                    let tallest = pieces(&laid[0], "cols")[0].0.frame.height;
+                    // The lowest columns: the first holds `first` rows, the second the others.
+                    let lines = after as f32 * 11.0;
+                    let lowest = (1..=count)
+                        .map(|first| {
+                            let rest = count - first;
+                            let second =
+                                if rest == 0 { lines } else { (rest + 1) as f32 * height + lines };
+                            ((first + 1) as f32 * height).max(second)
+                        })
+                        .fold(f32::INFINITY, f32::min);
+                    assert!(tallest <= lowest + 1.0, "{name}: {tallest}, not {lowest}");
+                    assert!(foot <= 32.0 + tallest + 0.1, "{name}: the footer ends at {foot}");
+                }
             }
         }
     }
