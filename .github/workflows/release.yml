@@ -141,7 +141,7 @@ jobs:
       - name: Build the static binary
         if: endsWith(matrix.target, '-musl')
         run: |
-          sudo apt-get update && sudo apt-get install -y musl-tools
+          scripts/install-apt.sh musl-tools
           cargo build --release --locked -p pressjet-server --target ${{ matrix.target }}
           echo "BINARY=target/${{ matrix.target }}/release/pressjet" >> "$GITHUB_ENV"
       # In the pinned manylinux_2_28 image (glibc 2.28) with this job's Rust toolchain; the script
@@ -220,7 +220,7 @@ jobs:
       - run: python -m pip install build wheel twine
       - name: Build the template gallery from the release binary
         run: |
-          sudo apt-get update && sudo apt-get install -y poppler-utils
+          scripts/install-apt.sh poppler-utils
           name="pressjet-$RELEASE_TAG-x86_64-unknown-linux-gnu"
           tar xzf "binaries/$name.tar.gz" -C "$RUNNER_TEMP"
           gallery="pressjet-template-gallery-$RELEASE_TAG"
@@ -262,7 +262,7 @@ jobs:
         with:
           python-version: '3.11'
       - if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y poppler-utils
+        run: scripts/install-apt.sh poppler-utils
       - if: runner.os == 'macOS'
         run: scripts/install-poppler-macos.sh
       - run: scripts/check-sdk-install.sh npm "$RELEASE_TAG" "$PWD/assets"
@@ -731,7 +731,10 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
         with:
           python-version: '3.11'
-      - run: sudo apt-get update && sudo apt-get install -y poppler-utils
+      # Not scripts/install-apt.sh: this job checks out the release tag, which may predate it.
+      - run: |
+          sudo apt-get update || true
+          sudo apt-get install -y poppler-utils
       - if: needs.npm.result == 'success' || (inputs.verify_npm && needs.npm.result == 'skipped')
         run: scripts/check-sdk-install.sh npm "$RELEASE_TAG"
       - if: needs.pypi.result == 'success' || (inputs.verify_pypi && needs.pypi.result == 'skipped')
