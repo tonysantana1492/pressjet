@@ -81,6 +81,9 @@ All notable changes are listed here. The format follows
   base64 text released at once; identical images are kept once.
 - Workers return large freed blocks to the system after their first large job, and the HTTP
   process does so from the start.
+- Redaction and PNG output draw PDFs with hayro 0.10, which paints gradient meshes differently. The
+  limit on a redaction's drawing work follows it, so redaction now also refuses a PDF that draws a
+  CMYK triangle mesh inside a tiling pattern.
 
 ### Fixed
 

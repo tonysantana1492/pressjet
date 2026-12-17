@@ -78,7 +78,7 @@ impl<'a> Rasters<'a> {
     /// The markup and size for one placement of an SVG drawn by a native `svg` node. Every
     /// placement copies the markup into the tree and is charged for it.
     pub fn native(&mut self, markup: &str) -> Result<(String, f32, f32), &'static str> {
-        let tree = usvg::Tree::from_str(markup, &options()).map_err(|_| "Invalid inline SVG")?;
+        let tree = parse(markup).map_err(|_| "Invalid inline SVG")?;
         let placed = (markup.to_owned(), tree.size().width() * 0.75, tree.size().height() * 0.75);
 
         charge(&mut self.placed_bytes_remaining, &placed)?;
@@ -86,14 +86,18 @@ impl<'a> Rasters<'a> {
     }
 }
 
-/// The options both drawings read the markup with: nothing outside it is ever loaded.
-fn options() -> usvg::Options<'static> {
-    usvg::Options {
-        image_href_resolver: usvg::ImageHrefResolver {
-            resolve_data: Box::new(|_, _, _| None),
-            resolve_string: Box::new(|_, _| None),
+/// Reads the markup of both drawings.
+fn parse(markup: &str) -> Result<usvg::Tree, usvg::Error> {
+    usvg::Tree::from_str(markup, &usvg::Options::default(), &resolvers())
+}
+
+/// Nothing outside the markup is ever loaded.
+fn resolvers() -> usvg::Resolvers<'static> {
+    usvg::Resolvers {
+        image_href: usvg::ImageHrefResolver {
+            resolve_data: Box::new(|_, _, _, _| None),
+            resolve_string: Box::new(|_, _, _| None),
         },
-        ..Default::default()
     }
 }
 
@@ -118,7 +122,7 @@ pub(crate) fn take_rasterised() -> usize {
 fn rasterize(markup: &str, remaining: &mut u32) -> Result<(String, f32, f32), &'static str> {
     #[cfg(test)]
     RASTERISED.with(|counted| counted.set(counted.get() + 1));
-    let tree = usvg::Tree::from_str(markup, &options()).map_err(|_| "Invalid inline SVG")?;
+    let tree = parse(markup).map_err(|_| "Invalid inline SVG")?;
     let (width, height) = (tree.size().width(), tree.size().height());
     // The PDF scales this image to its layout box. Use at most 2× its original resolution.
     let scale = (2048.0 / width.max(height)).min(2.0);
