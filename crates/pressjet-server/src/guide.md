@@ -53,8 +53,8 @@ empty. Unknown keys are refused, never ignored.
 | --- | --- | --- |
 | `document` | `title`, `author`, `lang`, `hyphenationExceptions`, `created`, `conformance`, `verification` | `page` |
 | `page` | `size` (`LETTER` default, `A4`, `LEGAL`, `A5`, `A4 landscape`, `"210mm 297mm"`), `style` | `view`, `text`, `image`, `svg`, `barcode`, `table`, `chart` |
-| `view` | `style`, `fixed`, `hideOnFirstPage`, `wrap`, `break`, `keepTogether`, `keepWithNext`, `role`, `id` | `view`, `text`, `image`, `svg`, `barcode`, `table`, `chart` |
-| `text` | `style`, `fixed`, `hideOnFirstPage`, `wrap`, `break`, `keepTogether`, `keepWithNext`, `pageNumberText`, `role`, `level`, `id`, `href` | strings and nested `text` (spans) |
+| `view` | `style`, `columns`, `columnSpan`, `fixed`, `hideOnFirstPage`, `wrap`, `break`, `keepTogether`, `keepWithNext`, `role`, `id` | `view`, `text`, `image`, `svg`, `barcode`, `table`, `chart` |
+| `text` | `style`, `columnSpan`, `fixed`, `hideOnFirstPage`, `wrap`, `break`, `keepTogether`, `keepWithNext`, `pageNumberText`, `role`, `level`, `id`, `href` | strings and nested `text` (spans) |
 | `image` | `src` (a PNG or JPEG file path, or base64), `style`, `fixed`, `break`, `alt`, `id`, `href` | none |
 | `svg` | `src` (required, SVG markup), `style`, `fixed`, `hideOnFirstPage`, `break`, `keepWithNext`, `role`, `alt`, `id`, `href` | none |
 | `barcode` | `format` (`qr`, `pdf417`, `datamatrix`, `code128`), `value`, `errorCorrection`, `columns`, `style`, `alt`, `id` | none |
@@ -96,11 +96,15 @@ padding. Use the page's `padding` as the margins.
   sets other OpenType features. The face must have the feature; Archivo does.
 - Cards of equal height: `maxLines: 2` with `textOverflow: "ellipsis"` cuts a text after two
   lines and ends it with an ellipsis. They are not inherited; set them on the text itself.
+- Set text in newspaper columns with the view property `"columns": { "count": 2, "gap": 18 }`
+  (or `"width"`, the narrowest a column may be; also `rule` and `fill`). A child with
+  `"columnSpan": "all"` takes their whole width. Columns do not nest.
 - Draw a rule as a view: `{ "height": 1, "backgroundColor": "#cccccc" }`.
 
 ## Pagination
 
-- `"break": true` starts the node on a new page.
+- `"break": true` starts the node on a new page, or in the next column inside `columns`, where
+  `"break": "page"` starts a new page.
 - `"wrap": false` keeps a node whole: it moves to the next page instead of splitting.
 - **`"keepWithNext": true` on every heading** keeps it with the first lines of what follows.
   Do not wrap a heading and its whole paragraph in a `wrap: false` view: that wastes pages.

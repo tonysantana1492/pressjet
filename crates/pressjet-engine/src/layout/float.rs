@@ -265,14 +265,16 @@ pub(super) fn recount(node: &mut Node) {
 }
 
 /// Whether `child`, in a parent laid out as `parent`, starts a BFC of its own instead of taking
-/// part in its parent's. Only a plain block view in block flow takes part.
+/// part in its parent's. Only a plain block view in block flow takes part: a columns view starts
+/// one, as a CSS multi-column container does, and its floats stay in its columns.
 fn starts_context(child: &Node, parent: Display) -> bool {
     !(parent.is_block()
         && child.kind == Kind::View
         && child.style.display == Display::Block
         && child.style.float == Float::None
         && !child.style.absolute
-        && child.table_grid.is_none())
+        && child.table_grid.is_none()
+        && child.columns.is_none())
 }
 
 /// The most floats one BFC holds: a document with more is refused where it is built, as a grid
@@ -566,7 +568,8 @@ fn visit(
             }
         }
 
-        if child.children.is_empty() {
+        // The columns of a columns view were settled by the pass that laid its content out.
+        if child.children.is_empty() || child.columns.is_some() {
             return;
         }
         if starts_context(child, parent) {

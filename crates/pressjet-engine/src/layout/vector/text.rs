@@ -54,6 +54,12 @@ pub(super) struct Text {
     chunks: Vec<Chunk>,
 }
 
+impl Text {
+    pub(super) fn glyphs(&self) -> usize {
+        self.chunks.iter().map(|chunk| chunk.shaped.glyphs.len()).sum()
+    }
+}
+
 struct Chunk {
     /// The left end of the chunk's baseline, after its anchor.
     x: f32,

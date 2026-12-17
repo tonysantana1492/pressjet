@@ -282,18 +282,18 @@
       "tree": "33b9b84457406c40091b7d44e1a1598e7af8f68920e649a2c71194df72ba4110"
     },
     "multicol-balance": {
-      "baseline": "a3222e9",
-      "pdf": "5357ebf225d89d07c5fdab8f7befe681410b134624af9331d85b2324b68974bd",
-      "baseline_pdf": "5357ebf225d89d07c5fdab8f7befe681410b134624af9331d85b2324b68974bd",
-      "reason": "HTML pixel line metrics: lines round the font's own metrics and baselines snap to whole CSS px, as Chromium does. Chromium tolerant 11.2095% on main -> 11.1567% (pages 1/1->1/1, text differs->differs).",
-      "tree": "a5ff5c6aabc6dad46325ec648328619349b539cc9a97fdb5bb731e18525ae6bf"
+      "baseline": "266828e",
+      "pdf": "216d1dba0741673663faa6591c467788bbfc23fec8c7ff734cf7c4fea9a4c4d0",
+      "baseline_pdf": "216d1dba0741673663faa6591c467788bbfc23fec8c7ff734cf7c4fea9a4c4d0",
+      "reason": "Native CSS columns: the three columns with their rules and the columns by width stand side by side and balanced as in Chromium; before, the text ran in one column.",
+      "tree": "29634b2ea7cbeaf42231500f6a91d90eb833d3d4f89dbd771de26966a206c665"
     },
     "multicol-page-break": {
-      "baseline": "a3222e9",
-      "pdf": "e918d51471544dc03deecf1bc6828e4c19d85d56771fb6c516820e0350e87ba4",
-      "baseline_pdf": "e918d51471544dc03deecf1bc6828e4c19d85d56771fb6c516820e0350e87ba4",
-      "reason": "HTML pixel line metrics: lines round the font's own metrics and baselines snap to whole CSS px, as Chromium does; lines whose layout differs from Chromium by 0.1-1.1 px now miss by exactly 1 px (follow-ups: heading/info-grid parity, LayoutUnit line-height quantization, per-box pixel snapping). Chromium tolerant 19.2129% on main -> 19.1775% (pages 4/3->4/3, text differs->differs).",
-      "tree": "7bb6eac8abc9c9d970764f8d82c229d8a510ae52605b60f4e3f655117817b79d"
+      "baseline": "266828e",
+      "pdf": "f21cb5a3f1f875516084e69a0db7baccb27f4102dac8d644327a5f75dd7a23bf",
+      "baseline_pdf": "f21cb5a3f1f875516084e69a0db7baccb27f4102dac8d644327a5f75dd7a23bf",
+      "reason": "Native CSS columns: two columns go on across three pages, broken where Chromium breaks them, with the spanning heading at the foot of page 2; before, the text ran in one column. Page 1 stands 6 pt lower than Chromium, whose body margin collapses with the heading's.",
+      "tree": "b18f78c18032fa0b0319083cb5418031e5d0d1ef2eea09b03d70a29cd8ed312f"
     }
   }
 }

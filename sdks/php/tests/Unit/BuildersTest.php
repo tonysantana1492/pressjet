@@ -347,4 +347,13 @@ final class BuildersTest extends TestCase
             pageNumber(hideOnFirstPage: true)->toJson(),
         );
     }
+
+    public function testBreakPageIsSent(): void
+    {
+        self::assertSame(
+            '{"type":"view","properties":{"break":"page"},"children":[]}',
+            view(['break' => 'page'])->toJson(),
+        );
+        self::assertSame(['format' => 'qr', 'value' => 'x', 'break' => 'page'], barcode('qr', 'x', break: 'page')->properties);
+    }
 }

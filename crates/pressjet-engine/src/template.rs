@@ -192,11 +192,15 @@ fn property_units(key: &str, value: &Value, path: &str) -> Result<usize, String>
             }
             Ok(size)
         }
+        // A break may also be "page": the page's, also inside columns.
+        "break" if value == "page" => Ok(4),
         "fixed" | "hideOnFirstPage" | "wrap" | "break" | "keepTogether" | "keepWithNext"
         | "inlineBaseline" | "stacked" | "horizontal" | "valueLabels" | "grid" | "dataTable" => {
             value.is_boolean().then_some(0).ok_or_else(invalid)
         }
         "level" => integer_in(value, 1.0, 6.0).then_some(1).ok_or_else(invalid),
+        // A block's `columnSpan` may also be "all": it spans the columns it is in.
+        "columnSpan" if value == "all" => Ok(3),
         "columnSpan" | "rowSpan" => integer_in(value, 1.0, 64.0).then_some(2).ok_or_else(invalid),
         "tableColumns" => table_column_units(value).ok_or_else(invalid),
         "tableHeaderId" => table_header_name(value).map(str::len).ok_or_else(invalid),
@@ -233,6 +237,28 @@ fn property_units(key: &str, value: &Value, path: &str) -> Result<usize, String>
                 .filter(|side| matches!(*side, "left" | "right"))
                 .ok_or_else(invalid)?;
             Ok(side.len() + dimension_units("width")? + dimension_units("height")?)
+        }
+        // A view's columns: an object of a few numbers and words, which the engine checks.
+        "columns" if value.is_object() => {
+            let fields =
+                value.as_object().filter(|fields| fields.len() <= 5).ok_or_else(invalid)?;
+            fields
+                .iter()
+                .map(|(name, scalar)| {
+                    let scalar = match scalar {
+                        Value::Number(n) if matches!(name.as_str(), "count" | "width" | "gap") => {
+                            number_text(n).len()
+                        }
+                        Value::String(text)
+                            if matches!(name.as_str(), "rule" | "fill") && bounded(text, 160) =>
+                        {
+                            units(text)
+                        }
+                        _ => return Err(invalid()),
+                    };
+                    Ok(name.len() + scalar)
+                })
+                .sum()
         }
         "columns" => integer_in(value, 1.0, 30.0).then_some(2).ok_or_else(invalid),
         "errorCorrection" if value.is_number() => {
@@ -793,6 +819,30 @@ mod tests {
 
         for properties in [json!({"headers":["duplicate","duplicate"]}), json!({"rowSpan":65})] {
             assert!(validate_template(&page(json!(["text", properties, "Value"]))).is_err());
+        }
+    }
+
+    #[test]
+    fn keeps_a_view_s_columns_and_a_block_spanning_them() {
+        let columns =
+            json!({"count":3,"width":120.5,"gap":18,"rule":"1pt solid #999","fill":"auto"});
+        let template = page(json!(["view", {"columns": columns},
+            ["text", {"columnSpan":"all"}, "Title"], ["text", {"break":"page"}, "Body"]]));
+        let layout = expand_template(&template, &json!({})).unwrap();
+        let view = &layout["children"][0]["children"][0];
+        assert_eq!(view["properties"]["columns"], columns);
+        assert_eq!(view["children"][0]["properties"]["columnSpan"], "all");
+        assert_eq!(view["children"][1]["properties"]["break"], "page");
+        assert!(validate_template(&page(json!(["text", {"break":"column"}, "Body"]))).is_err());
+
+        for properties in [
+            json!({"columns":{"count":"3"}}),
+            json!({"columns":{"rule":1}}),
+            json!({"columns":{"span":2}}),
+            json!({"columns":[3]}),
+            json!({"columnSpan":"some"}),
+        ] {
+            assert!(validate_template(&page(json!(["view", properties]))).is_err(), "{properties}");
         }
     }
 

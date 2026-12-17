@@ -30,8 +30,8 @@ names it and its place (`invalid_document`, see [errors](errors.md)). Nothing is
 | --- | --- | --- |
 | `document` | `title`, `author`, `lang`, `hyphenationExceptions`, `created`, `conformance`, `verification`, `shrinkToFit`, `lineMetrics` | one or more `page` |
 | `page` | `size`, `style` | `view`, `text`, `image`, `svg`, `barcode`, `table`, `chart` |
-| `view` | `style`, `fixed`, `hideOnFirstPage`, `wrap`, `break`, `keepTogether`, `keepWithNext`, `repeatAtFoot`, `sharedColumns`, `autoTableColumns`, `tableColumns`, `role`, `level`, `alt`, `id` | `view`, `text`, `image`, `svg`, `barcode`, `table`, `chart` |
-| `text` | `style`, `fixed`, `hideOnFirstPage`, `wrap`, `break`, `keepTogether`, `keepWithNext`, `pageNumberText`, `role`, `level`, `alt`, `id` | strings, `text`, `image` |
+| `view` | `style`, `fixed`, `hideOnFirstPage`, `wrap`, `break`, `keepTogether`, `keepWithNext`, `repeatAtFoot`, `sharedColumns`, `autoTableColumns`, `tableColumns`, `columns`, `columnSpan`, `role`, `level`, `alt`, `id` | `view`, `text`, `image`, `svg`, `barcode`, `table`, `chart` |
+| `text` | `style`, `fixed`, `hideOnFirstPage`, `wrap`, `break`, `keepTogether`, `keepWithNext`, `pageNumberText`, `columnSpan`, `role`, `level`, `alt`, `id` | strings, `text`, `image` |
 | `image` | `src` (required), `style`, `fixed`, `hideOnFirstPage`, `wrap`, `break`, `keepWithNext`, `role`, `alt`, `id`, `href` | none |
 | `svg` | `src` (required), `style`, `fixed`, `hideOnFirstPage`, `break`, `keepWithNext`, `role`, `alt`, `id`, `href` | none |
 | `barcode` | `format` and `value` (required), `errorCorrection`, `columns`, `style`, `fixed`, `hideOnFirstPage`, `wrap`, `break`, `keepWithNext`, `role`, `alt`, `id` | none |
@@ -203,7 +203,12 @@ a letter or digit and a digit (`E-302`, `12-34`), as Chromium does. The HTML com
   rows moves the table on.
 - **`orphans`** and **`widows`** (styles, inherited, 2 by default) are the fewest lines of a
   paragraph left at the foot of a page and carried to the next.
-- **`break: true`** starts the node on a new page, also inside a container that fits.
+- **`break: true`** starts the node on a new page, also inside a container that fits. In a
+  view's `columns` it starts the next column instead, and `break: "page"` starts a new page
+  there: the columns before it end and are balanced, and the rest goes on in a new row of
+  columns on the next page. Outside columns, `"page"` is the same as `true`. In a row of cells
+  or a grid inside columns, it starts the next column. The table rows and views it repeats on
+  the next page count toward the document's nodes.
 - A margin that meets a page break is dropped on the next page (unless a `break` forced it) and
   never pushes a node that fits onto the next page, as in CSS.
 - **`pageNumberText`** on a `text` node replaces its children with the template, filling in
@@ -291,6 +296,55 @@ that dropped below an earlier one moves to the next page whole with it, even its
 the float. The part of a text
 that a page break moves on from beside floats is broken again there, at the width it has on the
 new page, and `orphans` and `widows` count its lines as broken there.
+
+**Columns.** The view property `columns` sets a view's content in columns, as CSS
+multi-column layout does: `{ "count": 3 }`, `{ "width": 150 }` or both, with an optional
+`gap`, `rule` and `fill`. A `columns` view is a block container, as a CSS multi-column
+container is: its children are laid out in block flow whatever its `display` (the default
+flex, `block` or `flow-root`), so `columns` is refused together with `display: "grid"`,
+`tableColumns` or `autoTableColumns`; a fixed or absolute view may have columns. `count` is an integer from 1 to 32; `width` is the narrowest a column
+may be, in points above 0; at least one of them is needed. With only a `count` the view has
+that many columns; with only a `width`, as many as fit, `floor((W + gap) / (width + gap))` for a
+content box `W` wide and at least one; with both, the smaller of the two numbers. The columns
+share the width left after the gaps equally, `(W − (count − 1) × gap) / count`, and never number
+more than 32. `gap` (points, 0 or more) is the space between two columns, one em of the view's
+`fontSize` by default. `rule` is a line drawn in the middle of each gap, written as a border is,
+`"<width> <style> <color>"` (`"1pt solid #999999"`), with the style `solid`, `dashed`, `dotted` or
+`none`. `fill: "balance"`, the default, makes the columns as equal in height as the content allows;
+`"auto"` fills each column before the next, as pages are filled. Balanced columns are as high as the
+`orphans` of their texts need, so a paragraph of two lines is not divided by default; a page without
+room for that height fills them instead. Between columns, the last of a page included, `widows`
+gives way to `orphans` where both cannot hold, as in Chromium: three lines are divided into two and
+one, and no column is left empty for it. A block in the columns with `columnSpan: "all"` takes their
+whole width, as CSS `column-span: all`; on a table cell, `columnSpan` stays a number of columns.
+Columns do not nest: a `columns` view inside another is refused. Columns taller than the room left
+on a page fill it and go on in a new row of columns on the next page, where the last row is
+balanced; `break` (see above) starts the next column, or with `"page"` the next page, and the top
+margin of the block after it is kept. A block that has to stay whole (`wrap: false`, `keepTogether`,
+the `orphans` of a text, a `keepWithNext` heading with its block) and does not fit the columns a
+page has left, but fits a column of the next page, goes on there with all that follows it, and the
+columns after it on this page stay empty, as in Chromium. One that fits no page is divided, or
+overflows its column, where it is. An absolute box in the columns is not divided between them,
+unless the view that holds it is or a `break` in it starts the next column: what does not fit
+overflows its column, and `/v1/check` reports what passes the page as `outside_page`. Content that
+does not fit columns of a set `height` goes on in more columns to the right of the last, up to
+14 400 points away and 1000 columns; one last column then holds all that is left.
+What the columns copy counts toward the document's node limit with the nodes it was written
+with: the boxes divided between them, and the `fixed` rows repeated in each, on all the pages
+together, where a text, drawing or barcode counts one node more for every 64 glyphs, path
+segments or modules, and each run of one style in a line as 8 glyphs more. A document that needs
+more is refused with `limit_exceeded`.
+
+On a page with columns in its flow, an absolute box placed below the foot of the page goes on to
+the page its offset falls on, as in Chromium. Only pages with columns do this: on any other, keep
+the box within the page. The notes of footnotes called in columns stand at the foot of the page, as
+wide as the page, below all its columns; [Generated page content](#generated-page-content) tells
+which notes a page refuses.
+
+A document without `columns` renders as it did before they were added, except for rows of texts of
+different lengths, which are now cut across pages through every cell. An empty `text` keeps its
+place in such a row, so give each cell a `width` or `flex: 1`: beside a long text with neither, the
+other cells may become very narrow or pass the edge of the page.
 
 **Box.** `width`, `height`, `minWidth`, `minHeight`, `maxWidth`, `maxHeight`, `padding*`,
 `margin*` (`padding: "8 16"` follows CSS: top/bottom then left/right; `paddingVertical`,
@@ -487,6 +541,13 @@ same engine. See [HTML](html.md) for what the compiler reads.
   call's text in that property and one body `text` node in its children.
   Use `footnoteBlock: true` to keep the citing block together. Use
   `role: "note"` on the body for tagged PDFs.
+- A note stands on the page of its call, in columns too: a page ends before the first line whose
+  note has no room below it, and that line starts the next page. A text note taller than a page
+  goes on, on pages of its own, when it is the only note called on its page. The document is
+  refused with `invalid_document`, "A footnote and its citation do not fit together on a page",
+  when a page would have to end before its first call: the notes called by what would fill the
+  page are together about as tall as the page, or the first line calls more than fits below it.
+  Use fewer or shorter notes, or start a new page between them.
 
 A page can set `pageReset` to initialize the logical page counter. Its
 `pageGeometry` overrides can change physical dimensions and padding

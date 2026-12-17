@@ -632,6 +632,77 @@ fn paint_square_borders(surface: &mut Surface, node: &Node, bounds: Bounds, widt
     }
 }
 
+/// Paints the rules of a columns view (its border box at `bounds`) over its background and
+/// under its content, as one layout artifact when marking: down the middle of each gap between
+/// two columns that hold content, as tall as the columns, in the rule's width, style and color.
+fn paint_column_rules(
+    surface: &mut Surface,
+    node: &Node,
+    rule: super::style::Border,
+    bounds: Bounds,
+    marking: bool,
+) {
+    let frame = &node.frame;
+    let top = bounds.y + frame.padding[TOP] + frame.border[TOP];
+    let height = frame.height
+        - frame.padding[TOP]
+        - frame.border[TOP]
+        - frame.padding[BOTTOM]
+        - frame.border[BOTTOM];
+    let mut rules = super::columns::rules(node).peekable();
+
+    if rule.width <= 0.0 || height <= 0.0 || rules.peek().is_none() {
+        return;
+    }
+    if marking {
+        surface.start_tagged(ContentTag::Artifact(Artifact::with_kind(ArtifactType::Layout)));
+    }
+
+    let band = rule.width;
+    for middle in rules {
+        let x = bounds.x + middle;
+        let paint = fill(rule.color, paint_opacity(rule.color, node));
+
+        if rule.style == BorderStyle::Solid {
+            let (left, right) = (x - band / 2.0, x + band / 2.0);
+            if let Some(path) =
+                polygon(&[(left, top), (right, top), (right, top + height), (left, top + height)])
+            {
+                surface.set_fill(Some(paint));
+                surface.draw_path(&path);
+            }
+            continue;
+        }
+
+        // Dashes and dots run down the middle of the gap, as a border's run along its side.
+        let mut builder = PathBuilder::new();
+        builder.move_to(x, top);
+        builder.line_to(x, top + height);
+        let Some(path) = builder.finish() else { continue };
+        let dotted = rule.style == BorderStyle::Dotted;
+
+        surface.set_fill(None);
+        surface.set_stroke(Some(Stroke {
+            paint: paint.paint,
+            width: band,
+            miter_limit: 10.0,
+            line_cap: if dotted { LineCap::Round } else { LineCap::Butt },
+            line_join: LineJoin::Miter,
+            opacity: paint.opacity,
+            dash: Some(StrokeDash {
+                array: if dotted { vec![0.0, band * 2.0] } else { vec![band * 2.0, band * 1.2] },
+                offset: if dotted { -band / 2.0 } else { 0.0 },
+            }),
+        }));
+        surface.draw_path(&path);
+        surface.set_stroke(None);
+    }
+
+    if marking {
+        surface.end_tagged();
+    }
+}
+
 fn paint_borders(surface: &mut Surface, node: &Node, bounds: Bounds) {
     let widths = node.frame.border;
 
@@ -1509,6 +1580,10 @@ fn paint_node(
             }
         }
         Kind::Page | Kind::View => {
+            if let Some(rule) = node.columns.as_deref().and_then(|columns| columns.rule) {
+                paint_column_rules(surface, node, rule, bounds, marking);
+            }
+
             let mut children: Vec<&Node> = node.children.iter().collect();
 
             // Children are painted in the order they were written, whatever order layout used,

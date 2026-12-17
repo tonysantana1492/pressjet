@@ -204,7 +204,7 @@ function page(array $properties, mixed ...$children): Page
  *     options?: list<string|array{value: string, label: string}>,
  *     multiple?: bool,
  *     tabIndex?: int,
- *     break?: bool,
+ *     break?: bool|'page',
  *     appearance?: array{
  *         fontSize?: int|float,
  *         borderWidth?: int|float,
@@ -329,7 +329,7 @@ function field(array $properties): Field
  *     hideOnFirstPage?: bool|null,
  *     wrap?: bool|null,
  *     keepTogether?: bool|null,
- *     break?: bool|null,
+ *     break?: bool|'page'|null,
  *     breakSide?: 'left'|'right',
  *     keepWithNext?: bool|null,
  *     role?: 'heading'|'paragraph'|'list'|'listItem'|'label'|'listBody'|'table'|'tableHead'|'tableBody'|'row'|'headerCell'|'cell'|'figure'|'caption'|'section'|'quote'|'artifact'|'note'|'endnote'|null,
@@ -344,20 +344,24 @@ function field(array $properties): Field
  *     tableColumns?: list<int|float|string>|null,
  *     autoTableColumns?: bool|null,
  *     repeatAtFoot?: bool|null,
+ *     columns?: array{count?: int, width?: int|float, gap?: int|float, rule?: string, fill?: 'balance'|'auto'}|null,
  *     lang?: string|null,
  *     headerScope?: 'row'|'column'|'both'|null,
- *     columnSpan?: int|null,
+ *     columnSpan?: int|'all'|null,
  *     rowSpan?: int|null,
  *     tableHeaderId?: string|null,
  *     headers?: list<string>|null,
  *     alt?: string|null,
  *     id?: string|null,
  * } $properties `fixed` repeats the node on every page its parent spans (`hideOnFirstPage`
- *              leaves it off the first of them), `wrap: false` keeps it on one page, `break` starts it on a new page, `keepWithNext` allows no
+ *              leaves it off the first of them), `wrap: false` keeps it on one page, `break` starts it on a new page (in `columns`, `true` starts the next column and `'page'` the next page), `keepWithNext` allows no
  *              page break before the next node. `autoTableColumns` sizes the columns of the
  *              view's rows as Chromium's automatic table layout does. `repeatAtFoot` repeats a
  *              view written after its parent's content (a table's footer row) under the part of
- *              the parent on every page, leaving room for it. `role` places it in the structure of a
+ *              the parent on every page, leaving room for it. `columns` (`count` 1 to 32 and/or a
+ *              minimum column `width`, with `gap`, `rule` and `fill`) sets its content in columns,
+ *              as CSS multi-column layout; `columnSpan: 'all'` on a block inside makes it span
+ *              them, and on a cell `columnSpan` is its number of columns. `role` places it in the structure of a
  *              tagged (PDF/UA) document (`artifact` leaves decoration out), with `level` (1 to
  *              6) for a heading and `alt` for a figure. `id` (`^[A-Za-z0-9_.:-]{1,64}$`) is a
  *              unique name the layout report lists in its anchors.
@@ -478,7 +482,7 @@ function view(array $properties, mixed ...$children): View
  *     fixed?: bool|null,
  *     hideOnFirstPage?: bool|null,
  *     wrap?: bool|null,
- *     break?: bool|null,
+ *     break?: bool|'page'|null,
  *     breakSide?: 'left'|'right',
  *     pageNumberText?: string|null,
  *     href?: string|null,
@@ -498,14 +502,15 @@ function view(array $properties, mixed ...$children): View
  *     level?: int|null,
  *     lang?: string|null,
  *     headerScope?: 'row'|'column'|'both'|null,
- *     columnSpan?: int|null,
+ *     columnSpan?: int|'all'|null,
  *     rowSpan?: int|null,
  *     tableHeaderId?: string|null,
  *     headers?: list<string>|null,
  *     alt?: string|null,
  *     id?: string|null,
  * } $properties `keepWithNext` allows no page break before the next node, `keepTogether`
- *              keeps a paragraph that fits on one page. `role`, `level`, `alt` and `id` work
+ *              keeps a paragraph that fits on one page. `columnSpan: 'all'` makes it span the
+ *              columns of the view it is in. `role`, `level`, `alt` and `id` work
  *              as on {@see view()}.
  * @param string|int|float|Text|Image|iterable<mixed>|null|false ...$children
  */
@@ -621,6 +626,7 @@ function text(array $properties, mixed ...$children): Text
  *     borderLeftStyle?: 'solid'|'dashed'|'dotted'|'none'|'hidden',
  * }|null $style
  * @param bool|null $keepWithNext No page break between this image and the next node.
+ * @param bool|'page'|null $break Start this node on a new page; in `columns`, true starts the next column and 'page' the next page.
  * @param 'heading'|'paragraph'|'list'|'listItem'|'label'|'listBody'|'table'|'tableHead'|'tableBody'|'row'|'headerCell'|'cell'|'figure'|'caption'|'section'|'quote'|'artifact'|null $role Its place in a tagged (PDF/UA) document; `artifact` leaves
  *                          decoration out.
  * @param string|null $alt Alternative text.
@@ -635,7 +641,7 @@ function image(
     ?array $style = null,
     ?bool $fixed = null,
     ?bool $wrap = null,
-    ?bool $break = null,
+    bool|string|null $break = null,
     ?bool $keepWithNext = null,
     ?string $role = null,
     ?string $alt = null,
@@ -777,6 +783,7 @@ function image(
  *     borderLeftStyle?: 'solid'|'dashed'|'dotted'|'none'|'hidden',
  * }|null $style
  * @param bool|null $keepWithNext No page break between this barcode and the next node.
+ * @param bool|'page'|null $break Start this node on a new page; in `columns`, true starts the next column and 'page' the next page.
  * @param 'heading'|'paragraph'|'list'|'listItem'|'label'|'listBody'|'table'|'tableHead'|'tableBody'|'row'|'headerCell'|'cell'|'figure'|'caption'|'section'|'quote'|'artifact'|null $role Its place in a tagged (PDF/UA) document; `artifact` leaves
  *                          decoration out.
  * @param string|null $alt Alternative text; `Barcode` when absent.
@@ -793,7 +800,7 @@ function barcode(
     ?array $style = null,
     ?bool $fixed = null,
     ?bool $wrap = null,
-    ?bool $break = null,
+    bool|string|null $break = null,
     ?bool $keepWithNext = null,
     ?string $role = null,
     ?string $alt = null,
@@ -931,6 +938,7 @@ function barcode(
  *     borderLeftStyle?: 'solid'|'dashed'|'dotted'|'none'|'hidden',
  * }|null $style
  * @param bool|null $keepWithNext No page break between this artwork and the next node.
+ * @param bool|'page'|null $break Start this node on a new page; in `columns`, true starts the next column and 'page' the next page.
  * @param 'heading'|'paragraph'|'list'|'listItem'|'label'|'listBody'|'table'|'tableHead'|'tableBody'|'row'|'headerCell'|'cell'|'figure'|'caption'|'section'|'quote'|'artifact'|null $role Its place in a tagged (PDF/UA) document; `artifact` leaves
  *                          decoration out.
  * @param string|null $alt Alternative text.
@@ -945,7 +953,7 @@ function svg(
     ?array $style = null,
     ?bool $fixed = null,
     ?bool $wrap = null,
-    ?bool $break = null,
+    bool|string|null $break = null,
     ?bool $keepWithNext = null,
     ?string $role = null,
     ?string $alt = null,
@@ -1289,7 +1297,7 @@ function svg(
  * }|null $rowStyle Styles of each body row, over its defaults.
  * @param bool|null $repeatHeader `false` prints the header row only on the table's first page.
  * @param bool|null $keepWithNext No page break between the table and the next node.
- * @param bool|null $break Start the table on a new page.
+ * @param bool|'page'|null $break Start the table on a new page.
  * @param string|null $id A unique name (`^[A-Za-z0-9_.:-]{1,64}$`) the layout report lists in
  *                        its anchors.
  */
@@ -1301,7 +1309,7 @@ function table(
     ?array $rowStyle = null,
     ?bool $repeatHeader = null,
     ?bool $keepWithNext = null,
-    ?bool $break = null,
+    bool|string|null $break = null,
     ?string $id = null,
 ): Table {
     return new Table(
@@ -1342,7 +1350,7 @@ function table(
  * @param array<mixed>|null $style `width` and `height` are the chart's size in points (by default
  *                                 360 by 200), `fontSize` the size of its labels.
  * @param bool|null $keepWithNext No page break between the chart and the next node.
- * @param bool|null $break Start the chart on a new page.
+ * @param bool|'page'|null $break Start the chart on a new page.
  * @param string|null $id A unique name (`^[A-Za-z0-9_.:-]{1,64}$`) the layout report lists in
  *                        its anchors.
  */
@@ -1361,7 +1369,7 @@ function chart(
     ?array $axis = null,
     ?array $style = null,
     ?bool $keepWithNext = null,
-    ?bool $break = null,
+    bool|string|null $break = null,
     ?string $id = null,
 ): Chart {
     return new Chart(

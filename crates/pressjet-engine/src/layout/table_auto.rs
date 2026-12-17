@@ -68,7 +68,8 @@ pub(super) fn columns(table: &Node) -> Rc<[(f32, f32)]> {
         *narrowest = narrowest.max(least);
         *widest = widest.max(most);
     };
-    for row in table.children.iter() {
+    // A columns view is no row: what it holds is measured as its own content.
+    for row in table.children.iter().filter(|row| row.columns.is_none()) {
         if let Some(grid) = &row.table_grid {
             let gap = gap(row);
             for (row, positions) in row.children.iter().zip(&grid.rows) {

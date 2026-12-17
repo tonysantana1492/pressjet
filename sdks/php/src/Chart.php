@@ -54,7 +54,7 @@ final class Chart extends Node
      * @param array<mixed>|null $style `width` and `height` are the chart's size in points (by
      *                                 default 360 by 200), `fontSize` the size of its labels.
      * @param bool|null $keepWithNext No page break between the chart and the next node.
-     * @param bool|null $break Start the chart on a new page.
+     * @param bool|'page'|null $break Start the chart on a new page.
      * @param string|null $id A unique name, matching `^[A-Za-z0-9_.:-]{1,64}$`: the layout report
      *                        lists where the chart was placed.
      */
@@ -73,7 +73,7 @@ final class Chart extends Node
         ?array $axis = null,
         ?array $style = null,
         ?bool $keepWithNext = null,
-        ?bool $break = null,
+        bool|string|null $break = null,
         ?string $id = null,
     ) {
         parent::__construct(

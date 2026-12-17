@@ -83,6 +83,15 @@ The server admits up to one in-flight binary upload or render per worker.
   (they are placed in source order), `justify-items`, `justify-self`, `place-self`, the inline
   half of `place-items`, `align-content` and `place-content`, or the `grid-template` and `grid`
   shorthands: write the longhands.
+- **Columns.** `column-count`, `column-width` and `columns` on a block compile to the engine's own
+  columns (the view property `columns` in the [document format](document-format.md)), with
+  `column-gap` or `gap`, `column-rule` and its longhands, and `column-fill`; `column-span: all` on
+  a block directly in the columns spans them. The `-webkit-column-*` names Chromium takes are read
+  too. As in CSS, a flex or grid container, a table or an inline element is never made into
+  columns, though an inline element that floats or is out of the flow is a block and can be. A
+  browser draws a `column-rule` between the tracks of a grid and the items of a flex box too;
+  PressJet does not, and reports it as `ignored_css`. See [columns](#columns) for breaks and
+  limits.
 - **Wide content.** As in Chromium, content wider than the page, such as a table that a long
   URL widens, shrinks the whole document to fit, by one scale no smaller than two thirds; the
   page size, margins and `@page` margin boxes stay as they are.
@@ -222,6 +231,74 @@ a floated title, are taken to share its first line), so move it there. The engin
 they are written, and `ignored_css` says so once. Inside block flow, margins in a
 formatting context that holds a float collapse through their parent's edge, as in CSS.
 
+### Columns
+
+Columns are balanced, and ones taller than the room left on a page fill it and go on on the next.
+In them:
+
+- `break-before` and `break-after: column` start the next column. Beside a block that spans the
+  columns, and after the last content, they do nothing. Outside columns `column` does nothing.
+- `break-before` and `break-after: page` (or `left`, `right`, `recto`, `verso`, and
+  `page-break-before` or `page-break-after: always`) do nothing, as in Chromium, and are reported
+  as `html-multicol-page-break`. Use `break-before: column` to start a new column, or end the
+  columns before the page break.
+- A block that spans the columns is not in one, so `break-before: page` on it does start a new
+  page, and so do page breaks between the blocks inside it. `break-after: page` on it does
+  nothing, and is reported.
+- A `page` name on a block that spans the columns, or inside one, starts that page, which lasts
+  until the next such block, as in Chromium. In a column it does nothing.
+- `break-before: always` is not a CSS value, and does nothing in columns, as in Chromium. Outside
+  them PressJet reads it as `page`.
+- `break-inside` and `break-after: avoid` or `avoid-column` keep a box in one column, or with the
+  next one. `avoid-page` does nothing in columns, as in Chromium.
+
+A `position: fixed` or absolute box in columns is placed against the box that has the columns, not
+against its column, and a fixed one prints once on every page that box is on. In the native
+document it stands beside the columns: before them when it has a `top`, after them when it has only
+a `bottom`, and that is the order a screen reader takes. It keeps the text style, the language and
+the opacity of the boxes it is written in, but not their `z-index`: text in a column with a higher
+one is painted under the box all the same. An absolute box inside a positioned block of a column
+stays there with it.
+
+What the columns do not do is reported:
+
+- Columns inside columns are laid out as one column (`html-multicol-nested`).
+- A page break inside columns is ignored (`html-multicol-page-break`).
+- A block with `column-span: all` inside another box of the columns stays in its column, where a
+  browser spans it out of plain blocks (`html-multicol-span-nested` names it). Make it a direct
+  child of the element that has the columns.
+- A fixed or absolute box that would be outside the columns but has no offset on one axis (neither
+  `left` nor `right`, or neither `top` nor `bottom`) takes that place from the text around it, so
+  it stays in its column and is placed against that, once (`html-multicol-position`). Give it an
+  offset on each axis, or make it the first child of the columns. An absolute box with no offsets
+  at all stands where it is written, as in CSS, and is not reported.
+- A fixed box with a `top` or a `bottom` and neither `left` nor `right`, as many footers are, does
+  leave the columns, and prints on every page from the left edge of the box that has them. Where
+  a browser may place it elsewhere, because text comes before it or a box around it is indented,
+  it is reported too.
+- `::before` and `::after` are set as text of their element, not as blocks: `column-span: all`, a
+  column break and columns on them are ignored (`ignored_css`).
+- Columns on a footnote or an endnote, or inside one, are ignored (`ignored_css`): a note holds
+  only lines of text.
+- `ignored_css` reports a `column-count` above 32 (laid out as 32), a percentage `column-gap`
+  (read as one em), a `double`, `groove`, `ridge`, `inset` or `outset` rule (drawn solid), a rule
+  in a system color such as `CanvasText` (drawn in the text's color), and a value with `calc()` or
+  a unit the compiler does not read (`vw`, say).
+
+A `column-width` so narrow that more than 32 columns fit makes 32, which is not reported. Nor is
+this: a text field, a text area or a list in the flow of a column is at most as wide as the column,
+and in a table, a grid, a float or another box sized by its content it shrinks to half the column if
+it must. A browser lets it cover the next column or leave the page, where a PDF field cannot be and
+the document is refused. That can still happen to a control with a `max-width`, with a `min-width`
+wider than the room, or out of the flow, in a table whose stated width is wider than its column,
+beside a label wider than what is left, by the padding and
+border of a control that does not have `box-sizing: border-box`, or where the columns leave the page.
+`column-fill: auto` fills the first column first when the element has a `height`, a list item or a
+caption too. Without one the columns that fit the page are balanced, where Chromium fills them to
+the foot of the page, and on a table cell, whose height is only its least, they are always
+balanced, where Chromium puts everything in the first; both are reported as `ignored_css`. A box
+sized by its content (a float without a width, say) takes the room it has when it holds columns.
+
 Text and images inside `<a>` can link to an HTTP(S) URL or a named destination in the PDF.
 For repeated HTML IDs, the first occurrence is the destination and CSS still sees all IDs.
 PDF/UA output uses tagged link annotations. PDF/UA-2 internal links target headings.
@@ -265,8 +342,11 @@ An in-flow footnote has a numbered call and a body at the bottom of the page. Us
 `::footnote-call` and `::footnote-marker` with quoted text and `counter(footnote)` to format
 the markers. The default placement moves the citation line when needed.
 Use `footnote-policy: block` to move the citing text block as a unit when possible.
-Long text notes can continue on a dedicated page. Keep note bodies to inline text and
-links. The footnote area supports a top border and vertical padding.
+A text note taller than a page goes on, on pages of its own, when it is the only note called on
+its page. Notes that cannot share a page with their calls refuse the document
+(`invalid_document`), in columns too: [when](document-format.md#generated-page-content). Shorten
+them, or use endnotes. Keep note bodies to inline text and links. The footnote area supports a top
+border and vertical padding.
 
 Use `position: running(name)` with `element(name, first)`, `start`, `last`, or
 `first-except` to update styled artwork and text in a margin. The renderer selects

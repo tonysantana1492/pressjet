@@ -551,6 +551,9 @@ impl TextBlock {
     }
 }
 
+/// The refusal of a `break` that is none of the values it takes.
+pub(super) const INVALID_BREAK: &str = "break is true, false or \"page\"";
+
 /// The properties a node of `kind` may carry, or `None` for a kind the format does not have.
 pub(crate) fn properties_of(kind: &str) -> Option<&'static [&'static str]> {
     Some(match kind {
@@ -600,6 +603,7 @@ pub(crate) fn properties_of(kind: &str) -> Option<&'static [&'static str]> {
             "sharedColumn",
             "autoTableColumns",
             "repeatAtFoot",
+            "columns",
             "pageMargin",
             "keepWithNext",
             "role",
@@ -896,6 +900,12 @@ pub struct Node {
     pub(super) least_width: Option<Rc<OnceCell<f32>>>,
     /// How many shared columns a cell spans, from its `columnSpan`.
     pub(super) span: u8,
+    /// Set on a view that lays its content out in columns (its `columns`).
+    pub(super) columns: Option<Rc<super::columns::ColumnsView>>,
+    /// Whether this node or a descendant is such a view, but for what repeats on every page.
+    pub(super) holds_columns: bool,
+    /// A block that takes the whole width of the columns it is in (`columnSpan: "all"`).
+    pub(super) spans_columns: bool,
     /// A box in the page's margin, as `@page` margin boxes are: laid out on the page's own
     /// geometry and drawn unscaled when the page's content shrinks to fit.
     pub(crate) page_margin: bool,
@@ -999,6 +1009,15 @@ impl Node {
 
         for child in self.children.iter_mut().take(end) {
             changed |= child.resolve_page_numbers(page_number, total_pages, windowed);
+        }
+
+        // The content a columns view is laid out from again carries the same numbers.
+        if let Some(view) = self.columns.as_mut() {
+            let view = Rc::make_mut(view);
+            let written = view.flow.iter_mut().filter(|flow| flow.numbered).map(Rc::make_mut);
+            for flow in written.chain(view.laid.get_mut().iter_mut().map(|laid| &mut laid.flow)) {
+                changed |= flow.resolve_page_numbers(page_number, total_pages, false);
+            }
         }
 
         if changed {
@@ -1175,6 +1194,14 @@ impl Node {
 
         for child in &mut self.children {
             changed |= child.resolve_page_numbers_reference(page_number, total_pages);
+        }
+
+        if let Some(view) = self.columns.as_mut() {
+            let view = Rc::make_mut(view);
+            let written = view.flow.iter_mut().filter(|flow| flow.numbered).map(Rc::make_mut);
+            for flow in written.chain(view.laid.get_mut().iter_mut().map(|laid| &mut laid.flow)) {
+                changed |= flow.resolve_page_numbers_reference(page_number, total_pages);
+            }
         }
 
         if changed {
@@ -1391,6 +1418,15 @@ type Inspected<'v> = (&'v str, &'v Map<String, Value>, &'v Vec<Value>);
 struct Builder<'a> {
     limits: &'a Limits,
     in_footnote: bool,
+    /// While the content of a `columns` view is read: columns do not nest.
+    in_columns: bool,
+    /// The nodes with `break: "page"` in the content of the `columns` view being read.
+    page_breaks: Vec<u32>,
+    /// How many nodes the breaks of the page in columns copied: they count toward the document's
+    /// nodes, but take no id of their own.
+    copied: usize,
+    /// What cutting content into columns may copy besides, once the document is laid out.
+    column_copies: Rc<super::columns::Copies>,
     endnotes: Vec<Node>,
     assets: Option<&'a ImageAssets>,
     budget: PixelBudget,
@@ -1437,6 +1473,10 @@ impl<'a> Builder<'a> {
         Builder {
             limits,
             in_footnote: false,
+            in_columns: false,
+            page_breaks: Vec::new(),
+            copied: 0,
+            column_copies: Rc::default(),
             endnotes: Vec::new(),
             assets,
             budget: PixelBudget::new(limits.maximum_pixels),
@@ -1565,7 +1605,7 @@ impl<'a> Builder<'a> {
             paths.read(&self.path);
         }
 
-        if self.nodes > self.limits.maximum_nodes {
+        if self.nodes + self.copied > self.limits.maximum_nodes {
             return Err(self.at("node budget exceeded", ""));
         }
 
@@ -1622,7 +1662,6 @@ impl<'a> Builder<'a> {
             "fixed",
             "hideOnFirstPage",
             "wrap",
-            "break",
             "keepTogether",
             "keepWithNext",
             "inlineBaseline",
@@ -1882,8 +1921,10 @@ impl<'a> Builder<'a> {
             }
             None => None,
         };
+        let cell = matches!(role, Some(Role::HeaderCell | Role::Cell));
+        let spans_columns = !cell && properties.get("columnSpan").is_some_and(|span| span == "all");
         let column_span = match properties.get("columnSpan") {
-            Some(value) if matches!(role, Some(Role::HeaderCell | Role::Cell)) => Some(
+            Some(value) if cell => Some(
                 value
                     .as_u64()
                     .filter(|value| (1..=64).contains(value))
@@ -1895,13 +1936,38 @@ impl<'a> Builder<'a> {
                         )
                     })?,
             ),
-            Some(_) => {
+            Some(Value::Number(_)) => {
                 return Err(
                     self.at("columnSpan requires a table cell node", "/properties/columnSpan")
                 );
             }
-            None => None,
+            Some(_) if !spans_columns => {
+                return Err(self.at(
+                    "columnSpan is all, or a table cell's number of columns",
+                    "/properties/columnSpan",
+                ));
+            }
+            _ => None,
         };
+        let columns = properties
+            .get("columns")
+            .filter(|_| kind == "view")
+            .map(|columns| {
+                super::columns::read(columns)
+                    .map(|columns| {
+                        Rc::new(super::columns::ColumnsView::new(columns, &self.column_copies))
+                    })
+                    .map_err(|(reason, place)| {
+                        self.at(reason, &format!("/properties/columns{place}"))
+                    })
+            })
+            .transpose()?;
+        if columns.is_some() && self.in_columns {
+            return Err(self.at(
+                "columns do not nest: this view is inside another columns view",
+                "/properties/columns",
+            ));
+        }
 
         let mut table_cell = super::table_tags::Cell::read(properties, role)
             .map_err(|(reason, suffix)| self.at(reason, &format!("/properties{suffix}")))?;
@@ -1920,6 +1986,45 @@ impl<'a> Builder<'a> {
                 return Err(
                     self.at("autoTableColumns is true or false", "/properties/autoTableColumns")
                 );
+            }
+        };
+        // A columns view is a block container: its children are laid out in block flow,
+        // whatever its display, so it is never a grid or a table.
+        if columns.is_some() {
+            if style.display == super::style::Display::Grid {
+                return Err(self.at(
+                    "columns lay their content out in block flow, not in a grid",
+                    "/properties/style/display",
+                ));
+            }
+            if table_grid.is_some() || auto_table.is_some() {
+                return Err(self.at(
+                    "columns lay their content out in block flow, not on table columns",
+                    if table_grid.is_some() {
+                        "/properties/tableColumns"
+                    } else {
+                        "/properties/autoTableColumns"
+                    },
+                ));
+            }
+            // A flex view's children are block flow in its columns: its floats float there.
+            if style.display == super::style::Display::Flex {
+                style.display = super::style::Display::Block;
+            }
+        }
+
+        // A break of the page: inside columns, it ends their row ([`super::columns::split_rows`]).
+        let page_break = match properties.get("break") {
+            None => false,
+            Some(Value::Bool(page_break)) => *page_break,
+            Some(value) if value == "page" => {
+                if self.in_columns {
+                    self.page_breaks.push(id);
+                }
+                true
+            }
+            Some(_) => {
+                return Err(self.at(INVALID_BREAK, "/properties/break"));
             }
         };
 
@@ -1942,7 +2047,7 @@ impl<'a> Builder<'a> {
             repeat_at_foot,
             role,
             anchor: properties.get("id").and_then(Value::as_str).map(Rc::from),
-            page_break: flag("break").unwrap_or(false),
+            page_break,
             breaks_inside: false,
             forced_start: false,
             children: VecDeque::new(),
@@ -1982,6 +2087,9 @@ impl<'a> Builder<'a> {
             least_width: None,
             auto_table,
             span: column_span.map_or(1, |span| span.get().min(255) as u8),
+            holds_columns: columns.is_some(),
+            columns,
+            spans_columns,
             page_margin: flag("pageMargin").unwrap_or(false),
             shared_column: properties
                 .get("sharedColumn")
@@ -2043,7 +2151,9 @@ impl<'a> Builder<'a> {
             }
             Kind::Image => {
                 if kind == "svg" {
-                    let source = properties["src"].as_str().expect("validated SVG source");
+                    let Some(source) = properties.get("src").and_then(Value::as_str) else {
+                        return Err(self.at("svg requires a src string", "/properties/src"));
+                    };
                     let vector = super::vector::Vector::parse(source, &mut self.vector_allowance)
                         .map_err(|reason| self.at(reason, "/properties/src"))?;
                     node.vector = Some(Rc::new(vector));
@@ -2220,6 +2330,8 @@ impl<'a> Builder<'a> {
             Kind::Page | Kind::View => {
                 // Each child is one node: room for exactly those, kept as long as the tree.
                 node.children.reserve_exact(children.len());
+                let outer_columns = self.in_columns;
+                self.in_columns |= node.columns.is_some();
                 // Joined rows are held by a view no table without them has: it is no level of its
                 // own, so a table nests as deep with them. Its rows and cells count, which bounds
                 // how many such views nest.
@@ -2244,6 +2356,7 @@ impl<'a> Builder<'a> {
                     }
                     node.paged_flags |= child.paged_flags & !super::paged::FOOTNOTE_AREA;
                     node.has_table_grid |= child.has_table_grid;
+                    node.holds_columns |= child.holds_columns && !child.is_fixed();
                     node.has_auto_table |= child.has_auto_table;
                     // A float never splits across pages, as a `wrap: false` box does not.
                     if super::float::is_placed(&child.style, node.style.display) {
@@ -2255,6 +2368,7 @@ impl<'a> Builder<'a> {
                         .saturating_add(super::float::held(&child, node.style.display));
                     node.children.push_back(child);
                 }
+                self.in_columns = outer_columns;
                 if usize::from(node.floats_held) > super::float::MAXIMUM_FLOATS {
                     return Err(self.at(
                         format!(
@@ -2367,6 +2481,14 @@ impl<'a> Builder<'a> {
 
                 node.numbered = node.children.iter().any(|child| child.numbered);
                 node.window_end = node.children.len();
+                // A block that spans the columns, or a break of the page, divides them into rows.
+                if node.columns.is_some() {
+                    let page_breaks = std::mem::take(&mut self.page_breaks);
+                    let room = self.limits.maximum_nodes.saturating_sub(self.nodes + self.copied);
+                    // The rows a break of the page repeats are nodes as any other.
+                    self.copied += super::columns::split_rows(&mut node, &page_breaks, room)
+                        .ok_or_else(|| self.at("node budget exceeded", ""))?;
+                }
             }
         }
 
@@ -2589,6 +2711,10 @@ impl<'a> Builder<'a> {
 
         let container = Container { width: 0.0, height: 0.0 };
         let (kind, properties, nested) = self.inspect(child, Some("text"), depth + 1)?;
+        // A break does nothing in a line of text, but is read as on a node of its own.
+        if properties.get("break").is_some_and(|value| !value.is_boolean() && value != "page") {
+            return Err(self.at(INVALID_BREAK, "/properties/break"));
+        }
         if properties.contains_key("namedStrings") || properties.contains_key("marginContent") {
             return Err(
                 self.at("inline text cannot set named strings or margin content", "/properties")
@@ -2708,7 +2834,7 @@ impl<'a> Builder<'a> {
                     } else {
                         super::paged::GeneratedSpan::Footnote(
                             Rc::new(note),
-                            properties["footnoteBlock"] == Value::Bool(true),
+                            properties.get("footnoteBlock") == Some(&Value::Bool(true)),
                         )
                     };
                     marker.generated = Some(Rc::new(generated));
@@ -2991,6 +3117,8 @@ fn build_with(
     if pages.is_empty() {
         return Err(format!("{INVALID}: a document needs at least one page"));
     }
+    let written = builder.nodes + builder.copied;
+    builder.column_copies.set_limit(limits.maximum_nodes.saturating_sub(written));
 
     if !builder.fields.is_empty() && standards.archival.is_some() {
         return Err(builder.at(

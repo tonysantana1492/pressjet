@@ -102,6 +102,13 @@ describe("document templates", () => {
       errorCorrection: 3,
       columns: 6,
     };
+    // A view's columns are an object and a block's columnSpan may be "all"; a barcode's columns
+    // and a cell's columnSpan are numbers.
+    const viewSamples: Record<string, unknown> = {
+      columns: { count: 3, width: 120.5, gap: 12, rule: "1pt solid #999999", fill: "auto" },
+      columnSpan: "all",
+      break: "page",
+    };
     const nodes = Object.fromEntries(
       ["document", "page", "view", "text", "image", "barcode"].map((kind) => {
         const rules: Record<string, { type?: string; enum?: unknown[] }> =
@@ -111,7 +118,11 @@ describe("document templates", () => {
             .filter(([key]) => key !== "associatedFiles")
             .map(([key, rule]) => [
               key,
-              key in samples ? samples[key] : (rule.enum?.[0] ?? (rule.type === "boolean" ? true : "x")),
+              kind === "view" && key in viewSamples
+                ? viewSamples[key]
+                : key in samples
+                  ? samples[key]
+                  : (rule.enum?.[0] ?? (rule.type === "boolean" ? true : "x")),
             ]),
         );
         return [kind, properties];

@@ -415,8 +415,9 @@ fn read(properties: &Map<String, Value>) -> Result<Chart, Refusal> {
         Some(_) => return refuse("/properties/alt", "expected a string"),
     };
 
-    for name in ["keepWithNext", "break"] {
-        flag(properties, name)?;
+    flag(properties, "keepWithNext")?;
+    if properties.get("break").is_some_and(|value| !value.is_boolean() && value != "page") {
+        return refuse("/properties/break", super::tree::INVALID_BREAK);
     }
 
     let stacked = flag(properties, "stacked")?.unwrap_or(false);

@@ -392,7 +392,7 @@ BlockProperties = TypedDict(
         "fixed": bool,
         "hideOnFirstPage": bool,
         "wrap": bool,
-        "break": bool,
+        "break": bool | Literal["page"],
         "breakSide": PageSide,
         "keepWithNext": bool,
         "role": Role,
@@ -403,9 +403,25 @@ BlockProperties = TypedDict(
 )
 """What views, text, images and barcodes share. ``hideOnFirstPage`` (with ``fixed``) leaves the
 node off the first page it would repeat on, ``keepWithNext`` allows no page break before the
-next node, ``alt`` is the alternative text of an image, figure or barcode, and ``id`` (unique,
+next node, ``break`` starts the node on a new page (in a view's ``columns``, ``True`` starts the
+next column and ``"page"`` the next page), ``alt`` is the alternative text of an image, figure or
+barcode, and ``id`` (unique,
 matching ``^[A-Za-z0-9_.:-]{1,64}$``) names the node in the layout report's anchors and as a named
 destination in the PDF."""
+
+
+class Columns(TypedDict, total=False):
+    """A view's ``columns``: ``count`` columns (1 to 32), or as many at least ``width`` points wide
+    as fit, or the smaller of the two; give at least one. ``gap`` is the space between two columns
+    in points (one em of the view's ``fontSize`` by default), ``rule`` a line in the middle of
+    each gap written as a border (``"1pt solid #999999"``), and ``fill`` ``"balance"`` (the
+    default) or ``"auto"``. Columns do not nest."""
+
+    count: int
+    width: float
+    gap: float
+    rule: str
+    fill: Literal["balance", "auto"]
 
 
 class ViewProperties(BlockProperties, total=False):
@@ -424,14 +440,17 @@ class ViewProperties(BlockProperties, total=False):
     that column across every row."""
     sharedColumn: int
     """The content-sized column this child of a row sits in, 0 to 255."""
-    columnSpan: int
-    """How many columns this table cell (role ``cell`` or ``headerCell``) spans, 1 to 64."""
+    columnSpan: int | Literal["all"]
+    """How many columns this table cell (role ``cell`` or ``headerCell``) spans, 1 to 64; on any
+    other block, ``"all"`` spans the columns of the ``columns`` view it is in."""
     autoTableColumns: bool
     """Sizes the columns of this view's rows by their narrowest and widest content, as
     Chromium's automatic table layout does."""
     repeatAtFoot: bool
     """Repeats this view, written after its parent's content (a table's footer row), under the
     part of the parent on every page, leaving room for it at each page break. Implies ``fixed``."""
+    columns: Columns
+    """Sets the view's content in columns, as CSS multi-column layout does."""
     keepTogether: bool
     level: int
     """A heading's level, 1 to 6."""
@@ -453,8 +472,9 @@ class TextProperties(BlockProperties, total=False):
     """A style for the text's first line, as CSS ``::first-line``."""
     sharedColumn: int
     """The content-sized column this child of a row sits in, 0 to 255."""
-    columnSpan: int
-    """How many columns this table cell (role ``cell`` or ``headerCell``) spans, 1 to 64."""
+    columnSpan: int | Literal["all"]
+    """How many columns this table cell (role ``cell`` or ``headerCell``) spans, 1 to 64; on any
+    other block, ``"all"`` spans the columns of the ``columns`` view it is in."""
     href: str
     pageNumberText: str
     keepTogether: bool
@@ -556,7 +576,7 @@ TableProperties = TypedDict(
         "rowStyle": Style,
         "repeatHeader": bool,
         "keepWithNext": bool,
-        "break": bool,
+        "break": bool | Literal["page"],
         "id": str,
     },
     total=False,
@@ -624,7 +644,7 @@ ChartProperties = TypedDict(
         "axis": ChartAxis,
         "style": Style,
         "keepWithNext": bool,
-        "break": bool,
+        "break": bool | Literal["page"],
         "id": str,
     },
     total=False,

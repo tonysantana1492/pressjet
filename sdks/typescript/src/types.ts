@@ -475,8 +475,11 @@ export interface BoxProperties {
   hideOnFirstPage?: boolean;
   /** `false` keeps the node on one page, moving it whole to the next. Defaults to `true`. */
   wrap?: boolean;
-  /** Start this node on a new page. */
-  break?: boolean;
+  /**
+   * Start this node on a new page. In a view's `columns`, `true` starts the next column and
+   * `"page"` the next page; elsewhere they are the same.
+   */
+  break?: boolean | "page";
   /** Start this node on a left or right page. */
   breakSide?: "left" | "right";
   /** The node's style. */
@@ -504,14 +507,31 @@ interface TaggedBlockProperties extends BoxProperties {
   lang?: string;
   /** Which neighboring cells a header describes. */
   headerScope?: "row" | "column" | "both";
-  /** Number of columns this tagged cell occupies. */
-  columnSpan?: number;
+  /** Number of columns this tagged cell occupies; on any other block, `"all"` spans the columns of the `columns` view it is in. */
+  columnSpan?: number | "all";
   /** Number of rows this tagged cell occupies in the author-supplied layout. */
   rowSpan?: number;
   /** Identifier of this header within its table. */
   tableHeaderId?: string;
   /** Header identifiers associated with this cell in the same table. */
   headers?: readonly string[];
+}
+
+/**
+ * A view's `columns`: `count` columns, or as many at least `width` points wide as fit, or the
+ * smaller of the two; give at least one. Columns do not nest.
+ */
+export interface Columns {
+  /** How many columns, 1 to 32. */
+  count?: number;
+  /** The narrowest a column may be, in points. */
+  width?: number;
+  /** The space between two columns, in points; one em of the view's `fontSize` by default. */
+  gap?: number;
+  /** A line in the middle of each gap, written as a border: `"1pt solid #999999"`, the style solid, dashed, dotted or none. */
+  rule?: string;
+  /** `"balance"` (the default) makes the columns as equal in height as the content allows; `"auto"` fills each column before the next. */
+  fill?: "balance" | "auto";
 }
 
 /** Properties of a {@link ViewNode}. */
@@ -532,6 +552,8 @@ export interface ViewProperties extends TaggedBlockProperties {
   autoTableColumns?: boolean;
   /** Repeats this view, written after its parent's content (a table's footer row), under the part of the parent on every page, leaving room for it at each page break. Implies `fixed`. */
   repeatAtFoot?: boolean;
+  /** Sets the view's content in columns, as CSS multi-column layout does. */
+  columns?: Columns;
   /** Column tracks for a group of table rows. Requires `wrap: false`. */
   tableColumns?: readonly (number | `${number}pt` | `${number}%`)[];
 }
@@ -623,7 +645,7 @@ export interface TableProperties {
   /** No page break between the table and the start of the next node. */
   keepWithNext?: boolean;
   /** Start the table on a new page. */
-  break?: boolean;
+  break?: boolean | "page";
   /**
    * A unique name of 1 to 64 letters, digits, `_`, `.`, `:` or `-`. The layout report lists where
    * the node was placed ({@link CheckResult.anchors}), and the PDF carries it as a named destination.
@@ -698,7 +720,7 @@ export interface ChartProperties {
   /** No page break between the chart and the start of the next node. */
   keepWithNext?: boolean;
   /** Start the chart on a new page. */
-  break?: boolean;
+  break?: boolean | "page";
   /** A unique name of 1 to 64 letters, digits, `_`, `.`, `:` or `-`. */
   id?: string;
 }
@@ -1075,6 +1097,26 @@ export const DiagnosticCode = {
   HtmlTooLarge: "html_too_large",
   /** An inline SVG the renderer cannot draw. */
   UnsupportedSvg: "unsupported_svg",
+  /** CSS generated content the print profile does not have; it is left out. */
+  UnsupportedGeneratedContent: "unsupported_generated_content",
+  /** A generated reference to an HTML `id` that several elements have; the first is used. */
+  DuplicateGeneratedDestination: "duplicate_generated_destination",
+  /** A generated reference to an element with `visibility: hidden`. */
+  HiddenGeneratedDestination: "hidden_generated_destination",
+  /** A footnote or endnote inside another. */
+  UnsupportedFootnote: "unsupported_footnote",
+  /** A table whose row and column spans cannot be placed: they overlap, or are too many. */
+  HtmlTableGrid: "html-table-grid",
+  /** A CSS grid the native grid cannot hold, laid out as rows of its column tracks. */
+  HtmlGridFallback: "html-grid-fallback",
+  /** Columns inside other columns, laid out as one column. */
+  HtmlMulticolNested: "html-multicol-nested",
+  /** `column-span: all` deeper than a child of the columns; the box stays in its column. */
+  HtmlMulticolSpanNested: "html-multicol-span-nested",
+  /** A page break inside columns; it is ignored. */
+  HtmlMulticolPageBreak: "html-multicol-page-break",
+  /** A positioned box in columns without the offsets that place it. */
+  HtmlMulticolPosition: "html-multicol-position",
 } as const;
 
 /** A known diagnostic code, or one added by a newer server. */

@@ -72,4 +72,24 @@ enum DiagnosticCode: string
     case HtmlTooLarge = 'html_too_large';
     /** An inline SVG the renderer cannot draw. */
     case UnsupportedSvg = 'unsupported_svg';
+    /** CSS generated content the print profile does not have; it is left out. */
+    case UnsupportedGeneratedContent = 'unsupported_generated_content';
+    /** A generated reference to an HTML `id` that several elements have; the first is used. */
+    case DuplicateGeneratedDestination = 'duplicate_generated_destination';
+    /** A generated reference to an element with `visibility: hidden`. */
+    case HiddenGeneratedDestination = 'hidden_generated_destination';
+    /** A footnote or endnote inside another. */
+    case UnsupportedFootnote = 'unsupported_footnote';
+    /** A table whose row and column spans cannot be placed: they overlap, or are too many. */
+    case HtmlTableGrid = 'html-table-grid';
+    /** A CSS grid the native grid cannot hold, laid out as rows of its column tracks. */
+    case HtmlGridFallback = 'html-grid-fallback';
+    /** Columns inside other columns, laid out as one column. */
+    case HtmlMulticolNested = 'html-multicol-nested';
+    /** `column-span: all` deeper than a child of the columns; the box stays in its column. */
+    case HtmlMulticolSpanNested = 'html-multicol-span-nested';
+    /** A page break inside columns; it is ignored. */
+    case HtmlMulticolPageBreak = 'html-multicol-page-break';
+    /** A positioned box in columns without the offsets that place it. */
+    case HtmlMulticolPosition = 'html-multicol-position';
 }

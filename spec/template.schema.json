@@ -94,7 +94,7 @@
           "type": "object", "required": ["src"], "additionalProperties": false,
           "properties": {
             "style": { "$ref": "document.schema.json#/$defs/style" },
-            "wrap": { "type": "boolean" }, "break": { "type": "boolean" }, "fixed": { "type": "boolean" },
+            "wrap": { "type": "boolean" }, "break": { "enum": [true, false, "page"] }, "fixed": { "type": "boolean" },
             "src": { "anyOf": [{ "$ref": "#/$defs/field" }, { "type": "string", "pattern": "^(?:data:image/(?:png|jpeg);base64,)?(?:iVBORw0KGgo|/9j/)[A-Za-z0-9+/]*={0,2}$" }] }
           }
         }
@@ -108,7 +108,7 @@
           "type": "object", "required": ["format", "value"], "additionalProperties": false,
           "properties": {
             "style": { "$ref": "document.schema.json#/$defs/style" },
-            "wrap": { "type": "boolean" }, "break": { "type": "boolean" }, "fixed": { "type": "boolean" },
+            "wrap": { "type": "boolean" }, "break": { "enum": [true, false, "page"] }, "fixed": { "type": "boolean" },
             "keepWithNext": { "type": "boolean" },
             "role": { "$ref": "document.schema.json#/$defs/barcode/properties/properties/properties/role" },
             "alt": { "$ref": "document.schema.json#/$defs/barcode/properties/properties/properties/alt" },
@@ -162,7 +162,7 @@
             "dataTable": { "$ref": "document.schema.json#/$defs/chart/properties/properties/properties/dataTable" },
             "axis": { "$ref": "document.schema.json#/$defs/chart/properties/properties/properties/axis" },
             "style": { "$ref": "document.schema.json#/$defs/style" },
-            "keepWithNext": { "type": "boolean" }, "break": { "type": "boolean" },
+            "keepWithNext": { "type": "boolean" }, "break": { "enum": [true, false, "page"] },
             "id": { "$ref": "document.schema.json#/$defs/chart/properties/properties/properties/id" }
           }
         }

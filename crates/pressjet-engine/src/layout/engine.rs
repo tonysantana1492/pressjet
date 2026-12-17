@@ -1,6 +1,7 @@
 //! One flexbox layout pass over a page. The default direction is column, the minimum size
 //! is zero and the default shrink factor is one. Layout coordinates stay unrounded.
 
+use std::cell::RefCell;
 use std::collections::VecDeque;
 use std::rc::Rc;
 
@@ -13,7 +14,8 @@ use taffy::{BoxSizing, Style as TaffyStyle, compute_leaf_layout};
 
 use crate::layout::float::Band;
 use crate::layout::style::{
-    Align, BOTTOM, Direction, Display as Flow, LEFT, Length, RIGHT, Style, TOP, Wrap,
+    Align, BOTTOM, DEFAULT_FONT_SIZE, Direction, Display as Flow, LEFT, Length, RIGHT, Style, TOP,
+    Wrap,
 };
 use crate::layout::table_auto::AutoTable;
 use crate::layout::text::Line;
@@ -433,7 +435,7 @@ impl ChildScan {
     }
 
     /// How many leading children hold every pinned child.
-    fn pinned_end(self, children: usize) -> usize {
+    pub(super) fn pinned_end(self, children: usize) -> usize {
         children - self.after_pinned
     }
 }
@@ -793,7 +795,10 @@ impl<'a> Pass<'a> {
 
         // A root marked unsettled by an earlier pass is settled again, which clears the mark.
         self.floats |= style.float != taffy::Float::None || node.unsettled;
-        let id = if matches!(node.kind, Kind::Text | Kind::Image | Kind::Barcode) {
+        // A columns view is measured as a whole: its content is laid out by a pass of its own.
+        let id = if matches!(node.kind, Kind::Text | Kind::Image | Kind::Barcode)
+            || node.columns.is_some()
+        {
             self.floats |= !node.bands.is_empty();
             self.leaves.push(node);
             self.tree.new_leaf_with_context(style, self.leaves.len() - 1)
@@ -870,7 +875,10 @@ impl<'a> Pass<'a> {
             let min_content = self.min_content;
             let grid = node.style.display == Flow::Grid;
             for child in laid.children(node) {
-                let row = child.kind == Kind::View && child.table_grid.is_none();
+                // Columns are no row of cells: their content has a pass of its own.
+                let row = child.kind == Kind::View
+                    && child.table_grid.is_none()
+                    && child.columns.is_none();
                 children.push(match (&shared, &table) {
                     (Some(widths), _) if row => {
                         self.add_row(node, child, holds, |cell, style| {
@@ -940,6 +948,45 @@ impl<'a> Pass<'a> {
         self.tree
             .new_leaf_with_context(style, usize::MAX - (self.contents.len() - 1))
             .map_err(|_| "Table layout failed".to_owned())
+    }
+
+    /// Lays the tree out in `space`, each leaf sized by `measure`, and again while the columns of
+    /// its joined rows settle for the width their tables got.
+    fn compute(
+        &mut self,
+        root: NodeId,
+        space: Size<AvailableSpace>,
+        measure: impl Fn(&'a Node, NodeId, Size<Option<f32>>, Size<AvailableSpace>) -> Size<f32>,
+    ) -> Result<(), String> {
+        for layout in 1..=MAXIMUM_TABLE_PASSES {
+            let (leaves, contents) = (&self.leaves, &self.contents);
+
+            self.tree
+                .compute_layout_with_measure(root, space, |input, id, context, style| {
+                    compute_leaf_layout(
+                        input,
+                        style,
+                        |_, _| 0.0,
+                        |known, available| {
+                            let Some(leaf) = context.map(|leaf| *leaf) else { return Size::ZERO };
+                            let Some(node) = leaves.get(leaf) else {
+                                let content = contents[usize::MAX - leaf];
+                                return stand_in_size(content, known, available);
+                            };
+
+                            measure(node, id, known, available)
+                        },
+                    )
+                })
+                .map_err(|_| "Layout failed")?;
+
+            // The columns of the last layout stand, sized for it or not.
+            if layout == MAXIMUM_TABLE_PASSES || !self.settle_columns()? {
+                break;
+            }
+        }
+
+        Ok(())
     }
 
     /// Sizes the columns of joined rows for the width their automatic table was laid out at. The
@@ -1057,7 +1104,8 @@ fn stand_in_size(
 fn shared_widths(node: &Node) -> Rc<[f32]> {
     let mut widths: Vec<f32> = Vec::new();
 
-    for cell in node.children.iter().flat_map(|row| row.children.iter()) {
+    let rows = node.children.iter().filter(|row| row.columns.is_none());
+    for cell in rows.flat_map(|row| row.children.iter()) {
         let Some(column) = cell.shared_column.map(usize::from) else { continue };
         if widths.len() <= column {
             widths.resize(column + 1, 0.0);
@@ -1116,28 +1164,19 @@ fn measure_width(
     let mut style = taffy_style(&node.style);
     let holds = super::float::apply(&mut style, node, None, false);
     let Ok(id) = pass.add(node, style, holds) else { return 0.0 };
-    let leaves = &pass.leaves;
     let none = no_bands();
     let space = Size { width: space, height: AvailableSpace::MaxContent };
-    let measured = pass.tree.compute_layout_with_measure(id, space, |input, _, context, style| {
-        compute_leaf_layout(
-            input,
-            style,
-            |_, _| 0.0,
-            |known, available| {
-                let Some(leaf) = context.map(|leaf| *leaf) else { return Size::ZERO };
-                let node = leaves[leaf];
-
-                // Measured without the floats beside its texts: a known limit of floats.
-                match node.kind {
-                    Kind::Image | Kind::Barcode => measure_image(node, known, available, None, 0.0),
-                    _ => measure_text(node, known, available, &none),
-                }
-            },
-        )
+    let laid = RefCell::new(Vec::new());
+    // Measured without the floats beside its texts: a known limit of floats.
+    let measured = pass.compute(id, space, |node, id, known, available| match node.kind {
+        Kind::Image | Kind::Barcode => measure_image(node, known, available, None, 0.0),
+        Kind::View => measure_columns(node, known, available, (None, 0.0), None, id, &laid),
+        _ => measure_text(node, known, available, &none),
     });
 
-    let Ok(layout) = measured.and_then(|()| pass.tree.layout(id)) else { return 0.0 };
+    let Ok(layout) = measured.and_then(|()| pass.tree.layout(id).map_err(|_| String::new())) else {
+        return 0.0;
+    };
     if own_box && node.style.content_box {
         let (padding, border) = (layout.padding, layout.border);
         layout.size.width - padding.left - padding.right - border.left - border.right
@@ -1298,6 +1337,396 @@ struct Reached {
     /// Where, on the page, the first child left out must start at the earliest.
     threshold: f32,
     proven: bool,
+    /// The content of each columns view the pass measured, laid out at a column width.
+    columns: Vec<LaidColumns>,
+    /// The page the pass lays out, for the images in columns.
+    page: Page,
+    /// Whether the pass lays out what is still to be paginated: the content of each columns
+    /// view is then kept laid out, for the page's cut ([`super::columns::ColumnsView::laid`]).
+    keeps_laid: bool,
+    /// Whether the pass left some children out.
+    left_out: bool,
+    /// Why the document is refused, when its columns copy more nodes than it may have.
+    refused: Option<String>,
+}
+
+/// The height of the page a pass lays out, when it has one, and its vertical padding: what an
+/// image is measured against.
+pub(super) type Page = (Option<f32>, f32);
+
+/// The content of a columns view, laid out at one column width in a pass.
+struct LaidColumns {
+    /// The view's place in the pass.
+    id: NodeId,
+    laid: super::columns::Laid,
+    /// The height of the balanced columns, or an even share of the content when `cut`.
+    balanced: f32,
+    /// Set in a pass that lays out what is still to be paginated when an even share of the
+    /// content is taller than a page: the page cuts the view, whatever its columns, so they are
+    /// neither balanced nor filled here ([`super::paginate`] fills what the page holds).
+    cut: bool,
+    source: Source,
+}
+
+/// Where the content of a columns view came from.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Source {
+    /// The children it was written with.
+    Children,
+    /// The content it keeps in its `columns`.
+    Kept,
+}
+
+#[cfg(test)]
+thread_local! {
+    /// Makes every pass lay the content of columns out whole, to check that leaving out what
+    /// the columns of a page cannot reach changes nothing.
+    pub(crate) static WHOLE_COLUMNS: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// A copy of the content of a columns view: the one it keeps once it was laid out, whose
+/// children are then its columns, or else its children.
+fn columns_content(view: &Node) -> (Node, Source) {
+    let columns = view.columns.as_deref();
+    let kept = columns.and_then(|columns| {
+        let laid = columns.laid.borrow();
+        columns.flow.as_deref().cloned().or_else(|| laid.as_ref().map(|laid| laid.flow.clone()))
+    });
+
+    match kept {
+        Some(flow) => (flow, Source::Kept),
+        None => (super::columns::flow_of(&mut view.clone()), Source::Children),
+    }
+}
+
+/// Lays out the content of a columns view in one column `width` points wide: whole, or, when
+/// the pass lays out what is still to be paginated, only as far as `count` columns of an empty
+/// page (`limit` points high) and the page after them reach.
+fn lay_out_columns(
+    mut flow: Node,
+    width: f32,
+    count: usize,
+    page: Page,
+    limit: Option<f32>,
+) -> super::columns::Laid {
+    #[cfg(test)]
+    let limit = limit.filter(|_| !WHOLE_COLUMNS.get());
+    // A page's height for each column and one past the last, and a little for the margins that
+    // are dropped where a column starts: a window without it would miss on most pages.
+    let extent = limit.map(|limit| limit * (count as f32 * 1.0625 + 1.0));
+    let left_out = extent.is_some_and(|extent| lay_out_flow(&mut flow, width, page, Some(extent)));
+    if !left_out && extent.is_none() {
+        lay_out_flow(&mut flow, width, page, None);
+    }
+    let extent = extent.filter(|_| left_out).unwrap_or(f32::INFINITY);
+
+    super::columns::Laid { width, page, flow, extent }
+}
+
+/// Lays out twice as far down content whose pass left some of it out. Step by step, so that a
+/// column that looks a little past what was laid out never costs the rest of a long document.
+pub(super) fn lay_out_further(laid: &mut super::columns::Laid) {
+    // From a point at least, so that it always grows.
+    let extent = laid.extent.max(1.0) * 2.0;
+    let left_out = lay_out_flow(&mut laid.flow, laid.width, laid.page, Some(extent));
+    laid.extent = if left_out { extent } else { f32::INFINITY };
+}
+
+/// The columns of a view whose content a pass kept laid out without filling them, because a page
+/// was to cut it, as the last layout of the view makes them when the page keeps it whole after
+/// all: one with a set or greatest height, or that may not be cut, or in a view that may not.
+pub(super) fn unfilled_columns(view: &Node) -> VecDeque<Node> {
+    let Some(columns) = view.columns.as_deref().filter(|_| view.children.is_empty()) else {
+        return VecDeque::new();
+    };
+    let laid = columns.laid.borrow().clone();
+    let Some(mut laid) = laid else { return VecDeque::new() };
+    let frame = &view.frame;
+    let edges = frame.padding[TOP] + frame.padding[BOTTOM] + frame.border[TOP];
+    let height = (frame.height - edges - frame.border[BOTTOM]).max(0.0);
+    let limited = is_set(view.style.height) || view.style.max_height.is_some();
+    let (count, column, gap) = super::columns::used_in(view, columns);
+
+    lay_out_flow(&mut laid.flow, laid.width, laid.page, None);
+    let balanced = super::columns::balanced_height(&laid.flow, count, columns.copies());
+    let height = if limited { height } else { balanced };
+    let copies = columns.copies();
+    let pitch = column + gap;
+    let (pieces, _) =
+        fill_all(laid.flow, view, columns.fill, count, (balanced, height), pitch, copies);
+
+    super::columns::place(frame, pieces, column, gap)
+}
+
+/// All the columns of a view that no page cuts: filled first to last in a set `height`, or else
+/// `balanced`, in no more than the height given.
+fn fill_all(
+    flow: Node,
+    view: &Node,
+    mode: super::columns::Fill,
+    count: usize,
+    (balanced, height): (f32, f32),
+    pitch: f32,
+    copies: &Rc<super::columns::Copies>,
+) -> (Vec<Node>, super::columns::Charge) {
+    let fill = match mode {
+        super::columns::Fill::Auto if is_set(view.style.height) => height,
+        _ => balanced.min(height),
+    };
+    super::columns::fill_all(flow, count, fill, pitch, copies)
+}
+
+/// The size of a columns view: the width it is given, and the height of its balanced columns.
+/// A view with a set height is as tall as that, whatever this says. The content laid out to
+/// find it is kept in `laid` for the frame assignment, by the view's place `id` in the pass.
+/// `limit`, in a pass that lays out what is still to be paginated, is the height of an empty
+/// page: columns whose even share of the content is taller are cut by the page whatever their
+/// balanced height, so they are not balanced, and the share stands for it.
+fn measure_columns(
+    view: &Node,
+    known: Size<Option<f32>>,
+    available: Size<AvailableSpace>,
+    page: Page,
+    limit: Option<f32>,
+    id: NodeId,
+    laid: &RefCell<Vec<LaidColumns>>,
+) -> Size<f32> {
+    let Some(columns) = view.columns.as_deref() else { return Size::ZERO };
+    if columns.filled {
+        // The columns a page's cut filled keep their content, as tall as the room it left.
+        let frame = &view.frame;
+        let sides = frame.padding[LEFT] + frame.padding[RIGHT] + frame.border[LEFT];
+        let width = match available.width {
+            AvailableSpace::Definite(width) => width,
+            _ => (frame.width - sides - frame.border[RIGHT]).max(0.0),
+        };
+        let tallest = view.children.iter().map(|piece| piece.frame.height).fold(0.0, f32::max);
+        return Size { width, height: known.height.unwrap_or(tallest) };
+    }
+    let em = view.style.font_size.unwrap_or(DEFAULT_FONT_SIZE);
+    let width = match available.width {
+        AvailableSpace::Definite(width) => width,
+        space => {
+            // As wide as its content needs in the columns its count names: each column as
+            // wide as the content, or the column width when that is wider.
+            let content = content_width(&columns_content(view).0, space);
+            let count = columns.count.map_or(1.0, f32::from);
+            let column = columns.width.map_or(content, |width| width.max(content));
+
+            count * column + (count - 1.0) * columns.gap.unwrap_or(em)
+        }
+    };
+    let (count, column, _) = super::columns::used(columns, width, em);
+    let same = |found: &&LaidColumns| found.id == id && (found.laid.width - column).abs() < 0.01;
+    let known_balance = laid.borrow().iter().find(same).map(|found| found.balanced);
+    let balanced = known_balance.unwrap_or_else(|| {
+        // A pass that paginates takes the content, and the frame assignment gives it back.
+        let taken = limit.and_then(|_| columns.laid.borrow_mut().take());
+        let (content, source) = match taken {
+            Some(taken) => (taken.flow, Source::Kept),
+            None => {
+                let laid = laid.borrow();
+                // An earlier measurement in this pass took it, at another width.
+                match laid.iter().find(|found| found.id == id) {
+                    Some(found) => (found.laid.flow.clone(), found.source),
+                    None => columns_content(view),
+                }
+            }
+        };
+        let content = lay_out_columns(content, column, count, page, limit);
+        let share = content.flow.frame.height / count as f32;
+        let cut = limit.is_some_and(|limit| share > limit);
+        let balanced = if cut {
+            share
+        } else {
+            super::columns::balanced_height(&content.flow, count, columns.copies())
+        };
+
+        laid.borrow_mut().push(LaidColumns { id, laid: content, balanced, cut, source });
+        balanced
+    });
+
+    Size { width, height: known.height.unwrap_or(balanced) }
+}
+
+/// Fills a laid-out columns view with its columns, the pass's `reached` holding its content
+/// laid out when the pass measured it: the content is cut into the columns, placed side by
+/// side, and they become its children. The content as written is kept for the next layout, and,
+/// in a pass that lays out what is still to be paginated, the content laid out as well, for the
+/// page's cut; a view that the page cuts anyway is not filled. The columns a page's cut filled
+/// are only placed again.
+fn assign_columns(node: &mut Node, id: NodeId, reached: &mut Reached) {
+    let Some(view) = node.columns.clone() else { return };
+    let copies = Rc::clone(view.copies());
+    let frame = node.frame;
+    let inset = |side: usize| frame.padding[side] + frame.border[side];
+    let width = (frame.width - inset(LEFT) - inset(RIGHT)).max(0.0);
+    let height = (frame.height - inset(TOP) - inset(BOTTOM)).max(0.0);
+    let em = node.style.font_size.unwrap_or(DEFAULT_FONT_SIZE);
+    let (count, column, gap) = super::columns::used(&view, width, em);
+    let place = |node: &mut Node, pieces: Vec<Node>| {
+        node.children = super::columns::place(&frame, pieces, column, gap);
+        node.child_scan = ChildScan::of(&node.children, &node.style);
+        node.window_end = node.children.len();
+    };
+
+    if view.filled {
+        let mut pieces: Vec<Node> = std::mem::take(&mut node.children).into();
+        // A page-number text filled in again is broken into lines in the frame it has.
+        pieces.iter_mut().for_each(break_new_lines);
+        place(node, pieces);
+        return;
+    }
+
+    let fill_mode = view.fill;
+    // The view's own `columns` is changed in place below, without a copy.
+    drop(view);
+    let paginating = reached.keeps_laid;
+    let same = |found: &LaidColumns| found.id == id && (found.laid.width - column).abs() < 0.01;
+    let found = reached
+        .columns
+        .iter()
+        .position(same)
+        .or_else(|| reached.columns.iter().position(|found| found.id == id));
+    let found = found.map(|index| reached.columns.swap_remove(index));
+    let fitted = found.as_ref().is_some_and(same);
+    let LaidColumns { laid, balanced, cut, source, .. } = match found {
+        Some(found) if fitted => found,
+        found => {
+            let (flow, source) = found
+                .map_or_else(|| columns_content(node), |found| (found.laid.flow, found.source));
+            let laid = lay_out_columns(flow, column, count, reached.page, None);
+            let balanced = super::columns::balanced_height(&laid.flow, count, &copies);
+            LaidColumns { id, laid, balanced, cut: false, source }
+        }
+    };
+
+    if source == Source::Children {
+        let flow = super::columns::flow_of(node);
+        Rc::make_mut(node.columns.as_mut().expect("a columns view")).flow = Some(Rc::new(flow));
+    }
+    let view = Rc::make_mut(node.columns.as_mut().expect("a columns view"));
+    if cut {
+        *view.laid.get_mut() = Some(laid);
+        node.children.clear();
+        node.child_scan = ChildScan::of(&node.children, &node.style);
+        node.window_end = 0;
+        return;
+    }
+    if !paginating && view.flow.is_none() {
+        // What a page's cut left of the content is laid out again from here on.
+        view.flow = Some(Rc::new(laid.flow.clone()));
+    }
+    *view.laid.get_mut() = paginating.then(|| laid.clone());
+    // The columns of the last layout go before the new ones are made.
+    view.charge = super::columns::Charge::none(&copies);
+    node.children.clear();
+
+    let (pieces, charge) =
+        fill_all(laid.flow, node, fill_mode, count, (balanced, height), column + gap, &copies);
+
+    place(node, pieces);
+    Rc::make_mut(node.columns.as_mut().expect("a columns view")).charge = charge;
+}
+
+/// Breaks into lines, in the frames they have, the texts of laid-out content that lost theirs:
+/// page-number texts filled in again.
+fn break_new_lines(node: &mut Node) {
+    if node.kind == Kind::Text && !node.lines_kept && node.lines.is_empty() {
+        break_lines(node);
+    }
+    node.children.iter_mut().for_each(break_new_lines);
+}
+
+/// Lays out the content of a columns view in one column `width` points wide, as tall as it
+/// grows. Its floats are settled as a page's are. With `extent`, the pass leaves out what it
+/// can show to start at least that far down, as a pass over a page does ([`Reach::NextCut`]):
+/// returns whether it left anything out.
+fn lay_out_flow(flow: &mut Node, width: f32, page: Page, extent: Option<f32>) -> bool {
+    // A little more than asked, so that rounding does not spoil the proof.
+    plan_windows(flow, extent.map(|extent| extent + 10.0), true);
+
+    let cap = MAXIMUM_FLOAT_PASSES;
+    #[cfg(test)]
+    let cap = FLOAT_PASS_CAP.get().unwrap_or(cap);
+    let mut pass = 1;
+
+    loop {
+        let Ok((floats, reached)) = flow_pass(flow, width, page, extent) else { return false };
+        if !reached.proven {
+            return lay_out_flow(flow, width, page, None);
+        }
+        let floats = floats || flow.unsettled;
+        let settled = !floats || !super::float::settle(flow, extent.is_some(), pass >= cap);
+
+        if settled || pass >= cap {
+            if !reached.left_out {
+                // The window ended at the rows that repeat at the foot: nothing is past it.
+                flow.window_end = flow.children.len();
+            }
+            return reached.left_out;
+        }
+        pass += 1;
+    }
+}
+
+/// One Taffy pass over the content of a columns view, over its windows when it has an `extent`.
+/// Returns whether it placed a float or measured a text beside one, and what it reached.
+fn flow_pass(
+    flow: &mut Node,
+    width: f32,
+    page: Page,
+    extent: Option<f32>,
+) -> Result<(bool, Reached), String> {
+    let (tree, order, floats) = {
+        let mut pass = Pass {
+            tree: TaffyTree::new(),
+            leaves: Vec::new(),
+            order: Vec::new(),
+            windowed: extent.is_some(),
+            unpinned: None,
+            min_content: false,
+            measures: false,
+            table_content: false,
+            grid_item: false,
+            table: None,
+            groups: Vec::new(),
+            contents: Vec::new(),
+            floats: false,
+        };
+        pass.tree.disable_rounding();
+
+        let mut style = taffy_style(&flow.style);
+        let holds = super::float::apply(&mut style, flow, None, false);
+        style.size.width = length(width);
+        let root = pass.add(flow, style, holds)?;
+        let space =
+            Size { width: AvailableSpace::Definite(width), height: AvailableSpace::MaxContent };
+        let (height, padding) = page;
+
+        pass.compute(root, space, |node, _, known, available| match node.kind {
+            Kind::Image | Kind::Barcode => measure_image(node, known, available, height, padding),
+            // Columns do not nest: no view is measured in columns.
+            Kind::View => Size::ZERO,
+            _ => measure_text(node, known, available, &node.bands),
+        })?;
+
+        (pass.tree, pass.order, pass.floats)
+    };
+
+    let mut cursor = 0;
+    let mut reached = Reached {
+        threshold: extent.unwrap_or(0.0),
+        proven: true,
+        columns: Vec::new(),
+        page,
+        keeps_laid: false,
+        left_out: false,
+        refused: None,
+    };
+    assign(flow, &tree, &order, &mut cursor, extent.is_some(), 0.0, &mut reached);
+
+    Ok((floats, reached))
 }
 
 /// The width a node's frame leaves for its text.
@@ -1372,6 +1801,14 @@ fn assign(
 
     node.measured = true;
 
+    if node.columns.is_some() {
+        assign_columns(node, id, reached);
+        if let Some(Err(refused)) = node.columns.as_ref().map(|columns| columns.copies().check()) {
+            reached.refused = Some(refused);
+        }
+        return;
+    }
+
     if node.kind == Kind::Text && (!node.lines_kept || node.resume.is_some()) {
         break_lines(node);
     }
@@ -1395,6 +1832,7 @@ fn assign(
     node.children.range_mut(laid.foot..).for_each(&mut visit);
 
     if laid.leaves_out() {
+        reached.left_out = true;
         // The children left out follow the last one laid out, and nothing pulls them up.
         // A float last in the window says nothing about where the next child starts.
         let last = node.children.range(..laid.end).rev().find(|child| {
@@ -1428,6 +1866,8 @@ thread_local! {
     /// of a column: whether they all stack plainly, and which is the last one that repeats or is
     /// out of flow.
     pub(crate) static CHILDREN_SCANNED: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    /// How many children the plans of cuts have decided on.
+    pub(crate) static CHILDREN_PLANNED: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
     /// How many nodes this thread's layout passes have laid out.
     pub(crate) static NODES_LAID_OUT: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
     /// How many window plans this thread has compared with the scanning implementation.
@@ -1503,6 +1943,8 @@ fn one_pass(
     PASSES.with(|passes| passes.set(passes.get() + 1));
 
     let (padding_top, padding_bottom) = page_padding(page, page_height);
+    let measured_columns = RefCell::new(Vec::new());
+    let page_box = (height, padding_top + padding_bottom);
 
     let (tree, order, floats) = {
         // Reserve from the window plan on large passes to avoid moving the entire layout tree
@@ -1570,50 +2012,40 @@ fn one_pass(
             height: height.map_or(AvailableSpace::MaxContent, AvailableSpace::Definite),
         };
 
-        for layout in 1..=MAXIMUM_TABLE_PASSES {
-            let (leaves, contents) = (&pass.leaves, &pass.contents);
-
-            pass.tree
-                .compute_layout_with_measure(root, space, |input, _, context, style| {
-                    compute_leaf_layout(
-                        input,
-                        style,
-                        |_, _| 0.0,
-                        |known, available| {
-                            let Some(leaf) = context.map(|leaf| *leaf) else { return Size::ZERO };
-                            let Some(node) = leaves.get(leaf) else {
-                                let content = contents[usize::MAX - leaf];
-                                return stand_in_size(content, known, available);
-                            };
-
-                            match node.kind {
-                                Kind::Image | Kind::Barcode => measure_image(
-                                    node,
-                                    known,
-                                    available,
-                                    height,
-                                    padding_top + padding_bottom,
-                                ),
-                                _ => measure_text(node, known, available, &node.bands),
-                            }
-                        },
-                    )
-                })
-                .map_err(|_| "Layout failed")?;
-
-            // The columns of the last layout stand, sized for it or not.
-            if layout == MAXIMUM_TABLE_PASSES || !pass.settle_columns()? {
-                break;
+        pass.compute(root, space, |node, id, known, available| match node.kind {
+            Kind::Image | Kind::Barcode => {
+                measure_image(node, known, available, height, padding_top + padding_bottom)
             }
-        }
+            Kind::View => measure_columns(
+                node,
+                known,
+                available,
+                page_box,
+                height.is_none().then_some(content_area),
+                id,
+                &measured_columns,
+            ),
+            _ => measure_text(node, known, available, &node.bands),
+        })?;
 
         (pass.tree, pass.order, pass.floats)
     };
 
     let mut cursor = 0;
-    let mut reached = Reached { threshold, proven: true };
+    let mut reached = Reached {
+        threshold,
+        proven: true,
+        columns: measured_columns.into_inner(),
+        page: page_box,
+        keeps_laid: height.is_none(),
+        left_out: false,
+        refused: None,
+    };
 
     assign(page, &tree, &order, &mut cursor, windowed, 0.0, &mut reached);
+    if let Some(refused) = reached.refused {
+        return Err(refused);
+    }
 
     Ok((reached.proven, floats))
 }

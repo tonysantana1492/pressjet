@@ -71,6 +71,35 @@ All notable changes are listed here. The format follows
   out where it is and reported as `ignored_css`. The compiler's three special cases (two opposing
   floats as a row, a sized float beside the next paragraph through `floatExclusion`, a right
   float beside an image in a fixed box) are gone. HTML without floats compiles as before.
+- Multi-column layout in native documents: the new view property `columns` (`count` from 1
+  to 32, a minimum column `width`, `gap`, a `rule` written as a border and `fill`) sets the
+  number and width of a view's columns as CSS multi-column layout does, and the block property
+  `columnSpan: "all"` marks a block that spans them. Nested `columns` are refused.
+  Columns taller than the room left on a page go on on the next one, and a block kept whole that
+  only a column of the next page can hold waits for it. What follows the columns waits for them
+  to end, but the cells beside them in a row or a grid, and absolute boxes with an offset, do not.
+  Balanced columns keep the `orphans` of their
+  texts, and `widows` gives way to them between columns, as in Chromium. `break: true` inside them
+  starts the next column, where the top margin of the block is kept, and the new `break: "page"`
+  starts a new page; elsewhere it is the same as `true`. The boxes divided between columns and the
+  rows repeated in each count toward the document's node limit. In a page with columns in its flow,
+  an absolute box placed below the foot of the page goes on to the page its offset falls on, as in
+  Chromium. Native documents without the property render as before, except for the rows of texts
+  under Fixed.
+- HTML multi-column layout: `column-count`, `column-width`, `columns`, `column-gap`,
+  `column-rule`, `column-fill` and `column-span: all`, with their `-webkit-` names, compile to
+  the native columns, and `break-before`, `break-after` and `break-inside` take `column` and
+  `avoid-column`. A page break inside columns does nothing, as in Chromium, and is reported as
+  `html-multicol-page-break`; before a `column-span: all` block it starts a new page. Columns
+  inside columns are laid out as one column and reported as `html-multicol-nested`; a
+  `column-span: all` block that is not a direct child of the columns stays in its column and is
+  reported as `html-multicol-span-nested`. A fixed or absolute box in columns is placed outside
+  them, against the box that has them; one whose place depends on the text around it stays in its
+  column, or a fixed one at their left edge, and is reported as `html-multicol-position`. A text
+  field, a text area or a list is at most as wide as its column, in a table, a grid or a float too.
+  A `page` name on a block that spans the columns starts that page. A `column-rule` on a grid or a
+  flex box is reported as `ignored_css`. Before, these properties were ignored. HTML without
+  columns compiles as before.
 
 ### Changed
 
@@ -101,6 +130,25 @@ All notable changes are listed here. The format follows
 - Pagination adds no blank page before the continuation of a section that starts on a right-hand
   page, and no page holding only a table's repeated header when its last row ends at the bottom
   of a page.
+- A row whose cells are texts of different lengths is cut across pages through every cell. A
+  text with no lines left, or an empty one, beside a longer text no longer stops the cut, which
+  refused the document with "PDF page budget exceeded" or left the longer text out until the
+  others had ended, after a gap or an empty page; and a forced break in a cell beside one falls
+  once. Some native rows that did render change: their text moves up to the page where it fits,
+  and an empty text cell keeps its place in its row. Where a long text beside it has neither
+  `width` nor `flex`, the text takes the room it asks for, and the cells beside it may become very
+  narrow or pass the edge of the page: give each cell of such a row a `width`, or `flex: 1` to
+  share the row.
+- A native footnote call without `footnoteBlock` stays inline with its text, and an `svg` node
+  without a `src` string is refused with `invalid_document`.
+- In HTML without a doctype, a box that makes a formatting context of its own (columns,
+  `column-span: all`, or an `overflow-x` or `overflow-y` that hides or scrolls) keeps the default
+  margins of its first and last children when it comes first or last in the body or in a table
+  cell, as in Chromium. `display: flow-root` and `overflow: hidden` did already.
+- `check.schema.json`, the table of diagnostics and the code lists of the SDKs name every code the
+  HTML compiler reports. They lacked `html-table-grid`, `html-grid-fallback`, the codes of
+  columns, `unsupported_generated_content`, `unsupported_footnote`,
+  `duplicate_generated_destination` and `hidden_generated_destination`.
 - Footnote calls and generated text such as `target-counter()` take the document language, so
   `hyphens: auto` no longer reports them as having none.
 - Inline-block elements with a size, padding, border or background are drawn as boxes in their
@@ -148,6 +196,10 @@ All notable changes are listed here. The format follows
   properties `placeholder` and `placeholderColor`, without becoming the field's value.
 - An `auto` grid column lines up across rows and pages, as wide as its widest content, as
   Chromium sizes it, through the new native `sharedColumns` and `sharedColumn` properties.
+- A form field with `break-before: left`, `right`, `recto` or `verso` no longer refuses the
+  document.
+- An invalid `gap` or `column-gap` (a bare number, an unknown unit, a negative length) is ignored,
+  as in browsers, and an earlier valid one stands.
 
 ### Security
 

@@ -231,6 +231,15 @@ impl Line {
         )
     }
 
+    /// How many glyphs the line has, and how many runs they are in.
+    pub(super) fn drawn(&self, paragraph: &Shaped) -> (usize, usize) {
+        let (_, runs, range) = self.content(paragraph);
+        let first = runs.partition_point(|run| run.glyphs.end <= range.start);
+        let end = runs.partition_point(|run| run.glyphs.start < range.end);
+
+        (range.len(), end.saturating_sub(first))
+    }
+
     /// The spans the line's runs name: the paragraph's, or, for a first line drawn in its
     /// `::first-line` style, those of the text shaped in that style.
     pub(super) fn spans<'a>(&'a self, paragraph: &'a Shaped) -> &'a [Span] {

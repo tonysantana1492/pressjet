@@ -332,6 +332,24 @@ impl PageSelector {
     }
 }
 
+/// Drops the page names in a box out of the flow, which start no page.
+pub(crate) fn remove_page_names(node: &mut Value) {
+    if let Some(properties) = node.get_mut("properties").and_then(Value::as_object_mut) {
+        properties.shift_remove("__pageName");
+    }
+    if let Some(children) = node.get_mut("children").and_then(Value::as_array_mut) {
+        children.iter_mut().for_each(remove_page_names);
+    }
+}
+
+fn holds_field(node: &Value) -> bool {
+    node["type"] == "field"
+        || node
+            .get("children")
+            .and_then(Value::as_array)
+            .is_some_and(|children| children.iter().any(holds_field))
+}
+
 pub(crate) fn split_named(mut node: Value, inherited: &str) -> Vec<(String, Value)> {
     let key = node
         .get_mut("properties")
@@ -353,9 +371,30 @@ pub(crate) fn split_named(mut node: Value, inherited: &str) -> Vec<(String, Valu
         return vec![(key, node)];
     }
 
+    // Positioned boxes that left the columns beside them start no page of their own.
+    let is_positioned = |child: &Value| child["properties"]["style"]["position"] == "absolute";
+    let has_columns =
+        |child: &Value| child["properties"].get("columns").is_some() && !is_positioned(child);
+    let (mut positioned, children): (Vec<_>, Vec<_>) = match children.iter().position(has_columns) {
+        Some(at) => children
+            .into_iter()
+            .enumerate()
+            .map(|(index, child)| (index < at, child))
+            .partition(|(_, child)| is_positioned(child)),
+        None => (Vec::new(), children.into_iter().map(|child| (false, child)).collect()),
+    };
+    // In columns the page of a block that spans them lasts until the next one.
+    let columns = node["properties"].get("columns").is_some();
+    let mut current = key.clone();
     let mut groups: Vec<(String, Vec<Value>)> = Vec::new();
-    for child in children {
-        for (name, child) in split_named(child, &key) {
+    for (_, child) in children {
+        let spans = columns && child["properties"].get("columnSpan").is_some();
+        let fragments = split_named(child, if spans { &key } else { &current });
+
+        if let Some((name, _)) = fragments.last().filter(|_| spans) {
+            current.clone_from(name);
+        }
+        for (name, child) in fragments {
             if let Some((last_name, group)) =
                 groups.last_mut().filter(|(last_name, _)| last_name == &name)
             {
@@ -363,6 +402,32 @@ pub(crate) fn split_named(mut node: Value, inherited: &str) -> Vec<(String, Valu
                 group.push(child);
             } else {
                 groups.push((name, vec![child]));
+            }
+        }
+    }
+    for (_, child) in &mut positioned {
+        remove_page_names(child);
+    }
+    let last = groups.len().saturating_sub(1);
+    for (index, (_, group)) in groups.iter_mut().enumerate() {
+        let mut at = 0;
+
+        for (before, child) in &positioned {
+            // A fixed box is on every page, an absolute one on the first or the last of its box,
+            // and so is one with a form field, whose name is only once in a document.
+            let fixed = child["properties"].get("fixed").is_some() && !holds_field(child);
+            if !fixed && index != if *before { 0 } else { last } {
+                continue;
+            }
+            let Some(mut child) = crate::build::copy(child) else { continue };
+            if index > 0 && fixed {
+                crate::build::remove_ids(&mut child);
+            }
+            if *before {
+                group.insert(at, child);
+                at += 1;
+            } else {
+                group.push(child);
             }
         }
     }

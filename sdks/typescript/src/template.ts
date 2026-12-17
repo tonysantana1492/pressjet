@@ -77,6 +77,7 @@ const PROPERTIES: Record<Kind, readonly string[]> = {
     "sharedColumn",
     "autoTableColumns",
     "repeatAtFoot",
+    "columns",
   ],
   text: [
     ...BOX_KEYS,
@@ -593,6 +594,9 @@ function readProperties(
       const chart = readChartProperty(key, value, path, source, bindings);
       props[key] = chart.kept;
       units += chart.units;
+    } else if (key === "break" && value === "page") {
+      units += 4;
+      props[key] = value;
     } else if (BOOLEAN_KEYS.has(key)) {
       if (typeof value !== "boolean") fail(path, `${key} must be a boolean`);
       props[key] = value;
@@ -622,6 +626,9 @@ function readProperties(
         fail(path, "level must be an integer from 1 to 6");
       }
       units += 1;
+      props[key] = value;
+    } else if (key === "columnSpan" && value === "all") {
+      units += 3;
       props[key] = value;
     } else if (key === "columnSpan" || key === "rowSpan") {
       if (typeof value !== "number" || !Number.isInteger(value) || value < 1 || value > 64) {
@@ -700,6 +707,20 @@ function readProperties(
       }
       units += 1;
       props[key] = value;
+    } else if (key === "columns" && record(value)) {
+      const columns: RecordValue = {};
+      const names = Object.keys(value);
+      if (names.length > 5) fail(path, "invalid columns");
+      for (const name of names) {
+        const scalar = own(value, name, path);
+        const number =
+          ["count", "width", "gap"].includes(name) && typeof scalar === "number" && Number.isFinite(scalar);
+        const word = ["rule", "fill"].includes(name) && typeof scalar === "string" && scalar.length <= 160;
+        if (!number && !word) fail(path, "invalid columns");
+        columns[name] = scalar;
+        units += name.length + String(scalar).length;
+      }
+      props[key] = columns;
     } else if (key === "columns") {
       if (typeof value !== "number" || !Number.isInteger(value) || value < 1 || value > 30) {
         fail(path, "columns must be an integer from 1 to 30");

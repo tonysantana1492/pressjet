@@ -321,3 +321,41 @@ func TestAnAutomaticTableNamesTheColumnOfEachCell(t *testing.T) {
 		`{"type":"view","properties":{"role":"row"},"children":[`+
 		`{"type":"view","properties":{"sharedColumn":0,"columnSpan":2,"role":"cell"},"children":[]}]}]}`)
 }
+
+func TestAViewSetsItsContentInColumns(t *testing.T) {
+	title := pressjet.Text(pressjet.TextProps{SpanColumns: true}, "Title")
+	view := pressjet.View(pressjet.ViewProps{Columns: &pressjet.Columns{
+		Count: 3, Width: 120, Gap: pressjet.Float(0), Rule: "1pt solid #999999", Fill: pressjet.ColumnFillAuto,
+	}}, title)
+	want := `{"type":"view","properties":{"columns":{"count":3,"width":120,"gap":0,"rule":"1pt solid #999999","fill":"auto"}},"children":[` +
+		`{"type":"text","properties":{"columnSpan":"all"},"children":["Title"]}]}`
+	assertJSONString(t, view, want)
+
+	var decoded pressjet.Node
+	if err := json.Unmarshal([]byte(want), &decoded); err != nil {
+		t.Fatal(err)
+	}
+	columns := decoded.Properties.ColumnLayout
+	if columns == nil || columns.Count != 3 || *columns.Gap != 0 || columns.Fill != pressjet.ColumnFillAuto {
+		t.Fatalf("columns = %+v", columns)
+	}
+	var barcode pressjet.Properties
+	if err := json.Unmarshal([]byte(`{"columns":4,"columnSpan":2}`), &barcode); err != nil ||
+		barcode.Columns != 4 || barcode.ColumnSpan != 2 || barcode.ColumnLayout != nil {
+		t.Fatalf("barcode = %+v, %v", barcode, err)
+	}
+}
+
+func TestBreakPage(t *testing.T) {
+	node := pressjet.Text(pressjet.TextProps{BreakPage: true}, "Terms")
+	assertJSONString(t, node, `{"type":"text","properties":{"break":"page"},"children":["Terms"]}`)
+
+	var page, plain pressjet.Properties
+	if err := json.Unmarshal([]byte(`{"break":"page"}`), &page); err != nil || !page.BreakPage || page.Break != nil {
+		t.Fatalf("page = %+v, %v", page, err)
+	}
+	if err := json.Unmarshal([]byte(`{"break":true}`), &plain); err != nil || plain.BreakPage ||
+		plain.Break == nil || !*plain.Break {
+		t.Fatalf("plain = %+v, %v", plain, err)
+	}
+}

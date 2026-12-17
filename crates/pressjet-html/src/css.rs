@@ -9,7 +9,7 @@ use std::rc::Rc;
 use simplecss::{Declaration, Element, Rule, Selector, StyleSheet};
 
 use crate::diagnostics::Diagnostics;
-use crate::paint;
+use crate::{columns, paint};
 
 /// What a browser applies before any author rule, as far as print templates rely on it.
 pub const USER_AGENT: &str = "
@@ -667,6 +667,9 @@ fn page_rule(text: &str) -> PageRule {
 
 /// The longhand properties a declaration sets, with their values.
 pub fn expand(name: &str, value: &str) -> Vec<(String, String)> {
+    if let Some(longhands) = columns::expand(name, value) {
+        return longhands;
+    }
     let parts = tokens(value);
     let four = |prefix: &str, suffix: &str| -> Vec<(String, String)> {
         let pick = |index: usize| -> String {
@@ -823,6 +826,10 @@ pub fn expand(name: &str, value: &str) -> Vec<(String, String)> {
             let row = parts.first().cloned().unwrap_or_default();
             let column = parts.get(1).cloned().unwrap_or_else(|| row.clone());
 
+            // A value that is no CSS leaves the earlier one.
+            if !columns::is_gap(&row) || !columns::is_gap(&column) {
+                return Vec::new();
+            }
             vec![("row-gap".into(), row), ("column-gap".into(), column)]
         }
         "list-style" => parts
@@ -835,7 +842,12 @@ pub fn expand(name: &str, value: &str) -> Vec<(String, String)> {
         }
         "page-break-before" | "page-break-after" | "page-break-inside" => {
             let kind = &name["page-".len()..];
-            let value = if value == "always" { "page" } else { value };
+            let value = match value {
+                "always" => "page",
+                // The older names do not take the values of columns.
+                "column" | "avoid-column" => return Vec::new(),
+                other => other,
+            };
 
             vec![(kind.to_owned(), value.to_owned())]
         }
@@ -876,7 +888,7 @@ pub fn expand(name: &str, value: &str) -> Vec<(String, String)> {
                 ]
             }
         }
-        "grid-column-gap" => vec![("column-gap".into(), value.into())],
+        "grid-column-gap" => expand("column-gap", value),
         "grid-row-gap" => vec![("row-gap".into(), value.into())],
         "place-items" => vec![("align-items".into(), parts.first().cloned().unwrap_or_default())],
         _ => vec![(name.to_owned(), value.to_owned())],
@@ -1113,7 +1125,7 @@ pub fn tokens(value: &str) -> Vec<String> {
     parts
 }
 
-fn is_border_style(value: &str) -> bool {
+pub fn is_border_style(value: &str) -> bool {
     matches!(
         value,
         "none"
@@ -1212,6 +1224,18 @@ pub enum Length {
     Auto,
 }
 
+/// A finite number and its unit, which is empty for a bare number. `value` is in lower case.
+pub fn dimension(value: &str) -> Option<(f32, &str)> {
+    let split = value
+        .find(|c: char| !(c.is_ascii_digit() || c == '.' || c == '-' || c == '+' || c == 'e'))
+        .unwrap_or(value.len());
+    // "1e3em" is rare; a unit that starts with e is em or ex.
+    let split = if value[..split].ends_with('e') { split - 1 } else { split };
+    let number: f32 = value[..split].parse().ok()?;
+
+    number.is_finite().then_some((number, &value[split..]))
+}
+
 /// Reads a CSS length against the element's font size and the root font size (both in points).
 pub fn length(value: &str, font_size: f32, root_font_size: f32) -> Option<Length> {
     let value = value.trim().to_ascii_lowercase();
@@ -1220,17 +1244,7 @@ pub fn length(value: &str, font_size: f32, root_font_size: f32) -> Option<Length
         return Some(Length::Auto);
     }
 
-    let split = value
-        .find(|c: char| !(c.is_ascii_digit() || c == '.' || c == '-' || c == '+' || c == 'e'))
-        .unwrap_or(value.len());
-    // "1e3em" is rare; a unit that starts with e is em or ex.
-    let split = if value[..split].ends_with('e') { split - 1 } else { split };
-    let number: f32 = value[..split].parse().ok()?;
-    let unit = &value[split..];
-
-    if !number.is_finite() {
-        return None;
-    }
+    let (number, unit) = dimension(&value)?;
 
     Some(match unit {
         "" if number == 0.0 => Length::Points(0.0),
