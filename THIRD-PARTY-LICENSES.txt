@@ -693,7 +693,7 @@ Used by:
   - qrcode 0.15.0 <https://github.com/kennytm/qrcode-rust>
   - siphasher 1.0.4 <https://github.com/jedisct1/rust-siphash>
   - tinyvec 1.13.3 <https://github.com/Lokathor/tinyvec>
-  - ureq-proto 0.7.1 <https://github.com/algesten/ureq-proto>
+  - ureq-proto 0.7.2 <https://github.com/algesten/ureq-proto>
   - utf8_iter 1.1.0 <https://github.com/hsivonen/utf8_iter>
   - utf_types 1.0.0 <https://github.com/hsivonen/utf_types>
   - zeroize 1.9.2 <https://github.com/RustCrypto/utils>
@@ -1952,7 +1952,7 @@ Used by:
 Apache License 2.0 (Apache-2.0)
 
 Used by:
-  - deadpool-postgres 0.14.2 <https://github.com/deadpool-rs/deadpool>
+  - deadpool-postgres 0.15.0 <https://github.com/deadpool-rs/deadpool>
   - deadpool-runtime 0.3.1 <https://github.com/deadpool-rs/deadpool>
   - deadpool 0.13.1 <https://github.com/deadpool-rs/deadpool>
 
@@ -4313,15 +4313,15 @@ Used by:
   - parking_lot_core 0.9.12 <https://github.com/Amanieu/parking_lot>
   - percent-encoding 2.3.2 <https://github.com/servo/rust-url/>
   - png 0.18.1 <https://github.com/image-rs/image-png>
-  - postgres-protocol 0.6.12 <https://github.com/rust-postgres/rust-postgres>
-  - postgres-types 0.2.14 <https://github.com/rust-postgres/rust-postgres>
+  - postgres-protocol 0.6.13 <https://github.com/rust-postgres/rust-postgres>
+  - postgres-types 0.2.15 <https://github.com/rust-postgres/rust-postgres>
   - regex-automata 0.4.19 <https://github.com/rust-lang/regex>
   - regex-syntax 0.8.12 <https://github.com/rust-lang/regex>
   - regex 1.13.2 <https://github.com/rust-lang/regex>
   - ring 0.17.14 <https://github.com/briansmith/ring>
-  - roxmltree 0.21.2 <https://github.com/RazrFalcon/roxmltree>
+  - roxmltree 0.21.3 <https://github.com/RazrFalcon/roxmltree>
   - rusticata-macros 4.1.0 <https://github.com/rusticata/rusticata-macros.git>
-  - rustls 0.23.46 <https://github.com/rustls/rustls>
+  - rustls 0.23.49 <https://github.com/rustls/rustls>
   - scopeguard 1.2.0 <https://github.com/bluss/scopeguard>
   - signal-hook-registry 1.4.8 <https://github.com/vorner/signal-hook>
   - simplecss 0.2.2 <https://github.com/linebender/simplecss>
@@ -4332,7 +4332,7 @@ Used by:
   - string_cache 0.11.0 <https://github.com/servo/string-cache>
   - svgtypes 0.16.2 <https://github.com/linebender/svgtypes>
   - tendril 0.5.1 <https://github.com/servo/html5ever>
-  - tokio-postgres 0.7.18 <https://github.com/rust-postgres/rust-postgres>
+  - tokio-postgres 0.7.19 <https://github.com/rust-postgres/rust-postgres>
   - unicode-bidi 0.3.18 <https://github.com/servo/unicode-bidi>
   - unicode-normalization 0.1.26 <https://github.com/unicode-rs/unicode-normalization>
   - unicode-properties 0.1.5 <https://github.com/unicode-rs/unicode-properties>
@@ -5641,7 +5641,7 @@ Apache License 2.0 (Apache-2.0)
 
 Used by:
   - getrandom 0.2.17 <https://github.com/rust-random/getrandom>
-  - getrandom 0.4.3 <https://github.com/rust-random/getrandom>
+  - getrandom 0.4.4 <https://github.com/rust-random/getrandom>
 
                               Apache License
                         Version 2.0, January 2004
@@ -6060,9 +6060,7 @@ Apache License 2.0 (Apache-2.0)
 
 Used by:
   - font-types 0.12.7 <https://github.com/googlefonts/fontations>
-  - read-fonts 0.46.0 <https://github.com/googlefonts/fontations>
   - read-fonts 0.47.0 <https://github.com/googlefonts/fontations>
-  - skrifa 0.49.0 <https://github.com/googlefonts/fontations>
   - skrifa 0.50.0 <https://github.com/googlefonts/fontations>
 
 Apache License
@@ -6500,18 +6498,22 @@ Used by:
   - async-trait 0.1.92 <https://github.com/dtolnay/async-trait>
   - color 0.3.3 <https://github.com/linebender/color>
   - fdeflate 0.3.7 <https://github.com/image-rs/fdeflate>
-  - fearless_simd 0.7.0 <https://github.com/linebender/fearless_simd>
   - fearless_simd 1.3.0 <https://github.com/linebender/fearless_simd>
+  - fearless_simd_macros 0.1.0 <https://github.com/linebender/fearless_simd>
+  - filtra 0.1.1 <https://github.com/LaurenzV/filtra>
+  - filtra_core 0.1.1 <https://github.com/LaurenzV/filtra>
+  - filtra_kernels 0.1.1 <https://github.com/LaurenzV/filtra>
+  - filtra_types 0.1.1 <https://github.com/LaurenzV/filtra>
   - guillotiere 0.7.0 <https://github.com/nical/guillotiere>
-  - hayro-ccitt 0.5.0 <https://github.com/LaurenzV/hayro>
-  - hayro-cmap 0.1.1 <https://github.com/LaurenzV/hayro>
-  - hayro-font 0.5.0 <https://github.com/LaurenzV/hayro>
-  - hayro-interpret 0.9.0 <https://github.com/LaurenzV/hayro>
-  - hayro-jbig2 0.4.0 <https://github.com/LaurenzV/hayro>
-  - hayro-jpeg2000 0.5.0 <https://github.com/LaurenzV/hayro>
+  - hayro-ccitt 0.6.0 <https://github.com/LaurenzV/hayro>
+  - hayro-cmap 0.1.2 <https://github.com/LaurenzV/hayro>
+  - hayro-font 0.6.0 <https://github.com/LaurenzV/hayro>
+  - hayro-interpret 0.10.0 <https://github.com/LaurenzV/hayro>
+  - hayro-jbig2 0.5.0 <https://github.com/LaurenzV/hayro>
+  - hayro-jpeg2000 0.6.0 <https://github.com/LaurenzV/hayro>
   - hayro-postscript 0.2.0 <https://github.com/LaurenzV/hayro>
-  - hayro-syntax 0.9.0 <https://github.com/LaurenzV/hayro>
-  - hayro 0.9.0 <https://github.com/LaurenzV/hayro>
+  - hayro-syntax 0.10.0 <https://github.com/LaurenzV/hayro>
+  - hayro 0.10.0 <https://github.com/LaurenzV/hayro>
   - hypher 0.1.8 <https://github.com/typst/hypher>
   - image-webp 0.2.4 <https://github.com/image-rs/image-webp>
   - image 0.25.10 <https://github.com/image-rs/image>
@@ -6522,13 +6524,13 @@ Used by:
   - miniz_oxide 0.8.9 <https://github.com/Frommi/miniz_oxide/tree/master/miniz_oxide>
   - miniz_oxide 0.9.1 <https://github.com/Frommi/miniz_oxide/tree/master/miniz_oxide>
   - num-conv 0.2.2 <https://github.com/jhpratt/num-conv>
-  - p12-keystore 0.4.1 <https://github.com/ancwrd1/p12-keystore>
+  - p12-keystore 0.4.3 <https://github.com/ancwrd1/p12-keystore>
   - pdf-writer 0.15.0 <https://github.com/typst/pdf-writer>
   - pin-project-lite 0.2.19 <https://github.com/taiki-e/pin-project-lite>
   - proc-macro2 1.0.107 <https://github.com/dtolnay/proc-macro2>
   - quote 1.0.47 <https://github.com/dtolnay/quote>
   - rand 0.10.4 <https://github.com/rust-random/rand>
-  - resvg 0.50.0 <https://github.com/linebender/resvg>
+  - resvg 0.51.0 <https://github.com/linebender/resvg>
   - rustc-hash 2.1.3 <https://github.com/rust-lang/rustc-hash>
   - ryu 1.0.23 <https://github.com/dtolnay/ryu>
   - serde 1.0.230 <https://github.com/serde-rs/serde>
@@ -6549,10 +6551,10 @@ Used by:
   - time 0.3.55 <https://github.com/time-rs/time>
   - uncased 0.9.10 <https://github.com/SergioBenitez/uncased>
   - unicode-ident 1.0.27 <https://github.com/dtolnay/unicode-ident>
-  - usvg 0.50.0 <https://github.com/linebender/resvg>
+  - usvg 0.51.0 <https://github.com/linebender/resvg>
   - utf8-zero 0.8.1 <https://github.com/algesten/utf8-zero>
-  - vello_common 0.3.0 <https://github.com/linebender/vello>
-  - vello_cpu 0.3.0 <https://github.com/linebender/vello>
+  - vello_common 0.4.0 <https://github.com/linebender/vello>
+  - vello_cpu 0.4.0 <https://github.com/linebender/vello>
   - wasite 1.0.2 <https://github.com/ardaku/wasite>
   - whoami 2.1.3 <https://github.com/ardaku/whoami>
   - xmp-writer 0.3.3 <https://github.com/typst/xmp-writer>
@@ -7215,7 +7217,7 @@ DEALINGS IN THE SOFTWARE.
 MIT License (MIT)
 
 Used by:
-  - hyper 1.13.0 <https://github.com/hyperium/hyper>
+  - hyper 1.13.1 <https://github.com/hyperium/hyper>
 
 Copyright (c) 2014-2026 Sean McArthur
 
@@ -7533,7 +7535,7 @@ THE SOFTWARE.
 MIT License (MIT)
 
 Used by:
-  - hyper-util 0.1.21 <https://github.com/hyperium/hyper-util>
+  - hyper-util 0.1.22 <https://github.com/hyperium/hyper-util>
 
 Copyright (c) 2023-2025 Sean McArthur
 
@@ -7576,7 +7578,7 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 MIT License (MIT)
 
 Used by:
-  - lopdf 0.47.0 <https://github.com/J-F-Liu/lopdf.git>
+  - lopdf 0.48.0 <https://github.com/J-F-Liu/lopdf.git>
 
 MIT License
 
@@ -7842,7 +7844,7 @@ MIT License (MIT)
 
 Used by:
   - tokio-util 0.7.20 <https://github.com/tokio-rs/tokio>
-  - tokio 1.54.1 <https://github.com/tokio-rs/tokio>
+  - tokio 1.54.2 <https://github.com/tokio-rs/tokio>
 
 MIT License
 

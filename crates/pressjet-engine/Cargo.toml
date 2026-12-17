@@ -23,6 +23,8 @@ datamatrix = "0.3"
 # Heap profiling of the `speed` example only (feature `dhat-heap`, bench/perf/profile.sh --dhat).
 dhat = { version = "0.3", optional = true }
 ed25519-dalek = "3"
+# Not used by name: krilla and lopdf compress PDF streams through it, and this picks its fast backend.
+flate2 = { version = "1", default-features = false, features = ["zlib-rs"] }
 getrandom = "0.4"
 harfrust = "0.16"
 hayro = "0.10"
