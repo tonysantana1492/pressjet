@@ -306,6 +306,8 @@ const LOWEST_COLUMN: f32 = 0.75;
 const FURTHEST_OVERFLOW: f32 = 14_400.0;
 /// How many columns past the last there are, at most, however narrow.
 const MAXIMUM_OVERFLOW: f32 = 1_000.0;
+/// How many nodes the cuts of the columns past the last look at, at most.
+const MAXIMUM_WALK: usize = 1_000_000;
 
 /// The content of a columns view as one block view of its own, which every layout of the view
 /// starts from: the view's children, taken from it, in block flow whatever the view's display,
@@ -614,8 +616,9 @@ pub(super) struct Filled {
 /// All the columns of content that no page cuts, filled as [`fill`] does, with the nodes copied
 /// into them. What the first `count` cannot hold goes on in more columns past the last, as
 /// Chromium lets it overflow, each `pitch` points right of the one before. Where no page reaches
-/// any more ([`FURTHEST_OVERFLOW`]), one last column holds all that is left, so that a tall box
-/// in very low columns does not become thousands of pieces that nobody can see.
+/// any more ([`FURTHEST_OVERFLOW`]), or after enough cuts ([`MAXIMUM_WALK`]), one last column holds
+/// all that is left, so that a tall box in very low columns does not become thousands of pieces
+/// that nobody can see.
 pub(super) fn fill_all(
     content: Node,
     count: usize,
@@ -627,6 +630,7 @@ pub(super) fn fill_all(
     let Filled { mut pieces, rest, mut charge, .. } = fill(content, count, room, copies);
     if let Some(more) = rest {
         let overflow = (FURTHEST_OVERFLOW / pitch).ceil().clamp(1.0, MAXIMUM_OVERFLOW) as usize;
+        let overflow = overflow.min((MAXIMUM_WALK / nodes(&more)).max(1));
         let more = fill(more, overflow, room, copies);
 
         pieces.extend(more.pieces);
@@ -700,13 +704,15 @@ pub(super) fn fill(content: Node, count: usize, room: Room, copies: &Rc<Copies>)
     // itself, 2; or as if no page held its first block, 3. A plan that gets no further gives way
     // to the next.
     let mut pass = 0;
+    let in_order = paginate::in_order(&content);
     let mut rest = Some(content).filter(|flow| paginate::holds_content(&flow.children));
 
     while pieces.len() < count {
         let Some(mut flow) = rest.take() else { break };
         let plan = |height: f32, page: f32, waits: bool| {
             let (children, end) = (&flow.children, flow.window_end);
-            let above = paginate::Above { flow: waits, in_columns: true, ..Default::default() };
+            let above =
+                paginate::Above { flow: waits, in_columns: true, in_order, ..Default::default() };
             let mut plan =
                 paginate::plan_cut(height, page, children, end, above, flow.style.display);
             plan.keep_absolute_with(children, || false);

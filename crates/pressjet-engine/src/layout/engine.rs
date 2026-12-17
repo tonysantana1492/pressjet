@@ -1850,6 +1850,8 @@ thread_local! {
     /// of a column: whether they all stack plainly, and which is the last one that repeats or is
     /// out of flow.
     pub(crate) static CHILDREN_SCANNED: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    /// How many children the plans of cuts have decided on.
+    pub(crate) static CHILDREN_PLANNED: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
     /// How many nodes this thread's layout passes have laid out.
     pub(crate) static NODES_LAID_OUT: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
     /// How many window plans this thread has compared with the scanning implementation.

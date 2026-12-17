@@ -130,6 +130,9 @@ pub(super) struct Above {
     /// cut again, however little is left of it: the list of the page itself, or of a box with a
     /// forced break in it, in such a list.
     pub(super) again: bool,
+    /// Whether what stacks in the list, at any depth, is in order ([`in_order`]): the cut is
+    /// decided at the first child below it, without a look at all that follows.
+    pub(super) in_order: bool,
 }
 
 /// The cut of one list of children: a fate for each child up to where the cut was decided.
@@ -1058,6 +1061,7 @@ fn plan_fits(
         beside,
         mut repeats,
         again,
+        in_order,
     } = above;
     let end = window_end.min(nodes.len());
     let mut plan = Plan::new(in_columns);
@@ -1095,12 +1099,16 @@ fn plan_fits(
         beside: false,
         repeats,
         again,
+        in_order,
     };
     // The cells of a row with nothing to show that are to move on ([`shows_nothing`]), with the
     // cut that each gets when it keeps its place instead.
     let mut passed_cells = Vec::new();
 
     for (index, child) in nodes.iter().enumerate().take(end) {
+        #[cfg(test)]
+        super::engine::CHILDREN_PLANNED.with(|planned| planned.set(planned.get() + 1));
+
         let top = child.frame.top;
         let node_height = child.frame.height;
         let remaining = height - top;
@@ -1143,6 +1151,9 @@ fn plan_fits(
                 plan.note(index, Reason::NothingLeftHere, remaining, node_height);
             }
             plan.fates.push(Fate::MovesOn { rearmed: false });
+            if in_order && !beside && flows(child) && has_content(child) {
+                return plan;
+            }
 
             continue;
         }
@@ -1855,6 +1866,34 @@ fn shown(child: &Node) -> bool {
     flows(child) || (child.style.absolute && !child.is_fixed() && !child.is_place_holder())
 }
 
+/// Whether in every list of `node` whose children stack, at any depth, each child is in the flow
+/// and below the one before: after the first that is past a cut, all the others are.
+/// Nodes that repeat may come before them.
+pub(super) fn in_order(node: &Node) -> bool {
+    let stacks = node.style.stacks();
+    if !stacks && !node.style.is_row() && node.style.display != Display::Grid {
+        return false;
+    }
+    let mut last = 0.0_f32;
+    let mut starts = true;
+    node.children.iter().all(|child| {
+        let placed = if !stacks {
+            true
+        } else if child.is_fixed() {
+            starts && !child.style.absolute && !child.repeat_at_foot
+        } else {
+            // Far down long content, a sum is rounded by more.
+            let rounding = ROUNDING + last.abs() * f32::EPSILON;
+            let below = starts || child.frame.top >= last - rounding;
+            starts = false;
+            last = child.frame.top + child.frame.height;
+            below && flows(child) && !super::float::is_placed(&child.style, node.style.display)
+        };
+
+        placed && in_order(child)
+    })
+}
+
 /// Whether a list of children holds content to fill a column with, in the flow or out of it.
 pub(super) fn holds_content(nodes: &VecDeque<Node>) -> bool {
     nodes.iter().any(|child| shown(child) && has_content(child))
@@ -2284,12 +2323,14 @@ fn apply_plan(
         explain(&plan, &rest);
     }
 
-    let decided = plan.fates.len();
+    // The last children that move on as they are stay in their list.
+    let untouched = |fate: &Fate| matches!(fate, Fate::MovesOn { rearmed: false });
+    let decided = plan.fates.iter().rposition(|fate| !untouched(fate)).map_or(0, |last| last + 1);
     let mut staying = VecDeque::new();
     let mut moving = Vec::new();
     let mut taken_not_stacking = 0;
 
-    for fate in plan.fates {
+    for fate in plan.fates.into_iter().take(decided) {
         let Some(mut child) = rest.pop_front() else { break };
 
         taken_not_stacking += ChildScan::counts(&child, parent);
@@ -2912,7 +2953,8 @@ mod tests {
     use super::{LaidPage, number_pages, number_pages_reference, paginate, paginate_with};
     use crate::layout::drop_first_copies;
     use crate::layout::engine::{
-        CHILDREN_SCANNED, NODES_LAID_OUT, PASSES, Reach, WINDOW_PLANS_CHECKED, text_width,
+        CHILDREN_PLANNED, CHILDREN_SCANNED, NODES_LAID_OUT, PASSES, Reach, WINDOW_PLANS_CHECKED,
+        text_width,
     };
     use crate::layout::style::{Length, TOP};
     use crate::layout::tree::{Kind, Node, build};
@@ -7595,6 +7637,58 @@ mod tests {
                 }
             }
         }
+    }
+
+    /// A cut of a column looks at what the column holds, not at all that is left.
+    #[test]
+    fn the_cut_of_a_column_looks_only_at_what_it_holds() {
+        for wrapped in [false, true] {
+            let planned = |count: usize| {
+                let mut lines = column_lines("p", count);
+                if wrapped {
+                    lines = vec![node("view", json!({}), lines)];
+                }
+                let columns = json!({ "count": 30, "gap": 0 });
+                let before = CHILDREN_PLANNED.get();
+                let laid = pages(vec![node(
+                    "view",
+                    json!({ "columns": columns, "style": { "height": 1 } }),
+                    lines,
+                )]);
+                assert_eq!(laid.len(), 1, "{count}, wrapped: {wrapped}");
+                CHILDREN_PLANNED.get() - before
+            };
+            let (few, many) = (planned(1_000), planned(4_000));
+
+            assert!(many < few * 3 / 2, "{few} and {many}, wrapped: {wrapped}");
+        }
+    }
+
+    /// The last of the columns past a view's own holds all that is left.
+    #[test]
+    fn the_last_column_past_the_view_holds_the_rest() {
+        const COUNT: usize = 20_000;
+        // The absolute box may be in any column, so that every cut looks for it.
+        let mut content = column_lines("p", COUNT);
+        content.push(absolute(json!({}), vec![text("x")]));
+        let view = node(
+            "view",
+            json!({ "id": "cols", "columns": { "count": 2, "gap": 0 }, "style": { "height": 1 } }),
+            content,
+        );
+        let limits = Limits { maximum_nodes: 100_000, ..LIMITS };
+        let page = node("page", json!({ "size": "LETTER" }), vec![view]);
+        let document = node("document", json!({}), vec![page]);
+        let built = build(Some(&document), &limits, None).expect("a valid layout");
+        let source = built.pages.into_iter().next().expect("one page");
+        let laid = paginate(source, 1, limits.maximum_pages).expect("pagination");
+        let columns = &pieces(&laid[0], "cols")[0].0.children;
+        let lines =
+            |column: &Node| column.children.iter().filter(|line| !line.style.absolute).count();
+
+        assert_eq!(laid.len(), 1);
+        assert!((4..=53).contains(&columns.len()), "{} columns", columns.len());
+        assert_eq!(columns.iter().map(lines).sum::<usize>(), COUNT);
     }
 
     /// A cell named `id` with `count` one-line texts named after `prefix`, in two columns.
