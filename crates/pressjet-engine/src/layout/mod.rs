@@ -2781,7 +2781,7 @@ mod chromium_parity {
                     .expect("rect")
                     .iter()
                     .map(|n| match n {
-                        Object::Real(n) => *n,
+                        Object::Real(n) => *n as f32,
                         Object::Integer(n) => *n as f32,
                         _ => panic!("rect number"),
                     })
@@ -3474,7 +3474,7 @@ mod chromium_parity {
             .iter()
             .filter(|operation| operation.operator == "Tm")
             .map(|operation| match &operation.operands[5] {
-                Object::Real(y) => *y,
+                Object::Real(y) => *y as f32,
                 Object::Integer(y) => *y as f32,
                 other => panic!("a number, not {other:?}"),
             })

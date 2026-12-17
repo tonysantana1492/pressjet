@@ -196,7 +196,7 @@ fn paint_widget(document: &Document, widget: &Dictionary) -> Result<Option<Paint
         if box_missing {
             normalized.dict.set(
                 "BBox",
-                vec![x0, y0, x1, y1].into_iter().map(Object::Real).collect::<Vec<_>>(),
+                vec![x0, y0, x1, y1].into_iter().map(Object::from).collect::<Vec<_>>(),
             );
         }
         Object::Stream(normalized)
