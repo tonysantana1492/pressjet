@@ -290,7 +290,8 @@ this: a text field, a text area or a list in the flow of a column is at most as 
 and in a table, a grid, a float or another box sized by its content it shrinks to half the column if
 it must. A browser lets it cover the next column or leave the page, where a PDF field cannot be and
 the document is refused. That can still happen to a control with a `max-width`, with a `min-width`
-wider than the room, or out of the flow, beside a label wider than what is left, by the padding and
+wider than the room, or out of the flow, in a table whose stated width is wider than its column,
+beside a label wider than what is left, by the padding and
 border of a control that does not have `box-sizing: border-box`, or where the columns leave the page.
 `column-fill: auto` fills the first column first when the element has a `height`, a list item or a
 caption too. Without one the columns that fit the page are balanced, where Chromium fills them to
