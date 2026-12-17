@@ -12,6 +12,11 @@ All notable changes are listed here. The format follows
   `lineMetrics: "pixel"`, which the HTML compiler sets, each font's ascent, descent and line gap
   are rounded to whole CSS pixels before they set a line's height and where its text sits.
   Native documents keep the fonts' own metrics (`"font"`, the default) and render as before.
+- The margins of an HTML block collapse with those of its first and last child, as in Chromium:
+  content that starts with a paragraph or heading starts 6 pt higher, where the `8px` margin of
+  `body` was added to it, and nested blocks no longer add up their margins. Documents whose
+  `body` has no margin, and whose blocks have padding or borders, keep their layout. Native
+  documents render as before.
 - HTML text breaks after a hyphen between a letter or digit and a digit, as in `E-302` or
   `12-34`, as Chromium does; `lineMetrics: "pixel"` allows the break. Native documents with
   the default `"font"` keep such a number whole.

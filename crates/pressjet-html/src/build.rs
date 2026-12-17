@@ -256,7 +256,7 @@ impl Computed {
         self.values.get(name).map(String::as_str)
     }
 
-    fn display(&self) -> &str {
+    pub(crate) fn display(&self) -> &str {
         self.get("display").unwrap_or("inline")
     }
 }
@@ -5351,11 +5351,11 @@ fn has_paint(style: &Map<String, Value>) -> bool {
     })
 }
 
-fn is_in_flow(style: &Computed) -> bool {
+pub(crate) fn is_in_flow(style: &Computed) -> bool {
     !matches!(style.get("position"), Some("absolute" | "fixed"))
 }
 
-fn is_forced_break(value: Option<&str>) -> bool {
+pub(crate) fn is_forced_break(value: Option<&str>) -> bool {
     matches!(value, Some("page" | "always" | "left" | "right"))
 }
 
@@ -5462,7 +5462,7 @@ fn collapse(text: &str, last_space: &mut bool) -> String {
     out
 }
 
-fn is_collapsible_space(character: char) -> bool {
+pub(crate) fn is_collapsible_space(character: char) -> bool {
     matches!(character, ' ' | '\n' | '\t' | '\r' | '\u{c}')
 }
 

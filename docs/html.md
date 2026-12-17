@@ -101,6 +101,12 @@ The server admits up to one in-flight binary upload or render per worker.
 - **Breaks after a hyphen.** As in Chromium, a line may break after a hyphen between a letter or
   digit and a digit, as in `E-302` or `12-34`, which Unicode's rules keep whole (also through
   `lineMetrics: "pixel"`).
+- **Margins through a parent's edge.** The first and last margins in a block collapse with the
+  block's own, as in a browser: a heading that starts the page sits at its own margin, not at
+  that plus the `8px` of `body`. Text, padding, a border, a formatting context (`flow-root`,
+  `overflow`, flex, grid, columns), generated content or, at the bottom, a height keeps them
+  apart. Three cases still add up instead of collapsing: a percentage margin, a block that is
+  empty, and a block split between named pages.
 - **Quirks mode.** Without a doctype, as in Chromium, the default margins at the edges of the
   body and of table cells are dropped, and a table resets the font it inherits (`font-size:
   medium`, normal weight, style and line height, `white-space: normal`, `text-align: start`).
