@@ -3339,7 +3339,8 @@ mod chromium_parity {
                 ("", 100, 175..185),
                 ("", 50, 85..95),
                 ("style='width: 100%'", 100, 300..500),
-                ("style='width: 60pt'", 100, 12..40),
+                // Short of room the words come first, as in a browser.
+                ("style='width: 60pt'", 100, 1..40),
             ] {
                 let control = |name| format!("<input name='{name}' style='width: {share}%'>");
                 let html = format!(
@@ -3364,6 +3365,32 @@ mod chromium_parity {
                     "{table} {share} {span}: {found:?}"
                 );
             }
+        }
+    }
+
+    #[test]
+    fn controls_with_small_shares_side_by_side_stay_on_the_page() {
+        for (kind, share, count) in [("text", 10, 8), ("text", 5, 12), ("checkbox", 5, 8)] {
+            let cells = |row: usize| -> String {
+                (0..count)
+                    .map(|cell| {
+                        format!(
+                            "<td><input type='{kind}' name='f{row}-{cell}' \
+                             style='width: {share}%'></td>"
+                        )
+                    })
+                    .collect()
+            };
+            let findings = findings(&format!(
+                "<table><tr><td rowspan='2'>One</td>{}</tr><tr>{}</tr></table>",
+                cells(1),
+                cells(2)
+            ));
+
+            assert!(
+                findings.iter().all(|finding| !finding.contains("outside_page")),
+                "{kind} {share}: {findings:#?}"
+            );
         }
     }
 
