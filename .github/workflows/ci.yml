@@ -196,11 +196,12 @@ jobs:
           "$binary" render spec/fixtures/invoice.document.json -o "$RUNNER_TEMP/test.pdf"
           test "$(head -c 5 "$RUNNER_TEMP/test.pdf")" = '%PDF-'
           "$binary" check spec/fixtures/invoice.document.json
+      - name: Install Poppler
+        timeout-minutes: 5
+        run: scripts/install-poppler-macos.sh
       - name: Verify both MCP revisions over stdio
         timeout-minutes: 5
-        run: |
-          brew install --quiet poppler
-          python3 scripts/check-mcp-stdio.py target/${{ matrix.target }}/release/pressjet
+        run: python3 scripts/check-mcp-stdio.py target/${{ matrix.target }}/release/pressjet
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
         with:
           version: 12
