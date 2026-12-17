@@ -122,6 +122,11 @@ All notable changes are listed here. The format follows
 
 ### Fixed
 
+- `pressjet render` says why it refuses a document when the reason is not among the layout
+  report's findings, such as a form field outside the page next to an `outside_page` error.
+  Before, it printed the findings alone.
+- In the inspection report, a page break inside columns names the block that moves on, not the
+  columns twice.
 - HTML-to-PDF follows Chromium in more layouts. Form controls with a percentage width or height
   take a share of their container instead of failing the render. Number, date and time inputs
   become text fields, and other unprintable inputs are reported. Inline children of flex and grid

@@ -1211,6 +1211,32 @@ mod breaks {
     }
 
     #[test]
+    fn a_page_break_inside_columns_names_the_block_that_moves_on() {
+        let broken = with(paragraph(3), json!({ "break": "page" }));
+        let columns = node(
+            "view",
+            json!({ "columns": { "count": 2 } }),
+            vec![paragraph(3), paragraph(3), broken, paragraph(3)],
+        );
+        let inspection = inspected(vec![columns]);
+
+        let moved = format!("{}/children/2", at(0));
+        assert!(
+            breaks(&inspection)
+                .iter()
+                .any(|found| found["reason"] == "forced_break" && found["pointer"] == moved),
+            "{:#}",
+            inspection["breaks"]
+        );
+        let mut named: Vec<_> =
+            breaks(&inspection).iter().map(|found| found["pointer"].to_string()).collect();
+        let count = named.len();
+        named.sort();
+        named.dedup();
+        assert_eq!(named.len(), count, "{:#}", inspection["breaks"]);
+    }
+
+    #[test]
     fn columns_are_reported_where_a_page_cuts_them() {
         // Balancing cuts the content many times to find the height of the columns: none of those
         // cuts, nor those between the columns, is a break of a page.

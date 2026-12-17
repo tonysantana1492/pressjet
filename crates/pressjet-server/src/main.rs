@@ -815,10 +815,18 @@ fn render(arguments: &[&str]) -> Result<(), String> {
     let report = layout_report(&body, &limits)?;
     let summary = report::text(&report, subject);
     let bytes = rendered.map_err(|error| {
+        // A refusal the checker has no finding for, such as a form field outside the page, is said
+        // first: the findings alone would not tell why there is no PDF.
+        let listed = report["diagnostics"].as_array().into_iter().flatten().any(|finding| {
+            finding["message"].as_str().is_some_and(|message| error.message.contains(message))
+        });
+
         if report["ok"] == true {
             error.message
-        } else {
+        } else if listed {
             format!("the document cannot be rendered\n{summary}")
+        } else {
+            format!("the document cannot be rendered: {}\n{summary}", error.message)
         }
     })?;
 
