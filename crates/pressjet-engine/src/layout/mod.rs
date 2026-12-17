@@ -3325,6 +3325,49 @@ mod chromium_parity {
         }
     }
 
+    /// The widths of the fields under `node`, in whole points.
+    fn field_widths(node: &crate::layout::tree::Node, widths: &mut Vec<i32>) {
+        if node.field.is_some() {
+            widths.push(node.frame.width.round() as i32);
+        }
+        node.children.iter().for_each(|child| field_widths(child, widths));
+    }
+
+    #[test]
+    fn a_control_as_wide_as_its_cell_gives_its_column_a_width() {
+        for (span, next) in [("rowspan='2'", ""), ("", "<td></td>")] {
+            for (table, share, widths) in [
+                ("", 100, 175..185),
+                ("", 50, 85..95),
+                ("style='width: 100%'", 100, 300..500),
+                ("style='width: 60pt'", 100, 12..40),
+            ] {
+                let control = |name| format!("<input name='{name}' style='width: {share}%'>");
+                let html = format!(
+                    "<!doctype html>{ROWSPAN_STYLE}<style>table {{ width: auto }}</style>\
+                     <table {table}><tr><td {span}>One</td><td>Name</td><td>{}</td></tr>\
+                     <tr>{next}<td>Family name</td><td>{}</td></tr></table>",
+                    control("a"),
+                    control("b"),
+                );
+                let compiled = compiled(&html);
+                let built = super::tree::build(compiled.body.get("layout"), &LIMITS, None);
+                let pages = super::lay_out(built.expect("a tree").pages, &LIMITS);
+                let pages = pages.expect("pages").pages;
+                let mut found = Vec::new();
+                for page in &pages {
+                    field_widths(&page.node, &mut found);
+                }
+
+                assert_eq!(found.len(), 2);
+                assert!(
+                    found.iter().all(|width| widths.contains(width)),
+                    "{table} {share} {span}: {found:?}"
+                );
+            }
+        }
+    }
+
     #[test]
     fn a_table_with_row_spans_lines_up_its_columns_in_a_multi_column_box() {
         let table = "<table><tr><td rowspan='2'>One</td><td>Mid</td><td>End</td></tr>\

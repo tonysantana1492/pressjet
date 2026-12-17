@@ -740,6 +740,9 @@ struct Pass<'a> {
     min_content: bool,
     /// Whether the pass measures the content of a node, and lays out no page.
     measures: bool,
+    /// Whether it measures it for the columns or the width of an automatic table, where a field
+    /// whose width is a share of its cell has a width of its own.
+    table_content: bool,
     /// Set while adding a child of a CSS grid, and taken by the node it is added for: an
     /// automatic table there fits its track instead of taking its widest content.
     grid_item: bool,
@@ -784,6 +787,11 @@ impl<'a> Pass<'a> {
         let grid_item = std::mem::take(&mut self.grid_item);
 
         self.order.push(NodeId::new(0));
+        if self.table_content
+            && let (Some(field), Some(Length::Fraction(share))) = (&node.field, node.style.width)
+        {
+            style.size.width = length(field.content_width(share, self.min_content));
+        }
 
         // A root marked unsettled by an earlier pass is settled again, which clears the mark.
         self.floats |= style.float != taffy::Float::None || node.unsettled;
@@ -849,7 +857,7 @@ impl<'a> Pass<'a> {
                 && !self.min_content
                 && style.min_size.width == LengthPercentageAuto::auto()
             {
-                let measure = || measure_width(node, AvailableSpace::MinContent, None, true);
+                let measure = || measure_width(node, AvailableSpace::MinContent, None, true, false);
                 let least = match &node.least_width {
                     Some(least) => *least.get_or_init(measure),
                     None => measure(),
@@ -1111,14 +1119,19 @@ fn shared_widths(node: &Node) -> Rc<[f32]> {
 /// The width a node takes laid out in `space` across: its narrowest content for `MinContent`,
 /// its widest for `MaxContent`.
 pub(super) fn content_width(node: &Node, space: AvailableSpace) -> f32 {
-    measure_width(node, space, None, false)
+    measure_width(node, space, None, false, false)
 }
 
 /// The widest content of an automatic table, as its `width`: its content box's when its style
 /// sizes the content box. The table is laid out as it is, but for the width the measurement
 /// itself is finding.
 pub(super) fn table_width(table: &Node, space: AvailableSpace) -> f32 {
-    measure_width(table, space, Some(table), true)
+    measure_width(table, space, Some(table), true, true)
+}
+
+/// The width a cell of an automatic table takes laid out in `space` across.
+pub(super) fn cell_width(cell: &Node, space: AvailableSpace) -> f32 {
+    measure_width(cell, space, None, false, true)
 }
 
 /// The width `node` takes laid out in `space`, all its children laid out, with `unpinned` (an
@@ -1129,6 +1142,7 @@ fn measure_width(
     space: AvailableSpace,
     unpinned: Option<&Node>,
     own_box: bool,
+    table_content: bool,
 ) -> f32 {
     let mut pass = Pass {
         tree: TaffyTree::new(),
@@ -1138,6 +1152,7 @@ fn measure_width(
         unpinned,
         min_content: space == AvailableSpace::MinContent,
         measures: true,
+        table_content,
         grid_item: false,
         table: None,
         groups: Vec::new(),
@@ -1684,6 +1699,7 @@ fn flow_pass(
             unpinned: None,
             min_content: false,
             measures: false,
+            table_content: false,
             grid_item: false,
             table: None,
             groups: Vec::new(),
@@ -1956,6 +1972,7 @@ fn one_pass(
             unpinned: None,
             min_content: false,
             measures: false,
+            table_content: false,
             grid_item: false,
             table: None,
             groups: Vec::new(),

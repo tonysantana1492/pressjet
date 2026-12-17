@@ -10,7 +10,7 @@ use std::rc::Rc;
 
 use taffy::prelude::{AvailableSpace, length};
 
-use super::engine::content_width;
+use super::engine::cell_width;
 use super::style::Length;
 use super::tree::Node;
 
@@ -57,8 +57,8 @@ pub(super) fn columns(table: &Node) -> Rc<[(f32, f32)]> {
     let mut spanning: Vec<(Vec<usize>, f32, f32)> = Vec::new();
 
     let measured = |cell: &Node| {
-        let least = content_width(cell, AvailableSpace::MinContent);
-        (least, content_width(cell, AvailableSpace::MaxContent).max(least))
+        let least = cell_width(cell, AvailableSpace::MinContent);
+        (least, cell_width(cell, AvailableSpace::MaxContent).max(least))
     };
     let mut widen = |column: usize, (least, most): (f32, f32)| {
         if columns.len() <= column {
