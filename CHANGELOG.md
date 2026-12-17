@@ -146,6 +146,14 @@ All notable changes are listed here. The format follows
 - An `auto` grid column lines up across rows and pages, as wide as its widest content, as
   Chromium sizes it, through the new native `sharedColumns` and `sharedColumn` properties.
 
+### Security
+
+- Updated `lettre` to 0.11.26 (RUSTSEC-2026-0665 to RUSTSEC-2026-0669) and `p521` to 0.14.1
+  (RUSTSEC-2026-0662). PressJet was not exposed: signing emails have a short body and fixed
+  headers, and PressJet signs only SHA-256, SHA-384 or SHA-512 digests with P-521 keys, which the
+  key leak does not reach, so its use of a key is no reason to rotate it. Signing emails now refuse
+  a recipient address whose bracketed domain is not an IP address, such as `name@[example.com]`.
+
 ## 0.1.0-beta.12
 
 ### Added
