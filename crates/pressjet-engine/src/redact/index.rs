@@ -409,7 +409,7 @@ impl Scanner<'_> {
             self.break_unknown_text();
             return;
         }
-        let key = outline.identifier().cache_key();
+        let key = outline.identifier().glyph_key();
         let glyph_bounds = self.outlines.get(&key).copied().unwrap_or_else(|| {
             let path = outline.outline();
             let bounds = (!path.elements().is_empty()).then(|| path.bounding_box());
@@ -544,7 +544,14 @@ impl<'a> Device<'a> for Scanner<'_> {
     }
     fn pop_clip(&mut self) {}
 
-    fn push_transparency_group(&mut self, _: f32, mask: Option<SoftMask<'a>>, _: BlendMode) {
+    fn push_transparency_group(
+        &mut self,
+        _: f32,
+        mask: Option<SoftMask<'a>>,
+        _: BlendMode,
+        _: bool,
+        _: bool,
+    ) {
         if mask.is_some() && (self.text || self.images) {
             self.result.review.insert(Reason::IncompleteInterpretation);
         }
