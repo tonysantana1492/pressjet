@@ -1420,12 +1420,12 @@ pub(super) fn lay_out_further(laid: &mut super::columns::Laid) {
 /// The columns of a view whose content a pass kept laid out without filling them, because a page
 /// was to cut it, as the last layout of the view makes them when the page keeps it whole after
 /// all: one with a set or greatest height, or that may not be cut, or in a view that may not.
-pub(super) fn unfilled_columns(view: &Node) -> Vec<Node> {
+pub(super) fn unfilled_columns(view: &Node) -> VecDeque<Node> {
     let Some(columns) = view.columns.as_deref().filter(|_| view.children.is_empty()) else {
-        return Vec::new();
+        return VecDeque::new();
     };
     let laid = columns.laid.borrow().clone();
-    let Some(mut laid) = laid else { return Vec::new() };
+    let Some(mut laid) = laid else { return VecDeque::new() };
     let frame = &view.frame;
     let edges = frame.padding[TOP] + frame.padding[BOTTOM] + frame.border[TOP];
     let height = (frame.height - edges - frame.border[BOTTOM]).max(0.0);
@@ -1440,14 +1440,7 @@ pub(super) fn unfilled_columns(view: &Node) -> Vec<Node> {
     let (pieces, _) =
         fill_all(laid.flow, view, columns.fill, count, (balanced, height), pitch, copies);
 
-    super::columns::place(pieces, column, gap)
-        .into_iter()
-        .map(|mut piece| {
-            piece.frame.left += frame.padding[LEFT] + frame.border[LEFT];
-            piece.frame.top += frame.padding[TOP] + frame.border[TOP];
-            piece
-        })
-        .collect()
+    super::columns::place(frame, pieces, column, gap)
 }
 
 /// All the columns of a view that no page cuts: filled first to last in a set `height`, or else
@@ -1557,12 +1550,7 @@ fn assign_columns(node: &mut Node, id: NodeId, reached: &mut Reached) {
     let em = node.style.font_size.unwrap_or(DEFAULT_FONT_SIZE);
     let (count, column, gap) = super::columns::used(&view, width, em);
     let place = |node: &mut Node, pieces: Vec<Node>| {
-        let mut pieces = super::columns::place(pieces, column, gap);
-        for piece in &mut pieces {
-            piece.frame.left += inset(LEFT);
-            piece.frame.top += inset(TOP);
-        }
-        node.children = pieces.into();
+        node.children = super::columns::place(&frame, pieces, column, gap);
         node.child_scan = ChildScan::of(&node.children, &node.style);
         node.window_end = node.children.len();
     };

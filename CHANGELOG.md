@@ -75,7 +75,9 @@ All notable changes are listed here. The format follows
   number and width of a view's columns as CSS multi-column layout does, and the block property
   `columnSpan: "all"` marks a block that spans them. Nested `columns` are refused.
   Columns taller than the room left on a page go on on the next one, and a block kept whole that
-  only a column of the next page can hold waits for it. Balanced columns keep the `orphans` of their
+  only a column of the next page can hold waits for it. What follows the columns waits for them
+  to end, but the cells beside them in a row or a grid, and absolute boxes with an offset, do not.
+  Balanced columns keep the `orphans` of their
   texts, and `widows` gives way to them between columns, as in Chromium. `break: true` inside them
   starts the next column, where the top margin of the block is kept, and the new `break: "page"`
   starts a new page; elsewhere it is the same as `true`. The boxes divided between columns and the

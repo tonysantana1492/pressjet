@@ -24,7 +24,7 @@ use serde_json::Value;
 
 use super::engine::{ChildScan, Page};
 use super::paginate;
-use super::style::{Border, DEFAULT_FONT_SIZE, Display, LEFT, RIGHT, Style};
+use super::style::{Border, DEFAULT_FONT_SIZE, Display, LEFT, RIGHT, Style, TOP};
 use super::tree::{Frame, Kind, Node};
 
 /// The most columns a view has, whether its `count` names them or its `width` fits them.
@@ -290,7 +290,7 @@ pub(super) fn used_in(view: &Node, columns: &Columns) -> (usize, f32, f32) {
     used(columns, width, view.style.font_size.unwrap_or(DEFAULT_FONT_SIZE))
 }
 
-/// The most times balancing cuts the content, at most, to find the columns' height.
+/// How many times balancing cuts the content, at most, to find the height of the columns.
 const MAXIMUM_CUTS: usize = 12;
 /// How close to the lowest height that holds the content balancing stops, in points.
 pub(super) const PRECISION: f32 = 0.5;
@@ -895,16 +895,19 @@ fn trim(node: &mut Node) {
     node.children.iter_mut().filter(|child| !child.children.is_empty()).for_each(trim);
 }
 
-/// Places the pieces side by side, from the left of the columns' content box: each in its
-/// column `width` points wide, `gap` points from the one before.
-pub(super) fn place(pieces: Vec<Node>, width: f32, gap: f32) -> Vec<Node> {
+/// Places the pieces side by side in the content box of their view, whose frame is `view`: each
+/// in its column `width` points wide, `gap` points from the one before.
+pub(super) fn place(view: &Frame, pieces: Vec<Node>, width: f32, gap: f32) -> VecDeque<Node> {
+    let left = view.padding[LEFT] + view.border[LEFT];
+    let top = view.padding[TOP] + view.border[TOP];
+
     pieces
         .into_iter()
         .enumerate()
         .map(|(index, mut piece)| {
             trim(&mut piece);
-            piece.frame.left = index as f32 * (width + gap);
-            piece.frame.top = 0.0;
+            piece.frame.left = index as f32 * (width + gap) + left;
+            piece.frame.top = top;
             piece.frame.width = width;
             piece
         })
