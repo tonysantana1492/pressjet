@@ -137,7 +137,7 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           key: gnu
-      - run: sudo apt-get update && sudo apt-get install -y poppler-utils
+      - run: scripts/install-apt.sh poppler-utils
       # The release's default Linux binary: glibc 2.28 and later, built in the pinned
       # manylinux_2_28 image with this job's toolchain.
       - run: CARGO_HOME_DIR="${CARGO_HOME:-$HOME/.cargo}" scripts/build-binary.sh --gnu
@@ -251,7 +251,7 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           key: musl
-      - run: sudo apt-get update && sudo apt-get install -y musl-tools
+      - run: scripts/install-apt.sh musl-tools
       - run: cargo build --release --locked -p pressjet-server --target x86_64-unknown-linux-musl
       - name: Run the static binary without any shared library
         run: |
@@ -274,7 +274,7 @@ jobs:
           name: pressjet-binary
       - name: Render the lease set from HTML and JSON, compare with Gotenberg, validate PDF/A and PDF/UA
         run: |
-          sudo apt-get update && sudo apt-get install -y poppler-utils
+          scripts/install-apt.sh poppler-utils
           chmod +x pressjet
           python3 bench/leases/check.py ./pressjet --table \
             --verapdf verapdf/cli@sha256:3252b49319482369382ab44bcc661d5f7ac6f14d0d5d84a62df2d89b936c28c0 \
@@ -362,7 +362,7 @@ jobs:
           name: pressjet-binary
       - name: Render barcodes and stamped pages, rasterize with poppler, decode and verify
         run: |
-          sudo apt-get update && sudo apt-get install -y poppler-utils
+          scripts/install-apt.sh poppler-utils
           chmod +x pressjet
           python3 -m venv "$RUNNER_TEMP/decoder"
           "$RUNNER_TEMP/decoder/bin/pip" install --quiet zxing-cpp==3.2.0.post1 pillow==13.0.0
@@ -402,7 +402,7 @@ jobs:
 
       - name: Exercise the isolated HTML deployment
         run: |
-          sudo apt-get update && sudo apt-get install -y poppler-utils
+          scripts/install-apt.sh poppler-utils
           services/html/check-deployment.sh pressjet:ci
 
   pdf-readers:
@@ -417,7 +417,7 @@ jobs:
         with:
           name: pressjet-binary
       - run: |
-          sudo apt-get update && sudo apt-get install -y libnss3-tools openssl poppler-utils
+          scripts/install-apt.sh libnss3-tools openssl poppler-utils
           python3 -m venv "$RUNNER_TEMP/pdf-readers"
           "$RUNNER_TEMP/pdf-readers/bin/pip" install pymupdf==2.2 pypdfium2==5.15.2 pyhanko==0.38.2 pypdf==7.2.0
           chmod +x pressjet
@@ -445,7 +445,7 @@ jobs:
           python3 -m venv "$RUNNER_TEMP/ua2-readers"
           "$RUNNER_TEMP/ua2-readers/bin/pip" install pymupdf==2.2 pypdfium2==5.15.2 pypdf==7.2.0
           "$RUNNER_TEMP/ua2-readers/bin/python" bench/pdf-profiles/check-native.py ./pressjet --check-readers
-          sudo apt-get update && sudo apt-get install -y poppler-utils
+          scripts/install-apt.sh poppler-utils
           python3 bench/paged-media/check.py ./pressjet --out "$RUNNER_TEMP/paged-media"
           "$RUNNER_TEMP/ua2-readers/bin/python" bench/paged-media/check_readers.py "$RUNNER_TEMP/paged-media"
 
@@ -491,7 +491,7 @@ jobs:
         env:
           PRESSJET_SIGNING_DATABASE_URL: host=127.0.0.1 port=${{ job.services.postgres.ports['5432'] }} user=pressjet dbname=pressjet_jobs
         run: |
-          sudo apt-get update && sudo apt-get install -y --no-install-recommends openssl poppler-utils postgresql-client fonts-droid-fallback
+          scripts/install-apt.sh --no-install-recommends openssl poppler-utils postgresql-client fonts-droid-fallback
           python3 scripts/check-native-signing.py --binary ./pressjet
           python3 scripts/check-native-signing.py --binary ./pressjet --signers 4 --email --custom-ui --trusted-proxy
           python3 scripts/check-native-signing.py --binary ./pressjet --staged --email --custom-ui
@@ -550,7 +550,7 @@ jobs:
           name: pressjet-binary
       - run: |
           chmod +x pressjet
-          sudo apt-get install -y --no-install-recommends poppler-utils
+          scripts/install-apt.sh --no-install-recommends poppler-utils
           curl -fsSL https://github.com/ZUGFeRD/mustangproject/releases/download/core-2.26.0/Mustang-CLI-2.26.0.jar -o "$RUNNER_TEMP/mustang.jar"
           curl -fsSL https://raw.githubusercontent.com/ZUGFeRD/mustangproject/core-2.26.0/library/src/test/resources/factur-x.xml -o "$RUNNER_TEMP/invoice.xml"
           (cd "$RUNNER_TEMP" && sha256sum --check <<'SUMS'
@@ -572,7 +572,7 @@ jobs:
         with:
           name: pressjet-binary
       - run: |
-          sudo apt-get update && sudo apt-get install -y poppler-utils tesseract-ocr qpdf
+          scripts/install-apt.sh poppler-utils tesseract-ocr qpdf
           python3 -m venv "$RUNNER_TEMP/redaction"
           "$RUNNER_TEMP/redaction/bin/pip" install pypdf==7.2.0
           chmod +x pressjet
@@ -729,7 +729,7 @@ jobs:
           persist-credentials: false
       - uses: dtolnay/rust-toolchain@d5e4d57b030548f435d0befec15ff413a2c60eff # 1.100
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-      - run: sudo apt-get update && sudo apt-get install -y libnss3-tools poppler-utils softhsm2
+      - run: scripts/install-apt.sh libnss3-tools poppler-utils softhsm2
       - name: Every provider feature, the cloud key stand-ins and the mutation tests
         run: cargo test --locked -p pressjet-pades --features testkit,network,pkcs11
       - name: PKCS#11 against SoftHSM2
