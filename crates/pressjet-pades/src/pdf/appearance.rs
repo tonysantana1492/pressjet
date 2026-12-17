@@ -122,7 +122,7 @@ fn text_stream(lines: &[String], width: f64, height: f64) -> Stream {
         dictionary! {
             "Type" => "XObject",
             "Subtype" => "Form",
-            "BBox" => vec![0.into(), 0.into(), Object::Real(width as f32), Object::Real(height as f32)],
+            "BBox" => vec![0.into(), 0.into(), (width as f32).into(), (height as f32).into()],
             "Resources" => dictionary! { "Font" => dictionary! { "PJHelv" => font } },
         },
         content,

@@ -130,7 +130,7 @@ pub(crate) fn paint_page(
         operations.extend(placement.marked);
         operations.extend([
             Operation::new("q", vec![]),
-            Operation::new("cm", placement.matrix.into_iter().map(Object::Real).collect()),
+            Operation::new("cm", placement.matrix.into_iter().map(Object::from).collect()),
             Operation::new("Do", vec![Object::Name(name)]),
             Operation::new("Q", vec![]),
         ]);
