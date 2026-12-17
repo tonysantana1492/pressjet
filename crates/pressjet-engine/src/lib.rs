@@ -43,6 +43,7 @@ mod overlay;
 mod page_paint;
 pub(crate) mod passthrough;
 mod pdf_signature;
+mod properties;
 mod raster;
 mod redact;
 mod sign;

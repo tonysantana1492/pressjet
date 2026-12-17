@@ -30,6 +30,7 @@ use crate::layout::style::{
 };
 use crate::layout::text::{Line, Shaped, Span};
 use crate::limits::Limits;
+use crate::properties::{Properties, field};
 
 pub(crate) const STYLE_KEYS: &[&str] = &[
     "display",
@@ -1413,7 +1414,7 @@ struct InlineStyle<'a> {
 }
 
 /// The kind, properties and children of a node that passed inspection.
-type Inspected<'v> = (&'v str, &'v Map<String, Value>, &'v Vec<Value>);
+type Inspected<'v> = (&'v str, Properties<'v>, &'v Vec<Value>);
 
 struct Builder<'a> {
     limits: &'a Limits,
@@ -1614,16 +1615,14 @@ impl<'a> Builder<'a> {
         }
 
         let node = value.as_object().ok_or_else(|| self.at("expected a node object", ""))?;
-        let kind = node
-            .get("type")
+        let kind = field(node, "type")
             .and_then(Value::as_str)
             .ok_or_else(|| self.at("missing node type", "/type"))?;
-        let properties = node
-            .get("properties")
+        let properties = field(node, "properties")
             .and_then(Value::as_object)
+            .map(Properties)
             .ok_or_else(|| self.at("missing properties object", "/properties"))?;
-        let children = node
-            .get("children")
+        let children = field(node, "children")
             .and_then(Value::as_array)
             .ok_or_else(|| self.at("missing children array", "/children"))?;
 
@@ -1637,7 +1636,7 @@ impl<'a> Builder<'a> {
         }
 
         if let Some(key) =
-            properties.keys().find(|key| !properties_for_kind.contains(&key.as_str()))
+            properties.0.keys().find(|key| !properties_for_kind.contains(&key.as_str()))
         {
             return Err(self.at(format!("unknown property {}", quoted(key)), "/properties"));
         }
@@ -1858,7 +1857,7 @@ impl<'a> Builder<'a> {
             if !children.is_empty() {
                 return Err(self.at("fields must be empty", ""));
             }
-            let field = super::fields::Field::parse(properties)
+            let field = super::fields::Field::parse(properties.0)
                 .map_err(|error| self.at(error, "/properties"))?;
             self.fields.register(&field).map_err(|error| self.at(error, "/properties/name"))?;
             Some(Box::new(field))
@@ -2057,7 +2056,7 @@ impl<'a> Builder<'a> {
             numbered: false,
             text: None,
             page_number_text: None,
-            paged: super::paged::PagedNode::read(properties)
+            paged: super::paged::PagedNode::read(properties.0)
                 .map_err(|reason| self.at(reason, "/properties"))?,
             paged_flags: if flag("footnoteArea").unwrap_or(false) {
                 super::paged::FOOTNOTE_AREA
@@ -2591,7 +2590,7 @@ impl<'a> Builder<'a> {
     }
 
     /// Reads and encodes a barcode node's properties.
-    fn barcode(&self, properties: &Map<String, Value>, style: &Style) -> Result<Barcode, String> {
+    fn barcode(&self, properties: Properties, style: &Style) -> Result<Barcode, String> {
         let format = properties
             .get("format")
             .and_then(Value::as_str)

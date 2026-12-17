@@ -6,6 +6,8 @@ use std::borrow::Cow;
 
 use serde_json::{Map, Value, json};
 
+use crate::properties::field;
+
 /// The most columns a table may have.
 const MAXIMUM_COLUMNS: usize = 50;
 
@@ -47,9 +49,10 @@ pub(crate) fn rewrite_in_place(layout: &mut Value) -> Result<(), String> {
 }
 
 fn has_table(node: &Value) -> bool {
-    node.get("type").and_then(Value::as_str) == Some("table")
-        || node
-            .get("children")
+    let Some(node) = node.as_object() else { return false };
+
+    field(node, "type").and_then(Value::as_str) == Some("table")
+        || field(node, "children")
             .and_then(Value::as_array)
             .is_some_and(|children| children.iter().any(has_table))
 }

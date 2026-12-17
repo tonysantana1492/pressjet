@@ -1947,17 +1947,11 @@ fn one_pass(
     let page_box = (height, padding_top + padding_bottom);
 
     let (tree, order, floats) = {
-        // Reserve from the window plan on large passes to avoid moving the entire layout tree
-        // when its backing storage grows. Small passes use Taffy's default allocation.
-        let tree = if planned_nodes >= 32 * 1024 {
-            TaffyTree::with_capacity(planned_nodes)
-        } else {
-            TaffyTree::new()
-        };
+        // Reserved from the window plan, so the layout tree is not moved as it grows.
         let mut pass = Pass {
-            tree,
+            tree: TaffyTree::with_capacity(planned_nodes.max(16)),
             leaves: Vec::new(),
-            order: Vec::new(),
+            order: Vec::with_capacity(planned_nodes),
             windowed,
             unpinned: None,
             min_content: false,

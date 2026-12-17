@@ -16,6 +16,8 @@ use krilla::image::Image;
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 
+use crate::properties::field;
+
 pub use crate::image_data::ImageData;
 
 /// Immutable compressed images supplied separately from a native layout.
@@ -82,7 +84,7 @@ pub(crate) fn take_inline_images(root: &mut Value) -> ImageAssets {
     while let Some(value) = pending.pop() {
         match value {
             Value::Object(fields) => {
-                if fields.get("type").and_then(Value::as_str) == Some("image")
+                if field(fields, "type").and_then(Value::as_str) == Some("image")
                     && let Some(source) = fields
                         .get_mut("properties")
                         .and_then(Value::as_object_mut)

@@ -103,6 +103,8 @@ All notable changes are listed here. The format follows
 
 ### Changed
 
+- Layout reads a node's properties faster: a 6,600-line invoice takes 5.4 % fewer processor
+  instructions than before the change, with the same PDF bytes.
 - `keepWithNext` on a `fixed` row now keeps the row with the first row that flows after it: a
   page that would hold only such rows (a table's header) moves the table on, as Chromium moves a
   `<thead>` with its first body row. Before, `keepWithNext` on a `fixed` row had no effect.

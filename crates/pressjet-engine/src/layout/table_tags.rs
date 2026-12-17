@@ -4,9 +4,10 @@ use std::collections::{HashMap, HashSet, VecDeque};
 use std::num::NonZeroU32;
 
 use krilla::tagging::TagId;
-use serde_json::{Map, Value};
+use serde_json::Value;
 
 use super::tree::{Role, Structure};
+use crate::properties::Properties;
 
 pub(super) struct Cell {
     pub row_span: Option<NonZeroU32>,
@@ -24,7 +25,7 @@ pub(crate) fn header_name(value: &Value) -> Option<&str> {
 
 impl Cell {
     pub(super) fn read(
-        props: &Map<String, Value>,
+        props: Properties,
         role: Option<Role>,
     ) -> Result<Option<Box<Self>>, (&'static str, &'static str)> {
         let row = props.get("rowSpan");
