@@ -2267,6 +2267,23 @@ fn cut_columns(mut view: Node, cut: ColumnsCut) -> (Node, Option<Node>) {
     (staying, Some(view))
 }
 
+/// The node a break at `node` is reported at. A break of the page inside columns divides them into
+/// rows that all bear the id of the columns: what moves on is then the first block of the row.
+fn named(node: &Node, siblings: &VecDeque<Node>) -> u32 {
+    let is_row = siblings.iter().filter(|sibling| sibling.id == node.id).nth(1).is_some();
+
+    node.columns
+        .as_ref()
+        .filter(|_| is_row)
+        .and_then(|view| {
+            let laid = view.laid.borrow();
+            let flow = laid.as_ref().map(|laid| &laid.flow).or(view.flow.as_deref());
+
+            flow.and_then(|flow| flow.children.front()).map(|first| first.id)
+        })
+        .unwrap_or(node.id)
+}
+
 /// Reports the decisions of a plan on one level: the first child that flows and does not stay
 /// whole, and every relaxed rule and overflowing child. The children below the cut move on only
 /// because the cut is above them, and the `fixed` ones repeat; neither is a decision. A child out
@@ -2298,7 +2315,7 @@ fn explain(plan: &Plan, nodes: &VecDeque<Node>) {
 
         crate::inspect::note_break(BreakEntry {
             page: 0,
-            id: node.id,
+            id: named(node, nodes),
             decision: note.reason.decision(),
             reason: note.reason,
             remaining: note.remaining,

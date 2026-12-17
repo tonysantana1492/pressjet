@@ -4507,6 +4507,40 @@ fn inspect_pages_range() {
     let _ = std::fs::remove_dir_all(other);
 }
 
+/// A refusal that is not among the findings is printed with them.
+#[test]
+fn render_says_why_it_refuses_a_document_with_other_errors() {
+    let wide = node("view", json!({ "style": { "width": 2000, "height": 10 } }), vec![]);
+    let field = node(
+        "field",
+        json!({
+            "name": "q", "kind": "text", "label": "Query",
+            "style": { "position": "absolute", "left": 900, "top": 20, "width": 90, "height": 20 },
+        }),
+        vec![],
+    );
+    let page = node("page", json!({ "size": "LETTER" }), vec![wide, field]);
+    let directory = std::env::temp_dir().join(format!("pressjet-refusal-{}", std::process::id()));
+    let input = directory.join("form.json");
+
+    std::fs::create_dir_all(&directory).expect("a directory");
+    std::fs::write(&input, node("document", json!({}), vec![page]).to_string()).expect("the input");
+
+    let output = Command::new(BINARY)
+        .arg("render")
+        .arg(&input)
+        .arg("-o")
+        .arg(directory.join("form.pdf"))
+        .output()
+        .expect("render runs");
+    let text = String::from_utf8_lossy(&output.stderr);
+
+    assert_eq!(output.status.code(), Some(1), "{text}");
+    assert!(text.contains("outside_page"), "{text}");
+    assert!(text.contains("the document cannot be rendered: "), "{text}");
+    let _ = std::fs::remove_dir_all(directory);
+}
+
 #[test]
 fn inspect_errors_exit_1() {
     let wide = node(
