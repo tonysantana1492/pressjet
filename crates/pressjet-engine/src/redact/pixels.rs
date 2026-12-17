@@ -12,9 +12,9 @@ use hayro::hayro_interpret::hayro_syntax::object::{
     Array, Dict, Object as SyntaxObject, Stream as SyntaxStream,
 };
 use hayro::hayro_interpret::kurbo::PathEl;
-use hayro::hayro_interpret::kurbo::{Affine, BezPath, Rect, Shape};
+use hayro::hayro_interpret::kurbo::{Affine, BezPath, Point, Rect, Shape};
 use hayro::hayro_interpret::pattern::{Pattern, ShadingPattern};
-use hayro::hayro_interpret::shading::{ShadingType, Triangle};
+use hayro::hayro_interpret::shading::ShadingType;
 use hayro::hayro_interpret::{
     BlendMode, ClipPath, Context, Device, DrawMode, DrawProps, Image, ImageDrawProps,
     InterpreterCache, InterpreterSettings, Paint, SoftMask, TransformExt, interpret_page,
@@ -41,7 +41,21 @@ const GLYPH_WORK: u64 = 16;
 const AREA_PIXELS: f64 = 1024.0;
 /// Function operations per unit of work: a calculator operator takes about 1.3 ns per pixel in a
 /// release build, so the work budget allows about 1.3 billion, some 1.6 seconds.
-const FUNCTION_OPERATIONS: u64 = 64;
+pub(super) const FUNCTION_OPERATIONS: u64 = 64;
+/// Samples the interpreter takes at most of one function to build a mesh's colour table, for each
+/// part a stitching function joins: three for each of the 2047 intervals of ten halvings, and the
+/// ends. A function's cost counts all its parts.
+const MESH_TABLE_SAMPLES: u64 = 3 * 2_047 + 2;
+/// Work of one piece of a mesh, split, coloured and filled: some 0.8 microseconds at most in a
+/// release build.
+pub(super) const PIECE_WORK: u64 = 8;
+/// Device pixels the interpreter halves the pieces of a mesh down to, the times it halves them at
+/// most, and the pieces it makes of the part of a mesh on the texture.
+const PIECE_PIXELS: f64 = 8.0;
+const PIECE_LEVELS: f64 = 10.0;
+pub(super) const MAX_PIECES: f64 = (1 << 20) as f64;
+/// Times a patch is halved each way to measure which parts of it are on the texture.
+const PATCH_LEVELS: u32 = 4;
 /// Pixels one image, with its masks, may decode to.
 pub(super) const MAX_IMAGE_PIXELS: u64 = 64 * 1024 * 1024;
 /// Device callbacks between two reads of the clock.
@@ -72,47 +86,81 @@ impl Work<'_> {
         }
     }
 
-    /// The work of rasterizing a mesh shading's triangles: one unit for each device pixel of each
-    /// triangle's box on the page, which the interpreter visits to sample it; patches count as
-    /// the triangles they are split into. A mesh past the triangle limit takes all the budget.
-    fn mesh(&self, shading: &ShadingPattern) -> u64 {
-        let mut split = Vec::new();
-        let given: &[Triangle] = match shading.shading.shading_type.as_ref() {
-            ShadingType::TriangleMesh { triangles, .. } => triangles,
-            ShadingType::CoonsPatchMesh { patches, .. } => {
-                for patch in patches {
-                    patch.to_triangles(&mut split);
-                }
-                &[]
+    /// The work of painting a mesh shading on a texture between `inner` and `outer` device pixels:
+    /// the pieces its triangles and patches are halved into, and one unit for each device pixel of
+    /// each triangle's box, or of the box of each sixteenth of a patch's sides. A mesh past the
+    /// triangle limit takes all the budget.
+    fn mesh(&self, shading: &ShadingPattern, inner: Rect, outer: Rect) -> u64 {
+        let at = |point: Point| shading.matrix * point;
+        let (triangles, patches, table) = match shading.shading.shading_type.as_ref() {
+            ShadingType::TriangleMesh { triangles, function } => {
+                (triangles.as_slice(), &[][..], function.is_some())
             }
-            ShadingType::TensorProductPatchMesh { patches, .. } => {
-                for patch in patches {
-                    patch.to_triangles(&mut split);
-                }
-                &[]
+            ShadingType::PatchMesh { patches, function } => {
+                (&[][..], patches.as_slice(), function.is_some())
             }
             _ => return 0,
         };
-        if (given.len() + split.len()) as u64 > super::expansion::MAX_MESH_TRIANGLES {
+        let split = (patches.len() as u64).saturating_mul(super::expansion::PATCH_TRIANGLES);
+        if split.saturating_add(triangles.len() as u64) > super::expansion::MAX_MESH_TRIANGLES {
             return u64::MAX;
         }
-        given
+        // A function is sampled into a table once for each paint.
+        let table = u64::from(table) * MESH_TABLE_SAMPLES.saturating_mul(self.shading_sample)
+            / FUNCTION_OPERATIONS;
+        let triangles: Vec<[Point; 3]> = triangles
             .iter()
-            .chain(split.iter())
-            .map(|triangle| {
-                let covered = shading
-                    .matrix
-                    .transform_rect_bbox(triangle.bounding_box())
-                    .intersect(self.page);
-                if covered.is_finite() && covered.width() > 0.0 && covered.height() > 0.0 {
-                    covered.area().ceil() as u64
-                } else if covered.is_finite() {
-                    0
-                } else {
-                    self.page.area() as u64
-                }
-            })
-            .fold(0u64, u64::saturating_add)
+            .map(|triangle| triangle.vertices.each_ref().map(|vertex| at(vertex.point)))
+            .collect();
+        let patches: Vec<[[Point; 4]; 4]> =
+            patches.iter().map(|patch| patch.control_points.map(|column| column.map(at))).collect();
+        let depth = if patches.is_empty() && table > 0 {
+            0
+        } else {
+            let sides = triangles.iter().map(|&[a, b, c]| {
+                let side = (a - b).hypot().max((b - c).hypot()).max((c - a).hypot());
+                (side, box_of(&[a, b, c]))
+            });
+            let nets = patches.iter().map(|patch| (net(patch), box_of(patch.as_flattened())));
+            mesh_depth(sides.chain(nets), inner, outer)
+        };
+
+        let pieces = 4u64.pow(depth);
+        let (mut halved, mut pixels) = (0u64, 0u64);
+        let mut cover = |bounds: Rect, pieces: u64| {
+            if bounds.overlaps(outer) {
+                halved = halved.saturating_add(pieces);
+                let covered = bounds.intersect(outer).area();
+                let covered = if covered.is_finite() { covered } else { outer.area() };
+                pixels = pixels.saturating_add(covered.ceil() as u64);
+            }
+        };
+        for triangle in &triangles {
+            let bounds = box_of(triangle);
+            // The part of a triangle's pieces on the texture is at most twice the smaller of the
+            // parts of its box's sides there, itself at most the root of the part of its area.
+            let seen = match share(bounds, outer) {
+                seen if seen.is_finite() => (2.0 * seen.sqrt()).min(1.0),
+                _ => 1.0,
+            };
+            cover(bounds, (pieces as f64 * seen).ceil() as u64);
+        }
+        for patch in &patches {
+            // Pieces stay inside the box of their control points, so a part off the texture has none.
+            let levels = depth.min(PATCH_LEVELS);
+            let mut parts = vec![*patch];
+            for _ in 0..levels {
+                parts = parts
+                    .iter()
+                    .filter(|part| box_of(part.as_flattened()).overlaps(outer))
+                    .flat_map(|part| halves(part).into_iter().flat_map(|half| halves(&turn(&half))))
+                    .collect();
+            }
+            for part in &parts {
+                cover(box_of(part.as_flattened()), 4u64.pow(depth - levels));
+            }
+        }
+        halved.saturating_mul(PIECE_WORK).saturating_add(pixels).saturating_add(table)
     }
 
     /// Adds work and reads the clock every [`DEADLINE_STRIDE`] calls; once the deadline has
@@ -163,7 +211,12 @@ impl<'a> Device<'a> for Work<'_> {
                     let sampled =
                         area.saturating_mul(AREA_PIXELS as u64).saturating_mul(self.shading_sample)
                             / FUNCTION_OPERATIONS;
-                    sampled.saturating_add(self.mesh(shading))
+                    // The renderer widens a stroke's texture by its whole width, scaled its own way.
+                    let inner = props.transform.transform_rect_bbox(path.bounding_box());
+                    let outer = inner.inflate(3.0 * half + 1.0, 3.0 * half + 1.0);
+                    let mesh =
+                        self.mesh(shading, inner.intersect(self.page), outer.intersect(self.page));
+                    sampled.saturating_add(mesh)
                 }
                 Pattern::Tiling(_) => 0,
             },
@@ -193,13 +246,78 @@ impl<'a> Device<'a> for Work<'_> {
         };
         self.charge(decoded.saturating_add(area));
     }
-    fn push_transparency_group(&mut self, _: f32, _: Option<SoftMask<'a>>, _: BlendMode) {
+    fn push_transparency_group(
+        &mut self,
+        _: f32,
+        _: Option<SoftMask<'a>>,
+        _: BlendMode,
+        _: bool,
+        _: bool,
+    ) {
         // A group composites a layer the size of the page.
         let area = self.area(self.page);
         self.charge(area.saturating_add(1));
     }
     fn pop_clip(&mut self) {}
     fn pop_transparency_group(&mut self) {}
+}
+
+/// The times the interpreter halves a mesh's triangles or patches, given the longest side and the
+/// box of each. The texture is between `inner` and `outer`: the longest side is taken over the one
+/// and the visible area, which lowers the result, over the other, so this is never too low.
+fn mesh_depth(shapes: impl Iterator<Item = (f64, Rect)>, inner: Rect, outer: Rect) -> u32 {
+    let (mut longest, mut visible) = (0.0f64, 0.0);
+    for (side, bounds) in shapes {
+        if bounds.overlaps(outer) {
+            longest = longest.max(side);
+        }
+        if bounds.overlaps(inner) {
+            visible += share(bounds, inner);
+        }
+    }
+    let mut depth = (longest / PIECE_PIXELS).log2().ceil().clamp(0.0, PIECE_LEVELS) as u32;
+    while depth > 0 && visible * 4.0f64.powi(depth as i32) > MAX_PIECES {
+        depth -= 1;
+    }
+    depth
+}
+
+/// The part of a box inside another, 1 for an empty one.
+fn share(bounds: Rect, inside: Rect) -> f64 {
+    let area = bounds.area();
+    if area > 0.0 { bounds.intersect(inside).area() / area } else { 1.0 }
+}
+
+fn box_of(points: &[Point]) -> Rect {
+    points
+        .iter()
+        .fold(Rect::from_points(points[0], points[0]), |bounds, point| bounds.union_pt(*point))
+}
+
+/// The longest row or column of a patch's control points.
+fn net(patch: &[[Point; 4]; 4]) -> f64 {
+    let length = |points: &[Point; 4]| {
+        points.windows(2).map(|pair| (pair[1] - pair[0]).hypot()).sum::<f64>()
+    };
+    patch.iter().chain(&turn(patch)).map(length).fold(0.0, f64::max)
+}
+
+/// A patch with its rows and columns exchanged.
+fn turn(patch: &[[Point; 4]; 4]) -> [[Point; 4]; 4] {
+    std::array::from_fn(|row| std::array::from_fn(|column| patch[column][row]))
+}
+
+/// A patch cut in two along its columns.
+fn halves(patch: &[[Point; 4]; 4]) -> [[[Point; 4]; 4]; 2] {
+    let mut cut = [*patch; 2];
+    for (index, &[a, b, c, d]) in patch.iter().enumerate() {
+        let (ab, bc, cd) = (a.midpoint(b), b.midpoint(c), c.midpoint(d));
+        let (abc, bcd) = (ab.midpoint(bc), bc.midpoint(cd));
+        let middle = abc.midpoint(bcd);
+        cut[0][index] = [a, ab, abc, middle];
+        cut[1][index] = [middle, bcd, cd, d];
+    }
+    cut
 }
 
 /// The length of a path's control polygon, at least the length of the path.
@@ -284,12 +402,13 @@ pub(super) fn decoded_pixels(
                 resolve_palette_indices: false,
                 strict: false,
                 target_resolution: None,
+                cancel: None,
             };
             let image = hayro_jpeg2000::Image::new(data, &settings).ok();
             Some(header(image.map(|image| (image.width(), image.height()))))
         }
         Some(Coding::Jbig2) => {
-            let settings = hayro_jbig2::DecodeSettings { strict: false };
+            let settings = hayro_jbig2::DecodeSettings::default();
             let page = hayro_jbig2::Page::new_embedded(data, None, &settings).ok();
             Some(header(page.map(|page| (page.width(), page.height()))))
         }
