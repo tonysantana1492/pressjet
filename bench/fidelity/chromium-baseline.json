@@ -812,37 +812,37 @@
         1
       ],
       "text": false,
-      "strict": 0.13698244,
-      "tolerant": 0.11156666,
+      "strict": 0.1097443,
+      "tolerant": 0.088234,
       "tolerant_pages": [
-        0.11156666
+        0.088234
       ],
       "word_delta_pt": "inf",
       "words_close": 0,
       "word_mean_pages": [
-        189.8871
+        7.952
       ]
     },
     "multicol-page-break": {
       "reference": "2a3739cb80769702075ceb48f8d04eb15af3fe20fb6740afe94af86b5e6b7f3d",
       "pages": [
-        4,
+        3,
         3
       ],
-      "text": false,
-      "strict": 0.23571631,
-      "tolerant": 0.19177531,
+      "text": true,
+      "strict": 0.22200467,
+      "tolerant": 0.18055481,
       "tolerant_pages": [
-        0.19173343,
-        0.19518768,
-        0.18840482
+        0.21876165,
+        0.16426594,
+        0.15863683
       ],
-      "word_delta_pt": "inf",
+      "word_delta_pt": 227.3973,
       "words_close": 0,
       "word_mean_pages": [
-        243.762,
-        257.2497,
-        268.1944
+        8.8234,
+        2.8711,
+        2.6138
       ]
     }
   }
