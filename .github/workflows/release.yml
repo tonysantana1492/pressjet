@@ -264,7 +264,7 @@ jobs:
       - if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y poppler-utils
       - if: runner.os == 'macOS'
-        run: brew install --quiet poppler
+        run: scripts/install-poppler-macos.sh
       - run: scripts/check-sdk-install.sh npm "$RELEASE_TAG" "$PWD/assets"
       - run: scripts/check-sdk-install.sh pip "$RELEASE_TAG" "$PWD/assets"
 
