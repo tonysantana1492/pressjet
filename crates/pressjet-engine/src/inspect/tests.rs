@@ -1211,6 +1211,29 @@ mod breaks {
     }
 
     #[test]
+    fn columns_are_reported_where_a_page_cuts_them() {
+        // Balancing cuts the content many times to find the height of the columns: none of those
+        // cuts, nor those between the columns, is a break of a page.
+        let columns = |count: usize| {
+            let texts = (0..count).map(|_| paragraph(30)).collect();
+            node("view", json!({ "columns": { "count": 3 } }), texts)
+        };
+        let inspection = inspected(vec![columns(6)]);
+        assert_eq!(pages(&inspection).len(), 1);
+        assert!(breaks(&inspection).is_empty(), "{:#}", inspection["breaks"]);
+
+        let inspection = inspected(vec![filler(100.0), columns(60)]);
+        let count = pages(&inspection).len();
+        assert!(count > 1, "{count} pages");
+        assert_eq!(breaks(&inspection).len(), count - 1, "{:#}", inspection["breaks"]);
+        for (index, found) in breaks(&inspection).iter().enumerate() {
+            assert_eq!(found["page"], index as u64 + 1, "{found}");
+            assert_eq!(found["pointer"], at(1), "{found}");
+            assert_eq!(found["decision"], "split", "{found}");
+        }
+    }
+
+    #[test]
     fn forced_break_moves_a_view_whole() {
         // The view fits, but its first child carries a forced break that follows the text before
         // it: the view's re-plan keeps nothing and it moves whole. The page ended because of the

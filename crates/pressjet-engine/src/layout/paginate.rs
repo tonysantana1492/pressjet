@@ -158,8 +158,10 @@ pub(super) struct Plan {
 }
 
 impl Plan {
-    fn new() -> Self {
-        Plan { explains: crate::inspect::is_on(), ..Plan::default() }
+    /// The cuts of columns are tried many times to fill and to balance them, and none is a break
+    /// of a page: only the cut of the columns view itself is reported.
+    fn new(in_columns: bool) -> Self {
+        Plan { explains: !in_columns && crate::inspect::is_on(), ..Plan::default() }
     }
 
     /// Notes why the child at `index` met its fate, `remaining` points above the cut.
@@ -786,7 +788,7 @@ fn plan_grid(grid: &Node, height: f32, content_area: f32, above: Above) -> Cut {
     });
     if content_before && first_breaks {
         let laid = bands.last().map_or(0, |band| band.end);
-        let mut plan = Plan::new();
+        let mut plan = Plan::new(above.in_columns);
         plan.fates = (0..laid).map(|_| Fate::MovesOn { rearmed: false }).collect();
         let (top, bottom) = extent(0).unwrap_or((0.0, grid.frame.height));
         plan.note(0, Reason::ForcedBreak, available - top, bottom - top);
@@ -802,7 +804,7 @@ fn plan_grid(grid: &Node, height: f32, content_area: f32, above: Above) -> Cut {
     });
     if let Some(band) = forced.filter(|band| crossing.is_none_or(|crossing| *band <= crossing)) {
         let (top, bottom) = extent(band).expect("a band with a break has items");
-        let mut plan = grid_band_cut(grid, &bands, band, top);
+        let mut plan = grid_band_cut(grid, &bands, band, top, above.in_columns);
         // The band moves on, its breaks spent on this page.
         let end = bands[band].end;
         plan.fates.extend(
@@ -818,7 +820,7 @@ fn plan_grid(grid: &Node, height: f32, content_area: f32, above: Above) -> Cut {
     let Some(mut first) = crossing else {
         // Only the grid's own bottom edge passes the cut, or the items the pass left out.
         let laid = bands.last().map_or(0, |band| band.end);
-        let mut plan = Plan::new();
+        let mut plan = Plan::new(above.in_columns);
         plan.fates = grid
             .children
             .range(..laid)
@@ -851,7 +853,7 @@ fn plan_grid(grid: &Node, height: f32, content_area: f32, above: Above) -> Cut {
         }
 
         let band_top = extent(first).map_or(top, |(top, _)| top);
-        let mut plan = grid_band_cut(grid, &bands, first, band_top);
+        let mut plan = grid_band_cut(grid, &bands, first, band_top, above.in_columns);
         let reason =
             if Some(first) == crossing { Reason::RowKeptWhole } else { Reason::KeepWithNext };
         plan.note(bands[first].start, reason, available - band_top, bottom - band_top);
@@ -875,7 +877,13 @@ fn plan_grid(grid: &Node, height: f32, content_area: f32, above: Above) -> Cut {
 /// The plan of a grid cut between two of its row bands, before band `first`, which starts
 /// `band_top` points below the top of the grid's border box: the items written before it stay
 /// whole, and the part that stays ends at the bottom of the lowest of them.
-fn grid_band_cut(grid: &Node, bands: &[Range<usize>], first: usize, band_top: f32) -> Plan {
+fn grid_band_cut(
+    grid: &Node,
+    bands: &[Range<usize>],
+    first: usize,
+    band_top: f32,
+    in_columns: bool,
+) -> Plan {
     let before = ..bands[first].start;
     let kept_bottom = grid
         .children
@@ -883,7 +891,7 @@ fn grid_band_cut(grid: &Node, bands: &[Range<usize>], first: usize, band_top: f3
         .filter(|child| flows(child))
         .map(|child| child.frame.top + child.frame.height + child.frame.margin_bottom())
         .fold(None, |most: Option<f32>, bottom| Some(most.map_or(bottom, |most| most.max(bottom))));
-    let mut plan = Plan::new();
+    let mut plan = Plan::new(in_columns);
     plan.fates = grid
         .children
         .range(before)
@@ -1022,7 +1030,7 @@ fn plan_fits(
         again,
     } = above;
     let end = window_end.min(nodes.len());
-    let mut plan = Plan::new();
+    let mut plan = Plan::new(in_columns);
     // A table's footer repeats under the last row that stays: the rows share what it leaves.
     // Every pass lays the footer out, also when the window ends before it.
     let (foot, foot_height) =
@@ -4828,7 +4836,7 @@ mod tests {
         let nodes: std::collections::VecDeque<Node> =
             [crate::layout::grid::place_holder(laid)].into();
         let ((), recording) = crate::inspect::record(|| {
-            let mut plan = super::Plan::new();
+            let mut plan = super::Plan::new(false);
             plan.fates.push(super::Fate::MovesOn { rearmed: false });
             plan.note(0, crate::inspect::Reason::NothingLeftHere, 10.0, 20.0);
             super::explain(&plan, &nodes);
