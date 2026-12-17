@@ -384,14 +384,17 @@ impl Vector {
             Cow::Owned(rewritten)
         };
         let options = usvg::Options {
-            image_href_resolver: usvg::ImageHrefResolver {
-                resolve_data: Box::new(|_, _, _| None),
-                resolve_string: Box::new(|_, _| None),
-            },
             style_sheet: (!canonical.is_empty()).then_some(canonical.clone()),
             ..Default::default()
         };
-        let tree = usvg::Tree::from_str(&source, &options).map_err(|_| ARTWORK)?;
+        // No image is loaded, from a file or from the markup.
+        let resolvers = usvg::Resolvers {
+            image_href: usvg::ImageHrefResolver {
+                resolve_data: Box::new(|_, _, _, _| None),
+                resolve_string: Box::new(|_, _, _| None),
+            },
+        };
+        let tree = usvg::Tree::from_str(&source, &options, &resolvers).map_err(|_| ARTWORK)?;
         let allowed = remaining.segments;
         validate(tree.root(), &mut Budget { segments: &mut remaining.segments, nodes: 0 })?;
         let glyphs: usize = texts.iter().map(Text::glyphs).sum();
