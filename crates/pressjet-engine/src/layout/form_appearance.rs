@@ -107,7 +107,7 @@ pub(super) enum Marks<'a> {
 }
 
 pub(super) fn color(rgb: [f32; 3]) -> Vec<Object> {
-    rgb.into_iter().map(Object::Real).collect()
+    rgb.into_iter().map(Object::from).collect()
 }
 
 pub(super) fn appearance(

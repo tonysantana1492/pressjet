@@ -404,7 +404,7 @@ pub(crate) fn carry_forms(
         let mut form = dictionary! {
             "Type" => "XObject",
             "Subtype" => "Form",
-            "BBox" => bounds.into_iter().map(|bound| Object::Real(bound as f32)).collect::<Vec<_>>(),
+            "BBox" => bounds.into_iter().map(|bound| Object::from(bound as f32)).collect::<Vec<_>>(),
             "Resources" => resources,
         };
 
@@ -806,7 +806,7 @@ mod tests {
     }
 
     fn numbers(values: [f32; 4]) -> Object {
-        Object::Array(values.into_iter().map(Object::Real).collect())
+        Object::Array(values.into_iter().map(Object::from).collect())
     }
 
     #[test]

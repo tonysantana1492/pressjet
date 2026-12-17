@@ -477,7 +477,7 @@ pub(crate) fn prepare(pdf: &[u8], placeholder: Placeholder, reserve: usize) -> R
                     visible
                         .rect
                         .iter()
-                        .map(|value| Object::Real(*value as f32))
+                        .map(|value| Object::from(*value as f32))
                         .collect::<Vec<_>>(),
                 );
                 widget_dict.set("AP", dictionary! { "N" => appearance });
@@ -498,7 +498,7 @@ pub(crate) fn prepare(pdf: &[u8], placeholder: Placeholder, reserve: usize) -> R
                 None => *pages.get(&1).ok_or_else(|| Error::Pdf("the PDF has no pages".into()))?,
             };
             let rect = visible.map_or(vec![Object::Integer(0); 4], |visible| {
-                visible.rect.iter().map(|value| Object::Real(*value as f32)).collect()
+                visible.rect.iter().map(|value| Object::from(*value as f32)).collect()
             });
             let mut widget = dictionary! {
                 "Type" => "Annot",

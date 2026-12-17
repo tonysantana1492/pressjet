@@ -2776,7 +2776,7 @@ mod chromium_parity {
                     .expect("rect")
                     .iter()
                     .map(|n| match n {
-                        Object::Real(n) => *n,
+                        Object::Real(n) => *n as f32,
                         Object::Integer(n) => *n as f32,
                         _ => panic!("rect number"),
                     })
