@@ -629,7 +629,7 @@ fn split_text(text: &str, diagnostics: &mut Diagnostics) -> Split {
     split(text, diagnostics)
 }
 
-fn page_rule(text: &str) -> PageRule {
+pub(crate) fn page_rule(text: &str) -> PageRule {
     let mut rule = PageRule::default();
     let mut plain = String::new();
     let mut rest = text;

@@ -17,6 +17,12 @@ All notable changes are listed here. The format follows
   `body` was added to it, and nested blocks no longer add up their margins. Documents whose
   `body` has no margin, and whose blocks have padding or borders, keep their layout. Native
   documents render as before.
+- HTML sits on the same CSS pixels as in Chromium. The corner of a page's content goes to the
+  nearest pixel and its width and height are rounded up, so content can be up to 1 pt wider;
+  borders, outlines and column rules are a whole number of pixels wide, at least one (`0.5pt` and
+  `1pt` are both drawn `0.75pt` wide); and with `lineMetrics: "pixel"` half the leading of a line
+  is rounded down to a pixel. In a 50-page lease, 27,736 words are where Chromium puts them,
+  instead of 7,123. Native documents with the default `"font"` render as before.
 - HTML text breaks after a hyphen between a letter or digit and a digit, as in `E-302` or
   `12-34`, as Chromium does; `lineMetrics: "pixel"` allows the break. Native documents with
   the default `"font"` keep such a number whole.

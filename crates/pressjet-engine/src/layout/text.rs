@@ -485,20 +485,26 @@ impl Shaped {
             let face = fonts.face(run.face);
             // As in CSS, the leading (the line height less the glyphs' ascent and descent) is
             // shared equally above and below the glyphs. The font's own metrics keep their exact
-            // arithmetic, so documents without `lineMetrics` lay out to the same bytes.
-            let (line_height, leading, face_ascent) = if span.pixel_metrics {
+            // arithmetic, so documents without `lineMetrics` lay out to the same bytes. Pixel
+            // metrics put a whole number of CSS pixels above the glyphs, rounded down, as Chromium
+            // does.
+            let (line_height, above, face_ascent) = if span.pixel_metrics {
                 let (face_ascent, face_descent, gap) = pixel_metrics(&face, span.size);
-                let line_height = span.line_height.unwrap_or(face_ascent + face_descent + gap);
-                (line_height, line_height - (face_ascent + face_descent), face_ascent)
+                let line_height =
+                    span.line_height.map_or(face_ascent + face_descent + gap, |set| {
+                        floor_to_fraction(set, LAYOUT_UNITS)
+                    });
+                let leading = line_height - (face_ascent + face_descent);
+                (line_height, floor_to_fraction(leading / 2.0, 1.0), face_ascent)
             } else {
                 let natural = (face.line_gap + face.ascent - face.descent) * span.size;
                 let line_height = span.line_height.unwrap_or(natural);
                 let leading = line_height - (face.ascent - face.descent) * span.size;
-                (line_height, leading, face.ascent * span.size)
+                (line_height, leading / 2.0, face.ascent * span.size)
             };
 
             height = height.max(line_height);
-            ascent = ascent.max(leading / 2.0 + face_ascent);
+            ascent = ascent.max(above + face_ascent);
         }
 
         (height, ascent)
@@ -1239,6 +1245,16 @@ pub(super) fn pixel_metrics(face: &crate::fonts::Face, size: f32) -> (f32, f32, 
     let round = |value: f32| (value * size * PIXELS).round() / PIXELS;
     let (ascent, descent, gap) = face.file_metrics;
     (round(ascent), round(-descent), round(gap))
+}
+
+/// Chromium keeps lengths in 64ths of a CSS pixel, rounded down. Over the lines of a page the
+/// difference decides which pixel a baseline near the middle of two is drawn on.
+const LAYOUT_UNITS: f32 = 64.0;
+
+/// Rounds points down to a `parts`-th of a CSS pixel, with a little allowance for float arithmetic.
+fn floor_to_fraction(points: f32, parts: f32) -> f32 {
+    const PIXEL: f32 = 0.75;
+    (points / PIXEL * parts + 0.001 * parts.sqrt()).floor() / parts * PIXEL
 }
 
 /// Maps the Unicode break opportunities of the text onto glyph positions.

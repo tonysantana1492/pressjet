@@ -1266,7 +1266,34 @@ fn page_box(pages: &[&css::PageRule], root_size: f32, diagnostics: &mut Diagnost
         }
     }
 
+    snap_margins(&mut page);
+
     page
+}
+
+/// Puts the content of a page on whole CSS pixels, as Chromium prints it: its corner on the
+/// nearest pixel, and its width and height rounded up, as far as the page goes.
+fn snap_margins(page: &mut PageBox) {
+    const PIXEL: f32 = 0.75;
+    // An allowance for lengths written in points, inches or millimetres.
+    const SLACK: f32 = 0.01;
+
+    let [top, right, bottom, left] = page.margins;
+    let snapped = |length: f32, start: f32, end: f32| {
+        let content = length - start - end;
+
+        if start < 0.0 || end < 0.0 || content <= 0.0 {
+            return (start, end);
+        }
+        let start = (start / PIXEL + 0.5 + SLACK / 2.0).floor() * PIXEL;
+        let content = (content / PIXEL - SLACK).ceil() * PIXEL;
+
+        (start, (((length - start - content) * 1000.0).round() / 1000.0).max(0.0))
+    };
+    let (top, bottom) = snapped(page.height, top, bottom);
+    let (left, right) = snapped(page.width, left, right);
+
+    page.margins = [top, right, bottom, left];
 }
 
 /// A CSS page size as the native `size`, with its width and height in points.
@@ -2218,6 +2245,56 @@ mod tests {
         );
     }
 
+    /// Chromium rounds a border down to whole pixels, but never to nothing.
+    #[test]
+    fn borders_are_whole_pixels_wide() {
+        for (width, expected) in [
+            ("0.25pt", 0.75),
+            ("0.5pt", 0.75),
+            ("1px", 0.75),
+            ("1pt", 0.75),
+            ("1.5pt", 1.5),
+            ("2.9px", 1.5),
+            ("3pt", 3.0),
+            ("thin", 0.75),
+            ("medium", 2.25),
+        ] {
+            let (body, _) = compiled(&format!("<p style='border:{width} solid red'>Text</p>"));
+            let style = &text_with(&body, "Text")["properties"]["style"];
+            let border = format!("{expected} solid red");
+
+            assert!(style.to_string().contains(&border), "{width}: {style}");
+        }
+        let (body, _) = compiled("<p style='border:0 solid red'>Text</p>");
+        assert!(!text_with(&body, "Text").to_string().contains("solid"));
+    }
+
+    /// The corners Chromium 156 printed for these margins.
+    #[test]
+    fn the_content_of_a_page_starts_on_a_whole_pixel() {
+        for (page, pixels) in [
+            ("size: A4; margin: 40.4px", [40.0, 753.0, 40.0]),
+            ("size: A4; margin: 40.5px", [41.0, 754.0, 41.0]),
+            ("size: Letter; margin: 0.8in 0.9in 0.9in", [77.0, 730.0, 86.0]),
+            ("size: A4; margin: 15mm", [57.0, 738.0, 57.0]),
+            ("size: Letter; margin: 0.75in", [72.0, 744.0, 72.0]),
+        ] {
+            let mut diagnostics = crate::diagnostics::Diagnostics::default();
+            let rule = crate::css::page_rule(page);
+            let found = crate::page_box(&[&rule], 12.0, &mut diagnostics);
+            let [top, right, _, left] = found.margins;
+            let found = [top, found.width - right, left].map(|points| points / 0.75);
+
+            for (found, expected) in found.iter().zip(pixels) {
+                assert!((found - expected).abs() < 0.01, "{page}: {found} {expected}");
+            }
+        }
+        // Content that fills the page stays in it.
+        let (body, _) = compiled("<style>@page { size: A4; margin: 0 }</style><p>Text</p>");
+        let style = &body["layout"]["children"][0]["properties"]["style"];
+        assert_eq!([&style["paddingRight"], &style["paddingBottom"]], [&json!(0.0), &json!(0.0)]);
+    }
+
     #[test]
     fn a_margin_collapses_with_those_of_the_boxes_around_it() {
         let body_margin = 6.0;
@@ -2587,8 +2664,8 @@ mod tests {
     fn page_sized_visible_bodies_fragment_while_nested_and_clipped_sizes_stay() {
         let html = |overflow| {
             format!(
-                "<style>@page {{ size: 200pt 300pt; margin: 20pt; }}
-                 body {{ width: 200pt; height: 300pt; margin: 0; {overflow} }}
+                "<style>@page {{ size: 225pt 300pt; margin: 22.5pt; }}
+                 body {{ width: 225pt; height: 300pt; margin: 0; {overflow} }}
                  section {{ width: 100pt; height: 60pt; }}</style>
                  <section><p>Item</p><p>A second block</p></section>"
             )
@@ -2688,7 +2765,7 @@ mod tests {
     #[test]
     fn absolute_first_page_anchor_keeps_its_source_break() {
         let (body, _) = compiled(
-            "<style>@page { margin: 20pt; } body { margin: 0; }</style>
+            "<style>@page { margin: 21pt; } body { margin: 0; }</style>
              <section style='padding-left: 5pt'>
                <p style='break-after: page'>First</p>
                <aside style='position: absolute; top: 7pt'>Overlay</aside>
@@ -2701,8 +2778,8 @@ mod tests {
         let page = &body["layout"]["children"][0]["children"];
         assert_eq!(page.as_array().unwrap().len(), 2);
         assert_eq!(page[0]["children"], json!(["Overlay"]));
-        assert_eq!(page[0]["properties"]["style"]["top"], json!(27.0));
-        assert_eq!(page[0]["properties"]["style"]["left"], json!(25.0));
+        assert_eq!(page[0]["properties"]["style"]["top"], json!(28.0));
+        assert_eq!(page[0]["properties"]["style"]["left"], json!(26.0));
         let breaks = all(&body, &|node| node["properties"]["break"] == true);
         assert_eq!(breaks.len(), 1);
         assert_eq!(breaks[0]["children"], json!([]));
@@ -5447,7 +5524,7 @@ mod tests {
             let (columns, _) = columns_of(&format!(
                 "column-count:2; column-rule:1pt dotted #123456; column-rule:{value}"
             ));
-            assert_eq!(columns, json!({ "count": 2, "rule": "1 dotted #123456" }), "{value}");
+            assert_eq!(columns, json!({ "count": 2, "rule": "0.75 dotted #123456" }), "{value}");
         }
         for value in ["-1pt", "auto", "3"] {
             let (columns, _) = columns_of(&format!("column-count:2; column-gap:{value}"));
@@ -5499,7 +5576,7 @@ mod tests {
 
         for (value, expected) in [
             ("1px solid #999", json!("0.75 solid #999")),
-            ("dashed red 2pt", json!("2 dashed red")),
+            ("dashed red 2pt", json!("1.5 dashed red")),
             ("thin dotted currentColor", json!("0.75 dotted #123456")),
             ("solid", json!("2.25 solid #123456")),
             ("thick solid rgb(1, 2, 3)", json!("3.75 solid rgb(1, 2, 3)")),
@@ -5514,7 +5591,7 @@ mod tests {
         }
         assert_eq!(
             rule("column-rule-style:solid; column-rule-width:4pt; column-rule-color:teal").0,
-            "4 solid teal"
+            "3.75 solid teal"
         );
         // The styles the engine does not draw are drawn solid, and reported.
         for line in ["double", "groove", "ridge", "inset", "outset"] {
@@ -5885,7 +5962,7 @@ mod tests {
             columns_of(
                 "-webkit-column-count:2; -webkit-column-gap:9pt; -webkit-column-rule:1pt solid red"
             ),
-            (json!({ "count": 2, "gap": 9.0, "rule": "1 solid red" }), Vec::new())
+            (json!({ "count": 2, "gap": 9.0, "rule": "0.75 solid red" }), Vec::new())
         );
         assert_eq!(columns_of("-webkit-columns:3 100px").0, json!({ "count": 3, "width": 75.0 }));
         let (body, _) = compiled(
@@ -6350,7 +6427,7 @@ mod tests {
             "column-rule:1pt solid; column-rule-color:CanvasText",
         ] {
             let (columns, codes) = columns_of(&format!("column-count:2; {rule}"));
-            assert_eq!(columns["rule"], "1 solid #000000", "{rule}");
+            assert_eq!(columns["rule"], "0.75 solid #000000", "{rule}");
             assert_eq!(codes.len(), 1, "{codes:?}");
         }
     }
@@ -6623,8 +6700,8 @@ mod tests {
                 let found = tracks(&with);
 
                 assert_eq!(found.len(), 1, "{html}: {with}");
-                // Half of a column, which is 172.8 points at most, less the padding of a cell.
-                assert!((85.0..=86.4).contains(&least(found[0])), "{html}: {with}");
+                // Half of a column, which is 173 points at most, less the padding of a cell.
+                assert!((85.0..=86.5).contains(&least(found[0])), "{html}: {with}");
                 assert_eq!(found[0]["children"][0]["type"], "field", "{with}");
                 assert!(tracks(&body("", &html)).is_empty(), "{html}");
                 assert!(!with.to_string().contains("pj"), "{with}");
@@ -6646,7 +6723,7 @@ mod tests {
         let html =
             "<div style='float:left; padding:0 60pt'><input name=q style='width:50pt'></div>";
         let with = body("column-count:3", html);
-        assert_eq!(least(tracks(&with)[0]), 26.4);
+        assert_eq!(least(tracks(&with)[0]), 26.5);
         // What is around the columns does not matter.
         let around = "<div style='float:left; column-count:3'><p>a</p><input name=q></div>";
         assert!(tracks(&body("", around)).is_empty());

@@ -98,6 +98,9 @@ The server admits up to one in-flight binary upload or render per worker.
 - **Line spacing.** As in Chromium, each font's ascent, descent and line gap are rounded to whole
   pixels before they set a line's height (`line-height: normal`) and where its text sits in a
   taller line; the compiled document asks for this with `lineMetrics: "pixel"`.
+- **Whole pixels.** As in Chromium, the corner of a page's content goes to the nearest CSS pixel,
+  its width and height are rounded up, and borders, outlines and column rules are rounded down to
+  whole pixels but never to zero: a `0.5pt` and a `1pt` border are both `0.75pt` wide.
 - **Breaks after a hyphen.** As in Chromium, a line may break after a hyphen between a letter or
   digit and a digit, as in `E-302` or `12-34`, which Unicode's rules keep whole (also through
   `lineMetrics: "pixel"`).
