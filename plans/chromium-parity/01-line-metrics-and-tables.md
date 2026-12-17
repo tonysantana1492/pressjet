@@ -112,6 +112,9 @@ default. Automatic table layout moves out of `engine.rs` into `layout/table_auto
       most the first 2 000 cells of a table (`const MEASURED_CELLS: usize = 2000`) and the result
       is cached on the node (`Measured`), so a pass that lays the table out again per page does
       not measure again.
+      *Correction (review):* the `MEASURED_CELLS` cap was dropped. It made a 5 000-row table 190
+      pages against Chromium's 117; the cached `Measured` alone keeps the measure linear (every
+      cell once).
 - [ ] **Step 4:** PASS. Time a 5 000-row automatic HTML table (generate it in the scratch directory;
       `time pressjet render`, `taskset -c 0`, best of 5) on `main` and on the branch: under 1.5×.
       Record both numbers in the PR.
@@ -143,6 +146,9 @@ default. Automatic table layout moves out of `engine.rs` into `layout/table_auto
       `tfoot` at the bottom of each; a `thead` is not left alone at the foot of a page (the first
       body row stays with it); `break-inside: avoid` on `tr`; a row split across pages keeps each
       cell's borders open at the cut.
+      *Correction (review):* the first rule is wrong for Chromium 156, which splits short rows
+      too (a probe split a row far shorter than a page, borders open at the cut); it was not
+      implemented.
 - [ ] **Step 3:** Implement each, one commit per rule.
 - [ ] **Step 4:** `table-long-cells` and `table-page-break` have Chromium's page count and the
       same first row on every page.

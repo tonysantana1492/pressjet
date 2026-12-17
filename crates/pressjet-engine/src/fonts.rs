@@ -200,6 +200,11 @@ pub struct Face {
     pub ascent: f32,
     pub descent: f32,
     pub line_gap: f32,
+    /// The ascent, descent (negative) and line gap of the font file itself, as fractions of the
+    /// font size, as Chromium reads them on Linux: the typographic metrics of the OS/2 table
+    /// when it sets USE_TYPO_METRICS, else hhea's. The standard-14 faces' `ascent` and
+    /// `descent` are substitutes; these are what browsers round to whole pixels.
+    pub file_metrics: (f32, f32, f32),
     /// The underline's offset from the baseline (negative is below) and thickness, as
     /// fractions of the font size; and the same for a line through the text.
     pub underline: (f32, f32),
@@ -381,6 +386,30 @@ impl Face {
         let ascender = f32::from(hhea.ascender().to_i16());
         let descender = f32::from(hhea.descender().to_i16());
 
+        // As Skia over FreeType: hhea unless OS/2 asks for its typographic metrics. FreeType
+        // itself falls back to the typographic metrics when hhea's are both zero.
+        let os2 = font.os2().ok();
+        let typographic = os2.as_ref().map(|os2| {
+            (
+                f32::from(os2.s_typo_ascender()),
+                f32::from(os2.s_typo_descender()),
+                f32::from(os2.s_typo_line_gap()),
+            )
+        });
+        let use_typo = os2.as_ref().is_some_and(|os2| {
+            os2.fs_selection().contains(skrifa::raw::tables::os2::SelectionFlags::USE_TYPO_METRICS)
+        });
+        let hhea_metrics = (ascender, descender, f32::from(hhea.line_gap().to_i16()));
+        let file_metrics = match typographic {
+            Some(typographic) if use_typo || (ascender == 0.0 && descender == 0.0) => typographic,
+            _ => hhea_metrics,
+        };
+        let file_metrics = (
+            file_metrics.0 / units_per_em,
+            file_metrics.1 / units_per_em,
+            file_metrics.2 / units_per_em,
+        );
+
         let (ascent, descent, line_gap) = match standard_metrics {
             Some((ascent, descent)) => (ascent / 1000.0, descent / 1000.0, 0.0),
             None => (
@@ -420,6 +449,7 @@ impl Face {
             ascent,
             descent,
             line_gap,
+            file_metrics,
             underline,
             strikeout,
             family,

@@ -28,9 +28,9 @@ names it and its place (`invalid_document`, see [errors](errors.md)). Nothing is
 
 | Node | Properties | Children |
 | --- | --- | --- |
-| `document` | `title`, `author`, `lang`, `hyphenationExceptions`, `created`, `conformance`, `verification`, `shrinkToFit` | one or more `page` |
+| `document` | `title`, `author`, `lang`, `hyphenationExceptions`, `created`, `conformance`, `verification`, `shrinkToFit`, `lineMetrics` | one or more `page` |
 | `page` | `size`, `style` | `view`, `text`, `image`, `svg`, `barcode`, `table`, `chart` |
-| `view` | `style`, `fixed`, `hideOnFirstPage`, `wrap`, `break`, `keepTogether`, `keepWithNext`, `role`, `level`, `alt`, `id` | `view`, `text`, `image`, `svg`, `barcode`, `table`, `chart` |
+| `view` | `style`, `fixed`, `hideOnFirstPage`, `wrap`, `break`, `keepTogether`, `keepWithNext`, `repeatAtFoot`, `sharedColumns`, `autoTableColumns`, `tableColumns`, `role`, `level`, `alt`, `id` | `view`, `text`, `image`, `svg`, `barcode`, `table`, `chart` |
 | `text` | `style`, `fixed`, `hideOnFirstPage`, `wrap`, `break`, `keepTogether`, `keepWithNext`, `pageNumberText`, `role`, `level`, `alt`, `id` | strings, `text`, `image` |
 | `image` | `src` (required), `style`, `fixed`, `hideOnFirstPage`, `wrap`, `break`, `keepWithNext`, `role`, `alt`, `id`, `href` | none |
 | `svg` | `src` (required), `style`, `fixed`, `hideOnFirstPage`, `break`, `keepWithNext`, `role`, `alt`, `id`, `href` | none |
@@ -46,6 +46,14 @@ page size and margins stay. Fields, links and signing boxes are placed where the
 drawn. A fixed view with `pageMargin: true`, as the HTML compiler writes each `@page` margin
 box, keeps the page's own geometry and size, as Chromium keeps margin boxes. The HTML compiler
 sets `shrinkToFit`.
+
+`lineMetrics` on the `document` sets how tall lines are. `"font"`, the default, takes each
+font's ascent, descent and line gap as they are; `"pixel"` rounds each of them to a whole CSS
+pixel (0.75 pt) at the text's size first, as Chromium does, so lines are as far apart as in a
+browser. A `lineHeight` that a style sets is kept either way; only the leading around the
+glyphs follows the rounded metrics. `"pixel"` also allows a line break after a hyphen between
+a letter or digit and a digit (`E-302`, `12-34`), as Chromium does. The HTML compiler sets
+`"pixel"`.
 
 - **`page`** is a template, not a single sheet: its content flows onto as many pages of the same size
   and style as it needs. `size` is `LETTER` (default, 612 × 792 pt), `A4`, `LEGAL` or `A5`,
@@ -177,6 +185,12 @@ sets `shrinkToFit`.
 
 - **`fixed: true`** repeats a node on every page its parent spans: headers, footers, watermarks.
   Usually combined with `position: "absolute"`.
+- **`repeatAtFoot: true`** on a view written after its parent's content (a table's footer row)
+  repeats it under the part of the parent on every page the parent reaches, as a browser repeats
+  a `<tfoot>`: a page break leaves room for it, and on the last page it follows the last row as
+  written. It implies `fixed: true`. Only other `repeatAtFoot` views and absolute nodes may
+  follow it; anywhere else it is refused. The HTML compiler writes it for `<tfoot>` rows. A
+  trailing node that is only `fixed` reserves no room.
 - **`wrap: false`** keeps a node whole: if it does not fit in the rest of the page, it moves to the
   next. Images never split.
 - **`keepTogether: true`** on a wrapping view moves it as a group when it fits on a fresh page.
@@ -185,6 +199,8 @@ sets `shrinkToFit`.
 - **`keepWithNext: true`** forbids a page break between the node and the start of the next one
   (its first `orphans` lines, or its first row), as CSS `break-after: avoid`: put it on headings.
   Chains of them move together. A forced `break` wins, and a chain taller than a page is cut.
+  On a `fixed` row it keeps the row with the first row that flows; a page holding only such
+  rows moves the table on.
 - **`orphans`** and **`widows`** (styles, inherited, 2 by default) are the fewest lines of a
   paragraph left at the foot of a page and carried to the next.
 - **`break: true`** starts the node on a new page, also inside a container that fits.
@@ -344,13 +360,27 @@ your fonts cover the text. Check complex scripts and emoji with the fonts and re
   Set `lang` on a view, text block or inline text node to override the document language for that content.
   A `headerCell` can specify `headerScope` as `row`, `column`, or `both` (default `column`).
   Set `columnSpan` when the cell's layout spans multiple columns. This property describes the
-  logical table and leaves cell sizing to the layout. Native row-spanning cells can similarly
-  declare `rowSpan`. A `headerCell` can supply a `tableHeaderId`. Specify associations with
-  `headers`, an array of IDs that must resolve inside the same logical table.
+  logical table; under `autoTableColumns` (below) the cell also takes the width of the columns it
+  spans. Native row-spanning cells can similarly declare `rowSpan`. A `headerCell` can supply a
+  `tableHeaderId`. Specify associations with `headers`, an array of IDs that must resolve inside
+  the same logical table.
 - **`sharedColumns: true`** on a view whose children are rows lines up content-sized columns
   across them: a child of a row with `sharedColumn: n` (a view or a text) starts at the widest
   content of column `n` in any row, as a CSS grid sizes an `auto` track, while the rows still
   break between pages. The HTML compiler writes it for `auto` grid tracks.
+- **`autoTableColumns: true`** on a view whose children are rows sizes their columns as
+  Chromium's automatic table layout does (`table-layout: auto`). Each child of a row with
+  `sharedColumn: n` that spans one column is measured once, at its narrowest content (its
+  longest word) and its widest (no line breaks); a child with `columnSpan` takes the columns it
+  spans. When the widest content of every column fits, each column takes it and a share of the
+  room left over in proportion to it; short of room, each column gives up room by how much wider
+  than its narrowest content it is, and never goes below that, so a word wider than the table
+  overflows it instead of being cut. When no column has any content, the columns share a
+  view's `width` equally. A view without a `width` is as wide as its widest content (measured
+  once), as a browser sizes a table with `width: auto`: give it `maxWidth: "100%"` to stop at
+  its room, and `alignSelf` to place it. The HTML compiler writes it for a
+  `table-layout: auto` table whose columns have no stated width. Without it, rows lay out as
+  ordinary flex rows.
 - **`tableColumns`** on a view with `wrap: false` lays out its `row` children on shared tracks.
   Each row contains `cell` or `headerCell` children. Use positive weights, point lengths such
   as `"96pt"`, or percentages such as `"30%"` for the tracks. Cell spans determine their

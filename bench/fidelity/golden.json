@@ -44,202 +44,256 @@
       "pdf": "96e4d30b47e54b269a0d540f7214011d356bd3c4dfb564666947d9666ad6183f"
     },
     "notice": {
-      "baseline": "7ed026a",
-      "pdf": "ac90bedbc5b8da633948d14fab6385b63a3a52a7bfe09d85f5d855b76c069e5e",
-      "tree": "8e7da861a6f646f7c15c4862ac90a7f7bcc4eaa97227ba39c03cfa087073be71"
+      "baseline": "a3222e9",
+      "pdf": "27a81c491652cc8e978b529235d8f9f084e9cdc2f0233b0320cf819923ddf4a7",
+      "baseline_pdf": "27a81c491652cc8e978b529235d8f9f084e9cdc2f0233b0320cf819923ddf4a7",
+      "reason": "HTML pixel line metrics: lines round the font's own metrics and baselines snap to whole CSS px, as Chromium does; lines whose layout differs from Chromium by 0.1-1.1 px now miss by exactly 1 px (follow-ups: heading/info-grid parity, LayoutUnit line-height quantization, per-box pixel snapping). Chromium tolerant 3.8903% on main -> 3.1539% (pages 2/2->2/2, text same->same).",
+      "tree": "b48831769c9e47c63a633c7d163a112940bdf5fa559003352410c98aeeca527b"
     },
     "addendum": {
-      "baseline": "7ed026a",
-      "pdf": "1ba25ff747261120b023d2532ba580427c1a0a8df4094666d33fd3c43a2a5708",
-      "tree": "b8bcdd29a67fd6b3194044983881266a00119973f784a61e3e3490b5c401f7c0"
+      "baseline": "a3222e9",
+      "pdf": "bec05642656b46b0da9acff67bf3f063e573940c7a3d1e5255bf1eb79530c98c",
+      "baseline_pdf": "bec05642656b46b0da9acff67bf3f063e573940c7a3d1e5255bf1eb79530c98c",
+      "reason": "HTML pixel line metrics: lines round the font's own metrics and baselines snap to whole CSS px, as Chromium does; lines whose layout differs from Chromium by 0.1-1.1 px now miss by exactly 1 px (follow-ups: heading/info-grid parity, LayoutUnit line-height quantization, per-box pixel snapping). Chromium tolerant 7.7715% on main -> 6.9346% (pages 4/4->4/4, text same->same).",
+      "tree": "03f9f78f395b9354242cf92b13f964ee5ed48d5f45a04d8e2211bb80fb593b93"
     },
     "lease10": {
-      "baseline": "7ed026a",
-      "pdf": "6037dddc7352c2e01f18c4eb47b7fb1f36f9e761ab8d3c0b4b1671f4f56ca9b1",
-      "tree": "2da5bbbfe78e12c5a6916c9b628edf8b2f248e55f1d1998248eb373df6d1c831"
+      "baseline": "a3222e9",
+      "pdf": "9574c2cf5ae2c63a198b58052dbb3611338c8d646d25a3fce799069831bdde87",
+      "baseline_pdf": "9574c2cf5ae2c63a198b58052dbb3611338c8d646d25a3fce799069831bdde87",
+      "reason": "HTML pixel line metrics: lines round the font's own metrics and baselines snap to whole CSS px, as Chromium does; lines whose layout differs from Chromium by 0.1-1.1 px now miss by exactly 1 px (follow-ups: heading/info-grid parity, LayoutUnit line-height quantization, per-box pixel snapping). Chromium tolerant 8.0878% on main -> 7.3676% (pages 10/10->10/10, text same->same).",
+      "tree": "646b30220e53f17cef20639f6f88fca13a7d340374c6e54c723ccfe22c10e85f"
     },
     "lease20": {
-      "baseline": "7ed026a",
-      "pdf": "330937a60a97752c67e179944aa1a1f9e05b3d8d344502bef371158fac22266b",
-      "tree": "3d5ea42ba7af1bb9e1f30f94974d2e917a92885c8c77f5875dbea53d568ccb6b"
+      "baseline": "a3222e9",
+      "pdf": "7c26ddc5fd75be478759cc32de0232140627398c09290ee8428215c7794ee94e",
+      "baseline_pdf": "7c26ddc5fd75be478759cc32de0232140627398c09290ee8428215c7794ee94e",
+      "reason": "HTML pixel line metrics: lines round the font's own metrics and baselines snap to whole CSS px, as Chromium does; lines whose layout differs from Chromium by 0.1-1.1 px now miss by exactly 1 px (follow-ups: heading/info-grid parity, LayoutUnit line-height quantization, per-box pixel snapping). Chromium tolerant 9.5320% on main -> 8.6892% (pages 20/20->20/20, text same->same).",
+      "tree": "0bce0aaf513ef9dc3ca4812e6d2dd5fdca537c95ab4e0cae3a9d080c9aa08acc"
     },
     "lease50": {
-      "baseline": "7ed026a",
-      "pdf": "a10ea72bf372f473503ed8e4e07a1eeec82cbe77e9c0adc62d5f926c5fe39b64",
-      "tree": "6564b2f5070c5ea8504d71c0f3130bb27141b60091490d35a43fde7e9c866fcc"
+      "baseline": "a3222e9",
+      "pdf": "be954ac37a0636ed09ce047cf9412502f0504f3a0abd4090954d70709c9cc9e2",
+      "baseline_pdf": "be954ac37a0636ed09ce047cf9412502f0504f3a0abd4090954d70709c9cc9e2",
+      "reason": "HTML pixel line metrics: lines round the font's own metrics and baselines snap to whole CSS px, as Chromium does; lines whose layout differs from Chromium by 0.1-1.1 px now miss by exactly 1 px (follow-ups: heading/info-grid parity, LayoutUnit line-height quantization, per-box pixel snapping). Chromium tolerant 10.3530% on main -> 9.4407% (pages 47/47->47/47, text same->same).",
+      "tree": "d18467bba27a1a9de6762e3d0dc02ace972a1da5e321344ab693741233c49f2d"
     },
     "table-80-rows": {
-      "baseline": "7ed026a",
-      "pdf": "c0488f375183636dfacee4c67230e406c3f0e29ec6766da8375e63003855df62",
-      "tree": "8b2d3ac656090c1bf51bc24a925fcdfde6c3a1ec9278520f06711c3db3a0e511"
+      "baseline": "a3222e9",
+      "pdf": "6e3dbdd964f167098933b7c85e95ae8f9e01fe20eb2969e2ba6f3f0ac3119384",
+      "baseline_pdf": "6e3dbdd964f167098933b7c85e95ae8f9e01fe20eb2969e2ba6f3f0ac3119384",
+      "reason": "HTML pixel line metrics: lines round the font's own metrics and baselines snap to whole CSS px, as Chromium does; quirks tables reset their font, text now matches Chromium. Chromium tolerant 2.9892% on main -> 0.8399% (pages 3/3->3/3, text differs->same).",
+      "tree": "644cc786552f597d53c97e22d9b5481b3d33f16b3c5806120f2e71d2c55f6cd2"
     },
     "site-html": {
-      "baseline": "7ed026a",
-      "pdf": "a185e1297b82cbc787fd785f8effe5300fd86c753b2eba08d353a705a38a7d29",
-      "tree": "705d95d59f0b175f81e476b5fc473a05b21b7b90cdfca8b6eda268eb264b26b6"
+      "baseline": "a3222e9",
+      "pdf": "0e910e227e21ad370b44ea7298d5fa72548cc60c9f9aab3f94c3062cbc516d5d",
+      "baseline_pdf": "0e910e227e21ad370b44ea7298d5fa72548cc60c9f9aab3f94c3062cbc516d5d",
+      "reason": "HTML pixel line metrics: lines round the font's own metrics and baselines snap to whole CSS px, as Chromium does; automatic table layout by min/max content. Chromium tolerant 3.7116% on main -> 1.8847% (pages 1/1->1/1, text same->same).",
+      "tree": "617975cd719d07792843fc098457904ffe7b966a4f90be39f427ba66915ffa57"
     },
     "statement": {
-      "baseline": "7ed026a",
-      "pdf": "0944063f4abd64e26597b280cb05a43602f69333a5f96323630ca3fa367f475e",
-      "tree": "bb92400adb2c21c76cc9d2f7624a3413c1758e90d8597f93a07ef1f70d1b2622"
+      "baseline": "a3222e9",
+      "pdf": "19301e1ca305175c1c6c0829d9082700b0c15cf61592fe888bfc752248c20876",
+      "baseline_pdf": "19301e1ca305175c1c6c0829d9082700b0c15cf61592fe888bfc752248c20876",
+      "reason": "HTML pixel line metrics: lines round the font's own metrics and baselines snap to whole CSS px, as Chromium does; table rows by min/max content; lines whose layout differs from Chromium by 0.1-1.1 px now miss by exactly 1 px (follow-ups: heading/info-grid parity, LayoutUnit line-height quantization, per-box pixel snapping). Chromium tolerant 5.9547% on main -> 5.5508% (pages 2/2->2/2, text differs->differs).",
+      "tree": "89f3764c2e7f38255b73b98eb8f650b5801530be87dec67e04d57f76b0ad602f"
     },
     "intake": {
-      "baseline": "7ed026a",
-      "pdf": "94b86c61e0f8c4117b6939151e1f25a93f285001688cb53d46f6d905cbc5a95b",
-      "tree": "1fbd21aa67cf76be8c81532ec0aa3fa47784bc6945fc58574295032ce583ede5"
+      "baseline": "a3222e9",
+      "pdf": "dc5e6b8e2a738023beb145a76f90b32ea4f6e17d9c9df8ec709f9a3dadbf9761",
+      "baseline_pdf": "dc5e6b8e2a738023beb145a76f90b32ea4f6e17d9c9df8ec709f9a3dadbf9761",
+      "reason": "HTML pixel line metrics: lines round the font's own metrics and baselines snap to whole CSS px, as Chromium does; lines whose layout differs from Chromium by 0.1-1.1 px now miss by exactly 1 px (follow-ups: heading/info-grid parity, LayoutUnit line-height quantization, per-box pixel snapping). Chromium tolerant 3.1734% on main -> 3.1992% (pages 1/1->1/1, text differs->differs).",
+      "tree": "5d9dc2ee95648d727c737fca1c2dabae3999f05492a8425886e50af7610e1643"
     },
     "simple-invoice": {
-      "baseline": "7ed026a",
-      "pdf": "981a1718a3be392be4c9b4fe3c1321e0c5d84794476161e0b490ab3590f164b1",
-      "tree": "21c7323ceb6c62bf08b4f430e01c2080213d83e17c802146eebb3ee9c92c98a8"
+      "baseline": "a3222e9",
+      "pdf": "da4e8c1956e4a79d4f80cca63982bd00c32b265e5ce34ef2d6edeced03e78ecc",
+      "baseline_pdf": "da4e8c1956e4a79d4f80cca63982bd00c32b265e5ce34ef2d6edeced03e78ecc",
+      "reason": "HTML pixel line metrics: lines round the font's own metrics and baselines snap to whole CSS px, as Chromium does; lines whose layout differs from Chromium by 0.1-1.1 px now miss by exactly 1 px (follow-ups: heading/info-grid parity, LayoutUnit line-height quantization, per-box pixel snapping). Chromium tolerant 1.0607% on main -> 1.0934% (pages 1/1->1/1, text same->same).",
+      "tree": "043205d21af20f6fff9dd387de273d0f90266c0887a9d6de93e21c56eb938a28"
     },
     "table-auto-widths": {
-      "baseline": "f1ec943",
-      "pdf": "3c6b28fc93c026bcda24f5e81f32c81aaf46c25c9c96700301635832cbc9e4da",
-      "baseline_pdf": "3c6b28fc93c026bcda24f5e81f32c81aaf46c25c9c96700301635832cbc9e4da",
-      "reason": "Shared table columns keep their min-content width, as in Chromium's automatic table layout: the page text now matches Chromium and the Chromium distance dropped (strict 5.93% to 4.97%, word mean 14.6 to 13.7 pt).",
-      "tree": "8c48dfc494b3e9527b81cf7d9a42a056a1faf3fdeab3128bb6837e54de2aa0b5"
+      "baseline": "a3222e9",
+      "pdf": "07d12483c1500757b62c6a652116af924b016a85bd6c2c1c52b885da20dec18f",
+      "baseline_pdf": "07d12483c1500757b62c6a652116af924b016a85bd6c2c1c52b885da20dec18f",
+      "reason": "HTML pixel line metrics: lines round the font's own metrics and baselines snap to whole CSS px, as Chromium does; automatic table layout by min/max content. Chromium tolerant 3.7539% on main -> 3.2900% (pages 1/1->1/1, text same->same).",
+      "tree": "9e5e9d39b0658555a22d015073f778746b5431a30b3b375f9baf117714b85e13"
     },
     "table-rowspan": {
-      "baseline": "d7c8b43",
-      "pdf": "bf4d94185b76449136ab429171064e3f87a62505d8f636866d2e960392f15672",
-      "baseline_pdf": "bf4d94185b76449136ab429171064e3f87a62505d8f636866d2e960392f15672",
-      "reason": "Columns keep their longest word (Room no longer one letter per line) and padded cells no longer overlap the next row; closer to Chromium in Gate B",
-      "tree": "e53c1cc91b667f83a1b51a95ed73cefb6d3e76030ff738d47bded6e2bbeeed14"
+      "baseline": "a3222e9",
+      "pdf": "a3993e5e068d721c90b37e8455219b0fdd99b746237d32c75eeff36cb08ea8da",
+      "baseline_pdf": "a3993e5e068d721c90b37e8455219b0fdd99b746237d32c75eeff36cb08ea8da",
+      "reason": "HTML pixel line metrics: lines round the font's own metrics and baselines snap to whole CSS px, as Chromium does; automatic table layout by min/max content (row-span heights still differ); lines whose layout differs from Chromium by 0.1-1.1 px now miss by exactly 1 px (follow-ups: heading/info-grid parity, LayoutUnit line-height quantization, per-box pixel snapping). Chromium tolerant 3.7430% on main -> 4.0723% (pages 1/1->1/1, text differs->differs).",
+      "tree": "89800df01bd56599274d1538dcfa6a4aba4f6744c56f5837516f00502c68cde7"
     },
     "table-page-break": {
-      "baseline": "7ed026a",
-      "pdf": "1e76fcc0192a526ef2b4e1c8306efdb55e044ac9ef154888eab71a3d30d19f20",
-      "tree": "0fc4351fdc0fc9a7d80ff7b0d184c42d9b058767841be76aa30bf59bce301206"
+      "baseline": "a3222e9",
+      "pdf": "ab4fec376dc18f4529b3618429c503aa08f18d14cf15ef45746b4ae0ad188e88",
+      "baseline_pdf": "ab4fec376dc18f4529b3618429c503aa08f18d14cf15ef45746b4ae0ad188e88",
+      "reason": "HTML pixel line metrics: lines round the font's own metrics and baselines snap to whole CSS px, as Chromium does; thead keeps with the first body row, rows per page as Chromium, text now matches. Chromium tolerant 11.2057% on main -> 7.8001% (pages 3/3->3/3, text differs->same).",
+      "tree": "0d5adc7d634eb5b7bad0f0790b240ecf762de6ac723934abab43a006188fd4aa"
     },
     "mixed-font-baseline": {
-      "baseline": "7ed026a",
-      "pdf": "61e53bf31b69340215d9a21ceb3ff6976505d11e272bfe03f54a03d45c90b340",
-      "tree": "c4bd201ac0658a5251a52a8bcad00b6d765568f29132ab09c57f176fe8877903"
+      "baseline": "a3222e9",
+      "pdf": "246cd52e6cd03424af7565cc6b85e59a41b53d83588d85fdac9739a64435d222",
+      "baseline_pdf": "246cd52e6cd03424af7565cc6b85e59a41b53d83588d85fdac9739a64435d222",
+      "reason": "HTML pixel line metrics: lines round the font's own metrics and baselines snap to whole CSS px, as Chromium does; lines whose layout differs from Chromium by 0.1-1.1 px now miss by exactly 1 px (follow-ups: heading/info-grid parity, LayoutUnit line-height quantization, per-box pixel snapping). Chromium tolerant 1.8936% on main -> 1.9053% (pages 1/1->1/1, text same->same).",
+      "tree": "5f3542d8c1fc7e6345e3d7b4c13557e0679f604fc2c35851f724db9e7bef3b65"
     },
     "inline-image": {
-      "baseline": "d7c8b43",
-      "pdf": "f489a0e5deb6cf710dd431199e12ccbb80f46603ccc19e35a7be52987018bcc1",
-      "baseline_pdf": "f489a0e5deb6cf710dd431199e12ccbb80f46603ccc19e35a7be52987018bcc1",
-      "reason": "The spaces around inline images are kept as margins, as Chromium draws them",
-      "tree": "907925c9dbbb231eee994f1fbcc3d951e43c15e71cea6589803437e065e1c8fe"
+      "baseline": "a3222e9",
+      "pdf": "dee1ea94cfb8ecb6406778d9bda7756bf91a955a2e6f4314dda462e0c5c96e32",
+      "baseline_pdf": "dee1ea94cfb8ecb6406778d9bda7756bf91a955a2e6f4314dda462e0c5c96e32",
+      "reason": "HTML pixel line metrics: lines round the font's own metrics and baselines snap to whole CSS px, as Chromium does; lines whose layout differs from Chromium by 0.1-1.1 px now miss by exactly 1 px (follow-ups: heading/info-grid parity, LayoutUnit line-height quantization, per-box pixel snapping). Chromium tolerant 4.3077% on main -> 4.9623% (pages 1/1->1/1, text same->same).",
+      "tree": "c768c479caa109e11b18492ecc1c89aca8e701303ae95e6e520f69a03efca830"
     },
     "inline-svg": {
-      "baseline": "7ed026a",
-      "pdf": "65e1175839789e9b3547518fb01739f1337d4011170bcba2beea1cc220923ff6",
-      "tree": "b1d74e7e3ee09c0640bbc302163588d3d478f8bbb78a7045821ed5d80774124c"
+      "baseline": "a3222e9",
+      "pdf": "65effe556b9327820cdf5668d8eb9f78146f7ca52b22696ebfb4daded37f218e",
+      "baseline_pdf": "65effe556b9327820cdf5668d8eb9f78146f7ca52b22696ebfb4daded37f218e",
+      "reason": "HTML pixel line metrics: lines round the font's own metrics and baselines snap to whole CSS px, as Chromium does; lines whose layout differs from Chromium by 0.1-1.1 px now miss by exactly 1 px (follow-ups: heading/info-grid parity, LayoutUnit line-height quantization, per-box pixel snapping). Chromium tolerant 1.4607% on main -> 1.4691% (pages 1/1->1/1, text same->same).",
+      "tree": "c34b51f76e1db54595c52e827748f81452e72c8b342c9ef264f62c00e4f9104f"
     },
     "floats": {
-      "baseline": "7ed026a",
-      "pdf": "722710ce76cf66a1a5353ae7c0fea6d3afc2d84b8168140aa9ba86197f0a68a3",
-      "tree": "e87143acf061190455a04f36417d3ed98f85410ec294c628baeb13312a73a10f"
+      "baseline": "a3222e9",
+      "pdf": "0eca2724e20c488576b87cc0bb2984d8adc628b18ef120307d5208ea93296377",
+      "baseline_pdf": "0eca2724e20c488576b87cc0bb2984d8adc628b18ef120307d5208ea93296377",
+      "reason": "HTML pixel line metrics: lines round the font's own metrics and baselines snap to whole CSS px, as Chromium does. Chromium tolerant 7.7171% on main -> 7.7178% (pages 1/1->1/1, text differs->differs).",
+      "tree": "fef1d98988dc70f0097fb113509e2ceb8fb0e29337aec4b3cb79ab8be6cf1948"
     },
     "margin-boxes": {
-      "baseline": "ce85b63",
-      "pdf": "3a6c6baa5996dce942180e79d8be2c2d61315c94daf4f6f339745320e74fee44",
-      "baseline_pdf": "3a6c6baa5996dce942180e79d8be2c2d61315c94daf4f6f339745320e74fee44",
-      "reason": "Render the authored running string, and apply the first-page margin override once with its inherited style.",
-      "tree": "e5b7c249ff89b58c99e91da15c3ca18de978166e0170f32060ae913684d2ff73"
+      "baseline": "a3222e9",
+      "pdf": "cf69bb9a0aefd502952c175349404083ef1f42633266568583f5fcd2f6a79745",
+      "baseline_pdf": "cf69bb9a0aefd502952c175349404083ef1f42633266568583f5fcd2f6a79745",
+      "reason": "HTML pixel line metrics: lines round the font's own metrics and baselines snap to whole CSS px, as Chromium does; lines whose layout differs from Chromium by 0.1-1.1 px now miss by exactly 1 px (follow-ups: heading/info-grid parity, LayoutUnit line-height quantization, per-box pixel snapping). Chromium tolerant 0.7150% on main -> 0.7382% (pages 3/3->3/3, text differs->differs).",
+      "tree": "a606b4eb3570b504017c30f247d1e390b1420c92774fb8cb4b9ca5de75e168a0"
     },
     "lists-nested": {
-      "baseline": "404937e",
-      "pdf": "68aa196dc23a2d26608656c3b31b11abcaa226de6970c47927b470459a46eb46",
-      "baseline_pdf": "68aa196dc23a2d26608656c3b31b11abcaa226de6970c47927b470459a46eb46",
-      "reason": "List markers end with a space of their own font, as in Chromium: 'ii.' at 137.20 pt against Chromium's 137.17 (136.24 before); Gate B improves",
-      "tree": "8e6fd91445c6bdde8aef5dc5ae2abc938512187addc9f6c67e005c71b9e06d38"
+      "baseline": "a3222e9",
+      "pdf": "d31c9e9b0efee8c81e11cbfe096dcd681213347261b858fcedf561c95df706fb",
+      "baseline_pdf": "d31c9e9b0efee8c81e11cbfe096dcd681213347261b858fcedf561c95df706fb",
+      "reason": "HTML pixel line metrics: lines round the font's own metrics and baselines snap to whole CSS px, as Chromium does. Chromium tolerant 3.3578% on main -> 3.3630% (pages 1/1->1/1, text differs->differs).",
+      "tree": "ce1d1f262bee3b83c36c18e81abcb744649a9f33ad927e9c3a9415e6b9456ee7"
     },
     "justify-hyphenate": {
-      "baseline": "404937e",
-      "pdf": "79b93a8ca24dbe055ee3bb1b00f3e07a0175f6bcf3ca7851363138e63ffab908",
-      "baseline_pdf": "79b93a8ca24dbe055ee3bb1b00f3e07a0175f6bcf3ca7851363138e63ffab908",
-      "reason": "word-spacing is read: the spaced line's 'text.' sits at 327.48 pt against Chromium's 327.30 (297.48 before)",
-      "tree": "b68a3c5140cbed57af4f6580af014d4c9aed97754178c2cdb13c8a75351e251a"
+      "baseline": "a3222e9",
+      "pdf": "a60b7f66ec1fdf865638211a774492bbebb5ab05e84d8746a7e63136ce11573b",
+      "baseline_pdf": "a60b7f66ec1fdf865638211a774492bbebb5ab05e84d8746a7e63136ce11573b",
+      "reason": "HTML pixel line metrics: lines round the font's own metrics and baselines snap to whole CSS px, as Chromium does. Chromium tolerant 4.1235% on main -> 4.0660% (pages 1/1->1/1, text differs->differs).",
+      "tree": "f97e606f64cb1124e1d4d73f6ffa509939860e16942d1af0cd7fb66cafe3b52f"
     },
     "rtl-arabic-hebrew": {
-      "baseline": "7ed026a",
-      "pdf": "f0f1b302efbd9a5dd5a0e566c877e2137e083089eea35c3ac5e9ea1df5cd70cd",
-      "tree": "1effc8d6f196857167f100aa0f12fb1a18604d06af413095bf2d7f2dfa8fcd9d"
+      "baseline": "a3222e9",
+      "pdf": "9410a56cb990a6f281fa20d51e621c1a2df8417af49d36d220f8e2a889c89456",
+      "baseline_pdf": "9410a56cb990a6f281fa20d51e621c1a2df8417af49d36d220f8e2a889c89456",
+      "reason": "HTML pixel line metrics: lines round the font's own metrics and baselines snap to whole CSS px, as Chromium does. Chromium tolerant 2.8439% on main -> 2.8484% (pages 1/1->1/1, text differs->differs).",
+      "tree": "3f208b57fd585a1420573dae281a45ca1221be8aa700b274b16e628d60961ea7"
     },
     "borders-radius-backgrounds": {
-      "baseline": "d7c8b43",
-      "pdf": "958f30b04ea8198710073e6b4d4c7dbb13b0fa698500de6796cc26bf186d08db",
-      "baseline_pdf": "958f30b04ea8198710073e6b4d4c7dbb13b0fa698500de6796cc26bf186d08db",
-      "reason": "Inline-block boxes are drawn with their size, border, radius and background instead of as plain text",
-      "tree": "4ab7234383673064d8052928af01c6a91f50964e2d7e109f4d570f9631c66682"
+      "baseline": "a3222e9",
+      "pdf": "b358ddc58de43f92f2083ad8cb67552e37adf68058fd698e1ed3585f1072009b",
+      "baseline_pdf": "b358ddc58de43f92f2083ad8cb67552e37adf68058fd698e1ed3585f1072009b",
+      "reason": "HTML pixel line metrics: lines round the font's own metrics and baselines snap to whole CSS px, as Chromium does. Chromium tolerant 2.3350% on main -> 2.3994% (pages 1/1->1/1, text differs->differs).",
+      "tree": "567c8759ba591fb347228bfc701ff1fb2781ecff454f9196165713a5f779d831"
     },
     "gradient-card": {
-      "baseline": "e25f1e9",
-      "pdf": "7fb00289824fdfedcbb18c086f1f62b270e37e75b6b5e76b63905ec63ac1182d",
-      "baseline_pdf": "7fb00289824fdfedcbb18c086f1f62b270e37e75b6b5e76b63905ec63ac1182d",
-      "reason": "new fixture: CSS gradients, box shadows and inline SVG text through the HTML compiler",
-      "tree": "67b6d2684e5068d9d820e06d396b0babb87f4f09ab34b352a9999743e4d5b9fb"
+      "baseline": "a3222e9",
+      "pdf": "bacc37a72247f051b79d2cb2f66ec1b2942c8e391591c50c05b0cbd0275a2a53",
+      "baseline_pdf": "bacc37a72247f051b79d2cb2f66ec1b2942c8e391591c50c05b0cbd0275a2a53",
+      "reason": "HTML pixel line metrics: lines round the font's own metrics and baselines snap to whole CSS px, as Chromium does. Chromium tolerant 0.4183% on main -> 0.2947% (pages 1/1->1/1, text same->same).",
+      "tree": "f4cad9235c24b75ce00d2640ec1996881e7ed7ff1a1b7f82fb9a76a11e3f9339"
     },
     "shadow-card": {
-      "baseline": "e25f1e9",
-      "pdf": "6488505c70560c69c2bed1203b0896aea86514c99940edcf8389d8f09cd20de8",
-      "baseline_pdf": "2d666cc04421ff0aac1f35703169085aff9ae63546807aaa08eb3b9c804fb327",
-      "reason": "new fixture: CSS gradients, box shadows and inline SVG text through the HTML compiler",
-      "tree": "b4aad40f2285f9598e123cfbdae127a100d3dcb2aad54fe269d837a1df69ff77"
+      "baseline": "a3222e9",
+      "pdf": "f67a603e394bdb4f60b0bc2282eaa143e370f6362687436553d84e7fe33576d1",
+      "baseline_pdf": "f67a603e394bdb4f60b0bc2282eaa143e370f6362687436553d84e7fe33576d1",
+      "reason": "HTML pixel line metrics: lines round the font's own metrics and baselines snap to whole CSS px, as Chromium does; lines whose layout differs from Chromium by 0.1-1.1 px now miss by exactly 1 px (follow-ups: heading/info-grid parity, LayoutUnit line-height quantization, per-box pixel snapping). Chromium tolerant 2.6909% on main -> 2.7442% (pages 1/1->1/1, text same->same).",
+      "tree": "0d1ae368291010d120db1d1016e849861605f112ad83a4b4644d866ebe715aab"
     },
     "line-height-normal": {
-      "baseline": "7ed026a",
-      "pdf": "f4cffa495c49e2f189de3d052eac9a8d9ed631c59355144cbcc48eb5427ff8b0",
-      "tree": "5bf75c07992070a3a85d0807e5f1b8e5ea5c259030c1fb68beb161c4d4cf3572"
+      "baseline": "a3222e9",
+      "pdf": "e7319798e21edb114d101e6a905c0dacddb602dd70a4e42fe0dd66370f733c4d",
+      "baseline_pdf": "e7319798e21edb114d101e6a905c0dacddb602dd70a4e42fe0dd66370f733c4d",
+      "reason": "HTML pixel line metrics: lines round the font's own metrics and baselines snap to whole CSS px, as Chromium does; every Liberation and Archivo size has Chromium's line pitch (left: margin collapse across section edges, DejaVu Sans family name); lines whose layout differs from Chromium by 0.1-1.1 px now miss by exactly 1 px (follow-ups: heading/info-grid parity, LayoutUnit line-height quantization, per-box pixel snapping). Chromium tolerant 5.2824% on main -> 4.8686% (pages 6/6->6/6, text same->same).",
+      "tree": "ec085fa2c78acc6822e01af20afcec003ee454ee180f758254ca4ee732b5d7a7"
     },
     "table-quirks-font": {
-      "baseline": "7ed026a",
-      "pdf": "2d8657e632fbea364ae91f40b73fb2454be444e33d5aff87c75e7ac44684512a",
-      "tree": "4788a596e28cd4b4891da96358f8b0017a69ad6d7d1911f9dc770273e82125ab"
+      "baseline": "a3222e9",
+      "pdf": "8e21223c977214316b207d49aabdab92ad5fe51d4887f5074166683de10332a0",
+      "baseline_pdf": "8e21223c977214316b207d49aabdab92ad5fe51d4887f5074166683de10332a0",
+      "reason": "HTML pixel line metrics: lines round the font's own metrics and baselines snap to whole CSS px, as Chromium does; quirks tables reset the inherited font, text now matches Chromium. Chromium tolerant 5.5124% on main -> 1.5444% (pages 1/1->1/1, text differs->same).",
+      "tree": "52fd4bce6263caac91b8239637e6296f45b9db296ed1440cf592294009bc14be"
     },
     "table-auto-min-max": {
-      "baseline": "7ed026a",
-      "pdf": "0d01a88360439ffd9166fbf0a5678ec00dcda08e76e241cb561e7bc24fb2e10e",
-      "tree": "37946ebc45d0efed604bf35b7b159f326044c10c3fe7dc22d6363ae14c08bac6"
+      "baseline": "a3222e9",
+      "pdf": "1eb9f0093837196b79e7793c5b93f38bb0b0d1f96e48d4536bac612d07113f81",
+      "baseline_pdf": "1eb9f0093837196b79e7793c5b93f38bb0b0d1f96e48d4536bac612d07113f81",
+      "reason": "HTML pixel line metrics: lines round the font's own metrics and baselines snap to whole CSS px, as Chromium does; automatic table layout by min/max content sizes tables to their content as Chromium (text differs only by a few cell wraps; colspan cells do not feed widths yet). Chromium tolerant 8.1556% on main -> 7.5730% (pages 1/1->1/1, text same->differs).",
+      "tree": "b0f796055a7addf2a1dd88645d3c236cfda653e71e430904b87862fa272bc06a"
     },
     "table-long-cells": {
-      "baseline": "7ed026a",
-      "pdf": "bbf8023be23b0e6033029b0b43cbe2b65c9846554f37d156fa2d208dfea1d3e5",
-      "tree": "d3eadd09a70368fdc07a454956ff538fcf6b5d69d1eb48a1ba198e55ccad34da"
+      "baseline": "a3222e9",
+      "pdf": "401fe5f3e9cce5d171fd554f0b813f74f7f8610c8b4ddfcc7e75aa211f671653",
+      "baseline_pdf": "401fe5f3e9cce5d171fd554f0b813f74f7f8610c8b4ddfcc7e75aa211f671653",
+      "reason": "HTML pixel line metrics: lines round the font's own metrics and baselines snap to whole CSS px, as Chromium does; rows split and tfoot repeats as Chromium, text now matches. Chromium tolerant 9.7119% on main -> 7.8343% (pages 3/3->3/3, text differs->same).",
+      "tree": "095746b7102f55773ce3ba9c8c77159bb5c404631ceb90b201b69e35c3257995"
     },
     "break-hyphen-digit": {
-      "baseline": "7ed026a",
-      "pdf": "17e3338bc14ac1c4b33775cedc27d70830fbf0a25b0adf8212e85ed0e47c1351",
-      "tree": "fe7b6e0fc55f7c9548f5d0c15ca36eb7484fce8460c9e0d382a64462fb47249d"
+      "baseline": "a3222e9",
+      "pdf": "a3e12f2a4063d4bb52773f5db8497e1ca2765d0dea8f7d5c3804dda4dd19dac4",
+      "baseline_pdf": "a3e12f2a4063d4bb52773f5db8497e1ca2765d0dea8f7d5c3804dda4dd19dac4",
+      "reason": "HTML pixel line metrics: lines round the font's own metrics and baselines snap to whole CSS px, as Chromium does; a line may break after a hyphen before a digit, text now matches Chromium. Chromium tolerant 3.9264% on main -> 3.3820% (pages 1/1->1/1, text differs->same).",
+      "tree": "be42c847f53dbd7a2328b37516189dcbd5f153cf70f87a65fc14da9f98f43a27"
     },
     "grid-tracks": {
-      "baseline": "7ed026a",
-      "pdf": "1bf790c7ca22b5ed814143e7ae21feb28c9186e029302261453ca5b54b6a738d",
-      "tree": "8ccc5120306a2ac7f4cbce832e36e4366c72ea1ef9b80dc88ca8c6644e066008"
+      "baseline": "a3222e9",
+      "pdf": "1f433e8eb505ef6bc6c4b148ca9f10900cb3ede0d3fa9153ba02bd6329820c09",
+      "baseline_pdf": "1f433e8eb505ef6bc6c4b148ca9f10900cb3ede0d3fa9153ba02bd6329820c09",
+      "reason": "HTML pixel line metrics: lines round the font's own metrics and baselines snap to whole CSS px, as Chromium does. Chromium tolerant 1.8189% on main -> 1.6933% (pages 1/1->1/1, text differs->differs).",
+      "tree": "90eaf1084ef51b9e62d01d6baf75ad19e43f24c3eeb35b8a2dff6b41ebecb601"
     },
     "grid-areas": {
-      "baseline": "7ed026a",
-      "pdf": "d36490c2cae993ed1ce156933421370dd5a35d92f6d0b992f6134cf98d2eb58f",
-      "tree": "ac15ea5ec2ae77fa8c0a00c8b28e5084e8596ec0fd73120c7b917745c0f9389e"
+      "baseline": "a3222e9",
+      "pdf": "871a03c83a9977402aa81cdb61e687065cae13a139be18cfa4c2e9f2f5e86f66",
+      "baseline_pdf": "871a03c83a9977402aa81cdb61e687065cae13a139be18cfa4c2e9f2f5e86f66",
+      "reason": "HTML pixel line metrics: lines round the font's own metrics and baselines snap to whole CSS px, as Chromium does. Chromium tolerant 12.6323% on main -> 12.6160% (pages 1/1->1/1, text differs->differs).",
+      "tree": "b7f0aece229e063f1985b6003dc8c7fc33b54347a0691c549cffd4950e071fb4"
     },
     "grid-page-break": {
-      "baseline": "7ed026a",
-      "pdf": "8b08570ff3f65f03a8624e66193e3f66b14c19a9aa9441423c290e4fad134a0a",
-      "tree": "77e928874b5ec2aff1e6bab95c6e8f21ab5d1ce2a41df117ffab5386685797e7"
+      "baseline": "a3222e9",
+      "pdf": "e762720ef9f8c728dc065c5cc2f85478df888fc9cad3112a691b2370cd06cf90",
+      "baseline_pdf": "e762720ef9f8c728dc065c5cc2f85478df888fc9cad3112a691b2370cd06cf90",
+      "reason": "HTML pixel line metrics: lines round the font's own metrics and baselines snap to whole CSS px, as Chromium does; lines whose layout differs from Chromium by 0.1-1.1 px now miss by exactly 1 px (follow-ups: heading/info-grid parity, LayoutUnit line-height quantization, per-box pixel snapping). Chromium tolerant 11.7068% on main -> 11.8228% (pages 2/2->2/2, text same->same).",
+      "tree": "f0462112797bd1ec121a91acb6eec5c5431bd9ba70a407247c71887f33a4719f"
     },
     "float-wrap": {
-      "baseline": "7ed026a",
-      "pdf": "d3267336664b004b559404455ef7a6e9fd80156884a5f173b3734fbb741adffb",
-      "tree": "44a7aba3adb541e0d77bd278e08b15ac77b95c863081c7fceb87d41c48e760f3"
+      "baseline": "a3222e9",
+      "pdf": "eef4b3a130ce0e1881c834bab7722339daef71404660ba2d3c23dd9071780fd5",
+      "baseline_pdf": "eef4b3a130ce0e1881c834bab7722339daef71404660ba2d3c23dd9071780fd5",
+      "reason": "HTML pixel line metrics: lines round the font's own metrics and baselines snap to whole CSS px, as Chromium does. Chromium tolerant 9.2781% on main -> 9.2704% (pages 1/1->1/1, text differs->differs).",
+      "tree": "d1613d902e91529613762219ba3c6d3b04ce25ca3bec6d8884ea512031d3f95e"
     },
     "float-clear": {
-      "baseline": "7ed026a",
-      "pdf": "25bf2d79421c0919fd7395b68ef9c157886f061bedfaf53126184c563db4453c",
-      "tree": "7b175c49c048c42c9b1de774d1df3edfd88d53ea3bac00e7838e5aa88f6ecbe2"
+      "baseline": "a3222e9",
+      "pdf": "92d853215958e36504de1554bf502a676269666ea444a8d9b0bf9326aaf2826e",
+      "baseline_pdf": "92d853215958e36504de1554bf502a676269666ea444a8d9b0bf9326aaf2826e",
+      "reason": "HTML pixel line metrics: lines round the font's own metrics and baselines snap to whole CSS px, as Chromium does. Chromium tolerant 12.9909% on main -> 12.9861% (pages 1/1->1/1, text differs->differs).",
+      "tree": "b012efe5db8838e4c4f9f537f60b86389111f7f1e26640e92baf348ae2190951"
     },
     "multicol-balance": {
-      "baseline": "7ed026a",
-      "pdf": "6a1cb673b7da11c67b14137fc4bf949487e12f06225b1f96993fe263efd4b9ff",
-      "tree": "7973d8dfe6b50272b2d85dd4f83d6ed107277f0d24301d4a819393a6f2c8174a"
+      "baseline": "a3222e9",
+      "pdf": "5357ebf225d89d07c5fdab8f7befe681410b134624af9331d85b2324b68974bd",
+      "baseline_pdf": "5357ebf225d89d07c5fdab8f7befe681410b134624af9331d85b2324b68974bd",
+      "reason": "HTML pixel line metrics: lines round the font's own metrics and baselines snap to whole CSS px, as Chromium does. Chromium tolerant 11.2095% on main -> 11.1567% (pages 1/1->1/1, text differs->differs).",
+      "tree": "a5ff5c6aabc6dad46325ec648328619349b539cc9a97fdb5bb731e18525ae6bf"
     },
     "multicol-page-break": {
-      "baseline": "7ed026a",
-      "pdf": "617f180948e7adfce761d9b4a25dc1d6ba6164a5db45c4c557683f858b9c7013",
-      "tree": "af7e17c8557c2e01b568798078837b28e5e6791ad1486601c8bd788aa1853c8d"
+      "baseline": "a3222e9",
+      "pdf": "e918d51471544dc03deecf1bc6828e4c19d85d56771fb6c516820e0350e87ba4",
+      "baseline_pdf": "e918d51471544dc03deecf1bc6828e4c19d85d56771fb6c516820e0350e87ba4",
+      "reason": "HTML pixel line metrics: lines round the font's own metrics and baselines snap to whole CSS px, as Chromium does; lines whose layout differs from Chromium by 0.1-1.1 px now miss by exactly 1 px (follow-ups: heading/info-grid parity, LayoutUnit line-height quantization, per-box pixel snapping). Chromium tolerant 19.2129% on main -> 19.1775% (pages 4/3->4/3, text differs->differs).",
+      "tree": "7bb6eac8abc9c9d970764f8d82c229d8a510ae52605b60f4e3f655117817b79d"
     }
   }
 }

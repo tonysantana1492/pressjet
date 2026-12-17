@@ -517,6 +517,7 @@ pub(crate) fn properties_of(kind: &str) -> Option<&'static [&'static str]> {
             "associatedFiles",
             "facturX",
             "shrinkToFit",
+            "lineMetrics",
         ],
         "page" => &["size", "style", "pageReset", "pageGeometry"],
         "field" => &[
@@ -549,6 +550,8 @@ pub(crate) fn properties_of(kind: &str) -> Option<&'static [&'static str]> {
             "tableColumns",
             "sharedColumns",
             "sharedColumn",
+            "autoTableColumns",
+            "repeatAtFoot",
             "pageMargin",
             "keepWithNext",
             "role",
@@ -759,6 +762,9 @@ pub(super) struct ImageLink {
     pub label: String,
 }
 
+/// Something measured once for a node and shared by the copies pagination makes of it.
+pub(super) type Measured<T> = Rc<std::cell::OnceCell<Rc<[T]>>>;
+
 #[derive(Clone)]
 pub struct Node {
     /// The node's place in the order the request was read, which names it in a layout report.
@@ -774,6 +780,10 @@ pub struct Node {
     pub keep_together: bool,
     /// No page break may fall between this node and the start of the next one in its column.
     pub keep_with_next: bool,
+    /// A view written after its parent's content that repeats under the part of it on every page
+    /// (`repeatAtFoot`), as a table's footer group does; it is also `fixed`. Only out-of-flow
+    /// nodes and other such views may follow it: the builder refuses any other place.
+    pub repeat_at_foot: bool,
     /// The node's place in the logical structure, when its request names one.
     pub role: Option<Role>,
     /// The name the request gave the node: the report and the PDF say where it was placed.
@@ -809,9 +819,21 @@ pub struct Node {
     pub(super) has_table_grid: bool,
     /// Set on a view whose rows share content-sized columns: the width of each, measured once
     /// for every row and shared by the copies pagination makes.
-    pub(super) shared_columns: Option<Rc<std::cell::OnceCell<Rc<[f32]>>>>,
+    pub(super) shared_columns: Option<Measured<f32>>,
     /// The shared column a child of such a row sits in.
     pub(super) shared_column: Option<u8>,
+    /// Set on a view whose rows' cells are sized by automatic table layout (its
+    /// `autoTableColumns`): the narrowest and widest content of each column, measured once and
+    /// shared by the copies pagination makes.
+    pub(super) auto_table: Option<Rc<super::table_auto::AutoTable>>,
+    /// Whether this node or a descendant is an automatic table.
+    pub(super) has_auto_table: bool,
+    /// Set on a view that is or holds an automatic table: its narrowest content, which a style
+    /// without a `minWidth` keeps it from going below, measured once from all its content and
+    /// shared by the copies pagination makes, so that each page does not measure it again.
+    pub(super) least_width: Option<Rc<OnceCell<f32>>>,
+    /// How many shared columns a cell spans, from its `columnSpan`.
+    pub(super) span: u8,
     /// A box in the page's margin, as `@page` margin boxes are: laid out on the page's own
     /// geometry and drawn unscaled when the page's content shrinks to fit.
     pub(crate) page_margin: bool,
@@ -1253,6 +1275,7 @@ fn span(
         hyphens: style.hyphens.unwrap_or_default(),
         hyphenation,
         features: style.features(),
+        pixel_metrics: style.pixel_metrics,
     }
 }
 
@@ -1778,6 +1801,23 @@ impl<'a> Builder<'a> {
         let mut table_cell = super::table_tags::Cell::read(properties, role)
             .map_err(|(reason, suffix)| self.at(reason, &format!("/properties{suffix}")))?;
 
+        let repeat_at_foot = match properties.get("repeatAtFoot") {
+            None | Some(Value::Bool(false)) => false,
+            Some(Value::Bool(true)) => true,
+            Some(_) => {
+                return Err(self.at("repeatAtFoot is true or false", "/properties/repeatAtFoot"));
+            }
+        };
+        let auto_table = match properties.get("autoTableColumns") {
+            None | Some(Value::Bool(false)) => None,
+            Some(Value::Bool(true)) => Some(Rc::default()),
+            Some(_) => {
+                return Err(
+                    self.at("autoTableColumns is true or false", "/properties/autoTableColumns")
+                );
+            }
+        };
+
         let mut node = Node {
             id,
             kind: match kind {
@@ -1787,13 +1827,14 @@ impl<'a> Builder<'a> {
                 "barcode" => Kind::Barcode,
                 _ => Kind::View,
             },
-            fixed: flag("fixed"),
+            fixed: if repeat_at_foot { Some(true) } else { flag("fixed") },
             hide_on_first_page: flag("hideOnFirstPage").unwrap_or(false),
             // Artwork, barcodes and form fields never split across pages.
             wrap: !matches!(kind, "image" | "svg" | "barcode" | "field")
                 && flag("wrap").unwrap_or(true),
             keep_together: flag("keepTogether").unwrap_or(false),
             keep_with_next: flag("keepWithNext").unwrap_or(false),
+            repeat_at_foot,
             role,
             anchor: properties.get("id").and_then(Value::as_str).map(Rc::from),
             page_break: flag("break").unwrap_or(false),
@@ -1829,6 +1870,10 @@ impl<'a> Builder<'a> {
                     );
                 }
             },
+            has_auto_table: auto_table.is_some(),
+            least_width: None,
+            auto_table,
+            span: column_span.map_or(1, |span| span.get().min(255) as u8),
             page_margin: flag("pageMargin").unwrap_or(false),
             shared_column: properties
                 .get("sharedColumn")
@@ -2083,6 +2128,7 @@ impl<'a> Builder<'a> {
                     }
                     node.paged_flags |= child.paged_flags & !super::paged::FOOTNOTE_AREA;
                     node.has_table_grid |= child.has_table_grid;
+                    node.has_auto_table |= child.has_auto_table;
                     node.children.push_back(child);
                 }
 
@@ -2129,6 +2175,23 @@ impl<'a> Builder<'a> {
                     }
                 }
 
+                if node.has_auto_table {
+                    node.least_width = Some(Rc::default());
+                }
+                // Rows that repeat at the foot follow all the content of their parent that
+                // flows, as a table's footer follows its body.
+                if let Some(first) = node.children.iter().position(|child| child.repeat_at_foot)
+                    && node
+                        .children
+                        .iter()
+                        .skip(first)
+                        .any(|child| !child.repeat_at_foot && !child.style.absolute)
+                {
+                    return Err(self.at(
+                        "repeatAtFoot must follow its parent's content",
+                        &format!("/children/{first}/properties/repeatAtFoot"),
+                    ));
+                }
                 out_of_flow_first(&mut node.children);
                 node.child_scan = ChildScan::of(&node.children, &node.style);
                 if node.table_grid.is_some()
@@ -2758,6 +2821,18 @@ fn build_with(
             return Err(builder.at("shrinkToFit is true or false", "/properties/shrinkToFit"));
         }
     };
+    // Lines take each font's own metrics unless the document asks for Chromium's whole pixels.
+    let root = Style {
+        pixel_metrics: match properties.get("lineMetrics") {
+            None => false,
+            Some(value) if value == "font" => false,
+            Some(value) if value == "pixel" => true,
+            Some(_) => {
+                return Err(builder.at("lineMetrics is font or pixel", "/properties/lineMetrics"));
+            }
+        },
+        ..Style::default()
+    };
     let mut pages = Vec::new();
 
     for (index, child) in children.iter().enumerate() {
@@ -2773,9 +2848,8 @@ fn build_with(
             .and_then(Value::as_str);
         let (width, height) = page_size(size).unwrap_or((612.0, 792.0));
         let container = Container { width, height };
-        let node = builder.within(index, |builder| {
-            builder.node(child, "document", &Style::default(), container, 1)
-        })?;
+        let node = builder
+            .within(index, |builder| builder.node(child, "document", &root, container, 1))?;
 
         pages.push(PageSource { width, height, node, shrink_to_fit });
     }

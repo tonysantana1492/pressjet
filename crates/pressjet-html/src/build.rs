@@ -3978,6 +3978,9 @@ impl<'a> Context<'a> {
                 _ => {}
             }
         }
+        // Footer rows repeat under the last row on every page (`repeatAtFoot`), as Chromium
+        // draws a tfoot.
+        let footer_start = rows.len();
         rows.extend(footer_rows);
 
         let cells: Vec<Vec<usize>> = rows
@@ -4077,6 +4080,12 @@ impl<'a> Context<'a> {
                 Some(Length::Auto) | None => None,
             })
             .collect();
+        // A `table-layout: auto` table whose columns are all sized by their content leaves the
+        // columns to the engine's automatic table layout, as Chromium sizes them.
+        let auto_columns = grid.is_none()
+            && computed.get("table-layout") != Some("fixed")
+            && columns <= usize::from(u8::MAX) + 1
+            && widths.iter().all(Option::is_none);
         let row_count = rows.len();
         let mut native_rows = Vec::new();
         // In the separated border model, cells are spaced apart by border-spacing (2px by default).
@@ -4163,6 +4172,9 @@ impl<'a> Context<'a> {
                     if value["properties"]["style"].get("minWidth").is_none() {
                         size.insert("minWidth".into(), json!("auto"));
                     }
+                    if auto_columns {
+                        set_property(&mut value, "sharedColumn", json!(column));
+                    }
                 }
 
                 set_style(&mut value, size);
@@ -4174,11 +4186,22 @@ impl<'a> Context<'a> {
 
             properties.insert("role".into(), json!("row"));
 
+            let footer = row_index >= footer_start;
             if *header && grid.is_none() {
                 properties.insert("fixed".into(), json!(true));
+                // Chromium does not leave a header alone at the foot of a page.
+                properties.insert("keepWithNext".into(), json!(true));
+            }
+            if footer && grid.is_none() {
+                properties.insert("repeatAtFoot".into(), json!(true));
             }
 
-            if matches!(row_computed.get("break-inside"), Some("avoid" | "avoid-page")) || *header {
+            // Header and footer rows repeat on every page, so each moves whole, as Chromium
+            // never splits them.
+            if matches!(row_computed.get("break-inside"), Some("avoid" | "avoid-page"))
+                || *header
+                || footer
+            {
                 properties.insert("wrap".into(), json!(false));
             }
 
@@ -4199,6 +4222,10 @@ impl<'a> Context<'a> {
                     properties.insert("tableColumns".into(), Value::Array(tracks.clone()));
                     if *header {
                         properties.insert("fixed".into(), json!(true));
+                        properties.insert("keepWithNext".into(), json!(true));
+                    }
+                    if footer {
+                        properties.insert("repeatAtFoot".into(), json!(true));
                     }
                     // The rows a span joins are one row the compiler makes, for their row group
                     // (or the table, for rows directly under it).
@@ -4218,11 +4245,45 @@ impl<'a> Context<'a> {
             style.insert("paddingBottom".into(), json!(spacing));
         }
 
+        // An automatic table without a width is as wide as its content, as a browser sizes it,
+        // up to the room it has: it sits in a column that does not stretch it, aligned by its
+        // auto margins, and the column takes its vertical margins so they still collapse. Only
+        // a <table> is held so: the column would take the role another element (a list laid out
+        // as a table) gives its box.
+        let fits = auto_columns
+            && self.elements[index].name == "table"
+            && computed.get("width").is_none_or(|width| width == "auto")
+            && !style.contains_key("width")
+            && !matches!(computed.get("position"), Some("absolute" | "fixed"));
+        let mut holder = Map::new();
+        if fits {
+            for side in ["marginTop", "marginBottom"] {
+                if let Some(margin) = style.remove(side) {
+                    holder.insert(side.into(), margin);
+                }
+            }
+            let auto = |side: &str| computed.get(side) == Some("auto");
+            let align = match (auto("margin-left"), auto("margin-right")) {
+                (true, true) => "center",
+                (true, false) => "flex-end",
+                _ => "flex-start",
+            };
+            holder.insert("display".into(), json!("flex"));
+            holder.insert("flexDirection".into(), json!("column"));
+            style.insert("alignSelf".into(), json!(align));
+            // Fit-content stops at the room the column has.
+            style.entry("maxWidth").or_insert_with(|| json!("100%"));
+        }
+
         let mut properties = with_style(style);
 
         properties.insert("role".into(), json!("table"));
+        if auto_columns {
+            properties.insert("autoTableColumns".into(), json!(true));
+        }
 
-        Some(node("view", properties, native_rows))
+        let table = node("view", properties, native_rows);
+        Some(if fits { node("view", with_style(holder), vec![table]) } else { table })
     }
 
     fn cell(

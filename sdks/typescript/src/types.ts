@@ -386,6 +386,8 @@ export interface DocumentProperties {
   facturX?: string;
   /** Draw content wider than its page smaller, by one scale for the whole document and no less than two thirds, as Chromium prints it. */
   shrinkToFit?: boolean;
+  /** How tall lines are: each font's own ascent, descent and line gap (`font`, the default), or those rounded to whole CSS pixels, as Chromium sets lines (`pixel`); `pixel` also allows a line break after a hyphen between a letter or digit and a digit, as Chromium does. */
+  lineMetrics?: "font" | "pixel";
   /**
    * Words `hyphens: "auto"` breaks only where a `-` marks them, such as `Press-jet`; a word without
    * one is never broken. Up to 256 words of letters, each once.
@@ -495,6 +497,10 @@ export interface ViewProperties extends TaggedBlockProperties {
   sharedColumns?: boolean;
   /** The content-sized column this child of a row sits in, 0 to 255. */
   sharedColumn?: number;
+  /** Sizes the columns of this view's rows by their narrowest and widest content, as Chromium's automatic table layout does. */
+  autoTableColumns?: boolean;
+  /** Repeats this view, written after its parent's content (a table's footer row), under the part of the parent on every page, leaving room for it at each page break. Implies `fixed`. */
+  repeatAtFoot?: boolean;
   /** Column tracks for a group of table rows. Requires `wrap: false`. */
   tableColumns?: readonly (number | `${number}pt` | `${number}%`)[];
 }
