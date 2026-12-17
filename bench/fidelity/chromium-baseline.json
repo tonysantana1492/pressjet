@@ -374,15 +374,15 @@
         1
       ],
       "text": false,
-      "strict": 0.04497259,
-      "tolerant": 0.04072258,
+      "strict": 0.04345736,
+      "tolerant": 0.03943322,
       "tolerant_pages": [
-        0.04072258
+        0.03943322
       ],
       "word_delta_pt": "inf",
       "words_close": 0,
       "word_mean_pages": [
-        19.887
+        7.6026
       ]
     },
     "table-page-break": {
