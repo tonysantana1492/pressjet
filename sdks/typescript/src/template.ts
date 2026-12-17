@@ -153,6 +153,12 @@ const BOOLEAN_KEYS: ReadonlySet<string> = new Set([
 // The page size pattern of `spec/document.schema.json`.
 const PAGE_SIZE =
   /^\s*((LETTER|A4|LEGAL|A5)(\s+(landscape|portrait))?|[0-9.]+(pt|px|in|cm|mm)?\s+[0-9.]+(pt|px|in|cm|mm)?)\s*$/;
+// A grid's tracks: `gridTemplateColumns` or `gridTemplateRows`, up to 256 short track sizes.
+const gridTracks = (name: string, value: unknown): boolean =>
+  (name === "gridTemplateColumns" || name === "gridTemplateRows") &&
+  Array.isArray(value) &&
+  value.length <= 256 &&
+  value.every((track) => typeof track === "string" && track.length <= 160);
 const STYLE_KEYS: ReadonlySet<string> = new Set<keyof Style>([
   "display",
   "boxSizing",
@@ -198,6 +204,14 @@ const STYLE_KEYS: ReadonlySet<string> = new Set<keyof Style>([
   "whiteSpace",
   "overflowWrap",
   "visibility",
+  "gridTemplateColumns",
+  "gridTemplateRows",
+  "gridAutoColumns",
+  "gridAutoRows",
+  "gridAutoFlow",
+  "gridColumn",
+  "gridRow",
+  "aspectRatio",
   "fontFeatureSettings",
   "fontVariantNumeric",
   "maxLines",
@@ -557,7 +571,8 @@ function readProperties(
         const scalar = own(value, name, path);
         if (
           !(typeof scalar === "number" && Number.isFinite(scalar) && Math.abs(scalar) <= 100_000) &&
-          !(typeof scalar === "string" && scalar.length <= 160)
+          !(typeof scalar === "string" && scalar.length <= 160) &&
+          !gridTracks(name, scalar)
         ) {
           fail(path, `invalid style value for ${name}`);
         }

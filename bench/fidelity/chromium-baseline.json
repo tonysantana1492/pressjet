@@ -719,16 +719,16 @@
         1,
         1
       ],
-      "text": false,
-      "strict": 0.03651545,
-      "tolerant": 0.01693272,
+      "text": true,
+      "strict": 0.01754648,
+      "tolerant": 0.01213276,
       "tolerant_pages": [
-        0.01693272
+        0.01213276
       ],
-      "word_delta_pt": "inf",
+      "word_delta_pt": 1.232,
       "words_close": 0,
       "word_mean_pages": [
-        87.2427
+        1.232
       ]
     },
     "grid-areas": {
@@ -737,16 +737,16 @@
         1,
         1
       ],
-      "text": false,
-      "strict": 0.14850991,
-      "tolerant": 0.12615998,
+      "text": true,
+      "strict": 0.01874809,
+      "tolerant": 0.01111114,
       "tolerant_pages": [
-        0.12615998
+        0.01111114
       ],
-      "word_delta_pt": "inf",
+      "word_delta_pt": 1.4012,
       "words_close": 0,
       "word_mean_pages": [
-        234.6676
+        1.4012
       ]
     },
     "grid-page-break": {

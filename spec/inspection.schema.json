@@ -284,7 +284,8 @@
         "display": {
           "enum": [
             "block",
-            "flex"
+            "flex",
+            "grid"
           ]
         },
         "boxSizing": {

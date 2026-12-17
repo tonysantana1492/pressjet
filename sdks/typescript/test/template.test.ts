@@ -275,7 +275,13 @@ describe("document templates", () => {
         const rule = schema.$defs.style.properties[key];
         const value =
           rule.enum?.[0] ??
-          (rule.$ref === "#/$defs/color" ? "#123456" : rule.type === "string" ? "center" : 1);
+          (rule.$ref === "#/$defs/color"
+            ? "#123456"
+            : rule.type === "string"
+              ? "center"
+              : rule.type === "array"
+                ? ["120pt", "minmax(0, 1fr)", "auto"]
+                : 1);
         return [key, value];
       }),
     );

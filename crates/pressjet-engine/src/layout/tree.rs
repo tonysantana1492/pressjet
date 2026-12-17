@@ -117,6 +117,14 @@ pub(crate) const STYLE_KEYS: &[&str] = &[
     "wordBreak",
     "textIndent",
     "zIndex",
+    "gridTemplateColumns",
+    "gridTemplateRows",
+    "gridAutoColumns",
+    "gridAutoRows",
+    "gridAutoFlow",
+    "gridColumn",
+    "gridRow",
+    "aspectRatio",
     "transform",
     "transformOrigin",
     "orphans",
@@ -765,6 +773,10 @@ pub(super) struct ImageLink {
 /// Something measured once for a node and shared by the copies pagination makes of it.
 pub(super) type Measured<T> = Rc<std::cell::OnceCell<Rc<[T]>>>;
 
+/// The id of a node that only holds an item's place in the rest of a grid cut across pages
+/// (see [`Node::is_place_holder`]). No node built from a request has it.
+pub const PLACE_HOLDER: u32 = u32::MAX;
+
 #[derive(Clone)]
 pub struct Node {
     /// The node's place in the order the request was read, which names it in a layout report.
@@ -817,6 +829,9 @@ pub struct Node {
     pub(super) field: Option<Box<super::fields::Field>>,
     pub(super) table_grid: Option<Rc<super::table_grid::Grid>>,
     pub(super) has_table_grid: bool,
+    /// Set on a CSS grid by its layout: the tracks its items were placed on, which the parts a
+    /// page cut divides it into keep.
+    pub(super) grid_tracks: Option<Rc<super::grid::LaidTracks>>,
     /// Set on a view whose rows share content-sized columns: the width of each, measured once
     /// for every row and shared by the copies pagination makes.
     pub(super) shared_columns: Option<Measured<f32>>,
@@ -860,6 +875,12 @@ pub(super) fn no_lines() -> Rc<[Line]> {
 impl Node {
     pub fn is_fixed(&self) -> bool {
         self.fixed == Some(true)
+    }
+
+    /// Whether the node only holds the place, in the rest of a grid cut across pages, of an
+    /// item that stayed whole on the page before: it draws nothing and stands for no source.
+    pub fn is_place_holder(&self) -> bool {
+        self.id == PLACE_HOLDER
     }
 
     /// How far the first line moves in at this width: a length, or a share of the width.
@@ -1173,6 +1194,17 @@ fn style_problem(style: &Map<String, Value>) -> Option<(String, &'static str)> {
                 .as_f64()
                 .is_some_and(|number| number.is_finite() && number.abs() <= MAXIMUM_NUMBER),
             Value::String(text) => utf16_length(text) <= MAXIMUM_STYLE_TEXT,
+            // A grid's tracks are a list of sizes.
+            Value::Array(tracks)
+                if matches!(key.as_str(), "gridTemplateColumns" | "gridTemplateRows") =>
+            {
+                if tracks.len() > super::grid::MAXIMUM_TRACKS {
+                    return Some((key.clone(), "a grid has at most 256 tracks on each axis"));
+                }
+                tracks.iter().all(|track| {
+                    track.as_str().is_some_and(|text| utf16_length(text) <= MAXIMUM_STYLE_TEXT)
+                })
+            }
             _ => false,
         };
 
@@ -1753,6 +1785,12 @@ impl<'a> Builder<'a> {
 
         style.inherit(parent_style);
 
+        if style.display == super::style::Display::Grid
+            && children.len() > super::grid::MAXIMUM_ITEMS
+        {
+            return Err(self.at("a grid holds at most 4096 items", "/children"));
+        }
+
         let flag = |name: &str| properties.get(name).and_then(Value::as_bool);
         let level = properties.get("level").and_then(Value::as_u64).map(|level| level as u8);
         let role = properties
@@ -1860,6 +1898,7 @@ impl<'a> Builder<'a> {
             barcode: None,
             field,
             has_table_grid: table_grid.is_some(),
+            grid_tracks: None,
             table_grid,
             shared_columns: match properties.get("sharedColumns") {
                 None | Some(Value::Bool(false)) => None,

@@ -6,6 +6,7 @@ use serde_json::{Map, Value};
 
 use crate::fonts::{Family, Feature};
 use crate::layout::gradient::Gradient;
+use crate::layout::grid::GridStyle;
 use crate::layout::shadow::{BoxShadow, Shadow};
 use crate::layout::text::Decoration;
 
@@ -64,6 +65,9 @@ pub enum Display {
     /// CSS block flow: children stack and fill the width, and adjoining vertical margins
     /// collapse into the larger one.
     Block,
+    /// A CSS grid: children are placed on its tracks (see [`super::grid`]). It breaks across
+    /// pages between its rows.
+    Grid,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -293,6 +297,8 @@ pub struct Style {
     pub align_items: Align,
     pub align_self: Option<Align>,
     pub justify_content: Align,
+    /// Whether the style sets `justifyContent`: a grid tells CSS's `normal` from `start` by it.
+    pub justify_content_set: bool,
     pub flex_grow: f32,
     pub flex_shrink: f32,
     pub flex_basis: Option<Length>,
@@ -367,6 +373,10 @@ pub struct Style {
     pub text_indent: Option<Length>,
     /// The paint order of a positioned box among its siblings. Not inherited.
     pub z_index: Option<i32>,
+    /// A grid's tracks and flow, and an item's place on its parent's grid. Not inherited.
+    pub grid: Option<Rc<GridStyle>>,
+    /// The width over the height the box keeps when only one of them is set. Not inherited.
+    pub aspect_ratio: Option<f32>,
     /// The fewest lines of a paragraph left at the bottom of a page and carried to the top of
     /// the next; inherited, 2 when no ancestor sets them.
     pub orphans: Option<u16>,
@@ -386,6 +396,7 @@ impl Default for Style {
             align_items: Align::Stretch,
             align_self: None,
             justify_content: Align::Start,
+            justify_content_set: false,
             flex_grow: 0.0,
             flex_shrink: 1.0,
             flex_basis: None,
@@ -434,6 +445,8 @@ impl Default for Style {
             word_break: None,
             text_indent: None,
             z_index: None,
+            grid: None,
+            aspect_ratio: None,
             orphans: None,
             widows: None,
             pixel_metrics: false,
@@ -448,7 +461,7 @@ pub struct Container {
     pub height: f32,
 }
 
-fn number_prefix(text: &str) -> Option<(f32, &str)> {
+pub(super) fn number_prefix(text: &str) -> Option<(f32, &str)> {
     let bytes = text.as_bytes();
     let mut end = 0;
 
@@ -624,7 +637,8 @@ impl Style {
                 self.display = match text {
                     Some("flex") => Display::Flex,
                     Some("block") => Display::Block,
-                    _ => return Err("display is flex or block".into()),
+                    Some("grid") => Display::Grid,
+                    _ => return Err("display is flex, block or grid".into()),
                 }
             }
             "flexDirection" => {
@@ -644,7 +658,10 @@ impl Style {
             }
             "alignSelf" => self.align_self = align(value),
             "alignItems" => self.align_items = align(value).unwrap_or(Align::Stretch),
-            "justifyContent" => self.justify_content = align(value).unwrap_or(Align::Start),
+            "justifyContent" => {
+                self.justify_content = align(value).unwrap_or(Align::Start);
+                self.justify_content_set = true;
+            }
             "gap" => {
                 let parts = parts(value);
                 let row = parts.first().and_then(|part| length_text(part, container));
@@ -894,6 +911,24 @@ impl Style {
                     _ => return Err("textIndent must be a length or a percentage".into()),
                 }
             }
+            "gridTemplateColumns"
+            | "gridTemplateRows"
+            | "gridAutoColumns"
+            | "gridAutoRows"
+            | "gridAutoFlow"
+            | "gridColumn"
+            | "gridRow" => {
+                Rc::make_mut(self.grid.get_or_insert_with(Rc::default)).read(key, value)?;
+            }
+            "aspectRatio" => {
+                self.aspect_ratio = Some(
+                    value
+                        .as_f64()
+                        .map(|ratio| ratio as f32)
+                        .filter(|ratio| ratio.is_finite() && *ratio > 0.0)
+                        .ok_or("aspectRatio is a positive number")?,
+                );
+            }
             "zIndex" => {
                 self.z_index = value
                     .as_i64()
@@ -1133,7 +1168,11 @@ impl Style {
 
     /// Whether the children stack top to bottom in the order written.
     pub fn stacks(&self) -> bool {
-        self.display == Display::Block || self.direction == Direction::Column
+        match self.display {
+            Display::Block => true,
+            Display::Flex => self.direction == Direction::Column,
+            Display::Grid => false,
+        }
     }
 }
 

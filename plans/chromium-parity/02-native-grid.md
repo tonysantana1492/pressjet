@@ -39,6 +39,23 @@ native grid does not read.
 - **A grid item that is itself a table or a grid:** laid out in its track width. Task 1.
 - **An empty grid, or one with more placed lines than tracks:** implicit tracks are created; no panic. Task 1.
 
+## Where the branch deviates from this plan
+
+- **The emulation stays.** Task 4 expected to delete the parts of `fn grid` no fallback reaches;
+  every part of it serves one of the fallback cases (`subgrid`, `masonry`, named lines,
+  `repeat(auto-fill | auto-fit, …)`, a nested `repeat()`, more tracks or items than the engine
+  holds), so it is kept whole as the fallback.
+- **Taffy's `detailed_layout_info` is enabled** (taffy 0.16.1 in `Cargo.lock`), against Task 3's
+  note: a torn row's items keep their columns on the next page only from the laid-out track
+  widths and row positions (`grid::laid_tracks`). The feature's output is read in one place, so
+  a taffy upgrade is checked there.
+- **`split` takes both halves and the cut**: `split(staying: &mut Node, rest: &mut Node, cut:
+  GridCut)` instead of `split(grid, kept_bands) -> (Node, Node)`, as `cut_view` already divides
+  the children; `GridCut` says where the band starts, where the part that stays ends and, for a
+  torn band, its first child.
+- **`check.rs` keeps its grid-row skip** for table grids: the emulation's holders are gone, but
+  a table grid's row-spanning cells still reach past their row by design.
+
 ---
 
 ### Task 1: The engine's grid in `layout/grid.rs`

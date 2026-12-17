@@ -247,25 +247,25 @@
       "tree": "be42c847f53dbd7a2328b37516189dcbd5f153cf70f87a65fc14da9f98f43a27"
     },
     "grid-tracks": {
-      "baseline": "a3222e9",
-      "pdf": "1f433e8eb505ef6bc6c4b148ca9f10900cb3ede0d3fa9153ba02bd6329820c09",
-      "baseline_pdf": "1f433e8eb505ef6bc6c4b148ca9f10900cb3ede0d3fa9153ba02bd6329820c09",
-      "reason": "HTML pixel line metrics: lines round the font's own metrics and baselines snap to whole CSS px, as Chromium does. Chromium tolerant 1.8189% on main -> 1.6933% (pages 1/1->1/1, text differs->differs).",
-      "tree": "90eaf1084ef51b9e62d01d6baf75ad19e43f24c3eeb35b8a2dff6b41ebecb601"
+      "baseline": "1a83265",
+      "pdf": "943666d0cd11c9f4fffbba23572a28ca584df0a9f2dc6b0bdbe75763d5bd062e",
+      "baseline_pdf": "943666d0cd11c9f4fffbba23572a28ca584df0a9f2dc6b0bdbe75763d5bd062e",
+      "reason": "Native CSS grid (taffy grid algorithm) instead of the proportional-rows emulation: the fixed 120 px, fr and auto tracks take Chromium's widths, the two-row spanning item sits in column four as in Chromium and the cells flow into the remaining columns in Chromium's order; text now the same as Chromium; tolerant 1.6933% -> 1.2133% (main 1.8189%)",
+      "tree": "0418457a77ecb46043727efb6ca2e929985369b6404f9fbc6370c6443755ac3b"
     },
     "grid-areas": {
-      "baseline": "a3222e9",
-      "pdf": "871a03c83a9977402aa81cdb61e687065cae13a139be18cfa4c2e9f2f5e86f66",
-      "baseline_pdf": "871a03c83a9977402aa81cdb61e687065cae13a139be18cfa4c2e9f2f5e86f66",
-      "reason": "HTML pixel line metrics: lines round the font's own metrics and baselines snap to whole CSS px, as Chromium does. Chromium tolerant 12.6323% on main -> 12.6160% (pages 1/1->1/1, text differs->differs).",
-      "tree": "b7f0aece229e063f1985b6003dc8c7fc33b54347a0691c549cffd4950e071fb4"
+      "baseline": "1a83265",
+      "pdf": "1c599275e9e72da2b8e3082642519aed948c6f3087987a64acfeec6a5af129ee",
+      "baseline_pdf": "1c599275e9e72da2b8e3082642519aed948c6f3087987a64acfeec6a5af129ee",
+      "reason": "Native CSS grid with grid-template-areas: header, sidebar, main and footer land in their named areas and the auto rows follow, as in Chromium (the emulation put the sidebar beside the header and the footer over the image); text now the same as Chromium; tolerant 12.6160% -> 1.1111% (main 12.6323%)",
+      "tree": "44a2098754b33f331f2acfb2544258444aaf3ffc3c80c7a213d9fa083ea7bf55"
     },
     "grid-page-break": {
-      "baseline": "a3222e9",
-      "pdf": "e762720ef9f8c728dc065c5cc2f85478df888fc9cad3112a691b2370cd06cf90",
-      "baseline_pdf": "e762720ef9f8c728dc065c5cc2f85478df888fc9cad3112a691b2370cd06cf90",
-      "reason": "HTML pixel line metrics: lines round the font's own metrics and baselines snap to whole CSS px, as Chromium does; lines whose layout differs from Chromium by 0.1-1.1 px now miss by exactly 1 px (follow-ups: heading/info-grid parity, LayoutUnit line-height quantization, per-box pixel snapping). Chromium tolerant 11.7068% on main -> 11.8228% (pages 2/2->2/2, text same->same).",
-      "tree": "f0462112797bd1ec121a91acb6eec5c5431bd9ba70a407247c71887f33a4719f"
+      "baseline": "1a83265",
+      "pdf": "8b1d6304ecaae3cd55e577219358adf5a8507c35b99312b2c075cd10b880c0ae",
+      "baseline_pdf": "8b1d6304ecaae3cd55e577219358adf5a8507c35b99312b2c075cd10b880c0ae",
+      "reason": "Native CSS grid broken between its rows: page 1 unchanged; on page 2 the last card (Card 40) alone in its row now keeps the width of its column track, as in Chromium, where the emulation widened it; page split 1-27 / 28-40 unchanged (Chromium 1-30 / 31-40); tolerant 11.8228% -> 11.8214% (main 11.7068%)",
+      "tree": "abf03b9bb58507ad2c3034275359298c22822b54801b7747248c40341bd32e7b"
     },
     "float-wrap": {
       "baseline": "a3222e9",

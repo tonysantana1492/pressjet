@@ -76,11 +76,13 @@ fn justify_content(value: Align) -> JustifyContent {
 }
 
 fn taffy_style(style: &Style) -> TaffyStyle {
-    TaffyStyle {
+    let mut taffy = TaffyStyle {
         display: match style.display {
             Flow::Flex => Display::Flex,
             Flow::Block => Display::Block,
+            Flow::Grid => Display::Grid,
         },
+        aspect_ratio: style.aspect_ratio,
         position: if style.absolute { Position::Absolute } else { Position::Relative },
         box_sizing: if style.content_box { BoxSizing::ContentBox } else { BoxSizing::BorderBox },
         flex_direction: match style.direction {
@@ -121,7 +123,14 @@ fn taffy_style(style: &Style) -> TaffyStyle {
         border: sides(style.border_width.map(length)),
         inset: sides(style.inset.map(|value| value.map_or(auto(), inset))),
         ..TaffyStyle::default()
+    };
+    if let Some(grid) = &style.grid {
+        super::grid::apply(grid, &mut taffy);
     }
+    if style.display == Flow::Grid {
+        super::grid::contain(style, &mut taffy);
+    }
+    taffy
 }
 
 /// How much of the remaining content a pass over it lays out.
@@ -367,23 +376,34 @@ fn can_leave_out_tail(node: &Node, children_stack: impl FnOnce() -> bool) -> boo
     let style = &node.style;
     let root = node.kind == Kind::Page;
 
-    let sized_by_content = root
-        || (!is_set(style.height)
-            && style.min_height.is_none()
-            && style.max_height.is_none()
-            && matches!(style.flex_basis, None | Some(Length::Auto)));
-
     let plain_stack = matches!(node.kind, Kind::Page | Kind::View)
-        && node.wrap
         && style.stacks()
         && (style.display == Flow::Block || style.wrap == Wrap::Single)
+        && has_plain_edges(node);
+
+    plain_stack && (root || sized_by_content(style)) && children_stack()
+}
+
+/// Whether a node's height is its content's: no set height, minimum, maximum or flex basis.
+fn sized_by_content(style: &Style) -> bool {
+    !is_set(style.height)
+        && style.min_height.is_none()
+        && style.max_height.is_none()
+        && matches!(style.flex_basis, None | Some(Length::Auto))
+}
+
+/// Whether a node may be cut and nothing at its top or between its children pulls what follows
+/// back up: no negative padding, border or row gap. The rows above a point of such a node are
+/// laid out the same without the children below it.
+fn has_plain_edges(node: &Node) -> bool {
+    let style = &node.style;
+
+    node.wrap
         && non_negative(style.padding[TOP])
         && non_negative(style.padding[BOTTOM])
         && style.border_width[TOP] >= 0.0
         && style.border_width[BOTTOM] >= 0.0
-        && non_negative(style.row_gap);
-
-    plain_stack && sized_by_content && children_stack()
+        && non_negative(style.row_gap)
 }
 
 /// The number of leading children that reach `room` points down the column, at least. Heights
@@ -433,17 +453,83 @@ fn window_end(node: &Node, room: f32, pinned: usize) -> usize {
     node.children.len()
 }
 
+/// Whether a pass may leave out some of the node's descendants: not inside a table grid or a
+/// CSS grid, whose tracks are sized from all their items, but for the tail of a grid whose rows
+/// above a point are laid out the same without it (see [`grid_window`]).
+fn may_leave_out(node: &Node) -> bool {
+    node.table_grid.is_none() && (node.style.display != Flow::Grid || grid_window(node).is_some())
+}
+
+/// The number of items in each row of a grid whose rows above a point are laid out the same with
+/// or without the items below it, as is the rest of a grid a page cut left: its columns have the
+/// widths they were laid out at, its rows are `auto` (or of a set size), its height is its
+/// content's, and its items, none placed or spanning, fill its rows in turn. `None` for any other
+/// grid, which every pass lays out whole.
+fn grid_window(node: &Node) -> Option<usize> {
+    let style = &node.style;
+    let columns = style.grid.as_deref().and_then(super::grid::fixed_columns)?;
+
+    (style.display == Flow::Grid
+        && node.table_grid.is_none()
+        && sized_by_content(style)
+        && has_plain_edges(node)
+        && node.children.iter().all(|child| {
+            !child.is_fixed()
+                && !child.style.absolute
+                && child
+                    .style
+                    .grid
+                    .as_ref()
+                    .is_none_or(|grid| grid.row.is_none() && grid.column.is_none())
+        }))
+    .then_some(columns)
+}
+
+/// The number of leading items of a grid that `grid_window` accepts whose rows reach `room`
+/// points down the grid, at least, ending with a whole row. A row reaches as far as its tallest
+/// item; heights come from earlier passes and count as zero where they may have changed since.
+fn grid_window_end(node: &Node, room: f32, columns: usize) -> usize {
+    let gap = points_at_least(node.style.row_gap);
+    let mut reached = 0.0;
+    let mut start = 0;
+
+    while start < node.children.len() {
+        if reached >= room {
+            return start;
+        }
+        let end = (start + columns).min(node.children.len());
+        let tallest = node
+            .children
+            .range(start..end)
+            .filter(|child| child.measured && !child.numbered)
+            .map(|child| {
+                points_at_least(child.style.margin[TOP])
+                    + child.frame.height
+                    + points_at_least(child.style.margin[BOTTOM])
+            })
+            .fold(0.0, f32::max);
+
+        reached += if start == 0 { 0.0 } else { gap } + tallest;
+        start = end;
+    }
+
+    node.children.len()
+}
+
 /// Decides, top down, which children the next pass lays out. `room` is `None` where everything
 /// must be laid out.
 fn plan_windows(node: &mut Node, room: Option<f32>, width_settled: bool) -> usize {
     let scan = node.child_scan;
-    let room = room.filter(|_| node.table_grid.is_none());
-    let room =
-        room.filter(|_| width_settled && can_leave_out_tail(node, || scan.not_stacking == 0));
+    let room = room.filter(|_| may_leave_out(node));
+    let grid = grid_window(node);
+    let room = room.filter(|_| {
+        width_settled && (grid.is_some() || can_leave_out_tail(node, || scan.not_stacking == 0))
+    });
 
-    node.window_end = match room {
-        Some(room) => window_end(node, room, scan.pinned_end(node.children.len())),
-        None => node.children.len(),
+    node.window_end = match (room, grid) {
+        (Some(room), Some(columns)) => grid_window_end(node, room, columns),
+        (Some(room), None) => window_end(node, room, scan.pinned_end(node.children.len())),
+        (None, _) => node.children.len(),
     };
 
     let laid = Laid::window(node, node.window_end);
@@ -451,7 +537,8 @@ fn plan_windows(node: &mut Node, room: Option<f32>, width_settled: bool) -> usiz
     let mut count = 1;
     let mut visit = |child: &mut Node| {
         let settled = width_is_settled(child, parent);
-        let inner = if child.style.absolute { None } else { room };
+        // A grid item sets the height of its row: it is laid out whole.
+        let inner = if child.style.absolute || grid.is_some() { None } else { room };
         count += plan_windows(child, inner, settled);
     };
 
@@ -470,24 +557,27 @@ fn plan_windows_scanning(
     width_settled: bool,
     plans: &mut Vec<usize>,
 ) {
-    let room = room.filter(|_| node.table_grid.is_none());
+    let room = room.filter(|_| may_leave_out(node));
+    let grid = grid_window(node);
     let room = room.filter(|_| {
         width_settled
-            && can_leave_out_tail(node, || {
-                node.children.iter().all(|child| stacks_plainly(child, &node.style))
-            })
+            && (grid.is_some()
+                || can_leave_out_tail(node, || {
+                    node.children.iter().all(|child| stacks_plainly(child, &node.style))
+                }))
     });
 
     let pinned = node.children.iter().rposition(pinned).map_or(0, |index| index + 1);
-    let end = match room {
-        Some(room) => window_end(node, room, pinned),
-        None => node.children.len(),
+    let end = match (room, grid) {
+        (Some(room), Some(columns)) => grid_window_end(node, room, columns),
+        (Some(room), None) => window_end(node, room, pinned),
+        (None, _) => node.children.len(),
     };
 
     plans.push(end);
 
     for child in Laid::window(node, end).children(node) {
-        let inner = if child.style.absolute { None } else { room };
+        let inner = if child.style.absolute || grid.is_some() { None } else { room };
 
         plan_windows_scanning(child, inner, width_is_settled(child, &node.style), plans);
     }
@@ -557,6 +647,9 @@ struct Pass<'a> {
     /// Whether the pass measures min-content: an automatic table without a width then takes its
     /// narrowest content, as its min-content contribution, instead of its widest.
     min_content: bool,
+    /// Set while adding a child of a CSS grid, and taken by the node it is added for: an
+    /// automatic table there fits its track instead of taking its widest content.
+    grid_item: bool,
 }
 
 /// The children a pass lays out.
@@ -570,6 +663,7 @@ impl<'a> Pass<'a> {
         #[cfg(test)]
         NODES_LAID_OUT.with(|laid| laid.set(laid.get() + 1));
         let slot = self.order.len();
+        let grid_item = std::mem::take(&mut self.grid_item);
 
         self.order.push(NodeId::new(0));
 
@@ -589,8 +683,14 @@ impl<'a> Pass<'a> {
                 && style.size.width == Dimension::auto()
                 && !self.unpinned.is_some_and(|unpinned| std::ptr::eq(unpinned, node))
             {
-                let width = super::table_auto::width(node, table, self.min_content);
-                style.size.width = length(width);
+                if grid_item {
+                    let least = super::table_auto::width(node, table, true);
+                    let most = super::table_auto::width(node, table, false);
+                    super::grid::fit_table(&node.style, least, most, &mut style);
+                } else {
+                    let width = super::table_auto::width(node, table, self.min_content);
+                    style.size.width = length(width);
+                }
             }
             // A box no narrower than its content (`minWidth: "auto"`) would take that from the
             // automatic tables in it at the widest content they are given as their width: it is
@@ -616,6 +716,7 @@ impl<'a> Pass<'a> {
             });
 
             let min_content = self.min_content;
+            let grid = node.style.display == Flow::Grid;
             for child in laid.children(node) {
                 let row = child.kind == Kind::View && child.table_grid.is_none();
                 children.push(match (&shared, &table) {
@@ -637,7 +738,14 @@ impl<'a> Pass<'a> {
                             style.flex_basis = length(least);
                         }
                     })?,
-                    _ => self.add(child, taffy_style(&child.style))?,
+                    _ => {
+                        let mut style = taffy_style(&child.style);
+                        if grid {
+                            super::grid::item(&child.style, &mut style);
+                            self.grid_item = true;
+                        }
+                        self.add(child, style)?
+                    }
                 });
             }
 
@@ -753,6 +861,7 @@ fn measure_width(
         windowed: false,
         unpinned,
         min_content: space == AvailableSpace::MinContent,
+        grid_item: false,
     };
     pass.tree.disable_rounding();
 
@@ -963,9 +1072,14 @@ fn assign(
     page_top: f32,
     reached: &mut Reached,
 ) {
-    let layout = tree.layout(order[*cursor]).expect("every node was laid out");
+    let id = order[*cursor];
+    let layout = tree.layout(id).expect("every node was laid out");
 
     *cursor += 1;
+
+    if node.style.display == Flow::Grid && node.table_grid.is_none() {
+        node.grid_tracks = super::grid::laid_tracks(tree.detailed_layout_info(id));
+    }
 
     node.frame = Frame {
         left: layout.location.x,
@@ -1075,6 +1189,7 @@ fn run_pass(
             windowed,
             unpinned: None,
             min_content: false,
+            grid_item: false,
         };
 
         pass.tree.disable_rounding();
@@ -1216,7 +1331,7 @@ fn layout_remaining_untimed(
 mod tests {
     use serde_json::json;
 
-    use super::{Reach, layout_remaining, plan_windows, run_pass};
+    use super::{Reach, grid_window, layout_remaining, plan_windows, run_pass};
     use crate::layout::tree::build;
     use crate::limits::Limits;
 
@@ -1275,5 +1390,36 @@ mod tests {
         page.children[0].window_end = 10;
 
         assert!(!run_pass(&mut page, 612.0, 792.0, None, true, 1_488.0, planned).expect("layout"));
+    }
+    /// The first child of a page holding `grid`, built.
+    fn built(grid: serde_json::Value) -> crate::layout::tree::Node {
+        let page = json!({ "type": "page", "properties": {}, "children": [grid] });
+        let document = json!({ "type": "document", "properties": {}, "children": [page] });
+        let mut page =
+            build(Some(&document), &LIMITS, None).expect("a valid layout").pages.remove(0);
+
+        page.node.children.remove(0).expect("the grid")
+    }
+
+    #[test]
+    fn only_a_plain_grid_leaves_out_its_tail() {
+        let grid = |properties: serde_json::Value| {
+            let mut properties = properties;
+            properties["style"]["display"] = json!("grid");
+            properties["style"]["gridTemplateColumns"] = json!(["100pt", "100pt"]);
+            json!({ "type": "view", "properties": properties, "children": [] })
+        };
+
+        assert_eq!(grid_window(&built(grid(json!({ "style": {} })))), Some(2));
+        // The same rules as a column's: a node that may not be cut, or edges and gaps that pull
+        // back up, are laid out whole.
+        for properties in [
+            json!({ "wrap": false, "style": {} }),
+            json!({ "style": { "paddingTop": -4 } }),
+            json!({ "style": { "paddingBottom": -4 } }),
+            json!({ "style": { "gap": -4 } }),
+        ] {
+            assert_eq!(grid_window(&built(grid(properties.clone()))), None, "{properties}");
+        }
     }
 }

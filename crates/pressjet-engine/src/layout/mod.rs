@@ -9,6 +9,7 @@ mod factur_x;
 mod fields;
 pub(crate) mod form_appearance;
 mod gradient;
+pub mod grid;
 mod hyphenate;
 mod linebreak;
 mod paged;
@@ -2346,7 +2347,9 @@ mod tests {
     #[test]
     fn every_card_of_an_80_card_grid_keeps_its_two_layer_shadow() {
         // Two columns of cards whose text, and so whose height, varies, with a common two-layer
-        // shadow: masks scaled to their blurs fit them all.
+        // shadow: masks scaled to their blurs fit them all. The cards keep their own heights
+        // (`align-items: start`) rather than stretching to their row's, so that most need masks
+        // of their own, as each did when an HTML grid was compiled to rows of flex boxes.
         let cards: String = (0..80)
             .map(|index| {
                 let text = "lorem ipsum dolor ".repeat(1 + index * 7 % 25);
@@ -2354,7 +2357,7 @@ mod tests {
                 format!("<div class=\"card\"><h3>Item {index}</h3><p>{text}</p></div>")
             })
             .collect();
-        let style = ".grid{display:grid;grid-template-columns:1fr 1fr;gap:16px}\
+        let style = ".grid{display:grid;grid-template-columns:1fr 1fr;gap:16px;align-items:start}\
             .card{background:#fff;border-radius:12px;padding:16px;\
             box-shadow:0 10px 15px -3px rgba(0,0,0,.1), 0 4px 6px -4px rgba(0,0,0,.1)}";
         let html = format!(
@@ -2371,7 +2374,8 @@ mod tests {
         let parsed = lopdf::Document::load_mem(&pdf).expect("a readable PDF");
 
         assert_eq!(shadows_left_out(layout), Vec::new());
-        assert!(masked_images(&pdf) > 20, "{}", masked_images(&pdf));
+        // A pair of masks for each of the ten heights the cards' text gives them.
+        assert!(masked_images(&pdf) >= 20, "{}", masked_images(&pdf));
         assert!(page_count(&pdf) > 4);
         for (number, page) in parsed.get_pages() {
             let content = parsed.get_page_content(page);
@@ -3842,5 +3846,441 @@ mod chromium_parity {
         let error = super::generate(Some(&auto_document(500.0, table)), None, &LIMITS)
             .expect_err("refused");
         assert!(error.contains("/properties/autoTableColumns"), "{error}");
+    }
+
+    /// A text named `id`, 10 pt Helvetica, with `style` added.
+    fn grid_text(id: &str, style: serde_json::Value, text: &str) -> serde_json::Value {
+        let mut properties = json!({
+            "id": id, "style": { "fontFamily": "Helvetica", "fontSize": 10 },
+        });
+        for (key, value) in style.as_object().expect("a style") {
+            properties["style"][key] = value.clone();
+        }
+        json!({ "type": "text", "properties": properties, "children": [text] })
+    }
+
+    /// A grid named `grid` with `style`, `display: "grid"` added, holding `items`.
+    fn grid(style: serde_json::Value, items: Vec<serde_json::Value>) -> serde_json::Value {
+        let mut style = style;
+        style["display"] = json!("grid");
+        json!({ "type": "view", "properties": { "id": "grid", "style": style },
+            "children": items })
+    }
+
+    /// Each named node's left, top, width and height on the first page, and its line widths.
+    fn grid_boxes(
+        layout: &serde_json::Value,
+    ) -> std::collections::HashMap<String, ([f32; 4], Vec<f32>)> {
+        use crate::layout::tree::Node;
+
+        type Found = std::collections::HashMap<String, ([f32; 4], Vec<f32>)>;
+        fn walk(node: &Node, x: f32, y: f32, found: &mut Found) {
+            let (left, top) = (x + node.frame.left, y + node.frame.top);
+            if let Some(id) = &node.anchor {
+                let lines = node.lines.iter().map(|line| line.width).collect();
+                found.insert(
+                    id.to_string(),
+                    ([left, top, node.frame.width, node.frame.height], lines),
+                );
+            }
+            for child in &node.children {
+                walk(child, left, top, found);
+            }
+        }
+
+        let built = super::tree::build(Some(layout), &LIMITS, None).expect("a tree");
+        let pages = super::lay_out(built.pages, &LIMITS).expect("pages").pages;
+        let mut found = Found::new();
+        walk(&pages[0].node, 0.0, 0.0, &mut found);
+        found
+    }
+
+    /// The boxes of `grid` laid out in a box `width` points wide, on an A4 page.
+    fn grid_layout(
+        width: f32,
+        grid: serde_json::Value,
+    ) -> std::collections::HashMap<String, ([f32; 4], Vec<f32>)> {
+        grid_boxes(&auto_document(width, grid))
+    }
+
+    fn near(actual: f32, expected: f32) -> bool {
+        (actual - expected).abs() < 0.01
+    }
+
+    #[test]
+    fn grid_tracks_of_points_fr_and_auto_share_the_width() {
+        let boxes = grid_layout(
+            500.0,
+            grid(
+                json!({ "gridTemplateColumns": ["120pt", "1fr", "auto"] }),
+                vec![
+                    grid_text("a", json!({}), "a"),
+                    grid_text("b", json!({}), "b"),
+                    grid_text("c", json!({}), "auto sized"),
+                ],
+            ),
+        );
+        let (a, b, (c, c_lines)) = (boxes["a"].0, boxes["b"].0, &boxes["c"]);
+
+        assert!(near(a[0], 0.0) && near(a[2], 120.0), "{a:?}");
+        assert_eq!(c_lines.len(), 1, "{c_lines:?}");
+        assert!(near(c[2], c_lines[0]), "the auto track is its max-content: {c:?} {c_lines:?}");
+        assert!(near(b[0], 120.0) && near(b[2], 380.0 - c[2]), "{b:?} {c:?}");
+        assert!(near(c[0], 500.0 - c[2]), "{c:?}");
+        assert!(near(a[1], b[1]) && near(b[1], c[1]));
+    }
+
+    /// A word wider than half of the 100 pt grids below; `overflowWrap: "normal"` keeps it
+    /// whole, as HTML text is.
+    const LONG_WORD: &str = "Supercalifragilisticexpialidocious";
+
+    #[test]
+    fn a_one_fr_track_is_never_narrower_than_its_longest_word() {
+        let boxes = grid_layout(
+            100.0,
+            grid(
+                json!({ "gridTemplateColumns": ["1fr", "1fr"] }),
+                vec![
+                    grid_text("long", json!({ "overflowWrap": "normal" }), LONG_WORD),
+                    grid_text("x", json!({}), "x"),
+                ],
+            ),
+        );
+        let (long, lines) = &boxes["long"];
+
+        assert_eq!(lines.len(), 1, "the word is not cut: {lines:?}");
+        assert!(long[2] >= lines[0] - 0.01, "{long:?} {lines:?}");
+        assert!(long[2] > 50.0, "{long:?}");
+        assert!(near(boxes["x"].0[0], long[2]), "{:?} {long:?}", boxes["x"].0);
+    }
+
+    #[test]
+    fn minmax_zero_lets_the_track_shrink() {
+        let boxes = grid_layout(
+            100.0,
+            grid(
+                json!({ "gridTemplateColumns": ["minmax(0, 1fr)", "minmax(0pt, 1fr)"] }),
+                vec![
+                    grid_text("long", json!({ "overflowWrap": "normal" }), LONG_WORD),
+                    grid_text("x", json!({}), "x"),
+                ],
+            ),
+        );
+
+        assert!(near(boxes["long"].0[2], 50.0), "{:?}", boxes["long"]);
+        assert!(near(boxes["x"].0[0], 50.0) && near(boxes["x"].0[2], 50.0), "{:?}", boxes["x"]);
+    }
+
+    #[test]
+    fn a_grid_item_spans_the_lines_it_names() {
+        let boxes = grid_layout(
+            400.0,
+            grid(
+                json!({ "gridTemplateColumns": ["100pt", "100pt", "100pt", "100pt"],
+                    "gridTemplateRows": ["20pt", "20pt"] }),
+                vec![
+                    grid_text("wide", json!({ "gridColumn": "2 / 4", "gridRow": "span 2" }), "w"),
+                    grid_text("first", json!({}), "f"),
+                    grid_text("last", json!({ "gridColumn": "-2", "gridRow": "2" }), "l"),
+                ],
+            ),
+        );
+        let (wide, first, last) = (boxes["wide"].0, boxes["first"].0, boxes["last"].0);
+
+        assert!(near(wide[0], 100.0) && near(wide[2], 200.0), "{wide:?}");
+        assert!(near(wide[3], 40.0), "{wide:?}");
+        // Sparse auto-placement moves on from the item before: past the wide item, as in CSS.
+        assert!(near(first[0], 300.0) && near(first[1], wide[1]), "{first:?}");
+        assert!(near(last[0], 300.0) && near(last[1], wide[1] + 20.0), "{last:?}");
+    }
+
+    #[test]
+    fn items_past_the_explicit_tracks_get_auto_rows() {
+        let items = (0..5).map(|n| grid_text(&format!("i{n}"), json!({}), "x")).collect();
+        let boxes = grid_layout(
+            200.0,
+            grid(
+                json!({ "gridTemplateColumns": ["100pt", "100pt"], "gridTemplateRows": ["20pt"],
+                    "gridAutoRows": "30pt" }),
+                items,
+            ),
+        );
+        let top = boxes["i0"].0[1];
+
+        assert!(near(boxes["i1"].0[1], top) && near(boxes["i0"].0[3], 20.0));
+        assert!(near(boxes["i2"].0[1], top + 20.0) && near(boxes["i2"].0[3], 30.0));
+        assert!(near(boxes["i3"].0[0], 100.0) && near(boxes["i3"].0[1], top + 20.0));
+        assert!(near(boxes["i4"].0[1], top + 50.0) && near(boxes["i4"].0[3], 30.0));
+        assert!(near(boxes["grid"].0[3], 80.0), "{:?}", boxes["grid"]);
+    }
+
+    #[test]
+    fn dense_flow_fills_earlier_holes() {
+        let boxes = |flow: &str| {
+            grid_layout(
+                300.0,
+                grid(
+                    json!({ "gridTemplateColumns": ["100pt", "100pt", "100pt"],
+                        "gridAutoRows": "20pt", "gridAutoFlow": flow }),
+                    vec![
+                        grid_text("a", json!({}), "a"),
+                        grid_text("b", json!({ "gridColumn": "span 3" }), "b"),
+                        grid_text("c", json!({}), "c"),
+                    ],
+                ),
+            )
+        };
+        let (sparse, dense) = (boxes("row"), boxes("row dense"));
+        let top = dense["a"].0[1];
+
+        assert!(near(sparse["c"].0[1], top + 40.0), "{:?}", sparse["c"]);
+        assert!(near(dense["c"].0[1], top) && near(dense["c"].0[0], 100.0), "{:?}", dense["c"]);
+        assert!(near(dense["b"].0[1], top + 20.0), "{:?}", dense["b"]);
+    }
+
+    #[test]
+    fn grids_place_items_by_lines_and_column_flow() {
+        let placed = grid(
+            json!({ "gridTemplateColumns": ["100pt", "1fr"], "gap": 4 }),
+            vec![
+                grid_text("head", json!({ "gridColumn": "2", "gridRow": "1" }), "Head"),
+                grid_text("main", json!({ "gridColumn": "2", "gridRow": "2" }), "Main"),
+                grid_text("side", json!({ "gridColumn": "1", "gridRow": "1 / 3" }), "Side"),
+            ],
+        );
+        let boxes = grid_layout(300.0, placed);
+        let (head, main, side) = (boxes["head"].0, boxes["main"].0, boxes["side"].0);
+
+        // The side spans both rows beside the head and the main part.
+        assert!(near(head[0] - side[0], 104.0) && near(main[0] - side[0], 104.0));
+        assert!(near(side[1], head[1]) && main[1] > head[1]);
+        assert!(near(side[3], main[1] + main[3] - head[1]), "{side:?} {head:?} {main:?}");
+
+        // Column flow fills each column's rows before the next column.
+        let flowing = grid(
+            json!({ "gridAutoFlow": "column", "gridTemplateRows": ["20pt", "20pt"],
+                "gridTemplateColumns": ["60pt", "60pt"] }),
+            ["A", "B", "C", "D"].iter().map(|id| grid_text(id, json!({}), id)).collect(),
+        );
+        let boxes = grid_layout(300.0, flowing);
+        let at = |id: &str| boxes[id].0;
+        assert!(near(at("A")[0], at("B")[0]) && near(at("B")[1] - at("A")[1], 20.0));
+        assert!(near(at("C")[0] - at("A")[0], 60.0) && near(at("C")[1], at("A")[1]));
+    }
+
+    #[test]
+    fn a_grid_item_that_is_a_table_or_a_grid_takes_its_track_width() {
+        let inner = json!({ "type": "view", "properties": { "id": "inner",
+                "style": { "display": "grid", "gridTemplateColumns": ["1fr", "1fr"] } },
+            "children": [grid_text("left", json!({}), "l"), grid_text("right", json!({}), "r")] });
+        let table = auto_table(
+            "table",
+            vec![auto_row(vec![auto_cell("cell", 0, LONG_CELL), auto_cell("other", 1, "b")])],
+        );
+        let boxes = grid_layout(
+            400.0,
+            grid(json!({ "gridTemplateColumns": ["200pt", "150pt"] }), vec![inner, table]),
+        );
+
+        assert!(near(boxes["inner"].0[2], 200.0), "{:?}", boxes["inner"]);
+        assert!(near(boxes["left"].0[2], 100.0) && near(boxes["right"].0[0], 100.0));
+        assert!(boxes["table"].0[2] <= 150.01, "{:?}", boxes["table"]);
+        assert!(boxes["cell"].1.len() > 1, "the long cell wraps: {:?}", boxes["cell"]);
+    }
+
+    #[test]
+    fn an_automatic_table_in_a_flexible_track_wraps_to_it() {
+        let boxes = |columns: serde_json::Value| {
+            let table = auto_table(
+                "table",
+                vec![auto_row(vec![auto_cell("cell", 0, LONG_CELL), auto_cell("other", 1, "b")])],
+            );
+            grid_layout(
+                200.0,
+                grid(
+                    json!({ "gridTemplateColumns": columns }),
+                    vec![table, grid_text("x", json!({}), "x")],
+                ),
+            )
+        };
+
+        // Two equal shares: the table takes its half and wraps, as in Chromium.
+        let halves = boxes(json!(["1fr", "1fr"]));
+        assert!(near(halves["table"].0[2], 100.0), "{:?}", halves["table"]);
+        assert!(halves["cell"].1.len() > 1, "{:?}", halves["cell"]);
+        assert!(near(halves["x"].0[0], 100.0), "{:?}", halves["x"]);
+
+        // An auto track grows into the free space only, never past the grid.
+        let auto = boxes(json!(["auto", "1fr"]));
+        let (table, x) = (auto["table"].0, auto["x"].0);
+        assert!(table[2] > 150.0 && table[2] < 200.0, "{table:?}");
+        assert!(auto["cell"].1.len() > 1, "{:?}", auto["cell"]);
+        assert!(near(x[0], table[2]) && near(x[0] + x[2], 200.0), "{table:?} {x:?}");
+    }
+
+    #[test]
+    fn an_automatic_table_in_a_track_keeps_its_own_min_width() {
+        let boxes = |min_width: f32| {
+            let mut table = auto_table(
+                "table",
+                vec![auto_row(vec![auto_cell("cell", 0, LONG_CELL), auto_cell("other", 1, "b")])],
+            );
+            table["properties"]["style"]["minWidth"] = json!(min_width);
+            table["properties"]["style"]["padding"] = json!(10);
+            table["properties"]["style"]["borderWidth"] = json!(5);
+            grid_layout(
+                200.0,
+                grid(
+                    json!({ "gridTemplateColumns": ["1fr", "1fr"] }),
+                    vec![table, grid_text("x", json!({}), "x")],
+                ),
+            )
+        };
+
+        // A minimum wider than its narrowest content holds, as CSS's min-width does; one narrower
+        // leaves the table at its narrowest content.
+        let wide = boxes(150.0);
+        assert!(near(wide["table"].0[2], 150.0), "{:?}", wide["table"]);
+        let narrow = boxes(1.0);
+        assert!(near(narrow["table"].0[2], 100.0), "{:?}", narrow["table"]);
+    }
+
+    #[test]
+    fn an_explicit_flex_start_keeps_auto_tracks_at_their_content() {
+        let boxes = |style: serde_json::Value| {
+            grid_layout(
+                300.0,
+                grid(style, vec![grid_text("a", json!({}), "a"), grid_text("b", json!({}), "b")]),
+            )
+        };
+
+        // By default, as CSS's normal, auto tracks stretch to fill the grid.
+        let normal = boxes(json!({ "gridTemplateColumns": ["auto", "auto"] }));
+        assert!(near(normal["a"].0[2], 150.0) && near(normal["b"].0[0], 150.0), "{normal:?}");
+
+        // flex-start packs them at the start, as CSS's start.
+        let start = boxes(
+            json!({ "gridTemplateColumns": ["auto", "auto"], "justifyContent": "flex-start" }),
+        );
+        let (a, lines) = &start["a"];
+        assert!(near(a[2], lines[0]) && near(start["b"].0[0], a[2]), "{start:?}");
+    }
+
+    #[test]
+    fn aspect_ratio_gives_the_missing_side() {
+        let view = json!({ "type": "view", "properties": { "id": "box",
+            "style": { "width": 160, "aspectRatio": 16.0 / 9.0 } }, "children": [] });
+        let boxes = grid_boxes(&auto_document(500.0, view));
+
+        assert!(near(boxes["box"].0[2], 160.0), "{:?}", boxes["box"]);
+        assert!((boxes["box"].0[3] - 90.0).abs() < 0.001, "{:?}", boxes["box"]);
+    }
+
+    #[test]
+    fn aspect_ratio_sizes_a_box_from_a_width_in_percent() {
+        let view = json!({ "type": "view", "properties": { "id": "box",
+            "style": { "width": "50%", "aspectRatio": 2 } }, "children": [] });
+        let boxes = grid_boxes(&auto_document(300.0, view));
+
+        assert!(near(boxes["box"].0[2], 150.0) && near(boxes["box"].0[3], 75.0), "{:?}", boxes);
+    }
+
+    #[test]
+    fn aspect_ratio_other_than_a_positive_number_is_refused() {
+        for ratio in [json!(0), json!(-1), json!("16/9")] {
+            let view = json!({ "type": "view",
+                "properties": { "style": { "aspectRatio": ratio } }, "children": [] });
+            let error =
+                super::generate(Some(&auto_document(500.0, view)), None, &LIMITS).expect_err("no");
+            assert!(error.contains("aspectRatio"), "{error}");
+        }
+    }
+
+    #[test]
+    fn deeply_nested_track_functions_are_refused_without_overflowing() {
+        // Neither bound of minmax() nor the size of fit-content() nests: a track that does is
+        // refused, however deep, and parsing it does not recurse.
+        let deep =
+            |open: &str, depth: usize| format!("{}1pt{}", open.repeat(depth), ")".repeat(depth));
+        for track in [deep("fit-content(", 50_000), deep("minmax(1pt, ", 50_000)] {
+            for (key, value) in [
+                ("gridTemplateColumns", json!([track.clone()])),
+                ("gridAutoRows", json!(track.clone())),
+            ] {
+                let layout = auto_document(500.0, grid(json!({ key: value }), Vec::new()));
+                let error = super::generate(Some(&layout), None, &LIMITS).expect_err("refused");
+                assert!(error.contains(key), "{key}: {error}");
+            }
+            // Reading the track in a thread with a small stack shows the nesting is not followed.
+            let reader = std::thread::Builder::new()
+                .stack_size(128 * 1024)
+                .spawn(move || super::grid::Track::parse(&track).is_none())
+                .expect("a thread");
+            assert!(reader.join().expect("no overflow"));
+        }
+    }
+
+    #[test]
+    fn a_grid_past_its_limits_is_refused() {
+        let tracks = vec![json!("10pt"); 257];
+        for key in ["gridTemplateColumns", "gridTemplateRows"] {
+            let layout = auto_document(500.0, grid(json!({ key: tracks }), Vec::new()));
+            let error = super::generate(Some(&layout), None, &LIMITS).expect_err("refused");
+            assert!(error.contains(key) && error.contains("256"), "{error}");
+        }
+        let fits = auto_document(
+            500.0,
+            grid(json!({ "gridTemplateColumns": vec![json!("1pt"); 256] }), Vec::new()),
+        );
+        super::generate(Some(&fits), None, &LIMITS).expect("256 tracks fit");
+
+        let items = (0..4097)
+            .map(|_| json!({ "type": "view", "properties": {}, "children": [] }))
+            .collect();
+        let layout = auto_document(500.0, grid(json!({ "gridAutoRows": "1pt" }), items));
+        let error = super::generate(Some(&layout), None, &LIMITS).expect_err("refused");
+        assert!(error.contains("4096"), "{error}");
+        let items = (0..4096)
+            .map(|_| json!({ "type": "view", "properties": {}, "children": [] }))
+            .collect();
+        let layout = auto_document(
+            500.0,
+            grid(json!({ "gridTemplateColumns": vec![json!("1pt"); 64] }), items),
+        );
+        super::generate(Some(&layout), None, &LIMITS).expect("4096 items fit");
+
+        for (key, value) in [
+            ("gridTemplateColumns", json!(["1fr", "1 fr"])),
+            ("gridTemplateColumns", json!("1fr 1fr")),
+            ("gridAutoRows", json!("minmax(1fr, 2fr)")),
+            ("gridAutoFlow", json!("diagonal")),
+            ("gridAutoFlow", json!("dense")),
+            ("gridColumn", json!("0")),
+            ("gridRow", json!("span 0")),
+        ] {
+            let layout = auto_document(500.0, grid(json!({ key: value }), Vec::new()));
+            let error = super::generate(Some(&layout), None, &LIMITS).expect_err("refused");
+            assert!(error.contains(key), "{key}: {error}");
+        }
+    }
+
+    #[test]
+    fn an_empty_grid_lays_out() {
+        let boxes = grid_layout(200.0, grid(json!({}), Vec::new()));
+        assert!(near(boxes["grid"].0[2], 200.0) && near(boxes["grid"].0[3], 0.0));
+
+        let boxes =
+            grid_layout(200.0, grid(json!({ "gridTemplateColumns": ["1fr", "1fr"] }), Vec::new()));
+        assert!(near(boxes["grid"].0[3], 0.0), "{:?}", boxes["grid"]);
+
+        // Lines past the explicit tracks make implicit ones.
+        let boxes = grid_layout(
+            200.0,
+            grid(
+                json!({ "gridTemplateColumns": ["50pt", "50pt"], "gridAutoColumns": "20pt" }),
+                vec![grid_text("far", json!({ "gridColumn": "5 / 7", "gridRow": "-4" }), "f")],
+            ),
+        );
+        assert!(near(boxes["far"].0[0], 140.0) && near(boxes["far"].0[2], 40.0), "{boxes:?}");
     }
 }
