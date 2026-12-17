@@ -180,6 +180,66 @@
       "baseline_pdf": "2d666cc04421ff0aac1f35703169085aff9ae63546807aaa08eb3b9c804fb327",
       "reason": "new fixture: CSS gradients, box shadows and inline SVG text through the HTML compiler",
       "tree": "b4aad40f2285f9598e123cfbdae127a100d3dcb2aad54fe269d837a1df69ff77"
+    },
+    "line-height-normal": {
+      "baseline": "7ed026a",
+      "pdf": "f4cffa495c49e2f189de3d052eac9a8d9ed631c59355144cbcc48eb5427ff8b0",
+      "tree": "5bf75c07992070a3a85d0807e5f1b8e5ea5c259030c1fb68beb161c4d4cf3572"
+    },
+    "table-quirks-font": {
+      "baseline": "7ed026a",
+      "pdf": "2d8657e632fbea364ae91f40b73fb2454be444e33d5aff87c75e7ac44684512a",
+      "tree": "4788a596e28cd4b4891da96358f8b0017a69ad6d7d1911f9dc770273e82125ab"
+    },
+    "table-auto-min-max": {
+      "baseline": "7ed026a",
+      "pdf": "0d01a88360439ffd9166fbf0a5678ec00dcda08e76e241cb561e7bc24fb2e10e",
+      "tree": "37946ebc45d0efed604bf35b7b159f326044c10c3fe7dc22d6363ae14c08bac6"
+    },
+    "table-long-cells": {
+      "baseline": "7ed026a",
+      "pdf": "bbf8023be23b0e6033029b0b43cbe2b65c9846554f37d156fa2d208dfea1d3e5",
+      "tree": "d3eadd09a70368fdc07a454956ff538fcf6b5d69d1eb48a1ba198e55ccad34da"
+    },
+    "break-hyphen-digit": {
+      "baseline": "7ed026a",
+      "pdf": "17e3338bc14ac1c4b33775cedc27d70830fbf0a25b0adf8212e85ed0e47c1351",
+      "tree": "fe7b6e0fc55f7c9548f5d0c15ca36eb7484fce8460c9e0d382a64462fb47249d"
+    },
+    "grid-tracks": {
+      "baseline": "7ed026a",
+      "pdf": "1bf790c7ca22b5ed814143e7ae21feb28c9186e029302261453ca5b54b6a738d",
+      "tree": "8ccc5120306a2ac7f4cbce832e36e4366c72ea1ef9b80dc88ca8c6644e066008"
+    },
+    "grid-areas": {
+      "baseline": "7ed026a",
+      "pdf": "d36490c2cae993ed1ce156933421370dd5a35d92f6d0b992f6134cf98d2eb58f",
+      "tree": "ac15ea5ec2ae77fa8c0a00c8b28e5084e8596ec0fd73120c7b917745c0f9389e"
+    },
+    "grid-page-break": {
+      "baseline": "7ed026a",
+      "pdf": "8b08570ff3f65f03a8624e66193e3f66b14c19a9aa9441423c290e4fad134a0a",
+      "tree": "77e928874b5ec2aff1e6bab95c6e8f21ab5d1ce2a41df117ffab5386685797e7"
+    },
+    "float-wrap": {
+      "baseline": "7ed026a",
+      "pdf": "d3267336664b004b559404455ef7a6e9fd80156884a5f173b3734fbb741adffb",
+      "tree": "44a7aba3adb541e0d77bd278e08b15ac77b95c863081c7fceb87d41c48e760f3"
+    },
+    "float-clear": {
+      "baseline": "7ed026a",
+      "pdf": "25bf2d79421c0919fd7395b68ef9c157886f061bedfaf53126184c563db4453c",
+      "tree": "7b175c49c048c42c9b1de774d1df3edfd88d53ea3bac00e7838e5aa88f6ecbe2"
+    },
+    "multicol-balance": {
+      "baseline": "7ed026a",
+      "pdf": "6a1cb673b7da11c67b14137fc4bf949487e12f06225b1f96993fe263efd4b9ff",
+      "tree": "7973d8dfe6b50272b2d85dd4f83d6ed107277f0d24301d4a819393a6f2c8174a"
+    },
+    "multicol-page-break": {
+      "baseline": "7ed026a",
+      "pdf": "617f180948e7adfce761d9b4a25dc1d6ba6164a5db45c4c557683f858b9c7013",
+      "tree": "af7e17c8557c2e01b568798078837b28e5e6791ad1486601c8bd788aa1853c8d"
     }
   }
 }

@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Automatic table widths</title>
+<style>
+@page { size: A4; margin: 15mm; }
+body { font: 11px "Liberation Sans", sans-serif; }
+table { border-collapse: collapse; margin-bottom: 18px; }
+td { border: 1px solid #666; padding: 3px 5px; vertical-align: top; }
+.narrow { width: 300px; }
+</style></head><body>
+<h3>Fits: each column takes its widest content</h3>
+<table><tr><td>Item 1</td><td>Short 1</td><td>7.00</td></tr>
+<tr><td>Item 2</td><td>Supercalifragilisticexpialidocious-reference-code</td><td>14.00</td></tr>
+<tr><td>Item 3</td><td>Short 3</td><td>21.00</td></tr>
+<tr><td>Item 4</td><td>Short 4</td><td>28.00</td></tr>
+<tr><td>Item 5</td><td>Short 5</td><td>35.00</td></tr></table>
+<h3>Short of room: columns shrink toward their narrowest content</h3>
+<table><tr><td>Name 1 layout depends on how each line box is measured, where</td><td>Description 1 how each line box is measured, where words may break, and how blocks share the width of the page. Small differences add up across a</td><td>Note 1 layout depends on how</td></tr>
+<tr><td>Name 2 depends on how each line box is measured, where words</td><td>Description 2 each line box is measured, where words may break, and how blocks share the width of the page. Small differences add up across a document,</td><td>Note 2 depends on how each</td></tr>
+<tr><td>Name 3 on how each line box is measured, where words may</td><td>Description 3 line box is measured, where words may break, and how blocks share the width of the page. Small differences add up across a document, so</td><td>Note 3 on how each line</td></tr>
+<tr><td>Name 4 how each line box is measured, where words may break,</td><td>Description 4 box is measured, where words may break, and how blocks share the width of the page. Small differences add up across a document, so every</td><td>Note 4 how each line box</td></tr></table>
+<h3>A colspan over unequal columns</h3>
+<table><tr><td>Narrow</td><td>A much wider column of text here</td><td>Mid column</td></tr>
+<tr><td colspan="2">Spanning two unequal columns with its own longer content</td><td>Right</td></tr>
+<tr><td>x</td><td>y</td><td>z</td></tr></table>
+<div class="narrow"><table><tr><td>Item 1</td><td>Short 1</td><td>7.00</td></tr>
+<tr><td>Item 2</td><td>Supercalifragilisticexpialidocious-reference-code</td><td>14.00</td></tr>
+<tr><td>Item 3</td><td>Short 3</td><td>21.00</td></tr>
+<tr><td>Item 4</td><td>Short 4</td><td>28.00</td></tr>
+<tr><td>Item 5</td><td>Short 5</td><td>35.00</td></tr></table></div>
+</body></html>

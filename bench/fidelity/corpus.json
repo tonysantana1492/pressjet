@@ -237,6 +237,90 @@
       "path": "bench/fidelity/fixtures/html/shadow-card.html",
       "data": null,
       "chromium": true
+    },
+    {
+      "id": "line-height-normal",
+      "kind": "html",
+      "path": "bench/fidelity/fixtures/html/line-height-normal.html",
+      "data": null,
+      "chromium": true
+    },
+    {
+      "id": "table-quirks-font",
+      "kind": "html",
+      "path": "bench/fidelity/fixtures/html/table-quirks-font.html",
+      "data": null,
+      "chromium": true
+    },
+    {
+      "id": "table-auto-min-max",
+      "kind": "html",
+      "path": "bench/fidelity/fixtures/html/table-auto-min-max.html",
+      "data": null,
+      "chromium": true
+    },
+    {
+      "id": "table-long-cells",
+      "kind": "html",
+      "path": "bench/fidelity/fixtures/html/table-long-cells.html",
+      "data": null,
+      "chromium": true
+    },
+    {
+      "id": "break-hyphen-digit",
+      "kind": "html",
+      "path": "bench/fidelity/fixtures/html/break-hyphen-digit.html",
+      "data": null,
+      "chromium": true
+    },
+    {
+      "id": "grid-tracks",
+      "kind": "html",
+      "path": "bench/fidelity/fixtures/html/grid-tracks.html",
+      "data": null,
+      "chromium": true
+    },
+    {
+      "id": "grid-areas",
+      "kind": "html",
+      "path": "bench/fidelity/fixtures/html/grid-areas.html",
+      "data": null,
+      "chromium": true
+    },
+    {
+      "id": "grid-page-break",
+      "kind": "html",
+      "path": "bench/fidelity/fixtures/html/grid-page-break.html",
+      "data": null,
+      "chromium": true
+    },
+    {
+      "id": "float-wrap",
+      "kind": "html",
+      "path": "bench/fidelity/fixtures/html/float-wrap.html",
+      "data": null,
+      "chromium": true
+    },
+    {
+      "id": "float-clear",
+      "kind": "html",
+      "path": "bench/fidelity/fixtures/html/float-clear.html",
+      "data": null,
+      "chromium": true
+    },
+    {
+      "id": "multicol-balance",
+      "kind": "html",
+      "path": "bench/fidelity/fixtures/html/multicol-balance.html",
+      "data": null,
+      "chromium": true
+    },
+    {
+      "id": "multicol-page-break",
+      "kind": "html",
+      "path": "bench/fidelity/fixtures/html/multicol-page-break.html",
+      "data": null,
+      "chromium": true
     }
   ]
 }

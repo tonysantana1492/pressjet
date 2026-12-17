@@ -608,6 +608,242 @@
       "word_mean_pages": [
         5.5303
       ]
+    },
+    "line-height-normal": {
+      "reference": "9f3414052a17d689f95640ea32b1684fffbb8c72abe77d1d9c56aa54524da7cf",
+      "pages": [
+        6,
+        6
+      ],
+      "text": true,
+      "strict": 0.06538075,
+      "tolerant": 0.05282435,
+      "tolerant_pages": [
+        0.05520272,
+        0.05276609,
+        0.06489636,
+        0.05444785,
+        0.05605182,
+        0.03358123
+      ],
+      "word_delta_pt": "inf",
+      "words_close": 0,
+      "word_mean_pages": [
+        6.7809,
+        7.2147,
+        4.9199,
+        27.8003,
+        24.8703,
+        9.7317
+      ]
+    },
+    "table-quirks-font": {
+      "reference": "67144a570ff156fa57600521bcc71994a356812983c3590e9f4c9475d2526c9a",
+      "pages": [
+        1,
+        1
+      ],
+      "text": false,
+      "strict": 0.06507586,
+      "tolerant": 0.05512444,
+      "tolerant_pages": [
+        0.05512444
+      ],
+      "word_delta_pt": "inf",
+      "words_close": 0,
+      "word_mean_pages": [
+        71.7319
+      ]
+    },
+    "table-auto-min-max": {
+      "reference": "ddeeca87cf0ae1b13df7bbebeb4e9c4062f18619f10a5f40c3b96de3fdae4c19",
+      "pages": [
+        1,
+        1
+      ],
+      "text": true,
+      "strict": 0.09695589,
+      "tolerant": 0.08155585,
+      "tolerant_pages": [
+        0.08155585
+      ],
+      "word_delta_pt": 267.922,
+      "words_close": 0,
+      "word_mean_pages": [
+        28.7328
+      ]
+    },
+    "table-long-cells": {
+      "reference": "c578a118b29378fb386bd45e2ad132c38f9baa19f82330d8dd46e916d3eff503",
+      "pages": [
+        3,
+        3
+      ],
+      "text": false,
+      "strict": 0.13178095,
+      "tolerant": 0.0971186,
+      "tolerant_pages": [
+        0.12501471,
+        0.13172776,
+        0.03461332
+      ],
+      "word_delta_pt": "inf",
+      "words_close": 0,
+      "word_mean_pages": [
+        22.538,
+        14.4527,
+        30.7356
+      ]
+    },
+    "break-hyphen-digit": {
+      "reference": "35371f2e0fa03f279351f7f4528158db2d2937d08bb83fc6b8c1de0156cdc101",
+      "pages": [
+        1,
+        1
+      ],
+      "text": false,
+      "strict": 0.0463487,
+      "tolerant": 0.0392642,
+      "tolerant_pages": [
+        0.0392642
+      ],
+      "word_delta_pt": "inf",
+      "words_close": 0,
+      "word_mean_pages": [
+        12.2386
+      ]
+    },
+    "grid-tracks": {
+      "reference": "cc95cc482e74b73ab6da34cd68e85cd5bad9f61b973fa8ab074bb109483d2599",
+      "pages": [
+        1,
+        1
+      ],
+      "text": false,
+      "strict": 0.03734262,
+      "tolerant": 0.01818867,
+      "tolerant_pages": [
+        0.01818867
+      ],
+      "word_delta_pt": "inf",
+      "words_close": 0,
+      "word_mean_pages": [
+        87.2427
+      ]
+    },
+    "grid-areas": {
+      "reference": "ee674081ec323c25bfda43bca85a26bc8899d7a419f3ee2802687c8798cdb7a1",
+      "pages": [
+        1,
+        1
+      ],
+      "text": false,
+      "strict": 0.14916107,
+      "tolerant": 0.12632252,
+      "tolerant_pages": [
+        0.12632252
+      ],
+      "word_delta_pt": "inf",
+      "words_close": 0,
+      "word_mean_pages": [
+        234.9315
+      ]
+    },
+    "grid-page-break": {
+      "reference": "aa2c369b39f336e54892731792ebee915b860163ecd90bc0f258a97936a57499",
+      "pages": [
+        2,
+        2
+      ],
+      "text": true,
+      "strict": 0.13946792,
+      "tolerant": 0.11706838,
+      "tolerant_pages": [
+        0.17145565,
+        0.06268111
+      ],
+      "word_delta_pt": "inf",
+      "words_close": 0,
+      "word_mean_pages": [
+        8.1664,
+        83.3722
+      ]
+    },
+    "float-wrap": {
+      "reference": "286a3dcb47e7c894da8db4b5454395b5724d29864f5f82446e99a0465c73fd69",
+      "pages": [
+        1,
+        1
+      ],
+      "text": false,
+      "strict": 0.10458735,
+      "tolerant": 0.09278067,
+      "tolerant_pages": [
+        0.09278067
+      ],
+      "word_delta_pt": "inf",
+      "words_close": 0,
+      "word_mean_pages": [
+        209.7545
+      ]
+    },
+    "float-clear": {
+      "reference": "a99fccd9be80e32896bd1ce84c7e2f9d1c607ec50ed1a6d2a2bf8274e6546c3e",
+      "pages": [
+        1,
+        1
+      ],
+      "text": false,
+      "strict": 0.17304666,
+      "tolerant": 0.1299089,
+      "tolerant_pages": [
+        0.1299089
+      ],
+      "word_delta_pt": "inf",
+      "words_close": 0,
+      "word_mean_pages": [
+        216.9963
+      ]
+    },
+    "multicol-balance": {
+      "reference": "b9a3c2b1939fb6808f7a35d9c22a80b08aedd9bd5ebfd6366648ff529230b086",
+      "pages": [
+        1,
+        1
+      ],
+      "text": false,
+      "strict": 0.13737682,
+      "tolerant": 0.11209467,
+      "tolerant_pages": [
+        0.11209467
+      ],
+      "word_delta_pt": "inf",
+      "words_close": 0,
+      "word_mean_pages": [
+        189.962
+      ]
+    },
+    "multicol-page-break": {
+      "reference": "2a3739cb80769702075ceb48f8d04eb15af3fe20fb6740afe94af86b5e6b7f3d",
+      "pages": [
+        4,
+        3
+      ],
+      "text": false,
+      "strict": 0.2356588,
+      "tolerant": 0.19212931,
+      "tolerant_pages": [
+        0.19284828,
+        0.19550778,
+        0.18803187
+      ],
+      "word_delta_pt": "inf",
+      "words_close": 0,
+      "word_mean_pages": [
+        243.7334,
+        257.1835,
+        268.1391
+      ]
     }
   }
 }

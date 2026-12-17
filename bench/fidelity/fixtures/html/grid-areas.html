@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Grid areas</title>
+<style>
+@page { size: A4; margin: 15mm; }
+body { font: 11px "Liberation Serif", serif; }
+.layout { display: grid; grid-template-columns: 140px 1fr; grid-template-rows: auto 1fr auto;
+  grid-template-areas: "head head" "side main" "foot foot"; grid-auto-rows: 40px; gap: 10px; }
+header { grid-area: head; background: #333; color: #fff; padding: 8px; }
+aside { grid-area: side; background: #eee; padding: 6px; }
+main { grid-area: main; }
+footer { grid-area: foot; border-top: 1px solid #999; padding-top: 4px; }
+.media { aspect-ratio: 16 / 9; width: 240px; background: #9ab; }
+.extra { background: #f3e3c3; padding: 4px; }
+</style></head><body>
+<div class="layout">
+<header>Header area</header>
+<aside>Sidebar: depends on how each line box is measured, where words may break, and how blocks share the width of the page. Small differences add up across a document, so every</aside>
+<main><div class="media"></div><p>how each line box is measured, where words may break, and how blocks share the width of the page. Small differences add up across a document, so every paragraph here is long enough to show a drift of a fraction of a point per line. Print layout depends on how each line box is measured, where words may break, and how blocks share the width of the page. Small differences add up across a document, so every paragraph here is long enough to show a drift of a fraction of a point per line. Print layout depends on how each line box is measured, where words may break, and how blocks share the width of the page. Small differences add</p></main>
+<footer>Footer area</footer>
+<div class="extra">Auto row one</div><div class="extra">Auto row two</div>
+</div>
+</body></html>
