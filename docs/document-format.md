@@ -234,8 +234,8 @@ overrides it).
 
 **Layout.** A `view` is a flex container, column by default. `display: "block"` makes it CSS
 block flow instead, where children fill the width and adjoining vertical margins collapse into
-the larger (what an HTML document expects); `display: "grid"` makes it a grid (below). For
-flexbox:
+the larger (what an HTML document expects); `display: "grid"` makes it a grid (below), and
+`display: "flow-root"` block flow that holds its floats (below). For flexbox:
 `flexDirection` (`column`, `row`, `column-reverse`, `row-reverse`), `flexWrap` (`nowrap`, `wrap`,
 `wrap-reverse`), `justifyContent` (`flex-start`, `flex-end`, `center`, `space-between`,
 `space-around`, `space-evenly`), `alignItems` and `alignSelf` (`flex-start`, `flex-end`, `center`,
@@ -262,6 +262,35 @@ keeps the columns' widths on the next page, `break` on an item starts its row on
 and `keepTogether` and `keepWithNext` (on an item, for its row) apply as in a column.
 `aspectRatio`, a number above 0, keeps a box's width over its height when only one of them is
 set: `width: 160` with `aspectRatio: 1.7778` is 90 tall.
+
+**Floats.** `float: "left"` or `"right"` (`"none"` by default) takes a node out of block flow
+and places it against that side of its parent, as CSS 2 floats: as high as it fits, beside the
+floats before it on that side, or below them when it does not fit. A float without a `width`
+is as wide as its content, at most its parent's width; its margins never collapse. A float is
+placed only in block flow: its parent needs `display: "block"` or `"flow-root"`. A page and a
+view are flex containers by default, and a child of a flex or grid container ignores `float`
+(`/v1/check` reports it as `ignored_value`), and so does an absolutely positioned box. `clear` (`"none"`, `"left"`, `"right"`, `"both"`)
+moves a box below the earlier floats of that side. A block view's height leaves out the floats
+in it, which hang below it into what follows; `display: "flow-root"` makes a view block flow
+that holds its floats, grows to their bottom and sits beside the floats around it, as a
+rectangle, as flex, grid, image and barcode boxes do. A text in a float's block formatting
+context, directly or inside block views, keeps its block's full width and wraps its lines
+around every float written before it there: each line is as wide as the room the floats leave
+over its whole height, and a word that does not fit beside a float moves below it. A page with
+floats is laid out again until no line moves, at most 8 times (`/v1/check` reports a page that
+has not settled by then as `unsettled_floats`). A block formatting context holds at most 1000
+floats, counted through the block views in it (floats in a `flow-root` count apart); a document
+with more is refused, as a grid with too many items is. Floats are painted over the backgrounds
+and borders of the block views and texts of their block formatting context, wherever these are
+written, as CSS paints them; text and images keep the order they are written in. A box sized to
+its content, or an automatic table, beside floats is measured as if they were not there. A float never splits across pages,
+as a `wrap: false` box does not: one that does not fit the room left moves to the next page with
+the lines beside it, and one taller than a page, or than the room a repeated `fixed` header
+leaves, overflows it (`outside_page`). Unlike Chromium, the paragraph written after a float
+that dropped below an earlier one moves to the next page whole with it, even its lines above
+the float. The part of a text
+that a page break moves on from beside floats is broken again there, at the width it has on the
+new page, and `orphans` and `widows` count its lines as broken there.
 
 **Box.** `width`, `height`, `minWidth`, `minHeight`, `maxWidth`, `maxHeight`, `padding*`,
 `margin*` (`padding: "8 16"` follows CSS: top/bottom then left/right; `paddingVertical`,

@@ -74,7 +74,7 @@ function document(array $properties, mixed ...$pages): Document
  *     pageReset?: int,
  *     pageGeometry?: list<array{mask: int, width: int|float, height: int|float, padding: array{int|float, int|float, int|float, int|float}}>,
  *     style?: array{
- *         display?: 'flex'|'block'|'grid',
+ *         display?: 'flex'|'block'|'grid'|'flow-root',
  *         boxSizing?: 'border-box'|'content-box',
  *         flex?: int|float|string,
  *         flexDirection?: 'column'|'row'|'column-reverse'|'row-reverse',
@@ -142,6 +142,8 @@ function document(array $properties, mixed ...$pages): Document
  *         backgroundImage?: string,
  *         boxShadow?: string,
  *         position?: 'relative'|'absolute',
+ *         float?: 'none'|'left'|'right',
+ *         clear?: 'none'|'left'|'right'|'both',
  *         zIndex?: int,
  *         borderRadius?: int|float|string,
  *         borderBottomLeftRadius?: int|float|string,
@@ -222,7 +224,7 @@ function field(array $properties): Field
  *
  * @param array{
  *     style?: array{
- *         display?: 'flex'|'block'|'grid',
+ *         display?: 'flex'|'block'|'grid'|'flow-root',
  *         boxSizing?: 'border-box'|'content-box',
  *         flex?: int|float|string,
  *         flexDirection?: 'column'|'row'|'column-reverse'|'row-reverse',
@@ -290,6 +292,8 @@ function field(array $properties): Field
  *         backgroundImage?: string,
  *         boxShadow?: string,
  *         position?: 'relative'|'absolute',
+ *         float?: 'none'|'left'|'right',
+ *         clear?: 'none'|'left'|'right'|'both',
  *         zIndex?: int,
  *         borderRadius?: int|float|string,
  *         borderBottomLeftRadius?: int|float|string,
@@ -370,7 +374,7 @@ function view(array $properties, mixed ...$children): View
  *
  * @param array{
  *     style?: array{
- *         display?: 'flex'|'block'|'grid',
+ *         display?: 'flex'|'block'|'grid'|'flow-root',
  *         boxSizing?: 'border-box'|'content-box',
  *         flex?: int|float|string,
  *         flexDirection?: 'column'|'row'|'column-reverse'|'row-reverse',
@@ -438,6 +442,8 @@ function view(array $properties, mixed ...$children): View
  *         backgroundImage?: string,
  *         boxShadow?: string,
  *         position?: 'relative'|'absolute',
+ *         float?: 'none'|'left'|'right',
+ *         clear?: 'none'|'left'|'right'|'both',
  *         zIndex?: int,
  *         borderRadius?: int|float|string,
  *         borderBottomLeftRadius?: int|float|string,
@@ -513,7 +519,7 @@ function text(array $properties, mixed ...$children): Text
  * the SDK base64-encodes; `src` holds base64 or a `data:` URL, sent unchanged.
  *
  * @param array{
- *     display?: 'flex'|'block'|'grid',
+ *     display?: 'flex'|'block'|'grid'|'flow-root',
  *     boxSizing?: 'border-box'|'content-box',
  *     flex?: int|float|string,
  *     flexDirection?: 'column'|'row'|'column-reverse'|'row-reverse',
@@ -581,6 +587,8 @@ function text(array $properties, mixed ...$children): Text
  *     backgroundImage?: string,
  *     boxShadow?: string,
  *     position?: 'relative'|'absolute',
+ *     float?: 'none'|'left'|'right',
+ *     clear?: 'none'|'left'|'right'|'both',
  *     zIndex?: int,
  *     borderRadius?: int|float|string,
  *     borderBottomLeftRadius?: int|float|string,
@@ -667,7 +675,7 @@ function image(
  *                                                PDF417: 0 to 8. Other formats refuse it.
  * @param int|null $columns PDF417 data columns, 1 to 30.
  * @param array{
- *     display?: 'flex'|'block'|'grid',
+ *     display?: 'flex'|'block'|'grid'|'flow-root',
  *     boxSizing?: 'border-box'|'content-box',
  *     flex?: int|float|string,
  *     flexDirection?: 'column'|'row'|'column-reverse'|'row-reverse',
@@ -735,6 +743,8 @@ function image(
  *     backgroundImage?: string,
  *     boxShadow?: string,
  *     position?: 'relative'|'absolute',
+ *     float?: 'none'|'left'|'right',
+ *     clear?: 'none'|'left'|'right'|'both',
  *     zIndex?: int,
  *     borderRadius?: int|float|string,
  *     borderBottomLeftRadius?: int|float|string,
@@ -819,7 +829,7 @@ function barcode(
  *
  * @param string $src SVG markup, up to 128 KB, in the SVG namespace with a viewBox or dimensions.
  * @param array{
- *     display?: 'flex'|'block'|'grid',
+ *     display?: 'flex'|'block'|'grid'|'flow-root',
  *     boxSizing?: 'border-box'|'content-box',
  *     flex?: int|float|string,
  *     flexDirection?: 'column'|'row'|'column-reverse'|'row-reverse',
@@ -887,6 +897,8 @@ function barcode(
  *     backgroundImage?: string,
  *     boxShadow?: string,
  *     position?: 'relative'|'absolute',
+ *     float?: 'none'|'left'|'right',
+ *     clear?: 'none'|'left'|'right'|'both',
  *     zIndex?: int,
  *     borderRadius?: int|float|string,
  *     borderBottomLeftRadius?: int|float|string,
@@ -974,7 +986,7 @@ function svg(
  * @param iterable<iterable<string|int|float|View|Text|Image|Barcode|Svg|Table|Chart|null>>|null $rows
  *        One cell per column: a string, a number, null for an empty cell, or a node.
  * @param array{
- *     display?: 'flex'|'block'|'grid',
+ *     display?: 'flex'|'block'|'grid'|'flow-root',
  *     boxSizing?: 'border-box'|'content-box',
  *     flex?: int|float|string,
  *     flexDirection?: 'column'|'row'|'column-reverse'|'row-reverse',
@@ -1042,6 +1054,8 @@ function svg(
  *     backgroundImage?: string,
  *     boxShadow?: string,
  *     position?: 'relative'|'absolute',
+ *     float?: 'none'|'left'|'right',
+ *     clear?: 'none'|'left'|'right'|'both',
  *     zIndex?: int,
  *     borderRadius?: int|float|string,
  *     borderWidth?: int|float|string,
@@ -1070,7 +1084,7 @@ function svg(
  *     borderLeftStyle?: 'solid'|'dashed'|'dotted'|'none'|'hidden',
  * }|null $style Styles of the table's view.
  * @param array{
- *     display?: 'flex'|'block'|'grid',
+ *     display?: 'flex'|'block'|'grid'|'flow-root',
  *     boxSizing?: 'border-box'|'content-box',
  *     flex?: int|float|string,
  *     flexDirection?: 'column'|'row'|'column-reverse'|'row-reverse',
@@ -1138,6 +1152,8 @@ function svg(
  *     backgroundImage?: string,
  *     boxShadow?: string,
  *     position?: 'relative'|'absolute',
+ *     float?: 'none'|'left'|'right',
+ *     clear?: 'none'|'left'|'right'|'both',
  *     zIndex?: int,
  *     borderRadius?: int|float|string,
  *     borderBottomLeftRadius?: int|float|string,
@@ -1170,7 +1186,7 @@ function svg(
  *     borderLeftStyle?: 'solid'|'dashed'|'dotted'|'none'|'hidden',
  * }|null $headerStyle Styles of the header row, over its defaults.
  * @param array{
- *     display?: 'flex'|'block'|'grid',
+ *     display?: 'flex'|'block'|'grid'|'flow-root',
  *     boxSizing?: 'border-box'|'content-box',
  *     flex?: int|float|string,
  *     flexDirection?: 'column'|'row'|'column-reverse'|'row-reverse',
@@ -1238,6 +1254,8 @@ function svg(
  *     backgroundImage?: string,
  *     boxShadow?: string,
  *     position?: 'relative'|'absolute',
+ *     float?: 'none'|'left'|'right',
+ *     clear?: 'none'|'left'|'right'|'both',
  *     zIndex?: int,
  *     borderRadius?: int|float|string,
  *     borderBottomLeftRadius?: int|float|string,
@@ -1372,7 +1390,7 @@ function chart(
  * the first page.
  *
  * @param array{
- *     display?: 'flex'|'block'|'grid',
+ *     display?: 'flex'|'block'|'grid'|'flow-root',
  *     boxSizing?: 'border-box'|'content-box',
  *     flex?: int|float|string,
  *     flexDirection?: 'column'|'row'|'column-reverse'|'row-reverse',
@@ -1440,6 +1458,8 @@ function chart(
  *     backgroundImage?: string,
  *     boxShadow?: string,
  *     position?: 'relative'|'absolute',
+ *     float?: 'none'|'left'|'right',
+ *     clear?: 'none'|'left'|'right'|'both',
  *     zIndex?: int,
  *     borderRadius?: int|float|string,
  *     borderBottomLeftRadius?: int|float|string,

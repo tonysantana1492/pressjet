@@ -224,6 +224,8 @@ const STYLE_KEYS: ReadonlySet<string> = new Set<keyof Style>([
   "backgroundImage",
   "boxShadow",
   "position",
+  "float",
+  "clear",
   "zIndex",
   "top",
   "bottom",

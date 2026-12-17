@@ -100,11 +100,12 @@ margin."""
 class Style(TypedDict, total=False):
     """Every style property of ``spec/document.schema.json`` with its allowed values."""
 
-    display: Literal["flex", "block", "grid"]
+    display: Literal["flex", "block", "grid", "flow-root"]
     """``flex`` (the default) lays children out with flexbox, column first; ``block`` stacks
     them as CSS block flow, where adjoining vertical margins collapse; ``grid`` places them on
     the tracks of ``gridTemplateColumns`` and ``gridTemplateRows``, as a CSS grid that breaks
-    across pages between its rows."""
+    across pages between its rows; ``flow-root`` is block flow that holds its floats, grows to
+    their bottom and sits beside the floats around it."""
     boxSizing: Literal["border-box", "content-box"]
     """Whether width and height include padding and border (``border-box``, the default)."""
     flex: float | str
@@ -231,6 +232,12 @@ class Style(TypedDict, total=False):
     shadow past the document's mask budget is left out and reported as ``shadow_budget``. Not
     inherited."""
     position: Literal["relative", "absolute"]
+    float: Literal["none", "left", "right"]
+    """Takes the box out of block flow and places it against that side of its parent, as a CSS
+    float: beside earlier floats, or below them when it does not fit, and as wide as its content
+    without a ``width``. Only a child of a ``block`` or ``flow-root`` view floats."""
+    clear: Literal["none", "left", "right", "both"]
+    """Moves the box below the earlier floats of that side, or of both."""
     zIndex: int
     """The paint order of a positioned box among its siblings: negative under the flow,
     positive over positioned boxes."""

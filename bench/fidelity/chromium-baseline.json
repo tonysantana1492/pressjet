@@ -467,16 +467,16 @@
         1,
         1
       ],
-      "text": false,
-      "strict": 0.08529929,
-      "tolerant": 0.07717122,
+      "text": true,
+      "strict": 0.03023717,
+      "tolerant": 0.02339049,
       "tolerant_pages": [
-        0.07717122
+        0.02339049
       ],
-      "word_delta_pt": "inf",
+      "word_delta_pt": 2.6138,
       "words_close": 0,
       "word_mean_pages": [
-        170.6057
+        2.4749
       ]
     },
     "margin-boxes": {
@@ -526,15 +526,15 @@
         1
       ],
       "text": false,
-      "strict": 0.05044116,
-      "tolerant": 0.04066026,
+      "strict": 0.03335587,
+      "tolerant": 0.02471475,
       "tolerant_pages": [
-        0.04066026
+        0.02471475
       ],
       "word_delta_pt": "inf",
       "words_close": 0,
       "word_mean_pages": [
-        88.1637
+        7.3796
       ]
     },
     "rtl-arabic-hebrew": {
@@ -775,16 +775,16 @@
         1,
         1
       ],
-      "text": false,
-      "strict": 0.10458735,
-      "tolerant": 0.09278067,
+      "text": true,
+      "strict": 0.04720279,
+      "tolerant": 0.03658476,
       "tolerant_pages": [
-        0.09278067
+        0.03658476
       ],
-      "word_delta_pt": "inf",
+      "word_delta_pt": 388.2396,
       "words_close": 0,
       "word_mean_pages": [
-        209.7545
+        3.7422
       ]
     },
     "float-clear": {
@@ -794,15 +794,15 @@
         1
       ],
       "text": false,
-      "strict": 0.17304666,
-      "tolerant": 0.1299089,
+      "strict": 0.03057023,
+      "tolerant": 0.01930751,
       "tolerant_pages": [
-        0.1299089
+        0.01930751
       ],
       "word_delta_pt": "inf",
       "words_close": 0,
       "word_mean_pages": [
-        216.9963
+        1.232
       ]
     },
     "multicol-balance": {

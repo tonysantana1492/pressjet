@@ -285,7 +285,8 @@
           "enum": [
             "block",
             "flex",
-            "grid"
+            "grid",
+            "flow-root"
           ]
         },
         "boxSizing": {
@@ -383,6 +384,19 @@
           "enum": [
             "absolute",
             "relative"
+          ]
+        },
+        "float": {
+          "enum": [
+            "left",
+            "right"
+          ]
+        },
+        "clear": {
+          "enum": [
+            "left",
+            "right",
+            "both"
           ]
         },
         "borderWidth": {

@@ -156,11 +156,11 @@
       "tree": "c34b51f76e1db54595c52e827748f81452e72c8b342c9ef264f62c00e4f9104f"
     },
     "floats": {
-      "baseline": "a3222e9",
-      "pdf": "0eca2724e20c488576b87cc0bb2984d8adc628b18ef120307d5208ea93296377",
-      "baseline_pdf": "0eca2724e20c488576b87cc0bb2984d8adc628b18ef120307d5208ea93296377",
-      "reason": "HTML pixel line metrics: lines round the font's own metrics and baselines snap to whole CSS px, as Chromium does. Chromium tolerant 7.7171% on main -> 7.7178% (pages 1/1->1/1, text differs->differs).",
-      "tree": "fef1d98988dc70f0097fb113509e2ceb8fb0e29337aec4b3cb79ab8be6cf1948"
+      "baseline": "de25457",
+      "pdf": "f5b5af0f5a4397209d4652c21e700684b29edba77b171b542e85d12753ff7f22",
+      "baseline_pdf": "f5b5af0f5a4397209d4652c21e700684b29edba77b171b542e85d12753ff7f22",
+      "reason": "Native CSS floats: the left and right floats sit side by side at the top as in Chromium and the paragraph wraps between them (the emulation stacked both floats above full-width text); the overflow-hidden card now holds its float beside the text, as in Chromium.",
+      "tree": "0c5867aacc38d2b92de314e4f37819e8a83a8d7aae032ddf5a958c3fca4e19b0"
     },
     "margin-boxes": {
       "baseline": "a3222e9",
@@ -177,11 +177,11 @@
       "tree": "ce1d1f262bee3b83c36c18e81abcb744649a9f33ad927e9c3a9415e6b9456ee7"
     },
     "justify-hyphenate": {
-      "baseline": "a3222e9",
-      "pdf": "a60b7f66ec1fdf865638211a774492bbebb5ab05e84d8746a7e63136ce11573b",
-      "baseline_pdf": "a60b7f66ec1fdf865638211a774492bbebb5ab05e84d8746a7e63136ce11573b",
-      "reason": "HTML pixel line metrics: lines round the font's own metrics and baselines snap to whole CSS px, as Chromium does. Chromium tolerant 4.1235% on main -> 4.0660% (pages 1/1->1/1, text differs->differs).",
-      "tree": "f97e606f64cb1124e1d4d73f6ffa509939860e16942d1af0cd7fb66cafe3b52f"
+      "baseline": "de25457",
+      "pdf": "50d126508b5850fa9f513dd25821afffb02111aff1dde8f729f5582eb84b4309",
+      "baseline_pdf": "50d126508b5850fa9f513dd25821afffb02111aff1dde8f729f5582eb84b4309",
+      "reason": "The two-column block is made of floats: the columns now sit side by side as in Chromium (the emulation stacked them), and the paragraphs below follow at Chromium's height.",
+      "tree": "90d81a0820e766a0f01886fdcdaf5892a262e09ad87aa817d35643404415effb"
     },
     "rtl-arabic-hebrew": {
       "baseline": "a3222e9",
@@ -268,18 +268,18 @@
       "tree": "abf03b9bb58507ad2c3034275359298c22822b54801b7747248c40341bd32e7b"
     },
     "float-wrap": {
-      "baseline": "a3222e9",
-      "pdf": "eef4b3a130ce0e1881c834bab7722339daef71404660ba2d3c23dd9071780fd5",
-      "baseline_pdf": "eef4b3a130ce0e1881c834bab7722339daef71404660ba2d3c23dd9071780fd5",
-      "reason": "HTML pixel line metrics: lines round the font's own metrics and baselines snap to whole CSS px, as Chromium does. Chromium tolerant 9.2781% on main -> 9.2704% (pages 1/1->1/1, text differs->differs).",
-      "tree": "d1613d902e91529613762219ba3c6d3b04ce25ca3bec6d8884ea512031d3f95e"
+      "baseline": "de25457",
+      "pdf": "51d52cff0f8beecdcdd45c0e27556e9d7563eb26a7b8b83148fd44874fa201e0",
+      "baseline_pdf": "51d52cff0f8beecdcdd45c0e27556e9d7563eb26a7b8b83148fd44874fa201e0",
+      "reason": "Native CSS floats: text wraps beside Float 1 left and then beside the lower Float 2 right, returning to the full measure below each, as in Chromium (the emulation stacked both floats above the text).",
+      "tree": "1849cf2eaf65fa48ba5390be18503d31d403fea035996c0527c78943c5d9b5ba"
     },
     "float-clear": {
-      "baseline": "a3222e9",
-      "pdf": "92d853215958e36504de1554bf502a676269666ea444a8d9b0bf9326aaf2826e",
-      "baseline_pdf": "92d853215958e36504de1554bf502a676269666ea444a8d9b0bf9326aaf2826e",
-      "reason": "HTML pixel line metrics: lines round the font's own metrics and baselines snap to whole CSS px, as Chromium does. Chromium tolerant 12.9909% on main -> 12.9861% (pages 1/1->1/1, text differs->differs).",
-      "tree": "b012efe5db8838e4c4f9f537f60b86389111f7f1e26640e92baf348ae2190951"
+      "baseline": "de25457",
+      "pdf": "2f8ecf585e166b33202c0bf19a648c49c7fa71a46fe106d9b89fe180ffb1a7e3",
+      "baseline_pdf": "2f8ecf585e166b33202c0bf19a648c49c7fa71a46fe106d9b89fe180ffb1a7e3",
+      "reason": "Native CSS floats and clear: Floats 1-5 line up across the top and Float 5 drops below when the row is full, text flows beside them, clear:left/both move below the floats of that side, Float 6 right sits beside the cleared-left text and the flow-root box sits beside Float 7, as in Chromium (the emulation stacked every float).",
+      "tree": "33b9b84457406c40091b7d44e1a1598e7af8f68920e649a2c71194df72ba4110"
     },
     "multicol-balance": {
       "baseline": "a3222e9",

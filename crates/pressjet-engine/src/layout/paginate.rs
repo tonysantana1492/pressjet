@@ -43,7 +43,7 @@ use crate::layout::style::{
     BOTTOM, BOTTOM_LEFT, BOTTOM_RIGHT, Display, LEFT, Length, RIGHT, Style, TOP, TOP_LEFT,
     TOP_RIGHT,
 };
-use crate::layout::tree::{Kind, Node, PageSource, Renumbered};
+use crate::layout::tree::{Kind, Node, PageSource, Renumbered, no_bands};
 
 /// Keeps a node from being cut by a rounding error.
 const SAFETY_THRESHOLD: f32 = 0.001;
@@ -156,8 +156,45 @@ fn line_break(node: &Node, height: f32, can_move: bool) -> (usize, bool) {
     } else if sliced < orphans || count < orphans + widows {
         if can_move { (0, false) } else { (sliced, true) }
     } else {
-        (sliced.min(count - widows), false)
+        let mut kept = sliced.min(count - widows);
+
+        // The lines that move on from beside floats are broken again, wider: fewer of them may
+        // be left for the next page, so the cut moves up until they are enough.
+        if resumes(node) {
+            while kept > orphans.max(1) && lines_moved(node, kept, widows) < widows {
+                kept -= 1;
+            }
+            if lines_moved(node, kept, widows) < widows {
+                return if can_move { (0, false) } else { (sliced, true) };
+            }
+        }
+
+        (kept, false)
     }
+}
+
+/// Whether the part of a text that a cut moves on is broken again on the next page: the text
+/// went round floats of the layout ([`Node::bands`]), which do not follow it there. A text
+/// with its own `floatExclusion` or `maxLines` keeps its lines, as it always did.
+fn resumes(node: &Node) -> bool {
+    !node.bands.is_empty()
+        && node.line_clamp().is_none()
+        && node.text.as_ref().is_some_and(|text| !text.has_exclusion())
+}
+
+/// How many lines, counted up to `most`, a text cut after `kept` lines takes on the next page. A
+/// part broken again there ([`resumes`]) is counted at full width: the floats it went round stay
+/// on this page.
+fn lines_moved(node: &Node, kept: usize, most: usize) -> usize {
+    let moved = node.lines.len().saturating_sub(kept);
+    let (Some(text), Some(line)) = (node.text.as_ref(), node.lines.get(kept)) else {
+        return moved;
+    };
+    if !resumes(node) {
+        return moved;
+    }
+
+    text.count_lines_from(super::engine::text_width(node), line.glyphs.start, most)
 }
 
 /// The part of a cut node that stays loses its bottom edge; the part that moves loses its top.
@@ -359,8 +396,8 @@ fn plan_split(
                 content_area,
                 &child.children,
                 child.window_end,
-                preceding_flow,
-                content_before,
+                (preceding_flow, content_before),
+                child.style.display,
             );
 
             (Cut::View { available, plan }, false)
@@ -473,8 +510,8 @@ fn plan_grid(
         content_area,
         &grid.children,
         bands[first].end,
-        can_move,
-        content_before,
+        (can_move, content_before),
+        grid.style.display,
     );
     plan.grid_cut =
         Some(GridCut { band_top: top, kept_bottom: None, torn_from: Some(bands[first].start) });
@@ -509,16 +546,23 @@ fn grid_band_cut(grid: &Node, bands: &[Range<usize>], first: usize, band_top: f3
 /// so they move on untouched and reach further than anything the cut compares them with.
 /// `preceding_flow` says whether anything flows on this page before the list, and
 /// `content_before` whether any of it is content that flows: neither `fixed` nor absolute.
+/// `parent` is how the list's parent lays it out, which decides which children are floats.
 fn plan_cut(
     height: f32,
     content_area: f32,
     nodes: &VecDeque<Node>,
     window_end: usize,
-    preceding_flow: bool,
-    content_before: bool,
+    (preceding_flow, content_before): (bool, bool),
+    parent: Display,
 ) -> Plan {
-    let mut plan =
-        plan_fits(height, content_area, nodes, window_end, preceding_flow, content_before);
+    let mut plan = plan_fits(
+        height,
+        content_area,
+        nodes,
+        window_end,
+        (preceding_flow, content_before),
+        parent,
+    );
 
     keep_with_next(&mut plan, nodes, height, content_area, preceding_flow);
 
@@ -619,8 +663,8 @@ fn plan_fits(
     content_area: f32,
     nodes: &VecDeque<Node>,
     window_end: usize,
-    preceding_flow: bool,
-    content_before: bool,
+    (preceding_flow, content_before): (bool, bool),
+    parent: Display,
 ) -> Plan {
     let end = window_end.min(nodes.len());
     let mut plan = Plan::new();
@@ -667,7 +711,13 @@ fn plan_fits(
             continue;
         }
 
-        if node_height > content_area && !child.wrap {
+        // A float that starts the page's flow and does not fit the room under the repeated nodes
+        // would move on to the same room again: it is refused here, as one taller than a page.
+        let float_short = super::float::is_placed(&child.style, parent)
+            && !(preceding_flow || page_has_flow)
+            && height < top + node_height;
+
+        if (node_height > content_area || float_short) && !child.wrap {
             // It can neither be cut nor fit on any page: it stays and overflows. Only the
             // repeated nodes written before it are on this page.
             plan.note(index, Reason::TallerThanPage, remaining, node_height);
@@ -755,7 +805,7 @@ fn plan_fits(
 
             match &cut {
                 Cut::Text { kept } => {
-                    let lines = Some((*kept, child.lines.len() - kept));
+                    let lines = Some((*kept, lines_moved(child, *kept, usize::MAX)));
 
                     plan.note_lines(index, Reason::TextLines, remaining, node_height, lines);
                     if relaxed {
@@ -851,6 +901,16 @@ fn cut_text(mut node: Node, kept: usize) -> (Node, Node) {
     open_top(&mut node);
     node.frame.height -= kept_height;
 
+    // A part moved on from beside floats is broken again from its first glyph, at first beside
+    // no float: the floats it went round stay on this page.
+    staying.resume = None;
+    if resumes(&node) {
+        node.resume = node.lines.get(kept).map(|line| line.glyphs.start);
+        node.bands = no_bands();
+    } else {
+        node.resume = None;
+    }
+
     // The moved lines start again at the top of their box.
     let offset = node.lines.get(kept).map_or(0.0, |line| line.y);
 
@@ -929,6 +989,9 @@ fn cut_view(mut node: Node, available: f32, plan: Plan) -> (Node, Node) {
     }
     staying.child_scan = ChildScan::of(&staying.children, &staying.style);
     node.child_scan = scan;
+    // A float stays whole on one side of the cut. The part that moves on is laid out afresh and
+    // holds what it now holds; the part that stays keeps the layout its cut was planned on.
+    super::float::recount(&mut node);
 
     (staying, node)
 }
@@ -1008,7 +1071,8 @@ fn apply_plan(
             Fate::MovesOn { rearmed } => {
                 if rearmed {
                     child.forced_start = child.page_break;
-                    child.wrap = true;
+                    // A float never splits, also on the page it moved to.
+                    child.wrap = !super::float::is_placed(&child.style, parent.display);
                     child.page_break = false;
                 }
 
@@ -1128,6 +1192,7 @@ fn measure_footnote_area(
     area.fixed = None;
     area.paged_flags = (area.paged_flags & !super::paged::FOOTNOTE_AREA) | FOOTNOTE;
     area.children = notes.into_iter().collect();
+    super::float::recount(&mut area);
     area.window_end = area.children.len();
     area.child_scan = ChildScan::of(&area.children, &area.style);
     layout_page(&mut area, width, height, None)?;
@@ -1180,7 +1245,14 @@ fn plan_with_footnotes(
     // The cut only moves upward. Each retry either reserves room for the retained notes
     // or excludes the first call whose note would overlap its own line.
     for _ in 0..16 {
-        let plan = plan_cut(limit, bottom - top, &page.children, page.window_end, false, false);
+        let plan = plan_cut(
+            limit,
+            bottom - top,
+            &page.children,
+            page.window_end,
+            (false, false),
+            page.style.display,
+        );
         calls.clear();
         seen.clear();
         plan_footnotes(&plan, &page.children, 0.0, &mut seen, &mut calls);
@@ -1373,6 +1445,8 @@ fn paginate_untimed(
             let (width, height) =
                 super::paged::apply_geometry(&mut blank, page_number, base_geometry);
             blank.children.extend(page.children.iter().filter(|child| child.is_fixed()).cloned());
+            // It holds a float only through its fixed children, not those of the page it copies.
+            super::float::recount(&mut blank);
             blank.child_scan = ChildScan::of(&blank.children, &blank.style);
             blank.resolve_page_numbers(page_number, page_number, false);
             layout_page(&mut blank, width, height, Some(height))?;
@@ -1407,7 +1481,15 @@ fn paginate_untimed(
         let (plan, area) = if let Some(template) = &template {
             plan_with_footnotes(&page, width, height, template)?
         } else {
-            (plan_cut(wrap_area, content_area, &page.children, page.window_end, false, false), None)
+            let plan = plan_cut(
+                wrap_area,
+                content_area,
+                &page.children,
+                page.window_end,
+                (false, false),
+                page.style.display,
+            );
+            (plan, None)
         };
         let children = std::mem::take(&mut page.children);
         let (staying, moving, scan) = apply_plan(&page.style, children, page.child_scan, plan);
@@ -1466,6 +1548,7 @@ fn paginate_untimed(
         if !moving.is_empty() && !moving.iter().all(Node::is_fixed) {
             page.children = moving;
             page.child_scan = scan;
+            super::float::recount(&mut page);
             drop_margins_at_cut(&mut page);
             pending = Some(page);
         }
@@ -2292,7 +2375,14 @@ mod tests {
         let whole = pages(vec![paragraph.clone()]);
         let alone = &whole[0].node.children[0];
         let block = alone.text.as_ref().expect("a text block");
-        let all = block.lines(text_width(alone), 0.0, alone.text_align(), alone.text_wrap(), None);
+        let all = block.lines(
+            text_width(alone),
+            0.0,
+            alone.text_align(),
+            alone.text_wrap(),
+            None,
+            &alone.bands,
+        );
         let last = alone.lines.last().expect("the kept lines");
 
         assert!(all.len() > 5);
@@ -2333,6 +2423,7 @@ mod tests {
             first.text_align(),
             first.text_wrap(),
             first.line_clamp(),
+            &first.bands,
         );
 
         assert!(shared.len() > 4);
@@ -2350,6 +2441,7 @@ mod tests {
             copy.text_align(),
             copy.text_wrap(),
             copy.line_clamp(),
+            &copy.bands,
         );
         let kept = staying.lines.len();
 
@@ -3617,5 +3709,339 @@ mod tests {
         assert_eq!(next.children.len(), 2, "{lines:?}");
         assert!(next.children[0].frame.left < next.children[1].frame.left);
         assert!((next.children[0].frame.top - next.children[1].frame.top).abs() < 0.01);
+    }
+
+    /// `children` in a block view named `room`, on a LETTER page with 32 points of padding
+    /// (728 points of content, cut at 760).
+    fn floats_document(children: Vec<Value>) -> Value {
+        let room = node("view", json!({ "id": "room", "style": { "display": "block" } }), children);
+        let page =
+            node("page", json!({ "size": "LETTER", "style": { "padding": 32 } }), vec![room]);
+        node("document", json!({}), vec![page])
+    }
+
+    fn float_pages(children: Vec<Value>) -> Vec<LaidPage> {
+        let document =
+            build(Some(&floats_document(children)), &LIMITS, None).expect("a valid layout");
+        let source = document.pages.into_iter().next().expect("one page");
+
+        paginate(source, 1, LIMITS.maximum_pages).expect("pagination")
+    }
+
+    /// A view named `id` floated with `style`, holding `children`.
+    fn float_view(id: &str, style: Value, children: Vec<Value>) -> Value {
+        node("view", json!({ "id": id, "style": style }), children)
+    }
+
+    /// A text named `id` with `style`.
+    fn named_text(id: &str, style: Value, content: &str) -> Value {
+        let mut style = style;
+        style["fontSize"] = json!(10);
+        node("text", json!({ "id": id, "style": style }), vec![json!(content)])
+    }
+
+    /// Every piece of the node named `id` on a page, with its border box's left and top from
+    /// the page's top left corner.
+    fn pieces<'a>(page: &'a LaidPage, id: &str) -> Vec<(&'a Node, f32, f32)> {
+        fn walk<'a>(
+            node: &'a Node,
+            (x, y): (f32, f32),
+            id: &str,
+            found: &mut Vec<(&'a Node, f32, f32)>,
+        ) {
+            let at = (x + node.frame.left, y + node.frame.top);
+            if node.anchor.as_deref() == Some(id) {
+                found.push((node, at.0, at.1));
+            }
+            for child in &node.children {
+                walk(child, at, id, found);
+            }
+        }
+
+        let mut found = Vec::new();
+        walk(&page.node, (0.0, 0.0), id, &mut found);
+        found
+    }
+
+    fn sentence_text(count: usize) -> String {
+        (0..count)
+            .map(|index| format!("Sentence {index} of a paragraph that wraps the float beside it."))
+            .collect::<Vec<_>>()
+            .join(" ")
+    }
+
+    /// The lines of every piece of text `id`, page by page, as glyph ranges and left edges.
+    fn text_pieces(pages: &[LaidPage], id: &str) -> Vec<Vec<(std::ops::Range<usize>, f32)>> {
+        pages
+            .iter()
+            .map(|page| {
+                pieces(page, id)
+                    .iter()
+                    .flat_map(|(text, _, _)| {
+                        text.lines.iter().map(|line| (line.glyphs.clone(), line.x))
+                    })
+                    .collect()
+            })
+            .collect()
+    }
+
+    /// The lines of all pieces together hold every glyph of the text once, in order.
+    fn assert_whole_text(pages: &[LaidPage], id: &str) {
+        let lines: Vec<_> = text_pieces(pages, id).into_iter().flatten().collect();
+        let glyphs = pages
+            .iter()
+            .flat_map(|page| pieces(page, id))
+            .next()
+            .and_then(|(text, _, _)| text.text.as_ref().map(|block| block.shaped().glyphs.len()))
+            .expect("a text");
+
+        assert_eq!(lines.first().map(|line| line.0.start), Some(0));
+        assert_eq!(lines.last().map(|line| line.0.end), Some(glyphs));
+        for pair in lines.windows(2) {
+            assert_eq!(pair[0].0.end, pair[1].0.start, "{lines:?}");
+        }
+    }
+
+    #[test]
+    fn a_float_moves_to_the_next_page_with_its_anchor_line() {
+        // The float starts 78 points above the cut and is 100 tall.
+        let laid = float_pages(vec![
+            filler(650.0),
+            float_view("float", json!({ "float": "left", "width": 100, "height": 100 }), vec![]),
+            named_text("text", json!({}), &sentence_text(4)),
+        ]);
+
+        assert_eq!(laid.len(), 2);
+        assert!(pieces(&laid[0], "float").is_empty() && pieces(&laid[0], "text").is_empty());
+        let float = pieces(&laid[1], "float");
+        let text = pieces(&laid[1], "text");
+        assert_eq!(float.len(), 1);
+        assert_eq!(float[0].0.frame.height, 100.0);
+        // The line it is anchored to starts beside it, at its top, on the next page.
+        let (paragraph, _, top) = text[0];
+        assert!((top - float[0].2).abs() < 0.01, "{top} {}", float[0].2);
+        assert!((paragraph.lines[0].x - 100.0).abs() < 0.01, "{:?}", paragraph.lines[0].x);
+        assert_whole_text(&laid, "text");
+    }
+
+    #[test]
+    fn a_float_is_never_split() {
+        // A float holding text, taller than the room left on the page but not than a page.
+        let inside = named_text("inside", json!({}), &sentence_text(12));
+        let laid = float_pages(vec![
+            filler(600.0),
+            named_text("before", json!({}), "Before the float."),
+            float_view("float", json!({ "float": "right", "width": 200 }), vec![inside]),
+            named_text("text", json!({}), &sentence_text(30)),
+        ]);
+
+        let floats: Vec<usize> = laid.iter().map(|page| pieces(page, "float").len()).collect();
+        assert_eq!(floats[0], 0, "{floats:?}");
+        assert_eq!(floats.iter().sum::<usize>(), 1, "{floats:?}");
+        assert_eq!(pieces(&laid[0], "before").len(), 1);
+        let float = pieces(&laid[1], "float")[0];
+        let lines = &pieces(&laid[1], "inside")[0].0.lines;
+        assert!(float.0.frame.height > 160.0 && float.0.frame.height < 728.0);
+        assert_whole_text(&laid, "inside");
+        assert!(!lines.is_empty());
+    }
+
+    #[test]
+    fn text_cut_at_a_page_is_full_width_on_the_next_page_when_the_float_stayed() {
+        // The float ends two points above the cut: the line that crosses the cut is beside it.
+        let laid = float_pages(vec![
+            filler(400.0),
+            float_view("float", json!({ "float": "left", "width": 100, "height": 326 }), vec![]),
+            named_text("text", json!({}), &sentence_text(120)),
+        ]);
+        let pieces_of = text_pieces(&laid, "text");
+
+        assert!(laid.len() >= 2);
+        assert_eq!(pieces(&laid[0], "float").len(), 1);
+        assert!(laid[1..].iter().all(|page| pieces(page, "float").is_empty()));
+        // The part on this page goes round the float, to its last line.
+        assert!(pieces_of[0].iter().all(|line| (line.1 - 100.0).abs() < 0.01), "{pieces_of:?}");
+        // The part on the next page is full width.
+        assert!(!pieces_of[1].is_empty());
+        assert!(pieces_of[1].iter().all(|line| line.1.abs() < 0.01), "{pieces_of:?}");
+        let rest = pieces(&laid[1], "text")[0].0;
+        assert!(rest.lines.iter().any(|line| line.width > 420.0), "{:?}", rest.lines);
+        assert_whole_text(&laid, "text");
+        // The room on the next page holds no float any more.
+        assert!(!pieces(&laid[1], "room")[0].0.holds_float);
+    }
+
+    #[test]
+    fn orphans_and_widows_hold_beside_a_float() {
+        // A float wide enough that a line beside it holds a few words: the lines that move on
+        // are fewer once broken again at full width.
+        let style = json!({ "orphans": 3, "widows": 3 });
+        for count in 20..34 {
+            let laid = float_pages(vec![
+                filler(400.0),
+                float_view(
+                    "float",
+                    json!({ "float": "left", "width": 380, "height": 326 }),
+                    vec![],
+                ),
+                named_text("text", style.clone(), &sentence_text(count)),
+            ]);
+            let pieces_of = text_pieces(&laid, "text");
+            if laid.len() < 2 {
+                continue;
+            }
+
+            assert!(pieces_of[0].len() >= 3, "{count}: {pieces_of:?}");
+            assert!(pieces_of[1].len() >= 3, "{count}: {pieces_of:?}");
+            assert!(pieces_of[1].iter().all(|line| line.1.abs() < 0.01), "{count}: {pieces_of:?}");
+            assert_whole_text(&laid, "text");
+        }
+    }
+
+    #[test]
+    fn a_float_taller_than_a_page_is_refused() {
+        let document = floats_document(vec![
+            named_text("before", json!({}), "Before the float."),
+            float_view("float", json!({ "float": "left", "width": 100, "height": 900 }), vec![]),
+            named_text("text", json!({}), &sentence_text(4)),
+        ]);
+        let document_pages = {
+            let built = build(Some(&document), &LIMITS, None).expect("a valid layout");
+            let source = built.pages.into_iter().next().expect("one page");
+            paginate(source, 1, LIMITS.maximum_pages).expect("pagination")
+        };
+        let floats: usize = document_pages.iter().map(|page| pieces(page, "float").len()).sum();
+        assert_eq!(floats, 1);
+
+        let report = crate::layout::check_layout(Some(&document), None, &LIMITS);
+        let refused: Vec<_> = report["diagnostics"]
+            .as_array()
+            .expect("diagnostics")
+            .iter()
+            .filter(|finding| finding["code"] == "outside_page")
+            .collect();
+        assert_eq!(refused.len(), 1, "{report}");
+        assert_eq!(refused[0]["pointer"], json!("/children/0/children/0/children/1"));
+        assert!(refused[0]["fix"].as_str().expect("a fix").contains("cannot be split"));
+    }
+
+    #[test]
+    fn a_tall_float_last_in_a_window_paginates_as_the_whole_column() {
+        // Short paragraphs for several pages, a float taller than a page's content after each
+        // stretch of them: a window may end right after one, with the next paragraph starting
+        // beside it, well above where the float ends.
+        let mut children = Vec::new();
+        for index in 0..240 {
+            children.push(named_text(
+                &format!("p{index}"),
+                json!({}),
+                &format!("Paragraph {index}."),
+            ));
+            if index % 60 == 59 {
+                children.push(float_view(
+                    &format!("f{index}"),
+                    json!({ "float": "right", "width": 120, "height": 700 }),
+                    vec![],
+                ));
+            }
+        }
+        let room = node("view", json!({ "style": { "display": "block" } }), children);
+
+        assert!(same_with_both_reaches(json!({ "padding": 32 }), vec![room]) > 2);
+    }
+
+    #[test]
+    fn the_part_that_stays_is_laid_out_as_its_cut_was_planned() {
+        // Block sections whose margins collapse through their edges while the room holds a
+        // float, then a float that does not fit and moves on: the sections that stay keep the
+        // places the cut was planned on.
+        let mut children: Vec<Value> = (0..20)
+            .map(|index| {
+                node(
+                    "view",
+                    json!({ "id": format!("s{index}"), "style": { "display": "block" } }),
+                    vec![named_text(
+                        &format!("t{index}"),
+                        json!({ "marginTop": 15, "marginBottom": 15 }),
+                        &format!("Section {index}."),
+                    )],
+                )
+            })
+            .collect();
+        children.push(float_view(
+            "float",
+            json!({ "float": "left", "width": 100, "height": 300 }),
+            vec![],
+        ));
+        children.push(named_text("text", json!({}), &sentence_text(4)));
+        let laid = float_pages(children);
+
+        assert_eq!(laid.len(), 2);
+        assert!(pieces(&laid[0], "float").is_empty());
+        for index in 0..20 {
+            let id = format!("s{index}");
+            let found = pieces(&laid[0], &id);
+            assert_eq!(found.len(), 1, "{id}");
+            let (section, _, top) = found[0];
+            assert!(
+                top + section.frame.height <= 760.0,
+                "{id} ends at {}",
+                top + section.frame.height
+            );
+        }
+    }
+
+    #[test]
+    fn a_moved_float_is_not_split_under_a_repeated_header() {
+        // The float fits a page's content, but not the room a repeated header leaves.
+        let header = node("view", json!({ "fixed": true, "style": { "height": 150 } }), vec![]);
+        let inside = (0..66).map(|index| text(&format!("Line {index}"))).collect();
+        let room = node(
+            "view",
+            json!({ "id": "room", "style": { "display": "block" } }),
+            vec![
+                filler(300.0),
+                float_view("float", json!({ "float": "left", "width": 200 }), inside),
+                named_text("text", json!({}), &sentence_text(4)),
+            ],
+        );
+        let page = node(
+            "page",
+            json!({ "size": "LETTER", "style": { "padding": 32 } }),
+            vec![header, room],
+        );
+        let document = node("document", json!({}), vec![page]);
+        let laid = {
+            let built = build(Some(&document), &LIMITS, None).expect("a valid layout");
+            let source = built.pages.into_iter().next().expect("one page");
+            paginate(source, 1, LIMITS.maximum_pages).expect("pagination")
+        };
+
+        let floats: Vec<usize> = laid.iter().map(|page| pieces(page, "float").len()).collect();
+        assert_eq!(floats.iter().sum::<usize>(), 1, "{floats:?}");
+        assert_eq!(floats[0], 0, "{floats:?}");
+        let height = laid
+            .iter()
+            .flat_map(|page| pieces(page, "float"))
+            .next()
+            .expect("a float")
+            .0
+            .frame
+            .height;
+        assert!(height > 578.0 && height < 728.0, "{height}");
+
+        let report = crate::layout::check_layout(Some(&document), None, &LIMITS);
+        let refused: Vec<_> = report["diagnostics"]
+            .as_array()
+            .expect("diagnostics")
+            .iter()
+            .filter(|finding| finding["code"] == "outside_page")
+            .collect();
+        assert!(
+            refused
+                .iter()
+                .any(|finding| finding["pointer"] == json!("/children/0/children/1/children/1")),
+            "{report}"
+        );
     }
 }

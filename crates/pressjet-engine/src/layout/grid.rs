@@ -499,12 +499,17 @@ pub(super) fn place_holder(item: &Node) -> Node {
         shared_column: None,
         auto_table: None,
         has_auto_table: false,
+        holds_float: false,
+        floats_held: 0,
         least_width: None,
         span: 1,
         page_margin: false,
         frame: item.frame,
         lines: super::tree::no_lines(),
         lines_kept: false,
+        resume: None,
+        bands: super::tree::no_bands(),
+        unsettled: false,
         paint_index: item.paint_index,
     }
 }

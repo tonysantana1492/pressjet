@@ -190,6 +190,9 @@ class DiagnosticCode(StrEnum):
     SHADOW_BUDGET = "shadow_budget"
     """Blurred shadows are left out: their masks would pass the document's shadow mask budget even
     at a lower resolution. One finding per document, at the first, with their ``count``."""
+    UNSETTLED_FLOATS = "unsettled_floats"
+    """The lines beside floats still moved when a page's layout passes reached their cap; the last
+    pass is kept. One finding per page, at the first box whose lines had not settled."""
     BARCODE_TOO_SMALL = "barcode_too_small"
     """A barcode's modules are too small to scan reliably."""
     BARCODE_COVERED = "barcode_covered"

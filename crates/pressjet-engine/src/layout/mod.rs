@@ -7,6 +7,7 @@ mod check;
 mod engine;
 mod factur_x;
 mod fields;
+mod float;
 pub(crate) mod form_appearance;
 mod gradient;
 pub mod grid;
@@ -4282,5 +4283,1070 @@ mod chromium_parity {
             ),
         );
         assert!(near(boxes["far"].0[0], 140.0) && near(boxes["far"].0[2], 40.0), "{boxes:?}");
+    }
+
+    /// A view named `id` with `style`.
+    fn floated(id: &str, style: serde_json::Value) -> serde_json::Value {
+        json!({ "type": "view", "properties": { "id": id, "style": style }, "children": [] })
+    }
+
+    /// A view named `id` with `style`, holding `children`.
+    fn holding(
+        id: &str,
+        style: serde_json::Value,
+        children: Vec<serde_json::Value>,
+    ) -> serde_json::Value {
+        json!({ "type": "view", "properties": { "id": id, "style": style }, "children": children })
+    }
+
+    /// `children` in a 500-point block view named `room`, on an A4 page.
+    fn in_block_room(children: Vec<serde_json::Value>) -> serde_json::Value {
+        let room = holding("room", json!({ "display": "block", "width": 500 }), children);
+        let page = json!({ "type": "page", "properties": { "size": "A4" }, "children": [room] });
+        json!({ "type": "document", "properties": {}, "children": [page] })
+    }
+
+    /// Each named node's box from the top left corner of the node named `room`.
+    fn room_boxes(
+        layout: &serde_json::Value,
+    ) -> std::collections::HashMap<String, ([f32; 4], Vec<f32>)> {
+        let mut boxes = grid_boxes(layout);
+        let [x, y, ..] = boxes["room"].0;
+        for (frame, _) in boxes.values_mut() {
+            frame[0] -= x;
+            frame[1] -= y;
+        }
+        boxes
+    }
+
+    const PARAGRAPH: &str = "A paragraph long enough to take several lines of the box it is \
+        laid out in, so that it reaches well past the bottom of the float beside it.";
+
+    #[test]
+    fn floats_stack_from_their_side() {
+        let float = |side: &str| json!({ "float": side, "width": 100, "height": 20 });
+        let layout = in_block_room(vec![
+            floated("a", float("left")),
+            floated("b", float("left")),
+            floated("c", float("right")),
+        ]);
+        let boxes = room_boxes(&layout);
+
+        assert!(near(boxes["a"].0[0], 0.0) && near(boxes["a"].0[1], 0.0), "{boxes:?}");
+        assert!(near(boxes["b"].0[0], 100.0) && near(boxes["b"].0[1], 0.0), "{boxes:?}");
+        assert!(near(boxes["c"].0[0], 400.0) && near(boxes["c"].0[1], 0.0), "{boxes:?}");
+
+        // Read back, the floats are the room's BFC's, in the order written.
+        let built = super::tree::build(Some(&layout), &LIMITS, None).expect("a tree");
+        let pages = super::lay_out(built.pages, &LIMITS).expect("pages").pages;
+        let contexts = super::float::contexts(&pages[0].node);
+        let rect = |side, left: f32| super::float::Floated {
+            side,
+            rect: super::float::Rect { left, top: 0.0, width: 100.0, height: 20.0 },
+        };
+        use super::style::Float;
+        assert_eq!(
+            contexts,
+            vec![super::float::Context {
+                root: "/children/0".into(),
+                floats: vec![
+                    rect(Float::Left, 0.0),
+                    rect(Float::Left, 100.0),
+                    rect(Float::Right, 400.0)
+                ],
+            }]
+        );
+    }
+
+    #[test]
+    fn a_float_that_does_not_fit_drops_below() {
+        let float = |height: f32| json!({ "float": "left", "width": 200, "height": height });
+        let boxes = room_boxes(&in_block_room(vec![
+            floated("a", float(30.0)),
+            floated("b", float(50.0)),
+            floated("c", float(20.0)),
+        ]));
+
+        assert!(near(boxes["b"].0[0], 200.0) && near(boxes["b"].0[1], 0.0), "{boxes:?}");
+        // Not beside `b` at 30, where `a` ends: a later left float stays right of an earlier
+        // one or goes below it.
+        assert!(near(boxes["c"].0[0], 0.0) && near(boxes["c"].0[1], 50.0), "{boxes:?}");
+    }
+
+    #[test]
+    fn clear_moves_a_block_below_the_floats_of_that_side() {
+        let boxes = room_boxes(&in_block_room(vec![
+            floated("left", json!({ "float": "left", "width": 100, "height": 40 })),
+            floated("right", json!({ "float": "right", "width": 100, "height": 80 })),
+            floated("past-left", json!({ "display": "block", "clear": "left", "height": 10 })),
+            floated("past-both", json!({ "display": "block", "clear": "both", "height": 10 })),
+            floated("past-none", json!({ "display": "block", "clear": "none", "height": 10 })),
+        ]));
+
+        assert!(near(boxes["past-left"].0[1], 40.0), "{boxes:?}");
+        assert!(near(boxes["past-both"].0[1], 80.0), "{boxes:?}");
+        assert!(near(boxes["past-none"].0[1], 90.0), "{boxes:?}");
+        // Blocks in the float's BFC keep the full width; only their lines go around floats.
+        assert!(near(boxes["past-left"].0[0], 0.0) && near(boxes["past-left"].0[2], 500.0));
+    }
+
+    #[test]
+    fn a_float_without_a_width_shrinks_to_its_content() {
+        let boxes = room_boxes(&in_block_room(vec![
+            grid_text("text", json!({ "float": "left" }), "Short words"),
+            holding(
+                "view",
+                json!({ "float": "right", "padding": 5 }),
+                vec![grid_text("inner", json!({}), "Other words")],
+            ),
+            grid_text("long", json!({ "float": "left", "clear": "both" }), PARAGRAPH),
+        ]));
+        let (text, text_lines) = &boxes["text"];
+        let (view, inner_lines) = (boxes["view"].0, &boxes["inner"].1);
+
+        assert_eq!(text_lines.len(), 1, "{text_lines:?}");
+        assert!(near(text[2], text_lines[0]) && text[2] < 100.0, "{text:?} {text_lines:?}");
+        assert!(near(view[2], inner_lines[0] + 10.0), "{view:?} {inner_lines:?}");
+        assert!(near(view[0], 500.0 - view[2]), "{view:?}");
+        // At most the container's width: a long float takes the width and wraps.
+        let (long, long_lines) = &boxes["long"];
+        assert!(near(long[2], 500.0) || long[2] < 500.0, "{long:?}");
+        assert!(long_lines.len() > 1, "{long_lines:?}");
+    }
+
+    #[test]
+    fn a_flow_root_box_sits_beside_a_float_and_does_not_wrap_it() {
+        let boxes = room_boxes(&in_block_room(vec![
+            floated("float", json!({ "float": "left", "width": 100, "height": 15 })),
+            holding(
+                "root",
+                json!({ "display": "flow-root" }),
+                vec![grid_text("text", json!({}), PARAGRAPH)],
+            ),
+        ]));
+        let (root, (text, lines)) = (boxes["root"].0, &boxes["text"]);
+
+        assert!(near(root[0], 100.0) && near(root[1], 0.0) && near(root[2], 400.0), "{root:?}");
+        assert!(root[3] > 15.0, "the paragraph reaches past the float: {root:?}");
+        // A rectangle beside the float: every line starts at its left edge, 400 points wide at
+        // most, even below the float.
+        assert!(near(text[0], 100.0) && near(text[2], 400.0), "{text:?}");
+        assert!(lines.len() > 1 && lines.iter().all(|width| *width <= 400.0), "{lines:?}");
+    }
+
+    #[test]
+    fn a_padded_block_beside_a_float_lays_its_text_out_at_its_full_width() {
+        // A text in the float's BFC is as wide as its block, beside the float as below it: only
+        // its lines go around the float.
+        let boxes = room_boxes(&in_block_room(vec![
+            floated("float", json!({ "float": "left", "width": 100, "height": 30 })),
+            holding(
+                "outer",
+                json!({ "display": "block", "padding": 10 }),
+                vec![holding(
+                    "inner",
+                    json!({ "display": "block" }),
+                    vec![grid_text("text", json!({}), PARAGRAPH)],
+                )],
+            ),
+        ]));
+
+        assert!(near(boxes["outer"].0[0], 0.0) && near(boxes["outer"].0[2], 500.0), "{boxes:?}");
+        let text = boxes["text"].0;
+        assert!(near(text[0], 10.0) && near(text[1], 10.0) && near(text[2], 480.0), "{text:?}");
+    }
+
+    #[test]
+    fn the_container_grows_to_hold_its_floats_only_when_it_is_a_flow_root() {
+        let float = || json!({ "float": "left", "width": 100, "height": 60 });
+        let page = json!({ "type": "page",
+            "properties": { "size": "A4", "style": { "display": "block" } },
+            "children": [
+                holding("plain", json!({ "display": "block" }), vec![floated("f1", float())]),
+                holding("root", json!({ "display": "flow-root" }), vec![floated("f2", float())]),
+            ] });
+        let layout = json!({ "type": "document", "properties": {}, "children": [page] });
+        let boxes = grid_boxes(&layout);
+
+        assert!(near(boxes["plain"].0[3], 0.0), "{boxes:?}");
+        assert!(near(boxes["root"].0[3], 60.0), "{boxes:?}");
+        // The flow-root sits beside the float that hangs out of the block above it.
+        assert!(near(boxes["root"].0[0] - boxes["plain"].0[0], 100.0), "{boxes:?}");
+    }
+
+    #[test]
+    fn a_float_in_a_flex_container_is_ignored_and_reported() {
+        let document = |float: Option<&str>| {
+            let mut style = json!({ "width": 100, "height": 20 });
+            if let Some(side) = float {
+                style["float"] = json!(side);
+            }
+            let room = holding(
+                "room",
+                json!({ "width": 500 }),
+                vec![floated("a", style), floated("b", json!({ "height": 20 }))],
+            );
+            let page =
+                json!({ "type": "page", "properties": { "size": "A4" }, "children": [room] });
+            json!({ "type": "document", "properties": {}, "children": [page] })
+        };
+        let floated_layout = document(Some("right"));
+        let plain = grid_boxes(&document(None));
+        let floated_boxes = grid_boxes(&floated_layout);
+
+        for id in ["room", "a", "b"] {
+            assert_eq!(plain[id].0, floated_boxes[id].0, "{id}");
+        }
+        let report = super::check_layout(Some(&floated_layout), None, &LIMITS);
+        let findings = report
+            .get("findings")
+            .or_else(|| report.get("diagnostics"))
+            .and_then(serde_json::Value::as_array)
+            .expect("diagnostics");
+        assert!(
+            findings.iter().any(|finding| finding["code"] == "ignored_value"
+                && finding["pointer"]
+                    == "/children/0/children/0/children/0/properties/style/float"),
+            "{findings:#?}"
+        );
+    }
+
+    #[test]
+    fn an_absolutely_positioned_float_floats_nothing() {
+        // A float that is absolutely positioned is not a float, as in CSS: nothing in its
+        // parent's flow changes, not even how the margins of the blocks beside it collapse.
+        let document = |float: bool| {
+            let mut style = json!({ "position": "absolute", "width": 100, "height": 40 });
+            if float {
+                style["float"] = json!("left");
+            }
+            in_block_room(vec![
+                floated("absolute", style),
+                holding(
+                    "outer",
+                    json!({ "display": "block", "marginTop": 10 }),
+                    vec![floated(
+                        "inner",
+                        json!({ "display": "block", "marginTop": 20,
+                        "height": 10 }),
+                    )],
+                ),
+            ])
+        };
+        let (floated_layout, plain) = (document(true), room_boxes(&document(false)));
+        let floated_boxes = room_boxes(&floated_layout);
+
+        for id in ["absolute", "outer", "inner"] {
+            assert_eq!(plain[id].0, floated_boxes[id].0, "{id}");
+        }
+        let built = super::tree::build(Some(&floated_layout), &LIMITS, None).expect("a tree");
+        let pages = super::lay_out(built.pages, &LIMITS).expect("pages").pages;
+        assert_eq!(super::float::contexts(&pages[0].node), Vec::new());
+        let report = super::check_layout(Some(&floated_layout), None, &LIMITS);
+        let findings = report
+            .get("findings")
+            .or_else(|| report.get("diagnostics"))
+            .and_then(serde_json::Value::as_array)
+            .expect("diagnostics");
+        assert!(
+            findings.iter().any(|finding| finding["code"] == "ignored_value"
+                && finding["pointer"]
+                    == "/children/0/children/0/children/0/properties/style/float"),
+            "{findings:#?}"
+        );
+    }
+
+    #[test]
+    fn bands_take_stacked_floats_on_their_own_side() {
+        use super::float::{Band, Floated, Rect, bands};
+        use super::style::Float;
+
+        let at = |side, left, width| Floated {
+            side,
+            rect: Rect { left, top: 0.0, width, height: 20.0 },
+        };
+        let text = Rect { left: 0.0, top: 0.0, width: 500.0, height: 100.0 };
+        let band = |left, right| Band { top: 0.0, bottom: 20.0, left, right };
+
+        // The second left float reaches past the middle of the text: still on the left.
+        let lefts = [at(Float::Left, 0.0, 200.0), at(Float::Left, 200.0, 200.0)];
+        assert_eq!(bands(&lefts, text), vec![band(400.0, 0.0)]);
+        let rights = [at(Float::Right, 300.0, 200.0), at(Float::Right, 100.0, 200.0)];
+        assert_eq!(bands(&rights, text), vec![band(0.0, 400.0)]);
+    }
+
+    /// A float that ends where the text starts, but for the rounding of the layout's sums (a
+    /// box cleared below a float, then a paragraph), takes nothing from its first line.
+    #[test]
+    fn a_float_that_ends_where_the_text_starts_gives_no_band() {
+        use super::float::{Floated, Rect, bands};
+        use super::style::Float;
+
+        let float = Floated {
+            side: Float::Left,
+            rect: Rect { left: 0.0, top: 62.69, width: 180.5, height: 97.1 },
+        };
+        let top = 62.69_f32 + 97.1 - 0.00001;
+        let text = Rect { left: 0.0, top, width: 480.0, height: f32::INFINITY };
+        assert!(float.rect.top + float.rect.height > text.top);
+        assert_eq!(bands(&[float], text), vec![]);
+        // The same float a little higher than the text still narrows its first line.
+        let text = Rect { top: top - 1.0, ..text };
+        assert_eq!(bands(&[float], text).len(), 1);
+    }
+
+    #[test]
+    fn bands_merge_floats_of_both_sides() {
+        use super::float::{Band, Floated, Rect, bands};
+        use super::style::Float;
+
+        let left = Floated {
+            side: Float::Left,
+            rect: Rect { left: 0.0, top: 0.0, width: 100.0, height: 60.0 },
+        };
+        let right = Floated {
+            side: Float::Right,
+            rect: Rect { left: 420.0, top: 30.0, width: 80.0, height: 60.0 },
+        };
+        let text = Rect { left: 0.0, top: 0.0, width: 500.0, height: f32::INFINITY };
+        let band = |top, bottom, left, right| Band { top, bottom, left, right };
+
+        assert_eq!(
+            bands(&[left, right], text),
+            vec![
+                band(0.0, 30.0, 100.0, 0.0),
+                band(30.0, 60.0, 100.0, 80.0),
+                band(60.0, 90.0, 0.0, 80.0)
+            ]
+        );
+        // In the text's coordinates, and merged where two floats of a side leave the same inset.
+        let lower = Floated {
+            side: Float::Left,
+            rect: Rect { left: 0.0, top: 60.0, width: 100.0, height: 20.0 },
+        };
+        let text = Rect { left: 0.0, top: 10.0, width: 500.0, height: 200.0 };
+        assert_eq!(bands(&[left, lower], text), vec![band(0.0, 70.0, 100.0, 0.0)]);
+        assert_eq!(bands(&[left], Rect { top: 60.0, ..text }), Vec::new());
+    }
+
+    /// Each named text's lines, as left, top and width from the top left corner of the node
+    /// named `room`, on the first page.
+    fn room_lines(layout: &serde_json::Value) -> std::collections::HashMap<String, Vec<[f32; 3]>> {
+        use crate::layout::tree::Node;
+
+        type Found = std::collections::HashMap<String, Vec<[f32; 3]>>;
+        fn walk(node: &Node, x: f32, y: f32, found: &mut Found) {
+            let (left, top) = (x + node.frame.left, y + node.frame.top);
+            if let Some(id) = &node.anchor {
+                let (inner_left, inner_top) = (
+                    left + node.frame.border[3] + node.frame.padding[3],
+                    top + node.frame.border[0] + node.frame.padding[0],
+                );
+                let lines = node
+                    .lines
+                    .iter()
+                    .map(|line| [inner_left + line.x, inner_top + line.y, line.width])
+                    .collect();
+                found.insert(id.to_string(), lines);
+            }
+            for child in &node.children {
+                walk(child, left, top, found);
+            }
+        }
+
+        let room = grid_boxes(layout)["room"].0;
+        let built = super::tree::build(Some(layout), &LIMITS, None).expect("a tree");
+        let pages = super::lay_out(built.pages, &LIMITS).expect("pages").pages;
+        let mut found = Found::new();
+        walk(&pages[0].node, -room[0], -room[1], &mut found);
+        found
+    }
+
+    /// A left float 100 points wide and 40 tall and a right one 80 wide and 60 tall, then
+    /// `text` wrapped in `wrap`.
+    fn beside_two_floats(
+        text: serde_json::Value,
+        wrap: impl Fn(serde_json::Value) -> serde_json::Value,
+    ) -> serde_json::Value {
+        in_block_room(vec![
+            floated("left", json!({ "float": "left", "width": 100, "height": 40 })),
+            floated("right", json!({ "float": "right", "width": 80, "height": 60 })),
+            wrap(text),
+        ])
+    }
+
+    fn long_paragraph() -> String {
+        [PARAGRAPH; 6].join(" ")
+    }
+
+    #[test]
+    fn text_wraps_a_float_of_its_container() {
+        let layout =
+            beside_two_floats(grid_text("text", json!({}), &long_paragraph()), |text| text);
+        super::engine::FLOAT_PASSES.set(0);
+        let lines = &room_lines(&layout)["text"];
+        // Pass 1 at full width, pass 2 beside the floats, which nothing moved.
+        assert_eq!(super::engine::FLOAT_PASSES.get(), 2);
+
+        let beside_both: Vec<_> = lines.iter().filter(|line| line[1] < 40.0).collect();
+        let beside_right: Vec<_> =
+            lines.iter().filter(|line| line[1] >= 40.0 && line[1] < 60.0).collect();
+        let below: Vec<_> = lines.iter().filter(|line| line[1] >= 60.0).collect();
+        assert!(
+            beside_both.len() >= 2 && !beside_right.is_empty() && !below.is_empty(),
+            "{lines:?}"
+        );
+        assert!(
+            beside_both.iter().all(|line| near(line[0], 100.0) && line[2] <= 320.01),
+            "{lines:?}"
+        );
+        assert!(
+            beside_right.iter().all(|line| near(line[0], 0.0) && line[2] <= 420.01),
+            "{lines:?}"
+        );
+        assert!(below.iter().all(|line| near(line[0], 0.0)), "{lines:?}");
+        assert!(below.iter().any(|line| line[2] > 420.01), "{lines:?}");
+
+        // Laid out again as it is, the page settles in one pass: its texts keep their bands.
+        let built = super::tree::build(Some(&layout), &LIMITS, None).expect("a tree");
+        let mut pages = super::lay_out(built.pages, &LIMITS).expect("pages").pages;
+        let page = &mut pages[0];
+        super::engine::FLOAT_PASSES.set(0);
+        super::engine::layout_page(&mut page.node, page.width, page.height, Some(page.height))
+            .expect("layout");
+        assert_eq!(super::engine::FLOAT_PASSES.get(), 1);
+    }
+
+    #[test]
+    fn text_two_blocks_deep_wraps_the_same() {
+        let direct =
+            beside_two_floats(grid_text("text", json!({}), &long_paragraph()), |text| text);
+        let nested = beside_two_floats(grid_text("text", json!({}), &long_paragraph()), |text| {
+            holding(
+                "outer",
+                json!({ "display": "block" }),
+                vec![holding("inner", json!({ "display": "block" }), vec![text])],
+            )
+        });
+
+        let lines = room_lines(&direct)["text"].clone();
+        assert!(lines.iter().any(|line| near(line[0], 100.0)), "{lines:?}");
+        assert_eq!(room_lines(&nested)["text"], lines);
+    }
+
+    #[test]
+    fn the_paragraph_after_wraps_what_is_left_of_a_tall_float() {
+        let layout = in_block_room(vec![
+            floated("float", json!({ "float": "left", "width": 100, "height": 120 })),
+            grid_text("first", json!({}), PARAGRAPH),
+            grid_text("second", json!({}), &[PARAGRAPH; 12].join(" ")),
+        ]);
+        let boxes = room_boxes(&layout);
+        let all = room_lines(&layout);
+        let (first, second) = (&all["first"], &all["second"]);
+
+        assert!(first.iter().all(|line| near(line[0], 100.0)), "{first:?}");
+        // The first paragraph ends beside the float; the second starts there too.
+        assert!(boxes["first"].0[3] < 120.0 && near(boxes["second"].0[1], boxes["first"].0[3]));
+        let beside: Vec<_> = second.iter().filter(|line| line[1] < 120.0).collect();
+        let below: Vec<_> = second.iter().filter(|line| line[1] >= 120.0).collect();
+        assert!(!beside.is_empty() && !below.is_empty(), "{second:?}");
+        assert!(beside.iter().all(|line| near(line[0], 100.0) && line[2] <= 400.01), "{second:?}");
+        assert!(below.iter().all(|line| near(line[0], 0.0)), "{second:?}");
+        assert!(below.iter().any(|line| line[2] > 400.01), "{second:?}");
+    }
+
+    /// Staggered floats (a wide short one, and a narrow tall one below it), then a flow-root
+    /// holding a right float and a paragraph that wraps it.
+    fn flow_root_beside_staggered_floats() -> serde_json::Value {
+        in_block_room(vec![
+            floated("wide", json!({ "float": "left", "width": 150, "height": 30 })),
+            floated(
+                "tall",
+                json!({ "float": "left", "clear": "left", "width": 50, "height": 100 }),
+            ),
+            holding(
+                "root",
+                json!({ "display": "flow-root" }),
+                vec![
+                    floated("inner", json!({ "float": "right", "width": 80, "height": 40 })),
+                    grid_text("text", json!({}), &long_paragraph()),
+                ],
+            ),
+        ])
+    }
+
+    #[test]
+    fn a_flow_root_beside_staggered_floats_settles_below_the_cap() {
+        let layout = flow_root_beside_staggered_floats();
+        super::engine::FLOAT_PASSES.set(0);
+        let boxes = room_boxes(&layout);
+        let passes = super::engine::FLOAT_PASSES.get();
+        let lines = &room_lines(&layout)["text"];
+        let root = boxes["root"].0;
+
+        assert!((2..super::engine::MAXIMUM_FLOAT_PASSES).contains(&passes), "{passes} passes");
+        // The flow-root sits beside both floats, as narrow as the room beside the wider one.
+        assert!(near(root[0], 150.0) && near(root[2], 350.0) && root[3] > 100.0, "{root:?}");
+        // Its paragraph wraps its own right float, not the floats outside it.
+        let beside: Vec<_> = lines.iter().filter(|line| line[1] < 40.0).collect();
+        assert!(!beside.is_empty(), "{lines:?}");
+        assert!(beside.iter().all(|line| near(line[0], 150.0) && line[2] <= 270.01), "{lines:?}");
+        assert!(lines.iter().any(|line| line[1] >= 40.0 && line[2] > 270.01), "{lines:?}");
+
+        let report = super::check_layout(Some(&layout), None, &LIMITS);
+        let codes: Vec<_> = report["diagnostics"]
+            .as_array()
+            .expect("diagnostics")
+            .iter()
+            .map(|finding| finding["code"].clone())
+            .collect();
+        assert!(!codes.contains(&json!("unsettled_floats")), "{report}");
+    }
+
+    #[test]
+    fn a_page_whose_floats_do_not_settle_keeps_its_last_pass_and_says_so() {
+        // No document found yet keeps moving for eight passes, so the cap is lowered to one: the
+        // first pass, at full width, is the last.
+        let layout = flow_root_beside_staggered_floats();
+        super::engine::FLOAT_PASS_CAP.set(Some(1));
+        let report = super::check_layout(Some(&layout), None, &LIMITS);
+        let lines = room_lines(&layout);
+        let first = super::generate(Some(&layout), None, &LIMITS).expect("a PDF");
+        let second = super::generate(Some(&layout), None, &LIMITS).expect("a PDF");
+        super::engine::FLOAT_PASS_CAP.set(None);
+
+        assert!(first == second, "the same input renders the same bytes");
+        // The text was measured at full width and left that way.
+        assert!(lines["text"].iter().all(|line| near(line[0], 150.0)), "{lines:?}");
+        let unsettled: Vec<_> = report["diagnostics"]
+            .as_array()
+            .expect("diagnostics")
+            .iter()
+            .filter(|finding| finding["code"] == "unsettled_floats")
+            .collect();
+        assert_eq!(unsettled.len(), 1, "{report}");
+        // The flow-root's BFC did not settle; the room's, outside it, holds no text.
+        let root = "/children/0/children/0/children/2";
+        assert_eq!(unsettled[0]["pointer"], json!(root));
+        let message = unsettled[0]["message"].as_str().expect("a message");
+        assert!(message.ends_with(&format!(": {root}")), "{message}");
+        assert_eq!(unsettled[0]["page"], json!(1));
+        assert_eq!(unsettled[0]["severity"], json!("warning"));
+    }
+
+    /// The HTML of the three float special cases the compiler had before native floats (the
+    /// tests they were deleted with): the same pages and the same text, row by row, as those cases
+    /// gave (rendered with the phase 2 binary).
+    #[test]
+    fn the_old_float_cases_give_the_same_pages() {
+        const PNG: &str = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4z9AAAAOBAYCirZaBAAAAAElFTkSuQmCC";
+        // A right float beside an image in a fixed print box.
+        let row = format!(
+            "<style>header {{ position: fixed; top: 10pt; width: 100% }}
+                aside {{ float: right }} img {{ height: 20pt }}</style>
+             <header><img src='data:image/png;base64,{PNG}' alt='Logo' width='40'>
+             <aside><h3>Order details</h3>Acme</aside></header>"
+        );
+        // Two opposing floats in a container that clears them.
+        let pair = "<style>
+                header::after { content: ''; display: table; clear: both; }
+                .logo { margin-bottom: 30px; }
+                .left { float: left; width: 55%; margin-right: 5%; }
+                .right { float: right; width: 40%; text-align: right; }
+             </style>
+             <header><div class='logo'></div>
+             <div class='left'>Customer</div> <div class='right'>Seller</div></header>";
+        // A sized float followed by a paragraph.
+        let paragraph = |side| {
+            format!(
+                "<div><div style='float:{side}; width:48pt; height:31pt; background:red'></div>
+                 <p style='margin:0'>The first lines share space with the float.</p></div>"
+            )
+        };
+        let paragraph = [paragraph("left"), paragraph("right")];
+        assert_eq!(pages(&row), [["Order details", "Acme"]]);
+        assert_eq!(pages(pair), [["Customer | Seller"]]);
+        for html in &paragraph {
+            assert_eq!(pages(html), [["The first lines share space with the float."]]);
+        }
+        // Each is laid out with native floats now.
+        for html in [row.as_str(), pair, &paragraph[0], &paragraph[1]] {
+            let body = compiled(html).body.to_string();
+            assert!(!body.contains("floatExclusion"), "{body}");
+            assert!(body.contains("\"float\""), "{body}");
+        }
+    }
+
+    /// The corpus fixtures that hold a float once the compiler maps CSS floats (all kept in the
+    /// repository, so a plain `cargo test` meets each of them).
+    const FLOATING: [&str; 4] = ["justify-hyphenate", "floats", "float-wrap", "float-clear"];
+
+    /// Lays out every fixture of `bench/fidelity/corpus.json` that holds no float and requires
+    /// that each node got the Taffy style phase 2 gave it, field for field. The fixtures the
+    /// corpus builds (`@build/`) are read from `PRESSJET_CORPUS_BUILD`, the output directory of
+    /// `bench/fidelity/build_corpus.py`, when it is set. Without it, as in CI's plain
+    /// `cargo test`, only the fixtures kept in the repository are checked (every `json`,
+    /// `template` and `html` fixture whose path does not start with `@build/`), and the test
+    /// requires exactly those; run it with the variable set for all of them, as each phase's
+    /// gate does.
+    #[test]
+    fn taffy_styles_without_floats_are_phase_two_s_field_for_field() {
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let corpus: serde_json::Value = serde_json::from_str(
+            &std::fs::read_to_string(root.join("bench/fidelity/corpus.json")).expect("the corpus"),
+        )
+        .expect("JSON");
+        let built = std::env::var_os("PRESSJET_CORPUS_BUILD").map(std::path::PathBuf::from);
+        let limits = Limits {
+            maximum_pages: 100_000,
+            maximum_pixels: u64::MAX,
+            maximum_nodes: usize::MAX,
+            maximum_response_bytes: usize::MAX,
+        };
+        let read = |path: &str| match path.strip_prefix("@build/") {
+            Some(name) => built.as_ref().map(|dir| dir.join(name)),
+            None => Some(root.join(path)),
+        };
+        let mut checked = 0;
+        let mut floating = 0;
+
+        for fixture in corpus["fixtures"].as_array().expect("fixtures") {
+            let id = fixture["id"].as_str().expect("an id");
+            let Some(path) = read(fixture["path"].as_str().expect("a path")) else { continue };
+            let text = std::fs::read_to_string(&path).expect("a fixture");
+            let (layout, fonts) = match fixture["kind"].as_str() {
+                Some("json") => {
+                    // A document, or a request holding one as its `layout`.
+                    let value: serde_json::Value = serde_json::from_str(&text).expect("JSON");
+                    match value.get("layout") {
+                        Some(layout) => (layout.clone(), value.get("fonts").cloned()),
+                        None => (value, None),
+                    }
+                }
+                Some("template") => {
+                    let data = read(fixture["data"].as_str().expect("data")).expect("data");
+                    let data = std::fs::read_to_string(data).expect("data");
+                    let template = serde_json::from_str(&text).expect("JSON");
+                    let data = serde_json::from_str(&data).expect("JSON");
+                    (crate::template::expand_template(&template, &data).expect("expanded"), None)
+                }
+                _ => {
+                    let compiled = compiled(&text);
+                    (compiled.body["layout"].clone(), compiled.body.get("fonts").cloned())
+                }
+            };
+            // The fixtures written to test floats, and one whose columns are floats, are the only
+            // ones that hold one; the gate is for all the others.
+            let floats = layout.to_string().contains("\"float\"");
+            assert_eq!(floats, FLOATING.contains(&id), "{id} holds a float: {floats}");
+            if floats {
+                floating += 1;
+                continue;
+            }
+
+            super::float::APPLIED.set(Some(Default::default()));
+            let pdf = super::generate(Some(&layout), fonts.as_ref(), &limits);
+            let applied = super::float::APPLIED.take().expect("recorded");
+
+            pdf.unwrap_or_else(|error| panic!("{id}: {error}"));
+            assert!(applied.calls > 0, "{id}");
+            assert!(applied.changed.is_empty(), "{id}: nodes {:?}", applied.changed);
+            checked += 1;
+        }
+
+        let fixtures = corpus["fixtures"].as_array().expect("fixtures");
+        let all = fixtures.len();
+        let in_repo = fixtures
+            .iter()
+            .filter(|fixture| {
+                !fixture["path"].as_str().is_some_and(|path| path.starts_with("@build/"))
+            })
+            .count();
+        let expected = if built.is_some() { all } else { in_repo };
+        assert_eq!(floating, FLOATING.len(), "the fixtures with floats");
+        assert_eq!(checked + floating, expected, "{checked} of {all} fixtures");
+        eprintln!("taffy styles checked for {checked} of {all} fixtures ({floating} with floats)");
+    }
+
+    /// Floats of staggered heights side by side, and texts beside them: the bands of each text
+    /// are found in one sweep over the floats, so twice the floats take about twice the work,
+    /// not four times.
+    #[test]
+    fn the_bands_of_many_floats_take_work_in_proportion_to_them() {
+        let work = |count: usize| {
+            let floats = (0..count).map(|index| {
+                let height = 20.0 + (index % 97) as f64 * 0.5 + index as f64 * 0.01;
+                json!({ "type": "view", "properties": { "style": {
+                    "float": "left", "width": 0.2, "height": height } }, "children": [] })
+            });
+            let texts = (0..10).map(|_| {
+                json!({ "type": "text", "properties": {}, "children": ["Short words beside."] })
+            });
+            let layout = in_block_room(floats.chain(texts).collect());
+            let before = super::float::BAND_STEPS.get();
+            super::generate(Some(&layout), None, &LIMITS).expect("a PDF");
+            super::float::BAND_STEPS.get() - before
+        };
+        let (single, double) = (work(500), work(1000));
+
+        eprintln!("band steps: {single} for 500 floats, {double} for 1000");
+        assert!(double * 10 < single * 25, "{single} steps for 500 floats, {double} for 1000");
+    }
+
+    /// The sweep finds the same bands, bit for bit, as looking at every float for each stretch
+    /// between two edges did; and reading them from the first band that reaches a line, the same
+    /// insets and edges as reading them all.
+    #[test]
+    fn bands_found_in_a_sweep_equal_those_found_stretch_by_stretch() {
+        use super::float::{Band, Floated, Rect, bands, combine, insets, next_edge};
+        use super::style::Float;
+
+        fn stretch_by_stretch(floats: &[Floated], text: Rect) -> Vec<Band> {
+            let bottom = if text.height.is_finite() { text.height } else { f32::INFINITY };
+            let over: Vec<(Float, Rect)> = floats
+                .iter()
+                .map(|float| (float.side, Rect { top: float.rect.top - text.top, ..float.rect }))
+                .filter(|(side, float)| {
+                    *side != Float::None
+                        && float.top + float.height > 0.01
+                        && float.top < bottom - 0.01
+                        && float.width > 0.0
+                })
+                .collect();
+            let mut edges: Vec<f32> = over
+                .iter()
+                .flat_map(|(_, float)| [float.top.max(0.0), (float.top + float.height).min(bottom)])
+                .collect();
+            edges.sort_by(f32::total_cmp);
+            edges.dedup();
+            let mut found: Vec<Band> = Vec::new();
+            for pair in edges.windows(2) {
+                let (top, end) = (pair[0], pair[1]);
+                let (mut left, mut right) = (0.0_f32, 0.0_f32);
+                for (side, float) in over
+                    .iter()
+                    .filter(|(_, float)| float.top <= top && float.top + float.height >= end)
+                {
+                    if *side == Float::Left {
+                        left = left.max(float.left + float.width - text.left);
+                    } else {
+                        right = right.max(text.left + text.width - float.left);
+                    }
+                }
+                if left <= 0.0 && right <= 0.0 {
+                    continue;
+                }
+                match found.last_mut() {
+                    Some(last)
+                        if last.bottom == top && last.left == left && last.right == right =>
+                    {
+                        last.bottom = end;
+                    }
+                    _ => found.push(Band { top, bottom: end, left, right }),
+                }
+            }
+            found
+        }
+
+        let mut seed = 0x2545_f491_u32;
+        let mut next = |range: f32| {
+            seed ^= seed << 13;
+            seed ^= seed >> 17;
+            seed ^= seed << 5;
+            (seed % 10_000) as f32 / 10_000.0 * range
+        };
+        for round in 0..300 {
+            let count = 1 + round % 40;
+            let floats: Vec<Floated> = (0..count)
+                .map(|_| Floated {
+                    side: [Float::Left, Float::Right, Float::None][(next(3.0) as usize).min(2)],
+                    rect: Rect {
+                        left: next(400.0) - 50.0,
+                        top: (next(60.0) as i32 * 5) as f32 - 40.0,
+                        width: next(200.0),
+                        height: (next(30.0) as i32 * 5) as f32,
+                    },
+                })
+                .collect();
+            let height = if round % 3 == 0 { f32::INFINITY } else { next(300.0) };
+            let text = Rect { left: next(50.0), top: next(40.0), width: 300.0, height };
+            let found = bands(&floats, text);
+            assert_eq!(found, stretch_by_stretch(&floats, text), "round {round}");
+
+            for _ in 0..20 {
+                let (top, line) = (next(320.0) - 10.0, next(40.0));
+                let expected = found
+                    .iter()
+                    .take_while(|band| band.top < top + line || band.top <= top)
+                    .filter(|band| band.bottom > top)
+                    .fold((0.0_f32, 0.0_f32), |(l, r), band| (l.max(band.left), r.max(band.right)));
+                assert_eq!(insets(&found, top, line), expected, "round {round} at {top}");
+                let edge = found
+                    .iter()
+                    .flat_map(|band| [band.top, band.bottom])
+                    .filter(|edge| *edge > top)
+                    .reduce(f32::min);
+                assert_eq!(next_edge(&found, top), edge, "round {round} at {top}");
+            }
+
+            let other = bands(&floats[..count / 2], Rect { top: text.top + 7.0, ..text });
+            let together = combine(&found, &other);
+            let mut edges: Vec<f32> =
+                found.iter().chain(&other).flat_map(|band| [band.top, band.bottom]).collect();
+            edges.sort_by(f32::total_cmp);
+            edges.dedup();
+            let mut expected: Vec<Band> = Vec::new();
+            for pair in edges.windows(2) {
+                let (top, end) = (pair[0], pair[1]);
+                let (left, right) = found
+                    .iter()
+                    .chain(&other)
+                    .filter(|band| band.top <= top && band.bottom >= end)
+                    .fold((0.0_f32, 0.0_f32), |(l, r), band| (l.max(band.left), r.max(band.right)));
+                if left <= 0.0 && right <= 0.0 {
+                    continue;
+                }
+                match expected.last_mut() {
+                    Some(last)
+                        if last.bottom == top && last.left == left && last.right == right =>
+                    {
+                        last.bottom = end;
+                    }
+                    _ => expected.push(Band { top, bottom: end, left, right }),
+                }
+            }
+            assert_eq!(together, expected, "round {round}");
+        }
+    }
+
+    /// A formatting context holds at most 1000 floats, counted through the plain blocks in it;
+    /// one with more is refused where it is built, as a grid with too many items is. Floats in
+    /// formatting contexts of their own count apart.
+    #[test]
+    fn a_formatting_context_holds_at_most_a_thousand_floats() {
+        let float = || {
+            json!({ "type": "view", "properties": { "style": {
+                "float": "left", "width": 0.1, "height": 1 } }, "children": [] })
+        };
+        let floats = |count: usize| (0..count).map(|_| float()).collect::<Vec<_>>();
+        let block = |id: &str, display: &str, count: usize| {
+            holding(id, json!({ "display": display }), floats(count))
+        };
+
+        let layout = in_block_room(vec![block("a", "block", 600), block("b", "block", 401)]);
+        let error = super::generate(Some(&layout), None, &LIMITS).expect_err("refused");
+        assert!(error.contains("at most 1000 floats"), "{error}");
+        let report = super::check_layout(Some(&layout), None, &LIMITS);
+        let findings = report
+            .get("findings")
+            .or_else(|| report.get("diagnostics"))
+            .and_then(serde_json::Value::as_array)
+            .expect("diagnostics");
+        assert!(
+            findings.iter().any(|finding| finding["code"] == "invalid_document"
+                && finding["message"].as_str().is_some_and(|m| m.contains("1000 floats"))),
+            "{findings:#?}"
+        );
+
+        let layout = in_block_room(vec![block("a", "block", 600), block("b", "block", 400)]);
+        super::generate(Some(&layout), None, &LIMITS).expect("1000 floats fit");
+        // Three thousand floats, a thousand in each flow-root.
+        let layout = in_block_room(vec![
+            block("a", "flow-root", 1000),
+            block("b", "flow-root", 1000),
+            block("c", "flow-root", 1000),
+        ]);
+        super::generate(Some(&layout), None, &LIMITS).expect("a thousand in each context");
+    }
+
+    /// The fills (`rg`, as hex) and text objects (`BT`, as `text`) of `pdf`'s first page, in the
+    /// order they are drawn, a run of text objects as one.
+    fn paint_order(pdf: &[u8]) -> Vec<String> {
+        let document = Document::load_mem(pdf).expect("a PDF");
+        let content = document.get_page_content(document.get_pages()[&1]);
+        let content = lopdf::content::Content::decode(&content).expect("operations");
+        let mut order: Vec<String> = Vec::new();
+        for operation in &content.operations {
+            let entry = match operation.operator.as_str() {
+                "rg" => operation
+                    .operands
+                    .iter()
+                    .map(|operand| {
+                        format!("{:02x}", (operand.as_float().unwrap_or(0.0) * 255.0).round() as u8)
+                    })
+                    .collect(),
+                "BT" => "text".to_owned(),
+                _ => continue,
+            };
+            if order.last() != Some(&entry) {
+                order.push(entry);
+            }
+        }
+        order
+    }
+
+    /// CSS 2 Appendix E: the backgrounds of the in-flow blocks of a formatting context are
+    /// painted before its floats (step 4 before step 5), however deep the blocks are and wherever
+    /// they are written; text keeps the order it was written in, in the content and in the tags.
+    #[test]
+    fn a_float_paints_over_the_backgrounds_of_the_blocks_beside_it() {
+        let html = "<html lang='en'><title>Paint order</title><style>
+                @page { size: 400pt 400pt; margin: 20pt } body { margin: 0 } p, h1 { margin: 0 }
+             </style><h1>Paint order</h1>
+             <div style='float:left; width:100pt; height:150pt; background:#ff0000'>Float words</div>
+             <p style='background:#00ff00'>First paragraph beside the float.</p>
+             <div style='background:#0000ff; padding:4pt'>
+             <p style='background:#ffff00'>Nested paragraph.</p></div></html>";
+        let colors = ["ff0000", "00ff00", "0000ff", "ffff00", "text"];
+
+        for profile in ["standard", "pdf-ua-1"] {
+            let request = json!({ "version": 1, "html": html, "profile": profile });
+            let compiled = pressjet_html::compile(
+                request.as_object().expect("request"),
+                &crate::font_families(),
+            )
+            .expect("compiled");
+            let pdf =
+                super::generate(compiled.body.get("layout"), compiled.body.get("fonts"), &LIMITS)
+                    .expect("a PDF");
+            let mut order = paint_order(&pdf);
+            order.retain(|entry| colors.contains(&entry.as_str()));
+            order.dedup();
+            // The blocks' backgrounds, in the order written, before the heading's text; then the
+            // float, and the text of the float and of both paragraphs.
+            assert_eq!(
+                order,
+                ["00ff00", "0000ff", "ffff00", "text", "ff0000", "text"],
+                "{profile}"
+            );
+
+            let text = Document::load_mem(&pdf).expect("a PDF").extract_text(&[1]).expect("text");
+            let at = |words: &str| text.find(words).unwrap_or_else(|| panic!("{words}: {text}"));
+            assert!(
+                at("Float words") < at("First paragraph") && at("First paragraph") < at("Nested"),
+                "{profile}: {text}"
+            );
+        }
+    }
+
+    /// A blank page added to start a fragment on its side holds only the page's fixed children:
+    /// whether it holds a float is counted from them, not from the page it was copied from.
+    #[test]
+    fn a_blank_page_holds_no_float_of_the_page_it_was_copied_from() {
+        let layout = |side: &str| {
+            let float = || {
+                json!({ "type": "view", "properties": { "style": {
+                "float": side, "width": 50, "height": 20 } }, "children": [] })
+            };
+            let header = holding(
+                "head",
+                json!({ "display": "block" }),
+                vec![floated("mark", json!({ "display": "block", "marginTop": 20, "height": 10 }))],
+            );
+            let mut header = header;
+            header["properties"]["fixed"] = json!(true);
+            let chapter = json!({ "type": "view",
+                "properties": { "break": true, "breakSide": "right", "style": { "display": "block" } },
+                "children": [grid_text("three", json!({}), "Page three."), float()] });
+            let page = json!({ "type": "page",
+                "properties": { "size": "A4", "style": { "display": "block" } },
+                "children": [header, float(), grid_text("one", json!({}), "Page one."), chapter] });
+            json!({ "type": "document", "properties": {}, "children": [page] })
+        };
+        let boxes = |layout: &serde_json::Value| {
+            let built = super::tree::build(Some(layout), &LIMITS, None).expect("a tree");
+            let pages = super::lay_out(built.pages, &LIMITS).expect("pages").pages;
+            assert_eq!(pages.len(), 3);
+            let blank = &pages[1].node;
+            let head = blank
+                .children
+                .iter()
+                .find(|child| child.anchor.as_deref() == Some("head"))
+                .expect("the header on the blank page");
+            (head.frame.top, head.children[0].frame.top)
+        };
+
+        assert_eq!(boxes(&layout("left")), boxes(&layout("none")));
+    }
+
+    /// A running element that holds a float is copied into its margin box on every page: the
+    /// margin box's formatting context holds that float, and the text beside it wraps it.
+    #[test]
+    fn a_running_element_s_float_is_wrapped_in_its_margin_box() {
+        let margin = json!({ "type": "view",
+            "properties": { "fixed": true, "runningContent": ["head", "first"],
+                "style": { "position": "absolute", "top": 10, "left": 20, "width": 300,
+                           "display": "block" } },
+            "children": [] });
+        let artwork = holding(
+            "artwork",
+            json!({ "display": "block" }),
+            vec![
+                floated("logo", json!({ "float": "left", "width": 50, "height": 20 })),
+                grid_text("head", json!({}), &format!("{PARAGRAPH} {PARAGRAPH}")),
+            ],
+        );
+        let running = json!({ "type": "view", "properties": { "runningName": "head" }, "children": [artwork] });
+        let page = json!({ "type": "page",
+            "properties": { "size": "A4", "style": { "display": "block" } },
+            "children": [margin, running, grid_text("body", json!({}), "Body.")] });
+        let layout = json!({ "type": "document", "properties": {}, "children": [page] });
+
+        let built = super::tree::build(Some(&layout), &LIMITS, None).expect("a tree");
+        let pages = super::lay_out(built.pages, &LIMITS).expect("pages").pages;
+        fn widths(node: &super::tree::Node, found: &mut Vec<(f32, f32)>) {
+            if node.anchor.as_deref() == Some("head") {
+                found.extend(node.lines.iter().map(|line| (line.inset, line.width)));
+            }
+            for child in &node.children {
+                widths(child, found);
+            }
+        }
+        let mut found = Vec::new();
+        widths(&pages[0].node, &mut found);
+
+        // The lines beside the float go round it (as an inset from the text box's edge), and
+        // those below it take the margin box's full width.
+        assert!(found.first().is_some_and(|line| line.0 >= 50.0), "{found:?}");
+        assert!(found.iter().any(|line| line.0 == 0.0 && line.1 > 255.0), "{found:?}");
+    }
+
+    /// A float's margins never collapse (CSS 2 §8.3.1): a float first in a block with a top
+    /// margin, in a formatting context that holds floats, keeps its own margin inside the
+    /// block's.
+    #[test]
+    fn a_float_s_margins_never_collapse() {
+        let layout = in_block_room(vec![holding(
+            "outer",
+            json!({ "display": "block", "marginTop": 10 }),
+            vec![
+                floated(
+                    "float",
+                    json!({ "float": "left", "marginTop": 10, "width": 50, "height": 20 }),
+                ),
+                grid_text("text", json!({}), "Text beside the float."),
+            ],
+        )]);
+        let boxes = room_boxes(&layout);
+
+        assert!(near(boxes["outer"].0[1], 10.0), "{boxes:?}");
+        assert!(near(boxes["float"].0[1], 20.0), "{boxes:?}");
+        assert!(near(boxes["text"].0[1], 10.0), "{boxes:?}");
+    }
+
+    /// The compiler writes each element's own margins, and the engine collapses those of a block
+    /// and its first child once beside a float, as Chromium does: not twice.
+    #[test]
+    fn compiled_margins_beside_a_float_collapse_once() {
+        let html = "<style>@page { size: 400pt 400pt; margin: 0 } body { margin: 0 }</style>
+             <div style='float:right; width:50pt; height:10pt'></div>
+             <div style='margin-top:20pt'><p id='p' style='margin:20pt 0 0'>Text</p></div>
+             <p id='after' style='margin:0'>After.</p>";
+        let compiled = compiled(html);
+        let boxes = grid_boxes(&compiled.body["layout"]);
+
+        assert!(near(boxes["p"].0[1], 20.0), "{boxes:?}");
+        assert!(boxes["after"].0[1] < 50.0, "{boxes:?}");
     }
 }

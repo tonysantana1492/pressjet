@@ -233,6 +233,10 @@ const (
 	// document's shadow mask budget even at a lower resolution: one finding per document, at
 	// the first, with their Count.
 	DiagnosticShadowBudget = "shadow_budget"
+	// DiagnosticUnsettledFloats is lines beside floats that still moved when a page's layout
+	// passes reached their cap; the last pass is kept. One finding per page, at the first box
+	// whose lines had not settled.
+	DiagnosticUnsettledFloats = "unsettled_floats"
 	// DiagnosticBarcodeTooSmall is a barcode whose modules are drawn too narrow to scan reliably.
 	DiagnosticBarcodeTooSmall = "barcode_too_small"
 	// DiagnosticBarcodeCovered is a barcode that other content paints over.
