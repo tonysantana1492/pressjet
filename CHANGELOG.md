@@ -25,7 +25,8 @@ All notable changes are listed here. The format follows
   group of rows that a span joins made its own columns as wide as its own longest word. With
   `autoTableColumns` on the table, its `tableColumns` groups take weighted columns from the
   content of the whole table. Such a table floats, and sits in a flex container, as wide as its
-  content. A table that states `width: auto` no longer runs past the page.
+  content. A table that states `width: auto` no longer runs past the page. A form control whose
+  width is a percentage gives its column the width of a control without one.
 - HTML tables break across pages as Chromium breaks them: `<tfoot>` rows repeat under the last
   row on every page, through the new view property `repeatAtFoot`, which leaves room for them
   at each page break; and a `<thead>` is no longer left alone at the foot of a page, the first

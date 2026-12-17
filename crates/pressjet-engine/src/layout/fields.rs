@@ -88,6 +88,18 @@ fn field_label(value: &Value) -> Option<&str> {
 }
 
 impl Field {
+    /// The narrowest or widest content of a field whose width is a `share` of its table cell.
+    /// The share says nothing while the columns are measured, so the field asks for the width
+    /// the HTML compiler gives a control without one, and for no less than a widget needs.
+    pub(super) fn content_width(&self, share: f32, least: bool) -> f32 {
+        let own = match self.kind {
+            Kind::Checkbox { .. } | Kind::Radio { .. } => 18.0,
+            _ => 180.0,
+        };
+
+        if least { (12.0 / share.max(f32::EPSILON)).min(own) } else { own }
+    }
+
     pub(super) fn parse(properties: &Map<String, Value>) -> Result<Self, &'static str> {
         let name = properties
             .get("name")
