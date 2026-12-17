@@ -24,7 +24,7 @@ use serde_json::Value;
 
 use super::engine::{ChildScan, Page};
 use super::paginate;
-use super::style::{Border, DEFAULT_FONT_SIZE, Display, LEFT, RIGHT, Style};
+use super::style::{Border, DEFAULT_FONT_SIZE, Display, LEFT, RIGHT, Style, TOP};
 use super::tree::{Frame, Kind, Node};
 
 /// The most columns a view has, whether its `count` names them or its `width` fits them.
@@ -290,7 +290,7 @@ pub(super) fn used_in(view: &Node, columns: &Columns) -> (usize, f32, f32) {
     used(columns, width, view.style.font_size.unwrap_or(DEFAULT_FONT_SIZE))
 }
 
-/// The most times balancing cuts the content, at most, to find the columns' height.
+/// How many times balancing cuts the content, at most, to find the height of the columns.
 const MAXIMUM_CUTS: usize = 12;
 /// How close to the lowest height that holds the content balancing stops, in points.
 pub(super) const PRECISION: f32 = 0.5;
@@ -306,6 +306,8 @@ const LOWEST_COLUMN: f32 = 0.75;
 const FURTHEST_OVERFLOW: f32 = 14_400.0;
 /// How many columns past the last there are, at most, however narrow.
 const MAXIMUM_OVERFLOW: f32 = 1_000.0;
+/// How many nodes the cuts of the columns past the last look at, at most.
+const MAXIMUM_WALK: usize = 1_000_000;
 
 /// The content of a columns view as one block view of its own, which every layout of the view
 /// starts from: the view's children, taken from it, in block flow whatever the view's display,
@@ -614,8 +616,9 @@ pub(super) struct Filled {
 /// All the columns of content that no page cuts, filled as [`fill`] does, with the nodes copied
 /// into them. What the first `count` cannot hold goes on in more columns past the last, as
 /// Chromium lets it overflow, each `pitch` points right of the one before. Where no page reaches
-/// any more ([`FURTHEST_OVERFLOW`]), one last column holds all that is left, so that a tall box
-/// in very low columns does not become thousands of pieces that nobody can see.
+/// any more ([`FURTHEST_OVERFLOW`]), or after enough cuts ([`MAXIMUM_WALK`]), one last column holds
+/// all that is left, so that a tall box in very low columns does not become thousands of pieces
+/// that nobody can see.
 pub(super) fn fill_all(
     content: Node,
     count: usize,
@@ -627,6 +630,7 @@ pub(super) fn fill_all(
     let Filled { mut pieces, rest, mut charge, .. } = fill(content, count, room, copies);
     if let Some(more) = rest {
         let overflow = (FURTHEST_OVERFLOW / pitch).ceil().clamp(1.0, MAXIMUM_OVERFLOW) as usize;
+        let overflow = overflow.min((MAXIMUM_WALK / nodes(&more)).max(1));
         let more = fill(more, overflow, room, copies);
 
         pieces.extend(more.pieces);
@@ -700,13 +704,15 @@ pub(super) fn fill(content: Node, count: usize, room: Room, copies: &Rc<Copies>)
     // itself, 2; or as if no page held its first block, 3. A plan that gets no further gives way
     // to the next.
     let mut pass = 0;
+    let in_order = paginate::in_order(&content);
     let mut rest = Some(content).filter(|flow| paginate::holds_content(&flow.children));
 
     while pieces.len() < count {
         let Some(mut flow) = rest.take() else { break };
         let plan = |height: f32, page: f32, waits: bool| {
             let (children, end) = (&flow.children, flow.window_end);
-            let above = paginate::Above { flow: waits, in_columns: true, ..Default::default() };
+            let above =
+                paginate::Above { flow: waits, in_columns: true, in_order, ..Default::default() };
             let mut plan =
                 paginate::plan_cut(height, page, children, end, above, flow.style.display);
             plan.keep_absolute_with(children, || false);
@@ -895,16 +901,19 @@ fn trim(node: &mut Node) {
     node.children.iter_mut().filter(|child| !child.children.is_empty()).for_each(trim);
 }
 
-/// Places the pieces side by side, from the left of the columns' content box: each in its
-/// column `width` points wide, `gap` points from the one before.
-pub(super) fn place(pieces: Vec<Node>, width: f32, gap: f32) -> Vec<Node> {
+/// Places the pieces side by side in the content box of their view, whose frame is `view`: each
+/// in its column `width` points wide, `gap` points from the one before.
+pub(super) fn place(view: &Frame, pieces: Vec<Node>, width: f32, gap: f32) -> VecDeque<Node> {
+    let left = view.padding[LEFT] + view.border[LEFT];
+    let top = view.padding[TOP] + view.border[TOP];
+
     pieces
         .into_iter()
         .enumerate()
         .map(|(index, mut piece)| {
             trim(&mut piece);
-            piece.frame.left = index as f32 * (width + gap);
-            piece.frame.top = 0.0;
+            piece.frame.left = index as f32 * (width + gap) + left;
+            piece.frame.top = top;
             piece.frame.width = width;
             piece
         })
