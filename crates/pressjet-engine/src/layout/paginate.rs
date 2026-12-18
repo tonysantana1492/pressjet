@@ -1158,9 +1158,17 @@ fn plan_fits(
             continue;
         }
 
+        // A float is kept whole, but one taller than a page is cut across pages, as Chromium
+        // does: kept whole, what passes the page would be lost.
+        let float = super::float::is_placed(&child.style, parent);
+        let tall_float = float
+            && matches!(child.kind, Kind::View | Kind::Text)
+            && node_height > content_area - repeats + SAFETY_THRESHOLD;
+        let splits = |child: &Node| splits(child) || tall_float;
         // A float that starts the page's flow and does not fit the room under the repeated nodes
         // would move on to the same room again: it is refused here, as one taller than a page.
-        let float_short = super::float::is_placed(&child.style, parent)
+        let float_short = float
+            && !tall_float
             && !(preceding_flow || page_has_flow)
             && height < top + node_height;
 
@@ -1179,7 +1187,8 @@ fn plan_fits(
             return plan;
         }
 
-        if should_break(child, height, page_has_content) {
+        let forced = child.page_break && page_has_content;
+        if should_break(child, height, page_has_content) && (forced || !tall_float) {
             // A break with no content before it is ignored: only its size can move the node.
             let reason = if child.page_break && page_has_content {
                 Reason::ForcedBreak
@@ -5225,8 +5234,21 @@ mod tests {
         }
     }
 
+    /// The `outside_page` findings of the layout check of `document`.
+    fn outside_page(document: &Value) -> Vec<Value> {
+        let report = crate::layout::check_layout(Some(document), None, &LIMITS);
+        report["diagnostics"]
+            .as_array()
+            .expect("diagnostics")
+            .iter()
+            .filter(|finding| finding["code"] == "outside_page")
+            .cloned()
+            .collect()
+    }
+
     #[test]
-    fn a_float_taller_than_a_page_is_refused() {
+    fn a_float_taller_than_a_page_goes_on_on_the_next() {
+        // As in Chromium: kept whole, what passes the page would be lost.
         let document = floats_document(vec![
             named_text("before", json!({}), "Before the float."),
             float_view("float", json!({ "float": "left", "width": 100, "height": 900 }), vec![]),
@@ -5237,19 +5259,11 @@ mod tests {
             let source = built.pages.into_iter().next().expect("one page");
             paginate(source, 1, LIMITS.maximum_pages).expect("pagination")
         };
-        let floats: usize = document_pages.iter().map(|page| pieces(page, "float").len()).sum();
-        assert_eq!(floats, 1);
-
-        let report = crate::layout::check_layout(Some(&document), None, &LIMITS);
-        let refused: Vec<_> = report["diagnostics"]
-            .as_array()
-            .expect("diagnostics")
-            .iter()
-            .filter(|finding| finding["code"] == "outside_page")
-            .collect();
-        assert_eq!(refused.len(), 1, "{report}");
-        assert_eq!(refused[0]["pointer"], json!("/children/0/children/0/children/1"));
-        assert!(refused[0]["fix"].as_str().expect("a fix").contains("cannot be split"));
+        let floats: Vec<_> = document_pages.iter().flat_map(|page| pieces(page, "float")).collect();
+        assert_eq!(floats.len(), 2);
+        let height: f32 = floats.iter().map(|piece| piece.0.frame.height).sum();
+        assert!((height - 900.0).abs() < 0.01, "{height}");
+        assert!(outside_page(&document).is_empty());
     }
 
     #[test]
@@ -5319,10 +5333,31 @@ mod tests {
     }
 
     #[test]
-    fn a_moved_float_is_not_split_under_a_repeated_header() {
-        // The float fits a page's content, but not the room a repeated header leaves.
+    fn a_text_float_taller_than_a_page_goes_on_with_all_its_lines() {
+        // HTML compiles a float holding only text as a text node.
+        let document = floats_document(vec![
+            named_text("float", json!({ "float": "left", "width": 150 }), &sentence_text(120)),
+            named_text("text", json!({}), "Beside the float."),
+        ]);
+        let laid = {
+            let built = build(Some(&document), &LIMITS, None).expect("a valid layout");
+            let source = built.pages.into_iter().next().expect("one page");
+            paginate(source, 1, LIMITS.maximum_pages).expect("pagination")
+        };
+        assert!(laid.len() >= 2);
+        assert!(laid.iter().filter(|page| !pieces(page, "float").is_empty()).count() >= 2);
+        assert_whole_text(&laid, "float");
+        assert!(outside_page(&document).is_empty());
+    }
+
+    #[test]
+    fn a_float_taller_than_the_room_under_a_repeated_header_is_split() {
+        // The float fits a page's content, but not the room a repeated header leaves: kept
+        // whole, it would pass the foot of every page.
         let header = node("view", json!({ "fixed": true, "style": { "height": 150 } }), vec![]);
-        let inside = (0..66).map(|index| text(&format!("Line {index}"))).collect();
+        let inside = (0..66)
+            .map(|index| named_text(&format!("l{index}"), json!({}), &format!("Line {index}")))
+            .collect();
         let room = node(
             "view",
             json!({ "id": "room", "style": { "display": "block" } }),
@@ -5345,31 +5380,13 @@ mod tests {
         };
 
         let floats: Vec<usize> = laid.iter().map(|page| pieces(page, "float").len()).collect();
-        assert_eq!(floats.iter().sum::<usize>(), 1, "{floats:?}");
-        assert_eq!(floats[0], 0, "{floats:?}");
-        let height = laid
-            .iter()
-            .flat_map(|page| pieces(page, "float"))
-            .next()
-            .expect("a float")
-            .0
-            .frame
-            .height;
-        assert!(height > 578.0 && height < 728.0, "{height}");
-
-        let report = crate::layout::check_layout(Some(&document), None, &LIMITS);
-        let refused: Vec<_> = report["diagnostics"]
-            .as_array()
-            .expect("diagnostics")
-            .iter()
-            .filter(|finding| finding["code"] == "outside_page")
-            .collect();
-        assert!(
-            refused
-                .iter()
-                .any(|finding| finding["pointer"] == json!("/children/0/children/1/children/1")),
-            "{report}"
-        );
+        assert!(floats.iter().sum::<usize>() >= 2, "{floats:?}");
+        for index in 0..66 {
+            let id = format!("l{index}");
+            let found: usize = laid.iter().map(|page| pieces(page, &id).len()).sum();
+            assert_eq!(found, 1, "{id}");
+        }
+        assert!(outside_page(&document).is_empty());
     }
 
     /// `children` in a columns view named `cols` with `columns`, on [`pages`]' LETTER page: 548

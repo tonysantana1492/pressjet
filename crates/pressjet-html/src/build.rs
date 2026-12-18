@@ -410,6 +410,15 @@ pub fn compute(
             values.insert("list-style-type".to_owned(), kind.to_owned());
         }
 
+        // The attributes of old tables (`border`, `cellpadding`, `cellspacing`, `bgcolor`,
+        // `align`, `valign`) are presentational hints too, as HTML's rendering section maps them.
+        for (name, value) in table_hints(elements, index) {
+            if declared[index].get(name.as_str()).is_none_or(|declared| declared.rank.1 == 0) {
+                budget.charge(cost(&name, &value));
+                values.insert(name, value);
+            }
+        }
+
         // The children of a flex or grid container are its items, blockified as CSS Display
         // says: an inline span is laid out as a block of its own, not as text in a run.
         if parent.is_some_and(|parent| {
@@ -1982,8 +1991,11 @@ pub fn discard_quirky_margins(
         // content starts there. A block nested inside must let the margin through.
         let nested = parent != container;
         let padded = style.get(padding).and_then(|value| css::length(value, style.font_size, 12.0));
-        if (nested
-            && (style.display() != "block"
+        // The container itself is a block: in a flex or grid body, the margins are an item's.
+        let block = matches!(style.display(), "block" | "list-item");
+        if (!nested && !block && style.display() != "table-cell")
+            || (nested
+            && (!block
                 || padded.is_some_and(|value| {
                     !matches!(value, Length::Points(0.0) | Length::Percent(0.0))
                 })
@@ -1992,9 +2004,11 @@ pub fn discard_quirky_margins(
                 || columns::is_container(&elements[parent], style)
                 || style.get("column-span") == Some("all")))
             || matches!(style.get("white-space"), Some("pre" | "pre-wrap" | "break-spaces"))
-            || declared[parent]
-                .get("overflow")
-                .is_some_and(|d| !matches!(d.value.as_str(), "visible" | "clip"))
+            // The body's `overflow` is the page's, unless the root has its own.
+            || ((nested || elements[parent].name != "body")
+                && declared[parent]
+                    .get("overflow")
+                    .is_some_and(|d| !matches!(d.value.as_str(), "visible" | "clip")))
             || (edge == Edge::Top && before[parent].is_some())
         {
             return;
@@ -2016,7 +2030,7 @@ pub fn discard_quirky_margins(
         };
         let Some(Child::Element(child)) = adjoining else { return };
         let style = &mut computed[*child];
-        if style.display() != "block"
+        if !matches!(style.display(), "block" | "list-item")
             || style.get("float").is_some_and(|value| value != "none")
             || is_forced_break(style.get(side_break))
         {
@@ -2272,6 +2286,31 @@ impl<'a> Context<'a> {
                         continue;
                     }
 
+                    // A control in a line of text sits in it, as an inline box does: beside the
+                    // text and the other controls, wrapping as the line does, as in Chromium.
+                    if field_kind(&self.elements[child]).is_some()
+                        && matches!(display.as_str(), "inline" | "inline-block")
+                        && self.style_of(child).get("visibility") != Some("hidden")
+                        && self.forced_break(child, "break-before") == Break::None
+                        && self.forced_break(child, "break-after") == Break::None
+                    {
+                        if let Some((mut field, _)) = self.block(child) {
+                            self.grid_item(child, &mut field);
+                            // An inline box keeps its width: one wider than the line passes it,
+                            // and makes the page shrink to fit, as Chromium prints it.
+                            let style = &field["properties"]["style"];
+                            if style.get("minWidth").is_none()
+                                && style.get("maxWidth").is_none()
+                                && let Some(width) =
+                                    style.get("width").filter(|width| width.is_number())
+                            {
+                                let least = Map::from_iter([("minWidth".into(), width.clone())]);
+                                set_style(&mut field, least);
+                            }
+                            run.push(Inline::Image(field));
+                        }
+                        continue;
+                    }
                     if field_kind(&self.elements[child]).is_some()
                         || self.elements[child].is_chart()
                     {
@@ -3106,6 +3145,21 @@ impl<'a> Context<'a> {
         None
     }
 
+    /// The `option` elements of a `select`, in order, also those in its groups.
+    fn options(&self, index: usize) -> Vec<usize> {
+        let mut options = Vec::new();
+        let mut children: Vec<_> = self.elements[index].children.iter().rev().collect();
+        while let Some(child) = children.pop() {
+            let Child::Element(at) = child else { continue };
+            match self.elements[*at].name.as_str() {
+                "optgroup" => children.extend(self.elements[*at].children.iter().rev()),
+                "option" => options.push(*at),
+                _ => {}
+            }
+        }
+        options
+    }
+
     /// Translate a printed HTML control into an interactive PDF field.
     fn form_field(&self, index: usize, kind: &str) -> Value {
         let element = &self.elements[index];
@@ -3129,10 +3183,42 @@ impl<'a> Context<'a> {
         };
         let computed = &self.computed[index];
         let mut style = box_style(computed, self.root_size, None);
+        // Chromium's sizes, in CSS pixels, for its default control fonts (Arial's and DejaVu Sans
+        // Mono's metrics at 13.33 px, whose average glyph is 8 px wide): a text input is `size`
+        // glyphs wide, a text area `cols` glyphs by `rows` lines.
+        let count = |name: &str, default: u32| {
+            element
+                .attribute(name)
+                .and_then(|value| value.trim().parse::<u32>().ok())
+                .filter(|count| *count > 0)
+                .unwrap_or(default)
+                .min(1000)
+        };
+        let pixels = |pixels: u32| f64::from(pixels) * 0.75;
+        let control = attr("type").unwrap_or("text").trim().to_ascii_lowercase();
         let (width, height) = match kind {
-            "checkbox" | "radio" => (18, 18),
-            "multiline" | "listbox" => (180, 62),
-            _ => (180, 22),
+            "checkbox" | "radio" => (18.0, 18.0),
+            "multiline" => (pixels(8 * count("cols", 20) + 20), pixels(15 * count("rows", 2) + 6)),
+            "listbox" => (180.0, 62.0),
+            "text"
+                if matches!(
+                    control.as_str(),
+                    "text" | "email" | "password" | "search" | "tel" | "url"
+                ) =>
+            {
+                (pixels(8 * count("size", 20) + 24), pixels(21))
+            }
+            "text" if control == "date" => (pixels(124), pixels(21)),
+            // A dropdown is as wide as its widest option, with room for its arrow.
+            "dropdown" => {
+                let widest = self
+                    .options(index)
+                    .iter()
+                    .map(|option| arial_width(&element_text(self.elements, *option), 13.333))
+                    .fold(0.0_f32, f32::max);
+                (f64::from(((widest + 22.0) * 0.75 * 100.0).round() / 100.0), pixels(19))
+            }
+            _ => (180.0, 22.0),
         };
         style.entry("width").or_insert(json!(width));
         style.entry("height").or_insert(json!(height));
@@ -4415,9 +4501,54 @@ impl<'a> Context<'a> {
         let mut weights = vec![1.0_f32; columns];
         let mut fixed = vec![None; columns];
         let mut width_hints = vec![None; columns];
+        // A fixed layout (CSS 2 §17.5.2.1), which needs a table width: the columns take the widths
+        // of the `col` elements and of the cells of the first row, and share the rest equally.
+        let fixed_layout = computed.get("table-layout") == Some("fixed")
+            && computed.get("width").is_some_and(|width| width != "auto");
+
+        // A `col` element's width is its column's, as a cell's in the first row.
+        let mut column = 0;
+        for child in self.element_children(index) {
+            let element = &self.elements[child];
+            let cols = match element.name.as_str() {
+                "col" => vec![child],
+                "colgroup" => {
+                    let cols: Vec<usize> = self
+                        .element_children(child)
+                        .into_iter()
+                        .filter(|col| self.elements[*col].name == "col")
+                        .collect();
+                    if cols.is_empty() {
+                        column += col_span(element);
+                        continue;
+                    }
+                    cols
+                }
+                _ => continue,
+            };
+            for col in cols {
+                let spans = col_span(&self.elements[col]);
+                let width = self.computed[col]
+                    .get("width")
+                    .and_then(|value| {
+                        css::length(value, self.computed[col].font_size, self.root_size)
+                    })
+                    .filter(|width| !matches!(width, Length::Auto))
+                    .or_else(|| {
+                        self.elements[col].attribute("width").and_then(css::cell_width_hint)
+                    });
+                for at in column..(column + spans).min(columns) {
+                    fixed[at] = fixed[at].or(width);
+                }
+                column += spans;
+            }
+        }
 
         for (row_index, row) in cells.iter().enumerate() {
             let mut column = 0;
+            if fixed_layout && row_index > 0 {
+                break;
+            }
 
             for (cell_index, cell) in row.iter().enumerate() {
                 let spans = span(&self.elements[*cell]);
@@ -4426,16 +4557,22 @@ impl<'a> Context<'a> {
                 }
 
                 if spans == 1 && column < columns {
-                    let length = self.table_content_weight(*cell, self.style_of(*cell).font_size);
-
-                    weights[column] = weights[column].max(length);
+                    if !fixed_layout {
+                        let length =
+                            self.table_content_weight(*cell, self.style_of(*cell).font_size);
+                        weights[column] = weights[column].max(length);
+                    }
 
                     let width =
                         |value| css::length(value, self.computed[*cell].font_size, self.root_size);
                     let element = &self.elements[*cell];
-                    if let Some(value) = self.computed[*cell].get("width").and_then(width) {
+                    // A width that a `col` element set is kept.
+                    let unset = fixed[column].is_none();
+                    if unset && let Some(value) = self.computed[*cell].get("width").and_then(width)
+                    {
                         fixed[column] = Some(value);
-                    } else if matches!(element.name.as_str(), "td" | "th")
+                    } else if unset
+                        && matches!(element.name.as_str(), "td" | "th")
                         && let Some(value) =
                             element.attribute("width").and_then(css::cell_width_hint)
                     {
@@ -4557,9 +4694,10 @@ impl<'a> Context<'a> {
 
                     size.insert("flex".into(), Value::String(format!("{} 1 0", round(weight))));
                     // As in a browser's automatic table layout, a shared column is never
-                    // narrower than its longest word.
+                    // narrower than its longest word; in a fixed layout the word passes it.
                     if value["properties"]["style"].get("minWidth").is_none() {
-                        size.insert("minWidth".into(), json!("auto"));
+                        let least = if fixed_layout { json!(0) } else { json!("auto") };
+                        size.insert("minWidth".into(), least);
                     }
                     if auto_columns {
                         set_property(&mut value, "sharedColumn", json!(column));
@@ -4992,6 +5130,15 @@ fn span(element: &Element) -> usize {
     element.attribute("colspan").and_then(|value| value.parse().ok()).unwrap_or(1).clamp(1, 64)
 }
 
+/// The columns a `col` or `colgroup` element stands for.
+fn col_span(element: &Element) -> usize {
+    element
+        .attribute("span")
+        .and_then(|value| value.trim().parse().ok())
+        .unwrap_or(1)
+        .clamp(1, 1000)
+}
+
 fn row_span(element: &Element) -> usize {
     if !matches!(element.name.as_str(), "td" | "th") {
         return 1;
@@ -5234,6 +5381,134 @@ fn spanned_track(tracks: &[Map<String, Value>], gap: f32) -> Map<String, Value> 
 }
 
 /// The `list-style-type` an HTML list `type` attribute stands for; the letters are case-sensitive.
+/// The presentational hints of a table, row or cell's attributes, as CSS longhands (HTML
+/// §15.3.8). Chromium draws a table's `border` outset and its cells' inset, in shades of grey:
+/// they are drawn solid in those shades.
+fn table_hints(elements: &[Element], index: usize) -> Vec<(String, String)> {
+    const SIDES: [&str; 4] = ["top", "right", "bottom", "left"];
+    const LIGHT: &str = "#a8a8a8";
+    const DARK: &str = "#545454";
+    let element = &elements[index];
+    let name = element.name.as_str();
+    if !matches!(name, "table" | "tr" | "td" | "th" | "body" | "thead" | "tbody" | "tfoot") {
+        return Vec::new();
+    }
+    let mut hints = Vec::new();
+    let pixels = |value: &str| -> Option<u32> {
+        let digits: String =
+            value.trim_start().chars().take_while(char::is_ascii_digit).take(6).collect();
+        digits.parse().ok()
+    };
+    // A dimension attribute: a number of pixels, or a percentage; zero is none.
+    let dimension = |value: &str| -> Option<String> {
+        let value = value.trim();
+        let (amount, unit) = match value.strip_suffix('%') {
+            Some(amount) => (amount.trim(), "%"),
+            None => (value.strip_suffix("px").unwrap_or(value).trim(), "px"),
+        };
+        let amount: f32 = amount.parse().ok().filter(|amount: &f32| amount.is_finite())?;
+        (amount > 0.0).then(|| format!("{amount}{unit}"))
+    };
+    let border = |width: u32, light_first: bool, hints: &mut Vec<(String, String)>| {
+        for (at, side) in SIDES.iter().enumerate() {
+            let light = (at == 0 || at == 3) == light_first;
+            hints.push((format!("border-{side}-width"), format!("{width}px")));
+            hints.push((format!("border-{side}-style"), "solid".to_owned()));
+            hints.push((
+                format!("border-{side}-color"),
+                if light { LIGHT } else { DARK }.to_owned(),
+            ));
+        }
+    };
+    if let Some(color) = element.attribute("bgcolor").map(str::trim).filter(|c| !c.is_empty())
+        && name != "thead"
+        && name != "tbody"
+        && name != "tfoot"
+    {
+        hints.push(("background-color".to_owned(), color.to_owned()));
+    }
+    if matches!(name, "td" | "th" | "tr" | "thead" | "tbody" | "tfoot") {
+        if let Some(align) =
+            element.attribute("align").map(|value| value.trim().to_ascii_lowercase())
+            && matches!(align.as_str(), "left" | "center" | "right" | "justify")
+        {
+            hints.push(("text-align".to_owned(), align));
+        }
+        if let Some(valign) =
+            element.attribute("valign").map(|value| value.trim().to_ascii_lowercase())
+            && matches!(valign.as_str(), "top" | "middle" | "bottom" | "baseline")
+        {
+            hints.push(("vertical-align".to_owned(), valign));
+        }
+    }
+    match name {
+        "table" => {
+            if let Some(value) = element.attribute("border") {
+                // An empty or unreadable value is a border of 1.
+                let width = pixels(value).unwrap_or(1);
+                if width > 0 {
+                    border(width, true, &mut hints);
+                }
+            }
+            // `width` and `height` are lengths in pixels, or percentages.
+            for (attribute, property) in [("width", "width"), ("height", "height")] {
+                if let Some(value) = element.attribute(attribute).and_then(dimension) {
+                    hints.push((property.to_owned(), value));
+                }
+            }
+            if let Some(spacing) = element.attribute("cellspacing").and_then(pixels) {
+                hints.push(("border-spacing".to_owned(), format!("{spacing}px")));
+            }
+        }
+        "tr" | "td" | "th" => {
+            if let Some(value) = element.attribute("height").and_then(dimension) {
+                hints.push(("height".to_owned(), value));
+            }
+            if name == "tr" {
+                return hints;
+            }
+            let table = std::iter::successors(element.parent, |at| elements[*at].parent)
+                .take(3)
+                .find(|at| elements[*at].name == "table");
+            if let Some(table) = table.map(|at| &elements[at]) {
+                if table.attribute("border").is_some_and(|value| pixels(value).unwrap_or(1) > 0) {
+                    border(1, false, &mut hints);
+                }
+                if let Some(padding) = table.attribute("cellpadding").and_then(pixels) {
+                    for side in SIDES {
+                        hints.push((format!("padding-{side}"), format!("{padding}px")));
+                    }
+                }
+            }
+        }
+        _ => {}
+    }
+    hints
+}
+
+/// Widths of the printable ASCII characters in Arial (and Helvetica), in thousandths of an em.
+const ARIAL_WIDTHS: [u16; 95] = [
+    278, 278, 355, 556, 556, 889, 667, 191, 333, 333, 389, 584, 278, 333, 278, 278, 556, 556, 556,
+    556, 556, 556, 556, 556, 556, 556, 278, 278, 584, 584, 584, 556, 1015, 667, 667, 722, 722, 667,
+    611, 778, 722, 278, 500, 667, 556, 833, 722, 778, 667, 778, 722, 667, 611, 722, 667, 944, 667,
+    667, 611, 278, 278, 278, 469, 556, 333, 556, 556, 500, 556, 556, 278, 556, 556, 222, 222, 500,
+    222, 833, 556, 556, 556, 556, 333, 500, 278, 556, 500, 722, 500, 500, 500, 334, 260, 334, 584,
+];
+
+/// The width of `text` set in Arial at `size` CSS pixels, in pixels: what Chromium sizes a
+/// dropdown by. Characters past ASCII count as a digit does.
+fn arial_width(text: &str, size: f32) -> f32 {
+    let text = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    let thousandths: u32 = text
+        .chars()
+        .map(|character| {
+            let code = character as usize;
+            u32::from(if (32..127).contains(&code) { ARIAL_WIDTHS[code - 32] } else { 556 })
+        })
+        .sum();
+    thousandths as f32 * size / 1000.0
+}
+
 fn list_type_hint(value: &str) -> Option<&'static str> {
     Some(match value.trim() {
         "1" => "decimal",
