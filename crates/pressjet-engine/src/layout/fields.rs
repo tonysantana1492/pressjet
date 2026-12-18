@@ -572,6 +572,9 @@ pub(super) fn add_widgets(
             look.set("BC", color(look_style.border));
             widget.set("MK", look);
             widget.set("BS", dictionary! { "W" => look_style.border_width, "S" => name("S") });
+            if let Some(layout) = look_style.text_layout() {
+                widget.set(super::form_appearance::TEXT_LAYOUT, layout);
+            }
             let mut parent = None;
             if !matches!(field.kind, Kind::Radio { .. }) {
                 with_identity(field, &mut widget);

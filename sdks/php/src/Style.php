@@ -95,7 +95,7 @@ namespace Pressjet;
  *     borderTopLeftRadius?: int|float|string,
  *     borderWidth?: int|float|string,
  *     borderColor?: string,
- *     borderStyle?: 'solid'|'dashed'|'dotted'|'none'|'hidden',
+ *     borderStyle?: 'solid'|'dashed'|'dotted'|'double'|'groove'|'ridge'|'inset'|'outset'|'none'|'hidden',
  *     borderTop?: int|float|string,
  *     borderRight?: int|float|string,
  *     borderBottom?: int|float|string,
@@ -109,14 +109,14 @@ namespace Pressjet;
  *     opacity?: int|float,
  *     transform?: string,
  *     transformOrigin?: string,
- *     borderTopStyle?: 'solid'|'dashed'|'dotted'|'none'|'hidden',
+ *     borderTopStyle?: 'solid'|'dashed'|'dotted'|'double'|'groove'|'ridge'|'inset'|'outset'|'none'|'hidden',
  *     borderRightWidth?: int|float|string,
  *     borderRightColor?: string,
- *     borderRightStyle?: 'solid'|'dashed'|'dotted'|'none'|'hidden',
- *     borderBottomStyle?: 'solid'|'dashed'|'dotted'|'none'|'hidden',
+ *     borderRightStyle?: 'solid'|'dashed'|'dotted'|'double'|'groove'|'ridge'|'inset'|'outset'|'none'|'hidden',
+ *     borderBottomStyle?: 'solid'|'dashed'|'dotted'|'double'|'groove'|'ridge'|'inset'|'outset'|'none'|'hidden',
  *     borderLeftWidth?: int|float|string,
  *     borderLeftColor?: string,
- *     borderLeftStyle?: 'solid'|'dashed'|'dotted'|'none'|'hidden',
+ *     borderLeftStyle?: 'solid'|'dashed'|'dotted'|'double'|'groove'|'ridge'|'inset'|'outset'|'none'|'hidden',
  * }
  */
 final class Style

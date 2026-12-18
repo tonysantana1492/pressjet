@@ -166,6 +166,25 @@ impl Appearance {
         ))
     }
 
+    /// How the field sets its text where that differs from the first appearances (lines of a
+    /// set height, a set left or top padding), as the widget keeps it under [`TEXT_LAYOUT`], so
+    /// an appearance made again when the form is filled sets its text the same way. `None` for
+    /// a field that sets its text as the first appearances did, whose widget is unchanged.
+    pub(super) fn text_layout(&self) -> Option<Dictionary> {
+        if self.line.is_none() && self.padding_left.is_none() && self.padding_top == 2.0 {
+            return None;
+        }
+        let mut layout = dictionary! { "PaddingTop" => self.padding_top };
+        if let Some(line) = self.line {
+            layout.set("LineHeight", line.height);
+            layout.set("Baseline", line.baseline);
+        }
+        if let Some(padding) = self.padding_left {
+            layout.set("PaddingLeft", padding);
+        }
+        Some(layout)
+    }
+
     /// How far below the top of a one-line field its text's baseline is.
     pub(super) fn single_baseline(&self, height: f32) -> f32 {
         match self.line {
@@ -377,6 +396,10 @@ pub(crate) enum VariableValue<'a> {
     Choice(&'a [ChoiceOption], &'a [usize], bool),
 }
 
+/// The widget key under which a field keeps how it sets its text (see
+/// [`Appearance::text_layout`]): Pressjet's own, which other readers pass over.
+pub(super) const TEXT_LAYOUT: &str = "PressjetTextLayout";
+
 /// Rebuilds a variable-text appearance using the same renderer as new widgets. Older
 /// Pressjet PDFs also use the form-level Helvetica resource and default appearance.
 pub(crate) fn refresh_appearance(
@@ -472,12 +495,30 @@ pub(crate) fn refresh_appearance(
     if !(0.0..=5.0).contains(&border_width) {
         return Err(unsupported);
     }
+    // How the field set its text when it was made, where it kept that.
+    let layout = optional(document, widget, TEXT_LAYOUT.as_bytes())?
+        .map(|value| value.as_dict().map_err(|_| unsupported))
+        .transpose()?;
+    let measure = |key: &[u8]| -> crate::acroform::Result<Option<f32>> {
+        let Some(value) = layout.and_then(|layout| layout.get(key).ok()) else { return Ok(None) };
+        value
+            .as_float()
+            .ok()
+            .filter(|number| (0.0..=750.0).contains(number))
+            .map(Some)
+            .ok_or(unsupported)
+    };
+    let line = match (measure(b"LineHeight")?, measure(b"Baseline")?) {
+        (Some(height), Some(baseline)) => Some(TextLine { height, baseline }),
+        (None, None) => None,
+        _ => return Err(unsupported),
+    };
     let style = Appearance {
         font_size,
         font: field_font,
-        line: None,
-        padding_left: None,
-        padding_top: 2.0,
+        line,
+        padding_left: measure(b"PaddingLeft")?,
+        padding_top: measure(b"PaddingTop")?.unwrap_or(2.0),
         border_width,
         text,
         border: rgb(b"BC")?.unwrap_or([0.0; 3]),

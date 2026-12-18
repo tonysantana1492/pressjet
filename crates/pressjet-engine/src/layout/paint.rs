@@ -439,6 +439,46 @@ fn border_ring(bounds: Bounds, radii: [f32; 4], widths: [f32; 4]) -> Option<Path
     builder.finish()
 }
 
+/// The part of a rounded border between `from` and `to` of its widths, 0 being its outer edge
+/// and 1 its inner one, for a style painted in bands; filled with the even-odd rule.
+fn border_band(
+    bounds: Bounds,
+    radii: [f32; 4],
+    widths: [f32; 4],
+    from: f32,
+    to: f32,
+) -> Option<Path> {
+    let at = |fraction: f32| {
+        let inset = Bounds {
+            x: bounds.x + widths[LEFT] * fraction,
+            y: bounds.y + widths[TOP] * fraction,
+            width: bounds.width - (widths[LEFT] + widths[RIGHT]) * fraction,
+            height: bounds.height - (widths[TOP] + widths[BOTTOM]) * fraction,
+        };
+        let shrink = |radius: f32, horizontal: usize, vertical: usize| {
+            (
+                (radius - widths[horizontal] * fraction).max(0.0),
+                (radius - widths[vertical] * fraction).max(0.0),
+            )
+        };
+        let radii = [
+            shrink(radii[TOP_LEFT], LEFT, TOP),
+            shrink(radii[TOP_RIGHT], RIGHT, TOP),
+            shrink(radii[BOTTOM_RIGHT], RIGHT, BOTTOM),
+            shrink(radii[BOTTOM_LEFT], LEFT, BOTTOM),
+        ];
+        (inset.width > 0.0 && inset.height > 0.0).then_some((inset, radii))
+    };
+    let mut builder = PathBuilder::new();
+    let (outer, outer_radii) = at(from)?;
+    add_rounded(&mut builder, outer, outer_radii);
+    if let Some((inner, inner_radii)) = at(to) {
+        add_rounded(&mut builder, inner, inner_radii);
+    }
+
+    builder.finish()
+}
+
 /// The outer edge of one side, from the middle of one corner to the middle of the next.
 fn side_edge(side: usize, bounds: Bounds, radii: [f32; 4]) -> Option<Path> {
     let Bounds { x, y, width, height } = bounds;
@@ -579,6 +619,54 @@ fn paint_square_borders(surface: &mut Surface, node: &Node, bounds: Bounds, widt
         let style = node.style.border_style[edge];
         let color = node.style.border_color[edge];
         let paint = fill(color, paint_opacity(color, node));
+        let band_width = [top, side, below, left][edge];
+
+        // Double, grooved, ridged, inset and outset sides are bands across the side, each
+        // between two boxes on the same mitred diagonals as the side's corners.
+        if let Some(bands) = style.bands(edge, color, band_width) {
+            let at = |fraction: f32| {
+                (
+                    x + left * fraction,
+                    y + top * fraction,
+                    right - side * fraction,
+                    bottom - below * fraction,
+                )
+            };
+            for (from, to, tone) in bands {
+                let (outer, inner) = (at(from), at(to));
+                let corners = match edge {
+                    TOP => [
+                        (outer.0, outer.1),
+                        (outer.2, outer.1),
+                        (inner.2, inner.1),
+                        (inner.0, inner.1),
+                    ],
+                    RIGHT => [
+                        (outer.2, outer.1),
+                        (outer.2, outer.3),
+                        (inner.2, inner.3),
+                        (inner.2, inner.1),
+                    ],
+                    BOTTOM => [
+                        (outer.2, outer.3),
+                        (outer.0, outer.3),
+                        (inner.0, inner.3),
+                        (inner.2, inner.3),
+                    ],
+                    _ => [
+                        (outer.0, outer.3),
+                        (outer.0, outer.1),
+                        (inner.0, inner.1),
+                        (inner.0, inner.3),
+                    ],
+                };
+                if let Some(path) = polygon(&corners) {
+                    surface.set_fill(Some(fill(tone, paint_opacity(tone, node))));
+                    surface.draw_path(&path);
+                }
+            }
+            continue;
+        }
 
         if style == BorderStyle::Solid {
             let corners = match edge {
@@ -663,7 +751,7 @@ fn paint_column_rules(
         let x = bounds.x + middle;
         let paint = fill(rule.color, paint_opacity(rule.color, node));
 
-        if rule.style == BorderStyle::Solid {
+        if !matches!(rule.style, BorderStyle::Dashed | BorderStyle::Dotted) {
             let (left, right) = (x - band / 2.0, x + band / 2.0);
             if let Some(path) =
                 polygon(&[(left, top), (right, top), (right, top + height), (left, top + height)])
@@ -757,10 +845,20 @@ fn paint_borders(surface: &mut Surface, node: &Node, bounds: Bounds) {
         surface.push_clip_path(&share, &FillRule::NonZero);
         surface.push_clip_path(&wedge, &FillRule::NonZero);
 
+        let bands = style.border_style[side].bands(side, color, widths[side]);
         match style.border_style[side] {
             BorderStyle::Solid => {
                 surface.set_fill(Some(fill(color, opacity)));
                 surface.draw_path(&wedge);
+            }
+            _ if bands.is_some() => {
+                for (from, to, tone) in bands.into_iter().flatten() {
+                    let Some(band) = border_band(bounds, radii, widths, from, to) else { continue };
+                    surface.push_clip_path(&band, &FillRule::EvenOdd);
+                    surface.set_fill(Some(fill(tone, paint_opacity(tone, node))));
+                    surface.draw_path(&wedge);
+                    surface.pop();
+                }
             }
             dashed => {
                 let dash =

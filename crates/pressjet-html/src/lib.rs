@@ -3087,6 +3087,25 @@ mod tests {
     }
 
     #[test]
+    fn borders_keep_their_style_and_controls_draw_chromiums_border() {
+        let (body, _) = compiled(
+            "<fieldset><legend>A</legend><input name=a> \
+             <input name=b style='border:2px solid red'> <input name=c style='border:none'>\
+             </fieldset><p style='border-bottom:3px double #333'>Total</p>",
+        );
+        let text = body.to_string();
+        assert!(text.contains("groove"), "{text}");
+        assert!(text.contains("double"), "{text}");
+        let fields = all(&body, &|node| node["type"] == "field");
+        let look = |at: usize| fields[at]["properties"]["appearance"].clone();
+        assert_eq!(look(0)["borderWidth"], json!(0.75), "{text}");
+        assert_eq!(look(0)["borderColor"], json!([0.463, 0.463, 0.463]), "{text}");
+        assert_eq!(look(1)["borderWidth"], json!(1.5), "{text}");
+        assert_eq!(look(1)["borderColor"], json!([1.0, 0.0, 0.0]), "{text}");
+        assert_eq!(look(2)["borderWidth"], json!(0.0), "{text}");
+    }
+
+    #[test]
     fn controls_in_a_line_sit_on_its_baseline_with_chromiums_text() {
         let (body, _) = compiled(
             "<p>Area <textarea name='a'>Note</textarea> <input type=checkbox name=c></p>\

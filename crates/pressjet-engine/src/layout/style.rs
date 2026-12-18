@@ -26,6 +26,36 @@ pub struct Color {
 impl Color {
     pub const BLACK: Color = Color { red: 0, green: 0, blue: 0, alpha: 1.0 };
 
+    /// The darker shade Chromium paints the shaded sides of an `inset`, `outset`, `groove` or
+    /// `ridge` border in: each channel scaled down so the brightest loses a third of full
+    /// brightness. Black is shaded as the grey `#545454`.
+    pub(crate) fn darker(self) -> Color {
+        self.shaded(|brightest| (brightest - 0.33).max(0.0) / brightest, 0x54)
+    }
+
+    /// The lighter shade: each channel scaled up so the brightest gains a third of full
+    /// brightness, up to white. Black is lightened to the grey `#a8a8a8`.
+    pub(crate) fn lighter(self) -> Color {
+        self.shaded(|brightest| (brightest + 0.33).min(1.0) / brightest, 0xa8)
+    }
+
+    fn shaded(self, multiplier: impl Fn(f32) -> f32, black: u8) -> Color {
+        let brightest = f32::from(self.red.max(self.green).max(self.blue)) / 255.0;
+        if brightest == 0.0 {
+            return Color { red: black, green: black, blue: black, alpha: self.alpha };
+        }
+        let multiplier = multiplier(brightest);
+        // Chromium scales by just under 256, so full brightness stays 255.
+        let channel =
+            |value: u8| (f32::from(value) / 255.0 * multiplier * 255.99).clamp(0.0, 255.0) as u8;
+        Color {
+            red: channel(self.red),
+            green: channel(self.green),
+            blue: channel(self.blue),
+            alpha: self.alpha,
+        }
+    }
+
     pub fn parse(text: &str) -> Option<Color> {
         let [red, green, blue, alpha] = csscolorparser::parse(text.trim()).ok()?.to_rgba8();
 
@@ -264,6 +294,45 @@ pub enum BorderStyle {
     Solid,
     Dashed,
     Dotted,
+    /// Two lines, each a third of the width, with the third between them left unpainted; solid
+    /// when narrower than three CSS pixels, as in Chromium.
+    Double,
+    /// The outer half of a side as `inset` paints it and the inner half as `outset` does: a
+    /// line cut into the page.
+    Groove,
+    /// The outer half as `outset` paints it and the inner half as `inset` does.
+    Ridge,
+    /// The top and left sides darker than the color and the bottom and right lighter, as
+    /// Chromium shades them: the box looks sunk into the page.
+    Inset,
+    /// The top and left sides lighter and the bottom and right darker: the box looks raised.
+    Outset,
+}
+
+impl BorderStyle {
+    /// The parts of a side `width` points wide that this style paints, each from and to a
+    /// fraction of the width (0 the outer edge, 1 the inner) and in its color, for the styles
+    /// painted as bands; `None` for solid, dashed and dotted.
+    pub(crate) fn bands(
+        self,
+        side: usize,
+        color: Color,
+        width: f32,
+    ) -> Option<Vec<(f32, f32, Color)>> {
+        // Whether the side is darkened for an inset box: the top and left are.
+        let sunk = side == TOP || side == LEFT;
+        let shade = |darker: bool| if darker { color.darker() } else { color.lighter() };
+        Some(match self {
+            BorderStyle::Solid | BorderStyle::Dashed | BorderStyle::Dotted => return None,
+            // Three CSS pixels.
+            BorderStyle::Double if width < 2.25 => vec![(0.0, 1.0, color)],
+            BorderStyle::Double => vec![(0.0, 1.0 / 3.0, color), (2.0 / 3.0, 1.0, color)],
+            BorderStyle::Inset => vec![(0.0, 1.0, shade(sunk))],
+            BorderStyle::Outset => vec![(0.0, 1.0, shade(!sunk))],
+            BorderStyle::Groove => vec![(0.0, 0.5, shade(sunk)), (0.5, 1.0, shade(!sunk))],
+            BorderStyle::Ridge => vec![(0.0, 0.5, shade(!sunk)), (0.5, 1.0, shade(sunk))],
+        })
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -1398,6 +1467,11 @@ fn border_style(name: &str) -> Option<BorderStyle> {
     match name {
         "dashed" => Some(BorderStyle::Dashed),
         "dotted" => Some(BorderStyle::Dotted),
+        "double" => Some(BorderStyle::Double),
+        "groove" => Some(BorderStyle::Groove),
+        "ridge" => Some(BorderStyle::Ridge),
+        "inset" => Some(BorderStyle::Inset),
+        "outset" => Some(BorderStyle::Outset),
         "none" | "hidden" => None,
         _ => Some(BorderStyle::Solid),
     }
@@ -1447,7 +1521,36 @@ fn line_height(value: &Value, container: Container) -> Option<LineHeight> {
 mod tests {
     use serde_json::json;
 
-    use super::{BOTTOM, Color, Container, LEFT, Length, LineHeight, RIGHT, Style, TOP};
+    use super::{
+        BOTTOM, BorderStyle, Color, Container, LEFT, Length, LineHeight, RIGHT, Style, TOP,
+    };
+
+    #[test]
+    fn shaded_borders_take_chromiums_darker_and_lighter_colors() {
+        let shades = |text: &str| {
+            let color = Color::parse(text).unwrap();
+            let rgb = |color: Color| (color.red, color.green, color.blue);
+            (rgb(color.darker()), rgb(color.lighter()))
+        };
+        assert_eq!(shades("#c5c5c5"), ((0x71, 0x71, 0x71), (0xff, 0xff, 0xff)));
+        assert_eq!(shades("#808080"), ((0x2c, 0x2c, 0x2c), (0xd4, 0xd4, 0xd4)));
+        assert_eq!(shades("black"), ((0x54, 0x54, 0x54), (0xa8, 0xa8, 0xa8)));
+        assert_eq!(shades("white").0, (0xab, 0xab, 0xab));
+        assert_eq!(shades("#3366cc"), ((0x1e, 0x3c, 0x78), (0x3f, 0x7f, 0xff)));
+    }
+
+    #[test]
+    fn a_groove_is_dark_outside_and_light_inside_on_the_top_and_left() {
+        let color = Color::parse("#c5c5c5").unwrap();
+        let bands = BorderStyle::Groove.bands(TOP, color, 2.0).unwrap();
+        assert_eq!(bands.len(), 2);
+        assert_eq!((bands[0].2.red, bands[1].2.red), (0x71, 0xff));
+        let bands = BorderStyle::Groove.bands(BOTTOM, color, 2.0).unwrap();
+        assert_eq!((bands[0].2.red, bands[1].2.red), (0xff, 0x71));
+        assert_eq!(BorderStyle::Double.bands(TOP, color, 2.0).unwrap().len(), 1);
+        assert_eq!(BorderStyle::Double.bands(TOP, color, 3.0).unwrap().len(), 2);
+        assert!(BorderStyle::Solid.bands(TOP, color, 3.0).is_none());
+    }
 
     fn resolve(style: serde_json::Value) -> Style {
         Style::resolve(style.as_object(), Container { width: 600.0, height: 800.0 })

@@ -382,6 +382,14 @@ const (
 	BorderSolid  BorderStyle = "solid"
 	BorderDashed BorderStyle = "dashed"
 	BorderDotted BorderStyle = "dotted"
+	// BorderDouble draws two lines with a gap between them, each a third of the width.
+	BorderDouble BorderStyle = "double"
+	// BorderGroove, BorderRidge, BorderInset and BorderOutset shade the sides lighter and
+	// darker than the color, as Chromium does.
+	BorderGroove BorderStyle = "groove"
+	BorderRidge  BorderStyle = "ridge"
+	BorderInset  BorderStyle = "inset"
+	BorderOutset BorderStyle = "outset"
 	BorderNone   BorderStyle = "none"
 	BorderHidden BorderStyle = "hidden"
 )

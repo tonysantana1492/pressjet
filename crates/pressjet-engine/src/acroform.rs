@@ -566,6 +566,38 @@ mod tests {
     }
 
     #[test]
+    fn a_filled_field_sets_its_text_as_when_it_was_made() {
+        let limits = Limits::default();
+        let look = json!({ "appearance": {
+            "lineHeight": 11.25, "baseline": 9, "paddingLeft": 3, "paddingTop": 2.25 } });
+        // The drawing of the field's text in a PDF: its normal appearance's content.
+        let drawn = |pdf: &[u8]| {
+            let document = load(pdf, &limits, true).unwrap();
+            let form =
+                document.catalog().unwrap().get(b"AcroForm").unwrap().as_reference().unwrap();
+            let fields = document.get_dictionary(form).unwrap().get(b"Fields").unwrap().clone();
+            let widget = document
+                .get_dictionary(fields.as_array().unwrap()[0].as_reference().unwrap())
+                .unwrap();
+            let normal = widget
+                .get(b"AP")
+                .and_then(Object::as_dict)
+                .and_then(|ap| ap.get(b"N"))
+                .and_then(Object::as_reference)
+                .unwrap();
+            let stream = document.get_object(normal).unwrap().as_stream().unwrap();
+            stream.decompressed_content().unwrap_or_else(|_| stream.content.clone())
+        };
+        let mut changed = look.clone();
+        changed["value"] = json!("Changed");
+        let made = drawn(&input(changed));
+
+        let values = json!({"version": 1, "values": {"child": "Changed"}});
+        let filled = import_form_values(&input(look), &values, &limits).unwrap();
+        assert_eq!(drawn(&filled), made);
+    }
+
+    #[test]
     fn rejects_invalid_imports_and_keeps_unchanged_values_byte_for_byte() {
         let pdf = input(json!({"readOnly": true}));
         let limits = Limits::default();

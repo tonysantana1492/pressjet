@@ -130,6 +130,10 @@ All notable changes are listed here. The format follows
   percentage on inline text, so `<sub>` and `<sup>` sit where Chromium puts them, in Chromium's
   smaller font size (`font-size: smaller`, as `small` and `big` now are too). Documents that do
   not set it render as before.
+- Borders may be `double`, `groove`, `ridge`, `inset` or `outset` (`borderStyle` and the side
+  longhands and shorthands), shaded lighter and darker than their color as Chromium shades them.
+  The HTML compiler now passes these styles through, where it drew them solid: a `fieldset`'s
+  default border is grooved, as in Chromium, and a `3px double` rule under a total is two lines.
 
 ### Changed
 
@@ -157,6 +161,11 @@ All notable changes are listed here. The format follows
 
 ### Fixed
 
+- HTML form controls draw Chromium's own one-pixel `#767676` border, or the border the author
+  gives them (`border: none` drawing none), where they drew a black 1 pt box. A field filled
+  later (`import_form_values`) sets its text as when it was made: the widget keeps its line
+  height, baseline and padding, which the appearance made again had lost. Native fields that do
+  not set them keep the same bytes.
 - An `autoTableColumns` table is as wide as its columns' widest content together, as in
   Chromium, where it has room: a table whose widest cells sit in different rows no longer wraps
   them. A cell over several columns widens those columns where its content needs more room, so

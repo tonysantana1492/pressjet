@@ -422,7 +422,12 @@
             "enum": [
               "solid",
               "dashed",
-              "dotted"
+              "dotted",
+              "double",
+              "groove",
+              "ridge",
+              "inset",
+              "outset"
             ]
           },
           "minItems": 4,

@@ -923,6 +923,11 @@ fn box_style(computed: &Computed, root: f32, parent: Option<&Computed>) -> Map<S
                 let style = match style {
                     "dashed" => "dashed",
                     "dotted" => "dotted",
+                    "double" => "double",
+                    "groove" => "groove",
+                    "ridge" => "ridge",
+                    "inset" => "inset",
+                    "outset" => "outset",
                     _ => "solid",
                 };
 
@@ -3487,7 +3492,7 @@ impl<'a> Context<'a> {
         // Chromium's text in its controls: Arial, or DejaVu Sans Mono in a text area, at 13.33 px,
         // whose lines are 15 px with the baseline 12 px down; a list's options are 17 px.
         let line = |height: f64, left: f64, top: f64| json!({ "lineHeight": height, "baseline": 9, "paddingLeft": left, "paddingTop": top });
-        let look = match kind {
+        let mut look = match kind {
             "text" => Some(line(11.25, 3.0, 2.25)),
             "dropdown" => Some(line(11.25, 3.75, 0.75)),
             "listbox" => Some(line(12.75, 2.25, 0.75)),
@@ -3496,8 +3501,34 @@ impl<'a> Context<'a> {
                 look["fontFamily"] = json!("Courier");
                 Some(look)
             }
+            "checkbox" | "radio" => Some(json!({})),
             _ => None,
         };
+        // Chromium draws a control's own border, one pixel of #767676, unless the author gives
+        // it a border, which it draws instead (or none).
+        if let Some(look) = &mut look {
+            let (width, color) = match computed.get("border-top-style") {
+                None => (0.75, "#767676".to_owned()),
+                Some("none" | "hidden") => (0.0, "#000".to_owned()),
+                Some(_) => (
+                    border_width(
+                        computed.get("border-top-width").unwrap_or("medium"),
+                        computed,
+                        self.root_size,
+                    )
+                    .min(5.0),
+                    color_of(computed.get("border-top-color").unwrap_or("currentcolor"), computed),
+                ),
+            };
+            look["borderWidth"] = json!(round(width));
+            if width > 0.0
+                && let Ok(color) = csscolorparser::parse(&color)
+            {
+                // As the field's appearance takes it: three numbers from 0 to 1.
+                let channel = |value: f32| (f64::from(value) * 1000.0).round() / 1000.0;
+                look["borderColor"] = json!([channel(color.r), channel(color.g), channel(color.b)]);
+            }
+        }
         if let Some(look) = look {
             properties.insert("appearance".into(), look);
         }
