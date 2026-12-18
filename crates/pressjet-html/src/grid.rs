@@ -4,7 +4,7 @@
 //! tracks or items than it holds) is an `Err` with the reason, and the caller keeps the
 //! emulation for that grid.
 
-use std::collections::HashMap;
+use crate::hash::{HashMap, HashMapExt};
 
 use serde_json::{Map, Value, json};
 

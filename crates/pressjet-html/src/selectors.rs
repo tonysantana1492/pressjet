@@ -2,7 +2,7 @@
 //! become attributes the DOM is given, and `::before` and `::after` rules are set apart so their
 //! `content` can be generated.
 
-use std::collections::HashMap;
+use crate::hash::{HashMap, HashMapExt};
 
 use crate::css::{PROPERTY_COST, StyleBudget};
 use crate::diagnostics::Diagnostics;

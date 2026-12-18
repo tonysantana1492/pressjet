@@ -14,7 +14,7 @@
 //! engine does not do that yet, so the box stays inline where it is. A float after images only
 //! (a logo, then a floated title) is placed ahead of them, as if they shared its first line.
 
-use std::collections::HashMap;
+use crate::hash::HashMap;
 
 use serde_json::Value;
 

@@ -20,7 +20,7 @@
 //! them is not known (`html-multicol-position`); and values the engine does not take, which are
 //! clamped or left out (`ignored_css`).
 
-use std::collections::{HashMap, HashSet};
+use crate::hash::{HashMap, HashSet, HashSetExt};
 
 use serde_json::{Map, Value, json};
 

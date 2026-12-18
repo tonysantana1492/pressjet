@@ -1,8 +1,8 @@
 //! The document as html5ever parses it, flattened into a list of elements.
 
+use crate::hash::HashMap;
 use std::borrow::Cow;
 use std::cell::{Cell, RefCell};
-use std::collections::HashMap;
 use std::rc::Rc;
 
 use html5ever::serialize::{SerializeOpts, TraversalScope, serialize};

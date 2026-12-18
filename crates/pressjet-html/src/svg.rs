@@ -1,6 +1,6 @@
 //! Turn a self-contained inline SVG into an image for the native layout, or, when it has text,
 //! into the markup of a native `svg` node.
-use std::collections::HashMap;
+use crate::hash::{HashMap, HashMapExt};
 
 use base64::{Engine, engine::general_purpose::STANDARD};
 use resvg::{tiny_skia, usvg};
