@@ -2642,13 +2642,19 @@ impl<'a> Context<'a> {
                 !matches!(value, "auto" | "none" | "0" | "0pt" | "0px" | "transparent" | "normal")
             })
         };
+        // A negative top or bottom margin only pulls the box into the line, which a span of
+        // its text is too.
+        let set_margin = |value: &str| !matches!(value, "auto" | "0" | "0pt" | "0px");
         let sides = ["top", "right", "bottom", "left"];
         let boxed =
             ["width", "height", "min-width", "min-height", "background-color"].into_iter().any(set)
                 || sides.iter().any(|side| {
                     set(&format!("padding-{side}"))
                         || set(&format!("border-{side}-style"))
-                        || (matches!(*side, "left" | "right") && set(&format!("margin-{side}")))
+                        || computed.get(&format!("margin-{side}")).is_some_and(|margin| {
+                            set_margin(margin)
+                                && (matches!(*side, "left" | "right") || !margin.starts_with('-'))
+                        })
                 })
                 || self.container(index) != Container::None;
         if !boxed {
@@ -2843,13 +2849,40 @@ impl<'a> Context<'a> {
 
             if !pieces.is_empty() {
                 // Images in a line: the pieces sit side by side on their baseline, as inline boxes.
-                let style: Map<String, Value> = [
+                let mut style: Map<String, Value> = [
                     ("flexDirection".to_owned(), json!("row")),
                     ("flexWrap".to_owned(), json!("wrap")),
                     ("alignItems".to_owned(), json!("flex-end")),
                 ]
                 .into_iter()
                 .collect();
+                // An inline-block sits on the baseline of its text, and its bottom margin hangs
+                // below the line instead of lifting the text beside it: the deepest one is kept
+                // under the line.
+                if pieces.len() > 1 {
+                    let mut hanging = 0.0_f64;
+                    for piece in &mut pieces {
+                        if piece["type"] == "image" {
+                            continue;
+                        }
+                        let Some(style) = piece
+                            .get_mut("properties")
+                            .and_then(|properties| properties.get_mut("style"))
+                            .and_then(Value::as_object_mut)
+                        else {
+                            continue;
+                        };
+                        let on_baseline = style.get("alignSelf").is_some_and(|a| a == "flex-end");
+                        let below = style.get("marginBottom").and_then(Value::as_f64);
+                        if let (true, Some(below)) = (on_baseline, below.filter(|m| *m > 0.0)) {
+                            style.remove("marginBottom");
+                            hanging = hanging.max(below);
+                        }
+                    }
+                    if hanging > 0.0 {
+                        style.insert("paddingBottom".to_owned(), json!(round(hanging as f32)));
+                    }
+                }
 
                 output.push(node("view", with_style(style), pieces));
             }

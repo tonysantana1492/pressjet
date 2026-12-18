@@ -2540,6 +2540,30 @@ mod tests {
     }
 
     #[test]
+    fn an_inline_block_with_a_vertical_margin_is_a_box_on_the_baseline() {
+        let (body, _) = compiled(
+            "<!doctype html><p>Before <span style='display:inline-block;margin:10px 0 20px'>\
+             Box</span> after</p>",
+        );
+        let rows = all(&body, &|node| node["properties"]["style"]["flexDirection"] == "row");
+        assert_eq!(rows.len(), 1, "{body}");
+        // The bottom margin hangs below the line, so the text beside the box keeps its baseline.
+        assert_eq!(rows[0]["properties"]["style"]["paddingBottom"], json!(15.0), "{body}");
+        let boxed = all(&body, &|node| node["properties"]["style"]["marginTop"] == json!(7.5));
+        assert_eq!(boxed.len(), 1, "{body}");
+        assert!(boxed[0]["properties"]["style"].get("marginBottom").is_none(), "{body}");
+
+        // A negative one only pulls it into the line: it stays a span of text.
+        let (body, _) = compiled(
+            "<!doctype html><p>Before <span style='display:inline-block;margin-top:-6px'>\
+             Box</span> after</p>",
+        );
+        assert!(
+            all(&body, &|node| node["properties"]["style"]["flexDirection"] == "row").is_empty()
+        );
+    }
+
+    #[test]
     fn controls_sit_in_their_line_at_chromiums_sizes() {
         let (body, _) = compiled(
             "<!doctype html><p>Name <input name=a> <select name=b><option>X</option></select> \
