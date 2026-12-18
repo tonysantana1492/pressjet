@@ -100,18 +100,18 @@
       "tree": "ec71692a48eff1052b83f361ed97c7262f2009fbf25543d92d7e386b72a46a3f"
     },
     "intake": {
-      "baseline": "da69296",
-      "pdf": "39cf8b0d2e073d08ff837ff66af0cb6948a46414406b6d3da6df3c33cc263d3f",
-      "baseline_pdf": "39cf8b0d2e073d08ff837ff66af0cb6948a46414406b6d3da6df3c33cc263d3f",
-      "reason": "Margins collapse through a parent's edge, and the page corner, borders and half leading sit on whole CSS pixels, as in Chromium",
-      "tree": "9318a9caac60ba03faa6d29dc7cbd801504212e77ffcef060a50dc0dbc2aa5ee"
+      "baseline": "0bcd755",
+      "pdf": "efe595e14ff9b3e185314a1e239eb42e652cccc9df8aa36f4bd24dff786a51f0",
+      "baseline_pdf": "efe595e14ff9b3e185314a1e239eb42e652cccc9df8aa36f4bd24dff786a51f0",
+      "reason": "Controls sit in their line of text at Chromium's default sizes, as in the Chromium reference; tolerant distance 2.98% to 2.47%",
+      "tree": "c9636b2fc8fde502f0aafeaf5cf6b4abd1427587004998fb6ac32d0273d5bd9e"
     },
     "simple-invoice": {
-      "baseline": "da69296",
-      "pdf": "1d38941d17bd1331d4eafff6e6d819dc86ae2b18eecc0c3f0ed696e6e6063288",
-      "baseline_pdf": "1d38941d17bd1331d4eafff6e6d819dc86ae2b18eecc0c3f0ed696e6e6063288",
-      "reason": "Margins collapse through a parent's edge, and the page corner, borders and half leading sit on whole CSS pixels, as in Chromium",
-      "tree": "7a0b8ab5b78420b49b1a096ab41e6b5a16518292f59bc33b859ba8d742c9af83"
+      "baseline": "0bcd755",
+      "pdf": "065369e0d8aacd755466fa2d49d1e0ec71d98e2e08877e8a6cb380de6f79c138",
+      "baseline_pdf": "065369e0d8aacd755466fa2d49d1e0ec71d98e2e08877e8a6cb380de6f79c138",
+      "reason": "Default page margin is Chromium's 28 pt instead of 28.8 pt; tolerant distance 0.71% to 0.25%",
+      "tree": "b0118680519236465d310e4b531aafeedb395cebdb19035d3fecf474a038fb10"
     },
     "table-auto-widths": {
       "baseline": "da69296",

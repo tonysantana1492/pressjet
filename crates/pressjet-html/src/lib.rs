@@ -602,6 +602,7 @@ fn compile_within(
             .collect()
     };
     let asked = [columns::generated(&before), columns::generated(&after)];
+    let hollow = [margins::hollow(&before), margins::hollow(&after)];
     let before = generated(false, before, &mut budget, &mut diagnostics);
     let mut clears_floats: Vec<Option<&'static str>> = vec![None; elements.len()];
     for (clear, style) in clears_floats.iter_mut().zip(&after) {
@@ -696,6 +697,7 @@ fn compile_within(
             declared: &declared,
             before: &before,
             after: &after,
+            hollow: &hollow,
             root_size,
         },
         &mut computed,
@@ -926,6 +928,36 @@ fn compile_within(
             columns::inner(&mut columned, true, left);
         }
         content = Some(columned);
+    }
+
+    // The root's own margins and padding are a box around the body's, which no margin of the body
+    // collapses through.
+    if let Some(root) = html_index
+        && !named
+        && let Some(inner) = content.take()
+    {
+        let style = &computed[root];
+        let mut boxed = Map::from_iter([("display".into(), json!("block"))]);
+        for side in ["top", "right", "bottom", "left"] {
+            for (property, native) in [("margin", "margin"), ("padding", "padding")] {
+                let points = style
+                    .get(&format!("{property}-{side}"))
+                    .and_then(|value| css::length(value, style.font_size, root_size));
+                if let Some(css::Length::Points(points)) = points
+                    && points != 0.0
+                {
+                    let mut name = side.to_owned();
+                    name[..1].make_ascii_uppercase();
+                    boxed.insert(format!("{native}{name}"), json!(points));
+                }
+            }
+        }
+        content = Some(if boxed.len() > 1 {
+            let style = Map::from_iter([("style".into(), Value::Object(boxed))]);
+            build::node("view", style, vec![inner])
+        } else {
+            inner
+        });
     }
 
     let mut sources = if named {
@@ -1233,9 +1265,9 @@ struct PageBox {
 }
 
 fn page_box(pages: &[&css::PageRule], root_size: f32, diagnostics: &mut Diagnostics) -> PageBox {
-    // Chromium's default print margins.
+    // Chromium's default print margins: 1 cm, which its print settings keep in whole points.
     let mut page =
-        PageBox { size: "LETTER".into(), width: 612.0, height: 792.0, margins: [28.8; 4] };
+        PageBox { size: "LETTER".into(), width: 612.0, height: 792.0, margins: [28.0; 4] };
 
     for rule in pages {
         for (name, value) in &rule.declarations {
@@ -2343,6 +2375,19 @@ mod tests {
                 [12.0, 0.0],
                 [12.0, 0.0],
             ),
+            // An empty block's margins pass through it, and so do those of an empty
+            // generated box; a clearfix's table keeps them apart.
+            ("<div style='margin-top:30pt'></div><p>A</p><p>B</p>", [30.0, 0.0], [12.0, 0.0]),
+            (
+                "<style>body::before{content:'';display:block}</style><p>A</p><p>B</p>",
+                [12.0, 0.0],
+                [12.0, 0.0],
+            ),
+            (
+                "<style>body::before{content:'';display:table}</style><p>A</p><p>B</p>",
+                [body_margin, 12.0],
+                [12.0, 0.0],
+            ),
         ] {
             let (body, _) = compiled(&format!("<!doctype html><body>{markup}</body>"));
             let page = &body["layout"]["children"][0];
@@ -2398,6 +2443,127 @@ mod tests {
             let second = second["properties"]["style"]["marginTop"].as_f64().unwrap();
             assert!((second - 15.96).abs() < 0.01);
         }
+    }
+
+    #[test]
+    fn quirks_mode_drops_margins_through_list_items_but_not_in_a_flex_body() {
+        for (html, expected) in [
+            // The body's overflow is the page's, so its first child's margin is dropped still.
+            ("<body style='overflow:hidden'><p>Q</p></body>", 6.0),
+            ("<body><ul><li><p>Q</p></li></ul></body>", 6.0),
+            // In a flex or grid body the margin is an item's, which stays.
+            ("<body style='display:flex'><p>Q</p></body>", 12.0),
+            ("<body style='display:grid'><p>Q</p></body>", 12.0),
+        ] {
+            let (body, _) = compiled(html);
+            let found = margin_over(&body, "Q", "marginTop");
+            assert!((found - expected).abs() < 0.01, "{html}: {found}");
+        }
+    }
+
+    #[test]
+    fn the_roots_margin_and_padding_are_a_box_around_the_body() {
+        let (body, _) =
+            compiled("<!doctype html><style>html{margin:15pt; padding:3pt}</style><p>A</p>");
+        let page = &body["layout"]["children"][0];
+        let root = &page["children"][0];
+        assert_eq!(root["properties"]["style"]["marginTop"], json!(15.0), "{page}");
+        assert_eq!(root["properties"]["style"]["paddingLeft"], json!(3.0), "{page}");
+        assert_eq!(root["children"][0]["properties"]["style"]["marginTop"], json!(12.0));
+
+        // Without them the body is the page's child, as it was.
+        let (body, _) = compiled("<!doctype html><p>A</p>");
+        let page = &body["layout"]["children"][0];
+        assert_eq!(page["children"][0]["properties"]["style"]["marginTop"], json!(12.0));
+    }
+
+    #[test]
+    fn the_default_page_margins_are_chromiums_in_whole_points() {
+        let (body, _) = compiled("<!doctype html><p>A</p>");
+        let style = &body["layout"]["children"][0]["properties"]["style"];
+        // 28 points, on the nearest pixel.
+        for side in ["paddingTop", "paddingRight", "paddingBottom", "paddingLeft"] {
+            assert_eq!(style[side], json!(27.75), "{style}");
+        }
+    }
+
+    #[test]
+    fn old_table_attributes_are_presentational_hints() {
+        let (body, _) = compiled(
+            "<!doctype html><table border=2 cellpadding=5 cellspacing=0 width=300 \
+             bgcolor=#eee><tr><td align=right valign=top>A</td></tr></table>",
+        );
+        let table = &all(&body, &|node| node["properties"]["role"] == "table")[0]["properties"];
+        let style = &table["style"];
+        // Outset: light on the top and left, dark on the bottom and right.
+        assert_eq!(style["borderTop"], json!("1.5 solid #a8a8a8"), "{style}");
+        assert_eq!(style["borderRight"], json!("1.5 solid #545454"), "{style}");
+        assert_eq!(style["width"], json!(225.0), "{style}");
+        assert_eq!(style["backgroundColor"], json!("#eee"), "{style}");
+        let cell = &all(&body, &|node| node["properties"]["role"] == "cell")[0]["properties"];
+        let style = &cell["style"];
+        // Inset, one pixel wide, whatever the table's border.
+        assert_eq!(style["borderTop"], json!("0.75 solid #545454"), "{style}");
+        assert_eq!(style["borderBottom"], json!("0.75 solid #a8a8a8"), "{style}");
+        assert_eq!(style["paddingLeft"], json!(3.75), "{style}");
+        assert_eq!(style["textAlign"], json!("right"), "{style}");
+
+        // An author's style wins over them, and `border=0` draws none.
+        let (body, _) = compiled(
+            "<!doctype html><style>td{padding:0}</style><table border=0 cellpadding=5>\
+             <tr><td>A</td></tr></table>",
+        );
+        let table = &all(&body, &|node| node["properties"]["role"] == "table")[0];
+        assert!(table["properties"]["style"].get("borderTop").is_none(), "{table}");
+        let cell = &all(&body, &|node| node["properties"]["role"] == "cell")[0];
+        assert_eq!(cell["properties"]["style"]["paddingLeft"], json!(0.0), "{cell}");
+    }
+
+    #[test]
+    fn a_fixed_table_shares_what_its_first_row_and_columns_leave_equally() {
+        let (body, _) = compiled(
+            "<!doctype html><table style='table-layout:fixed;width:300pt'><colgroup>\
+             <col style='width:60pt'><col span=2></colgroup><tr><td>a</td>\
+             <td>bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb</td><td>c</td></tr>\
+             <tr><td style='width:200pt'>d</td><td>e</td><td>f</td></tr></table>",
+        );
+        let cells = all(&body, &|node| node["properties"]["role"] == "cell");
+        let style = |at: usize| &cells[at]["properties"]["style"];
+        // The `col` sets the first column; a later row's width does not.
+        assert_eq!(style(0)["width"], json!(60.0), "{}", style(0));
+        assert_eq!(style(3)["width"], json!(60.0), "{}", style(3));
+        // The others share the rest equally, however long their words.
+        for at in [1, 2, 4, 5] {
+            assert_eq!(style(at)["flex"], json!("1 1 0"), "{}", style(at));
+            assert_eq!(style(at)["minWidth"], json!(0), "{}", style(at));
+        }
+    }
+
+    #[test]
+    fn controls_sit_in_their_line_at_chromiums_sizes() {
+        let (body, _) = compiled(
+            "<!doctype html><p>Name <input name=a> <select name=b><option>X</option></select> \
+             <input name=c size=10> <textarea name=d cols=10 rows=3></textarea></p>",
+        );
+        let fields = all(&body, &|node| node["type"] == "field");
+        let row = all(&body, &|node| {
+            node["properties"]["style"]["flexDirection"] == "row"
+                && node["children"].as_array().is_some_and(|children| children.len() == 5)
+        });
+        assert_eq!(row.len(), 1, "{body}");
+        let size = |at: usize| {
+            let style = &fields[at]["properties"]["style"];
+            (style["width"].as_f64().unwrap(), style["height"].as_f64().unwrap())
+        };
+        // 20 glyphs of 8 px and 24 px of padding, border and room; 21 px high.
+        assert_eq!(size(0), (138.0, 15.75));
+        // The widest option, 8.89 px for "X", and 22 px for its arrow; 19 px high.
+        assert!((size(1).0 - 23.17).abs() < 0.01 && size(1).1 == 14.25, "{:?}", size(1));
+        assert_eq!(size(2), (78.0, 15.75));
+        // 10 glyphs and 20 px; 3 lines of 15 px and 6 px.
+        assert_eq!(size(3), (75.0, 38.25));
+        // A control in its line keeps its width, as an inline box.
+        assert_eq!(fields[0]["properties"]["style"]["minWidth"], json!(138.0));
     }
 
     /// The largest margin on one side of a text and of the boxes around it.
@@ -6693,15 +6859,21 @@ mod tests {
             "<table><tr><td><div style='display:flex'><p>n</p>CONTROL</div></table>",
         ] {
             for control in
-                ["<input name=q>", "<textarea name=q></textarea>", "<select name=q></select>"]
+                // Controls wider than the column: an input is as wide as its `size`, a text
+                // area as its `cols` and a dropdown as its widest option.
+                [
+                    "<input name=q size=30>",
+                    "<textarea name=q cols=30></textarea>",
+                    "<select name=q><option>An option long enough to pass the column</select>",
+                ]
             {
                 let html = html.replace("CONTROL", control);
                 let with = body("column-count:3", &html);
                 let found = tracks(&with);
 
                 assert_eq!(found.len(), 1, "{html}: {with}");
-                // Half of a column, which is 173 points at most, less the padding of a cell.
-                assert!((85.0..=86.5).contains(&least(found[0])), "{html}: {with}");
+                // Half of a column, which is 173.5 points at most, less the padding of a cell.
+                assert!((85.0..=86.75).contains(&least(found[0])), "{html}: {with}");
                 assert_eq!(found[0]["children"][0]["type"], "field", "{with}");
                 assert!(tracks(&body("", &html)).is_empty(), "{html}");
                 assert!(!with.to_string().contains("pj"), "{with}");
@@ -6723,7 +6895,7 @@ mod tests {
         let html =
             "<div style='float:left; padding:0 60pt'><input name=q style='width:50pt'></div>";
         let with = body("column-count:3", html);
-        assert_eq!(least(tracks(&with)[0]), 26.5);
+        assert_eq!(least(tracks(&with)[0]), 26.75);
         // What is around the columns does not matter.
         let around = "<div style='float:left; column-count:3'><p>a</p><input name=q></div>";
         assert!(tracks(&body("", around)).is_empty());

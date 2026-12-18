@@ -288,10 +288,11 @@ floats, counted through the block views in it (floats in a `flow-root` count apa
 with more is refused, as a grid with too many items is. Floats are painted over the backgrounds
 and borders of the block views and texts of their block formatting context, wherever these are
 written, as CSS paints them; text and images keep the order they are written in. A box sized to
-its content, or an automatic table, beside floats is measured as if they were not there. A float never splits across pages,
-as a `wrap: false` box does not: one that does not fit the room left moves to the next page with
-the lines beside it, and one taller than a page, or than the room a repeated `fixed` header
-leaves, overflows it (`outside_page`). Unlike Chromium, the paragraph written after a float
+its content, or an automatic table, beside floats is measured as if they were not there. A float that fits a page never splits across
+pages, as a `wrap: false` box does not: one that does not fit the room left moves to the next page
+with the lines beside it. A view or text float taller than a page, or than the room a repeated
+`fixed` header leaves, is cut across pages as a block is, as Chromium cuts it, and goes on at the
+top of the next page. Unlike Chromium, the paragraph written after a float
 that dropped below an earlier one moves to the next page whole with it, even its lines above
 the float. The part of a text
 that a page break moves on from beside floats is broken again there, at the width it has on the

@@ -16,7 +16,40 @@ pub struct Styles<'a> {
     pub declared: &'a [HashMap<String, Declared>],
     pub before: &'a [Option<Generated>],
     pub after: &'a [Option<Generated>],
+    /// For `::before` and `::after`, whether the element's is an empty box ([`hollow`]).
+    pub hollow: &'a [Vec<bool>; 2],
     pub root_size: f32,
+}
+
+/// For each element, whether its pseudo-element is an empty box that margins pass through: an
+/// empty `content`, inline or block, with no size, padding, border or margin of its own. A
+/// `display: table` one, as a clearfix writes, keeps them apart, as in Chromium.
+pub fn hollow(styles: &[HashMap<String, Declared>]) -> Vec<bool> {
+    const SIZED: [&str; 14] = [
+        "height",
+        "min-height",
+        "padding",
+        "padding-top",
+        "padding-bottom",
+        "border",
+        "border-top",
+        "border-bottom",
+        "border-width",
+        "border-top-width",
+        "border-bottom-width",
+        "margin",
+        "margin-top",
+        "margin-bottom",
+    ];
+    styles
+        .iter()
+        .map(|style| {
+            let value = |name: &str| style.get(name).map(|declared| declared.value.trim());
+            value("content").is_some_and(|content| matches!(content, "''" | "\"\""))
+                && value("display").is_none_or(|display| matches!(display, "inline" | "block"))
+                && SIZED.iter().all(|name| style.get(*name).is_none())
+        })
+        .collect()
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -56,25 +89,50 @@ pub fn collapse(styles: &Styles, computed: &mut [Computed]) {
     for edge in [Edge::Top, Edge::Bottom] {
         let name = edge.margin();
         let mut moved: HashMap<usize, Margin> = HashMap::new();
+        let mut emptied = Vec::new();
 
         // Children come after their parent, so a child's margin already holds its own child's.
         for parent in (0..styles.elements.len()).rev() {
             if named[parent] || !styles.lets_margins_through(parent, edge, computed) {
                 continue;
             }
-            let Some(child) = styles.adjoining(parent, edge, computed) else { continue };
+            let children = styles.adjoining(parent, edge, computed);
+            if children.is_empty() {
+                continue;
+            }
             let margin = |index: usize| {
                 moved
                     .get(&index)
                     .copied()
                     .or_else(|| styles.length(&computed[index], name).map(Margin::of))
             };
-            let (Some(outer), Some(inner)) = (margin(parent), margin(child)) else { continue };
-
-            if inner != Margin::default() {
-                moved.insert(parent, outer.join(inner));
-                moved.insert(child, Margin::default());
+            let Some(outer) = margin(parent) else { continue };
+            // An empty block's own two margins adjoin: both join its parent's.
+            let mut inner = Margin::default();
+            let mut readable = true;
+            for &(child, empty) in &children {
+                let other = empty.then(|| styles.length(&computed[child], edge.other().margin()));
+                match (margin(child), other) {
+                    (Some(own), None) => inner = inner.join(own),
+                    (Some(own), Some(Some(other))) => {
+                        inner = inner.join(own).join(Margin::of(other))
+                    }
+                    _ => readable = false,
+                }
             }
+            if !readable || inner == Margin::default() {
+                continue;
+            }
+            moved.insert(parent, outer.join(inner));
+            for &(child, empty) in &children {
+                moved.insert(child, Margin::default());
+                if empty {
+                    emptied.push(child);
+                }
+            }
+        }
+        for index in emptied.drain(..) {
+            computed[index].values.remove(edge.other().margin());
         }
         for (index, margin) in moved {
             let values = &mut computed[index].values;
@@ -112,6 +170,13 @@ fn named_pages(elements: &[Element], computed: &[Computed]) -> Vec<bool> {
 }
 
 impl Edge {
+    fn other(self) -> Self {
+        match self {
+            Self::Top => Self::Bottom,
+            Self::Bottom => Self::Top,
+        }
+    }
+
     fn margin(self) -> &'static str {
         match self {
             Self::Top => "margin-top",
@@ -138,9 +203,9 @@ impl Styles<'_> {
         let style = &computed[index];
         let element = &self.elements[index];
         let Some(parent) = element.parent else { return false };
-        let (padding, border, generated) = match edge {
-            Edge::Top => ("padding-top", "border-top-style", self.before),
-            Edge::Bottom => ("padding-bottom", "border-bottom-style", self.after),
+        let (padding, border) = match edge {
+            Edge::Top => ("padding-top", "border-top-style"),
+            Edge::Bottom => ("padding-bottom", "border-bottom-style"),
         };
         let unset = |name: &str, initial: &str| style.get(name).is_none_or(|v| v == initial);
 
@@ -155,7 +220,7 @@ impl Styles<'_> {
             && style.get("column-span") != Some("all")
             && self.length(style, padding) == Some(0.0)
             && style.get(border).is_none_or(|value| matches!(value, "none" | "hidden"))
-            && generated[index].is_none()
+            && !self.generates(index, edge == Edge::Bottom)
             // A bottom margin stays in a box taller than its content.
             && (edge == Edge::Top
                 || (unset("height", "auto") && self.length(style, "min-height") == Some(0.0)))
@@ -172,8 +237,10 @@ impl Styles<'_> {
                 || self.elements[index].parent.is_some_and(clips))
     }
 
-    /// The child whose margin adjoins this edge of its parent's content.
-    fn adjoining(&self, parent: usize, edge: Edge, computed: &[Computed]) -> Option<usize> {
+    /// The children whose margins adjoin this edge of their parent's content, with whether each
+    /// is an empty block: the margins of an empty block adjoin each other, and so those of the
+    /// block after it (or, at the bottom edge, before it) too.
+    fn adjoining(&self, parent: usize, edge: Edge, computed: &[Computed]) -> Vec<(usize, bool)> {
         let content = |child: &&Child| match child {
             Child::Text(text) => !text.chars().all(is_collapsible_space),
             Child::Element(index) => {
@@ -188,26 +255,50 @@ impl Styles<'_> {
                         && self.is_empty(*index, computed))
             }
         };
-        let children = &self.elements[parent].children;
-        let found = match edge {
-            Edge::Top => children.iter().find(content),
-            Edge::Bottom => children.iter().rev().find(content),
-        };
-        let Some(&Child::Element(child)) = found else { return None };
-        let style = &computed[child];
         let preserved = matches!(
             computed[parent].get("white-space"),
             Some("pre" | "pre-wrap" | "break-spaces")
         );
         let side = if edge == Edge::Top { "break-before" } else { "break-after" };
+        let children = &self.elements[parent].children;
+        let ordered: Box<dyn Iterator<Item = &Child>> = match edge {
+            Edge::Top => Box::new(children.iter().filter(content)),
+            Edge::Bottom => Box::new(children.iter().rev().filter(content)),
+        };
+        let mut adjoining = Vec::new();
 
-        (matches!(style.display(), "block" | "flow-root" | "list-item" | "flex" | "grid" | "table")
-            && !preserved
-            && style.get("clear").is_none_or(|value| value == "none")
-            && style.get("column-span") != Some("all")
-            && !is_forced_break(style.get(side))
-            && !self.is_empty(child, computed))
-        .then_some(child)
+        for found in ordered {
+            let Child::Element(child) = *found else { break };
+            let style = &computed[child];
+            let collapses = matches!(
+                style.display(),
+                "block" | "flow-root" | "list-item" | "flex" | "grid" | "table"
+            ) && !preserved
+                && style.get("clear").is_none_or(|value| value == "none")
+                && style.get("column-span") != Some("all")
+                && !is_forced_break(style.get(side));
+            if !collapses {
+                break;
+            }
+            // Only a block that makes no formatting context is passed through when empty.
+            let empty = style.display() == "block"
+                && !self.makes_context(child, computed)
+                && self.is_empty(child, computed);
+            adjoining.push((child, empty));
+            if !empty {
+                break;
+            }
+        }
+
+        adjoining
+    }
+
+    /// Whether the element generates a box with `::before` (or, for `after`, `::after`) that
+    /// keeps margins apart: one that is not an empty box ([`hollow`]).
+    fn generates(&self, index: usize, after: bool) -> bool {
+        let generated = if after { self.after } else { self.before };
+        generated.get(index).is_some_and(Option::is_some)
+            && !self.hollow[usize::from(after)].get(index).copied().unwrap_or(false)
     }
 
     /// Whether a block may be empty, so that its own margins adjoin each other and those of the
@@ -219,8 +310,8 @@ impl Styles<'_> {
             Child::Text(text) => text.chars().all(is_collapsible_space),
             Child::Element(index) => computed[*index].display() == "none",
         }) && !self.elements[index].is_image()
-            && self.before[index].is_none()
-            && self.after[index].is_none()
+            && !self.generates(index, false)
+            && !self.generates(index, true)
             && ["height", "min-height", "padding-top", "padding-bottom"]
                 .iter()
                 .all(|name| self.length(style, name) == Some(0.0))

@@ -320,15 +320,15 @@
         1
       ],
       "text": false,
-      "strict": 0.03330899,
-      "tolerant": 0.02977797,
+      "strict": 0.02798254,
+      "tolerant": 0.02472953,
       "tolerant_pages": [
-        0.02977797
+        0.02472953
       ],
       "word_delta_pt": "inf",
       "words_close": 0,
       "word_mean_pages": [
-        100.8935
+        14.1005
       ]
     },
     "simple-invoice": {
@@ -338,15 +338,15 @@
         1
       ],
       "text": true,
-      "strict": 0.00857327,
-      "tolerant": 0.00713477,
+      "strict": 0.00360478,
+      "tolerant": 0.00249946,
       "tolerant_pages": [
-        0.00713477
+        0.00249946
       ],
-      "word_delta_pt": 5.8828,
+      "word_delta_pt": 5.1328,
       "words_close": 0,
       "word_mean_pages": [
-        3.4037
+        2.6537
       ]
     },
     "table-auto-widths": {

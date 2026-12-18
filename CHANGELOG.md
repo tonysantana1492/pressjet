@@ -135,6 +135,21 @@ All notable changes are listed here. The format follows
 
 ### Fixed
 
+- HTML layouts that Chromium prints differently from the common case now print as it does:
+  - A float taller than a page is cut across pages and goes on at the top of the next, instead
+    of being refused as `outside_page`. In the native format, a view or text float that is
+    taller than a page or than the room under a repeated header is cut too.
+  - The old table attributes `border`, `cellpadding`, `cellspacing`, `width`, `height`,
+    `bgcolor`, `align` and `valign` are read, with Chromium's grey outset and inset borders.
+  - A `table-layout: fixed` table takes its widths from `col` elements and its first row and
+    shares the rest equally.
+  - Inline form controls sit in their line of text at Chromium's default sizes, instead of a
+    180 pt box on a line of its own.
+  - Empty blocks and empty generated boxes let margins collapse through them; a margin or
+    padding on `html` is kept; quirks mode drops the default margin through list items and
+    with a body `overflow`, and keeps it in a flex or grid body.
+- The default page margin of HTML without an `@page` margin is 28 pt, Chromium's 1 cm in whole
+  points, instead of 28.8 pt.
 - `pressjet render` says why it refuses a document when the reason is not among the layout
   report's findings, such as a form field outside the page next to an `outside_page` error.
   Before, it printed the findings alone.
