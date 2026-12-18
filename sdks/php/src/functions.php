@@ -59,8 +59,8 @@ namespace Pressjet;
  *              `lineMetrics` is `font` (the default: each font's own ascent, descent and line
  *              gap) or `pixel` (those rounded to whole CSS pixels, as Chromium sets lines;
  *              `pixel` also allows a line break after a hyphen between a letter or digit and
- *              a digit, as Chromium does). `splitMinHeight` counts a view's `minHeight` once
- *              over the pages it spans, as Chromium counts `min-height`. `splitFlexMargins`
+ *              a digit, as Chromium does). `splitMinHeight` counts the `minHeight` of a view
+ *              or a text once over the pages it spans, as Chromium counts `min-height`. `splitFlexMargins`
  *              splits a flex item's margin at a page break, as Chromium does, where it is
  *              otherwise dropped.
  * @param Page|iterable<mixed>|null|false ...$pages

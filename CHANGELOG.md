@@ -148,6 +148,13 @@ All notable changes are listed here. The format follows
 
 ### Fixed
 
+- A text with a set height that a page break divides takes all the room to the break on its
+  first page, as a view already did, and only the rest of its height goes on: before, the
+  next page got its height less only the lines that stayed, and everything after it came up
+  to its height too low. With `splitMinHeight`, which the HTML compiler sets, a text's
+  `minHeight` is used up over the pages in the same way. In HTML, a fixed-height block cut by a
+  page break now continues on the next page as in Chromium.
+
 - HTML lengths in units of the viewport (`vh`, `vw`, `vmin`, `vmax`) are of the page area, as
   in Chromium, where they were left out: a `min-height: 100vh` page with a footer pushed to its
   foot now prints that way, and on a second page when the body's margins make it taller.

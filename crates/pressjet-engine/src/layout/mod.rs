@@ -4169,6 +4169,59 @@ mod chromium_parity {
         assert!(error.contains("/properties/splitFlexMargins"), "{error}");
     }
 
+    /// The top of the text after a text with `style`, 800 points down an A4 page with a
+    /// document's `properties`, on the second page.
+    fn after_a_divided_text(style: serde_json::Value, properties: serde_json::Value) -> f32 {
+        use crate::layout::tree::Node;
+
+        let spacer = json!({ "type": "view", "properties": { "style": { "height": 800 } },
+            "children": [] });
+        let divided = json!({ "type": "text", "properties": { "style": style },
+            "children": ["One line"] });
+        let after = json!({ "type": "text", "properties": { "id": "after" },
+            "children": ["After"] });
+        let page = json!({ "type": "page", "properties": { "size": "A4" },
+            "children": [spacer, divided, after] });
+        let document = json!({ "type": "document", "properties": properties,
+            "children": [page] });
+
+        fn find(node: &Node) -> Option<f32> {
+            if node.anchor.as_deref() == Some("after") {
+                return Some(node.frame.top);
+            }
+            node.children.iter().find_map(find)
+        }
+        let built = super::tree::build(Some(&document), &LIMITS, None).expect("a tree");
+        let pages = super::lay_out(built.pages, &LIMITS).expect("pages").pages;
+        assert_eq!(pages.len(), 2);
+        find(&pages[1].node).expect("the text after on the second page")
+    }
+
+    #[test]
+    fn a_set_height_of_a_divided_text_is_used_up_by_the_room_on_its_page() {
+        // The 100-point text starts 800 points down: its first piece takes the 41.89 points to
+        // the foot of the page, as a view's does, and 58.11 go on.
+        let after = after_a_divided_text(json!({ "height": 100 }), json!({}));
+        assert!((after - 58.11).abs() < 0.01, "{after}");
+        // Its padding is in the room the first piece takes; a content-box height is of the box
+        // inside it.
+        let after = after_a_divided_text(
+            json!({ "height": 100, "paddingTop": 10, "boxSizing": "content-box" }),
+            json!({}),
+        );
+        assert!((after - 68.11).abs() < 0.01, "{after}");
+    }
+
+    #[test]
+    fn a_least_height_of_a_divided_text_is_used_up_with_split_min_height() {
+        let split =
+            after_a_divided_text(json!({ "minHeight": 100 }), json!({ "splitMinHeight": true }));
+        assert!((split - 58.11).abs() < 0.01, "{split}");
+        // Without it, the rest keeps the whole least height, as a view's rest does.
+        let whole = after_a_divided_text(json!({ "minHeight": 100 }), json!({}));
+        assert!((whole - 100.0).abs() < 0.01, "{whole}");
+    }
+
     /// The top of the footer of a flex column on the second page, under a 100-point header and
     /// a block of eight 75-point boxes with 45-point top margins, with `split` as the document's
     /// `splitFlexMargins`.

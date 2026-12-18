@@ -55,8 +55,8 @@ glyphs follows the rounded metrics. `"pixel"` also allows a line break after a h
 a letter or digit and a digit (`E-302`, `12-34`), as Chromium does. The HTML compiler sets
 `"pixel"`.
 
-`splitMinHeight: true` on the `document` counts a view's `minHeight` once over the pages it
-spans, as Chromium counts `min-height`: the part after a page break keeps only what the parts
+`splitMinHeight: true` on the `document` counts the `minHeight` of a view or a text once over
+the pages it spans, as Chromium counts `min-height`: the part after a page break keeps only what the parts
 before it left of it, so a grid taller than its least height does not stretch its rows on the
 next page. Without it, each part keeps the whole `minHeight`. The HTML compiler sets it.
 
@@ -362,6 +362,9 @@ A document without `columns` renders as it did before they were added, except fo
 different lengths, which are now cut across pages through every cell. An empty `text` keeps its
 place in such a row, so give each cell a `width` or `flex: 1`: beside a long text with neither, the
 other cells may become very narrow or pass the edge of the page.
+
+A view or a text with a set `height` that a page break divides takes all the room to the
+break on its first page, and the rest of its height goes on to the next.
 
 **Box.** `width`, `height`, `minWidth`, `minHeight` (`"auto"`: no shorter than its content, as a
 CSS flex item's `min-height: auto`; unset, 0, so a flex item may shrink below its lines),

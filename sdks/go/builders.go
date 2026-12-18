@@ -248,8 +248,9 @@ type Properties struct {
 	ShrinkToFit bool `json:"shrinkToFit,omitempty"`
 	// LineMetrics sets how tall the document's lines are; empty is [LineMetricsFont].
 	LineMetrics LineMetrics `json:"lineMetrics,omitempty"`
-	// SplitMinHeight counts a view's MinHeight once over the pages it spans, as Chromium counts
-	// min-height; without it each part after a page break keeps the whole MinHeight.
+	// SplitMinHeight counts the MinHeight of a view or a text once over the pages it spans, as
+	// Chromium counts min-height; without it each part after a page break keeps the whole
+	// MinHeight.
 	SplitMinHeight bool `json:"splitMinHeight,omitempty"`
 	// SplitFlexMargins splits a flex item's margin at a page break, as Chromium does; without it
 	// a margin at an unforced break is dropped, as in block flow.
@@ -604,7 +605,7 @@ type DocumentProps struct {
 	ShrinkToFit bool
 	// LineMetrics sets how tall lines are; empty is [LineMetricsFont].
 	LineMetrics LineMetrics
-	// SplitMinHeight counts a view's MinHeight once over the pages it spans, as Chromium does.
+	// SplitMinHeight counts the MinHeight of a view or a text once over the pages it spans, as Chromium does.
 	SplitMinHeight bool
 	// SplitFlexMargins splits a flex item's margin at a page break, as Chromium does.
 	SplitFlexMargins bool

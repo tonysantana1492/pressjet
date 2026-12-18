@@ -69,7 +69,8 @@ enum Fate {
 
 enum Cut {
     /// The first `kept` lines stay.
-    Text { kept: usize },
+    /// `room` is the height from the top of the text's box to the cut.
+    Text { kept: usize, room: f32 },
     /// The view's own children are cut `available` points below its top.
     View { available: f32, plan: Plan },
     /// A columns view's content is filled into columns as tall as the room the page leaves.
@@ -211,7 +212,7 @@ impl Plan {
                         has_content(child) || (child.kind == Kind::Text && takes_room(child))
                     }
                     Fate::Repeats | Fate::MovesOn { .. } => false,
-                    Fate::Cut(Cut::Text { kept }) => *kept > 0 || takes_room(child),
+                    Fate::Cut(Cut::Text { kept, .. }) => *kept > 0 || takes_room(child),
                     Fate::Cut(Cut::Columns(cut)) => !cut.pieces.is_empty(),
                     // Of a view with nothing in it that flows, the cut divides the box itself.
                     Fate::Cut(Cut::View { plan, .. }) => {
@@ -249,7 +250,7 @@ impl Plan {
             Fate::Stays => !child.is_fixed() && !child.is_place_holder(),
             Fate::Repeats => false,
             Fate::MovesOn { rearmed } => breaks && *rearmed && child.page_break,
-            Fate::Cut(Cut::Text { kept }) => *kept > 0,
+            Fate::Cut(Cut::Text { kept, .. }) => *kept > 0,
             Fate::Cut(Cut::View { plan, .. }) => plan.takes(&child.children, breaks),
             Fate::Cut(Cut::Columns(cut)) => !cut.pieces.is_empty(),
         })
@@ -428,7 +429,7 @@ fn has_content(node: &Node) -> bool {
 /// Whether the part of `node` that a cut keeps on this page has content.
 fn kept_has_content(node: &Node, cut: &Cut) -> bool {
     match cut {
-        Cut::Text { kept } => *kept > 0,
+        Cut::Text { kept, .. } => *kept > 0,
         Cut::Columns(cut) => !cut.pieces.is_empty(),
         Cut::View { plan, .. } => {
             plan.keeps_nothing()
@@ -447,7 +448,7 @@ fn kept_has_content(node: &Node, cut: &Cut) -> bool {
 /// with a height of its own. A box that is only as tall as its row shows none.
 fn shows_content(cell: &Node, cut: &Cut) -> bool {
     match cut {
-        Cut::Text { kept } => *kept > 0,
+        Cut::Text { kept, .. } => *kept > 0,
         Cut::Columns(cut) => !cut.pieces.is_empty(),
         Cut::View { plan, .. } => {
             cell.style.min_height.is_some()
@@ -530,7 +531,7 @@ fn keeps_every_child(view: &Node, cut: &Cut) -> bool {
     // rule) is whole as well: only its own bottom edge would move on.
     let whole = |fate: &Fate, child: &Node| match fate {
         Fate::Stays | Fate::Repeats => true,
-        Fate::Cut(Cut::Text { kept }) => *kept >= child.lines.len(),
+        Fate::Cut(Cut::Text { kept, .. }) => *kept >= child.lines.len(),
         Fate::Cut(cut @ Cut::View { .. }) => keeps_every_child(child, cut),
         Fate::Cut(Cut::Columns(_)) | Fate::MovesOn { .. } => false,
     };
@@ -751,7 +752,7 @@ fn plan_child(child: &Node, height: f32, content_area: f32, above: Above) -> (Cu
         Kind::Text => {
             let (kept, relaxed) = line_break(child, height, above.flow, above.in_columns);
 
-            (Cut::Text { kept }, relaxed)
+            (Cut::Text { kept, room: height - child.frame.top }, relaxed)
         }
         Kind::View if child.columns.is_some() => {
             (plan_columns(child, height, content_area, above), false)
@@ -1291,7 +1292,7 @@ fn plan_fits(
             let nothing_left = matches!(&cut, Cut::Columns(columns) if beside && columns.holds_all);
             let emptied = (can_move
                 && !nothing_left
-                && matches!(&cut, Cut::Text { kept: 0 } | Cut::Columns(_)
+                && matches!(&cut, Cut::Text { kept: 0, .. } | Cut::Columns(_)
                     if !kept_has_content(child, &cut)))
                 || (!child.children.is_empty()
                     && matches!(&cut, Cut::View { plan, .. } if plan.keeps_nothing()))
@@ -1325,7 +1326,7 @@ fn plan_fits(
                 || matches!(&cut, Cut::View { plan, .. } if plan.bent);
             plan.stuck |= matches!(&cut, Cut::View { plan, .. } if plan.stuck);
             match &cut {
-                Cut::Text { kept } => {
+                Cut::Text { kept, .. } => {
                     let lines = Some((*kept, lines_moved(child, *kept, usize::MAX)));
 
                     plan.note_lines(index, Reason::TextLines, remaining, node_height, lines);
@@ -1500,7 +1501,7 @@ fn plan_absolute(
 }
 
 /// Carries a cut out on a text node: the kept lines stay, the rest move on.
-fn cut_text(mut node: Node, kept: usize) -> (Node, Node) {
+fn cut_text(mut node: Node, kept: usize, room: Option<f32>) -> (Node, Node) {
     let kept_height = line_top(&node, kept);
     let mut staying = node.clone();
 
@@ -1511,15 +1512,34 @@ fn cut_text(mut node: Node, kept: usize) -> (Node, Node) {
     staying.lines = node.lines[..kept].into();
     staying.lines_kept = true;
 
-    // A set height is divided: the kept lines end the first piece, and the rest of the height
-    // goes on with the rest of the text, so neither piece reaches past its page.
+    let edge = node.frame.padding[TOP] + node.frame.border[TOP];
+    // Of a height in the box's own measure, what the first piece takes: all the room to the
+    // cut, as a view's first piece does, and never less than its lines.
+    let taken = room.map(|room| {
+        let room = room.max(kept_height + edge);
+        if node.style.content_box { room - edge } else { room }
+    });
+    // A set height is divided: the first piece takes the room to the cut, and the rest of the
+    // height goes on with the rest of the text, so neither piece reaches past its page.
     if let Some(set) = node.style.height {
-        let used = kept_height + node.frame.padding[TOP] + node.frame.border[TOP];
-        staying.style.height = None;
+        let used = taken.unwrap_or(kept_height + edge);
+        staying.style.height = taken.map(Length::Points);
         node.style.height = match set {
             Length::Points(points) => Some(Length::Points((points - used).max(0.0))),
             _ => None,
         };
+    }
+    // In a document with `splitMinHeight`, the least height is used up over the pages, as a
+    // view's is: the first piece takes the room to the cut.
+    if let (Some(Length::Points(least)), Some(taken)) = (node.style.min_height, taken)
+        && node.style.split_min_height
+        && node.style.height.is_none()
+    {
+        staying.style.min_height = None;
+        if least > taken {
+            staying.style.height = Some(Length::Points(taken));
+        }
+        node.style.min_height = Some(Length::Points((least - taken).max(0.0)));
     }
 
     open_top(&mut node);
@@ -1608,7 +1628,7 @@ fn shapes(plan: &Plan, nodes: &VecDeque<Node>) -> Vec<Shape> {
             Fate::Stays => Shape::Stays,
             Fate::Repeats => Shape::Repeats,
             Fate::MovesOn { .. } => Shape::MovesOn,
-            Fate::Cut(Cut::Text { kept }) => Shape::Text {
+            Fate::Cut(Cut::Text { kept, .. }) => Shape::Text {
                 top: child.frame.top,
                 above: child.frame.padding[TOP] + child.frame.border[TOP],
                 kept: line_top(child, *kept),
@@ -2482,8 +2502,8 @@ fn apply_plan(
 
                 moving.push(child);
             }
-            Fate::Cut(Cut::Text { kept }) => {
-                let (kept, rest) = cut_text(child, kept);
+            Fate::Cut(Cut::Text { kept, room }) => {
+                let (kept, rest) = cut_text(child, kept, Some(room));
 
                 staying.push_back(kept);
                 moving.push(rest);
@@ -2539,7 +2559,7 @@ fn kept_footnotes(
     let top = parent_top + node.frame.top;
     if let Some(block) = &node.text {
         let count = match cut {
-            Some(Cut::Text { kept }) => *kept,
+            Some(Cut::Text { kept, .. }) => *kept,
             _ => node.lines.len(),
         };
         let shaped = block.shaped();
@@ -2644,7 +2664,7 @@ fn split_footnote(
     if kept == 0 {
         return Err("A footnote and its citation do not fit together on a page".into());
     }
-    let (first, rest) = cut_text(child, kept);
+    let (first, rest) = cut_text(child, kept, None);
     area.children.push_back(first);
     layout_page(&mut area, width, height, None)?;
     Ok(FootnoteArea { node: area, remainder: Some(rest) })
