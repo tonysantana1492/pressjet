@@ -343,6 +343,9 @@ class DocumentProperties(TypedDict, total=False):
     splitMinHeight: bool
     """Count a view's ``minHeight`` once over the pages it spans, as Chromium counts
     ``min-height``: the part after a page break keeps only what the parts before it left."""
+    splitFlexMargins: bool
+    """Split a flex item's margin at a page break, as Chromium does: the part above the break stays
+    on the page and the rest starts the next one. Without it, the margin is dropped."""
 
 
 PageSide = Literal["left", "right"]

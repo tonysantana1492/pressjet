@@ -2155,6 +2155,13 @@ fn cut_view(mut node: Node, available: f32, plan: Plan) -> (Node, Node) {
         }
         None => Vec::new(),
     };
+    // Whether the first child that moves on was cut, not moved on whole.
+    let first_cut = plan
+        .fates
+        .iter()
+        .zip(&children)
+        .find(|(fate, child)| !matches!(fate, Fate::Stays | Fate::Repeats) && flows(child))
+        .is_some_and(|(fate, _)| matches!(fate, Fate::Cut(_)));
     let (kept, mut moving, mut scan) = apply_plan(&node.style, children, node.child_scan, plan);
 
     if holders.iter().any(|(_, held)| held.is_some()) {
@@ -2172,6 +2179,17 @@ fn cut_view(mut node: Node, available: f32, plan: Plan) -> (Node, Node) {
 
     staying.children = kept;
     node.children = moving;
+    split_flex_margin(&mut node, available, first_cut, &mut scan);
+    // The part of a flex column without a height of its own that stays is as tall as the room
+    // to the cut, which its items are not shrunk to fit, as Chromium lays out each part of a
+    // column at the size its content had.
+    let column = staying.style.display == Display::Flex && !staying.style.is_row();
+    if column && staying.style.split_flex_margins && !had_height {
+        for child in &mut staying.children {
+            child.style.flex_shrink = 0.0;
+            child.measured = false;
+        }
+    }
     if let Some(cut) = grid_cut {
         super::grid::split(&mut staying, &mut node, cut);
     } else if !raised.is_empty() {
@@ -2184,6 +2202,33 @@ fn cut_view(mut node: Node, available: f32, plan: Plan) -> (Node, Node) {
     super::float::recount(&mut node);
 
     (staying, node)
+}
+
+/// Gives the first item of the part of a flex column that moves on what is left below the cut
+/// `available` points under the column's top of the space before it, as Chromium splits the
+/// margin there: an item that a margin pushed below the cut starts that far down the next page,
+/// and one that started above it starts at the top. An item that was `cut` goes on at the top,
+/// and the margins at the top of what it holds are dropped, as in block flow. Only in a
+/// document with `splitFlexMargins`; a forced break keeps the margin, as one that made the cut
+/// does.
+fn split_flex_margin(column: &mut Node, available: f32, cut: bool, scan: &mut ChildScan) {
+    let style = &column.style;
+    if !style.split_flex_margins || style.display != Display::Flex || style.is_row() {
+        return;
+    }
+    let parent = column.style.clone();
+    let Some(first) = column.children.iter_mut().find(|child| flows(child)) else { return };
+    if starts_with_forced_break(first) {
+        return;
+    }
+    let before = ChildScan::counts(first, &parent);
+    if cut {
+        drop_margins_at_cut(first);
+    } else {
+        first.style.margin[TOP] = Length::Points((first.frame.top - available).max(0.0));
+    }
+    first.measured = false;
+    scan.restack(before, ChildScan::counts(first, &parent));
 }
 
 /// Carries out the cut of a columns view across pages ([`ColumnsCut`]): the part that stays
@@ -2631,10 +2676,12 @@ fn starts_with_forced_break(node: &Node) -> bool {
 /// of `parent` that flows, and its first descendants while no padding or border separates them
 /// from the cut. A forced break that falls on the cut keeps them, as one that made the cut does.
 /// The items of a grid keep theirs, and so does what is inside them, as in Chromium: a margin
-/// of a grid item is in its row, not between blocks of one flow. Reports whether a margin
-/// changed.
+/// of a grid item is in its row, not between blocks of one flow. So do the items of a flex
+/// container in a document that splits their margins (see [`split_flex_margin`]). Reports
+/// whether a margin changed.
 fn drop_margins_at_cut(parent: &mut Node) -> bool {
-    if parent.style.display == Display::Grid {
+    let flex = parent.style.display == Display::Flex && parent.style.split_flex_margins;
+    if parent.style.display == Display::Grid || flex {
         return false;
     }
     let Some(first) = parent.children.iter_mut().find(|child| flows(child)) else { return false };

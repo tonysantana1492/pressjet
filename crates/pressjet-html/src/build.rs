@@ -4138,6 +4138,15 @@ impl<'a> Context<'a> {
         if let Some(value) = computed.get("align-self") {
             style.insert("alignSelf".into(), json!(flex_keyword(value)));
         }
+
+        // In a column the item is no shorter than its content (CSS `min-height: auto`): the
+        // column never shrinks it below its lines, also on a page that its part is cut to.
+        let column = self.computed[parent]
+            .get("flex-direction")
+            .is_some_and(|direction| direction.starts_with("column"));
+        if column && computed.get("min-height").is_none_or(|least| least == "auto") {
+            style.entry("minHeight").or_insert_with(|| json!("auto"));
+        }
     }
 
     /// Page-break and structure properties from the element's CSS and tag.

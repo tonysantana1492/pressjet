@@ -571,6 +571,7 @@ pub(crate) fn properties_of(kind: &str) -> Option<&'static [&'static str]> {
             "shrinkToFit",
             "lineMetrics",
             "splitMinHeight",
+            "splitFlexMargins",
         ],
         "page" => &["size", "style", "pageReset", "pageGeometry"],
         "field" => &[
@@ -3118,6 +3119,15 @@ fn build_with(
             Some(_) => {
                 return Err(
                     builder.at("splitMinHeight is true or false", "/properties/splitMinHeight")
+                );
+            }
+        },
+        split_flex_margins: match properties.get("splitFlexMargins") {
+            None | Some(Value::Bool(false)) => false,
+            Some(Value::Bool(true)) => true,
+            Some(_) => {
+                return Err(
+                    builder.at("splitFlexMargins is true or false", "/properties/splitFlexMargins")
                 );
             }
         },
