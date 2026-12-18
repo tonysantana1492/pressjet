@@ -778,6 +778,58 @@ fn grow_stack<R>(level: impl FnOnce() -> R) -> R {
     level()
 }
 
+/// Lays out the content of `view` in the first of its `columns` alone, as Chromium prints
+/// columns that `column-fill: auto` fills without a height to end the first: a block as wide as
+/// one column, `(W - (count - 1) × gap) / count`, written as a share of the view and a margin.
+/// The content passes the view's `maxHeight`, as it passes the box in Chromium.
+fn first_column(view: &mut Value, columns: &Map<String, Value>, font_size: f32) {
+    let count = columns.get("count").and_then(Value::as_f64).unwrap_or(1.0).max(1.0) as f32;
+    let gap = columns.get("gap").and_then(Value::as_f64).map_or(font_size, |gap| gap as f32);
+    let mut children = view
+        .get_mut("children")
+        .and_then(Value::as_array_mut)
+        .map(std::mem::take)
+        .unwrap_or_default();
+    // Chromium leaves out the margins at the end of the column.
+    let mut last = children.last_mut();
+    while let Some(child) = last {
+        let Some(style) = child.pointer_mut("/properties/style").and_then(Value::as_object_mut)
+        else {
+            break;
+        };
+        style.remove("marginBottom");
+        let closed = ["paddingBottom", "borderBottom", "height", "minHeight"]
+            .iter()
+            .any(|name| style.contains_key(*name));
+        if closed || child["type"] != "view" {
+            break;
+        }
+        last = child.get_mut("children").and_then(Value::as_array_mut).and_then(|c| c.last_mut());
+    }
+    let share = (100.0 / count * 1000.0).round() / 1000.0;
+    let column = node(
+        "view",
+        with_style(Map::from_iter([
+            ("display".into(), json!("block")),
+            ("marginRight".into(), json!(round((count - 1.0) * gap / count))),
+        ])),
+        children,
+    );
+    let track = node(
+        "view",
+        with_style(Map::from_iter([
+            ("display".into(), json!("block")),
+            ("width".into(), json!(format!("{share}%"))),
+        ])),
+        vec![column],
+    );
+    view["children"] = json!([track]);
+    let display = view["properties"]["style"].get("display").and_then(Value::as_str);
+    if display.is_none_or(|display| display == "flex") {
+        set_style(view, Map::from_iter([("display".into(), json!("block"))]));
+    }
+}
+
 fn round(value: f32) -> f32 {
     (value * 1000.0).round() / 1000.0
 }
@@ -907,9 +959,11 @@ fn box_style(computed: &Computed, root: f32, parent: Option<&Computed>) -> Map<S
         native.set("visibility", json!(visibility));
     }
 
-    if computed.get("box-sizing") != Some("border-box")
-        && (computed.get("width").is_some() || computed.get("height").is_some())
-    {
+    // A least or largest size is of the content box too.
+    let sized = ["width", "height", "min-width", "min-height", "max-width", "max-height"]
+        .into_iter()
+        .any(|name| computed.get(name).is_some_and(|value| !matches!(value, "auto" | "none")));
+    if computed.get("box-sizing") != Some("border-box") && sized {
         native.set("boxSizing", json!("content-box"));
     }
 
@@ -2117,6 +2171,13 @@ impl<'a> Context<'a> {
             self.root_size,
             self.diagnostics,
         );
+        let spanned = node["children"].as_array().is_some_and(|children| {
+            children.iter().any(|child| child["properties"]["columnSpan"] == "all")
+        });
+        if columns::first_column_only(&self.computed[index]) && !spanned {
+            first_column(node, &columns, self.computed[index].font_size);
+            return;
+        }
         set_property(node, "columns", Value::Object(columns));
     }
 

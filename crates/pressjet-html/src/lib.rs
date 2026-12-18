@@ -2600,6 +2600,44 @@ mod tests {
     }
 
     #[test]
+    fn auto_filled_columns_with_only_a_max_height_put_everything_in_the_first() {
+        let (body, codes) = compiled(
+            "<!doctype html><div style='columns:3;column-gap:12pt;column-fill:auto;\
+             max-height:100pt'><p>A</p><p>B</p></div>",
+        );
+        assert!(!body.to_string().contains("\"columns\""), "{body}");
+        assert!(codes.iter().all(|code| !code.contains("column-fill")), "{codes:?}");
+        // One column of three, 8 pt narrower for its share of the two gaps.
+        let track = all(&body, &|node| node["properties"]["style"]["width"] == "33.333%");
+        assert_eq!(track.len(), 1, "{body}");
+        let column = &track[0]["children"][0]["properties"]["style"];
+        assert_eq!(column["marginRight"], json!(8.0), "{column}");
+        // The margin at the end of the column is left out.
+        let last = text_with(&body, "B");
+        assert!(last["properties"]["style"].get("marginBottom").is_none(), "{last}");
+
+        // With a height the columns stay.
+        let (body, _) = compiled(
+            "<!doctype html><div style='columns:3;column-fill:auto;height:100pt'><p>A</p></div>",
+        );
+        assert!(body.to_string().contains("\"columns\""), "{body}");
+    }
+
+    #[test]
+    fn a_least_or_largest_size_is_of_the_content_box() {
+        let (body, _) = compiled(
+            "<!doctype html><div style='max-height:80pt;padding:10pt'>A</div>\
+             <div style='max-height:80pt;padding:10pt;box-sizing:border-box'>B</div>",
+        );
+        let sized = all(&body, &|node| node["properties"]["style"]["maxHeight"] == json!(80.0));
+        assert_eq!(sized.len(), 2, "{body}");
+        assert_eq!(sized[0]["properties"]["style"]["boxSizing"], "content-box");
+        assert!(
+            sized[1]["properties"]["style"].get("boxSizing").is_none_or(|v| v != "content-box")
+        );
+    }
+
+    #[test]
     fn controls_sit_in_their_line_at_chromiums_sizes() {
         let (body, _) = compiled(
             "<!doctype html><p>Name <input name=a> <select name=b><option>X</option></select> \
