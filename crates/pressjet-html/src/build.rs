@@ -4537,8 +4537,9 @@ impl<'a> Context<'a> {
                     .or_else(|| {
                         self.elements[col].attribute("width").and_then(css::cell_width_hint)
                     });
-                for at in column..(column + spans).min(columns) {
-                    fixed[at] = fixed[at].or(width);
+                let end = (column + spans).min(columns);
+                for slot in fixed.iter_mut().take(end).skip(column) {
+                    *slot = slot.or(width);
                 }
                 column += spans;
             }
