@@ -310,7 +310,9 @@ wider than the room, or out of the flow, in a table whose stated width is wider 
 beside a label wider than what is left, by the padding and
 border of a control that does not have `box-sizing: border-box`, or where the columns leave the page.
 `column-fill: auto` fills the first column first when the element has a `height`, a list item or a
-caption too. Without one the columns that fit the page are balanced, where Chromium fills them to
+caption too. With only a `max-height`, everything goes in the first column, at the width of one
+column, as in Chromium, and the margin at the end of the column is left out. Without either the
+columns that fit the page are balanced, where Chromium fills them to
 the foot of the page, and on a table cell, whose height is only its least, they are always
 balanced, where Chromium puts everything in the first; both are reported as `ignored_css`. A box
 sized by its content (a float without a width, say) takes the room it has when it holds columns.
@@ -399,9 +401,12 @@ lease took 53.22 ms from the same HTML against 284.11 ms in Gotenberg, and the 4
 116.16 ms against 405.55 ms, with a peak of 22.44 MiB against 569.25 MiB.
 
 A `table-layout: auto` table whose columns have no stated width (no `width` on a cell, no
-`width` attribute) is sized as Chromium sizes it: the compiled table sets `autoTableColumns`,
-and each column takes its widest content when it fits, or gives up room by how much wider than
-its longest word it is when it does not. Without a width, the table is as wide as its content
+`width` attribute), or widths in points or pixels, is sized as Chromium sizes it: the compiled
+table sets `autoTableColumns`, and each column takes its widest content when it fits, or gives
+up room by how much wider than its longest word it is when it does not. A stated width becomes
+the cell's `columnWidth`, its padding and border added unless `box-sizing: border-box`: the
+column keeps it while columns without one take the room left over or give up room first, and
+content that cannot be narrower, such as a nested table with a set width, widens it. Without a width, the table is as wide as its content
 up to the room it has. A word wider than the table overflows it, and the page shrinks to fit.
 A table with `rowspan` is sized so too, and its columns line up in every row, also when some
 columns have a stated width; only the part of a table beside a float, which Chromium moves
@@ -409,11 +414,11 @@ below it, has other columns than the part under the float. Rows joined by a `row
 together, so a group of them taller than the page is refused. A `table-layout: fixed` table with a
 width takes its column widths from its `col` elements and its first row, and shares what they
 leave equally among the other columns, as Chromium does; a word wider than its column passes it.
-Other tables (stated column widths without `rowspan`) estimate a shared width from text and
-declared inline image widths or width limits, so their column widths and page breaks can differ
-from Chromium's. A stated width is a column's least, as in Chromium: content that cannot be
-narrower, such as a nested table with a set width, widens the column. Chromium also narrows
-stated widths that do not fit, down to their content, where PressJet keeps them.
+Other tables (a stated percentage width without `rowspan`) estimate a shared width from text
+and declared inline image widths or width limits, so their column widths and page breaks can
+differ from Chromium's. A stated width is a column's least, as in Chromium: content that cannot
+be narrower widens the column. Chromium also narrows stated widths that do not fit, down to
+their content, where PressJet keeps them.
 
 The old table attributes are read as Chromium reads them, below any author style: `border` (an
 outset border on the table and a one-pixel inset border on each cell), `cellpadding`,

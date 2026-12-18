@@ -343,6 +343,8 @@ function field(array $properties): Field
  *     level?: int|null,
  *     tableColumns?: list<int|float|string>|null,
  *     autoTableColumns?: bool|null,
+ *     sharedColumn?: int|null,
+ *     columnWidth?: int|float|null,
  *     repeatAtFoot?: bool|null,
  *     columns?: array{count?: int, width?: int|float, gap?: int|float, rule?: string, fill?: 'balance'|'auto'}|null,
  *     lang?: string|null,
@@ -356,7 +358,8 @@ function field(array $properties): Field
  * } $properties `fixed` repeats the node on every page its parent spans (`hideOnFirstPage`
  *              leaves it off the first of them), `wrap: false` keeps it on one page, `break` starts it on a new page (in `columns`, `true` starts the next column and `'page'` the next page), `keepWithNext` allows no
  *              page break before the next node. `autoTableColumns` sizes the columns of the
- *              view's rows as Chromium's automatic table layout does. `repeatAtFoot` repeats a
+ *              view's rows as Chromium's automatic table layout does; on a cell in one, `sharedColumn`
+ *              is its column and `columnWidth` the width in points it states for it. `repeatAtFoot` repeats a
  *              view written after its parent's content (a table's footer row) under the part of
  *              the parent on every page, leaving room for it. `columns` (`count` 1 to 32 and/or a
  *              minimum column `width`, with `gap`, `rule` and `fill`) sets its content in columns,
@@ -502,6 +505,8 @@ function view(array $properties, mixed ...$children): View
  *     level?: int|null,
  *     lang?: string|null,
  *     headerScope?: 'row'|'column'|'both'|null,
+ *     sharedColumn?: int|null,
+ *     columnWidth?: int|float|null,
  *     columnSpan?: int|'all'|null,
  *     rowSpan?: int|null,
  *     tableHeaderId?: string|null,

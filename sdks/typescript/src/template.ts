@@ -75,6 +75,7 @@ const PROPERTIES: Record<Kind, readonly string[]> = {
     "pageMargin",
     "sharedColumns",
     "sharedColumn",
+    "columnWidth",
     "autoTableColumns",
     "repeatAtFoot",
     "columns",
@@ -95,6 +96,7 @@ const PROPERTIES: Record<Kind, readonly string[]> = {
     "endnoteReference",
     "firstLine",
     "sharedColumn",
+    "columnWidth",
   ],
   image: [...BOX_KEYS, "src", "inlineBaseline", "href"],
   barcode: [...BOX_KEYS, "format", "value", "errorCorrection", "columns"],
@@ -583,6 +585,10 @@ function readProperties(
         units += name.length + String(scalar).length;
       }
       props[key] = style;
+    } else if (key === "columnWidth") {
+      if (typeof value !== "number" || !(value > 0) || value > 100_000) fail(path, "invalid columnWidth");
+      props[key] = value;
+      units += String(value).length;
     } else if (key === "sharedColumn") {
       if (!inRange(value, 0, 255) || !Number.isInteger(value)) fail(path, "invalid sharedColumn");
       props[key] = value;

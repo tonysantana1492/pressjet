@@ -871,8 +871,13 @@ impl<'a> Pass<'a> {
             let table = node.auto_table.as_ref().map(|table| {
                 table.columns.get_or_init(|| super::table_auto::columns(node)).clone()
             });
+            let stated = node
+                .auto_table
+                .as_ref()
+                .map(|table| table.stated.get_or_init(|| super::table_auto::stated(node)).clone());
 
             let min_content = self.min_content;
+            let measures = self.measures;
             let grid = node.style.display == Flow::Grid;
             for child in laid.children(node) {
                 // Columns are no row of cells: their content has a pass of its own.
@@ -891,7 +896,17 @@ impl<'a> Pass<'a> {
                     }
                     (_, Some(columns)) if row => {
                         self.add_row(node, child, holds, |cell, style| {
-                            super::table_auto::size_cell(cell, columns, style);
+                            let stated = stated.as_deref().unwrap_or_default();
+                            super::table_auto::size_cell(cell, columns, stated, style);
+                            // Measured at its widest, a table takes a stated column at its width,
+                            // which is no content flexbox would see.
+                            if measures
+                                && !min_content
+                                && let Some((_, most)) =
+                                    super::table_auto::stated_span(cell, columns, stated)
+                            {
+                                style.min_size.width = length(most);
+                            }
                             // At min-content each cell starts from its narrowest content, as a
                             // table's narrowest is its columns' narrowest; from its widest, flexbox
                             // would shrink the cells only part of the way.

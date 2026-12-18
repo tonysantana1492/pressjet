@@ -440,6 +440,10 @@ class ViewProperties(BlockProperties, total=False):
     that column across every row."""
     sharedColumn: int
     """The content-sized column this child of a row sits in, 0 to 255."""
+    columnWidth: float
+    """The width in points this cell over one column states for its column in an
+    ``autoTableColumns`` view, as an HTML cell's width: the column's widest, never less than its
+    content's narrowest. Other columns take the room left and give it up first."""
     columnSpan: int | Literal["all"]
     """How many columns this table cell (role ``cell`` or ``headerCell``) spans, 1 to 64; on any
     other block, ``"all"`` spans the columns of the ``columns`` view it is in."""
@@ -472,6 +476,10 @@ class TextProperties(BlockProperties, total=False):
     """A style for the text's first line, as CSS ``::first-line``."""
     sharedColumn: int
     """The content-sized column this child of a row sits in, 0 to 255."""
+    columnWidth: float
+    """The width in points this cell over one column states for its column in an
+    ``autoTableColumns`` view, as an HTML cell's width: the column's widest, never less than its
+    content's narrowest. Other columns take the room left and give it up first."""
     columnSpan: int | Literal["all"]
     """How many columns this table cell (role ``cell`` or ``headerCell``) spans, 1 to 64; on any
     other block, ``"all"`` spans the columns of the ``columns`` view it is in."""

@@ -81,6 +81,7 @@ describe("document templates", () => {
       footnoteCall: "1",
       columnSpan: 2,
       sharedColumn: 1,
+      columnWidth: 72.5,
       firstLine: { fontWeight: "bold" },
       rowSpan: 1,
       tableColumns: [1, "30%", "25pt"],

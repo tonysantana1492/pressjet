@@ -4047,6 +4047,95 @@ mod chromium_parity {
 
     const LONG_CELL: &str = "a much longer cell than this narrow box has room for";
 
+    /// `auto_cell` with a stated `columnWidth`.
+    fn stated_cell(id: &str, column: u8, text: &str, width: f32) -> serde_json::Value {
+        let mut cell = auto_cell(id, column, text);
+        cell["properties"]["columnWidth"] = json!(width);
+        cell
+    }
+
+    #[test]
+    fn a_stated_column_keeps_its_width_and_the_others_take_the_room() {
+        // With room, the stated column is its width and does not grow; the other takes the rest.
+        let mut table = auto_table(
+            "table",
+            vec![auto_row(vec![stated_cell("stated", 0, "a", 100.0), auto_cell("free", 1, "b")])],
+        );
+        table["properties"]["style"] = json!({ "width": 400 });
+        let frames = named_frames(&auto_document(500.0, table));
+        assert!((frames["stated"].0 - 100.0).abs() < 0.01, "{:?}", frames["stated"]);
+        assert!((frames["free"].0 - 300.0).abs() < 0.01, "{:?}", frames["free"]);
+
+        // Short of room, the other column gives way first.
+        let table = auto_table(
+            "table",
+            vec![auto_row(vec![
+                stated_cell("stated", 0, "a", 100.0),
+                auto_cell("free", 1, LONG_CELL),
+            ])],
+        );
+        let frames = named_frames(&auto_document(200.0, table));
+        assert!((frames["stated"].0 - 100.0).abs() < 0.01, "{:?}", frames["stated"]);
+        assert!(frames["free"].1.len() > 1, "{:?}", frames["free"]);
+
+        // Without a width the table is as wide as its stated column, not as its text.
+        let table = auto_table(
+            "table",
+            vec![auto_row(vec![stated_cell("stated", 0, "a", 100.0), auto_cell("free", 1, "b")])],
+        );
+        let frames = named_frames(&auto_document(500.0, table));
+        let free = frames["free"].0;
+        assert!((frames["table"].0 - (100.0 + free)).abs() < 0.01, "{:?} {free}", frames["table"]);
+    }
+
+    #[test]
+    fn stated_columns_alone_share_room_in_proportion_to_their_widths() {
+        // A wider table grows them in proportion.
+        let mut table = auto_table(
+            "table",
+            vec![auto_row(vec![
+                stated_cell("wide", 0, "a", 100.0),
+                stated_cell("narrow", 1, "b", 50.0),
+            ])],
+        );
+        table["properties"]["style"] = json!({ "width": 300 });
+        let frames = named_frames(&auto_document(500.0, table));
+        assert!((frames["wide"].0 - 200.0).abs() < 0.01, "{:?}", frames["wide"]);
+        assert!((frames["narrow"].0 - 100.0).abs() < 0.01, "{:?}", frames["narrow"]);
+
+        // A narrower room shrinks them in proportion, never below their words.
+        let table = auto_table(
+            "table",
+            vec![auto_row(vec![
+                stated_cell("wide", 0, "a", 200.0),
+                stated_cell("narrow", 1, "b", 100.0),
+            ])],
+        );
+        let frames = named_frames(&auto_document(150.0, table));
+        let (wide, narrow) = (frames["wide"].0, frames["narrow"].0);
+        assert!((wide + narrow - 150.0).abs() < 0.01, "{wide} {narrow}");
+        assert!((1.8..2.2).contains(&(wide / narrow)), "{wide} {narrow}");
+        let table = auto_table(
+            "table",
+            vec![auto_row(vec![
+                stated_cell("wide", 0, "Wideword", 200.0),
+                stated_cell("narrow", 1, "b", 100.0),
+            ])],
+        );
+        let frames = named_frames(&auto_document(20.0, table));
+        let (wide, lines) = &frames["wide"];
+        assert!(*wide >= lines[0] + 8.0 - 0.01, "{wide} {lines:?}");
+    }
+
+    #[test]
+    fn a_column_width_must_be_a_width_above_zero() {
+        let table = auto_table("table", vec![auto_row(vec![stated_cell("cell", 0, "a", 0.0)])]);
+        let error = super::tree::build(Some(&auto_document(100.0, table)), &LIMITS, None)
+            .err()
+            .expect("refused");
+        assert!(format!("{error:?}").contains("columnWidth"), "{error:?}");
+    }
+
     #[test]
     fn an_automatic_table_gives_each_column_its_widest_content_when_it_fits() {
         let table = auto_table(

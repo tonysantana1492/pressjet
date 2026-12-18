@@ -19,6 +19,7 @@ final class Text extends Node
         'floatExclusion',
         'firstLine',
         'sharedColumn',
+        'columnWidth',
         'keepWithNext',
         'keepTogether',
         'role',

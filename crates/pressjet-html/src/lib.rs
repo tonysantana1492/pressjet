@@ -2638,6 +2638,28 @@ mod tests {
     }
 
     #[test]
+    fn stated_cell_widths_in_points_go_to_the_automatic_table_layout() {
+        let (body, _) = compiled(
+            "<!doctype html><table border=1><tr><td width=200>A</td><td>B</td>\
+             <td style='width:40pt;box-sizing:border-box'>C</td></tr></table>",
+        );
+        let table = &all(&body, &|node| node["properties"]["role"] == "table")[0];
+        assert_eq!(table["properties"]["autoTableColumns"], json!(true), "{table}");
+        let cells = all(&body, &|node| node["properties"]["role"] == "cell");
+        // 150 points of content, 1 px of padding and 1 px of border on each side.
+        assert_eq!(cells[0]["properties"]["columnWidth"], json!(153.0), "{}", cells[0]);
+        assert!(cells[0]["properties"]["style"].get("width").is_none(), "{}", cells[0]);
+        assert!(cells[1]["properties"].get("columnWidth").is_none(), "{}", cells[1]);
+        assert_eq!(cells[2]["properties"]["columnWidth"], json!(40.0), "{}", cells[2]);
+
+        // A percentage keeps the shared widths estimated by the compiler.
+        let (body, _) =
+            compiled("<!doctype html><table><tr><td width='30%'>A</td><td>B</td></tr></table>");
+        let table = &all(&body, &|node| node["properties"]["role"] == "table")[0];
+        assert!(table["properties"].get("autoTableColumns").is_none(), "{table}");
+    }
+
+    #[test]
     fn controls_sit_in_their_line_at_chromiums_sizes() {
         let (body, _) = compiled(
             "<!doctype html><p>Name <input name=a> <select name=b><option>X</option></select> \
@@ -2963,8 +2985,9 @@ mod tests {
 
         assert_eq!(cells[0]["properties"]["style"]["minWidth"], "auto");
         assert_eq!(cells[1]["properties"]["style"]["minWidth"], "auto");
-        // A stated width is the column's least, and its longest word may widen it.
-        assert_eq!(cells[2]["properties"]["style"]["width"], 30.0);
+        // A stated width is the column's widest, with 1 px of padding on each side, and its
+        // longest word may widen it.
+        assert_eq!(cells[2]["properties"]["columnWidth"], 31.5);
         assert_eq!(cells[2]["properties"]["style"]["minWidth"], "auto");
         // The words keep plain spaces, which copy as Chromium's do; the style keeps them on one
         // line.
@@ -5650,11 +5673,12 @@ mod tests {
     }
 
     #[test]
-    fn a_table_with_fixed_layout_or_column_widths_keeps_its_tracks() {
+    fn a_table_with_fixed_layout_or_percentage_widths_keeps_its_tracks() {
+        // Widths in points go to the automatic layout (`columnWidth`); these do not.
         for html in [
             "<table style='table-layout: fixed; width: 300px'><tr><td>a</td><td>b</td></tr></table>",
-            "<table><tr><td style='width: 50px'>a</td><td>b</td></tr></table>",
-            "<table><tr><td width='40'>a</td><td>b</td></tr></table>",
+            "<table><tr><td style='width: 50%'>a</td><td>b</td></tr></table>",
+            "<table><tr><td width='40%'>a</td><td>b</td></tr></table>",
         ] {
             let (body, _) = compiled(html);
             let tables = all(&body, &|node| node["properties"]["role"] == "table");

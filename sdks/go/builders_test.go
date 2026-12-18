@@ -312,14 +312,18 @@ func TestAnAutomaticTableNamesTheColumnOfEachCell(t *testing.T) {
 	}
 	row := pressjet.View(pressjet.ViewProps{Role: pressjet.RoleRow}, cell(0, "a"), cell(1, "b"))
 	spanning := pressjet.View(pressjet.ViewProps{Role: pressjet.RoleCell, SharedColumn: pressjet.Int(0), ColumnSpan: 2})
+	stated := pressjet.Text(pressjet.TextProps{Role: pressjet.RoleCell, SharedColumn: pressjet.Int(0), ColumnWidth: 72.5}, "c")
 	table := pressjet.View(pressjet.ViewProps{Role: pressjet.RoleTable, AutoTableColumns: pressjet.Bool(true)}, row,
-		pressjet.View(pressjet.ViewProps{Role: pressjet.RoleRow}, spanning))
+		pressjet.View(pressjet.ViewProps{Role: pressjet.RoleRow}, spanning),
+		pressjet.View(pressjet.ViewProps{Role: pressjet.RoleRow}, stated))
 	assertJSONString(t, table, `{"type":"view","properties":{"autoTableColumns":true,"role":"table"},"children":[`+
 		`{"type":"view","properties":{"role":"row"},"children":[`+
 		`{"type":"text","properties":{"sharedColumn":0,"role":"cell"},"children":["a"]},`+
 		`{"type":"text","properties":{"sharedColumn":1,"role":"cell"},"children":["b"]}]},`+
 		`{"type":"view","properties":{"role":"row"},"children":[`+
-		`{"type":"view","properties":{"sharedColumn":0,"columnSpan":2,"role":"cell"},"children":[]}]}]}`)
+		`{"type":"view","properties":{"sharedColumn":0,"columnSpan":2,"role":"cell"},"children":[]}]},`+
+		`{"type":"view","properties":{"role":"row"},"children":[`+
+		`{"type":"text","properties":{"sharedColumn":0,"columnWidth":72.5,"role":"cell"},"children":["c"]}]}]}`)
 }
 
 func TestAViewSetsItsContentInColumns(t *testing.T) {

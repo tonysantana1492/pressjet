@@ -304,6 +304,10 @@ type Properties struct {
 	// SharedColumn is the column, 0 to 255, a view or text in a row sits in when the rows'
 	// parent view sets AutoTableColumns. Use [Int] for column 0.
 	SharedColumn *int `json:"sharedColumn,omitempty"`
+	// ColumnWidth is the width in points a cell over one column states for its column in an
+	// AutoTableColumns view, as an HTML cell's width: the column's widest, never less than its
+	// content's narrowest. Other columns take the room left and give it up first.
+	ColumnWidth float64 `json:"columnWidth,omitempty"`
 	// ColumnSpan is how many columns a cell or headerCell spans, 1 to 64.
 	ColumnSpan int `json:"columnSpan,omitempty"`
 	// ColumnLayout sets a view's content in columns, sent as its "columns" property.
@@ -619,9 +623,11 @@ type ViewProps struct {
 	// RepeatAtFoot repeats the view, written after its parent's content (a table's footer
 	// row), under the part of the parent on every page, leaving room for it at each page break.
 	RepeatAtFoot *bool
-	// SharedColumn and ColumnSpan place the view in a column of such a table, as a cell.
+	// SharedColumn and ColumnSpan place the view in a column of such a table, as a cell;
+	// ColumnWidth states the width in points of its column.
 	SharedColumn *int
 	ColumnSpan   int
+	ColumnWidth  float64
 	// Columns sets the view's content in columns, as CSS multi-column layout does.
 	Columns *Columns
 	// SpanColumns makes the view take the whole width of the columns it is in (CSS
@@ -655,9 +661,10 @@ type TextProps struct {
 	ID   string
 	Href string
 	// SharedColumn and ColumnSpan place the text in a column of an AutoTableColumns view's
-	// rows, as a cell.
+	// rows, as a cell; ColumnWidth states the width in points of its column.
 	SharedColumn *int
 	ColumnSpan   int
+	ColumnWidth  float64
 	// SpanColumns makes the text take the whole width of the columns it is in (CSS
 	// column-span: all).
 	SpanColumns bool
@@ -835,7 +842,7 @@ func View(props ViewProps, nodes ...any) *Node {
 			KeepTogether: props.KeepTogether, KeepWithNext: props.KeepWithNext,
 			AutoTableColumns: props.AutoTableColumns, RepeatAtFoot: props.RepeatAtFoot,
 			SharedColumn: props.SharedColumn, ColumnSpan: props.ColumnSpan,
-			ColumnLayout: props.Columns, SpanColumns: props.SpanColumns,
+			ColumnWidth: props.ColumnWidth, ColumnLayout: props.Columns, SpanColumns: props.SpanColumns,
 			Role: props.Role, Level: props.Level, Lang: props.Lang, Alt: props.Alt, ID: props.ID,
 		},
 		Children: children(nodes),
@@ -853,7 +860,7 @@ func Text(props TextProps, content ...any) *Node {
 			KeepTogether: props.KeepTogether, KeepWithNext: props.KeepWithNext,
 			Role: props.Role, Level: props.Level, Lang: props.Lang, Alt: props.Alt, ID: props.ID,
 			Href: props.Href, SharedColumn: props.SharedColumn, ColumnSpan: props.ColumnSpan,
-			SpanColumns: props.SpanColumns,
+			ColumnWidth: props.ColumnWidth, SpanColumns: props.SpanColumns,
 		},
 		Children: children(content),
 	}

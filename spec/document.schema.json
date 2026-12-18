@@ -1462,6 +1462,10 @@
               "type": "integer", "minimum": 0, "maximum": 255,
               "description": "The content-sized column this child of a row sits in, when the rows' parent view sets sharedColumns or autoTableColumns."
             },
+            "columnWidth": {
+              "type": "number", "exclusiveMinimum": 0, "maximum": 100000,
+              "description": "The width in points this child of a row, over one column, states for its column when the rows' parent view sets autoTableColumns, as an HTML cell's width: the column's widest, never less than its content's narrowest. Columns without one take the room left and give it up first; with only stated columns, they grow and shrink in proportion to their widths."
+            },
             "autoTableColumns": {
               "type": "boolean",
               "default": false,
@@ -1601,6 +1605,10 @@
             "sharedColumn": {
               "type": "integer", "minimum": 0, "maximum": 255,
               "description": "The content-sized column this child of a row sits in, when the rows' parent view sets sharedColumns or autoTableColumns."
+            },
+            "columnWidth": {
+              "type": "number", "exclusiveMinimum": 0, "maximum": 100000,
+              "description": "The width in points this child of a row, over one column, states for its column when the rows' parent view sets autoTableColumns, as an HTML cell's width: the column's widest, never less than its content's narrowest. Columns without one take the room left and give it up first; with only stated columns, they grow and shrink in proportion to their widths."
             },
             "firstLine": {
               "type": "object",

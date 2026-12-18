@@ -602,6 +602,7 @@ pub(crate) fn properties_of(kind: &str) -> Option<&'static [&'static str]> {
             "tableColumns",
             "sharedColumns",
             "sharedColumn",
+            "columnWidth",
             "autoTableColumns",
             "repeatAtFoot",
             "columns",
@@ -633,6 +634,7 @@ pub(crate) fn properties_of(kind: &str) -> Option<&'static [&'static str]> {
             "breakSide",
             "style",
             "sharedColumn",
+            "columnWidth",
             "firstLine",
             "pageNumberText",
             "namedStrings",
@@ -882,6 +884,10 @@ pub struct Node {
     pub(super) shared_columns: Option<Measured<f32>>,
     /// The shared column a child of such a row sits in.
     pub(super) shared_column: Option<u8>,
+    /// The width a child of such a row asks for its column in automatic table layout (its
+    /// `columnWidth`), as an HTML cell's stated width: the column's widest, and never less than
+    /// its narrowest content.
+    pub(super) column_width: Option<f32>,
     /// Set on a view whose rows' cells are sized by automatic table layout (its
     /// `autoTableColumns`): the narrowest and widest content of each column, measured once and
     /// shared by the copies pagination makes.
@@ -2090,6 +2096,21 @@ impl<'a> Builder<'a> {
             columns,
             spans_columns,
             page_margin: flag("pageMargin").unwrap_or(false),
+            column_width: properties
+                .get("columnWidth")
+                .map(|value| {
+                    value
+                        .as_f64()
+                        .filter(|width| *width > 0.0 && *width <= 100_000.0)
+                        .map(|width| width as f32)
+                        .ok_or_else(|| {
+                            self.at(
+                                "columnWidth is a width in points above 0 and at most 100000",
+                                "/properties/columnWidth",
+                            )
+                        })
+                })
+                .transpose()?,
             shared_column: properties
                 .get("sharedColumn")
                 .map(|value| {
