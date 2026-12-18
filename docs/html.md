@@ -433,7 +433,10 @@ produce different line geometry.
 In quirks mode, PressJet drops adjoining browser-default top margins at the start of
 the body, as Chromium does, also through list items and when the body has an `overflow`. In a
 flex or grid body the margin is an item's, and stays. Author-supplied top margins and padding
-still apply.
+still apply. A grid body without a `height` is at least as tall as the page area, less its own
+and the root's margins, padding and borders, so its `auto` rows stretch to fill the first page,
+as in Chromium; the compiled document sets `splitMinHeight`, so a grid that runs onto more
+pages keeps that height to the first.
 
 An empty block, and an empty `::before` or `::after` box (`content: ""` with no size, padding,
 border or margin of its own), lets margins collapse through it. A margin or padding on `html`

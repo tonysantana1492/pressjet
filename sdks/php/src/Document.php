@@ -28,7 +28,7 @@ use Pressjet\Internal\Time;
  */
 final class Document extends Node
 {
-    public const PROPERTIES = ['title', 'author', 'lang', 'hyphenationExceptions', 'created', 'conformance', 'verification', 'facturX', 'associatedFiles', 'shrinkToFit', 'lineMetrics'];
+    public const PROPERTIES = ['title', 'author', 'lang', 'hyphenationExceptions', 'created', 'conformance', 'verification', 'facturX', 'associatedFiles', 'shrinkToFit', 'lineMetrics', 'splitMinHeight'];
     public const VERIFICATION_KEYS = ['id', 'url', 'format', 'position', 'size', 'caption', 'inset'];
 
     /**
@@ -42,7 +42,9 @@ final class Document extends Node
      *                                 `lineMetrics` (`font`, the default, or `pixel`: line
      *                                 metrics rounded to whole CSS pixels, as in Chromium, and
      *                                 a line break allowed after a hyphen between a letter or
-     *                                 digit and a digit, as Chromium does).
+     *                                 digit and a digit, as Chromium does), and
+     *                                 `splitMinHeight` (a view's `minHeight` counted once over
+     *                                 the pages it spans, as Chromium counts `min-height`).
      * @param iterable<mixed> $pages {@see Page} nodes; nested lists are flattened.
      */
     public function __construct(array $properties = [], iterable $pages = [])

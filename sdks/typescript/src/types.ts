@@ -419,6 +419,8 @@ export interface DocumentProperties {
   shrinkToFit?: boolean;
   /** How tall lines are: each font's own ascent, descent and line gap (`font`, the default), or those rounded to whole CSS pixels, as Chromium sets lines (`pixel`); `pixel` also allows a line break after a hyphen between a letter or digit and a digit, as Chromium does. */
   lineMetrics?: "font" | "pixel";
+  /** Count a view's `minHeight` once over the pages it spans, as Chromium counts `min-height`: the part after a page break keeps only what the parts before it left. */
+  splitMinHeight?: boolean;
   /**
    * Words `hyphens: "auto"` breaks only where a `-` marks them, such as `Press-jet`; a word without
    * one is never broken. Up to 256 words of letters, each once.

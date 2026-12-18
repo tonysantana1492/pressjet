@@ -570,6 +570,7 @@ pub(crate) fn properties_of(kind: &str) -> Option<&'static [&'static str]> {
             "facturX",
             "shrinkToFit",
             "lineMetrics",
+            "splitMinHeight",
         ],
         "page" => &["size", "style", "pageReset", "pageGeometry"],
         "field" => &[
@@ -3109,6 +3110,15 @@ fn build_with(
             Some(value) if value == "pixel" => true,
             Some(_) => {
                 return Err(builder.at("lineMetrics is font or pixel", "/properties/lineMetrics"));
+            }
+        },
+        split_min_height: match properties.get("splitMinHeight") {
+            None | Some(Value::Bool(false)) => false,
+            Some(Value::Bool(true)) => true,
+            Some(_) => {
+                return Err(
+                    builder.at("splitMinHeight is true or false", "/properties/splitMinHeight")
+                );
             }
         },
         ..Style::default()

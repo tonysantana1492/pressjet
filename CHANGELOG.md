@@ -8,6 +8,12 @@ All notable changes are listed here. The format follows
 
 ### Added
 
+- The new document property `splitMinHeight` counts a view's `minHeight` once over the pages it
+  spans, as Chromium counts `min-height`: the part after a page break keeps only what the parts
+  before it left. The HTML compiler sets it, so a grid with a least height that runs onto more
+  pages no longer stretches its rows on the next page. In quirks mode a grid `body` is now at
+  least as tall as the page area, so its rows stretch to fill the first page, as in Chromium.
+  Documents that do not set it render as before.
 - A cell of an `autoTableColumns` view may state a width for its column with the new
   `columnWidth` property (points), as an HTML cell's `width`: columns without one take the room
   left over and give it up first, and content that cannot be narrower widens it. The HTML

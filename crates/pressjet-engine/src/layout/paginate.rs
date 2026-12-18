@@ -2109,9 +2109,11 @@ fn rest_of_least_height(view: &Node, available: f32) -> Option<Length> {
 fn cut_view(mut node: Node, available: f32, plan: Plan) -> (Node, Node) {
     let place = Below { page: false, cut: available, used: available };
     let raised = bring_up(&mut node, &plan, place);
-    // Pages that plan the rest again would not come to an end if it stayed as tall on each.
+    // Pages that plan the rest again would not come to an end if it stayed as tall on each; a
+    // document with `splitMinHeight` uses it up over the pages, as CSS does.
     let least = match plan.again {
         Some(_) => rest_of_least_height(&node, available),
+        None if node.style.split_min_height => rest_of_least_height(&node, available),
         None => node.style.min_height,
     };
     let children = std::mem::take(&mut node.children);

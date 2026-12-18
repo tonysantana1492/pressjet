@@ -419,6 +419,10 @@ pub struct Style {
     /// Whether lines take their fonts' ascent, descent and gap rounded to whole CSS pixels, as
     /// Chromium does; from the document's `lineMetrics: "pixel"`, set on the root and inherited.
     pub pixel_metrics: bool,
+    /// Whether a view's `minHeight` counts once over the pages it spans, as in CSS: the part
+    /// after a cut keeps only what the parts before it left of it. From the document's
+    /// `splitMinHeight`, set on the root and inherited.
+    pub split_min_height: bool,
 }
 
 impl Default for Style {
@@ -487,6 +491,7 @@ impl Default for Style {
             orphans: None,
             widows: None,
             pixel_metrics: false,
+            split_min_height: false,
         }
     }
 }
@@ -1135,6 +1140,7 @@ impl Style {
         self.orphans = self.orphans.or(parent.orphans);
         self.widows = self.widows.or(parent.widows);
         self.pixel_metrics |= parent.pixel_metrics;
+        self.split_min_height |= parent.split_min_height;
     }
 
     /// The lines a text in this style keeps; `None` when `maxLines` is not set, whatever

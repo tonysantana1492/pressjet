@@ -248,12 +248,15 @@ type Properties struct {
 	ShrinkToFit bool `json:"shrinkToFit,omitempty"`
 	// LineMetrics sets how tall the document's lines are; empty is [LineMetricsFont].
 	LineMetrics LineMetrics `json:"lineMetrics,omitempty"`
-	Kind        string      `json:"kind,omitempty"`
-	Name        string      `json:"name,omitempty"`
-	Label       string      `json:"label,omitempty"`
-	FieldValue  any         `json:"-"`
-	ReadOnly    bool        `json:"readOnly,omitempty"`
-	Required    bool        `json:"required,omitempty"`
+	// SplitMinHeight counts a view's MinHeight once over the pages it spans, as Chromium counts
+	// min-height; without it each part after a page break keeps the whole MinHeight.
+	SplitMinHeight bool   `json:"splitMinHeight,omitempty"`
+	Kind           string `json:"kind,omitempty"`
+	Name           string `json:"name,omitempty"`
+	Label          string `json:"label,omitempty"`
+	FieldValue     any    `json:"-"`
+	ReadOnly       bool   `json:"readOnly,omitempty"`
+	Required       bool   `json:"required,omitempty"`
 	// Placeholder is drawn in a text field while it is empty; never the field's value.
 	Placeholder string `json:"placeholder,omitempty"`
 	// PlaceholderColor is the placeholder's RGB colour, 0 to 1 each; grey (#757575) when nil.
@@ -598,6 +601,8 @@ type DocumentProps struct {
 	ShrinkToFit bool
 	// LineMetrics sets how tall lines are; empty is [LineMetricsFont].
 	LineMetrics LineMetrics
+	// SplitMinHeight counts a view's MinHeight once over the pages it spans, as Chromium does.
+	SplitMinHeight bool
 }
 
 // PageProps are the properties of [Page].
@@ -804,7 +809,7 @@ func Document(props DocumentProps, pages ...any) *Node {
 			Conformance: props.Conformance, Verification: props.Verification,
 			AssociatedFiles: props.AssociatedFiles, FacturX: props.FacturX,
 			HyphenationExceptions: props.HyphenationExceptions, ShrinkToFit: props.ShrinkToFit,
-			LineMetrics: props.LineMetrics,
+			LineMetrics: props.LineMetrics, SplitMinHeight: props.SplitMinHeight,
 		},
 		Children: children(pages),
 	}

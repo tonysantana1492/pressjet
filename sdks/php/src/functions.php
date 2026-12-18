@@ -44,6 +44,7 @@ namespace Pressjet;
  *         caption?: bool,
  *     }|null,
  *     lineMetrics?: 'font'|'pixel',
+ *     splitMinHeight?: bool,
  * } $properties `lang` is a language tag such as `en` or `es-MX` (needed for PDF/UA-1);
  *              `hyphenationExceptions` lists words `hyphens: "auto"` breaks only where a `-`
  *              marks them, such as `Press-jet`;
@@ -57,7 +58,8 @@ namespace Pressjet;
  *              `lineMetrics` is `font` (the default: each font's own ascent, descent and line
  *              gap) or `pixel` (those rounded to whole CSS pixels, as Chromium sets lines;
  *              `pixel` also allows a line break after a hyphen between a letter or digit and
- *              a digit, as Chromium does).
+ *              a digit, as Chromium does). `splitMinHeight` counts a view's `minHeight` once
+ *              over the pages it spans, as Chromium counts `min-height`.
  * @param Page|iterable<mixed>|null|false ...$pages
  */
 function document(array $properties, mixed ...$pages): Document

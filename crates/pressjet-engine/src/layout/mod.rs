@@ -4047,6 +4047,72 @@ mod chromium_parity {
 
     const LONG_CELL: &str = "a much longer cell than this narrow box has room for";
 
+    /// A grid `minHeight` points tall of `rows` rows of 20-point boxes, on A4 pages, with
+    /// `splitMinHeight` as given: the height of each row on each page.
+    fn grid_rows(rows: usize, min_height: f32, split: Option<bool>) -> Vec<Vec<f32>> {
+        use crate::layout::tree::Node;
+
+        let rows: Vec<serde_json::Value> = (0..rows)
+            .map(|row| {
+                json!({ "type": "view", "children": [], "properties": {
+                    "id": format!("row{row}"), "style": { "minHeight": 20 } } })
+            })
+            .collect();
+        let grid = json!({ "type": "view", "properties": { "style": {
+            "display": "grid", "minHeight": min_height } }, "children": rows });
+        let page = json!({ "type": "page", "properties": { "size": "A4" }, "children": [grid] });
+        let mut properties = serde_json::Map::new();
+        if let Some(split) = split {
+            properties.insert("splitMinHeight".into(), json!(split));
+        }
+        let document = json!({ "type": "document", "properties": properties, "children": [page] });
+
+        fn walk(node: &Node, found: &mut Vec<f32>) {
+            if node.anchor.as_deref().is_some_and(|id| id.starts_with("row")) {
+                found.push(node.frame.height);
+            }
+            for child in &node.children {
+                walk(child, found);
+            }
+        }
+        let built = super::tree::build(Some(&document), &LIMITS, None).expect("a tree");
+        let pages = super::lay_out(built.pages, &LIMITS).expect("pages").pages;
+        pages
+            .iter()
+            .map(|page| {
+                let mut found = Vec::new();
+                walk(&page.node, &mut found);
+                found
+            })
+            .collect()
+    }
+
+    #[test]
+    fn a_split_min_height_is_used_up_over_the_pages() {
+        // 60 rows of 20 points run onto a second page; the least height is the first page's.
+        let split = grid_rows(60, 800.0, Some(true));
+        assert_eq!(split.len(), 2, "{split:?}");
+        for page in &split {
+            assert!(page.iter().all(|height| (height - 20.0).abs() < 0.01), "{split:?}");
+        }
+        // Without it, the rest keeps the whole least height and stretches its rows.
+        let kept = grid_rows(60, 800.0, None);
+        assert!(kept[1].iter().all(|height| *height > 20.5), "{kept:?}");
+        assert_eq!(grid_rows(60, 800.0, Some(false)), kept);
+        // A least height the content does not reach still stretches the rows on one page.
+        let short = grid_rows(2, 100.0, Some(true));
+        assert!(short[0].iter().all(|height| (height - 50.0).abs() < 0.01), "{short:?}");
+    }
+
+    #[test]
+    fn split_min_height_is_true_or_false() {
+        let page = json!({ "type": "page", "properties": {}, "children": [] });
+        let document = json!({ "type": "document", "properties": { "splitMinHeight": "yes" },
+            "children": [page] });
+        let error = super::generate(Some(&document), None, &LIMITS).expect_err("refused");
+        assert!(error.contains("/properties/splitMinHeight"), "{error}");
+    }
+
     /// `auto_cell` with a stated `columnWidth`.
     fn stated_cell(id: &str, column: u8, text: &str, width: f32) -> serde_json::Value {
         let mut cell = auto_cell(id, column, text);

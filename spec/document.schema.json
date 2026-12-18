@@ -745,6 +745,11 @@
               "type": "boolean",
               "description": "Draw content wider than its page smaller, by one scale for the whole document and no less than two thirds, as Chromium prints it."
             },
+            "splitMinHeight": {
+              "type": "boolean",
+              "default": false,
+              "description": "A view's minHeight counts once over the pages it spans, as CSS and Chromium count min-height: the part after a page break keeps only what the parts before it left of it. Without it, each part keeps the whole minHeight."
+            },
             "lineMetrics": {
               "enum": ["font", "pixel"],
               "default": "font",

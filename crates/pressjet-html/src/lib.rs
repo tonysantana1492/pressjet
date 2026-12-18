@@ -104,6 +104,68 @@ pub struct SourceNode {
     pub element: Option<(u32, String)>,
 }
 
+/// The least height Chromium gives a grid `body` in quirks mode: the page area, less the
+/// vertical margins, padding and borders of the body and of `html`, when that is more than the
+/// body's own least height and the body sets no height. `None` otherwise.
+fn quirky_body_height(
+    elements: &[dom::Element],
+    computed: &[Computed],
+    body: usize,
+    page: &PageBox,
+    root_size: f32,
+) -> Option<f32> {
+    let style = &computed[body];
+    if style.get("display") != Some("grid")
+        || style.get("height").is_some_and(|value| value != "auto")
+    {
+        return None;
+    }
+    let declared = match style.get("min-height") {
+        None | Some("auto") => 0.0,
+        Some(value) => match css::length(value, style.font_size, root_size)? {
+            Length::Points(points) => points,
+            _ => return None,
+        },
+    };
+    let edges = |style: &Computed, content_box: bool| -> Option<f32> {
+        let points = |name: &str| match style.get(name) {
+            None | Some("auto") => Some(0.0),
+            Some(value) => match css::length(value, style.font_size, root_size)? {
+                Length::Points(points) => Some(points),
+                _ => None,
+            },
+        };
+        let border = |side: &str| {
+            if style
+                .get(&format!("border-{side}-style"))
+                .is_none_or(|value| matches!(value, "none" | "hidden"))
+            {
+                Some(0.0)
+            } else {
+                points(&format!("border-{side}-width"))
+            }
+        };
+        let inside =
+            points("padding-top")? + points("padding-bottom")? + border("top")? + border("bottom")?;
+        let border_box = !content_box && style.get("box-sizing") == Some("border-box");
+        Some(
+            points("margin-top")?
+                + points("margin-bottom")?
+                + if border_box { 0.0 } else { inside },
+        )
+    };
+    let mut least = page.height - page.margins[0] - page.margins[2] - edges(style, false)?;
+    if let Some(html) = elements.iter().position(|element| element.name == "html") {
+        let html = &computed[html];
+        if !matches!(html.get("height"), None | Some("auto")) {
+            return None;
+        }
+        // The body fills what the root leaves of the page area inside its own edges.
+        least -= edges(html, true)?;
+    }
+    (least > declared).then_some(least)
+}
+
 /// The node's `parent` and `element` as plain values, which `pressjet_engine::HtmlSources`
 /// takes without this crate depending on the engine or the engine on this crate.
 impl From<SourceNode> for (Option<(u32, u32)>, Option<(u32, String)>) {
@@ -698,6 +760,17 @@ fn compile_within(
         let page_width = page.width - page.margins[1] - page.margins[3];
         margins::resolve_percentages(&elements, &mut computed, page_width, root_size);
     }
+    // In quirks mode Chromium makes a grid body at least as tall as the page area: its `auto`
+    // rows stretch to fill it. The document's `splitMinHeight` keeps that height to the first
+    // page when the content is taller.
+    if quirks
+        && !named_pages
+        && body_scale == 1.0
+        && let Some(body) = body
+        && let Some(least) = quirky_body_height(&elements, &computed, body, &page, root_size)
+    {
+        computed[body].values.insert("min-height".into(), format!("{least}pt"));
+    }
     margins::collapse(
         &margins::Styles {
             elements: &elements,
@@ -1178,6 +1251,8 @@ fn compile_within(
     document.insert("shrinkToFit".into(), Value::Bool(true));
     // As Chromium does, lines take their fonts' ascent, descent and gap in whole pixels.
     document.insert("lineMetrics".into(), Value::String("pixel".into()));
+    // A least height counts once over the pages a box spans, as in Chromium.
+    document.insert("splitMinHeight".into(), Value::Bool(true));
 
     let mut layout = build::node("document", document, page_nodes);
 
@@ -2657,6 +2732,39 @@ mod tests {
             compiled("<!doctype html><table><tr><td width='30%'>A</td><td>B</td></tr></table>");
         let table = &all(&body, &|node| node["properties"]["role"] == "table")[0];
         assert!(table["properties"].get("autoTableColumns").is_none(), "{table}");
+    }
+
+    #[test]
+    fn a_grid_body_in_quirks_mode_is_as_tall_as_the_page_area() {
+        let least = |html: &str| {
+            let (body, _) = compiled(html);
+            let grids = all(&body, &|node| node["properties"]["style"]["display"] == "grid");
+            grids.first().map(|grid| grid["properties"]["style"]["minHeight"].clone())
+        };
+        // A4 with 20 mm margins leaves 729 pt, in whole pixels as Chromium lays it out; the body's
+        // default 6 pt margins come off it.
+        let page = "<style>@page{size:A4;margin:20mm}</style>";
+        let quirky =
+            least(&format!("<html><head>{page}</head><body style='display:grid'><p>A</p>"));
+        assert_eq!(quirky, Some(json!(717.0)));
+        // A smaller least height of its own gives way; a larger one stays.
+        let smaller = least(&format!(
+            "<html><head>{page}</head><body style='display:grid;min-height:100pt'><p>A</p>"
+        ));
+        assert_eq!(smaller, Some(json!(717.0)));
+        let larger = least(&format!(
+            "<html><head>{page}</head><body style='display:grid;min-height:800pt'><p>A</p>"
+        ));
+        assert_eq!(larger, Some(json!(800.0)));
+        // Not with a doctype, with a height, or in a block body.
+        let standard = least(&format!(
+            "<!doctype html><html><head>{page}</head><body style='display:grid'><p>A</p>"
+        ));
+        assert!(standard.as_ref().is_none_or(Value::is_null), "{standard:?}");
+        let sized = least(&format!(
+            "<html><head>{page}</head><body style='display:grid;height:50pt'><p>A</p>"
+        ));
+        assert!(sized.as_ref().is_none_or(Value::is_null), "{sized:?}");
     }
 
     #[test]
@@ -5721,6 +5829,7 @@ mod tests {
         let (body, _) = compiled("<p>x</p>");
 
         assert_eq!(body["layout"]["properties"]["lineMetrics"], json!("pixel"));
+        assert_eq!(body["layout"]["properties"]["splitMinHeight"], json!(true));
     }
 
     /// The one view with `columns` of a body.
