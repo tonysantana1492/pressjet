@@ -567,6 +567,10 @@
           "type": ["number", "string"],
           "description": "Extra advance of each word separator, in points or a length; inherited."
         },
+        "baselineShift": {
+          "type": ["number", "string"],
+          "description": "How far a span of text inside a text sits above the baseline of its line, in points or a length; negative lowers it, as CSS vertical-align with a length (sub and super are a fifth and a third of the surrounding font size, plus 0.75 points). The line grows to hold the shifted text. A span inside a shifted span moves with it. Not inherited."
+        },
         "wordBreak": {
           "enum": ["normal", "break-all", "keep-all"],
           "description": "break-all breaks between any two letters; keep-all only between words, CJK text included. Inherited."

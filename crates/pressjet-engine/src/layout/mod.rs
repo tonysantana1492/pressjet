@@ -4047,6 +4047,104 @@ mod chromium_parity {
 
     const LONG_CELL: &str = "a much longer cell than this narrow box has room for";
 
+    #[test]
+    fn an_auto_table_is_as_wide_as_its_columns_widest_content_together() {
+        // The widest cell of each column is in a different row: a browser's table is as wide as
+        // both together, so neither wraps.
+        let table = auto_table(
+            "table",
+            vec![
+                auto_row(vec![
+                    auto_cell("a", 0, "A wide first cell of text"),
+                    auto_cell("b", 1, "b"),
+                ]),
+                auto_row(vec![
+                    auto_cell("c", 0, "c"),
+                    auto_cell("d", 1, "Another wide second cell of text"),
+                ]),
+            ],
+        );
+        let frames = named_frames(&auto_document(500.0, table));
+        let (a, a_lines) = &frames["a"];
+        let (d, d_lines) = &frames["d"];
+        assert_eq!((a_lines.len(), d_lines.len()), (1, 1), "{frames:?}");
+        assert!((frames["table"].0 - (a + d)).abs() < 0.01, "{frames:?}");
+        assert!((frames["c"].0 - a).abs() < 0.01 && (frames["b"].0 - d).abs() < 0.01, "{frames:?}");
+    }
+
+    #[test]
+    fn a_cell_over_two_columns_widens_them_and_every_row_lines_up() {
+        let mut spanning =
+            auto_cell("span", 0, "Spanning two unequal columns with its own longer content");
+        spanning["properties"]["columnSpan"] = json!(2);
+        let table = auto_table(
+            "table",
+            vec![
+                auto_row(vec![
+                    auto_cell("a", 0, "Narrow"),
+                    auto_cell("b", 1, "A wider column of text"),
+                    auto_cell("c", 2, "Mid column"),
+                ]),
+                auto_row(vec![spanning, auto_cell("right", 2, "Right")]),
+            ],
+        );
+        let frames = named_frames(&auto_document(500.0, table));
+        let (span, lines) = &frames["span"];
+        assert_eq!(lines.len(), 1, "{frames:?}");
+        assert!((frames["a"].0 + frames["b"].0 - span).abs() < 0.01, "{frames:?}");
+        assert!((frames["c"].0 - frames["right"].0).abs() < 0.01, "{frames:?}");
+        assert_eq!(frames["c"].1.len(), 1, "{frames:?}");
+    }
+
+    #[test]
+    fn a_shifted_span_moves_off_the_baseline_and_the_line_grows_to_hold_it() {
+        use crate::layout::tree::Node;
+
+        let text = |id: &str, shift: Option<f32>| {
+            let mut span =
+                json!({ "type": "text", "properties": { "style": {} }, "children": ["2"] });
+            if let Some(shift) = shift {
+                span["properties"]["style"]["baselineShift"] = json!(shift);
+            }
+            json!({ "type": "text", "properties": { "id": id,
+                "style": { "fontFamily": "Helvetica", "fontSize": 10 } },
+                "children": ["H", span, "O"] })
+        };
+        let page = json!({ "type": "page", "properties": { "size": "A4" },
+            "children": [text("plain", None), text("up", Some(4.0)), text("down", Some(-5.0))] });
+        let document = json!({ "type": "document", "properties": {}, "children": [page] });
+        let built = super::tree::build(Some(&document), &LIMITS, None).expect("a tree");
+        let pages = super::lay_out(built.pages, &LIMITS).expect("pages").pages;
+        fn walk(node: &Node, found: &mut std::collections::HashMap<String, (f32, f32)>) {
+            if let (Some(id), Some(line)) = (&node.anchor, node.lines.first()) {
+                found.insert(id.to_string(), (line.height, line.ascent));
+            }
+            for child in &node.children {
+                walk(child, found);
+            }
+        }
+        let mut lines = std::collections::HashMap::new();
+        walk(&pages[0].node, &mut lines);
+        let (height, ascent) = lines["plain"];
+        let (up_height, up_ascent) = lines["up"];
+        let (down_height, down_ascent) = lines["down"];
+        assert!((up_ascent - (ascent + 4.0)).abs() < 0.001, "{lines:?}");
+        assert!((up_height - (height + 4.0)).abs() < 0.001, "{lines:?}");
+        assert!((down_ascent - ascent).abs() < 0.001, "{lines:?}");
+        assert!((down_height - (height + 5.0)).abs() < 0.001, "{lines:?}");
+    }
+
+    #[test]
+    fn baseline_shift_must_be_a_length() {
+        let span = json!({ "type": "text", "properties": { "style": { "baselineShift": "up" } },
+            "children": ["2"] });
+        let text = json!({ "type": "text", "properties": {}, "children": ["H", span] });
+        let page = json!({ "type": "page", "properties": {}, "children": [text] });
+        let document = json!({ "type": "document", "properties": {}, "children": [page] });
+        let error = super::tree::build(Some(&document), &LIMITS, None).err().expect("refused");
+        assert!(error.to_string().contains("baselineShift"), "{error}");
+    }
+
     /// A grid `minHeight` points tall of `rows` rows of 20-point boxes, on A4 pages, with
     /// `splitMinHeight` as given: the height of each row on each page.
     fn grid_rows(rows: usize, min_height: f32, split: Option<bool>) -> Vec<Vec<f32>> {

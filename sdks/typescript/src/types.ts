@@ -272,6 +272,8 @@ export interface Style {
   hyphens?: "manual" | "auto";
   /** Extra advance of each word separator. Inherited. */
   wordSpacing?: Length;
+  /** How far a span of text inside a text sits above the baseline of its line; negative lowers it, as CSS `vertical-align` with a length. The line grows to hold it. Not inherited, but a span inside a shifted span moves with it. */
+  baselineShift?: Length;
   /** `"break-all"` breaks between any two letters; `"keep-all"` only between words, CJK text included. Inherited. */
   wordBreak?: "normal" | "break-all" | "keep-all";
   /** How far a text's first line moves in: a length or a percentage of its width; negative hangs it out. Inherited. */

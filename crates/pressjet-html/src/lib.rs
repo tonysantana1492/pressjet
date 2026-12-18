@@ -3033,6 +3033,60 @@ mod tests {
     }
 
     #[test]
+    fn white_space_at_the_ends_of_a_line_of_boxes_takes_no_margin() {
+        let (body, _) = compiled(
+            "<div>\n<span style='display:inline-block;width:60px'>A</span>\n\
+             <span style='display:inline-block;width:60px'>B</span>\n</div>",
+        );
+        let rows = all(&body, &|node| node["properties"]["style"]["flexDirection"] == "row");
+        assert_eq!(rows.len(), 1, "{body}");
+        let boxes = rows[0]["children"].as_array().unwrap();
+        assert_eq!(boxes.len(), 2, "{body}");
+        // Only the space between the two boxes is kept, after the first.
+        assert!(boxes[0]["properties"]["style"].get("marginLeft").is_none(), "{body}");
+        assert!(boxes[0]["properties"]["style"].get("marginRight").is_some(), "{body}");
+        assert!(boxes[1]["properties"]["style"].get("marginLeft").is_none(), "{body}");
+        assert!(boxes[1]["properties"]["style"].get("marginRight").is_none(), "{body}");
+    }
+
+    #[test]
+    fn sub_and_sup_are_shifted_as_chromium_shifts_them() {
+        // A fifth and a third of the parent's 16 px, plus a pixel, in 1/64 px, in points; in
+        // Chromium's smaller font.
+        let (body, _) = compiled(
+            "<p style='font-size:16px'>H<sub>2</sub>O mc<sup>2</sup> \
+             <span style='vertical-align:4pt'>up</span> \
+             <span style='vertical-align:-50%;line-height:20pt'>down</span></p>",
+        );
+        let texts = all(&body, &|node| node["type"] == "text");
+        let shift = |text: &str| {
+            texts
+                .iter()
+                .find(|node| node["children"][0] == text)
+                .map(|node| &node["properties"]["style"])
+                .unwrap_or_else(|| panic!("{text} in {body}"))
+                .clone()
+        };
+        let near = |value: &Value, expected: f64| {
+            assert!((value.as_f64().unwrap() - expected).abs() < 1e-4, "{value} {body}")
+        };
+        near(&shift("2")["baselineShift"], -3.141);
+        assert_eq!(shift("2")["fontSize"], json!(10.0), "{body}");
+        let sup = texts.iter().filter(|node| node["children"][0] == "2").nth(1).unwrap();
+        near(&sup["properties"]["style"]["baselineShift"], 4.746);
+        near(&shift("up")["baselineShift"], 4.0);
+        near(&shift("down")["baselineShift"], -10.0);
+    }
+
+    #[test]
+    fn a_block_that_only_turns_right_to_left_aligns_right() {
+        let (body, _) = compiled("<p>Left</p><p style='direction:rtl'>Right</p>");
+        let texts = all(&body, &|node| node["type"] == "text");
+        assert_eq!(texts[1]["properties"]["style"]["textAlign"], "right", "{body}");
+        assert_ne!(texts[0]["properties"]["style"]["textAlign"], "right", "{body}");
+    }
+
+    #[test]
     fn controls_in_a_line_sit_on_its_baseline_with_chromiums_text() {
         let (body, _) = compiled(
             "<p>Area <textarea name='a'>Note</textarea> <input type=checkbox name=c></p>\

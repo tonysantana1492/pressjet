@@ -86,7 +86,10 @@ where they are otherwise 60, the tallest column that share leaves. The HTML comp
   `letterSpacing`, `lineHeight`, `textAlign`, `textWrap`, `hyphens`, `fontFeatureSettings`,
   `fontVariantNumeric`, `opacity`, `visibility`, `overflowWrap`, `whiteSpace`, `wordSpacing`, `wordBreak` and
   `textIndent` from its ancestors. `textIndent` moves a text's first line in by a length or a
-  percentage of the text's width, or out when negative. `zIndex` orders positioned siblings as
+  percentage of the text's width, or out when negative. `baselineShift` raises a nested text
+  above the baseline of its line by a length, or lowers it when negative, as CSS
+  `vertical-align` does with a length; the line grows to hold it, and a span inside a shifted
+  span moves with it. `zIndex` orders positioned siblings as
   CSS paints them: negative under the flow, positioned boxes over it, positive above those.
   `whiteSpace: "nowrap"` keeps the words of a text on one line. A word
   wider than its line is broken to fit, unless `overflowWrap: "normal"` keeps it whole to

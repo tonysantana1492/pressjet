@@ -210,6 +210,7 @@ const STYLE_KEYS: ReadonlySet<string> = new Set<keyof Style>([
   "textWrap",
   "hyphens",
   "wordSpacing",
+  "baselineShift",
   "wordBreak",
   "textIndent",
   "whiteSpace",

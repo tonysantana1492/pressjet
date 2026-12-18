@@ -404,6 +404,10 @@ pub struct Style {
     pub no_wrap: Option<bool>,
     /// Extra advance of each word separator, in points; inherited.
     pub word_spacing: Option<f32>,
+    /// How far text is raised above the baseline of its line, in points; negative lowers it:
+    /// `baselineShift`. Not inherited: a span inside a shifted span moves with it, by its own
+    /// shift as well.
+    pub baseline_shift: Option<f32>,
     /// Where lines may break inside words; inherited.
     pub word_break: Option<WordBreak>,
     /// How far the first line of a text moves in, in points or as a share of its width;
@@ -496,6 +500,7 @@ impl Default for Style {
             break_words: None,
             no_wrap: None,
             word_spacing: None,
+            baseline_shift: None,
             word_break: None,
             text_indent: None,
             z_index: None,
@@ -976,6 +981,13 @@ impl Style {
             }
             "opacity" => self.opacity = number(value),
             "wordSpacing" => self.word_spacing = points(value, container),
+            "baselineShift" => {
+                self.baseline_shift = Some(
+                    points(value, container)
+                        .filter(|shift| shift.is_finite())
+                        .ok_or("baselineShift must be a length")?,
+                );
+            }
             "wordBreak" => {
                 self.word_break = match value.as_str() {
                     Some("normal") => Some(WordBreak::Normal),

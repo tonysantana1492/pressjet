@@ -908,12 +908,14 @@ impl<'a> Pass<'a> {
                         self.add_row(node, child, holds, |cell, style| {
                             let stated = stated.as_deref().unwrap_or_default();
                             super::table_auto::size_cell(cell, columns, stated, style);
-                            // Measured at its widest, a table takes a stated column at its width,
-                            // which is no content flexbox would see.
+                            // Measured at its widest, a table is as wide as its columns' widest
+                            // content together, as in a browser, however its rows share that
+                            // content out: each cell is as wide as its columns' widest, which no
+                            // content of its own would tell flexbox. A stated column is at its
+                            // width.
                             if measures
                                 && !min_content
-                                && let Some((_, most)) =
-                                    super::table_auto::stated_span(cell, columns, stated)
+                                && let Some((_, most)) = super::table_auto::spanned(cell, columns)
                             {
                                 style.min_size.width = length(most);
                             }

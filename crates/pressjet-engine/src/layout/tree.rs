@@ -118,6 +118,7 @@ pub(crate) const STYLE_KEYS: &[&str] = &[
     "overflowWrap",
     "whiteSpace",
     "wordSpacing",
+    "baselineShift",
     "wordBreak",
     "textIndent",
     "zIndex",
@@ -1434,6 +1435,7 @@ pub(super) fn span(
         break_words: style.break_words.unwrap_or(true),
         no_wrap: style.no_wrap.unwrap_or(false),
         word_spacing: style.word_spacing.unwrap_or(0.0),
+        baseline_shift: style.baseline_shift.unwrap_or(0.0),
         word_break: style.word_break.unwrap_or_default(),
         letter_spacing: style.letter_spacing.unwrap_or(0.0),
         line_height: style.line_height.and_then(|height| height.points(size)),
@@ -2781,6 +2783,9 @@ impl<'a> Builder<'a> {
                 .map_err(|reason| self.at(reason, "/properties/style"))?;
 
         nested_style.inherit(style.style);
+        if let Some(around) = style.style.baseline_shift {
+            nested_style.baseline_shift = Some(around + nested_style.baseline_shift.unwrap_or(0.0));
+        }
 
         match kind {
             "image" => {

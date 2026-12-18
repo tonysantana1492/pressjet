@@ -42,6 +42,8 @@ pub struct Span {
     pub no_wrap: bool,
     /// Extra advance of each word separator, in points.
     pub word_spacing: f32,
+    /// How far the glyphs sit above the line's baseline, in points; negative is below.
+    pub baseline_shift: f32,
     pub word_break: crate::layout::style::WordBreak,
     pub letter_spacing: f32,
     pub line_height: Option<f32>,
@@ -468,6 +470,10 @@ impl Shaped {
         let fonts = fonts();
         let mut height = 0f32;
         let mut ascent = 0f32;
+        // How far text raised or lowered off the baseline (`baselineShift`) reaches above and
+        // below it, when the line holds any: the line grows to hold it, as CSS sizes a line box
+        // around shifted inline boxes.
+        let mut shifted: Option<(f32, f32)> = None;
 
         let anchor = if glyphs.is_empty() {
             glyphs.start.min(self.glyphs.len().saturating_sub(1))
@@ -503,8 +509,23 @@ impl Shaped {
                 (line_height, leading / 2.0, face.ascent * span.size)
             };
 
-            height = height.max(line_height);
-            ascent = ascent.max(above + face_ascent);
+            if span.baseline_shift == 0.0 {
+                height = height.max(line_height);
+                ascent = ascent.max(above + face_ascent);
+            } else {
+                let top = above + face_ascent + span.baseline_shift;
+                let bottom = line_height - top;
+                shifted = Some(
+                    shifted
+                        .map_or((top, bottom), |(over, under)| (over.max(top), under.max(bottom))),
+                );
+            }
+        }
+
+        if let Some((over, under)) = shifted {
+            let below = (height - ascent).max(under);
+            ascent = ascent.max(over);
+            height = ascent + below;
         }
 
         (height, ascent)
@@ -1389,6 +1410,7 @@ pub(super) mod tests {
             break_words: true,
             no_wrap: false,
             word_spacing: 0.0,
+            baseline_shift: 0.0,
             word_break: crate::layout::style::WordBreak::Normal,
             letter_spacing: 0.0,
             line_height: None,

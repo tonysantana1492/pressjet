@@ -182,6 +182,10 @@ class Style(TypedDict, total=False):
     ``lang``, the nearest view's, or the document's). Inherited."""
     wordSpacing: Length
     """Extra advance of each word separator. Inherited."""
+    baselineShift: Length
+    """How far a span of text inside a text sits above the baseline of its line; negative lowers
+    it, as CSS ``vertical-align`` with a length. The line grows to hold it. Not inherited, but a
+    span inside a shifted span moves with it."""
     wordBreak: Literal["normal", "break-all", "keep-all"]
     """``break-all`` breaks between any two letters; ``keep-all`` only between words, CJK text
     included. Inherited."""

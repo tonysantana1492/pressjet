@@ -11,7 +11,7 @@ use std::rc::Rc;
 use taffy::prelude::{AvailableSpace, length};
 
 use super::engine::cell_width;
-use super::style::Length;
+use super::style::{LEFT, Length, RIGHT};
 use super::tree::Node;
 
 /// What an automatic table measures once and shares with the copies pagination makes of it.
@@ -58,6 +58,7 @@ pub(super) fn columns(table: &Node) -> Rc<[(f32, f32)]> {
     // the others, and the gaps they cover, leave of it.
     let mut spanning: Vec<(Vec<usize>, f32, f32)> = Vec::new();
 
+    let stated_widths = stated_widths(table);
     let measured = |cell: &Node| {
         let least = cell_width(cell, AvailableSpace::MinContent);
         (least, cell_width(cell, AvailableSpace::MaxContent).max(least))
@@ -101,8 +102,26 @@ pub(super) fn columns(table: &Node) -> Rc<[(f32, f32)]> {
             continue;
         }
         for cell in row.children.iter() {
-            if let Some(column) = cell.shared_column.filter(|_| cell.span == 1) {
-                widen(usize::from(column), measured(cell));
+            let Some(first) = cell.shared_column.map(usize::from) else { continue };
+            if cell.span <= 1 {
+                widen(first, measured(cell));
+                continue;
+            }
+            // A cell over several columns widens them as one over joined rows does, so every
+            // row lines its columns up with the others.
+            let span = first..first + usize::from(cell.span);
+            let mut covered = gap(row) * (span.len() - 1) as f32;
+            let mut sized = Vec::with_capacity(span.len());
+            for column in span {
+                widen(column, (0.0, 0.0));
+                match stated_widths.get(column).copied().flatten() {
+                    Some(points) => covered += points,
+                    None => sized.push(column),
+                }
+            }
+            if !sized.is_empty() {
+                let (least, most) = measured(cell);
+                spanning.push((sized, least - covered, most - covered));
             }
         }
     }
@@ -110,7 +129,7 @@ pub(super) fn columns(table: &Node) -> Rc<[(f32, f32)]> {
     // A column a cell states a width for (`columnWidth`) is as wide as the widest of them, and
     // as narrow as its content, as Chromium sizes a column with a fixed width: the width
     // stands for its widest content.
-    for (column, width) in stated_widths(table).into_iter().enumerate() {
+    for (column, width) in stated_widths.into_iter().enumerate() {
         if let (Some(width), Some(column)) = (width, columns.get_mut(column)) {
             column.1 = width.max(column.0);
         }
@@ -204,28 +223,25 @@ pub(super) fn size_cell(
     } else {
         most
     };
+    // Flexbox shrinks an item in proportion to its factor times its basis less its padding and
+    // border, so the factor divides by that: each column gives up room in proportion to its
+    // slack, as in Chromium, however much padding its cells have.
+    let points = |length: Length| match length {
+        Length::Points(points) => points,
+        _ => 0.0,
+    };
+    let edges = points(cell.style.padding[LEFT])
+        + points(cell.style.padding[RIGHT])
+        + cell.style.border_width[LEFT]
+        + cell.style.border_width[RIGHT];
     style.flex_shrink = match (fixed, others) {
         // Given up only once the other columns are at their narrowest.
         (true, true) => 0.001,
         (true, false) => SCALE,
-        _ if most > 0.0 => SCALE * (most - least) / most,
+        _ if most > edges => SCALE * (most - least) / (most - edges),
         _ => 0.0,
     };
     style.min_size.width = length(least);
-}
-
-/// The narrowest and widest content of the columns a table cell spans, when each has a stated
-/// width.
-pub(super) fn stated_span(
-    cell: &Node,
-    columns: &[(f32, f32)],
-    stated: &[bool],
-) -> Option<(f32, f32)> {
-    let first = cell.shared_column.map(usize::from)?;
-    let end = (first + usize::from(cell.span)).min(columns.len());
-    (first < end && (first..end).all(|column| stated.get(column).copied().unwrap_or(false)))
-        .then(|| spanned(cell, columns))
-        .flatten()
 }
 
 /// The narrowest and widest content of the columns a table cell spans, together; `None` for a

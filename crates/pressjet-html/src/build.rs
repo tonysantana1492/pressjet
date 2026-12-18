@@ -1042,6 +1042,42 @@ pub fn overflow_wrap(computed: &Computed) -> &'static str {
     }
 }
 
+/// How far `vertical-align` raises a span of text off its parent's baseline, in points (negative
+/// lowers it), as Chromium places it: `sub` and `super` by a fifth and a third of the parent's
+/// font size in CSS pixels, plus one pixel, in whole layout units (1/64 px); a length as given;
+/// a percentage of the span's line height. `None` for the baseline and for the keywords that
+/// align to the line or the parent's letters, which stay on the baseline.
+fn baseline_shift(computed: &Computed, parent: Option<&Computed>, root_size: f32) -> Option<f32> {
+    const PIXEL: f32 = 0.75;
+    let layout_units = |pixels: f32| (pixels * 64.0).floor() / 64.0 * PIXEL;
+    let parent_size = parent.map_or(computed.font_size, |parent| parent.font_size);
+    let shift = match computed.get("vertical-align")?.trim() {
+        "sub" => -layout_units(parent_size / PIXEL / 5.0 + 1.0),
+        "super" => layout_units(parent_size / PIXEL / 3.0 + 1.0),
+        value => match css::length(value, computed.font_size, root_size)? {
+            Length::Points(points) => points,
+            Length::Percent(percent) => {
+                let size = computed.font_size;
+                let line_height = match computed.get("line-height").map(str::trim) {
+                    None | Some("normal") => size * 1.15,
+                    Some(value) => match value.parse::<f32>() {
+                        Ok(multiple) => multiple * size,
+                        Err(_) => match css::length(value, size, root_size)? {
+                            Length::Points(points) => points,
+                            Length::Percent(percent) => percent / 100.0 * size,
+                            _ => return None,
+                        },
+                    },
+                };
+                percent / 100.0 * line_height
+            }
+            _ => return None,
+        },
+    };
+
+    (shift != 0.0 && shift.is_finite()).then_some(shift)
+}
+
 fn text_style(computed: &Computed, parent: Option<&Computed>, native: &mut Native<'_>) {
     if let Some(parent) = parent
         && overflow_wrap(parent) != overflow_wrap(computed)
@@ -1121,8 +1157,9 @@ fn text_style(computed: &Computed, parent: Option<&Computed>, native: &mut Nativ
         }
     }
 
-    if changed("text-align") {
-        // `start` and `end` follow the writing direction.
+    if changed("text-align") || changed("direction") {
+        // `start` and `end` follow the writing direction, so a block that only changes its
+        // direction changes its alignment too.
         let rtl = computed.get("direction") == Some("rtl");
         let align = match computed.get("text-align").unwrap_or("start") {
             "right" | "-webkit-right" => "right",
@@ -2771,6 +2808,10 @@ impl<'a> Context<'a> {
 
         text_style(computed, parent, &mut native);
 
+        if let Some(shift) = baseline_shift(computed, parent, self.root_size) {
+            native.set("baselineShift", json!(round(shift)));
+        }
+
         if let Some(color) =
             computed.get("background-color").filter(|color| *color != "transparent")
         {
@@ -2913,8 +2954,11 @@ impl<'a> Context<'a> {
                         {
                             set_margin(&mut pieces[index], "marginRight", space);
                         }
+                        // White space that opens the line collapses away, as CSS removes
+                        // it at the start of a line.
                         if ends_with_space
                             && !spaced
+                            && !pieces.is_empty()
                             && !(flushed
                                 && pieces.last_mut().is_some_and(|last| space_at(last, true)))
                         {
@@ -2943,8 +2987,11 @@ impl<'a> Context<'a> {
 
             let before = pieces.len();
             self.flush(parent, &mut text, &mut pieces);
+            // White space that ends the line collapses away too: a box last in it takes no
+            // margin for it.
             if let Some(index) = waiting.take()
-                && !(pieces.len() > before && space_at(&mut pieces[before], false))
+                && pieces.len() > before
+                && !space_at(&mut pieces[before], false)
             {
                 set_margin(&mut pieces[index], "marginRight", space);
             }

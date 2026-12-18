@@ -484,6 +484,10 @@ type Style struct {
 	Hyphens Hyphens `json:"hyphens,omitempty"`
 	// WordSpacing is the extra advance of each word separator; it is inherited.
 	WordSpacing *Length `json:"wordSpacing,omitempty"`
+	// BaselineShift raises a span of text inside a text above the baseline of its line, or
+	// lowers it when negative, as CSS vertical-align with a length; the line grows to hold
+	// it. It is not inherited, but a span inside a shifted span moves with it.
+	BaselineShift *Length `json:"baselineShift,omitempty"`
 	// WordBreak decides where a word may break across lines; it is inherited.
 	WordBreak WordBreak `json:"wordBreak,omitempty"`
 	// TextIndent moves a text's first line in: a length or a percentage of the text's width;
