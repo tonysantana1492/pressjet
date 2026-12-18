@@ -53,8 +53,9 @@ The server admits up to one in-flight binary upload or render per worker.
   (style and `content` of list markers), `::first-letter` and `::first-line` (the first line is
   set in its own style and broken there, as Chromium does).
 - **Boxes.** Block flow with collapsing margins, inline formatting with nested spans, `<br>`,
-  white-space collapsing, `display: flex` with its properties, `display: grid` (below), flex
-  `order`, `display: inline-block` boxes in a line, `position`
+  white-space collapsing, `display: flex` with its properties (an item of a column is no
+  shorter than its content, and a column breaks across pages as in Chromium, with a margin at
+  the break split between the pages), `display: grid` (below), flex `order`, `display: inline-block` boxes in a line, `position`
   (`absolute`; `fixed` repeats on every page), widths, heights, `box-sizing`, margins, padding,
   borders on each side, radius, background colour, opacity, `visibility`, `transform`, and
   `aspect-ratio` (`16 / 9`, `1`, with or without `auto`), kept as the native `aspectRatio`, so the

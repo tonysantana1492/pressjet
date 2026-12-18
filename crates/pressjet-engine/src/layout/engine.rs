@@ -118,7 +118,11 @@ fn taffy_style(style: &Style) -> TaffyStyle {
                 Some(Length::Auto) => auto(),
                 other => limit(other, length(0.0)),
             },
-            height: limit(style.min_height, length(0.0)),
+            height: if style.content_min_height {
+                auto()
+            } else {
+                limit(style.min_height, length(0.0))
+            },
         },
         max_size: Size {
             width: limit(style.max_width, auto()),
@@ -178,7 +182,11 @@ pub(super) fn phase_two_style(style: &Style) -> TaffyStyle {
                 Some(Length::Auto) => auto(),
                 other => limit(other, length(0.0)),
             },
-            height: limit(style.min_height, length(0.0)),
+            height: if style.content_min_height {
+                auto()
+            } else {
+                limit(style.min_height, length(0.0))
+            },
         },
         max_size: Size {
             width: limit(style.max_width, auto()),

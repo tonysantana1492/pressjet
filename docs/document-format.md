@@ -28,7 +28,7 @@ names it and its place (`invalid_document`, see [errors](errors.md)). Nothing is
 
 | Node | Properties | Children |
 | --- | --- | --- |
-| `document` | `title`, `author`, `lang`, `hyphenationExceptions`, `created`, `conformance`, `verification`, `shrinkToFit`, `lineMetrics`, `splitMinHeight` | one or more `page` |
+| `document` | `title`, `author`, `lang`, `hyphenationExceptions`, `created`, `conformance`, `verification`, `shrinkToFit`, `lineMetrics`, `splitMinHeight`, `splitFlexMargins` | one or more `page` |
 | `page` | `size`, `style` | `view`, `text`, `image`, `svg`, `barcode`, `table`, `chart` |
 | `view` | `style`, `fixed`, `hideOnFirstPage`, `wrap`, `break`, `keepTogether`, `keepWithNext`, `repeatAtFoot`, `sharedColumns`, `sharedColumn`, `columnWidth`, `autoTableColumns`, `tableColumns`, `columns`, `columnSpan`, `role`, `level`, `alt`, `id` | `view`, `text`, `image`, `svg`, `barcode`, `table`, `chart` |
 | `text` | `style`, `fixed`, `hideOnFirstPage`, `wrap`, `break`, `keepTogether`, `keepWithNext`, `pageNumberText`, `sharedColumn`, `columnWidth`, `columnSpan`, `role`, `level`, `alt`, `id` | strings, `text`, `image` |
@@ -59,6 +59,13 @@ a letter or digit and a digit (`E-302`, `12-34`), as Chromium does. The HTML com
 spans, as Chromium counts `min-height`: the part after a page break keeps only what the parts
 before it left of it, so a grid taller than its least height does not stretch its rows on the
 next page. Without it, each part keeps the whole `minHeight`. The HTML compiler sets it.
+
+`splitFlexMargins: true` on the `document` splits the margin of a flex item at a page break, as
+Chromium does: the part above the break stays on the page and the rest starts the next one, so
+an item that a margin pushed past the foot starts that far down the next page, and an item that
+moves on whole starts at its top. The items of the part of a column on a page are not shrunk to
+fit it, and the margins inside an item that is cut are dropped as in block flow. Without it, a
+margin at a break that is not forced is dropped, as in block flow. The HTML compiler sets it.
 
 - **`page`** is a template, not a single sheet: its content flows onto as many pages of the same size
   and style as it needs. `size` is `LETTER` (default, 612 × 792 pt), `A4`, `LEGAL` or `A5`,
@@ -354,7 +361,9 @@ different lengths, which are now cut across pages through every cell. An empty `
 place in such a row, so give each cell a `width` or `flex: 1`: beside a long text with neither, the
 other cells may become very narrow or pass the edge of the page.
 
-**Box.** `width`, `height`, `minWidth`, `minHeight`, `maxWidth`, `maxHeight`, `padding*`,
+**Box.** `width`, `height`, `minWidth`, `minHeight` (`"auto"`: no shorter than its content, as a
+CSS flex item's `min-height: auto`; unset, 0, so a flex item may shrink below its lines),
+`maxWidth`, `maxHeight`, `padding*`,
 `margin*` (`padding: "8 16"` follows CSS: top/bottom then left/right; `paddingVertical`,
 `paddingHorizontal`, `marginVertical` and `marginHorizontal` too), `boxSizing` (`border-box`, the
 default, or `content-box`), `position` (`relative`, `absolute`) with `top`, `right`, `bottom`,

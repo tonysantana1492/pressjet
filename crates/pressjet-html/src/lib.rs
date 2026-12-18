@@ -1253,6 +1253,8 @@ fn compile_within(
     document.insert("lineMetrics".into(), Value::String("pixel".into()));
     // A least height counts once over the pages a box spans, as in Chromium.
     document.insert("splitMinHeight".into(), Value::Bool(true));
+    // A flex item's margin at a page break is split, as in Chromium, not dropped.
+    document.insert("splitFlexMargins".into(), Value::Bool(true));
 
     let mut layout = build::node("document", document, page_nodes);
 
@@ -2732,6 +2734,21 @@ mod tests {
             compiled("<!doctype html><table><tr><td width='30%'>A</td><td>B</td></tr></table>");
         let table = &all(&body, &|node| node["properties"]["role"] == "table")[0];
         assert!(table["properties"].get("autoTableColumns").is_none(), "{table}");
+    }
+
+    #[test]
+    fn an_item_of_a_flex_column_is_no_shorter_than_its_content() {
+        let least = |html: &str| {
+            let (body, _) = compiled(html);
+            let items = all(&body, &|node| node["properties"]["role"] == "paragraph");
+            items[0]["properties"]["style"]["minHeight"].clone()
+        };
+        let column = "<!doctype html><div style='display:flex;flex-direction:column'>";
+        assert_eq!(least(&format!("{column}<p>A</p></div>")), json!("auto"));
+        // Its own least height, or a row, leave it as it is.
+        assert_eq!(least(&format!("{column}<p style='min-height:20pt'>A</p></div>")), json!(20.0));
+        let row = "<!doctype html><div style='display:flex'><p>A</p></div>";
+        assert!(least(row).is_null());
     }
 
     #[test]
@@ -5830,6 +5847,7 @@ mod tests {
 
         assert_eq!(body["layout"]["properties"]["lineMetrics"], json!("pixel"));
         assert_eq!(body["layout"]["properties"]["splitMinHeight"], json!(true));
+        assert_eq!(body["layout"]["properties"]["splitFlexMargins"], json!(true));
     }
 
     /// The one view with `columns` of a body.

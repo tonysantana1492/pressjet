@@ -61,6 +61,7 @@ const PROPERTIES: Record<Kind, readonly string[]> = {
     "shrinkToFit",
     "lineMetrics",
     "splitMinHeight",
+    "splitFlexMargins",
   ],
   page: ["size", "style", "pageReset", "pageGeometry"],
   view: [
@@ -134,6 +135,7 @@ const VERIFICATION_KEYS: Readonly<Record<string, "string" | "number" | "boolean"
 const BOOLEAN_KEYS: ReadonlySet<string> = new Set([
   "shrinkToFit",
   "splitMinHeight",
+  "splitFlexMargins",
   "pageMargin",
   "sharedColumns",
   "autoTableColumns",

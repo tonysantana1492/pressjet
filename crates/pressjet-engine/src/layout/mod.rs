@@ -4087,6 +4087,88 @@ mod chromium_parity {
             .collect()
     }
 
+    /// The tops and heights of the texts on each page of a flex column with 15 points of top
+    /// padding and 60 texts with 10.5-point margins, `min_height` as their `minHeight` and
+    /// `split` as the document's `splitFlexMargins`.
+    fn flex_rows(min_height: Option<&str>, split: bool) -> Vec<Vec<(f32, f32)>> {
+        use crate::layout::tree::Node;
+
+        let rows: Vec<serde_json::Value> = (0..60)
+            .map(|row| {
+                let mut style = json!({ "fontSize": 10.5, "lineHeight": 1.4,
+                    "marginTop": 10.5, "marginBottom": 10.5 });
+                if let Some(least) = min_height {
+                    style["minHeight"] = json!(least);
+                }
+                json!({ "type": "text", "children": [format!("Row {row}")],
+                    "properties": { "id": format!("row{row}"), "style": style } })
+            })
+            .collect();
+        let column = json!({ "type": "view", "properties": { "style": {
+            "flexDirection": "column", "paddingTop": 15 } }, "children": rows });
+        let page = json!({ "type": "page", "properties": { "size": "A4" }, "children": [column] });
+        let document = json!({ "type": "document", "properties": { "splitFlexMargins": split },
+            "children": [page] });
+
+        fn walk(node: &Node, found: &mut Vec<(f32, f32)>) {
+            if node.anchor.as_deref().is_some_and(|id| id.starts_with("row")) {
+                found.push((node.frame.top, node.frame.height));
+            }
+            for child in &node.children {
+                walk(child, found);
+            }
+        }
+        let built = super::tree::build(Some(&document), &LIMITS, None).expect("a tree");
+        let pages = super::lay_out(built.pages, &LIMITS).expect("pages").pages;
+        pages
+            .iter()
+            .map(|page| {
+                let mut found = Vec::new();
+                walk(&page.node, &mut found);
+                found
+            })
+            .collect()
+    }
+
+    #[test]
+    fn a_content_least_height_keeps_a_flex_item_as_tall_as_its_lines() {
+        // Without a least height the part of the column cut to a page shrinks its texts to fit;
+        // `minHeight: "auto"` keeps each one as tall as its line.
+        let shrunk = flex_rows(None, false);
+        assert!(shrunk[1].iter().any(|(_, height)| *height < 14.69), "{shrunk:?}");
+        let kept = flex_rows(Some("auto"), false);
+        for page in &kept {
+            assert!(page.iter().all(|(_, height)| (height - 14.7).abs() < 0.01), "{kept:?}");
+        }
+    }
+
+    #[test]
+    fn a_split_flex_margin_goes_on_to_the_next_page() {
+        // 23 rows, 35.7 points apart, fill the first page; the margin above the 24th crosses
+        // its foot, 4.71 points of it below. Dropped, the row starts the next page; split, it
+        // starts that far down.
+        let dropped = flex_rows(Some("auto"), false);
+        let split = flex_rows(Some("auto"), true);
+        assert_eq!((dropped[0].len(), split[0].len()), (23, 23));
+        assert!(dropped[1][0].0.abs() < 0.01, "{dropped:?}");
+        assert!((split[1][0].0 - 4.71).abs() < 0.01, "{:?}", split[1][0]);
+        // On the second page the last row's own margin crosses the foot: what is left of it goes
+        // on with the next row's, as in Chromium.
+        let (last_top, last_height) = split[1][split[1].len() - 1];
+        let left = last_top + last_height + 21.0 - 841.89;
+        assert!(left > 10.5 && left < 21.0, "{left}");
+        assert!((split[2][0].0 - left).abs() < 0.01, "{:?} {left}", split[2][0]);
+    }
+
+    #[test]
+    fn split_flex_margins_is_true_or_false() {
+        let page = json!({ "type": "page", "properties": {}, "children": [] });
+        let document = json!({ "type": "document", "properties": { "splitFlexMargins": 1 },
+            "children": [page] });
+        let error = super::generate(Some(&document), None, &LIMITS).expect_err("refused");
+        assert!(error.contains("/properties/splitFlexMargins"), "{error}");
+    }
+
     /// The top of the first child that flows on the second page, inside a view of 60 children
     /// 20 points tall with 10-point margins, laid out with `display`.
     fn first_top_on_the_next_page(display: &str) -> f32 {

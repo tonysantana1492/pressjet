@@ -28,7 +28,7 @@ use Pressjet\Internal\Time;
  */
 final class Document extends Node
 {
-    public const PROPERTIES = ['title', 'author', 'lang', 'hyphenationExceptions', 'created', 'conformance', 'verification', 'facturX', 'associatedFiles', 'shrinkToFit', 'lineMetrics', 'splitMinHeight'];
+    public const PROPERTIES = ['title', 'author', 'lang', 'hyphenationExceptions', 'created', 'conformance', 'verification', 'facturX', 'associatedFiles', 'shrinkToFit', 'lineMetrics', 'splitMinHeight', 'splitFlexMargins'];
     public const VERIFICATION_KEYS = ['id', 'url', 'format', 'position', 'size', 'caption', 'inset'];
 
     /**
@@ -44,7 +44,9 @@ final class Document extends Node
      *                                 a line break allowed after a hyphen between a letter or
      *                                 digit and a digit, as Chromium does), and
      *                                 `splitMinHeight` (a view's `minHeight` counted once over
-     *                                 the pages it spans, as Chromium counts `min-height`).
+     *                                 the pages it spans, as Chromium counts `min-height`), and
+     *                                 `splitFlexMargins` (a flex item's margin at a page break
+     *                                 split, as Chromium splits it, not dropped).
      * @param iterable<mixed> $pages {@see Page} nodes; nested lists are flattened.
      */
     public function __construct(array $properties = [], iterable $pages = [])

@@ -421,6 +421,8 @@ export interface DocumentProperties {
   lineMetrics?: "font" | "pixel";
   /** Count a view's `minHeight` once over the pages it spans, as Chromium counts `min-height`: the part after a page break keeps only what the parts before it left. */
   splitMinHeight?: boolean;
+  /** Split a flex item's margin at a page break, as Chromium does: the part above the break stays on the page and the rest starts the next one. Without it, the margin is dropped. */
+  splitFlexMargins?: boolean;
   /**
    * Words `hyphens: "auto"` breaks only where a `-` marks them, such as `Press-jet`; a word without
    * one is never broken. Up to 256 words of letters, each once.

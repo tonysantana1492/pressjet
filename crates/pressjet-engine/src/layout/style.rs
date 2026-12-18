@@ -339,6 +339,9 @@ pub struct Style {
     pub height: Option<Length>,
     pub min_width: Option<Length>,
     pub min_height: Option<Length>,
+    /// Whether the box is no shorter than its content (`minHeight: "auto"`), as a CSS flex
+    /// item's `min-height: auto` is: it never shrinks below it. `min_height` is then `None`.
+    pub content_min_height: bool,
     pub max_width: Option<Length>,
     pub max_height: Option<Length>,
     pub padding: [Length; 4],
@@ -423,6 +426,11 @@ pub struct Style {
     /// after a cut keeps only what the parts before it left of it. From the document's
     /// `splitMinHeight`, set on the root and inherited.
     pub split_min_height: bool,
+    /// Whether the margin of a flex item at a page break is split, as Chromium splits it: the
+    /// part above the break stays on the page and the rest starts the next one, where it is
+    /// otherwise dropped as in block flow. From the document's `splitFlexMargins`, set on the
+    /// root and inherited.
+    pub split_flex_margins: bool,
 }
 
 impl Default for Style {
@@ -445,6 +453,7 @@ impl Default for Style {
             height: None,
             min_width: None,
             min_height: None,
+            content_min_height: false,
             max_width: None,
             max_height: None,
             padding: [Length::ZERO; 4],
@@ -492,6 +501,7 @@ impl Default for Style {
             widows: None,
             pixel_metrics: false,
             split_min_height: false,
+            split_flex_margins: false,
         }
     }
 }
@@ -735,7 +745,11 @@ impl Style {
             "maxWidth" => self.max_width = length(value, container),
             "maxHeight" => self.max_height = length(value, container),
             "minWidth" => self.min_width = length(value, container),
-            "minHeight" => self.min_height = length(value, container),
+            "minHeight" => {
+                let least = length(value, container);
+                self.content_min_height = matches!(least, Some(Length::Auto));
+                self.min_height = least.filter(|least| !matches!(least, Length::Auto));
+            }
             "padding" => {
                 if let Some(sides) = box_sides(value, container, false, 4) {
                     self.padding = expand(&sides);
@@ -1141,6 +1155,7 @@ impl Style {
         self.widows = self.widows.or(parent.widows);
         self.pixel_metrics |= parent.pixel_metrics;
         self.split_min_height |= parent.split_min_height;
+        self.split_flex_margins |= parent.split_flex_margins;
     }
 
     /// The lines a text in this style keeps; `None` when `maxLines` is not set, whatever

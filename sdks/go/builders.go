@@ -250,13 +250,16 @@ type Properties struct {
 	LineMetrics LineMetrics `json:"lineMetrics,omitempty"`
 	// SplitMinHeight counts a view's MinHeight once over the pages it spans, as Chromium counts
 	// min-height; without it each part after a page break keeps the whole MinHeight.
-	SplitMinHeight bool   `json:"splitMinHeight,omitempty"`
-	Kind           string `json:"kind,omitempty"`
-	Name           string `json:"name,omitempty"`
-	Label          string `json:"label,omitempty"`
-	FieldValue     any    `json:"-"`
-	ReadOnly       bool   `json:"readOnly,omitempty"`
-	Required       bool   `json:"required,omitempty"`
+	SplitMinHeight bool `json:"splitMinHeight,omitempty"`
+	// SplitFlexMargins splits a flex item's margin at a page break, as Chromium does; without it
+	// a margin at an unforced break is dropped, as in block flow.
+	SplitFlexMargins bool   `json:"splitFlexMargins,omitempty"`
+	Kind             string `json:"kind,omitempty"`
+	Name             string `json:"name,omitempty"`
+	Label            string `json:"label,omitempty"`
+	FieldValue       any    `json:"-"`
+	ReadOnly         bool   `json:"readOnly,omitempty"`
+	Required         bool   `json:"required,omitempty"`
 	// Placeholder is drawn in a text field while it is empty; never the field's value.
 	Placeholder string `json:"placeholder,omitempty"`
 	// PlaceholderColor is the placeholder's RGB colour, 0 to 1 each; grey (#757575) when nil.
@@ -603,6 +606,8 @@ type DocumentProps struct {
 	LineMetrics LineMetrics
 	// SplitMinHeight counts a view's MinHeight once over the pages it spans, as Chromium does.
 	SplitMinHeight bool
+	// SplitFlexMargins splits a flex item's margin at a page break, as Chromium does.
+	SplitFlexMargins bool
 }
 
 // PageProps are the properties of [Page].
@@ -810,6 +815,7 @@ func Document(props DocumentProps, pages ...any) *Node {
 			AssociatedFiles: props.AssociatedFiles, FacturX: props.FacturX,
 			HyphenationExceptions: props.HyphenationExceptions, ShrinkToFit: props.ShrinkToFit,
 			LineMetrics: props.LineMetrics, SplitMinHeight: props.SplitMinHeight,
+			SplitFlexMargins: props.SplitFlexMargins,
 		},
 		Children: children(pages),
 	}

@@ -148,6 +148,13 @@ All notable changes are listed here. The format follows
 
 ### Fixed
 
+- A long HTML flex column breaks across pages where Chromium breaks it. Its items are no
+  shorter than their content (`min-height: auto`, now `minHeight: "auto"` in the native
+  format), the part of the column on a page no longer shrinks them to fit it, and a margin at
+  a page break is split, as Chromium splits it, through the new document property
+  `splitFlexMargins`, which the HTML compiler sets. Native documents that do not set
+  `minHeight: "auto"` or `splitFlexMargins` render as before.
+
 - A grid item that a page break moves to the next page keeps its top margin, and so does what
   is inside it, as in Chromium: everything after the first break in a long grid sat one margin
   higher than in a browser. Blocks in a column still lose the margin at an unforced break.
