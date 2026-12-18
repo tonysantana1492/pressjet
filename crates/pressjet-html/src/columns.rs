@@ -660,7 +660,7 @@ pub(crate) fn native(
     if let Some(rule) = rule(style, root_size, &mut report) {
         columns.insert("rule".into(), json!(rule));
     }
-    if style.get("column-fill") == Some("auto") {
+    if style.get("column-fill") == Some("auto") && !first_column_only(style) {
         // The height of a cell is only its least.
         let sized = style.get("height").is_some_and(|height| height != "auto")
             && style.get("display") != Some("table-cell");
@@ -680,6 +680,20 @@ pub(crate) fn native(
     }
 
     columns
+}
+
+/// Whether columns that fill one after another (`column-fill: auto`) have nothing that ends the
+/// first: no height, but a `max-height`. Chromium then puts the whole content in the first
+/// column, which passes the `max-height`, and leaves the others empty. Only a `column-count`
+/// says here how wide that column is.
+pub(crate) fn first_column_only(style: &Computed) -> bool {
+    let set = |name: &str| style.get(name).is_some_and(|value| !matches!(value, "auto" | "none"));
+    style.get("column-fill") == Some("auto")
+        && !set("height")
+        && set("max-height")
+        && style.get("display") != Some("table-cell")
+        && !set("column-width")
+        && style.get("column-count").and_then(count).is_some()
 }
 
 const UNREAD: &str = "is not read by the print profile and is ignored";

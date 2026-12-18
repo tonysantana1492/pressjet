@@ -419,6 +419,8 @@ export interface DocumentProperties {
   shrinkToFit?: boolean;
   /** How tall lines are: each font's own ascent, descent and line gap (`font`, the default), or those rounded to whole CSS pixels, as Chromium sets lines (`pixel`); `pixel` also allows a line break after a hyphen between a letter or digit and a digit, as Chromium does. */
   lineMetrics?: "font" | "pixel";
+  /** Count a view's `minHeight` once over the pages it spans, as Chromium counts `min-height`: the part after a page break keeps only what the parts before it left. */
+  splitMinHeight?: boolean;
   /**
    * Words `hyphens: "auto"` breaks only where a `-` marks them, such as `Press-jet`; a word without
    * one is never broken. Up to 256 words of letters, each once.
@@ -548,6 +550,8 @@ export interface ViewProperties extends TaggedBlockProperties {
   sharedColumns?: boolean;
   /** The content-sized column this child of a row sits in, 0 to 255. */
   sharedColumn?: number;
+  /** The width in points this cell over one column states for its column in an `autoTableColumns` view, as an HTML cell's width: the column's widest, never less than its content's narrowest. */
+  columnWidth?: number;
   /** Sizes the columns of this view's rows by their narrowest and widest content, as Chromium's automatic table layout does. */
   autoTableColumns?: boolean;
   /** Repeats this view, written after its parent's content (a table's footer row), under the part of the parent on every page, leaving room for it at each page break. Implies `fixed`. */
@@ -572,6 +576,8 @@ export interface TextProperties extends TaggedBlockProperties {
   firstLine?: Style;
   /** The content-sized column this child of a row sits in, 0 to 255. */
   sharedColumn?: number;
+  /** The width in points this cell over one column states for its column in an `autoTableColumns` view, as an HTML cell's width: the column's widest, never less than its content's narrowest. */
+  columnWidth?: number;
   /** Space reserved beside the first lines of the text, in points. */
   floatExclusion?: { side: "left" | "right"; width: number; height: number };
   /** An HTTP(S) URL or a named destination starting with #. */

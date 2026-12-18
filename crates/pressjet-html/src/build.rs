@@ -778,6 +778,73 @@ fn grow_stack<R>(level: impl FnOnce() -> R) -> R {
     level()
 }
 
+/// Lays out the content of `view` in the first of its `columns` alone, as Chromium prints
+/// columns that `column-fill: auto` fills without a height to end the first: a block as wide as
+/// one column, `(W - (count - 1) × gap) / count`, written as a share of the view and a margin.
+/// The content passes the view's `maxHeight`, as it passes the box in Chromium.
+fn first_column(view: &mut Value, columns: &Map<String, Value>, font_size: f32) {
+    let count = columns.get("count").and_then(Value::as_f64).unwrap_or(1.0).max(1.0) as f32;
+    let gap = columns.get("gap").and_then(Value::as_f64).map_or(font_size, |gap| gap as f32);
+    let mut children = view
+        .get_mut("children")
+        .and_then(Value::as_array_mut)
+        .map(std::mem::take)
+        .unwrap_or_default();
+    // Chromium leaves out the margins at the end of the column.
+    let mut last = children.last_mut();
+    while let Some(child) = last {
+        let Some(style) = child.pointer_mut("/properties/style").and_then(Value::as_object_mut)
+        else {
+            break;
+        };
+        style.remove("marginBottom");
+        let closed = ["paddingBottom", "borderBottom", "height", "minHeight"]
+            .iter()
+            .any(|name| style.contains_key(*name));
+        if closed || child["type"] != "view" {
+            break;
+        }
+        last = child.get_mut("children").and_then(Value::as_array_mut).and_then(|c| c.last_mut());
+    }
+    let share = (100.0 / count * 1000.0).round() / 1000.0;
+    let column = node(
+        "view",
+        with_style(Map::from_iter([
+            ("display".into(), json!("block")),
+            ("marginRight".into(), json!(round((count - 1.0) * gap / count))),
+        ])),
+        children,
+    );
+    let track = node(
+        "view",
+        with_style(Map::from_iter([
+            ("display".into(), json!("block")),
+            ("width".into(), json!(format!("{share}%"))),
+        ])),
+        vec![column],
+    );
+    view["children"] = json!([track]);
+    let display = view["properties"]["style"].get("display").and_then(Value::as_str);
+    if display.is_none_or(|display| display == "flex") {
+        set_style(view, Map::from_iter([("display".into(), json!("block"))]));
+    }
+}
+
+/// The padding and border widths at the left and right of a compiled node, in points.
+fn horizontal_edges(node: &Value) -> f32 {
+    let style = &node["properties"]["style"];
+    let padding = |side: &str| style[side].as_f64().unwrap_or(0.0) as f32;
+    let border = |side: &str| {
+        style[side]
+            .as_str()
+            .and_then(|border| border.split_whitespace().next())
+            .and_then(|width| width.parse::<f32>().ok())
+            .or_else(|| style[side].as_f64().map(|width| width as f32))
+            .unwrap_or(0.0)
+    };
+    padding("paddingLeft") + padding("paddingRight") + border("borderLeft") + border("borderRight")
+}
+
 fn round(value: f32) -> f32 {
     (value * 1000.0).round() / 1000.0
 }
@@ -907,9 +974,11 @@ fn box_style(computed: &Computed, root: f32, parent: Option<&Computed>) -> Map<S
         native.set("visibility", json!(visibility));
     }
 
-    if computed.get("box-sizing") != Some("border-box")
-        && (computed.get("width").is_some() || computed.get("height").is_some())
-    {
+    // A least or largest size is of the content box too.
+    let sized = ["width", "height", "min-width", "min-height", "max-width", "max-height"]
+        .into_iter()
+        .any(|name| computed.get(name).is_some_and(|value| !matches!(value, "auto" | "none")));
+    if computed.get("box-sizing") != Some("border-box") && sized {
         native.set("boxSizing", json!("content-box"));
     }
 
@@ -2117,6 +2186,13 @@ impl<'a> Context<'a> {
             self.root_size,
             self.diagnostics,
         );
+        let spanned = node["children"].as_array().is_some_and(|children| {
+            children.iter().any(|child| child["properties"]["columnSpan"] == "all")
+        });
+        if columns::first_column_only(&self.computed[index]) && !spanned {
+            first_column(node, &columns, self.computed[index].font_size);
+            return;
+        }
         set_property(node, "columns", Value::Object(columns));
     }
 
@@ -4639,11 +4715,15 @@ impl<'a> Context<'a> {
                 Some(Length::Auto) | None => None,
             })
             .collect();
-        // A `table-layout: auto` table whose columns are all sized by their content leaves the
-        // columns to the engine's automatic table layout, as Chromium sizes them.
+        // A `table-layout: auto` table whose columns are sized by their content, or by widths
+        // stated in points (`columnWidth`), leaves the columns to the engine's automatic table
+        // layout, as Chromium sizes them. Stated percentages, and stated widths in a table with
+        // `rowspan`, keep the shared widths estimated here.
+        let unstated = widths.iter().all(Option::is_none);
+        let in_points = grid.is_none() && widths.iter().flatten().all(Value::is_number);
         let auto_columns = computed.get("table-layout") != Some("fixed")
             && columns <= usize::from(u8::MAX) + 1
-            && widths.iter().all(Option::is_none);
+            && (unstated || in_points);
         let row_count = rows.len();
         let mut native_rows = Vec::new();
         // In the separated border model, cells are spaced apart by border-spacing (2px by default).
@@ -4719,6 +4799,7 @@ impl<'a> Context<'a> {
                         style.entry("minWidth").or_insert_with(|| json!("auto"));
                     }
                 } else if spans == 1
+                    && !auto_columns
                     && let Some(width) = &widths[column.min(columns - 1)]
                 {
                     size.insert("width".into(), width.clone());
@@ -4741,6 +4822,21 @@ impl<'a> Context<'a> {
                     }
                     if auto_columns {
                         set_property(&mut value, "sharedColumn", json!(column));
+                        if spans == 1
+                            && let Some(width) =
+                                widths[column.min(columns - 1)].as_ref().and_then(Value::as_f64)
+                        {
+                            // A stated width is of the content box, unless the cell says
+                            // `border-box`; the column is the cell's whole box.
+                            let border_box =
+                                self.computed[*cell].get("box-sizing") == Some("border-box");
+                            let edges = if border_box { 0.0 } else { horizontal_edges(&value) };
+                            set_property(
+                                &mut value,
+                                "columnWidth",
+                                json!(round(width as f32 + edges)),
+                            );
+                        }
                     }
                 }
 

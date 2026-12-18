@@ -745,6 +745,11 @@
               "type": "boolean",
               "description": "Draw content wider than its page smaller, by one scale for the whole document and no less than two thirds, as Chromium prints it."
             },
+            "splitMinHeight": {
+              "type": "boolean",
+              "default": false,
+              "description": "A view's minHeight counts once over the pages it spans, as CSS and Chromium count min-height: the part after a page break keeps only what the parts before it left of it. Without it, each part keeps the whole minHeight."
+            },
             "lineMetrics": {
               "enum": ["font", "pixel"],
               "default": "font",
@@ -1462,6 +1467,10 @@
               "type": "integer", "minimum": 0, "maximum": 255,
               "description": "The content-sized column this child of a row sits in, when the rows' parent view sets sharedColumns or autoTableColumns."
             },
+            "columnWidth": {
+              "type": "number", "exclusiveMinimum": 0, "maximum": 100000,
+              "description": "The width in points this child of a row, over one column, states for its column when the rows' parent view sets autoTableColumns, as an HTML cell's width: the column's widest, never less than its content's narrowest. Columns without one take the room left and give it up first; with only stated columns, they grow and shrink in proportion to their widths."
+            },
             "autoTableColumns": {
               "type": "boolean",
               "default": false,
@@ -1601,6 +1610,10 @@
             "sharedColumn": {
               "type": "integer", "minimum": 0, "maximum": 255,
               "description": "The content-sized column this child of a row sits in, when the rows' parent view sets sharedColumns or autoTableColumns."
+            },
+            "columnWidth": {
+              "type": "number", "exclusiveMinimum": 0, "maximum": 100000,
+              "description": "The width in points this child of a row, over one column, states for its column when the rows' parent view sets autoTableColumns, as an HTML cell's width: the column's widest, never less than its content's narrowest. Columns without one take the room left and give it up first; with only stated columns, they grow and shrink in proportion to their widths."
             },
             "firstLine": {
               "type": "object",

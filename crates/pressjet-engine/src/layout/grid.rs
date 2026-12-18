@@ -497,6 +497,7 @@ pub(super) fn place_holder(item: &Node) -> Node {
         grid_tracks: None,
         shared_columns: None,
         shared_column: None,
+        column_width: None,
         auto_table: None,
         has_auto_table: false,
         holds_float: false,
@@ -550,6 +551,10 @@ pub(super) fn split(staying: &mut Node, rest: &mut Node, cut: GridCut) {
     if let Some(bottom) = cut.kept_bottom {
         // Ends where its last row does: a taller grid would stretch its `auto` rows.
         staying.style.height = Some(Length::Points(bottom));
+        // Its least height, used up over the pages, does not stretch them either.
+        if staying.style.split_min_height {
+            staying.style.min_height = None;
+        }
     }
     for child in &mut staying.children {
         renumber(child, &column, &|place| moved(place, explicit_rows, 0, kept_rows));

@@ -4047,6 +4047,161 @@ mod chromium_parity {
 
     const LONG_CELL: &str = "a much longer cell than this narrow box has room for";
 
+    /// A grid `minHeight` points tall of `rows` rows of 20-point boxes, on A4 pages, with
+    /// `splitMinHeight` as given: the height of each row on each page.
+    fn grid_rows(rows: usize, min_height: f32, split: Option<bool>) -> Vec<Vec<f32>> {
+        use crate::layout::tree::Node;
+
+        let rows: Vec<serde_json::Value> = (0..rows)
+            .map(|row| {
+                json!({ "type": "view", "children": [], "properties": {
+                    "id": format!("row{row}"), "style": { "minHeight": 20 } } })
+            })
+            .collect();
+        let grid = json!({ "type": "view", "properties": { "style": {
+            "display": "grid", "minHeight": min_height } }, "children": rows });
+        let page = json!({ "type": "page", "properties": { "size": "A4" }, "children": [grid] });
+        let mut properties = serde_json::Map::new();
+        if let Some(split) = split {
+            properties.insert("splitMinHeight".into(), json!(split));
+        }
+        let document = json!({ "type": "document", "properties": properties, "children": [page] });
+
+        fn walk(node: &Node, found: &mut Vec<f32>) {
+            if node.anchor.as_deref().is_some_and(|id| id.starts_with("row")) {
+                found.push(node.frame.height);
+            }
+            for child in &node.children {
+                walk(child, found);
+            }
+        }
+        let built = super::tree::build(Some(&document), &LIMITS, None).expect("a tree");
+        let pages = super::lay_out(built.pages, &LIMITS).expect("pages").pages;
+        pages
+            .iter()
+            .map(|page| {
+                let mut found = Vec::new();
+                walk(&page.node, &mut found);
+                found
+            })
+            .collect()
+    }
+
+    #[test]
+    fn a_split_min_height_is_used_up_over_the_pages() {
+        // 60 rows of 20 points run onto a second page; the least height is the first page's.
+        let split = grid_rows(60, 800.0, Some(true));
+        assert_eq!(split.len(), 2, "{split:?}");
+        for page in &split {
+            assert!(page.iter().all(|height| (height - 20.0).abs() < 0.01), "{split:?}");
+        }
+        // Without it, the rest keeps the whole least height and stretches its rows.
+        let kept = grid_rows(60, 800.0, None);
+        assert!(kept[1].iter().all(|height| *height > 20.5), "{kept:?}");
+        assert_eq!(grid_rows(60, 800.0, Some(false)), kept);
+        // A least height the content does not reach still stretches the rows on one page.
+        let short = grid_rows(2, 100.0, Some(true));
+        assert!(short[0].iter().all(|height| (height - 50.0).abs() < 0.01), "{short:?}");
+    }
+
+    #[test]
+    fn split_min_height_is_true_or_false() {
+        let page = json!({ "type": "page", "properties": {}, "children": [] });
+        let document = json!({ "type": "document", "properties": { "splitMinHeight": "yes" },
+            "children": [page] });
+        let error = super::generate(Some(&document), None, &LIMITS).expect_err("refused");
+        assert!(error.contains("/properties/splitMinHeight"), "{error}");
+    }
+
+    /// `auto_cell` with a stated `columnWidth`.
+    fn stated_cell(id: &str, column: u8, text: &str, width: f32) -> serde_json::Value {
+        let mut cell = auto_cell(id, column, text);
+        cell["properties"]["columnWidth"] = json!(width);
+        cell
+    }
+
+    #[test]
+    fn a_stated_column_keeps_its_width_and_the_others_take_the_room() {
+        // With room, the stated column is its width and does not grow; the other takes the rest.
+        let mut table = auto_table(
+            "table",
+            vec![auto_row(vec![stated_cell("stated", 0, "a", 100.0), auto_cell("free", 1, "b")])],
+        );
+        table["properties"]["style"] = json!({ "width": 400 });
+        let frames = named_frames(&auto_document(500.0, table));
+        assert!((frames["stated"].0 - 100.0).abs() < 0.01, "{:?}", frames["stated"]);
+        assert!((frames["free"].0 - 300.0).abs() < 0.01, "{:?}", frames["free"]);
+
+        // Short of room, the other column gives way first.
+        let table = auto_table(
+            "table",
+            vec![auto_row(vec![
+                stated_cell("stated", 0, "a", 100.0),
+                auto_cell("free", 1, LONG_CELL),
+            ])],
+        );
+        let frames = named_frames(&auto_document(200.0, table));
+        assert!((frames["stated"].0 - 100.0).abs() < 0.01, "{:?}", frames["stated"]);
+        assert!(frames["free"].1.len() > 1, "{:?}", frames["free"]);
+
+        // Without a width the table is as wide as its stated column, not as its text.
+        let table = auto_table(
+            "table",
+            vec![auto_row(vec![stated_cell("stated", 0, "a", 100.0), auto_cell("free", 1, "b")])],
+        );
+        let frames = named_frames(&auto_document(500.0, table));
+        let free = frames["free"].0;
+        assert!((frames["table"].0 - (100.0 + free)).abs() < 0.01, "{:?} {free}", frames["table"]);
+    }
+
+    #[test]
+    fn stated_columns_alone_share_room_in_proportion_to_their_widths() {
+        // A wider table grows them in proportion.
+        let mut table = auto_table(
+            "table",
+            vec![auto_row(vec![
+                stated_cell("wide", 0, "a", 100.0),
+                stated_cell("narrow", 1, "b", 50.0),
+            ])],
+        );
+        table["properties"]["style"] = json!({ "width": 300 });
+        let frames = named_frames(&auto_document(500.0, table));
+        assert!((frames["wide"].0 - 200.0).abs() < 0.01, "{:?}", frames["wide"]);
+        assert!((frames["narrow"].0 - 100.0).abs() < 0.01, "{:?}", frames["narrow"]);
+
+        // A narrower room shrinks them in proportion, never below their words.
+        let table = auto_table(
+            "table",
+            vec![auto_row(vec![
+                stated_cell("wide", 0, "a", 200.0),
+                stated_cell("narrow", 1, "b", 100.0),
+            ])],
+        );
+        let frames = named_frames(&auto_document(150.0, table));
+        let (wide, narrow) = (frames["wide"].0, frames["narrow"].0);
+        assert!((wide + narrow - 150.0).abs() < 0.01, "{wide} {narrow}");
+        assert!((1.8..2.2).contains(&(wide / narrow)), "{wide} {narrow}");
+        let table = auto_table(
+            "table",
+            vec![auto_row(vec![
+                stated_cell("wide", 0, "Wideword", 200.0),
+                stated_cell("narrow", 1, "b", 100.0),
+            ])],
+        );
+        let frames = named_frames(&auto_document(20.0, table));
+        let (wide, lines) = &frames["wide"];
+        assert!(*wide >= lines[0] + 8.0 - 0.01, "{wide} {lines:?}");
+    }
+
+    #[test]
+    fn a_column_width_must_be_a_width_above_zero() {
+        let table = auto_table("table", vec![auto_row(vec![stated_cell("cell", 0, "a", 0.0)])]);
+        let error = super::tree::build(Some(&auto_document(100.0, table)), &LIMITS, None)
+            .err()
+            .expect("refused");
+        assert!(format!("{error:?}").contains("columnWidth"), "{error:?}");
+    }
+
     #[test]
     fn an_automatic_table_gives_each_column_its_widest_content_when_it_fits() {
         let table = auto_table(

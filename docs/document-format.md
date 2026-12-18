@@ -28,10 +28,10 @@ names it and its place (`invalid_document`, see [errors](errors.md)). Nothing is
 
 | Node | Properties | Children |
 | --- | --- | --- |
-| `document` | `title`, `author`, `lang`, `hyphenationExceptions`, `created`, `conformance`, `verification`, `shrinkToFit`, `lineMetrics` | one or more `page` |
+| `document` | `title`, `author`, `lang`, `hyphenationExceptions`, `created`, `conformance`, `verification`, `shrinkToFit`, `lineMetrics`, `splitMinHeight` | one or more `page` |
 | `page` | `size`, `style` | `view`, `text`, `image`, `svg`, `barcode`, `table`, `chart` |
-| `view` | `style`, `fixed`, `hideOnFirstPage`, `wrap`, `break`, `keepTogether`, `keepWithNext`, `repeatAtFoot`, `sharedColumns`, `autoTableColumns`, `tableColumns`, `columns`, `columnSpan`, `role`, `level`, `alt`, `id` | `view`, `text`, `image`, `svg`, `barcode`, `table`, `chart` |
-| `text` | `style`, `fixed`, `hideOnFirstPage`, `wrap`, `break`, `keepTogether`, `keepWithNext`, `pageNumberText`, `columnSpan`, `role`, `level`, `alt`, `id` | strings, `text`, `image` |
+| `view` | `style`, `fixed`, `hideOnFirstPage`, `wrap`, `break`, `keepTogether`, `keepWithNext`, `repeatAtFoot`, `sharedColumns`, `sharedColumn`, `columnWidth`, `autoTableColumns`, `tableColumns`, `columns`, `columnSpan`, `role`, `level`, `alt`, `id` | `view`, `text`, `image`, `svg`, `barcode`, `table`, `chart` |
+| `text` | `style`, `fixed`, `hideOnFirstPage`, `wrap`, `break`, `keepTogether`, `keepWithNext`, `pageNumberText`, `sharedColumn`, `columnWidth`, `columnSpan`, `role`, `level`, `alt`, `id` | strings, `text`, `image` |
 | `image` | `src` (required), `style`, `fixed`, `hideOnFirstPage`, `wrap`, `break`, `keepWithNext`, `role`, `alt`, `id`, `href` | none |
 | `svg` | `src` (required), `style`, `fixed`, `hideOnFirstPage`, `break`, `keepWithNext`, `role`, `alt`, `id`, `href` | none |
 | `barcode` | `format` and `value` (required), `errorCorrection`, `columns`, `style`, `fixed`, `hideOnFirstPage`, `wrap`, `break`, `keepWithNext`, `role`, `alt`, `id` | none |
@@ -54,6 +54,11 @@ browser. A `lineHeight` that a style sets is kept either way; only the leading a
 glyphs follows the rounded metrics. `"pixel"` also allows a line break after a hyphen between
 a letter or digit and a digit (`E-302`, `12-34`), as Chromium does. The HTML compiler sets
 `"pixel"`.
+
+`splitMinHeight: true` on the `document` counts a view's `minHeight` once over the pages it
+spans, as Chromium counts `min-height`: the part after a page break keeps only what the parts
+before it left of it, so a grid taller than its least height does not stretch its rows on the
+next page. Without it, each part keeps the whole `minHeight`. The HTML compiler sets it.
 
 - **`page`** is a template, not a single sheet: its content flows onto as many pages of the same size
   and style as it needs. `size` is `LETTER` (default, 612 × 792 pt), `A4`, `LEGAL` or `A5`,
@@ -484,9 +489,14 @@ your fonts cover the text. Check complex scripts and emoji with the fonts and re
   overflows it instead of being cut. When no column has any content, the columns share a
   view's `width` equally. A view without a `width` is as wide as its widest content (measured
   once), as a browser sizes a table with `width: auto`: give it `maxWidth: "100%"` to stop at
-  its room, and `alignSelf` to place it. The HTML compiler writes it for a
-  `table-layout: auto` table whose columns have no stated width. Without it, rows lay out as
-  ordinary flex rows.
+  its room, and `alignSelf` to place it. A child over one column may state a width for its
+  column with **`columnWidth`** (points), as an HTML cell's `width`: the column's widest is the
+  largest such width, and never less than its narrowest content. Columns without one take the
+  room left over and give up room first, while stated columns keep their width; when every
+  column states one, they grow and shrink in proportion to it. The HTML compiler writes
+  `autoTableColumns` for a `table-layout: auto` table whose columns have no stated width or
+  widths in points, and `columnWidth` for those widths. Without it, rows lay out as ordinary
+  flex rows.
 - **`tableColumns`** on a view with `wrap: false` lays out its `row` children on shared tracks.
   Each row contains `cell` or `headerCell` children. Use positive weights, point lengths such
   as `"96pt"`, or percentages such as `"30%"` for the tracks. Cell spans determine their

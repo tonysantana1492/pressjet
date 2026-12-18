@@ -8,6 +8,19 @@ All notable changes are listed here. The format follows
 
 ### Added
 
+- The new document property `splitMinHeight` counts a view's `minHeight` once over the pages it
+  spans, as Chromium counts `min-height`: the part after a page break keeps only what the parts
+  before it left. The HTML compiler sets it, so a grid with a least height that runs onto more
+  pages no longer stretches its rows on the next page. In quirks mode a grid `body` is now at
+  least as tall as the page area, so its rows stretch to fill the first page, as in Chromium.
+  Documents that do not set it render as before.
+- A cell of an `autoTableColumns` view may state a width for its column with the new
+  `columnWidth` property (points), as an HTML cell's `width`: columns without one take the room
+  left over and give it up first, and content that cannot be narrower widens it. The HTML
+  compiler now sends tables whose stated cell widths are in points or pixels through the
+  automatic table layout, so their columns are as wide as in Chromium. Documents that do not
+  set it render as before.
+
 - Lines are as tall as Chromium makes them: through the new document property
   `lineMetrics: "pixel"`, which the HTML compiler sets, each font's ascent, descent and line gap
   are rounded to whole CSS pixels before they set a line's height and where its text sits.
@@ -134,6 +147,11 @@ All notable changes are listed here. The format follows
   CMYK triangle mesh inside a tiling pattern.
 
 ### Fixed
+
+- HTML columns with `column-fill: auto` and only a `max-height` put all their content in the
+  first column, as Chromium does, instead of balancing it; the margin at the end of the column
+  is left out. A `min-` or `max-` width or height is of the content box unless `box-sizing:
+  border-box`, as a `width` or `height` already was.
 
 - HTML layouts that Chromium prints differently from the common case now print as it does:
   - A float taller than a page is cut across pages and goes on at the top of the next, instead

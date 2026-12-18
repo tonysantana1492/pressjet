@@ -19,6 +19,8 @@ use super::tree::Node;
 pub(super) struct AutoTable {
     /// The narrowest and widest content of each column (see [`columns`]).
     pub(super) columns: OnceCell<Rc<[(f32, f32)]>>,
+    /// Which columns a cell states a width for (see [`stated`]).
+    pub(super) stated: OnceCell<Rc<[bool]>>,
     /// The table's narrowest and widest content, for a style that gives no width (see
     /// [`width`]).
     least: OnceCell<f32>,
@@ -105,6 +107,15 @@ pub(super) fn columns(table: &Node) -> Rc<[(f32, f32)]> {
         }
     }
 
+    // A column a cell states a width for (`columnWidth`) is as wide as the widest of them, and
+    // as narrow as its content, as Chromium sizes a column with a fixed width: the width
+    // stands for its widest content.
+    for (column, width) in stated_widths(table).into_iter().enumerate() {
+        if let (Some(width), Some(column)) = (width, columns.get_mut(column)) {
+            column.1 = width.max(column.0);
+        }
+    }
+
     // A cell over several columns of joined rows widens them, the narrowest cells first, where
     // together they are narrower than its content: each by its share of their widest content.
     spanning.sort_by_key(|(sized, ..)| sized.len());
@@ -123,6 +134,31 @@ pub(super) fn columns(table: &Node) -> Rc<[(f32, f32)]> {
     columns.into()
 }
 
+/// The widest `columnWidth` that a cell over one column states for each column of `table`.
+fn stated_widths(table: &Node) -> Vec<Option<f32>> {
+    let mut widths: Vec<Option<f32>> = Vec::new();
+    for row in table.children.iter().filter(|row| row.columns.is_none() && row.table_grid.is_none())
+    {
+        for cell in &row.children {
+            let (Some(column), Some(width), 1) = (cell.shared_column, cell.column_width, cell.span)
+            else {
+                continue;
+            };
+            let column = usize::from(column);
+            if widths.len() <= column {
+                widths.resize(column + 1, None);
+            }
+            widths[column] = Some(widths[column].map_or(width, |known| known.max(width)));
+        }
+    }
+    widths
+}
+
+/// Which columns of `table` a cell states a width for.
+pub(super) fn stated(table: &Node) -> Rc<[bool]> {
+    stated_widths(table).into_iter().map(|width| width.is_some()).collect()
+}
+
 /// The space between the columns of a group of joined rows, in points.
 pub(super) fn gap(group: &Node) -> f32 {
     match group.style.column_gap {
@@ -137,23 +173,59 @@ pub(super) fn gap(group: &Node) -> f32 {
 /// Starting from the widest content, growing by it and shrinking by the part above the
 /// narrowest, with the narrowest as the least, flexbox gives exactly that in either case. When
 /// no column has any content, the columns share a table's width equally, as in a browser.
-pub(super) fn size_cell(cell: &Node, columns: &[(f32, f32)], style: &mut taffy::Style) {
+///
+/// Columns with a stated width (`columnWidth`) are the last to give way, as Chromium's fixed
+/// columns are: where other columns can, those take the room left over and give up room first,
+/// and the stated ones keep their width; among themselves, stated columns grow and shrink in
+/// proportion to it.
+pub(super) fn size_cell(
+    cell: &Node,
+    columns: &[(f32, f32)],
+    stated: &[bool],
+    style: &mut taffy::Style,
+) {
     let Some((least, most)) = spanned(cell, columns) else { return };
 
     // Flexbox gives out only part of the room when the factors sum to less than one, so the
     // shrink factors are scaled up together; their proportions are what count.
     const SCALE: f32 = 1000.0;
     let empty = columns.iter().map(|(_, widest)| widest).sum::<f32>() < EMPTY;
+    let first = cell.shared_column.map_or(0, usize::from);
+    let end = (first + usize::from(cell.span)).min(columns.len());
+    let is_stated = |column: usize| stated.get(column).copied().unwrap_or(false);
+    let fixed = (first..end).all(is_stated) && first < end;
+    let others = (0..columns.len()).any(|column| !is_stated(column));
     style.flex_basis = length(most);
     style.flex_grow = if empty {
         // One share for each column the cell spans in the table.
-        let first = cell.shared_column.map_or(0, usize::from);
         usize::from(cell.span).min(columns.len().saturating_sub(first)) as f32
+    } else if fixed && others {
+        0.0
     } else {
         most
     };
-    style.flex_shrink = if most > 0.0 { SCALE * (most - least) / most } else { 0.0 };
+    style.flex_shrink = match (fixed, others) {
+        // Given up only once the other columns are at their narrowest.
+        (true, true) => 0.001,
+        (true, false) => SCALE,
+        _ if most > 0.0 => SCALE * (most - least) / most,
+        _ => 0.0,
+    };
     style.min_size.width = length(least);
+}
+
+/// The narrowest and widest content of the columns a table cell spans, when each has a stated
+/// width.
+pub(super) fn stated_span(
+    cell: &Node,
+    columns: &[(f32, f32)],
+    stated: &[bool],
+) -> Option<(f32, f32)> {
+    let first = cell.shared_column.map(usize::from)?;
+    let end = (first + usize::from(cell.span)).min(columns.len());
+    (first < end && (first..end).all(|column| stated.get(column).copied().unwrap_or(false)))
+        .then(|| spanned(cell, columns))
+        .flatten()
 }
 
 /// The narrowest and widest content of the columns a table cell spans, together; `None` for a
