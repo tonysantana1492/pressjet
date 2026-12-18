@@ -4087,6 +4087,41 @@ mod chromium_parity {
             .collect()
     }
 
+    /// The top of the first child that flows on the second page, inside a view of 60 children
+    /// 20 points tall with 10-point margins, laid out with `display`.
+    fn first_top_on_the_next_page(display: &str) -> f32 {
+        use crate::layout::tree::Node;
+
+        let rows: Vec<serde_json::Value> = (0..60)
+            .map(|row| {
+                json!({ "type": "view", "children": [], "properties": { "id": format!("row{row}"),
+                    "style": { "height": 20, "marginTop": 10, "marginBottom": 10 } } })
+            })
+            .collect();
+        let view = json!({ "type": "view", "properties": { "style": { "display": display } },
+            "children": rows });
+        let page = json!({ "type": "page", "properties": { "size": "A4" }, "children": [view] });
+        let document = json!({ "type": "document", "properties": {}, "children": [page] });
+
+        fn first(node: &Node) -> Option<&Node> {
+            if node.anchor.as_deref().is_some_and(|id| id.starts_with("row")) {
+                return Some(node);
+            }
+            node.children.iter().find_map(first)
+        }
+        let built = super::tree::build(Some(&document), &LIMITS, None).expect("a tree");
+        let pages = super::lay_out(built.pages, &LIMITS).expect("pages").pages;
+        first(&pages[1].node).expect("a row on the second page").frame.top
+    }
+
+    #[test]
+    fn a_grid_item_keeps_its_margin_at_the_top_of_a_page() {
+        // In a grid the margin is in the item's row, as in Chromium; in block flow it is
+        // dropped at an unforced break.
+        assert!((first_top_on_the_next_page("grid") - 10.0).abs() < 0.01);
+        assert!(first_top_on_the_next_page("block").abs() < 0.01);
+    }
+
     #[test]
     fn a_split_min_height_is_used_up_over_the_pages() {
         // 60 rows of 20 points run onto a second page; the least height is the first page's.

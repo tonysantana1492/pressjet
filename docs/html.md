@@ -79,7 +79,8 @@ The server admits up to one in-flight binary upload or render per worker.
   its `grid-column` asks for, rows of points keeping their height), and reported as
   `html-grid-fallback` with the reason. A grid taller than the page breaks between its rows, as
   in Chromium: an item is cut only when its row is taller than a page, and `break-before: page`
-  on an item starts its row on a new page. The native grid does not read `order` on grid items
+  on an item starts its row on a new page. An item that starts the next page keeps its top
+  margin, and so does what is inside it, as in Chromium. The native grid does not read `order` on grid items
   (they are placed in source order), `justify-items`, `justify-self`, `place-self`, the inline
   half of `place-items`, `align-content` and `place-content`, or the `grid-template` and `grid`
   shorthands: write the longhands.
