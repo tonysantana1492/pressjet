@@ -890,6 +890,13 @@ pub struct Node {
     /// `columnWidth`), as an HTML cell's stated width: the column's widest, and never less than
     /// its narrowest content.
     pub(super) column_width: Option<f32>,
+    /// Set on an item of the part of a flex column that a page break moved on, in a document
+    /// with `splitFlexMargins`: the least top it may have in the column, where it was before the
+    /// break, less the room the column used above the break. Chromium never pulls an item up
+    /// because the item before it lost margins at the break.
+    pub(super) flex_floor: Option<f32>,
+    /// What was added to the item's top margin to keep it at its `flex_floor`.
+    pub(super) flex_lift: f32,
     /// Set on a view whose rows' cells are sized by automatic table layout (its
     /// `autoTableColumns`): the narrowest and widest content of each column, measured once and
     /// shared by the copies pagination makes.
@@ -2089,6 +2096,8 @@ impl<'a> Builder<'a> {
                 }
             },
             has_auto_table: auto_table.is_some(),
+            flex_floor: None,
+            flex_lift: 0.0,
             holds_float: false,
             floats_held: 0,
             least_width: None,

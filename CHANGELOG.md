@@ -148,6 +148,13 @@ All notable changes are listed here. The format follows
 
 ### Fixed
 
+- HTML lengths in units of the viewport (`vh`, `vw`, `vmin`, `vmax`) are of the page area, as
+  in Chromium, where they were left out: a `min-height: 100vh` page with a footer pushed to its
+  foot now prints that way, and on a second page when the body's margins make it taller.
+- An item of a long flex column after a page break is no higher than Chromium puts it: the
+  margins the item before it lost at the break no longer pull it up. A footer under a long
+  `main` sat up to 9 pt too high. Only with `splitFlexMargins`, which the HTML compiler sets.
+
 - A long HTML flex column breaks across pages where Chromium breaks it. Its items are no
   shorter than their content (`min-height: auto`, now `minHeight: "auto"` in the native
   format), the part of the column on a page no longer shrinks them to fit it, and a margin at

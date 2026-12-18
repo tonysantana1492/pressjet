@@ -4169,6 +4169,53 @@ mod chromium_parity {
         assert!(error.contains("/properties/splitFlexMargins"), "{error}");
     }
 
+    /// The top of the footer of a flex column on the second page, under a 100-point header and
+    /// a block of eight 75-point boxes with 45-point top margins, with `split` as the document's
+    /// `splitFlexMargins`.
+    fn footer_top_after_a_break(split: bool) -> f32 {
+        use crate::layout::tree::Node;
+
+        let boxes: Vec<serde_json::Value> = (0..8)
+            .map(|_| {
+                json!({ "type": "view", "properties": { "style": {
+                "height": 75, "marginTop": 45 } }, "children": [] })
+            })
+            .collect();
+        let main = json!({ "type": "view", "properties": { "style": { "display": "block" } },
+            "children": boxes });
+        let header = json!({ "type": "view", "properties": { "style": { "height": 100 } },
+            "children": [] });
+        let footer = json!({ "type": "text", "properties": { "id": "foot" },
+            "children": ["Foot"] });
+        let column = json!({ "type": "view", "properties": { "style": {
+            "flexDirection": "column" } }, "children": [header, main, footer] });
+        let page = json!({ "type": "page", "properties": { "size": "A4" }, "children": [column] });
+        let document = json!({ "type": "document", "properties": { "splitFlexMargins": split },
+            "children": [page] });
+
+        fn find(node: &Node) -> Option<f32> {
+            if node.anchor.as_deref() == Some("foot") {
+                return Some(node.frame.top);
+            }
+            node.children.iter().find_map(find)
+        }
+        let built = super::tree::build(Some(&document), &LIMITS, None).expect("a tree");
+        let pages = super::lay_out(built.pages, &LIMITS).expect("pages").pages;
+        assert_eq!(pages.len(), 2);
+        find(&pages[1].node).expect("the footer on the second page")
+    }
+
+    #[test]
+    fn an_item_after_a_break_is_never_pulled_up_by_the_margins_lost_there() {
+        // The sixth box ends 820 points down; the margin of the seventh crosses the foot of the
+        // page and is lost. Stacked, the footer would come 195 points down the next page;
+        // Chromium keeps it where it was, less the page: 100 + 8 × 120 − 841.89.
+        let stacked = footer_top_after_a_break(false);
+        assert!((stacked - 195.0).abs() < 0.01, "{stacked}");
+        let kept = footer_top_after_a_break(true);
+        assert!((kept - 218.11).abs() < 0.01, "{kept}");
+    }
+
     /// The top of the first child that flows on the second page, inside a view of 60 children
     /// 20 points tall with 10-point margins, laid out with `display`.
     fn first_top_on_the_next_page(display: &str) -> f32 {

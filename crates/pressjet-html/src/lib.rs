@@ -715,6 +715,23 @@ fn compile_within(
     let ordinary_rules: Vec<_> =
         pages.iter().copied().filter(|rule| rule.selector.is_global()).collect();
     let page = page_box(&ordinary_rules, root_size, &mut diagnostics);
+    // A printing browser's viewport is the page area: `100vh` is as tall as it.
+    let area = (
+        page.width - page.margins[1] - page.margins[3],
+        page.height - page.margins[0] - page.margins[2],
+    );
+    let styles = computed.iter_mut().chain(
+        [&mut pseudo.marker, &mut pseudo.first_letter, &mut pseudo.first_line]
+            .into_iter()
+            .flat_map(|styles| styles.values_mut().map(|(style, _)| style)),
+    );
+    for style in styles {
+        for value in style.values.values_mut() {
+            if let Some(resolved) = css::resolve_viewport(value, area.0, area.1) {
+                *value = resolved;
+            }
+        }
+    }
     let body = elements.iter().position(|element| element.name == "body");
     let body_scale = if let Some(body) = body {
         let scale = build::fit_print_body(
@@ -2749,6 +2766,25 @@ mod tests {
         assert_eq!(least(&format!("{column}<p style='min-height:20pt'>A</p></div>")), json!(20.0));
         let row = "<!doctype html><div style='display:flex'><p>A</p></div>";
         assert!(least(row).is_null());
+    }
+
+    #[test]
+    fn viewport_units_are_of_the_page_area() {
+        let page = "<style>@page{size:A4;margin:20mm}</style>";
+        let (body, _) = compiled(&format!(
+            "<!doctype html>{page}<div style='min-height:100vh;width:50vw;padding-top:10vmin'>A</div>"
+        ));
+        let divs = all(&body, &|node| node["properties"]["style"]["width"].is_number());
+        let style = &divs[0]["properties"]["style"];
+        // A4 less 20 mm on each side: 170 by 257 mm, which HTML lengths keep to Chromium's
+        // pixels.
+        let area = (170.0 * 72.0 / 25.4, 257.0 * 72.0 / 25.4);
+        let near = |value: &serde_json::Value, expected: f64| {
+            (value.as_f64().expect("a number") - expected).abs() < 0.75
+        };
+        assert!(near(&style["minHeight"], area.1), "{style}");
+        assert!(near(&style["width"], area.0 / 2.0), "{style}");
+        assert!(near(&style["paddingTop"], area.0 / 10.0), "{style}");
     }
 
     #[test]
@@ -5963,7 +5999,7 @@ mod tests {
             ("column-count:99999999999999", json!({ "count": 32 }), "column-count: 9999"),
             ("column-count:calc(1 + 1)", json!({ "count": 1 }), "column-count: calc(1 + 1)"),
             ("column-width:1e9px", json!({ "width": 100_000.0 }), "column-width: 1e9px"),
-            ("column-width:10vw", json!({ "count": 1 }), "column-width: 10vw"),
+            ("column-width:10cqi", json!({ "count": 1 }), "column-width: 10cqi"),
             ("columns:3 calc(1px + 1em)", json!({ "count": 3 }), "column-width: calc"),
             ("column-count:2; column-gap:20%", json!({ "count": 2 }), "column-gap: 20%"),
             (
@@ -5979,6 +6015,11 @@ mod tests {
             assert!(codes[0].starts_with("ignored_css: "), "{style}: {codes:?}");
             assert!(codes[0].contains(named), "{style}: {codes:?}");
         }
+        // A width of the viewport is of the page area, as Chromium prints it: a tenth of the
+        // default page's, 556.5 points.
+        let (columns, codes) = columns_of("column-width:10vw");
+        let width = columns["width"].as_f64().unwrap_or_default();
+        assert!((width - 55.65).abs() < 0.01 && codes.is_empty(), "{columns} {codes:?}");
         // A width of nothing is used as 1px (CSS Multi-column §3.4), which is no difference.
         let (columns, codes) = columns_of("column-width:0");
         assert_eq!((columns, codes.len()), (json!({ "width": 0.75 }), 0));
