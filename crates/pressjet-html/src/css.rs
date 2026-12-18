@@ -1224,6 +1224,61 @@ pub enum Length {
     Auto,
 }
 
+/// `value` with its lengths in units of the viewport (`vh`, `vw`, `vmin`, `svh`, `vi`, ...)
+/// written in points, as a printing browser resolves them against the page area, `width` by
+/// `height` points; `None` when it has none. A value with a quoted string or a `url()` is left
+/// as it is.
+pub fn resolve_viewport(value: &str, width: f32, height: f32) -> Option<String> {
+    if !value.contains('v') || value.contains(['"', '\'']) || value.contains("url(") {
+        return None;
+    }
+    // A number starts a length when no word runs into it: `h1` and `x-2vh` hold none.
+    let word = |byte: u8| byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'.');
+    let bytes = value.as_bytes();
+    let mut written = String::with_capacity(value.len());
+    let (mut copied, mut at, mut changed) = (0, 0, false);
+    while at < bytes.len() {
+        let starts = (bytes[at].is_ascii_digit() || bytes[at] == b'.')
+            && match at.checked_sub(1).map(|before| bytes[before]) {
+                None => true,
+                Some(b'-') => at < 2 || !(word(bytes[at - 2]) || bytes[at - 2] == b'-'),
+                Some(before) => !word(before),
+            };
+        if !starts {
+            at += 1;
+            continue;
+        }
+        let digits =
+            at + bytes[at..].iter().take_while(|b| b.is_ascii_digit() || **b == b'.').count();
+        let unit_end =
+            digits + bytes[digits..].iter().take_while(|b| b.is_ascii_alphabetic()).count();
+        let unit = value[digits..unit_end].to_ascii_lowercase();
+        let side = unit.strip_prefix(['s', 'l', 'd']).filter(|rest| rest.starts_with('v'));
+        let size = match side.unwrap_or(&unit) {
+            "vh" | "vb" => Some(height),
+            "vw" | "vi" => Some(width),
+            "vmin" => Some(width.min(height)),
+            "vmax" => Some(width.max(height)),
+            _ => None,
+        };
+        match (size, value[at..digits].parse::<f32>()) {
+            (Some(size), Ok(number)) if number.is_finite() => {
+                written.push_str(&value[copied..at]);
+                let points = number * size / 100.0;
+                written.push_str(&format!("{}pt", (points * 1000.0).round() / 1000.0));
+                copied = unit_end;
+                changed = true;
+            }
+            _ => {}
+        }
+        at = unit_end.max(at + 1);
+    }
+    changed.then(|| {
+        written.push_str(&value[copied..]);
+        written
+    })
+}
+
 /// A finite number and its unit, which is empty for a bare number. `value` is in lower case.
 pub fn dimension(value: &str) -> Option<(f32, &str)> {
     let split = value
@@ -1468,6 +1523,21 @@ pub fn inline(
 
 #[cfg(test)]
 mod tests {
+    use super::resolve_viewport;
+
+    #[test]
+    fn viewport_lengths_are_written_in_points() {
+        let resolve = |value| resolve_viewport(value, 400.0, 800.0);
+        assert_eq!(resolve("100vh").as_deref(), Some("800pt"));
+        assert_eq!(resolve("-5vw 10svh").as_deref(), Some("-20pt 80pt"));
+        assert_eq!(resolve("calc(100vh - 2px)").as_deref(), Some("calc(800pt - 2px)"));
+        assert_eq!(resolve("10vmin .5vmax").as_deref(), Some("40pt 4pt"));
+        // No length in a word, a string or an address, and none in other units.
+        for value in ["h1vh", "x-2vh", "'5vh'", "url(a/5vh.png)", "12px", "1vx"] {
+            assert_eq!(resolve(value), None, "{value}");
+        }
+    }
+
     use std::collections::HashMap;
 
     use super::{Declared, ElementIndex, Matched, Resolutions, StyleBudget, Variables, expand};

@@ -2217,11 +2217,23 @@ fn split_flex_margin(column: &mut Node, available: f32, cut: bool, scan: &mut Ch
         return;
     }
     let parent = column.style.clone();
-    let Some(first) = column.children.iter_mut().find(|child| flows(child)) else { return };
-    if starts_with_forced_break(first) {
-        return;
+    let mut flowing = column.children.iter_mut().filter(|child| flows(child));
+    let Some(first) = flowing.next() else { return };
+    // The items after the first keep at least the places they had, less the room used above
+    // the cut (see `lift_to_floors`).
+    for item in flowing {
+        let before = ChildScan::counts(item, &parent);
+        drop_lift(item);
+        item.flex_floor = Some(item.flex_floor.unwrap_or(item.frame.top) - available);
+        scan.restack(before, ChildScan::counts(item, &parent));
     }
     let before = ChildScan::counts(first, &parent);
+    drop_lift(first);
+    first.flex_floor = None;
+    if starts_with_forced_break(first) {
+        scan.restack(before, ChildScan::counts(first, &parent));
+        return;
+    }
     if cut {
         drop_margins_at_cut(first);
     } else {
@@ -2229,6 +2241,49 @@ fn split_flex_margin(column: &mut Node, available: f32, cut: bool, scan: &mut Ch
     }
     first.measured = false;
     scan.restack(before, ChildScan::counts(first, &parent));
+}
+
+/// Takes back what [`lift_to_floors`] added to an item's top margin.
+fn drop_lift(item: &mut Node) {
+    if item.flex_lift != 0.0 {
+        if let Length::Points(margin) = item.style.margin[TOP] {
+            item.style.margin[TOP] = Length::Points(margin - item.flex_lift);
+        }
+        item.flex_lift = 0.0;
+        item.measured = false;
+    }
+}
+
+/// Moves down each item of a flex column laid out above its `flex_floor`, by adding to its top
+/// margin, as Chromium places an item after a page break no higher than it was before it: the
+/// margins the item before it lost at the break do not pull it up. Returns whether it moved one,
+/// which the page must then be laid out again for: the first of each column in a pass, as the
+/// items after it move with it, and none in a column whose items moved their own.
+pub(super) fn lift_to_floors(node: &mut Node) -> bool {
+    let laid = node.window_end.min(node.children.len());
+    let mut lifted = false;
+    for child in node.children.range_mut(..laid) {
+        lifted |= lift_to_floors(child);
+    }
+    if !lifted {
+        let item = node.children.range_mut(..laid).find(|child| {
+            child.flex_floor.is_some_and(|floor| child.frame.top + SAFETY_THRESHOLD < floor)
+        });
+        if let Some(item) = item
+            && let Length::Points(margin) = item.style.margin[TOP]
+            && let Some(floor) = item.flex_floor
+        {
+            let lift = floor - item.frame.top;
+            item.style.margin[TOP] = Length::Points(margin + lift);
+            item.flex_lift += lift;
+            item.measured = false;
+            lifted = true;
+        }
+    }
+    if lifted {
+        node.measured = false;
+    }
+    lifted
 }
 
 /// Carries out the cut of a columns view across pages ([`ColumnsCut`]): the part that stays
@@ -2852,6 +2907,14 @@ fn paginate_untimed(
 
         // Page-number text is measured with the number it will carry; the total is not known yet.
         layout_remaining(&mut page, width, height, page_number, reach)?;
+        if page.style.split_flex_margins {
+            for _ in 0..8 {
+                if !lift_to_floors(&mut page) {
+                    break;
+                }
+                layout_remaining(&mut page, width, height, page_number, reach)?;
+            }
+        }
 
         let padding_top = page.frame.padding[TOP];
         let padding_bottom = page.frame.padding[BOTTOM];

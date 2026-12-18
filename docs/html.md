@@ -55,7 +55,8 @@ The server admits up to one in-flight binary upload or render per worker.
 - **Boxes.** Block flow with collapsing margins, inline formatting with nested spans, `<br>`,
   white-space collapsing, `display: flex` with its properties (an item of a column is no
   shorter than its content, and a column breaks across pages as in Chromium, with a margin at
-  the break split between the pages), `display: grid` (below), flex `order`, `display: inline-block` boxes in a line, `position`
+  the break split between the pages, and an item after the break no higher than it was before
+  it), `display: grid` (below), flex `order`, `display: inline-block` boxes in a line, `position`
   (`absolute`; `fixed` repeats on every page), widths, heights, `box-sizing`, margins, padding,
   borders on each side, radius, background colour, opacity, `visibility`, `transform`, and
   `aspect-ratio` (`16 / 9`, `1`, with or without `auto`), kept as the native `aspectRatio`, so the
@@ -141,6 +142,9 @@ The server admits up to one in-flight binary upload or render per worker.
   `ignored_css` too. An `inline-block` with a size, padding, border, background or margin is a
   box that sits on the baseline of its text; its bottom margin hangs below the line, as in
   Chromium.
+- **Lengths.** Units of the viewport (`vh`, `vw`, `vmin`, `vmax`, and their `s`, `l` and `d`
+  forms) are of the page area, as a printing browser takes them: `min-height: 100vh` is as tall
+  as the page less its margins.
 - **Text.** Font family lists, sizes (keywords, `em`, `rem`, `%`), weights, `italic`,
   `text-decoration`, `text-transform`, `letter-spacing`, `line-height`, `text-align: justify`,
   `text-indent` (lengths, percentages and hanging negative values), `word-spacing`,

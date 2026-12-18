@@ -64,8 +64,10 @@ next page. Without it, each part keeps the whole `minHeight`. The HTML compiler 
 Chromium does: the part above the break stays on the page and the rest starts the next one, so
 an item that a margin pushed past the foot starts that far down the next page, and an item that
 moves on whole starts at its top. The items of the part of a column on a page are not shrunk to
-fit it, and the margins inside an item that is cut are dropped as in block flow. Without it, a
-margin at a break that is not forced is dropped, as in block flow. The HTML compiler sets it.
+fit it, and the margins inside an item that is cut are dropped as in block flow. An item after
+the break is never higher than it was before it, less the room the column used above the break:
+the margins the item before it lost there do not pull it up. Without it, a margin at a break
+that is not forced is dropped, as in block flow. The HTML compiler sets it.
 
 - **`page`** is a template, not a single sheet: its content flows onto as many pages of the same size
   and style as it needs. `size` is `LETTER` (default, 612 × 792 pt), `A4`, `LEGAL` or `A5`,
