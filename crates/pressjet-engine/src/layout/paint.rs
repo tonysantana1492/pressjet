@@ -920,12 +920,21 @@ fn paint_text(surface: &mut Surface, node: &Node, bounds: Bounds, tags: &mut Tag
     // from the corner of the page's content box: the exact baseline, rounded, half a pixel
     // downwards (with a little allowance for float arithmetic). Its lines keep their exact layout.
     let pixel_baselines = shaped.spans.iter().any(|span| span.pixel_metrics);
+    // A line holding raised or lowered text has its baseline a fraction of a pixel below its
+    // top: Chromium puts the top of such a line on the pixel at or above it and the baseline
+    // that far below, unrounded.
+    let shifted = pixel_baselines && shaped.spans.iter().any(|span| span.baseline_shift != 0.0);
     for line in node.lines.iter() {
         let mut baseline = origin_y + line.y + line.ascent;
         if pixel_baselines {
             const PIXEL: f32 = 0.75;
             let top = tags.content_top;
-            baseline = top + ((baseline - top) / PIXEL + 0.501).floor() * PIXEL;
+            baseline = if shifted {
+                let line_top = origin_y + line.y;
+                top + ((line_top - top) / PIXEL + 0.001).floor() * PIXEL + line.ascent
+            } else {
+                top + ((baseline - top) / PIXEL + 0.501).floor() * PIXEL
+            };
         }
         let mut pen = origin_x + line.x;
         let (glyphs, runs, range) = line.content(shaped);
