@@ -640,7 +640,7 @@ When migrating, check these differences:
 ## Fillable fields
 
 Place a `field` inside a page or an untransformed, non-repeating view. Give it a name,
-a label, a kind, and a width and height of 12 to 750 points or a percentage of the
+a label, a kind, and a width and height of 8 to 750 points or a percentage of the
 containing box. Names use letters, digits, hyphens
 or underscores. Field labels support Unicode. Text values and option labels use WinAnsi
 for editable appearances, including accents such as `é` and `ñ`. Text that does not fit
@@ -660,12 +660,18 @@ A text or multiline field can carry a `placeholder`, one line drawn while the fi
 in `placeholderColor` (three RGB components, grey `#757575` by default); it is never the
 field's value. The HTML compiler writes an input's `placeholder` attribute, and the mask
 Chromium prints in an empty date or time control (`mm/dd/yyyy`), in the text colour.
-`appearance` accepts `fontSize`, `borderWidth`, `backgroundColor`, `borderColor`
-and `textColor`. Colors are three RGB components between 0 and 1.
+`appearance` accepts `fontSize`, `fontFamily` (`Helvetica`, the default, or `Courier`),
+`borderWidth`, `backgroundColor`, `borderColor` and `textColor`. Colors are three RGB components
+between 0 and 1. `paddingLeft` (3 points by default) sets where the text starts. With
+`lineHeight` and `baseline`, the text is set as lines of that height with the baseline that far
+below the top of each: a one-line field's line is centred in the field, and a multiline field's
+lines and a list's options, each one line tall, start `paddingTop` below its top. The HTML
+compiler sets these as Chromium draws its controls.
 On each page, positive `tabIndex` values sort widgets before unordered widgets. Pages
-with explicit tab order use PDF 2.0 annotation-array order. `inlineBaseline: true` reserves the
-space below the parent font's baseline under the field, as Chromium does under a text area in a
-line of text, whose baseline is its bottom; the HTML compiler sets it on such a text area.
+with explicit tab order use PDF 2.0 annotation-array order. A field with `alignSelf: "baseline"`
+in a row aligned on baselines has its baseline where Chromium puts a control's: a one-line
+field's is its text's, a multiline field's its bottom, a list's 3 CSS pixels (2.25 points) above
+its bottom, and a checkbox's or radio button's its bottom, its bottom margin hanging below.
 ```json
 {
   "type": "field",

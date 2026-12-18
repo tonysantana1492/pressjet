@@ -2845,8 +2845,8 @@ mod tests {
         // The widest option, 8.89 px for "X", and 22 px for its arrow; 19 px high.
         assert!((size(1).0 - 23.17).abs() < 0.01 && size(1).1 == 14.25, "{:?}", size(1));
         assert_eq!(size(2), (78.0, 15.75));
-        // 10 glyphs and 20 px; 3 lines of 15 px and 6 px.
-        assert_eq!(size(3), (75.0, 38.25));
+        // 10 glyphs and 22 px; 3 lines of 15 px and 6 px.
+        assert_eq!(size(3), (76.5, 38.25));
         // A control in its line keeps its width, as an inline box.
         assert_eq!(fields[0]["properties"]["style"]["minWidth"], json!(138.0));
     }
@@ -3032,13 +3032,62 @@ mod tests {
     }
 
     #[test]
-    fn a_text_area_in_a_line_keeps_the_room_below_the_baseline() {
-        let (body, _) =
-            compiled("<p>Area <textarea name='a'>Note</textarea></p><p>Text <input name='b'></p>");
+    fn controls_in_a_line_sit_on_its_baseline_with_chromiums_text() {
+        let (body, _) = compiled(
+            "<p>Area <textarea name='a'>Note</textarea> <input type=checkbox name=c></p>\
+             <p>Text <input name='b' style='vertical-align:top'></p>",
+        );
         let fields = all(&body, &|node| node["type"] == "field");
-        assert_eq!(fields.len(), 2, "{body}");
-        assert_eq!(fields[0]["properties"]["inlineBaseline"], true);
-        assert_eq!(fields[1]["properties"].get("inlineBaseline"), None);
+        assert_eq!(fields.len(), 3, "{body}");
+        let style = |at: usize| &fields[at]["properties"]["style"];
+        assert_eq!(style(0)["alignSelf"], "baseline");
+        assert_eq!(style(1)["alignSelf"], "baseline");
+        assert_eq!(style(2)["alignSelf"], "flex-start");
+        let rows = all(&body, &|node| node["properties"]["style"]["flexDirection"] == "row");
+        assert_eq!(rows[0]["properties"]["style"]["alignItems"], "baseline", "{body}");
+        // A textarea's text is DejaVu Sans Mono's in Chromium, drawn in Courier; a checkbox is
+        // 13 px with 3 px margins above and below and 4 px before it.
+        let look = &fields[0]["properties"]["appearance"];
+        assert_eq!(look["fontFamily"], "Courier");
+        assert_eq!(
+            (look["lineHeight"].as_f64(), look["baseline"].as_f64()),
+            (Some(11.25), Some(9.0))
+        );
+        assert_eq!(style(1)["width"], json!(9.75));
+        assert_eq!(style(1)["marginLeft"], json!(3.0));
+        assert_eq!(style(1)["marginBottom"], json!(2.25));
+    }
+
+    #[test]
+    fn a_fieldset_draws_its_legend_on_its_top_border() {
+        let (body, _) = compiled(
+            "<fieldset><legend>Contact</legend><p>Mail</p></fieldset>\
+             <fieldset style='height:80px'><legend>Set</legend>Text</fieldset>",
+        );
+        let grids = all(&body, &|node| node["properties"]["style"]["display"] == "grid");
+        assert_eq!(grids.len(), 1, "{body}");
+        let grid = &grids[0];
+        let style = &grid["properties"]["style"];
+        // 2 px of border and 0.75em (12 px) of padding before the legend; two rows share it.
+        assert_eq!(style["gridTemplateColumns"], json!(["10.5pt", "auto", "1fr"]));
+        assert_eq!(style["gridTemplateRows"], json!(["1fr", "1fr", "auto"]));
+        assert_eq!(style["marginLeft"], json!(1.5));
+        assert!(style.get("borderTop").is_none() && style.get("paddingTop").is_none(), "{style}");
+        let parts = grid["children"].as_array().unwrap();
+        // The box below the legend's middle, the top border on each side of it, the legend, and
+        // the content below it.
+        assert_eq!(parts.len(), 5, "{grid}");
+        assert!(parts[0]["properties"]["style"]["borderLeft"].is_string());
+        assert_eq!(parts[0]["properties"]["style"]["marginTop"], json!(-0.75));
+        assert!(parts[1]["properties"]["style"]["borderTop"].is_string());
+        assert_eq!(parts[3]["children"][0], "Contact");
+        assert_eq!(parts[3]["properties"]["style"]["gridRow"], "1 / 3");
+        let content = &parts[4]["properties"]["style"];
+        assert_eq!(content["paddingLeft"], json!(10.5));
+        assert!((content["paddingTop"].as_f64().unwrap() - 4.2).abs() < 0.001, "{content}");
+        // A fieldset of a set height keeps its legend inside.
+        assert!(body.to_string().contains("\"Set\""), "{body}");
+        assert!(!body.to_string().contains("pjLegend"), "{body}");
     }
 
     #[test]
@@ -5305,13 +5354,13 @@ mod tests {
     #[test]
     fn a_control_smaller_than_a_widget_is_drawn_at_the_least_size() {
         let (body, _) = compiled(
-            "<input type='checkbox' name='tiny' style='width:8pt;height:8pt'>\
+            "<input type='checkbox' name='tiny' style='width:4pt;height:4pt'>\
              <input name='huge' style='width:2000pt'>",
         );
         let fields = all(&body, &|node| node["type"] == "field");
 
-        assert_eq!(fields[0]["properties"]["style"]["width"], json!(12.0), "{body}");
-        assert_eq!(fields[0]["properties"]["style"]["height"], json!(12.0), "{body}");
+        assert_eq!(fields[0]["properties"]["style"]["width"], json!(8.0), "{body}");
+        assert_eq!(fields[0]["properties"]["style"]["height"], json!(8.0), "{body}");
         assert_eq!(fields[1]["properties"]["style"]["width"], json!(750.0), "{body}");
     }
 

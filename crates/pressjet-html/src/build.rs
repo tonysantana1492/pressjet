@@ -2383,6 +2383,17 @@ impl<'a> Context<'a> {
                                 let least = Map::from_iter([("minWidth".into(), width.clone())]);
                                 set_style(&mut field, least);
                             }
+                            // It sits on the baseline as Chromium sets a control in a line.
+                            let align = match self.style_of(child).get("vertical-align") {
+                                None | Some("baseline") => "baseline",
+                                Some("top" | "text-top") => "flex-start",
+                                Some("middle") => "center",
+                                _ => "flex-end",
+                            };
+                            set_style(
+                                &mut field,
+                                Map::from_iter([("alignSelf".into(), json!(align))]),
+                            );
                             run.push(Inline::Image(field));
                         }
                         continue;
@@ -2940,13 +2951,13 @@ impl<'a> Context<'a> {
 
             if !pieces.is_empty() {
                 // Images in a line: the pieces sit side by side on their baseline, as inline boxes.
-                // When every box is a text or an image, whose baselines the engine knows, the
+                // When every box is a text, an image or a control, whose baselines the engine knows, the
                 // line is aligned on them, as CSS lines up an inline formatting context. A box
                 // with blocks inside sits on the bottom of the line, which its text then keeps to,
                 // and so does a box set at the bottom (`vertical-align: bottom`), beside which
                 // Chromium puts the text at the bottom of the line too.
                 let on_baselines = pieces.iter().all(|piece| {
-                    matches!(piece["type"].as_str(), Some("text" | "image" | "svg"))
+                    matches!(piece["type"].as_str(), Some("text" | "image" | "svg" | "field"))
                         && piece["properties"]["style"]["alignSelf"] != "flex-end"
                 });
                 let mut style: Map<String, Value> = [
@@ -3270,6 +3281,30 @@ impl<'a> Context<'a> {
             })
     }
 
+    /// Whether an element is the legend its fieldset draws on its border, as Chromium does: the
+    /// first child element, a `legend` in flow, of a fieldset laid out as a block of a set
+    /// height or none.
+    fn is_drawn_legend(&self, index: usize) -> bool {
+        let element = &self.elements[index];
+        let Some(parent) = element.parent else { return false };
+        let style = self.style_of(index);
+        let fieldset = self.style_of(parent);
+        element.name == "legend"
+            && self.elements[parent].name == "fieldset"
+            && self.elements[parent].children.iter().find_map(|child| match child {
+                Child::Element(id) => Some(*id),
+                Child::Text(_) => None,
+            }) == Some(index)
+            && is_in_flow(style)
+            && style.get("float").is_none_or(|side| side == "none")
+            && style.display() != "none"
+            && fieldset.display() == "block"
+            && self.container(parent) == Container::None
+            && ["height", "min-height"]
+                .into_iter()
+                .all(|side| fieldset.get(side).is_none_or(|value| value == "auto"))
+    }
+
     fn radio_group_label(&self, index: usize) -> Option<String> {
         let mut ancestor = self.elements[index].parent;
         while let Some(index) = ancestor {
@@ -3343,10 +3378,22 @@ impl<'a> Context<'a> {
         };
         let pixels = |pixels: u32| f64::from(pixels) * 0.75;
         let control = attr("type").unwrap_or("text").trim().to_ascii_lowercase();
+        let widest = || {
+            self.options(index)
+                .iter()
+                .map(|option| arial_width(&element_text(self.elements, *option), 13.333))
+                .fold(0.0_f32, f32::max)
+        };
         let (width, height) = match kind {
-            "checkbox" | "radio" => (18.0, 18.0),
-            "multiline" => (pixels(8 * count("cols", 20) + 20), pixels(15 * count("rows", 2) + 6)),
-            "listbox" => (180.0, 62.0),
+            "checkbox" | "radio" => (pixels(13), pixels(13)),
+            // A text area has room for its scroll bar, 15 px.
+            "multiline" => (pixels(8 * count("cols", 20) + 22), pixels(15 * count("rows", 2) + 6)),
+            // A list shows `size` options of 17 px, four by default, with room for its scroll
+            // bar beside the widest.
+            "listbox" => (
+                f64::from(((widest() + 21.0) * 0.75 * 100.0).round() / 100.0),
+                pixels(17 * count("size", 4) + 2),
+            ),
             "text"
                 if matches!(
                     control.as_str(),
@@ -3358,22 +3405,17 @@ impl<'a> Context<'a> {
             "text" if control == "date" => (pixels(124), pixels(21)),
             // A dropdown is as wide as its widest option, with room for its arrow.
             "dropdown" => {
-                let widest = self
-                    .options(index)
-                    .iter()
-                    .map(|option| arial_width(&element_text(self.elements, *option), 13.333))
-                    .fold(0.0_f32, f32::max);
-                (f64::from(((widest + 22.0) * 0.75 * 100.0).round() / 100.0), pixels(19))
+                (f64::from(((widest() + 22.0) * 0.75 * 100.0).round() / 100.0), pixels(19))
             }
             _ => (180.0, 22.0),
         };
         style.entry("width").or_insert(json!(width));
         style.entry("height").or_insert(json!(height));
-        // A widget takes 12 to 750 points: a smaller control, such as an 8 pt checkbox, is drawn
+        // A widget takes 8 to 750 points: a smaller control, such as a 4 pt checkbox, is drawn
         // at the least size instead of refusing the whole document.
         for side in ["width", "height"] {
             if let Some(points) = style.get(side).and_then(Value::as_f64) {
-                style.insert(side.into(), json!(points.clamp(12.0, 750.0)));
+                style.insert(side.into(), json!(points.clamp(8.0, 750.0)));
             }
         }
         // In the last of several narrow columns even the default width passes the edge of the
@@ -3395,14 +3437,22 @@ impl<'a> Context<'a> {
             style.entry("maxWidth").or_insert_with(|| json!("100%"));
             style.entry("minWidth").or_insert(json!(12.0));
         }
-        // A text area in a line has its baseline at its bottom, in Chromium, and the line goes
-        // on below it as far as its text does.
-        if kind == "multiline"
-            && is_in_flow(computed)
-            && matches!(computed.get("display"), None | Some("inline" | "inline-block"))
-            && matches!(computed.get("vertical-align"), None | Some("baseline"))
-        {
-            properties.insert("inlineBaseline".into(), Value::Bool(true));
+        // Chromium's text in its controls: Arial, or DejaVu Sans Mono in a text area, at 13.33 px,
+        // whose lines are 15 px with the baseline 12 px down; a list's options are 17 px.
+        let line = |height: f64, left: f64, top: f64| json!({ "lineHeight": height, "baseline": 9, "paddingLeft": left, "paddingTop": top });
+        let look = match kind {
+            "text" => Some(line(11.25, 3.0, 2.25)),
+            "dropdown" => Some(line(11.25, 3.75, 0.75)),
+            "listbox" => Some(line(12.75, 2.25, 0.75)),
+            "multiline" => {
+                let mut look = line(11.25, 2.25, 2.25);
+                look["fontFamily"] = json!("Courier");
+                Some(look)
+            }
+            _ => None,
+        };
+        if let Some(look) = look {
+            properties.insert("appearance".into(), look);
         }
         properties.insert("name".into(), Value::from(name));
         properties.insert("label".into(), Value::from(label));
@@ -3778,6 +3828,9 @@ impl<'a> Context<'a> {
 
         self.flags(index, &mut value, &name);
         self.item_placement(index, &mut value);
+        if self.is_drawn_legend(index) {
+            set_property(&mut value, LEGEND, json!(true));
+        }
         if let Some(lang) = element_language(self.elements[index].attribute("lang")) {
             set_property(&mut value, "lang", json!(lang));
         }
@@ -4020,6 +4073,19 @@ impl<'a> Context<'a> {
             }
             trailing_break => trailing_break,
         };
+        if let Some(at) = children.iter().position(|child| child["properties"][LEGEND] == true) {
+            let mut legend = children.remove(at);
+            if let Some(properties) = legend["properties"].as_object_mut() {
+                properties.shift_remove(LEGEND);
+            }
+            match fieldset(&mut style, legend, children) {
+                Ok(value) => return Some((value, trailing_break)),
+                Err((legend, rest)) => {
+                    children = rest;
+                    children.insert(at, legend);
+                }
+            }
+        }
         // The block's own inline content has no style yet, and a lone child element that adds
         // nothing (no style, no other property) can take the block's box as well. A child with
         // styles of its own (a paragraph in a div, an absolutely placed span) keeps its box,
@@ -5412,6 +5478,8 @@ fn image_attribute_length(element: &Element, attribute: &str) -> Option<f32> {
 /// Properties a flex or grid item carries to its container, which removes them.
 const ORDER: &str = "pjOrder";
 const SPAN: &str = "pjGridSpan";
+/// Marks the legend a fieldset draws on its border (see `Builder::fieldset`).
+const LEGEND: &str = "pjLegend";
 /// Takes the notes of the items off a finished page of this `width`: an item that is placed
 /// elsewhere (out of the columns, in a margin box or on the first page) is not met by its
 /// container. A control noted as [`TRACK`] gets one where its column has no room for it.
@@ -5423,7 +5491,7 @@ pub(crate) fn settle_item_notes(page: &mut Value, width: f64) {
         let mut inner = room;
         let mut font_size = inherited;
         if let Some(properties) = node.get_mut("properties").and_then(Value::as_object_mut) {
-            for note in [ORDER, SPAN, PLACE] {
+            for note in [ORDER, SPAN, PLACE, LEGEND] {
                 properties.shift_remove(note);
             }
             if let Some(size) = properties.get("style").and_then(|style| style.get("fontSize")) {
@@ -6021,6 +6089,104 @@ fn space_at(piece: &mut Value, end: bool) -> bool {
 /// the boxes on the baseline keep to it, and a box with `vertical-align: middle` (`center`)
 /// sits with its middle above it by half the x-height (`inlineMiddle`). On the bottom of the
 /// line, a box on the baseline keeps to the bottom.
+/// A fieldset with its legend on its top border, as Chromium draws it: a grid whose first two
+/// rows share the legend's height, so the border runs through the middle of the legend and its
+/// content starts below it. The border's top is drawn on both sides of the legend, its other
+/// sides and the background by a box from the middle of the legend down. `style` is the
+/// fieldset's box; a fieldset whose border or padding is not in points keeps its legend
+/// inside, which comes back with the other children.
+fn fieldset(
+    style: &mut Map<String, Value>,
+    legend: Value,
+    children: Vec<Value>,
+) -> Result<Value, (Value, Vec<Value>)> {
+    let points = |key: &str| match style.get(key) {
+        None => Some(0.0),
+        Some(value) => value.as_f64(),
+    };
+    let border = |key: &str| match style.get(key) {
+        None => Some(0.0),
+        Some(value) => value.as_str()?.split_whitespace().next()?.parse::<f64>().ok(),
+    };
+    let sides = ["Top", "Right", "Bottom", "Left"];
+    let paddings: Option<Vec<f64>> =
+        sides.iter().map(|side| points(&format!("padding{side}"))).collect();
+    let borders: Option<Vec<f64>> =
+        sides.iter().map(|side| border(&format!("border{side}"))).collect();
+    let (Some(padding), Some(widths)) = (paddings, borders) else {
+        return Err((legend, children));
+    };
+    let mut take = |key: &str| style.shift_remove(key);
+    let edges: Vec<Option<Value>> =
+        sides.iter().map(|side| take(&format!("border{side}"))).collect();
+    let top_padding = take("paddingTop").unwrap_or(json!(0.0));
+    for side in &sides[1..] {
+        take(&format!("padding{side}"));
+    }
+    let display = take("display");
+    let mut frame = Map::new();
+    for (side, edge) in sides.iter().zip(&edges).skip(1) {
+        if let Some(edge) = edge {
+            frame.insert(format!("border{side}"), edge.clone());
+        }
+    }
+    for key in [
+        "backgroundColor",
+        "borderRadius",
+        "borderTopLeftRadius",
+        "borderTopRightRadius",
+        "borderBottomRightRadius",
+        "borderBottomLeftRadius",
+    ] {
+        if let Some(value) = take(key) {
+            frame.insert(key.into(), value);
+        }
+    }
+    let half = round((widths[0] / 2.0) as f32);
+    frame.insert("gridColumn".into(), json!("1 / 4"));
+    frame.insert("gridRow".into(), json!("2 / 4"));
+    if half > 0.0 {
+        frame.insert("marginTop".into(), json!(-half));
+    }
+    let mut parts = vec![node("view", with_style(frame), Vec::new())];
+    if let Some(top) = &edges[0] {
+        for column in ["1", "3"] {
+            let piece = Map::from_iter([
+                ("gridColumn".into(), json!(column)),
+                ("gridRow".into(), json!("2")),
+                ("alignSelf".into(), json!("flex-start")),
+                ("height".into(), json!(round(widths[0] as f32))),
+                ("marginTop".into(), json!(-half)),
+                ("borderTop".into(), top.clone()),
+            ]);
+            parts.push(node("view", with_style(piece), Vec::new()));
+        }
+    }
+    let mut legend = legend;
+    set_style(
+        &mut legend,
+        Map::from_iter([("gridColumn".into(), json!("2")), ("gridRow".into(), json!("1 / 3"))]),
+    );
+    parts.push(legend);
+    let content = Map::from_iter([
+        ("gridColumn".into(), json!("1 / 4")),
+        ("gridRow".into(), json!("3")),
+        ("display".into(), display.unwrap_or_else(|| json!("block"))),
+        ("paddingTop".into(), top_padding),
+        ("paddingRight".into(), json!(round((padding[1] + widths[1]) as f32))),
+        ("paddingBottom".into(), json!(round((padding[2] + widths[2]) as f32))),
+        ("paddingLeft".into(), json!(round((padding[3] + widths[3]) as f32))),
+    ]);
+    parts.push(node("view", with_style(content), children));
+    style.insert("display".into(), json!("grid"));
+    style.insert(
+        "gridTemplateColumns".into(),
+        json!([format!("{}pt", round((padding[3] + widths[3]) as f32)), "auto", "1fr"]),
+    );
+    style.insert("gridTemplateRows".into(), json!(["1fr", "1fr", "auto"]));
+    Ok(node("view", with_style(std::mem::take(style)), parts))
+}
+
 fn align_in_line(piece: &mut Value, on_baselines: bool) {
     let align = piece["properties"]["style"]["alignSelf"].as_str().map(str::to_owned);
     let text = piece["type"] == "text";

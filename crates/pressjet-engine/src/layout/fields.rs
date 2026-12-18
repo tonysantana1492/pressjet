@@ -7,7 +7,7 @@ use lopdf::{Dictionary, Document, Object, ObjectId, dictionary, text_string};
 use serde_json::{Map, Value};
 
 use super::form_appearance::{
-    Appearance, BoxSize, ChoiceOption, Marks, appearance, color, display_text,
+    Appearance, BoxSize, ChoiceOption, FieldFont, Marks, appearance, color, display_text,
 };
 use super::paginate::LaidPage;
 use super::tree::Node;
@@ -88,6 +88,22 @@ fn field_label(value: &Value) -> Option<&str> {
 }
 
 impl Field {
+    /// A field's baseline on a line aligned on baselines, down from its top, as Chromium places
+    /// its control: a one-line field's is its text's, a text area's its bottom, a list's
+    /// 3 CSS pixels above its bottom, and a checkbox's or radio button's its bottom, its bottom
+    /// margin below the baseline.
+    pub(super) fn baseline(&self, height: f32) -> Option<f32> {
+        match &self.kind {
+            Kind::Text { multiline: false, .. } | Kind::Choice { combo: true, .. } => {
+                Some(self.appearance.single_baseline(height))
+            }
+            Kind::Text { multiline: true, .. } => Some(height),
+            Kind::Choice { .. } => Some(height - 2.25),
+            Kind::Checkbox { .. } | Kind::Radio { .. } => Some(height),
+            Kind::Signature => None,
+        }
+    }
+
     /// The narrowest or widest content of a field whose width is a `share` of its table cell.
     /// The share says nothing while the columns are measured, so the field asks for the width
     /// the HTML compiler gives a control without one. Short of room its column gives way, as in
@@ -126,11 +142,11 @@ impl Field {
         for side in ["width", "height"] {
             let valid = match style.get(side) {
                 Some(Value::String(value)) => percentage(value),
-                Some(value) => value.as_f64().is_some_and(|n| (12.0..=750.0).contains(&n)),
+                Some(value) => value.as_f64().is_some_and(|n| (8.0..=750.0).contains(&n)),
                 None => false,
             };
             if !valid {
-                return Err("field width and height need 12 to 750 points or a percentage");
+                return Err("field width and height need 8 to 750 points or a percentage");
             }
         }
         if style.contains_key("transform") {
@@ -466,15 +482,29 @@ pub(super) fn add_widgets(
     let mut tags = tagged.then(|| accessibility::WidgetTags::new(document)).transpose()?;
     let catalog =
         document.trailer.get(b"Root").and_then(Object::as_reference).map_err(|_| invalid())?;
-    let font = if tagged {
-        accessibility::embed_font(document)?
-    } else {
-        document.add_object(dictionary! {
-            "Type" => name("Font"), "Subtype" => name("Type1"), "BaseFont" => name("Helvetica"),
-            "Encoding" => name("WinAnsiEncoding")
-        })
+    let font = |document: &mut Document, face: FieldFont| -> Result<ObjectId, String> {
+        if tagged {
+            accessibility::embed_font(document, face == FieldFont::Courier)
+        } else {
+            Ok(document.add_object(dictionary! {
+                "Type" => name("Font"), "Subtype" => name("Type1"), "BaseFont" => name(face.name()),
+                "Encoding" => name("WinAnsiEncoding")
+            }))
+        }
     };
-    let resources = dictionary! { "Font" => dictionary! { "Helvetica" => font } };
+    let helvetica = font(document, FieldFont::Helvetica)?;
+    let mut faces = dictionary! { "Helvetica" => helvetica };
+    // Courier joins the form's fonts only for a form whose fields use it.
+    let mut courier = false;
+    for page in pages {
+        let mut widgets = Vec::new();
+        placed(&page.node, 0.0, 0.0, false, &mut widgets)?;
+        courier |= widgets.iter().any(|placed| placed.field.appearance.font == FieldFont::Courier);
+    }
+    if courier {
+        faces.set("Courier", font(document, FieldFont::Courier)?);
+    }
+    let resources = dictionary! { "Font" => faces };
     let mut fields = Vec::new();
     let mut radio_parents = HashMap::new();
     let mut signature_fields = false;

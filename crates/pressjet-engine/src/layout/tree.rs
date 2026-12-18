@@ -593,7 +593,6 @@ pub(crate) fn properties_of(kind: &str) -> Option<&'static [&'static str]> {
             "tabIndex",
             "appearance",
             "break",
-            "inlineBaseline",
         ],
         "view" => &[
             "fixed",
@@ -2202,9 +2201,6 @@ impl<'a> Builder<'a> {
             }
         }
         let mut note_ids = Vec::new();
-        if node.field.is_some() && flag("inlineBaseline") == Some(true) {
-            hang_below_baseline(&mut node, parent_style);
-        }
         match node.kind {
             Kind::Barcode => {
                 let barcode = self.barcode(properties, &node.style)?;

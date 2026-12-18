@@ -16,9 +16,37 @@ pub(crate) struct ChoiceOption {
     pub label: String,
 }
 
+/// The standard font a field's text is drawn in, and its name in the form's resources.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum FieldFont {
+    Helvetica,
+    Courier,
+}
+
+impl FieldFont {
+    pub(crate) fn name(self) -> &'static str {
+        match self {
+            Self::Helvetica => "Helvetica",
+            Self::Courier => "Courier",
+        }
+    }
+}
+
+/// Lines of text set as CSS lines: each `height` tall, its baseline `baseline` below its top.
+#[derive(Clone, Copy, Debug)]
+pub(super) struct TextLine {
+    pub(super) height: f32,
+    pub(super) baseline: f32,
+}
+
 #[derive(Clone, Debug)]
 pub(super) struct Appearance {
     font_size: f32,
+    pub(super) font: FieldFont,
+    pub(super) line: Option<TextLine>,
+    /// From the left edge to the text; `None` keeps the first appearances' 3 points, at any scale.
+    padding_left: Option<f32>,
+    padding_top: f32,
     pub(super) border_width: f32,
     pub(super) background: Option<[f32; 3]>,
     pub(super) border: [f32; 3],
@@ -42,8 +70,19 @@ impl Appearance {
             None => &empty,
         };
         if properties.keys().any(|key| {
-            !["fontSize", "borderWidth", "backgroundColor", "borderColor", "textColor"]
-                .contains(&key.as_str())
+            ![
+                "fontSize",
+                "borderWidth",
+                "backgroundColor",
+                "borderColor",
+                "textColor",
+                "fontFamily",
+                "lineHeight",
+                "baseline",
+                "paddingLeft",
+                "paddingTop",
+            ]
+            .contains(&key.as_str())
         }) {
             return Err("unknown field appearance property");
         }
@@ -67,8 +106,35 @@ impl Appearance {
             }
             Ok(Some(color))
         };
+        let font = match properties.get("fontFamily") {
+            None => FieldFont::Helvetica,
+            Some(value) => match value.as_str() {
+                Some("Helvetica") => FieldFont::Helvetica,
+                Some("Courier") => FieldFont::Courier,
+                _ => return Err("field appearance fontFamily is Helvetica or Courier"),
+            },
+        };
+        let line = match (properties.get("lineHeight"), properties.get("baseline")) {
+            (None, None) => None,
+            (Some(_), Some(_)) => {
+                let height = number("lineHeight", 4.0, 100.0, 0.0)?;
+                let baseline = number("baseline", 0.0, 100.0, 0.0)?;
+                if baseline > height {
+                    return Err("field appearance baseline is within its lineHeight");
+                }
+                Some(TextLine { height, baseline })
+            }
+            _ => return Err("field appearance lineHeight and baseline go together"),
+        };
         Ok(Self {
             font_size: number("fontSize", 4.0, 42.0, 10.0)?,
+            font,
+            line,
+            padding_left: properties
+                .contains_key("paddingLeft")
+                .then(|| number("paddingLeft", 0.0, 50.0, 3.0))
+                .transpose()?,
+            padding_top: number("paddingTop", 0.0, 50.0, 2.0)?,
             border_width: number("borderWidth", 0.0, 5.0, 1.0)?,
             background: rgb("backgroundColor")?,
             border: rgb("borderColor")?.unwrap_or([0.0; 3]),
@@ -81,13 +147,31 @@ impl Appearance {
         Self {
             font_size: self.font_size * scale,
             border_width: self.border_width * scale,
+            line: self.line.map(|line| TextLine {
+                height: line.height * scale,
+                baseline: line.baseline * scale,
+            }),
+            padding_left: self.padding_left.map(|padding| padding * scale),
+            padding_top: self.padding_top * scale,
             ..self.clone()
         }
     }
 
     pub(super) fn default_appearance(&self) -> Object {
         let [r, g, b] = self.text;
-        Object::string_literal(format!("/Helvetica {} Tf {r} {g} {b} rg", self.font_size))
+        Object::string_literal(format!(
+            "/{} {} Tf {r} {g} {b} rg",
+            self.font.name(),
+            self.font_size
+        ))
+    }
+
+    /// How far below the top of a one-line field its text's baseline is.
+    pub(super) fn single_baseline(&self, height: f32) -> f32 {
+        match self.line {
+            Some(line) => (height - line.height) / 2.0 + line.baseline,
+            None => height - ((height - self.font_size) / 2.0 + 1.0),
+        }
     }
 }
 
@@ -215,13 +299,9 @@ pub(super) fn appearance(
             ]);
         }
         Marks::Lines(lines, top) => {
-            let start = if top {
-                height - style.font_size - 2.0
-            } else {
-                (height - style.font_size) / 2.0 + 1.0
-            };
+            let (start, step) = first_line(style, height, top);
             for (i, line) in lines.into_iter().enumerate() {
-                let y = start - i as f32 * (style.font_size + 2.0);
+                let y = start - i as f32 * step;
                 if y + style.font_size < 0.0 {
                     break;
                 }
@@ -229,17 +309,17 @@ pub(super) fn appearance(
             }
         }
         Marks::Placeholder(text, color, top) => {
-            let y = if top {
-                height - style.font_size - 2.0
-            } else {
-                (height - style.font_size) / 2.0 + 1.0
-            };
+            let (y, _) = first_line(style, height, top);
             draw_text(&mut operations, text, y, &Appearance { text: color, ..style.clone() });
         }
         Marks::Options(options, selected) => {
-            let row = style.font_size + 3.0;
+            // Rows of a set line height start below the top padding, their text on its baseline.
+            let (row, first, text_at) = match style.line {
+                Some(line) => (line.height, style.padding_top, line.height - line.baseline),
+                None => (style.font_size + 3.0, 0.0, 2.0),
+            };
             for (index, option) in options.iter().enumerate() {
-                let y = height - (index + 1) as f32 * row;
+                let y = height - first - (index + 1) as f32 * row;
                 if y < 0.0 {
                     break;
                 }
@@ -253,7 +333,7 @@ pub(super) fn appearance(
                         Operation::new("f", vec![]),
                     ]);
                 }
-                draw_text(&mut operations, &option.label, y + 2.0, style);
+                draw_text(&mut operations, &option.label, y + text_at, style);
             }
         }
         Marks::Empty => {}
@@ -271,12 +351,22 @@ pub(super) fn appearance(
     ))))
 }
 
+/// The baseline of a field's first line of text, up from its bottom, and the step to the next.
+fn first_line(style: &Appearance, height: f32, top: bool) -> (f32, f32) {
+    match style.line {
+        Some(line) if top => (height - style.padding_top - line.baseline, line.height),
+        Some(line) => (height - style.single_baseline(height), line.height),
+        None if top => (height - style.font_size - 2.0, style.font_size + 2.0),
+        None => ((height - style.font_size) / 2.0 + 1.0, style.font_size + 2.0),
+    }
+}
+
 fn draw_text(operations: &mut Vec<Operation>, value: &str, y: f32, style: &Appearance) {
     operations.extend([
         Operation::new("rg", color(style.text)),
         Operation::new("BT", vec![]),
-        Operation::new("Tf", vec![name("Helvetica"), style.font_size.into()]),
-        Operation::new("Td", vec![3.into(), y.into()]),
+        Operation::new("Tf", vec![name(style.font.name()), style.font_size.into()]),
+        Operation::new("Td", vec![style.padding_left.map_or(3.into(), Object::from), y.into()]),
         Operation::new("Tj", vec![Object::string_literal(WIN_ANSI.string_to_bytes(value))]),
         Operation::new("ET", vec![]),
     ]);
@@ -304,14 +394,25 @@ pub(crate) fn refresh_appearance(
         .get_deref(b"Font", document)
         .and_then(Object::as_dict)
         .map_err(|_| unsupported)?;
+    let da = da
+        .and_then(|da| da.as_str().ok())
+        .and_then(|da| std::str::from_utf8(da).ok())
+        .ok_or(unsupported)?;
+    let mut tokens = da.split_ascii_whitespace();
+    let field_font = match tokens.next() {
+        Some("/Helvetica") => FieldFont::Helvetica,
+        Some("/Courier") => FieldFont::Courier,
+        _ => return Err(unsupported),
+    };
     let font = fonts
-        .get_deref(b"Helvetica", document)
+        .get_deref(field_font.name().as_bytes(), document)
         .and_then(Object::as_dict)
         .map_err(|_| unsupported)?;
-    if !font
-        .get(b"BaseFont")
-        .and_then(Object::as_name)
-        .is_ok_and(|name| matches!(name, b"Helvetica" | b"LiberationSans"))
+    let faces: &[&[u8]] = match field_font {
+        FieldFont::Helvetica => &[b"Helvetica", b"LiberationSans"],
+        FieldFont::Courier => &[b"Courier", b"LiberationMono"],
+    };
+    if !font.get(b"BaseFont").and_then(Object::as_name).is_ok_and(|name| faces.contains(&name))
         || !font
             .get(b"Encoding")
             .and_then(Object::as_name)
@@ -319,16 +420,9 @@ pub(crate) fn refresh_appearance(
     {
         return Err(unsupported);
     }
-    let da = da
-        .and_then(|da| da.as_str().ok())
-        .and_then(|da| std::str::from_utf8(da).ok())
-        .ok_or(unsupported)?;
-    let mut tokens = da.split_ascii_whitespace();
     let num =
         |number: &str| number.parse::<f32>().ok().filter(|n| n.is_finite()).ok_or(unsupported);
-    let (Some("/Helvetica"), Some(size), Some("Tf")) =
-        (tokens.next(), tokens.next(), tokens.next())
-    else {
+    let (Some(size), Some("Tf")) = (tokens.next(), tokens.next()) else {
         return Err(unsupported);
     };
     let font_size = num(size)?;
@@ -380,6 +474,10 @@ pub(crate) fn refresh_appearance(
     }
     let style = Appearance {
         font_size,
+        font: field_font,
+        line: None,
+        padding_left: None,
+        padding_top: 2.0,
         border_width,
         text,
         border: rgb(b"BC")?.unwrap_or([0.0; 3]),

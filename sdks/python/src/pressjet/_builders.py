@@ -167,7 +167,6 @@ def field(
     value: str | bool | None = None,
     read_only: bool | None = None,
     required: bool | None = None,
-    inline_baseline: bool | None = None,
 ) -> FieldNode:
     """Places an interactive field on a page. Give its style a width and height in points."""
     properties: FieldProperties = {"kind": kind, "name": name, "label": label, "style": style}
@@ -177,8 +176,6 @@ def field(
         properties["readOnly"] = read_only
     if required is not None:
         properties["required"] = required
-    if inline_baseline is not None:
-        properties["inlineBaseline"] = inline_baseline
     return {"type": "field", "properties": properties, "children": []}
 
 

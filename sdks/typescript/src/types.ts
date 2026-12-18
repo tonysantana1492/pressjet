@@ -772,8 +772,6 @@ export interface FieldNode {
     placeholder?: string;
     /** The placeholder's RGB colour, 0 to 1 each; grey (#757575) when omitted. */
     placeholderColor?: readonly [number, number, number];
-    /** Reserve the parent font's descent under the field, as Chromium does under a text area in a line of text. */
-    inlineBaseline?: boolean;
     style: Style & { width: number; height: number };
   } & (
     | { kind: "text"; value?: string }
