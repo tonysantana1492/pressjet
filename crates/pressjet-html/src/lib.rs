@@ -691,6 +691,13 @@ fn compile_within(
             }
         }
     }
+    // Named pages may be of other widths, and a scaled body's lengths are the scale's.
+    let named_pages =
+        computed.iter().any(|style| style.get("page").is_some_and(|name| name != "auto"));
+    if !named_pages && body_scale == 1.0 {
+        let page_width = page.width - page.margins[1] - page.margins[3];
+        margins::resolve_percentages(&elements, &mut computed, page_width, root_size);
+    }
     margins::collapse(
         &margins::Styles {
             elements: &elements,
@@ -2564,6 +2571,35 @@ mod tests {
     }
 
     #[test]
+    fn a_percentage_margin_whose_basis_is_known_collapses() {
+        // The page is 400 pt wide less 60 pt of margins, rounded up to 340.5 pt of whole pixels;
+        // the body is 12 pt narrower, and the box in it another 30 pt: 10 % of 298.5 is 29.85.
+        let html = "<!doctype html><style>@page{size:400pt 500pt;margin:30pt}</style>\
+                    <div style='padding:0 20px'><p style='margin:10% 0'>AAA</p></div><p>BBB</p>";
+        let (body, _) = compiled(html);
+        let found = margin_over(&body, "AAA", "marginTop");
+        assert!((found - 29.85).abs() < 0.01, "{found}");
+        assert!(!body.to_string().contains("10%"), "{body}");
+
+        // In a flex item, the basis is left to the layout.
+        let html = "<!doctype html><div style='display:flex'><div><p style='margin-top:10%'>\
+                    AAA</p></div></div>";
+        let (body, _) = compiled(html);
+        assert!(body.to_string().contains("\"10%\""), "{body}");
+    }
+
+    #[test]
+    fn a_stated_cell_width_widens_to_content_that_cannot_be_narrower() {
+        let (body, _) = compiled(
+            "<!doctype html><table width='100%'><tr><td width='30%'>A<table style='width:350px'>\
+             <tr><td>B</td></tr></table></td><td>C</td></tr></table>",
+        );
+        let cells = all(&body, &|node| node["properties"]["style"]["width"] == json!("30%"));
+        assert_eq!(cells.len(), 1, "{body}");
+        assert_eq!(cells[0]["properties"]["style"]["minWidth"], json!("auto"));
+    }
+
+    #[test]
     fn controls_sit_in_their_line_at_chromiums_sizes() {
         let (body, _) = compiled(
             "<!doctype html><p>Name <input name=a> <select name=b><option>X</option></select> \
@@ -2889,7 +2925,9 @@ mod tests {
 
         assert_eq!(cells[0]["properties"]["style"]["minWidth"], "auto");
         assert_eq!(cells[1]["properties"]["style"]["minWidth"], "auto");
-        assert_eq!(cells[2]["properties"]["style"].get("minWidth"), None);
+        // A stated width is the column's least, and its longest word may widen it.
+        assert_eq!(cells[2]["properties"]["style"]["width"], 30.0);
+        assert_eq!(cells[2]["properties"]["style"]["minWidth"], "auto");
         // The words keep plain spaces, which copy as Chromium's do; the style keeps them on one
         // line.
         assert!(body.to_string().contains("1 010,00 EUR"), "{body}");

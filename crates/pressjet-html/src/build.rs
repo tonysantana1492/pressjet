@@ -4722,6 +4722,12 @@ impl<'a> Context<'a> {
                     && let Some(width) = &widths[column.min(columns - 1)]
                 {
                     size.insert("width".into(), width.clone());
+                    // As in Chromium, a stated width is the least of an automatic table's
+                    // column: content that cannot be narrower, such as a table of a set
+                    // width, widens it.
+                    if !fixed_layout && value["properties"]["style"].get("minWidth").is_none() {
+                        size.insert("minWidth".into(), json!("auto"));
+                    }
                 } else {
                     let weight: f32 =
                         (column..(column + spans).min(columns)).map(|column| weights[column]).sum();
