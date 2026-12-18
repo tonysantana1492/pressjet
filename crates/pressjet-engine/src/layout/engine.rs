@@ -804,8 +804,10 @@ impl<'a> Pass<'a> {
         // A root marked unsettled by an earlier pass is settled again, which clears the mark.
         self.floats |= style.float != taffy::Float::None || node.unsettled;
         // A columns view is measured as a whole: its content is laid out by a pass of its own.
+        // A field on the baseline is a leaf too, which reports where its baseline is.
         let id = if matches!(node.kind, Kind::Text | Kind::Image | Kind::Barcode)
             || node.columns.is_some()
+            || (node.field.is_some() && style.align_self == Some(AlignItems::BASELINE))
         {
             self.floats |= !node.bands.is_empty();
             self.leaves.push(node);
@@ -997,6 +999,10 @@ impl<'a> Pass<'a> {
                                 let content = contents[usize::MAX - leaf];
                                 return stand_in_size(content, known, available);
                             };
+                            // A field has no content: its box is its size.
+                            if node.field.is_some() {
+                                return Size::ZERO;
+                            }
 
                             measure(node, id, known, available)
                         },
@@ -1005,7 +1011,7 @@ impl<'a> Pass<'a> {
                     if style.align_self == Some(AlignItems::BASELINE)
                         && let Some(node) = leaf.and_then(|leaf| leaves.get(leaf))
                     {
-                        let baseline = leaf_baseline(node, output.size.height);
+                        let baseline = leaf_baseline(node, output.size);
                         output.baselines.first = baseline;
                         output.baselines.last = baseline;
                     }
@@ -1221,22 +1227,32 @@ fn measure_width(
 /// Where the baseline of a leaf `height` points tall is, below the top of its box, for a row
 /// that aligns its items on their baselines: a text's is that of its first line, and the middle
 /// of a node with `inlineMiddle` sits half its parent's x-height above the parent's baseline,
-/// as CSS `vertical-align: middle` places it. An image's is its bottom (`None`).
-fn leaf_baseline(node: &Node, height: f32) -> Option<f32> {
+/// as CSS `vertical-align: middle` places it. A field's is where Chromium puts its control's
+/// ([`Field::baseline`](super::fields::Field::baseline)); an image's is its bottom (`None`).
+fn leaf_baseline(node: &Node, size: Size<f32>) -> Option<f32> {
     let points = |length: Length| match length {
         Length::Points(points) => points,
         _ => 0.0,
     };
     let style = &node.style;
+    let height = size.height;
     if let Some(half_x) = node.inline_middle {
         let (above, below) = (points(style.margin[TOP]), points(style.margin[BOTTOM]));
         return Some((above + height + below) / 2.0 + half_x - above);
     }
+    if let Some(field) = &node.field {
+        return field.baseline(height);
+    }
     if node.kind != Kind::Text {
         return None;
     }
-    let font = super::tree::span(style, String::new(), None, None, None, None);
-    let line = crate::fonts::fonts().face(font.face).inline_baseline(font.size, font.line_height);
+    // The baseline the text's first line is drawn on.
+    let width = size.width
+        - points(style.padding[LEFT])
+        - points(style.padding[RIGHT])
+        - style.border_width[LEFT]
+        - style.border_width[RIGHT];
+    let line = text_lines(node, width.max(0.0)).first().map(|line| line.y + line.ascent)?;
     Some(points(style.padding[TOP]) + style.border_width[TOP] + line)
 }
 

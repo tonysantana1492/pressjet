@@ -100,11 +100,11 @@
       "tree": "ec71692a48eff1052b83f361ed97c7262f2009fbf25543d92d7e386b72a46a3f"
     },
     "intake": {
-      "baseline": "43c88cc",
-      "pdf": "149005e381a4cb4f29efdf1aaf1cfffce7653a557049dd229475c9881b73a1fa",
-      "baseline_pdf": "149005e381a4cb4f29efdf1aaf1cfffce7653a557049dd229475c9881b73a1fa",
-      "reason": "A text area keeps the room below its line's baseline, as in Chromium; tolerant distance 2.47% to 2.34%",
-      "tree": "98e129bcf074bb5efd6ebe99a9ee525888d1e8a9001280a1fee8e9e9e5943029"
+      "baseline": "c18d801",
+      "pdf": "2c3c3cb4e351910d32f326dd42384bef2b7bc32900abed774da8266b88cdd286",
+      "baseline_pdf": "2c3c3cb4e351910d32f326dd42384bef2b7bc32900abed774da8266b88cdd286",
+      "reason": "Form controls and the fieldset legend placed as in Chromium; tolerant distance 2.34% to 1.44%",
+      "tree": "050305be6e1bc64623dc5ec33457baf0711f7214278603af1cb162c31316e4c8"
     },
     "simple-invoice": {
       "baseline": "0bcd755",

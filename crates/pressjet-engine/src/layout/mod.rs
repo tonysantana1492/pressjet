@@ -4301,6 +4301,12 @@ mod chromium_parity {
             .collect()
     }
 
+    /// Where a line of text in `face` at `size` has its baseline, with the font's own metrics:
+    /// half its line gap above the ascent.
+    fn first_baseline(face: &crate::fonts::Face, size: f32) -> f32 {
+        (face.line_gap / 2.0 + face.ascent) * size
+    }
+
     fn one_page(properties: serde_json::Value, children: serde_json::Value) -> serde_json::Value {
         let page = json!({ "type": "page", "properties": { "size": "A4" }, "children": children });
         json!({ "type": "document", "properties": properties, "children": [page] })
@@ -4312,7 +4318,7 @@ mod chromium_parity {
 
         let catalog = fonts();
         let (face, _) = catalog.resolve(Family::HELVETICA, 400.0, false);
-        let baseline = |size: f32| catalog.face(face).inline_baseline(size, None);
+        let baseline = |size: f32| first_baseline(&catalog.face(face), size);
         for align in ["baseline", "flex-end"] {
             let text = |id: &str, size: f32| {
                 json!({ "type": "text", "children": ["Text"], "properties": { "id": id,
@@ -4350,29 +4356,49 @@ mod chromium_parity {
         ] });
         let pages = frames_by_id(&one_page(json!({}), json!([row])));
         let (text, square) = (&pages[0]["text"], &pages[0]["box"]);
-        let baseline = text.top + face.inline_baseline(12.0, None);
+        let baseline = text.top + first_baseline(&face, 12.0);
         let middle = square.top + 15.0;
         let expected = baseline - face.x_height(12.0) / 2.0;
         assert!((middle - expected).abs() < 0.01, "{middle} {expected}");
     }
 
     #[test]
-    fn a_field_with_inline_baseline_keeps_the_room_below_the_baseline() {
+    fn fields_on_the_baseline_sit_where_chromium_puts_their_controls() {
         use crate::fonts::{Family, fonts};
 
         let catalog = fonts();
         let (face, _) = catalog.resolve(Family::HELVETICA, 400.0, false);
-        let descent = catalog.face(face).inline_descent(12.0, None);
-        for (flag, below) in [(false, 0.0), (true, descent)] {
-            let field = json!({ "type": "field", "children": [], "properties": {
-                "kind": "multiline", "label": "Notes",
-                "name": "notes", "inlineBaseline": flag,
-                "style": { "width": 120, "height": 30 } } });
-            let view = json!({ "type": "view", "properties": { "style": { "fontSize": 12 } },
-                "children": [field] });
-            let pages = frames_by_id(&one_page(json!({}), json!([view])));
-            let margin = pages[0]["field:notes"].margin_bottom();
-            assert!((margin - below).abs() < 0.01, "{flag} {margin}");
+        let ascent = first_baseline(&catalog.face(face), 12.0);
+        let field = |name: &str, kind: &str, style: serde_json::Value| {
+            let mut field = json!({ "type": "field", "children": [], "properties": {
+                "kind": kind, "label": name, "name": name, "style": style } });
+            if kind == "text" {
+                field["properties"]["appearance"] = json!({ "lineHeight": 11.25, "baseline": 9 });
+            }
+            field
+        };
+        let base = |mut style: serde_json::Value| {
+            style["alignSelf"] = json!("baseline");
+            style
+        };
+        let row = json!({ "type": "view", "properties": { "style": { "fontSize": 12,
+            "flexDirection": "row", "alignItems": "baseline" } }, "children": [
+            { "type": "text", "properties": { "id": "words",
+                "style": { "alignSelf": "baseline", "fontFamily": "Helvetica" } },
+              "children": ["Name"] },
+            field("input", "text", base(json!({ "width": 120, "height": 15.75 }))),
+            field("box", "checkbox",
+                base(json!({ "width": 9.75, "height": 9.75, "marginBottom": 2.25 }))),
+            field("notes", "multiline", base(json!({ "width": 120, "height": 27 }))),
+        ] });
+        let pages = frames_by_id(&one_page(json!({}), json!([row])));
+        let baseline = pages[0]["words"].top + ascent;
+        // A one-line field's text is on the line's baseline; a checkbox's bottom and a text
+        // area's are on it.
+        for (id, below_top) in [("field:input", 11.25), ("field:box", 9.75), ("field:notes", 27.0)]
+        {
+            let top = pages[0][id].top;
+            assert!((top + below_top - baseline).abs() < 0.01, "{id}: {top} {baseline}");
         }
     }
 

@@ -13,6 +13,7 @@ use skrifa::{
 pub(super) const FORM_ID: &str = "pressjet-field-";
 const INVALID: &str = "Could not associate PDF/UA widgets with the document structure";
 const FONT: &[u8] = include_bytes!("../../../fonts/LiberationSans-Regular.ttf");
+const MONO_FONT: &[u8] = include_bytes!("../../../fonts/LiberationMono-Regular.ttf");
 
 pub(super) struct WidgetTags {
     root: ObjectId,
@@ -103,25 +104,34 @@ struct EmbeddedFont {
 }
 
 static FORM_FONT: OnceLock<Result<EmbeddedFont, &'static str>> = OnceLock::new();
+static MONO_FORM_FONT: OnceLock<Result<EmbeddedFont, &'static str>> = OnceLock::new();
 
-pub(super) fn embed_font(pdf: &mut Document) -> Result<ObjectId, String> {
-    let data = FORM_FONT.get_or_init(EmbeddedFont::new).as_ref().map_err(|error| *error)?;
+/// The embedded face fields draw in, in a tagged document: Liberation Sans, or Liberation Mono for
+/// fields drawn in Courier.
+pub(super) fn embed_font(pdf: &mut Document, mono: bool) -> Result<ObjectId, String> {
+    let (cell, bytes, base) = if mono {
+        (&MONO_FORM_FONT, MONO_FONT, "LiberationMono")
+    } else {
+        (&FORM_FONT, FONT, "LiberationSans")
+    };
+    let data =
+        cell.get_or_init(|| EmbeddedFont::new(bytes, base)).as_ref().map_err(|error| *error)?;
     let font_file = pdf.add_object(data.program.clone());
     let unicode = pdf.add_object(data.unicode.clone());
     let mut descriptor = data.descriptor.clone();
     descriptor.set("FontFile2", font_file);
     let descriptor = pdf.add_object(descriptor);
     Ok(pdf.add_object(dictionary! {
-        "Type" => "Font", "Subtype" => "TrueType", "BaseFont" => "LiberationSans",
+        "Type" => "Font", "Subtype" => "TrueType", "BaseFont" => base,
         "Encoding" => "WinAnsiEncoding", "FirstChar" => 32, "LastChar" => 255,
         "Widths" => data.widths.clone(), "FontDescriptor" => descriptor, "ToUnicode" => unicode,
     }))
 }
 
 impl EmbeddedFont {
-    fn new() -> Result<Self, &'static str> {
+    fn new(bytes: &'static [u8], base: &'static str) -> Result<Self, &'static str> {
         const FONT_ERROR: &str = "Unable to prepare the embedded form font";
-        let font = FontRef::new(FONT).map_err(|_| FONT_ERROR)?;
+        let font = FontRef::new(bytes).map_err(|_| FONT_ERROR)?;
         let size = Size::new(1000.0);
         let location = LocationRef::default();
         let glyphs = font.glyph_metrics(size, location);
@@ -156,10 +166,10 @@ impl EmbeddedFont {
         unicode.push_str("endcmap\nCMapName currentdict /CMap defineresource pop\nend\nend\n");
 
         let mut program =
-            Stream::new(dictionary! { "Length1" => FONT.len() as i64 }, FONT.to_vec());
+            Stream::new(dictionary! { "Length1" => bytes.len() as i64 }, bytes.to_vec());
         program.compress().map_err(|_| FONT_ERROR)?;
         let descriptor = dictionary! {
-            "Type" => "FontDescriptor", "FontName" => "LiberationSans", "Flags" => 32,
+            "Type" => "FontDescriptor", "FontName" => base, "Flags" => if base == "LiberationMono" { 33 } else { 32 },
             "FontBBox" => vec![bounds.x_min.into(), bounds.y_min.into(), bounds.x_max.into(), bounds.y_max.into()],
             "Ascent" => metrics.ascent, "Descent" => metrics.descent,
             "CapHeight" => metrics.cap_height.unwrap_or(metrics.ascent), "ItalicAngle" => metrics.italic_angle,

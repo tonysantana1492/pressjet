@@ -51,6 +51,10 @@ small { font-size: 0.83em }
 big { font-size: 1.2em }
 sub, sup { font-size: 0.83em }
 hr { border-top: 1px solid #808080; margin-top: 0.5em; margin-bottom: 0.5em }
+fieldset { margin-left: 2px; margin-right: 2px; padding: 0.35em 0.75em 0.625em; border: 2px groove #c5c5c5 }
+legend { padding-left: 2px; padding-right: 2px }
+input[type=checkbox] { margin: 3px 3px 3px 4px }
+input[type=radio] { margin: 3px 3px 0 5px }
 center { text-align: center }
 [hidden] { display: none }
 ";

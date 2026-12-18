@@ -785,9 +785,6 @@ class FieldProperties(TypedDict, total=False):
     """Drawn in a text field while it is empty; never the field's value."""
     placeholderColor: tuple[float, float, float]
     """The placeholder's RGB colour, 0 to 1 each; grey (#757575) when omitted."""
-    inlineBaseline: bool
-    """Reserve the space below the parent font's baseline under the field, as Chromium does under
-    a text area in a line of text."""
 
 
 class FieldNode(TypedDict):

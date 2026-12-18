@@ -155,8 +155,18 @@ All notable changes are listed here. The format follows
   text beside them by up to 13 pt. In the native format, `alignSelf: "baseline"` on a text now
   lines it up on its first line's baseline, and the new `inlineMiddle` places a text, image or
   svg as `vertical-align: middle` does.
-- A text area in an HTML line keeps the room below the baseline under it, as in Chromium, through
-  `inlineBaseline`, which a `field` now accepts; the lines after it sat 4 pt too high.
+- HTML form controls print as in Chromium. A `fieldset` draws its `legend` on its top border,
+  with its margins, padding and border; its content sat 13 pt to the left and the lines after it
+  11 pt too high. A control in a line sits on its baseline (a text input's text on the line's,
+  a checkbox's bottom, a text area's bottom with the room below the baseline under it), where
+  lines with a control were up to 4 pt off. Checkboxes and radio buttons are 13 px with
+  Chromium's margins, a list box shows four options of 17 px as wide as its widest, and a
+  textarea leaves room for its scroll bar. The text in a control is placed as Chromium places it,
+  and a textarea's is in Courier, as Chromium's monospace: its words were up to 10 pt apart.
+- A native `field` on the baseline (`alignSelf: "baseline"`) has its baseline where Chromium puts
+  a control's. Its `appearance` takes `fontFamily` (`Helvetica` or `Courier`), `paddingLeft`,
+  and `lineHeight` with `baseline` and `paddingTop`, which set its text as lines of that height;
+  fields without them draw as before. A field may be as small as 8 points, down from 12.
 - HTML columns are balanced as Chromium balances them, each an even share of the content with
   the margins at its ends when it fits, through the new document property `evenColumnShare`,
   which the HTML compiler sets: what followed balanced columns sat up to 4 pt too high.

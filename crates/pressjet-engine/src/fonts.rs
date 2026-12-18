@@ -358,23 +358,6 @@ impl Face {
         below.max(0.0) * CSS_PIXEL
     }
 
-    /// How far below the top of a line in this face its baseline is, in points, as Chromium
-    /// places it: the other side of [`Self::inline_descent`].
-    pub fn inline_baseline(&self, size: f32, line_height: Option<f32>) -> f32 {
-        const CSS_PIXEL: f32 = 0.75;
-        let (ascent, descent) = self.inline_metrics;
-        let scale = size / (self.units_per_em * CSS_PIXEL);
-        let ascent = (ascent * scale).ceil();
-        let descent = (-descent * scale).ceil();
-
-        let above = match line_height {
-            Some(height) => ((height / CSS_PIXEL + ascent - descent) / 2.0).floor(),
-            None => ascent,
-        };
-
-        above.max(0.0) * CSS_PIXEL
-    }
-
     /// The height of the face's lowercase letters at `size`, in points.
     pub fn x_height(&self, size: f32) -> f32 {
         self.x_height * size

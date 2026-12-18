@@ -936,13 +936,13 @@
                   "properties": {
                     "width": {
                       "oneOf": [
-                        { "type": "number", "minimum": 12, "maximum": 750 },
+                        { "type": "number", "minimum": 8, "maximum": 750 },
                         { "type": "string", "pattern": "^\\s*(100(\\.0+)?|[0-9]{1,2}(\\.[0-9]+)?)%\\s*$" }
                       ]
                     },
                     "height": {
                       "oneOf": [
-                        { "type": "number", "minimum": 12, "maximum": 750 },
+                        { "type": "number", "minimum": 8, "maximum": 750 },
                         { "type": "string", "pattern": "^\\s*(100(\\.0+)?|[0-9]{1,2}(\\.[0-9]+)?)%\\s*$" }
                       ]
                     }
@@ -1024,11 +1024,6 @@
               "minimum": 1,
               "maximum": 65535
             },
-            "inlineBaseline": {
-              "type": "boolean",
-              "default": false,
-              "description": "Reserve the space below the parent font's baseline under this field, as Chromium does under a text area in a line, whose baseline is its bottom."
-            },
             "break": {
               "enum": [true, false, "page"]
             },
@@ -1040,6 +1035,37 @@
                   "type": "number",
                   "minimum": 4,
                   "maximum": 42
+                },
+                "fontFamily": {
+                  "enum": ["Helvetica", "Courier"],
+                  "default": "Helvetica",
+                  "description": "The standard font the field's text is drawn in."
+                },
+                "lineHeight": {
+                  "type": "number",
+                  "minimum": 4,
+                  "maximum": 100,
+                  "description": "Sets the text as lines this tall, with baseline: a one-line field's line centred in it, a multiline field's lines and a list's options from paddingTop down. Goes with baseline."
+                },
+                "baseline": {
+                  "type": "number",
+                  "minimum": 0,
+                  "maximum": 100,
+                  "description": "How far below the top of each line of lineHeight its baseline is. Goes with lineHeight."
+                },
+                "paddingLeft": {
+                  "type": "number",
+                  "minimum": 0,
+                  "maximum": 50,
+                  "default": 3,
+                  "description": "From the field's left edge to its text."
+                },
+                "paddingTop": {
+                  "type": "number",
+                  "minimum": 0,
+                  "maximum": 50,
+                  "default": 2,
+                  "description": "With lineHeight: from the top edge of a multiline field or list to its first line."
                 },
                 "borderWidth": {
                   "type": "number",

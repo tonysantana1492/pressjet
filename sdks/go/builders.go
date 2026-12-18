@@ -291,7 +291,7 @@ type Properties struct {
 	Href string `json:"href,omitempty"`
 	// Src is an image's PNG or JPEG bytes as base64, or a data: URL, or an svg's markup.
 	Src string `json:"src,omitempty"`
-	// InlineBaseline reserves the parent font's descent after an inline image or under a field.
+	// InlineBaseline reserves the parent font's descent after an inline image.
 	InlineBaseline *bool `json:"inlineBaseline,omitempty"`
 	// InlineMiddle sits a text, image or svg on the baseline with its middle half the parent
 	// font's x-height above the parent's baseline, as CSS vertical-align: middle does.
@@ -587,9 +587,6 @@ type FieldProps struct {
 	Placeholder string
 	// PlaceholderColor is the placeholder's RGB colour, 0 to 1 each; grey (#757575) when nil.
 	PlaceholderColor []float64
-	// InlineBaseline reserves the parent font's descent under the field, as under a text area in
-	// a line of text.
-	InlineBaseline *bool
 }
 
 // DocumentProps are the properties of [Document].
@@ -857,7 +854,6 @@ func Field(props FieldProps) *Node {
 			Kind: props.Kind, Name: props.Name, Label: props.Label,
 			Style: props.Style, FieldValue: props.Value, ReadOnly: props.ReadOnly, Required: props.Required,
 			Placeholder: props.Placeholder, PlaceholderColor: props.PlaceholderColor,
-			InlineBaseline: props.InlineBaseline,
 		},
 	}
 }
