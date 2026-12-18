@@ -34,6 +34,7 @@ final class Text extends Node
         'id',
         'href',
         'breakSide',
+        'inlineMiddle',
         'namedStrings',
         'marginContent',
         'pageTarget',

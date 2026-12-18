@@ -347,6 +347,10 @@ class DocumentProperties(TypedDict, total=False):
     splitFlexMargins: bool
     """Split a flex item's margin at a page break, as Chromium does: the part above the break stays
     on the page and the rest starts the next one. Without it, the margin is dropped."""
+    evenColumnShare: bool
+    """Make balanced columns as tall as an even share of their content, with the margins at its
+    ends, whenever it fits them, as Chromium balances columns. Without it, they are as tall as the
+    tallest column that share leaves."""
 
 
 PageSide = Literal["left", "right"]
@@ -470,6 +474,9 @@ class ViewProperties(BlockProperties, total=False):
 
 
 class TextProperties(BlockProperties, total=False):
+    inlineMiddle: bool
+    """On the baseline, sit with its middle half the parent font's x-height above the parent's
+    baseline, as CSS ``vertical-align: middle`` places an inline box."""
     namedStrings: NamedStrings
     marginContent: list[MarginContentPart]
     pageTarget: str
@@ -507,6 +514,9 @@ class _ImageSource(TypedDict):
 class ImageProperties(_ImageSource, BlockProperties, total=False):
     href: str
     inlineBaseline: bool
+    inlineMiddle: bool
+    """On the baseline, sit with its middle half the parent font's x-height above the parent's
+    baseline, as CSS ``vertical-align: middle`` places an inline box."""
 
 
 class ImageNode(TypedDict):
@@ -545,6 +555,9 @@ class _SvgSource(TypedDict):
 
 class SvgProperties(_SvgSource, BlockProperties, total=False):
     href: str
+    inlineMiddle: bool
+    """On the baseline, sit with its middle half the parent font's x-height above the parent's
+    baseline, as CSS ``vertical-align: middle`` places an inline box."""
 
 
 class SvgNode(TypedDict):
@@ -772,6 +785,9 @@ class FieldProperties(TypedDict, total=False):
     """Drawn in a text field while it is empty; never the field's value."""
     placeholderColor: tuple[float, float, float]
     """The placeholder's RGB colour, 0 to 1 each; grey (#757575) when omitted."""
+    inlineBaseline: bool
+    """Reserve the space below the parent font's baseline under the field, as Chromium does under
+    a text area in a line of text."""
 
 
 class FieldNode(TypedDict):

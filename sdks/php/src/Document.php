@@ -28,7 +28,7 @@ use Pressjet\Internal\Time;
  */
 final class Document extends Node
 {
-    public const PROPERTIES = ['title', 'author', 'lang', 'hyphenationExceptions', 'created', 'conformance', 'verification', 'facturX', 'associatedFiles', 'shrinkToFit', 'lineMetrics', 'splitMinHeight', 'splitFlexMargins'];
+    public const PROPERTIES = ['title', 'author', 'lang', 'hyphenationExceptions', 'created', 'conformance', 'verification', 'facturX', 'associatedFiles', 'shrinkToFit', 'lineMetrics', 'splitMinHeight', 'splitFlexMargins', 'evenColumnShare'];
     public const VERIFICATION_KEYS = ['id', 'url', 'format', 'position', 'size', 'caption', 'inset'];
 
     /**
@@ -47,7 +47,10 @@ final class Document extends Node
      *                                 counted once over the pages it spans, as Chromium
      *                                 counts `min-height`), and
      *                                 `splitFlexMargins` (a flex item's margin at a page break
-     *                                 split, as Chromium splits it, not dropped).
+     *                                 split, as Chromium splits it, not dropped), and
+     *                                 `evenColumnShare` (balanced columns an even share of
+     *                                 their content tall when it fits, as Chromium balances
+     *                                 them).
      * @param iterable<mixed> $pages {@see Page} nodes; nested lists are flattened.
      */
     public function __construct(array $properties = [], iterable $pages = [])

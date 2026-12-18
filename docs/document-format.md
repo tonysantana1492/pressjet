@@ -28,12 +28,12 @@ names it and its place (`invalid_document`, see [errors](errors.md)). Nothing is
 
 | Node | Properties | Children |
 | --- | --- | --- |
-| `document` | `title`, `author`, `lang`, `hyphenationExceptions`, `created`, `conformance`, `verification`, `shrinkToFit`, `lineMetrics`, `splitMinHeight`, `splitFlexMargins` | one or more `page` |
+| `document` | `title`, `author`, `lang`, `hyphenationExceptions`, `created`, `conformance`, `verification`, `shrinkToFit`, `lineMetrics`, `splitMinHeight`, `splitFlexMargins`, `evenColumnShare` | one or more `page` |
 | `page` | `size`, `style` | `view`, `text`, `image`, `svg`, `barcode`, `table`, `chart` |
 | `view` | `style`, `fixed`, `hideOnFirstPage`, `wrap`, `break`, `keepTogether`, `keepWithNext`, `repeatAtFoot`, `sharedColumns`, `sharedColumn`, `columnWidth`, `autoTableColumns`, `tableColumns`, `columns`, `columnSpan`, `role`, `level`, `alt`, `id` | `view`, `text`, `image`, `svg`, `barcode`, `table`, `chart` |
-| `text` | `style`, `fixed`, `hideOnFirstPage`, `wrap`, `break`, `keepTogether`, `keepWithNext`, `pageNumberText`, `sharedColumn`, `columnWidth`, `columnSpan`, `role`, `level`, `alt`, `id` | strings, `text`, `image` |
-| `image` | `src` (required), `style`, `fixed`, `hideOnFirstPage`, `wrap`, `break`, `keepWithNext`, `role`, `alt`, `id`, `href` | none |
-| `svg` | `src` (required), `style`, `fixed`, `hideOnFirstPage`, `break`, `keepWithNext`, `role`, `alt`, `id`, `href` | none |
+| `text` | `style`, `fixed`, `hideOnFirstPage`, `wrap`, `break`, `keepTogether`, `keepWithNext`, `pageNumberText`, `sharedColumn`, `columnWidth`, `columnSpan`, `role`, `level`, `alt`, `id`, `inlineMiddle` | strings, `text`, `image` |
+| `image` | `src` (required), `style`, `fixed`, `hideOnFirstPage`, `wrap`, `break`, `keepWithNext`, `role`, `alt`, `id`, `href`, `inlineBaseline`, `inlineMiddle` | none |
+| `svg` | `src` (required), `style`, `fixed`, `hideOnFirstPage`, `break`, `keepWithNext`, `role`, `alt`, `id`, `href`, `inlineMiddle` | none |
 | `barcode` | `format` and `value` (required), `errorCorrection`, `columns`, `style`, `fixed`, `hideOnFirstPage`, `wrap`, `break`, `keepWithNext`, `role`, `alt`, `id` | none |
 | `table` | `columns` (required), `rows`, `style`, `headerStyle`, `rowStyle`, `repeatHeader`, `keepWithNext`, `break`, `id` | none |
 | `chart` | `kind` (required), `alt`, `categories`, `series`, `points`, `stacked`, `horizontal`, `legend`, `valueLabels`, `grid`, `dataTable`, `axis`, `style`, `keepWithNext`, `break`, `id` | none |
@@ -66,8 +66,15 @@ an item that a margin pushed past the foot starts that far down the next page, a
 moves on whole starts at its top. The items of the part of a column on a page are not shrunk to
 fit it, and the margins inside an item that is cut are dropped as in block flow. An item after
 the break is never higher than it was before it, less the room the column used above the break:
-the margins the item before it lost there do not pull it up. Without it, a margin at a break
+the margins the item before it lost there do not pull it up. A line of a wrapping row that moves
+on whole starts as far down the next page as its items were below the break, or at the top, and
+the lines after it that much further down again, as in Chromium. Without it, a margin at a break
 that is not forced is dropped, as in block flow. The HTML compiler sets it.
+
+`evenColumnShare: true` on the `document` makes balanced columns as tall as an even share of
+their content, with the margins at its ends, whenever the content fits them, as Chromium
+balances columns: two columns of four 20-point lines with 10-point margins are 65 points tall,
+where they are otherwise 60, the tallest column that share leaves. The HTML compiler sets it.
 
 - **`page`** is a template, not a single sheet: its content flows onto as many pages of the same size
   and style as it needs. `size` is `LETTER` (default, 612 × 792 pt), `A4`, `LEGAL` or `A5`,
@@ -437,6 +444,13 @@ ends the last line kept with an ellipsis when text was cut. All of these are inh
 (`"left top"`, `"center"`, lengths). The image property `inlineBaseline` reserves
 the space below the parent font's baseline for an image in a bottom-aligned row.
 
+**Lines of text and boxes.** In a row, `alignSelf: "baseline"` on a text lines it up on the
+baseline of its first line, below its top padding and border; an image or an svg on the baseline
+sits on its bottom. With `inlineMiddle: true`, a text, image or svg on the baseline sits with its
+middle half the parent font's x-height above the parent's baseline, as CSS
+`vertical-align: middle` places an inline box. The HTML compiler builds a line of text and
+inline images or inline-blocks this way.
+
 **Units.** Numbers are points (1/72 inch). Strings may use `pt`, `in`, `mm`, `cm`, `px`, `rem`
 (18 pt), `vw` and `vh` (of the page), `%` (of the parent) and `auto` where it makes sense.
 
@@ -649,7 +663,9 @@ Chromium prints in an empty date or time control (`mm/dd/yyyy`), in the text col
 `appearance` accepts `fontSize`, `borderWidth`, `backgroundColor`, `borderColor`
 and `textColor`. Colors are three RGB components between 0 and 1.
 On each page, positive `tabIndex` values sort widgets before unordered widgets. Pages
-with explicit tab order use PDF 2.0 annotation-array order.
+with explicit tab order use PDF 2.0 annotation-array order. `inlineBaseline: true` reserves the
+space below the parent font's baseline under the field, as Chromium does under a text area in a
+line of text, whose baseline is its bottom; the HTML compiler sets it on such a text area.
 ```json
 {
   "type": "field",

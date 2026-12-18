@@ -254,13 +254,16 @@ type Properties struct {
 	SplitMinHeight bool `json:"splitMinHeight,omitempty"`
 	// SplitFlexMargins splits a flex item's margin at a page break, as Chromium does; without it
 	// a margin at an unforced break is dropped, as in block flow.
-	SplitFlexMargins bool   `json:"splitFlexMargins,omitempty"`
-	Kind             string `json:"kind,omitempty"`
-	Name             string `json:"name,omitempty"`
-	Label            string `json:"label,omitempty"`
-	FieldValue       any    `json:"-"`
-	ReadOnly         bool   `json:"readOnly,omitempty"`
-	Required         bool   `json:"required,omitempty"`
+	SplitFlexMargins bool `json:"splitFlexMargins,omitempty"`
+	// EvenColumnShare makes balanced columns an even share of their content tall whenever it
+	// fits them, as Chromium balances columns; without it they are as tall as the tallest column.
+	EvenColumnShare bool   `json:"evenColumnShare,omitempty"`
+	Kind            string `json:"kind,omitempty"`
+	Name            string `json:"name,omitempty"`
+	Label           string `json:"label,omitempty"`
+	FieldValue      any    `json:"-"`
+	ReadOnly        bool   `json:"readOnly,omitempty"`
+	Required        bool   `json:"required,omitempty"`
 	// Placeholder is drawn in a text field while it is empty; never the field's value.
 	Placeholder string `json:"placeholder,omitempty"`
 	// PlaceholderColor is the placeholder's RGB colour, 0 to 1 each; grey (#757575) when nil.
@@ -288,8 +291,11 @@ type Properties struct {
 	Href string `json:"href,omitempty"`
 	// Src is an image's PNG or JPEG bytes as base64, or a data: URL, or an svg's markup.
 	Src string `json:"src,omitempty"`
-	// InlineBaseline reserves the parent font's descent after an inline image.
+	// InlineBaseline reserves the parent font's descent after an inline image or under a field.
 	InlineBaseline *bool `json:"inlineBaseline,omitempty"`
+	// InlineMiddle sits a text, image or svg on the baseline with its middle half the parent
+	// font's x-height above the parent's baseline, as CSS vertical-align: middle does.
+	InlineMiddle *bool `json:"inlineMiddle,omitempty"`
 	// Format is a barcode's symbology.
 	Format BarcodeFormat `json:"format,omitempty"`
 	// Value is what a barcode holds, 1 to 4000 characters; {pageNumber} and {totalPages} are
@@ -581,6 +587,9 @@ type FieldProps struct {
 	Placeholder string
 	// PlaceholderColor is the placeholder's RGB colour, 0 to 1 each; grey (#757575) when nil.
 	PlaceholderColor []float64
+	// InlineBaseline reserves the parent font's descent under the field, as under a text area in
+	// a line of text.
+	InlineBaseline *bool
 }
 
 // DocumentProps are the properties of [Document].
@@ -609,6 +618,8 @@ type DocumentProps struct {
 	SplitMinHeight bool
 	// SplitFlexMargins splits a flex item's margin at a page break, as Chromium does.
 	SplitFlexMargins bool
+	// EvenColumnShare balances columns to an even share of their content, as Chromium does.
+	EvenColumnShare bool
 }
 
 // PageProps are the properties of [Page].
@@ -679,6 +690,8 @@ type TextProps struct {
 	// SpanColumns makes the text take the whole width of the columns it is in (CSS
 	// column-span: all).
 	SpanColumns bool
+	// InlineMiddle is described at [Properties].
+	InlineMiddle *bool
 }
 
 // ImageProps are the properties of [Image].
@@ -698,7 +711,9 @@ type ImageProps struct {
 	Alt            string
 	ID             string
 	InlineBaseline *bool
-	Href           string
+	// InlineMiddle is described at [Properties].
+	InlineMiddle *bool
+	Href         string
 }
 
 // BarcodeProps are the properties of [Barcode]. Format and Value are required.
@@ -743,6 +758,8 @@ type SVGProps struct {
 	Role         Role
 	Alt          string
 	ID           string
+	// InlineMiddle is described at [Properties].
+	InlineMiddle *bool
 }
 
 // ChartProps are the properties of [Chart]. Kind is required. Use [Bool] for Stacked,
@@ -816,7 +833,7 @@ func Document(props DocumentProps, pages ...any) *Node {
 			AssociatedFiles: props.AssociatedFiles, FacturX: props.FacturX,
 			HyphenationExceptions: props.HyphenationExceptions, ShrinkToFit: props.ShrinkToFit,
 			LineMetrics: props.LineMetrics, SplitMinHeight: props.SplitMinHeight,
-			SplitFlexMargins: props.SplitFlexMargins,
+			SplitFlexMargins: props.SplitFlexMargins, EvenColumnShare: props.EvenColumnShare,
 		},
 		Children: children(pages),
 	}
@@ -840,6 +857,7 @@ func Field(props FieldProps) *Node {
 			Kind: props.Kind, Name: props.Name, Label: props.Label,
 			Style: props.Style, FieldValue: props.Value, ReadOnly: props.ReadOnly, Required: props.Required,
 			Placeholder: props.Placeholder, PlaceholderColor: props.PlaceholderColor,
+			InlineBaseline: props.InlineBaseline,
 		},
 	}
 }
@@ -873,6 +891,7 @@ func Text(props TextProps, content ...any) *Node {
 			Role: props.Role, Level: props.Level, Lang: props.Lang, Alt: props.Alt, ID: props.ID,
 			Href: props.Href, SharedColumn: props.SharedColumn, ColumnSpan: props.ColumnSpan,
 			ColumnWidth: props.ColumnWidth, SpanColumns: props.SpanColumns,
+			InlineMiddle: props.InlineMiddle,
 		},
 		Children: children(content),
 	}
@@ -887,7 +906,7 @@ func Image(props ImageProps) *Node {
 			Style: props.Style, Fixed: props.Fixed, HideOnFirstPage: props.HideOnFirstPage,
 			Wrap: props.Wrap, Break: props.Break, BreakPage: props.BreakPage,
 			KeepWithNext: props.KeepWithNext, Role: props.Role, Alt: props.Alt, ID: props.ID,
-			InlineBaseline: props.InlineBaseline, Href: props.Href,
+			InlineBaseline: props.InlineBaseline, InlineMiddle: props.InlineMiddle, Href: props.Href,
 		},
 		Children: []any{},
 	}
@@ -923,7 +942,7 @@ func SVG(props SVGProps) *Node {
 			Style: props.Style, Fixed: props.Fixed, HideOnFirstPage: props.HideOnFirstPage,
 			Wrap: props.Wrap, Break: props.Break, BreakPage: props.BreakPage,
 			KeepWithNext: props.KeepWithNext, Role: props.Role, Alt: props.Alt, ID: props.ID,
-			Href: props.Href,
+			Href: props.Href, InlineMiddle: props.InlineMiddle,
 		},
 		Children: []any{},
 	}

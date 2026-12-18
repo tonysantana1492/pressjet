@@ -141,7 +141,11 @@ The server admits up to one in-flight binary upload or render per worker.
   `inline-block` element without a box of its own, which is set as one) they are reported as
   `ignored_css` too. An `inline-block` with a size, padding, border, background or margin is a
   box that sits on the baseline of its text; its bottom margin hangs below the line, as in
-  Chromium.
+  Chromium. A line of text, images and inline-blocks without blocks inside is aligned on the
+  baselines of its texts, as Chromium lines it up: `vertical-align: middle` centres a box half
+  the x-height above the baseline, `top` puts it at the top of the line, and the space beside a
+  box is a space of the text's font. A text area in a line sits on the baseline, which is its
+  bottom.
 - **Lengths.** Units of the viewport (`vh`, `vw`, `vmin`, `vmax`, and their `s`, `l` and `d`
   forms) are of the page area, as a printing browser takes them: `min-height: 100vh` is as tall
   as the page less its margins.
@@ -255,7 +259,7 @@ formatting context that holds a float collapse through their parent's edge, as i
 
 ### Columns
 
-Columns are balanced, and ones taller than the room left on a page fill it and go on on the next.
+Columns are balanced as Chromium balances them, each an even share of the content when it fits, and ones taller than the room left on a page fill it and go on on the next.
 In them:
 
 - `break-before` and `break-after: column` start the next column. Beside a block that spans the
@@ -429,7 +433,8 @@ their content, where PressJet keeps them.
 The old table attributes are read as Chromium reads them, below any author style: `border` (an
 outset border on the table and a one-pixel inset border on each cell), `cellpadding`,
 `cellspacing`, `width` and `height` (pixels or percent), `bgcolor`, and `align` and `valign` on
-rows and cells.
+rows and cells. A table's `width` holds its borders, as Chromium's tables are
+`box-sizing: border-box`.
 
 Inline images with baseline alignment reserve space below the line according to the
 containing font and line height. This covers the line spacing of thumbnails next to

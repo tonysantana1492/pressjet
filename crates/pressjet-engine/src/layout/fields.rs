@@ -62,7 +62,7 @@ enum Kind {
 
 #[derive(Clone, Debug)]
 pub(super) struct Field {
-    name: String,
+    pub(super) name: String,
     label: String,
     kind: Kind,
     flags: i64,

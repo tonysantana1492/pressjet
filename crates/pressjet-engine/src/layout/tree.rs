@@ -572,6 +572,7 @@ pub(crate) fn properties_of(kind: &str) -> Option<&'static [&'static str]> {
             "lineMetrics",
             "splitMinHeight",
             "splitFlexMargins",
+            "evenColumnShare",
         ],
         "page" => &["size", "style", "pageReset", "pageGeometry"],
         "field" => &[
@@ -592,6 +593,7 @@ pub(crate) fn properties_of(kind: &str) -> Option<&'static [&'static str]> {
             "tabIndex",
             "appearance",
             "break",
+            "inlineBaseline",
         ],
         "view" => &[
             "fixed",
@@ -662,6 +664,7 @@ pub(crate) fn properties_of(kind: &str) -> Option<&'static [&'static str]> {
             "alt",
             "id",
             "href",
+            "inlineMiddle",
         ],
         "svg" => &[
             "fixed",
@@ -676,6 +679,7 @@ pub(crate) fn properties_of(kind: &str) -> Option<&'static [&'static str]> {
             "alt",
             "id",
             "href",
+            "inlineMiddle",
         ],
         "image" => &[
             "fixed",
@@ -690,6 +694,7 @@ pub(crate) fn properties_of(kind: &str) -> Option<&'static [&'static str]> {
             "alt",
             "id",
             "inlineBaseline",
+            "inlineMiddle",
             "href",
         ],
         // Built as the nodes it is lowered to (see `Builder::chart`).
@@ -890,6 +895,9 @@ pub struct Node {
     /// `columnWidth`), as an HTML cell's stated width: the column's widest, and never less than
     /// its narrowest content.
     pub(super) column_width: Option<f32>,
+    /// Set on a text or an image with `inlineMiddle`: half the x-height of its parent's font,
+    /// which its middle sits above the parent's baseline by in a row aligned on baselines.
+    pub(super) inline_middle: Option<f32>,
     /// Set on an item of the part of a flex column that a page break moved on, in a document
     /// with `splitFlexMargins`: the least top it may have in the column, where it was before the
     /// break, less the room the column used above the break. Chromium never pulls an item up
@@ -1381,7 +1389,26 @@ fn quoted(key: &str) -> String {
     format!("\"{short}\"")
 }
 
-fn span(
+/// Leaves room under a box with `inlineBaseline` for the part of its parent's line below the
+/// baseline, which the box's bottom sits on.
+fn hang_below_baseline(node: &mut Node, parent: &Style) {
+    if let Length::Points(margin) = node.style.margin[BOTTOM] {
+        let font = span(parent, String::new(), None, None, None, None);
+        let descent = fonts().face(font.face).inline_descent(font.size, font.line_height);
+        node.style.margin[BOTTOM] = Length::Points(margin + descent);
+    }
+}
+
+/// Half the x-height of the font of `parent`, for a node with `inlineMiddle` (see
+/// [`Node::inline_middle`]).
+fn inline_middle(set: Option<bool>, parent: &Style) -> Option<f32> {
+    (set == Some(true)).then(|| {
+        let font = span(parent, String::new(), None, None, None, None);
+        fonts().face(font.face).x_height(font.size) / 2.0
+    })
+}
+
+pub(super) fn span(
     style: &Style,
     text: String,
     background: Option<Color>,
@@ -1679,6 +1706,7 @@ impl<'a> Builder<'a> {
             "keepTogether",
             "keepWithNext",
             "inlineBaseline",
+            "inlineMiddle",
             "readOnly",
             "required",
             "footnoteArea",
@@ -2098,6 +2126,7 @@ impl<'a> Builder<'a> {
             has_auto_table: auto_table.is_some(),
             flex_floor: None,
             flex_lift: 0.0,
+            inline_middle: None,
             holds_float: false,
             floats_held: 0,
             least_width: None,
@@ -2173,6 +2202,9 @@ impl<'a> Builder<'a> {
             }
         }
         let mut note_ids = Vec::new();
+        if node.field.is_some() && flag("inlineBaseline") == Some(true) {
+            hang_below_baseline(&mut node, parent_style);
+        }
         match node.kind {
             Kind::Barcode => {
                 let barcode = self.barcode(properties, &node.style)?;
@@ -2204,16 +2236,13 @@ impl<'a> Builder<'a> {
                             .to_owned(),
                     })
                 });
-                if flag("inlineBaseline") == Some(true)
-                    && let Length::Points(margin) = node.style.margin[BOTTOM]
-                {
-                    let font = span(parent_style, String::new(), None, None, None, None);
-                    let descent =
-                        fonts().face(font.face).inline_descent(font.size, font.line_height);
-                    node.style.margin[BOTTOM] = Length::Points(margin + descent);
+                node.inline_middle = inline_middle(flag("inlineMiddle"), parent_style);
+                if flag("inlineBaseline") == Some(true) {
+                    hang_below_baseline(&mut node, parent_style);
                 }
             }
             Kind::Text => {
+                node.inline_middle = inline_middle(flag("inlineMiddle"), parent_style);
                 // Most texts are one string, one span each, and the spans are kept for as long as
                 // the text: room is reserved for the non-empty strings, each exactly one span. The
                 // children's count would over-reserve for empty strings and inline images.
@@ -3137,6 +3166,15 @@ fn build_with(
             Some(_) => {
                 return Err(
                     builder.at("splitFlexMargins is true or false", "/properties/splitFlexMargins")
+                );
+            }
+        },
+        even_column_share: match properties.get("evenColumnShare") {
+            None | Some(Value::Bool(false)) => false,
+            Some(Value::Bool(true)) => true,
+            Some(_) => {
+                return Err(
+                    builder.at("evenColumnShare is true or false", "/properties/evenColumnShare")
                 );
             }
         },

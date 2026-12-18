@@ -100,11 +100,11 @@
       "tree": "ec71692a48eff1052b83f361ed97c7262f2009fbf25543d92d7e386b72a46a3f"
     },
     "intake": {
-      "baseline": "0bcd755",
-      "pdf": "efe595e14ff9b3e185314a1e239eb42e652cccc9df8aa36f4bd24dff786a51f0",
-      "baseline_pdf": "efe595e14ff9b3e185314a1e239eb42e652cccc9df8aa36f4bd24dff786a51f0",
-      "reason": "Controls sit in their line of text at Chromium's default sizes, as in the Chromium reference; tolerant distance 2.98% to 2.47%",
-      "tree": "c9636b2fc8fde502f0aafeaf5cf6b4abd1427587004998fb6ac32d0273d5bd9e"
+      "baseline": "43c88cc",
+      "pdf": "149005e381a4cb4f29efdf1aaf1cfffce7653a557049dd229475c9881b73a1fa",
+      "baseline_pdf": "149005e381a4cb4f29efdf1aaf1cfffce7653a557049dd229475c9881b73a1fa",
+      "reason": "A text area keeps the room below its line's baseline, as in Chromium; tolerant distance 2.47% to 2.34%",
+      "tree": "98e129bcf074bb5efd6ebe99a9ee525888d1e8a9001280a1fee8e9e9e5943029"
     },
     "simple-invoice": {
       "baseline": "0bcd755",
@@ -142,11 +142,11 @@
       "tree": "4e6c95a2888b84c8ac71367c102b2aea9a57a0a4cefffe7c83ffe2daebe83113"
     },
     "inline-image": {
-      "baseline": "da69296",
-      "pdf": "380396663b7204c622928fe5d9758b0179bc2a2f034023c06b75de4e876be881",
-      "baseline_pdf": "380396663b7204c622928fe5d9758b0179bc2a2f034023c06b75de4e876be881",
-      "reason": "Margins collapse through a parent's edge, and the page corner, borders and half leading sit on whole CSS pixels, as in Chromium",
-      "tree": "170939a83ce786541f5442843e44962953408dca3d9fe23e477eaa44a6f83f80"
+      "baseline": "43c88cc",
+      "pdf": "366442244749689cc60d20a695a979b9dcae29bd8073291af63159595b237122",
+      "baseline_pdf": "366442244749689cc60d20a695a979b9dcae29bd8073291af63159595b237122",
+      "reason": "Lines of text and inline images aligned on their baselines, as in Chromium; tolerant distance 2.80% to 2.63%",
+      "tree": "91fa0d02dab7bca499e4c4adbb3a1ea4673e4324f5901af4eae4ed2360659c56"
     },
     "inline-svg": {
       "baseline": "da69296",

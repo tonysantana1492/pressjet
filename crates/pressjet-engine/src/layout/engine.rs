@@ -986,12 +986,13 @@ impl<'a> Pass<'a> {
 
             self.tree
                 .compute_layout_with_measure(root, space, |input, id, context, style| {
-                    compute_leaf_layout(
+                    let leaf = context.map(|leaf| *leaf);
+                    let mut output = compute_leaf_layout(
                         input,
                         style,
                         |_, _| 0.0,
                         |known, available| {
-                            let Some(leaf) = context.map(|leaf| *leaf) else { return Size::ZERO };
+                            let Some(leaf) = leaf else { return Size::ZERO };
                             let Some(node) = leaves.get(leaf) else {
                                 let content = contents[usize::MAX - leaf];
                                 return stand_in_size(content, known, available);
@@ -999,7 +1000,16 @@ impl<'a> Pass<'a> {
 
                             measure(node, id, known, available)
                         },
-                    )
+                    );
+                    // Only an item set on the baseline asks for it.
+                    if style.align_self == Some(AlignItems::BASELINE)
+                        && let Some(node) = leaf.and_then(|leaf| leaves.get(leaf))
+                    {
+                        let baseline = leaf_baseline(node, output.size.height);
+                        output.baselines.first = baseline;
+                        output.baselines.last = baseline;
+                    }
+                    output
                 })
                 .map_err(|_| "Layout failed")?;
 
@@ -1206,6 +1216,28 @@ fn measure_width(
     } else {
         layout.size.width
     }
+}
+
+/// Where the baseline of a leaf `height` points tall is, below the top of its box, for a row
+/// that aligns its items on their baselines: a text's is that of its first line, and the middle
+/// of a node with `inlineMiddle` sits half its parent's x-height above the parent's baseline,
+/// as CSS `vertical-align: middle` places it. An image's is its bottom (`None`).
+fn leaf_baseline(node: &Node, height: f32) -> Option<f32> {
+    let points = |length: Length| match length {
+        Length::Points(points) => points,
+        _ => 0.0,
+    };
+    let style = &node.style;
+    if let Some(half_x) = node.inline_middle {
+        let (above, below) = (points(style.margin[TOP]), points(style.margin[BOTTOM]));
+        return Some((above + height + below) / 2.0 + half_x - above);
+    }
+    if node.kind != Kind::Text {
+        return None;
+    }
+    let font = super::tree::span(style, String::new(), None, None, None, None);
+    let line = crate::fonts::fonts().face(font.face).inline_baseline(font.size, font.line_height);
+    Some(points(style.padding[TOP]) + style.border_width[TOP] + line)
 }
 
 /// The lines of a text node at `width`, beside the floats of its bands. A text split across

@@ -18,7 +18,7 @@ main, section, article, aside, nav, address, blockquote, figure, figcaption, hr,
 fieldset, legend, details, summary, caption, center { display: block }
 head, style, script, title, meta, link, template, noscript { display: none }
 li { display: list-item }
-table { display: table; border-collapse: separate; border-spacing: 2px }
+table { display: table; border-collapse: separate; border-spacing: 2px; box-sizing: border-box }
 thead { display: table-header-group }
 tbody { display: table-row-group }
 tfoot { display: table-footer-group }

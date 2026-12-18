@@ -1272,6 +1272,8 @@ fn compile_within(
     document.insert("splitMinHeight".into(), Value::Bool(true));
     // A flex item's margin at a page break is split, as in Chromium, not dropped.
     document.insert("splitFlexMargins".into(), Value::Bool(true));
+    // Balanced columns are an even share of their content tall when it fits, as in Chromium.
+    document.insert("evenColumnShare".into(), Value::Bool(true));
 
     let mut layout = build::node("document", document, page_nodes);
 
@@ -2648,11 +2650,13 @@ mod tests {
         );
         let rows = all(&body, &|node| node["properties"]["style"]["flexDirection"] == "row");
         assert_eq!(rows.len(), 1, "{body}");
-        // The bottom margin hangs below the line, so the text beside the box keeps its baseline.
-        assert_eq!(rows[0]["properties"]["style"]["paddingBottom"], json!(15.0), "{body}");
+        // The line is aligned on baselines, so the bottom margin hangs below it and the text beside
+        // the box keeps its baseline.
+        assert_eq!(rows[0]["properties"]["style"]["alignItems"], "baseline", "{body}");
+        assert!(rows[0]["properties"]["style"].get("paddingBottom").is_none(), "{body}");
         let boxed = all(&body, &|node| node["properties"]["style"]["marginTop"] == json!(7.5));
         assert_eq!(boxed.len(), 1, "{body}");
-        assert!(boxed[0]["properties"]["style"].get("marginBottom").is_none(), "{body}");
+        assert_eq!(boxed[0]["properties"]["style"]["marginBottom"], json!(15.0), "{body}");
 
         // A negative one only pulls it into the line: it stays a span of text.
         let (body, _) = compiled(
@@ -2984,6 +2988,68 @@ mod tests {
         assert_eq!(images[0]["properties"]["inlineBaseline"], true);
         assert!(images[1]["properties"].get("inlineBaseline").is_none());
         assert!(images[2]["properties"].get("inlineBaseline").is_none());
+    }
+
+    #[test]
+    fn a_line_of_text_and_images_is_aligned_on_baselines() {
+        let within = |node: &Value, kind: &str| {
+            let mut found = Vec::new();
+            find(node, &mut found, &|child| child["type"] == kind);
+            found.into_iter().cloned().collect::<Vec<_>>()
+        };
+        let image = "src='data:image/png;base64,YQ==' width='24' height='24'";
+        let (body, _) = compiled(&format!(
+            "<p>Pay <img {image}> now</p>
+             <p>Pay <img {image} style='vertical-align:middle'> now</p>
+             <p>Pay <img {image} style='vertical-align:bottom'> now</p>"
+        ));
+        let rows = all(&body, &|node| node["properties"]["style"]["flexDirection"] == "row");
+        assert_eq!(rows.len(), 3, "{body}");
+        for (row, align) in rows.iter().zip(["baseline", "baseline", "flex-end"]) {
+            assert_eq!(row["properties"]["style"]["alignItems"], align, "{row}");
+            for text in within(row, "text") {
+                let own = &text["properties"]["style"]["alignSelf"];
+                assert_eq!(own == "baseline", align == "baseline", "{text}");
+            }
+        }
+        let middle = &within(rows[1], "image")[0]["properties"];
+        assert_eq!(middle["inlineMiddle"], true, "{middle}");
+        assert_eq!(middle["style"]["alignSelf"], "baseline", "{middle}");
+    }
+
+    #[test]
+    fn the_space_beside_an_inline_block_is_part_of_the_text() {
+        // As wide as a space of the text's font, which a margin of a set width is not.
+        let (body, _) = compiled(
+            "<p>A <span style='display:inline-block;margin-top:12px;vertical-align:top'>Top</span>
+             B</p>",
+        );
+        let rows = all(&body, &|node| node["properties"]["style"]["flexDirection"] == "row");
+        assert_eq!(rows.len(), 1, "{body}");
+        let row = rows[0].to_string();
+        assert!(row.contains('\u{a0}'), "{row}");
+        assert!(!row.contains("marginLeft") && !row.contains("marginRight"), "{row}");
+    }
+
+    #[test]
+    fn a_text_area_in_a_line_keeps_the_room_below_the_baseline() {
+        let (body, _) =
+            compiled("<p>Area <textarea name='a'>Note</textarea></p><p>Text <input name='b'></p>");
+        let fields = all(&body, &|node| node["type"] == "field");
+        assert_eq!(fields.len(), 2, "{body}");
+        assert_eq!(fields[0]["properties"]["inlineBaseline"], true);
+        assert_eq!(fields[1]["properties"].get("inlineBaseline"), None);
+    }
+
+    #[test]
+    fn a_table_width_holds_its_borders() {
+        // As in Chromium, whose tables are `box-sizing: border-box`.
+        let (body, _) =
+            compiled("<table border='1' style='width:400px'><tr><td>One</td></tr></table>");
+        let tables = all(&body, &|node| node["properties"]["role"] == "table");
+        assert!(!tables.is_empty(), "{body}");
+        let style = &tables[0]["properties"]["style"];
+        assert_ne!(style.get("boxSizing"), Some(&json!("content-box")), "{style}");
     }
 
     #[test]
@@ -5165,10 +5231,9 @@ mod tests {
         assert!(style.get("borderTop").or(style.get("border")).is_some(), "{style}");
         assert_eq!(style["paddingTop"], json!(2.0), "{style}");
         assert!(codes.iter().all(|code| !code.contains("inline-block")), "{codes:?}");
-        assert_eq!(strings(&body), ["Status:", "Paid", "today"], "{body}");
-        // The spaces around the box are kept as its margins.
-        assert!(style["marginLeft"].as_f64().is_some_and(|margin| margin > 0.0), "{style}");
-        assert!(style["marginRight"].as_f64().is_some_and(|margin| margin > 0.0), "{style}");
+        // The spaces around the box are kept as no-break spaces of the text beside it.
+        assert_eq!(strings(&body), ["Status:\u{a0}", "Paid", "\u{a0}today"], "{body}");
+        assert!(style.get("marginLeft").is_none() && style.get("marginRight").is_none(), "{style}");
     }
 
     #[test]
@@ -5884,6 +5949,7 @@ mod tests {
         assert_eq!(body["layout"]["properties"]["lineMetrics"], json!("pixel"));
         assert_eq!(body["layout"]["properties"]["splitMinHeight"], json!(true));
         assert_eq!(body["layout"]["properties"]["splitFlexMargins"], json!(true));
+        assert_eq!(body["layout"]["properties"]["evenColumnShare"], json!(true));
     }
 
     /// The one view with `columns` of a body.

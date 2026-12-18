@@ -4269,6 +4269,169 @@ mod chromium_parity {
         assert!((kept - 218.11).abs() < 0.01, "{kept}");
     }
 
+    /// The frames of the nodes with an `id` on each page of a laid-out `document`, by id.
+    fn frames_by_id(
+        document: &serde_json::Value,
+    ) -> Vec<std::collections::HashMap<String, crate::layout::tree::Frame>> {
+        use crate::layout::tree::Node;
+
+        fn walk(
+            node: &Node,
+            found: &mut std::collections::HashMap<String, crate::layout::tree::Frame>,
+        ) {
+            if let Some(id) = node.anchor.as_deref() {
+                found.entry(id.to_owned()).or_insert_with(|| node.frame);
+            }
+            if let Some(field) = &node.field {
+                found.insert(format!("field:{}", field.name), node.frame);
+            }
+            for child in &node.children {
+                walk(child, found);
+            }
+        }
+        let built = super::tree::build(Some(document), &LIMITS, None).expect("a tree");
+        let pages = super::lay_out(built.pages, &LIMITS).expect("pages").pages;
+        pages
+            .iter()
+            .map(|page| {
+                let mut found = std::collections::HashMap::new();
+                walk(&page.node, &mut found);
+                found
+            })
+            .collect()
+    }
+
+    fn one_page(properties: serde_json::Value, children: serde_json::Value) -> serde_json::Value {
+        let page = json!({ "type": "page", "properties": { "size": "A4" }, "children": children });
+        json!({ "type": "document", "properties": properties, "children": [page] })
+    }
+
+    #[test]
+    fn texts_on_the_baseline_line_up_their_first_lines() {
+        use crate::fonts::{Family, fonts};
+
+        let catalog = fonts();
+        let (face, _) = catalog.resolve(Family::HELVETICA, 400.0, false);
+        let baseline = |size: f32| catalog.face(face).inline_baseline(size, None);
+        for align in ["baseline", "flex-end"] {
+            let text = |id: &str, size: f32| {
+                json!({ "type": "text", "children": ["Text"], "properties": { "id": id,
+                    "style": { "fontSize": size, "alignSelf": align } } })
+            };
+            let row = json!({ "type": "view", "properties": { "style": {
+                "flexDirection": "row" } }, "children": [text("big", 24.0), text("small", 10.0)] });
+            let pages = frames_by_id(&one_page(json!({}), json!([row])));
+            let (big, small) = (&pages[0]["big"], &pages[0]["small"]);
+            if align == "baseline" {
+                let (a, b) = (big.top + baseline(24.0), small.top + baseline(10.0));
+                assert!((a - b).abs() < 0.01, "{a} {b}");
+            } else {
+                let (a, b) = (big.top + big.height, small.top + small.height);
+                assert!((a - b).abs() < 0.01, "{a} {b}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_box_with_inline_middle_centres_on_half_the_x_height_above_the_baseline() {
+        use crate::fonts::{Family, fonts};
+
+        let catalog = fonts();
+        let (face, _) = catalog.resolve(Family::HELVETICA, 400.0, false);
+        let face = catalog.face(face);
+        let square = "<svg xmlns='http://www.w3.org/2000/svg' width='30' height='30'/>";
+        let row = json!({ "type": "view", "properties": { "style": { "flexDirection": "row",
+            "alignItems": "baseline", "fontSize": 12 } }, "children": [
+            { "type": "text", "children": ["Pay"], "properties": { "id": "text",
+                "style": { "alignSelf": "baseline" } } },
+            { "type": "svg", "children": [], "properties": { "id": "box", "src": square,
+                "inlineMiddle": true,
+                "style": { "width": 30, "height": 30, "alignSelf": "baseline" } } },
+        ] });
+        let pages = frames_by_id(&one_page(json!({}), json!([row])));
+        let (text, square) = (&pages[0]["text"], &pages[0]["box"]);
+        let baseline = text.top + face.inline_baseline(12.0, None);
+        let middle = square.top + 15.0;
+        let expected = baseline - face.x_height(12.0) / 2.0;
+        assert!((middle - expected).abs() < 0.01, "{middle} {expected}");
+    }
+
+    #[test]
+    fn a_field_with_inline_baseline_keeps_the_room_below_the_baseline() {
+        use crate::fonts::{Family, fonts};
+
+        let catalog = fonts();
+        let (face, _) = catalog.resolve(Family::HELVETICA, 400.0, false);
+        let descent = catalog.face(face).inline_descent(12.0, None);
+        for (flag, below) in [(false, 0.0), (true, descent)] {
+            let field = json!({ "type": "field", "children": [], "properties": {
+                "kind": "multiline", "label": "Notes",
+                "name": "notes", "inlineBaseline": flag,
+                "style": { "width": 120, "height": 30 } } });
+            let view = json!({ "type": "view", "properties": { "style": { "fontSize": 12 } },
+                "children": [field] });
+            let pages = frames_by_id(&one_page(json!({}), json!([view])));
+            let margin = pages[0]["field:notes"].margin_bottom();
+            assert!((margin - below).abs() < 0.01, "{flag} {margin}");
+        }
+    }
+
+    #[test]
+    fn balanced_columns_take_an_even_share_with_even_column_share() {
+        // Four lines 20 points tall with 10-point margins: 130 points with the margins at the
+        // ends, which two columns share out as 65 each; the first column holds two lines, 60
+        // points of them.
+        for (even, expected) in [(false, 60.0), (true, 65.0)] {
+            let texts: Vec<serde_json::Value> = (0..4)
+                .map(|line| {
+                    json!({ "type": "text", "children": [format!("Line {line}")],
+                        "properties": { "style": { "fontSize": 10, "lineHeight": 2,
+                            "marginTop": 10, "marginBottom": 10 } } })
+                })
+                .collect();
+            let view = json!({ "type": "view", "properties": { "id": "columns",
+                "columns": { "count": 2 } }, "children": texts });
+            let pages = frames_by_id(&one_page(json!({ "evenColumnShare": even }), json!([view])));
+            let height = pages[0]["columns"].height;
+            assert!((height - expected).abs() < 0.1, "{even} {height}");
+        }
+    }
+
+    #[test]
+    fn a_wrapping_flex_line_pushed_to_the_next_page_keeps_what_its_margin_had_left() {
+        // Lines of two items 32.7 points apart, after 20 points: the margin of the line that
+        // the page cuts starts 4.6 points above its foot. Chromium starts its items as far below
+        // the top of the next page as they were below the foot, and the lines after it that much
+        // further down again; the margin is otherwise dropped.
+        let tops = |split: bool| {
+            let items: Vec<serde_json::Value> = (0..80)
+                .map(|item| {
+                    json!({ "type": "text", "children": [format!("Item {item}")],
+                        "properties": { "id": format!("item{item}"), "style": { "width": "45%",
+                            "fontSize": 10.5, "lineHeight": 1.4,
+                            "marginTop": 9, "marginBottom": 9 } } })
+                })
+                .collect();
+            let spacer = json!({ "type": "view", "children": [],
+                "properties": { "style": { "height": 20 } } });
+            let row = json!({ "type": "view", "properties": { "style": { "flexDirection": "row",
+                "flexWrap": "wrap" } }, "children": items });
+            let pages =
+                frames_by_id(&one_page(json!({ "splitFlexMargins": split }), json!([spacer, row])));
+            let first = (0..80).find(|item| pages[1].contains_key(&format!("item{item}")));
+            let first = first.expect("an item on the second page");
+            let item = &pages[1][&format!("item{first}")];
+            (item.top, pages[1][&format!("item{}", first + 2)].top, item.height)
+        };
+        let (top, _, _) = tops(false);
+        assert!(top.abs() < 0.01, "{top}");
+        let (top, next, height) = tops(true);
+        assert!((top - 4.61).abs() < 0.01, "{top}");
+        // The next line's items: below the first's, its margins and the 4.61 points again.
+        let expected = top + height + 9.0 + 9.0 + top;
+        assert!((next - expected).abs() < 0.01, "{next} {expected}");
+    }
+
     /// The top of the first child that flows on the second page, inside a view of 60 children
     /// 20 points tall with 10-point margins, laid out with `display`.
     fn first_top_on_the_next_page(display: &str) -> f32 {

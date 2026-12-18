@@ -167,6 +167,7 @@ def field(
     value: str | bool | None = None,
     read_only: bool | None = None,
     required: bool | None = None,
+    inline_baseline: bool | None = None,
 ) -> FieldNode:
     """Places an interactive field on a page. Give its style a width and height in points."""
     properties: FieldProperties = {"kind": kind, "name": name, "label": label, "style": style}
@@ -176,6 +177,8 @@ def field(
         properties["readOnly"] = read_only
     if required is not None:
         properties["required"] = required
+    if inline_baseline is not None:
+        properties["inlineBaseline"] = inline_baseline
     return {"type": "field", "properties": properties, "children": []}
 
 
@@ -266,6 +269,7 @@ def text(
     footnote_call: str | None = None,
     footnote_block: bool | None = None,
     endnote_reference: bool | None = None,
+    inline_middle: bool | None = None,
 ) -> TextNode:
     """A paragraph. Strings are its text; nested text nodes are spans with their own style.
 
@@ -293,6 +297,8 @@ def text(
         properties["footnoteBlock"] = footnote_block
     if endnote_reference is not None:
         properties["endnoteReference"] = endnote_reference
+    if inline_middle is not None:
+        properties["inlineMiddle"] = inline_middle
     if href is not None:
         properties["href"] = href
     if keep_together is not None:
@@ -322,6 +328,7 @@ def image(
     inline_baseline: bool | None = None,
     href: str | None = None,
     break_side: PageSide | None = None,
+    inline_middle: bool | None = None,
 ) -> ImageNode:
     """A PNG or JPEG image, never split across pages.
 
@@ -336,6 +343,8 @@ def image(
         properties["href"] = href
     if inline_baseline is not None:
         properties["inlineBaseline"] = inline_baseline
+    if inline_middle is not None:
+        properties["inlineMiddle"] = inline_middle
     _set_block_properties(
         properties, style, fixed, hide_on_first_page, wrap, break_, keep_with_next, role, alt, id
     )
@@ -394,6 +403,7 @@ def svg(
     id: str | None = None,
     href: str | None = None,
     break_side: PageSide | None = None,
+    inline_middle: bool | None = None,
 ) -> SvgNode:
     """Inline SVG markup, kept as vectors in the PDF.
 
@@ -409,6 +419,8 @@ def svg(
         properties["breakSide"] = break_side
     if href is not None:
         properties["href"] = href
+    if inline_middle is not None:
+        properties["inlineMiddle"] = inline_middle
     _set_block_properties(
         properties, style, fixed, hide_on_first_page, wrap, break_, keep_with_next, role, alt, id
     )

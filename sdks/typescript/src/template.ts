@@ -62,6 +62,7 @@ const PROPERTIES: Record<Kind, readonly string[]> = {
     "lineMetrics",
     "splitMinHeight",
     "splitFlexMargins",
+    "evenColumnShare",
   ],
   page: ["size", "style", "pageReset", "pageGeometry"],
   view: [
@@ -85,6 +86,7 @@ const PROPERTIES: Record<Kind, readonly string[]> = {
   text: [
     ...BOX_KEYS,
     ...TAGGED_BLOCK_KEYS,
+    "inlineMiddle",
     "pageNumberText",
     "href",
     "floatExclusion",
@@ -100,7 +102,7 @@ const PROPERTIES: Record<Kind, readonly string[]> = {
     "sharedColumn",
     "columnWidth",
   ],
-  image: [...BOX_KEYS, "src", "inlineBaseline", "href"],
+  image: [...BOX_KEYS, "src", "inlineBaseline", "inlineMiddle", "href"],
   barcode: [...BOX_KEYS, "format", "value", "errorCorrection", "columns"],
   chart: [
     "kind",
@@ -136,6 +138,8 @@ const BOOLEAN_KEYS: ReadonlySet<string> = new Set([
   "shrinkToFit",
   "splitMinHeight",
   "splitFlexMargins",
+  "evenColumnShare",
+  "inlineMiddle",
   "pageMargin",
   "sharedColumns",
   "autoTableColumns",
