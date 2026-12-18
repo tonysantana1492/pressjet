@@ -341,8 +341,9 @@ class DocumentProperties(TypedDict, total=False):
     or those rounded to whole CSS pixels, as Chromium sets lines (``pixel``). ``pixel`` also
     allows a line break after a hyphen between a letter or digit and a digit, as Chromium does."""
     splitMinHeight: bool
-    """Count a view's ``minHeight`` once over the pages it spans, as Chromium counts
-    ``min-height``: the part after a page break keeps only what the parts before it left."""
+    """Count the ``minHeight`` of a view or a text once over the pages it spans, as Chromium
+    counts ``min-height``: the part after a page break keeps only what the parts before it
+    left."""
     splitFlexMargins: bool
     """Split a flex item's margin at a page break, as Chromium does: the part above the break stays
     on the page and the rest starts the next one. Without it, the margin is dropped."""

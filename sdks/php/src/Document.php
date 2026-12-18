@@ -43,8 +43,9 @@ final class Document extends Node
      *                                 metrics rounded to whole CSS pixels, as in Chromium, and
      *                                 a line break allowed after a hyphen between a letter or
      *                                 digit and a digit, as Chromium does), and
-     *                                 `splitMinHeight` (a view's `minHeight` counted once over
-     *                                 the pages it spans, as Chromium counts `min-height`), and
+     *                                 `splitMinHeight` (the `minHeight` of a view or a text
+     *                                 counted once over the pages it spans, as Chromium
+     *                                 counts `min-height`), and
      *                                 `splitFlexMargins` (a flex item's margin at a page break
      *                                 split, as Chromium splits it, not dropped).
      * @param iterable<mixed> $pages {@see Page} nodes; nested lists are flattened.
