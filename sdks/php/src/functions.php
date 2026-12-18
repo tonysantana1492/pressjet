@@ -46,6 +46,7 @@ namespace Pressjet;
  *     lineMetrics?: 'font'|'pixel',
  *     splitMinHeight?: bool,
  *     splitFlexMargins?: bool,
+ *     evenColumnShare?: bool,
  * } $properties `lang` is a language tag such as `en` or `es-MX` (needed for PDF/UA-1);
  *              `hyphenationExceptions` lists words `hyphens: "auto"` breaks only where a `-`
  *              marks them, such as `Press-jet`;
@@ -62,7 +63,8 @@ namespace Pressjet;
  *              a digit, as Chromium does). `splitMinHeight` counts the `minHeight` of a view
  *              or a text once over the pages it spans, as Chromium counts `min-height`. `splitFlexMargins`
  *              splits a flex item's margin at a page break, as Chromium does, where it is
- *              otherwise dropped.
+ *              otherwise dropped. `evenColumnShare` makes balanced columns an even share of
+ *              their content tall when it fits, as Chromium balances them.
  * @param Page|iterable<mixed>|null|false ...$pages
  */
 function document(array $properties, mixed ...$pages): Document
@@ -210,6 +212,7 @@ function page(array $properties, mixed ...$children): Page
  *     multiple?: bool,
  *     tabIndex?: int,
  *     break?: bool|'page',
+ *     inlineBaseline?: bool,
  *     appearance?: array{
  *         fontSize?: int|float,
  *         borderWidth?: int|float,
@@ -518,10 +521,12 @@ function view(array $properties, mixed ...$children): View
  *     headers?: list<string>|null,
  *     alt?: string|null,
  *     id?: string|null,
+ *     inlineMiddle?: bool|null,
  * } $properties `keepWithNext` allows no page break before the next node, `keepTogether`
  *              keeps a paragraph that fits on one page. `columnSpan: 'all'` makes it span the
  *              columns of the view it is in. `role`, `level`, `alt` and `id` work
- *              as on {@see view()}.
+ *              as on {@see view()}. `inlineMiddle` sits it on the baseline with its middle
+ *              half the parent font's x-height above it, as `vertical-align: middle` does.
  * @param string|int|float|Text|Image|iterable<mixed>|null|false ...$children
  */
 function text(array $properties, mixed ...$children): Text
@@ -660,6 +665,7 @@ function image(
     ?bool $inlineBaseline = null,
     ?string $href = null,
     ?string $breakSide = null,
+    ?bool $inlineMiddle = null,
 ): Image {
     return new Image(
         src: $src,
@@ -676,6 +682,7 @@ function image(
         hideOnFirstPage: $hideOnFirstPage,
         inlineBaseline: $inlineBaseline,
         href: $href,
+        inlineMiddle: $inlineMiddle,
     );
 }
 
@@ -971,6 +978,7 @@ function svg(
     ?bool $hideOnFirstPage = null,
     ?string $href = null,
     ?string $breakSide = null,
+    ?bool $inlineMiddle = null,
 ): Svg {
     return new Svg(
         src: $src,
@@ -985,6 +993,7 @@ function svg(
         id: $id,
         hideOnFirstPage: $hideOnFirstPage,
         href: $href,
+        inlineMiddle: $inlineMiddle,
     );
 }
 

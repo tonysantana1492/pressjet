@@ -148,6 +148,23 @@ All notable changes are listed here. The format follows
 
 ### Fixed
 
+- HTML lines of text beside inline images and inline-blocks line up as in Chromium: on the
+  baselines of their texts, a `vertical-align: middle` box centred half the x-height above the
+  baseline, a `top` box at the top of the line, and the space beside a box as wide as a space of
+  the text's font. A badge with padding, a middle-aligned icon and a top-aligned image moved the
+  text beside them by up to 13 pt. In the native format, `alignSelf: "baseline"` on a text now
+  lines it up on its first line's baseline, and the new `inlineMiddle` places a text, image or
+  svg as `vertical-align: middle` does.
+- A text area in an HTML line keeps the room below the baseline under it, as in Chromium, through
+  `inlineBaseline`, which a `field` now accepts; the lines after it sat 4 pt too high.
+- HTML columns are balanced as Chromium balances them, each an even share of the content with
+  the margins at its ends when it fits, through the new document property `evenColumnShare`,
+  which the HTML compiler sets: what followed balanced columns sat up to 4 pt too high.
+- A line of an HTML wrapping flex row that a page break moves to the next page starts as far
+  down it as Chromium starts it, and the lines after it follow it as in Chromium. Only with
+  `splitFlexMargins`, which the HTML compiler sets.
+- The `width` of an HTML table holds its borders, as Chromium's tables are
+  `box-sizing: border-box`: a nested table with a border was 2 px wider than in a browser.
 - A text with a set height that a page break divides takes all the room to the break on its
   first page, as a view already did, and only the rest of its height goes on: before, the
   next page got its height less only the lines that stayed, and everything after it came up

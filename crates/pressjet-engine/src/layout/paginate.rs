@@ -42,7 +42,7 @@ use crate::layout::engine::{ChildScan, Reach, foot_start, layout_page, layout_re
 use crate::layout::grid::GridCut;
 use crate::layout::style::{
     Align, BOTTOM, BOTTOM_LEFT, BOTTOM_RIGHT, Display, LEFT, Length, RIGHT, Style, TOP, TOP_LEFT,
-    TOP_RIGHT,
+    TOP_RIGHT, Wrap,
 };
 use crate::layout::tree::{Kind, Node, PageSource, Renumbered, no_bands};
 
@@ -2233,7 +2233,13 @@ fn cut_view(mut node: Node, available: f32, plan: Plan) -> (Node, Node) {
 /// does.
 fn split_flex_margin(column: &mut Node, available: f32, cut: bool, scan: &mut ChildScan) {
     let style = &column.style;
-    if !style.split_flex_margins || style.display != Display::Flex || style.is_row() {
+    if !style.split_flex_margins || style.display != Display::Flex {
+        return;
+    }
+    if style.is_row() {
+        if style.wrap == Wrap::Multiple && !cut {
+            split_line_margin(column, available, scan);
+        }
         return;
     }
     let parent = column.style.clone();
@@ -2261,6 +2267,29 @@ fn split_flex_margin(column: &mut Node, available: f32, cut: bool, scan: &mut Ch
     }
     first.measured = false;
     scan.restack(before, ChildScan::counts(first, &parent));
+}
+
+/// Gives the items of the first line of the part of a wrapping flex row that moves on whole what
+/// is left below the cut `available` points under the row's top, as Chromium places a line it
+/// pushes to the next page: each item as far down that page as it was below the cut, or at the
+/// top, and the lines after it that much further down again.
+fn split_line_margin(row: &mut Node, available: f32, scan: &mut ChildScan) {
+    let parent = row.style.clone();
+    let mut flowing = row.children.iter_mut().filter(|child| flows(child)).peekable();
+    let Some(first) = flowing.peek() else { return };
+    if starts_with_forced_break(first) {
+        return;
+    }
+    let line_end = first.frame.top + first.frame.height;
+    for item in flowing.take_while(|item| item.frame.top < line_end) {
+        let Length::Points(below) = item.style.margin[BOTTOM] else { continue };
+        let before = ChildScan::counts(item, &parent);
+        let down = (item.frame.top - available).max(0.0);
+        item.style.margin[TOP] = Length::Points(down);
+        item.style.margin[BOTTOM] = Length::Points(below + down);
+        item.measured = false;
+        scan.restack(before, ChildScan::counts(item, &parent));
+    }
 }
 
 /// Takes back what [`lift_to_floors`] added to an item's top margin.

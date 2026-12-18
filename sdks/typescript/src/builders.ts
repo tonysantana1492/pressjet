@@ -71,6 +71,8 @@ export interface ImageOptions extends BoxOptions {
   href?: string | undefined;
   /** Reserve the parent font's descent after this inline image. */
   inlineBaseline?: boolean | undefined;
+  /** On the baseline, sit with its middle half the parent font's x-height above the parent's baseline. */
+  inlineMiddle?: boolean | undefined;
   /** Bytes, base64 or a `data:` URL. Bytes are sent as standard padded base64. */
   src: BinaryInput;
 }
@@ -93,6 +95,8 @@ export interface SvgOptions extends BoxOptions {
   href?: string | undefined;
   /** SVG markup, up to 128 KB, in the SVG namespace with a viewBox or dimensions. */
   src: string;
+  /** On the baseline, sit with its middle half the parent font's x-height above the parent's baseline. */
+  inlineMiddle?: boolean | undefined;
 }
 
 /** Options of {@link table}. */
@@ -236,6 +240,7 @@ export function text(options: TextOptions = {}, ...children: readonly Children<T
   if (options.footnoteCall !== undefined) properties.footnoteCall = options.footnoteCall;
   if (options.footnoteBlock !== undefined) properties.footnoteBlock = options.footnoteBlock;
   if (options.endnoteReference !== undefined) properties.endnoteReference = options.endnoteReference;
+  if (options.inlineMiddle !== undefined) properties.inlineMiddle = options.inlineMiddle;
   if (options.href !== undefined) properties.href = options.href;
   if (options.floatExclusion !== undefined) properties.floatExclusion = options.floatExclusion;
   return { type: "text", properties, children: inline };
@@ -245,6 +250,7 @@ export function text(options: TextOptions = {}, ...children: readonly Children<T
 export function image(options: ImageOptions): ImageNode {
   const properties: ImageProperties = { src: toBase64Input(options.src), ...boxProperties(options) };
   if (options.inlineBaseline !== undefined) properties.inlineBaseline = options.inlineBaseline;
+  if (options.inlineMiddle !== undefined) properties.inlineMiddle = options.inlineMiddle;
   if (options.href !== undefined) properties.href = options.href;
   return {
     type: "image",
@@ -272,6 +278,7 @@ export function barcode(options: BarcodeOptions): BarcodeNode {
 export function svg(options: SvgOptions): SvgNode {
   const properties: SvgProperties = { src: options.src, ...boxProperties(options) };
   if (options.href !== undefined) properties.href = options.href;
+  if (options.inlineMiddle !== undefined) properties.inlineMiddle = options.inlineMiddle;
   return { type: "svg", properties, children: [] };
 }
 

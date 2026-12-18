@@ -196,6 +196,9 @@ pub struct Face {
     pub font: Font,
     pub units_per_em: f32,
     inline_metrics: (f32, f32),
+    /// The height of its lowercase letters, a fraction of the em: the OS/2 table's, or half the
+    /// em in a face without one.
+    x_height: f32,
     /// Distances from the baseline as fractions of the font size; the descent is negative.
     pub ascent: f32,
     pub descent: f32,
@@ -355,6 +358,28 @@ impl Face {
         below.max(0.0) * CSS_PIXEL
     }
 
+    /// How far below the top of a line in this face its baseline is, in points, as Chromium
+    /// places it: the other side of [`Self::inline_descent`].
+    pub fn inline_baseline(&self, size: f32, line_height: Option<f32>) -> f32 {
+        const CSS_PIXEL: f32 = 0.75;
+        let (ascent, descent) = self.inline_metrics;
+        let scale = size / (self.units_per_em * CSS_PIXEL);
+        let ascent = (ascent * scale).ceil();
+        let descent = (-descent * scale).ceil();
+
+        let above = match line_height {
+            Some(height) => ((height / CSS_PIXEL + ascent - descent) / 2.0).floor(),
+            None => ascent,
+        };
+
+        above.max(0.0) * CSS_PIXEL
+    }
+
+    /// The height of the face's lowercase letters at `size`, in points.
+    pub fn x_height(&self, size: f32) -> f32 {
+        self.x_height * size
+    }
+
     /// Whether the face has a glyph for the character.
     pub fn covers(&self, character: char) -> bool {
         match self.ascii.get(character as usize) {
@@ -389,6 +414,11 @@ impl Face {
         // As Skia over FreeType: hhea unless OS/2 asks for its typographic metrics. FreeType
         // itself falls back to the typographic metrics when hhea's are both zero.
         let os2 = font.os2().ok();
+        let x_height = os2
+            .as_ref()
+            .and_then(|os2| os2.sx_height())
+            .filter(|height| *height > 0)
+            .map_or(0.5, |height| f32::from(height) / units_per_em);
         let typographic = os2.as_ref().map(|os2| {
             (
                 f32::from(os2.s_typo_ascender()),
@@ -446,6 +476,7 @@ impl Face {
             font,
             units_per_em,
             inline_metrics: (ascender, descender),
+            x_height,
             ascent,
             descent,
             line_gap,

@@ -431,6 +431,10 @@ pub struct Style {
     /// otherwise dropped as in block flow. From the document's `splitFlexMargins`, set on the
     /// root and inherited.
     pub split_flex_margins: bool,
+    /// Whether balanced columns are as tall as an even share of their content whenever it fits
+    /// them, as Chromium makes them, instead of as tall as the tallest column the share leaves.
+    /// From the document's `evenColumnShare`, set on the root and inherited.
+    pub even_column_share: bool,
 }
 
 impl Default for Style {
@@ -502,6 +506,7 @@ impl Default for Style {
             pixel_metrics: false,
             split_min_height: false,
             split_flex_margins: false,
+            even_column_share: false,
         }
     }
 }
@@ -1156,6 +1161,7 @@ impl Style {
         self.pixel_metrics |= parent.pixel_metrics;
         self.split_min_height |= parent.split_min_height;
         self.split_flex_margins |= parent.split_flex_margins;
+        self.even_column_share |= parent.even_column_share;
     }
 
     /// The lines a text in this style keeps; `None` when `maxLines` is not set, whatever

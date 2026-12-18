@@ -2739,6 +2739,7 @@ impl<'a> Context<'a> {
         let align = match computed.get("vertical-align") {
             Some("top" | "text-top") => "flex-start",
             Some("middle") => "center",
+            None | Some("baseline") => "baseline",
             _ => "flex-end",
         };
         let (mut value, _) = self.block(index)?;
@@ -2879,23 +2880,34 @@ impl<'a> Context<'a> {
             let mut pieces: Vec<Value> = Vec::new();
             let mut text: Vec<Inline> = Vec::new();
 
-            // A space between text and a box in the line is kept as a margin on the box, since
-            // each piece of text is trimmed at its ends.
+            // A space between text and a box in the line goes on the text as a no-break space,
+            // so it is as wide as the font's, since each piece of text is trimmed at its ends; a
+            // space between two boxes is kept as a margin on the first.
             let space = self.computed[parent].font_size * 0.28;
-            // Whether the space since the last box is already its right margin.
+            // Whether the space since the last box is already placed after it.
             let mut spaced = false;
             let mut last_box: Option<usize> = None;
+            // A box whose space after it waits for the text after it.
+            let mut waiting: Option<usize> = None;
 
             for item in flatten_images(items) {
                 match item {
                     Inline::Image(mut image) => {
                         let ends_with_space = ends_with_space(&text);
+                        let before = pieces.len();
                         self.flush(parent, &mut text, &mut pieces);
-                        if ends_with_space && !spaced {
-                            set_style(
-                                &mut image,
-                                Map::from_iter([("marginLeft".into(), json!(round(space)))]),
-                            );
+                        let flushed = pieces.len() > before;
+                        if let Some(index) = waiting.take()
+                            && !(flushed && space_at(&mut pieces[before], false))
+                        {
+                            set_margin(&mut pieces[index], "marginRight", space);
+                        }
+                        if ends_with_space
+                            && !spaced
+                            && !(flushed
+                                && pieces.last_mut().is_some_and(|last| space_at(last, true)))
+                        {
+                            set_margin(&mut image, "marginLeft", space);
                         }
                         spaced = false;
                         pieces.push(image);
@@ -2906,10 +2918,7 @@ impl<'a> Context<'a> {
                             && let Some(index) = last_box.take()
                             && starts_with_space(&other)
                         {
-                            set_style(
-                                &mut pieces[index],
-                                Map::from_iter([("marginRight".into(), json!(round(space)))]),
-                            );
+                            waiting = Some(index);
                             spaced = true;
                         }
                         spaced &= matches!(
@@ -2921,21 +2930,41 @@ impl<'a> Context<'a> {
                 }
             }
 
+            let before = pieces.len();
             self.flush(parent, &mut text, &mut pieces);
+            if let Some(index) = waiting.take()
+                && !(pieces.len() > before && space_at(&mut pieces[before], false))
+            {
+                set_margin(&mut pieces[index], "marginRight", space);
+            }
 
             if !pieces.is_empty() {
                 // Images in a line: the pieces sit side by side on their baseline, as inline boxes.
+                // When every box is a text or an image, whose baselines the engine knows, the
+                // line is aligned on them, as CSS lines up an inline formatting context. A box
+                // with blocks inside sits on the bottom of the line, which its text then keeps to,
+                // and so does a box set at the bottom (`vertical-align: bottom`), beside which
+                // Chromium puts the text at the bottom of the line too.
+                let on_baselines = pieces.iter().all(|piece| {
+                    matches!(piece["type"].as_str(), Some("text" | "image" | "svg"))
+                        && piece["properties"]["style"]["alignSelf"] != "flex-end"
+                });
                 let mut style: Map<String, Value> = [
                     ("flexDirection".to_owned(), json!("row")),
                     ("flexWrap".to_owned(), json!("wrap")),
-                    ("alignItems".to_owned(), json!("flex-end")),
+                    (
+                        "alignItems".to_owned(),
+                        json!(if on_baselines { "baseline" } else { "flex-end" }),
+                    ),
                 ]
                 .into_iter()
                 .collect();
-                // An inline-block sits on the baseline of its text, and its bottom margin hangs
-                // below the line instead of lifting the text beside it: the deepest one is kept
-                // under the line.
-                if pieces.len() > 1 {
+                for piece in &mut pieces {
+                    align_in_line(piece, on_baselines);
+                }
+                // On the bottom of the line, an inline-block's bottom margin hangs below the line
+                // instead of lifting the text beside it: the deepest one is kept under the line.
+                if !on_baselines && pieces.len() > 1 {
                     let mut hanging = 0.0_f64;
                     for piece in &mut pieces {
                         if piece["type"] == "image" {
@@ -3207,10 +3236,19 @@ impl<'a> Context<'a> {
         let style = self.style_of(index);
         let baseline =
             matches!(style.get("vertical-align"), None | Some("baseline")) && is_in_flow(style);
+        let align = match style.get("vertical-align") {
+            _ if baseline => None,
+            Some("top" | "text-top") => Some("flex-start"),
+            Some("middle") => Some("center"),
+            _ => Some("flex-end"),
+        };
         let mut image = self.image(index)?;
         // A native svg node keeps to the bottom of its line.
         if baseline && image["type"] == "image" {
             set_property(&mut image, "inlineBaseline", json!(true));
+        }
+        if let Some(align) = align {
+            set_style(&mut image, Map::from_iter([("alignSelf".into(), json!(align))]));
         }
         self.mark(index, &mut image);
         Some(image)
@@ -3356,6 +3394,15 @@ impl<'a> Context<'a> {
             }
             style.entry("maxWidth").or_insert_with(|| json!("100%"));
             style.entry("minWidth").or_insert(json!(12.0));
+        }
+        // A text area in a line has its baseline at its bottom, in Chromium, and the line goes
+        // on below it as far as its text does.
+        if kind == "multiline"
+            && is_in_flow(computed)
+            && matches!(computed.get("display"), None | Some("inline" | "inline-block"))
+            && matches!(computed.get("vertical-align"), None | Some("baseline"))
+        {
+            properties.insert("inlineBaseline".into(), Value::Bool(true));
         }
         properties.insert("name".into(), Value::from(name));
         properties.insert("label".into(), Value::from(label));
@@ -5946,6 +5993,55 @@ fn ends_with_space(run: &[Inline]) -> bool {
         Some(Inline::Span { children, .. }) => ends_with_space(children),
         _ => false,
     }
+}
+
+/// Puts a no-break space at the end (or the start) of a text node, as wide as its font's
+/// space. Returns false for a node that holds no text of its own.
+fn space_at(piece: &mut Value, end: bool) -> bool {
+    if piece["type"] != "text" {
+        return false;
+    }
+    let Some(children) = piece.get_mut("children").and_then(Value::as_array_mut) else {
+        return false;
+    };
+    if children.is_empty() {
+        return false;
+    }
+    let edge = if end { children.len() - 1 } else { 0 };
+    match &mut children[edge] {
+        Value::String(text) if end => text.push('\u{a0}'),
+        Value::String(text) => text.insert(0, '\u{a0}'),
+        _ if end => children.push(json!("\u{a0}")),
+        _ => children.insert(0, json!("\u{a0}")),
+    }
+    true
+}
+
+/// Sets how a piece of a line of text and boxes is aligned in it. On baselines, its text and
+/// the boxes on the baseline keep to it, and a box with `vertical-align: middle` (`center`)
+/// sits with its middle above it by half the x-height (`inlineMiddle`). On the bottom of the
+/// line, a box on the baseline keeps to the bottom.
+fn align_in_line(piece: &mut Value, on_baselines: bool) {
+    let align = piece["properties"]["style"]["alignSelf"].as_str().map(str::to_owned);
+    let text = piece["type"] == "text";
+    match (align.as_deref(), on_baselines) {
+        (None, true) if text => {
+            set_style(piece, Map::from_iter([("alignSelf".into(), json!("baseline"))]))
+        }
+        (Some("center"), true) => {
+            set_style(piece, Map::from_iter([("alignSelf".into(), json!("baseline"))]));
+            set_property(piece, "inlineMiddle", json!(true));
+        }
+        (Some("baseline"), false) => {
+            set_style(piece, Map::from_iter([("alignSelf".into(), json!("flex-end"))]));
+        }
+        _ => {}
+    }
+}
+
+/// Sets a margin of a box in a line.
+fn set_margin(piece: &mut Value, side: &str, points: f32) {
+    set_style(piece, Map::from_iter([(side.to_owned(), json!(round(points)))]));
 }
 
 /// Whether a piece of inline content starts with collapsible space.

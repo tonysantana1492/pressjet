@@ -423,6 +423,8 @@ export interface DocumentProperties {
   splitMinHeight?: boolean;
   /** Split a flex item's margin at a page break, as Chromium does: the part above the break stays on the page and the rest starts the next one. Without it, the margin is dropped. */
   splitFlexMargins?: boolean;
+  /** Make balanced columns as tall as an even share of their content, with the margins at its ends, whenever it fits them, as Chromium balances columns. Without it, they are as tall as the tallest column that share leaves. */
+  evenColumnShare?: boolean;
   /**
    * Words `hyphens: "auto"` breaks only where a `-` marks them, such as `Press-jet`; a word without
    * one is never broken. Up to 256 words of letters, each once.
@@ -586,6 +588,8 @@ export interface TextProperties extends TaggedBlockProperties {
   href?: string;
   /** Replaces the children with this template; `{pageNumber}` and `{totalPages}` are filled in. */
   pageNumberText?: string;
+  /** On the baseline, sit with its middle half the parent font's x-height above the parent's baseline, as CSS `vertical-align: middle` places an inline box. */
+  inlineMiddle?: boolean;
 }
 
 /** Properties of an {@link ImageNode}. */
@@ -594,6 +598,8 @@ export interface ImageProperties extends BoxProperties {
   href?: string;
   /** Reserve the parent font's descent after this inline image. */
   inlineBaseline?: boolean;
+  /** On the baseline, sit with its middle half the parent font's x-height above the parent's baseline, as CSS `vertical-align: middle` places an inline box. */
+  inlineMiddle?: boolean;
   /** PNG or JPEG bytes as base64, or a `data:` URL. Never fetched from a network. */
   src: string;
 }
@@ -604,6 +610,8 @@ export interface SvgProperties extends BoxProperties {
   href?: string;
   /** SVG markup, up to 128 KB, in the SVG namespace with a viewBox or dimensions. */
   src: string;
+  /** On the baseline, sit with its middle half the parent font's x-height above the parent's baseline, as CSS `vertical-align: middle` places an inline box. */
+  inlineMiddle?: boolean;
 }
 
 /** Properties of a {@link BarcodeNode}. */
@@ -764,6 +772,8 @@ export interface FieldNode {
     placeholder?: string;
     /** The placeholder's RGB colour, 0 to 1 each; grey (#757575) when omitted. */
     placeholderColor?: readonly [number, number, number];
+    /** Reserve the parent font's descent under the field, as Chromium does under a text area in a line of text. */
+    inlineBaseline?: boolean;
     style: Style & { width: number; height: number };
   } & (
     | { kind: "text"; value?: string }

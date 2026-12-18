@@ -749,7 +749,12 @@
             "splitFlexMargins": {
               "type": "boolean",
               "default": false,
-              "description": "A flex item's margin at a page break is split, as Chromium splits it: the part above the break stays on the page and the rest starts the next one, and the items of the part of a column on a page are not shrunk to fit it. Without it, margins at an unforced break are dropped as in block flow."
+              "description": "A flex item's margin at a page break is split, as Chromium splits it: the part above the break stays on the page and the rest starts the next one, and the items of the part of a column on a page are not shrunk to fit it. A line of a wrapping row that moves on whole starts as far down the next page as its items were below the break, and the lines after it that much further down again. Without it, margins at an unforced break are dropped as in block flow."
+            },
+            "evenColumnShare": {
+              "type": "boolean",
+              "default": false,
+              "description": "Balanced columns are as tall as an even share of their content, with the margins at its ends, whenever the content fits them, as Chromium balances columns. Without it, they are as tall as the tallest column that share leaves."
             },
             "splitMinHeight": {
               "type": "boolean",
@@ -1018,6 +1023,11 @@
               "type": "integer",
               "minimum": 1,
               "maximum": 65535
+            },
+            "inlineBaseline": {
+              "type": "boolean",
+              "default": false,
+              "description": "Reserve the space below the parent font's baseline under this field, as Chromium does under a text area in a line, whose baseline is its bottom."
             },
             "break": {
               "enum": [true, false, "page"]
@@ -1635,6 +1645,11 @@
               "pattern": "^(https?://[!-~]+|#[A-Za-z0-9_.:-]{1,64})$",
               "description": "An HTTP(S) URL or a named destination. Applies to this text and its nested spans."
             },
+            "inlineMiddle": {
+              "type": "boolean",
+              "default": false,
+              "description": "In a row aligned with alignSelf baseline, sit with its middle half the parent font's x-height above the parent's baseline, as CSS vertical-align: middle places an inline box."
+            },
             "keepWithNext": {
               "type": "boolean",
               "default": false,
@@ -1791,6 +1806,11 @@
               "pattern": "^(https?://[!-~]+|#[A-Za-z0-9_.:-]{1,64})$",
               "description": "An HTTP(S) URL or a named destination for the visible image."
             },
+            "inlineMiddle": {
+              "type": "boolean",
+              "default": false,
+              "description": "In a row aligned with alignSelf baseline, sit with its middle half the parent font's x-height above the parent's baseline, as CSS vertical-align: middle places an inline box."
+            },
             "keepWithNext": {
               "type": "boolean",
               "default": false,
@@ -1895,6 +1915,11 @@
               "type": "boolean",
               "default": false,
               "description": "Reserve the space below the parent font's baseline after this inline image."
+            },
+            "inlineMiddle": {
+              "type": "boolean",
+              "default": false,
+              "description": "In a row aligned with alignSelf baseline, sit with its middle half the parent font's x-height above the parent's baseline, as CSS vertical-align: middle places an inline box."
             },
             "keepWithNext": {
               "type": "boolean",

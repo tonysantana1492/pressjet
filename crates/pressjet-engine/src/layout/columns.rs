@@ -24,7 +24,7 @@ use serde_json::Value;
 
 use super::engine::{ChildScan, Page};
 use super::paginate;
-use super::style::{Border, DEFAULT_FONT_SIZE, Display, LEFT, RIGHT, Style, TOP};
+use super::style::{BOTTOM, Border, DEFAULT_FONT_SIZE, Display, LEFT, RIGHT, Style, TOP};
 use super::tree::{Frame, Kind, Node};
 
 /// The most columns a view has, whether its `count` names them or its `width` fits them.
@@ -319,7 +319,11 @@ pub(super) fn flow_of(view: &mut Node) -> Node {
 
     flow.children = children;
     flow.kind = Kind::View;
-    flow.style = Style { display: Display::Block, ..Style::default() };
+    flow.style = Style {
+        display: Display::Block,
+        even_column_share: view.style.even_column_share,
+        ..Style::default()
+    };
     flow.columns = None;
     plain(&mut flow);
     flow.window_end = flow.children.len();
@@ -829,7 +833,8 @@ fn laid_copy(node: &mut Node) -> Node {
 /// block that may not be cut (`wrap: false`, `keepTogether`, an image) is never taller than
 /// the columns: they grow to hold it, with what stays above it, and to keep the orphans and
 /// widows of their texts. A page with no room for that height fills them, and relaxes the rules
-/// where it has to. The height is that of the tallest column at the height found.
+/// where it has to. The height is that of the tallest column at the height found, or with
+/// `evenColumnShare` the even share itself when the content fits it.
 pub(super) fn balanced_height(content: &Node, count: usize, copies: &Rc<Copies>) -> f32 {
     let total = content.frame.height;
     if count <= 1 || total <= 0.0 {
@@ -852,9 +857,13 @@ pub(super) fn balanced_height(content: &Node, count: usize, copies: &Rc<Copies>)
         })
     };
 
-    let mut low = (total / count as f32).max(tallest).min(total);
+    let even = content.style.even_column_share;
+    // Chromium shares out the content with the margins of its first and last blocks, which
+    // reach out of it.
+    let share = if even { total + outer_margins(content) } else { total } / count as f32;
+    let mut low = share.max(tallest).min(total);
     if let Some(tallest) = fits(low) {
-        return tallest;
+        return if even { low } else { tallest };
     }
 
     let mut high = total;
@@ -874,6 +883,21 @@ pub(super) fn balanced_height(content: &Node, count: usize, copies: &Rc<Copies>)
     }
 
     found.unwrap_or(high)
+}
+
+/// How far the top margin of the first block in laid-out content and the bottom margin of its
+/// last reach out of it.
+fn outer_margins(content: &Node) -> f32 {
+    let mut flow = content
+        .children
+        .iter()
+        .filter(|child| !child.style.absolute && !child.is_fixed() && !child.is_place_holder());
+    let Some(first) = flow.next() else { return 0.0 };
+    let last = flow.next_back().unwrap_or(first);
+    let above = (first.frame.margin[TOP] - first.frame.top).max(0.0);
+    let below = last.frame.top + last.frame.height + last.frame.margin[BOTTOM];
+
+    above + (below - content.frame.height).max(0.0)
 }
 
 /// The height of the tallest block in laid-out content, at any depth, that a cut may not divide
