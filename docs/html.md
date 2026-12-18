@@ -220,8 +220,9 @@ transforms and unresolved insets keep the existing local positioning behavior.
 `float: left` and `float: right` compile to the native `float` style, and `clear` to the native
 `clear`: floats stack against their side, drop below one another when they do not fit, and the
 text of every paragraph in the same block formatting context wraps around them line by line, as
-in CSS 2. A float with no width takes its content's width. A float never breaks across pages: one
-that does not fit the room left moves to the next page with the text that follows it. A box with
+in CSS 2. A float with no width takes its content's width. A float that fits a page never breaks
+across pages: one that does not fit the room left moves to the next page with the text that
+follows it. A float taller than a page is cut across pages, as Chromium cuts it. A box with
 `display: flow-root`, or with an `overflow` other than `visible` or `clip` on either axis, starts
 a block formatting context of its own (the native `display: "flow-root"`): it sits beside the
 floats outside it instead of wrapping them, and grows to hold the floats inside it. A clearfix
@@ -399,11 +400,18 @@ up to the room it has. A word wider than the table overflows it, and the page sh
 A table with `rowspan` is sized so too, and its columns line up in every row, also when some
 columns have a stated width; only the part of a table beside a float, which Chromium moves
 below it, has other columns than the part under the float. Rows joined by a `rowspan` stay
-together, so a group of them taller than the page is refused. Other tables (fixed layout, or
-stated column widths without `rowspan`) estimate a shared width from text and declared inline
-image widths or width limits, so their column widths and page breaks can differ from
-Chromium's; a fixed layout with `rowspan` sizes its columns by their content, where Chromium
-makes the columns without a width equal.
+together, so a group of them taller than the page is refused. A `table-layout: fixed` table with a
+width takes its column widths from its `col` elements and its first row, and shares what they
+leave equally among the other columns, as Chromium does; a word wider than its column passes it.
+Other tables (stated column widths without `rowspan`) estimate a shared width from text and
+declared inline image widths or width limits, so their column widths and page breaks can differ
+from Chromium's: Chromium narrows stated widths that do not fit, down to their content, where
+PressJet keeps them.
+
+The old table attributes are read as Chromium reads them, below any author style: `border` (an
+outset border on the table and a one-pixel inset border on each cell), `cellpadding`,
+`cellspacing`, `width` and `height` (pixels or percent), `bgcolor`, and `align` and `valign` on
+rows and cells.
 
 Inline images with baseline alignment reserve space below the line according to the
 containing font and line height. This covers the line spacing of thumbnails next to
@@ -411,7 +419,14 @@ text. Mixed-font baselines, short images, and other vertical alignment modes can
 produce different line geometry.
 
 In quirks mode, PressJet drops adjoining browser-default top margins at the start of
-the body, as Chromium does. Author-supplied top margins and padding still apply.
+the body, as Chromium does, also through list items and when the body has an `overflow`. In a
+flex or grid body the margin is an item's, and stays. Author-supplied top margins and padding
+still apply.
+
+An empty block, and an empty `::before` or `::after` box (`content: ""` with no size, padding,
+border or margin of its own), lets margins collapse through it. A margin or padding on `html`
+is kept around the body. Without an `@page` margin, a page has Chromium's default margins of
+28 pt (1 cm, which Chromium keeps in whole points) on each side.
 
 ## The reference engine
 
@@ -498,7 +513,10 @@ for a blank signature field. Write a `label` with a matching `for` and `id`, or 
 `aria-label` to name a control. Radio widgets use their shared `name` as the group label
 unless they share an explicit `aria-label`. Set `required`, `readonly`, `checked`,
 `selected`, `multiple` and positive `tabindex` as needed. CSS can set widget dimensions
-in points, or as a percentage of the containing block. The PDF carries form values and
+in points, or as a percentage of the containing block. Without them a control has Chromium's
+default size: a text input as wide as its `size` (20 by default) at 8 px a character plus 24 px,
+a textarea as its `cols` and `rows`, a dropdown as its widest option, and a date input 124 px.
+An inline control sits in its line of text, as an inline image does, and keeps its width. The PDF carries form values and
 appearances. Form actions and JavaScript are
 ignored by the renderer. For `pdf-ua-1` and `pdf-ua-2`, keyboard traversal follows the
 logical order of the form in the document. If you supply `tabindex`, use values that
