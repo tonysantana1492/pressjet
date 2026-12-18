@@ -129,6 +129,9 @@ All notable changes are listed here. The format follows
 
 - Layout reads a node's properties faster: a 6,600-line invoice takes 5.4 % fewer processor
   instructions than before the change, with the same PDF bytes.
+- The HTML compiler looks up styles, selectors and elements faster: its maps hash with foldhash
+  instead of the standard library's SipHash. A 500-item HTML invoice takes 14 % fewer processor
+  instructions, a one-item one 5 % fewer, with the same PDF bytes.
 - `keepWithNext` on a `fixed` row now keeps the row with the first row that flows after it: a
   page that would hold only such rows (a table's header) moves the table on, as Chromium moves a
   `<thead>` with its first body row. Before, `keepWithNext` on a `fixed` row had no effect.

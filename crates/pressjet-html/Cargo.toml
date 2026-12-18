@@ -18,6 +18,8 @@ categories = ["rendering", "web-programming"]
 base64.workspace = true
 # The color parser the native style reads colors with, so the compiler writes only colors it reads.
 csscolorparser = "0.9"
+# A fast seeded hasher for the compiler's maps, already in the tree through hashbrown.
+foldhash = "0.2"
 html5ever = "0.40"
 markup5ever_rcdom = "0.40"
 resvg = { version = "0.51", default-features = false }

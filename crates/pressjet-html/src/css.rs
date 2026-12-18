@@ -1,9 +1,9 @@
 //! Style sheets: the at-rules print templates use (`@page` with margin boxes, `@media`,
 //! `@font-face`), the cascade, shorthand expansion and CSS values in points.
 
+use crate::hash::{HashMap, HashMapExt};
 use std::borrow::Cow;
 use std::cell::Cell;
-use std::collections::HashMap;
 use std::rc::Rc;
 
 use simplecss::{Declaration, Element, Rule, Selector, StyleSheet};
@@ -1542,7 +1542,7 @@ mod tests {
         }
     }
 
-    use std::collections::HashMap;
+    use crate::hash::{HashMap, HashMapExt};
 
     use super::{Declared, ElementIndex, Matched, Resolutions, StyleBudget, Variables, expand};
 
@@ -1560,7 +1560,7 @@ mod tests {
     #[test]
     fn each_variable_reference_is_resolved_once_per_scope() {
         let declare = |value: &str| {
-            HashMap::from([(
+            HashMap::from_iter([(
                 "--x".to_owned(),
                 Declared::new(value.to_owned(), (false, 1, [0; 3], 0)),
             )])

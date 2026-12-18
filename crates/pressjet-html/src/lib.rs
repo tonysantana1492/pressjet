@@ -18,6 +18,7 @@ mod diagnostics;
 mod dom;
 mod float;
 mod grid;
+mod hash;
 mod margins;
 mod paged;
 mod paint;
@@ -50,7 +51,7 @@ mod work {
     pub fn add(_: usize) {}
 }
 
-use std::collections::HashMap;
+use crate::hash::{HashMap, HashMapExt};
 use std::time::Instant;
 
 use serde_json::{Map, Value, json};
@@ -223,7 +224,7 @@ impl Recording {
 pub fn compile_with_sources(
     request: &Map<String, Value>,
     families: &[String],
-    image_references: &HashMap<String, String>,
+    image_references: &std::collections::HashMap<String, String>,
     maximum_nodes: Option<usize>,
 ) -> Result<(Compiled, SourceMap), Diagnostics> {
     let mut recording = Recording { since: Instant::now(), map: SourceMap::default() };
@@ -256,14 +257,14 @@ pub fn compile_with_sources(
 /// Compiles an HTML request body into a native request body. `families` names the font
 /// families the renderer has (embedded and installed), to report a family it does not.
 pub fn compile(request: &Map<String, Value>, families: &[String]) -> Result<Compiled, Diagnostics> {
-    compile_with_images(request, families, &HashMap::new())
+    compile_with_images(request, families, &std::collections::HashMap::new())
 }
 
 /// Compiles HTML with image names bound to renderer-owned references.
 pub fn compile_with_images(
     request: &Map<String, Value>,
     families: &[String],
-    image_references: &HashMap<String, String>,
+    image_references: &std::collections::HashMap<String, String>,
 ) -> Result<Compiled, Diagnostics> {
     compile_within(
         request,
@@ -283,7 +284,7 @@ pub fn compile_with_images(
 pub fn compile_with_node_limit(
     request: &Map<String, Value>,
     families: &[String],
-    image_references: &HashMap<String, String>,
+    image_references: &std::collections::HashMap<String, String>,
     maximum_nodes: usize,
 ) -> Result<Compiled, Diagnostics> {
     compile_within(
@@ -303,7 +304,7 @@ pub fn compile_with_node_limit(
 fn compile_within(
     request: &Map<String, Value>,
     families: &[String],
-    image_references: &HashMap<String, String>,
+    image_references: &std::collections::HashMap<String, String>,
     element_limit: usize,
     style_bytes: usize,
     node_limit: usize,
@@ -892,7 +893,7 @@ fn compile_within(
     if let Some(recording) = recording.as_deref_mut() {
         recording.lap("css");
     }
-    let rendered_targets: std::collections::HashSet<_> = before
+    let rendered_targets: crate::hash::HashSet<_> = before
         .iter()
         .chain(&after)
         .filter_map(|value| match value {

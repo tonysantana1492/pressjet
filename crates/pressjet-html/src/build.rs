@@ -2,8 +2,8 @@
 //! inline content become text with nested spans, and lists, tables, grids and page margin boxes
 //! become the views that lay them out the way a browser prints them.
 
+use crate::hash::{HashMap, HashMapExt, HashSet};
 use std::cell::{Cell, OnceCell, RefCell};
-use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
 use serde_json::{Map, Value, json};
@@ -1376,7 +1376,7 @@ pub struct Context<'a> {
     pub computed: &'a [Computed],
     /// Attached images by name, borrowed from the request.
     pub images: &'a HashMap<&'a str, &'a str>,
-    pub image_references: &'a HashMap<String, String>,
+    pub image_references: &'a std::collections::HashMap<String, String>,
     pub diagnostics: &'a mut Diagnostics,
     pub root_size: f32,
     /// Families the renderer has, in lower case, to report a family that is not there.

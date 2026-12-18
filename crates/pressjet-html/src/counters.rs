@@ -1,5 +1,5 @@
 //! Counters created by elements. The engine resolves physical page numbers after pagination.
-use std::collections::{HashMap, HashSet};
+use crate::hash::{HashMap, HashMapExt, HashSet};
 
 use crate::build::Computed;
 use crate::css::{Declared, StyleBudget};

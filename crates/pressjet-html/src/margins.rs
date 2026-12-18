@@ -3,7 +3,7 @@
 //! The engine collapses the margins of siblings but keeps a child's inside its parent, so the
 //! compiler moves a margin that adjoins its parent's onto the parent before it builds the tree.
 
-use std::collections::HashMap;
+use crate::hash::{HashMap, HashMapExt};
 
 use crate::build::{Computed, Generated, is_collapsible_space, is_forced_break, is_in_flow};
 use crate::css::{self, Declared, Length};
