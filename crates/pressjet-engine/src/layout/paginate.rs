@@ -2630,8 +2630,13 @@ fn starts_with_forced_break(node: &Node) -> bool {
 /// Drops the top margins that touch the top of a page an unforced cut started: the first child
 /// of `parent` that flows, and its first descendants while no padding or border separates them
 /// from the cut. A forced break that falls on the cut keeps them, as one that made the cut does.
-/// Reports whether a margin changed.
+/// The items of a grid keep theirs, and so does what is inside them, as in Chromium: a margin
+/// of a grid item is in its row, not between blocks of one flow. Reports whether a margin
+/// changed.
 fn drop_margins_at_cut(parent: &mut Node) -> bool {
+    if parent.style.display == Display::Grid {
+        return false;
+    }
     let Some(first) = parent.children.iter_mut().find(|child| flows(child)) else { return false };
 
     if starts_with_forced_break(first) {

@@ -148,6 +148,10 @@ All notable changes are listed here. The format follows
 
 ### Fixed
 
+- A grid item that a page break moves to the next page keeps its top margin, and so does what
+  is inside it, as in Chromium: everything after the first break in a long grid sat one margin
+  higher than in a browser. Blocks in a column still lose the margin at an unforced break.
+
 - HTML columns with `column-fill: auto` and only a `max-height` put all their content in the
   first column, as Chromium does, instead of balancing it; the margin at the end of the column
   is left out. A `min-` or `max-` width or height is of the content box unless `box-sizing:
