@@ -185,6 +185,83 @@ impl Edge {
     }
 }
 
+/// Writes a percentage top or bottom margin in points where the width it is a share of is known
+/// here: the box is in the block flow of blocks whose widths follow from the page's `width`, as
+/// most of a document's boxes are. Its margin can then collapse with those around it, as in
+/// Chromium; one whose basis is not known stays a percentage, for the layout to work out.
+pub fn resolve_percentages(
+    elements: &[Element],
+    computed: &mut [Computed],
+    page_width: f32,
+    root_size: f32,
+) {
+    // The width of each element's content box, where it is known.
+    let mut widths: Vec<Option<f32>> = vec![None; elements.len()];
+    for index in 0..elements.len() {
+        let basis = match elements[index].parent.and_then(|parent| widths[parent]) {
+            Some(basis) => basis,
+            None if elements[index].name == "html" => page_width,
+            None => continue,
+        };
+        let style = &computed[index];
+        let block = matches!(style.display(), "block" | "list-item" | "flow-root")
+            && is_in_flow(style)
+            && style.get("float").is_none_or(|float| float == "none");
+        if !block {
+            continue;
+        }
+        for name in ["margin-top", "margin-bottom"] {
+            let style = &computed[index];
+            if let Some(value) = style.get(name)
+                && let Some(Length::Percent(percent)) =
+                    css::length(value, style.font_size, root_size)
+            {
+                let resolved = basis * percent / 100.0;
+                computed[index].values.insert(name.to_owned(), format!("{resolved}pt"));
+            }
+        }
+        widths[index] = content_width(&computed[index], basis, root_size);
+    }
+}
+
+/// The width of the content box of a block `basis` points wide inside, if its lengths say it.
+fn content_width(style: &Computed, basis: f32, root_size: f32) -> Option<f32> {
+    let points = |name: &str| match style.get(name) {
+        None | Some("auto") => Some(0.0),
+        Some(value) => match css::length(value, style.font_size, root_size) {
+            Some(Length::Points(points)) => Some(points),
+            Some(Length::Percent(percent)) => Some(basis * percent / 100.0),
+            _ => None,
+        },
+    };
+    let border = |side: &str| {
+        if style
+            .get(&format!("border-{side}-style"))
+            .is_none_or(|value| matches!(value, "none" | "hidden"))
+        {
+            Some(0.0)
+        } else {
+            points(&format!("border-{side}-width"))
+        }
+    };
+    let margins = points("margin-left")? + points("margin-right")?;
+    let inside =
+        points("padding-left")? + points("padding-right")? + border("left")? + border("right")?;
+    let border_box = style.get("box-sizing") == Some("border-box");
+    let width = match style.get("width") {
+        None | Some("auto") => basis - margins - inside,
+        Some(value) => {
+            let width = match css::length(value, style.font_size, root_size)? {
+                Length::Points(points) => points,
+                Length::Percent(percent) => basis * percent / 100.0,
+                _ => return None,
+            };
+            if border_box { width - inside } else { width }
+        }
+    };
+    (width >= 0.0).then_some(width)
+}
+
 impl Styles<'_> {
     /// A length of the box in points: zero when unset or `auto`, `None` for a percentage, whose
     /// basis is the width of the page or of the box around it.

@@ -148,6 +148,12 @@ All notable changes are listed here. The format follows
   - Empty blocks and empty generated boxes let margins collapse through them; a margin or
     padding on `html` is kept; quirks mode drops the default margin through list items and
     with a body `overflow`, and keeps it in a flex or grid body.
+  - A percentage top or bottom margin collapses with those around it where the width it is a
+    share of follows from the page's.
+  - An `inline-block` with a top or bottom margin is a box on the baseline of its text, instead
+    of a span that dropped the margin; its bottom margin hangs below the line.
+  - A cell's stated width is the least of its column, so a nested table with a set width widens
+    the column instead of passing over the next one.
 - The default page margin of HTML without an `@page` margin is 28 pt, Chromium's 1 cm in whole
   points, instead of 28.8 pt.
 - `pressjet render` says why it refuses a document when the reason is not among the layout

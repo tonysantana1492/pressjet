@@ -108,8 +108,11 @@ The server admits up to one in-flight binary upload or render per worker.
   block's own, as in a browser: a heading that starts the page sits at its own margin, not at
   that plus the `8px` of `body`. Text, padding, a border, a formatting context (`flow-root`,
   `overflow`, flex, grid, columns), generated content or, at the bottom, a height keeps them
-  apart. Three cases still add up instead of collapsing: a percentage margin, a block that is
-  empty, and a block split between named pages.
+  apart. An empty block lets them through. A percentage margin collapses too where its basis,
+  the width of the box around it, follows from the page's (a block in the flow of blocks); two
+  cases still add up instead of collapsing: a percentage margin whose basis only the layout
+  knows (in a flex or grid item, a float, or on named pages), and a block split between named
+  pages.
 - **Quirks mode.** Without a doctype, as in Chromium, the default margins at the edges of the
   body and of table cells are dropped, and a table resets the font it inherits (`font-size:
   medium`, normal weight, style and line height, `white-space: normal`, `text-align: start`).
@@ -132,7 +135,10 @@ The server admits up to one in-flight binary upload or render per worker.
   `repeating-*-gradient()`, several images, offsets in lengths, colour hints, `inset` shadows,
   values past those bounds) is reported as `ignored_css`, naming the declaration, and left out.
   Both paint the element's box, so on an inline element (a `span` in a line of text, or an
-  `inline-block` element, which is set as one) they are reported as `ignored_css` too.
+  `inline-block` element without a box of its own, which is set as one) they are reported as
+  `ignored_css` too. An `inline-block` with a size, padding, border, background or margin is a
+  box that sits on the baseline of its text; its bottom margin hangs below the line, as in
+  Chromium.
 - **Text.** Font family lists, sizes (keywords, `em`, `rem`, `%`), weights, `italic`,
   `text-decoration`, `text-transform`, `letter-spacing`, `line-height`, `text-align: justify`,
   `text-indent` (lengths, percentages and hanging negative values), `word-spacing`,
@@ -405,8 +411,9 @@ width takes its column widths from its `col` elements and its first row, and sha
 leave equally among the other columns, as Chromium does; a word wider than its column passes it.
 Other tables (stated column widths without `rowspan`) estimate a shared width from text and
 declared inline image widths or width limits, so their column widths and page breaks can differ
-from Chromium's: Chromium narrows stated widths that do not fit, down to their content, where
-PressJet keeps them.
+from Chromium's. A stated width is a column's least, as in Chromium: content that cannot be
+narrower, such as a nested table with a set width, widens the column. Chromium also narrows
+stated widths that do not fit, down to their content, where PressJet keeps them.
 
 The old table attributes are read as Chromium reads them, below any author style: `border` (an
 outset border on the table and a one-pixel inset border on each cell), `cellpadding`,
