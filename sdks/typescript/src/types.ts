@@ -61,16 +61,7 @@ export type PageSize = PageSizeName | `${PageSizeName} ${"landscape" | "portrait
 
 /** A border style. `none` and `hidden` draw no border. */
 export type BorderStyle =
-  | "solid"
-  | "dashed"
-  | "dotted"
-  | "double"
-  | "groove"
-  | "ridge"
-  | "inset"
-  | "outset"
-  | "none"
-  | "hidden";
+  "solid" | "dashed" | "dotted" | "double" | "groove" | "ridge" | "inset" | "outset" | "none" | "hidden";
 
 /** Lines drawn with text. */
 export type TextDecoration = "none" | "underline" | "line-through" | "underline line-through" | (string & {});
@@ -1324,14 +1315,7 @@ export interface InspectionStyle {
 
 /** The line style of one side of a border. */
 export type InspectionBorderStyle =
-  | "solid"
-  | "dashed"
-  | "dotted"
-  | "double"
-  | "groove"
-  | "ridge"
-  | "inset"
-  | "outset";
+  "solid" | "dashed" | "dotted" | "double" | "groove" | "ridge" | "inset" | "outset";
 
 /**
  * One laid-out box. Coordinates are points from the page's top left corner. What is empty is left

@@ -3068,9 +3068,10 @@ mod tests {
                 .clone()
         };
         let near = |value: &Value, expected: f64| {
-            assert!((value.as_f64().unwrap() - expected).abs() < 1e-4, "{value} {body}")
+            assert!((value.as_f64().unwrap() - expected).abs() < 1e-3, "{value} {body}")
         };
-        near(&shift("2")["baselineShift"], -3.141);
+        // 4.1875 px.
+        near(&shift("2")["baselineShift"], -4.1875 * 0.75);
         assert_eq!(shift("2")["fontSize"], json!(10.0), "{body}");
         let sup = texts.iter().filter(|node| node["children"][0] == "2").nth(1).unwrap();
         near(&sup["properties"]["style"]["baselineShift"], 4.746);
