@@ -134,6 +134,11 @@ All notable changes are listed here. The format follows
   longhands and shorthands), shaded lighter and darker than their color as Chromium shades them.
   The HTML compiler now passes these styles through, where it drew them solid: a `fieldset`'s
   default border is grooved, as in Chromium, and a `3px double` rule under a total is two lines.
+- A field's `appearance` takes `borderRadius`, which rounds its corners (half the field or more
+  draws a circle), and `accentColor`, in which a checked checkbox is filled, with a white check
+  mark, and a checked radio button's ring and dot are drawn. The HTML compiler sets them as
+  Chromium draws its controls: a round radio button, a checkbox with rounded corners, checked in
+  Chromium's blue or the `accent-color` CSS sets. Fields that do not set them draw as before.
 
 ### Changed
 
@@ -161,6 +166,10 @@ All notable changes are listed here. The format follows
 
 ### Fixed
 
+- An HTML radio group renders as Chromium prints it where it was refused: buttons without a
+  `value`, or with the same one, each get an option of their own; a `value` with spaces or other
+  characters an option cannot hold is spelled with letters, digits, `-` and `_`; and of two
+  checked buttons the last is the checked one.
 - HTML form controls draw Chromium's own one-pixel `#767676` border, or the border the author
   gives them (`border: none` drawing none), where they drew a black 1 pt box. A field filled
   later (`import_form_values`) sets its text as when it was made: the widget keeps its line

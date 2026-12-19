@@ -665,8 +665,10 @@ in `placeholderColor` (three RGB components, grey `#757575` by default); it is n
 field's value. The HTML compiler writes an input's `placeholder` attribute, and the mask
 Chromium prints in an empty date or time control (`mm/dd/yyyy`), in the text colour.
 `appearance` accepts `fontSize`, `fontFamily` (`Helvetica`, the default, or `Courier`),
-`borderWidth`, `backgroundColor`, `borderColor` and `textColor`. Colors are three RGB components
-between 0 and 1. `paddingLeft` (3 points by default) sets where the text starts. With
+`borderWidth`, `borderRadius`, `backgroundColor`, `borderColor`, `textColor` and `accentColor`.
+Colors are three RGB components between 0 and 1. `borderRadius` rounds the field's corners, and
+half the field or more draws a circle. With `accentColor`, a checked checkbox is filled with it
+and drawn with a white check mark, and a checked radio button's ring and dot are drawn in it. `paddingLeft` (3 points by default) sets where the text starts. With
 `lineHeight` and `baseline`, the text is set as lines of that height with the baseline that far
 below the top of each: a one-line field's line is centred in the field, and a multiline field's
 lines and a list's options, each one line tall, start `paddingTop` below its top. The HTML

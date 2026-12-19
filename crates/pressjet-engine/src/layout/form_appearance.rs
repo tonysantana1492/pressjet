@@ -51,6 +51,11 @@ pub(super) struct Appearance {
     pub(super) background: Option<[f32; 3]>,
     pub(super) border: [f32; 3],
     text: [f32; 3],
+    /// The corners' radius; half the box or more draws a circle.
+    radius: f32,
+    /// A checked box or button drawn as Chromium draws it: box, ring and dot in this color and
+    /// the check mark white.
+    accent: Option<[f32; 3]>,
 }
 
 pub(super) fn display_text(value: &str, multiline: bool) -> bool {
@@ -81,6 +86,8 @@ impl Appearance {
                 "baseline",
                 "paddingLeft",
                 "paddingTop",
+                "borderRadius",
+                "accentColor",
             ]
             .contains(&key.as_str())
         }) {
@@ -139,6 +146,8 @@ impl Appearance {
             background: rgb("backgroundColor")?,
             border: rgb("borderColor")?.unwrap_or([0.0; 3]),
             text: rgb("textColor")?.unwrap_or([0.0; 3]),
+            radius: number("borderRadius", 0.0, 100.0, 0.0)?,
+            accent: rgb("accentColor")?,
         })
     }
 
@@ -153,6 +162,7 @@ impl Appearance {
             }),
             padding_left: self.padding_left.map(|padding| padding * scale),
             padding_top: self.padding_top * scale,
+            radius: self.radius * scale,
             ..self.clone()
         }
     }
@@ -209,6 +219,33 @@ pub(super) enum Marks<'a> {
     Empty,
 }
 
+/// A rectangle with corners of radius `radius`, at most half its shorter side, as a path.
+fn rounded(x: f32, y: f32, width: f32, height: f32, radius: f32) -> Vec<Operation> {
+    let r = radius.min(width / 2.0).min(height / 2.0);
+    if r <= 0.0 {
+        return vec![Operation::new("re", vec![x.into(), y.into(), width.into(), height.into()])];
+    }
+    // The distance of a quarter circle's control points from its ends.
+    let k = r * (1.0 - 0.552_284_8);
+    let (right, top) = (x + width, y + height);
+    let point = |px: f32, py: f32| vec![px.into(), py.into()];
+    let curve = |points: [f32; 6]| {
+        Operation::new("c", points.into_iter().map(Object::from).collect::<Vec<_>>())
+    };
+    vec![
+        Operation::new("m", point(x + r, y)),
+        Operation::new("l", point(right - r, y)),
+        curve([right - k, y, right, y + k, right, y + r]),
+        Operation::new("l", point(right, top - r)),
+        curve([right, top - k, right - k, top, right - r, top]),
+        Operation::new("l", point(x + r, top)),
+        curve([x + k, top, x, top - k, x, top - r]),
+        Operation::new("l", point(x, y + r)),
+        curve([x, y + k, x + k, y, x + r, y]),
+        Operation::new("h", vec![]),
+    ]
+}
+
 pub(super) fn color(rgb: [f32; 3]) -> Vec<Object> {
     rgb.into_iter().map(Object::from).collect()
 }
@@ -227,37 +264,40 @@ pub(super) fn appearance(
         Operation::new("W", vec![]),
         Operation::new("n", vec![]),
     ];
-    if let Some(background) = style.background {
-        operations.extend([
-            Operation::new("rg", color(background)),
-            Operation::new("re", vec![0.into(), 0.into(), width.into(), height.into()]),
-            Operation::new("f", vec![]),
-        ]);
+    // A checked box or button with an accent is drawn in it, its box filled when it is a box.
+    let accent = style.accent.filter(|_| matches!(marks, Marks::Check | Marks::Radio));
+    let fill = match marks {
+        Marks::Check => accent.or(style.background),
+        _ => style.background,
+    };
+    if let Some(background) = fill {
+        operations.push(Operation::new("rg", color(background)));
+        operations.extend(rounded(0.0, 0.0, width, height, style.radius));
+        operations.push(Operation::new("f", vec![]));
     }
     if style.border_width > 0.0 {
         let inset = style.border_width / 2.0;
         operations.extend([
-            Operation::new("RG", color(style.border)),
+            Operation::new("RG", color(accent.unwrap_or(style.border))),
             Operation::new("w", vec![style.border_width.into()]),
-            Operation::new(
-                "re",
-                vec![
-                    inset.into(),
-                    inset.into(),
-                    (width - style.border_width).into(),
-                    (height - style.border_width).into(),
-                ],
-            ),
-            Operation::new("S", vec![]),
         ]);
+        operations.extend(rounded(
+            inset,
+            inset,
+            width - style.border_width,
+            height - style.border_width,
+            (style.radius - inset).max(0.0),
+        ));
+        operations.push(Operation::new("S", vec![]));
     }
     operations.push(Operation::new("BMC", vec![name("Tx")]));
     match marks {
         Marks::Check => {
             let size = width.min(height);
             operations.extend([
-                Operation::new("RG", color(style.text)),
-                Operation::new("w", vec![1.into()]),
+                Operation::new("RG", color(if accent.is_some() { [1.0; 3] } else { style.text })),
+                // Chromium's white check is two pixels wide on a 13-pixel box.
+                Operation::new("w", vec![if accent.is_some() { size * 0.18 } else { 1.0 }.into()]),
                 Operation::new("m", vec![(size * 0.2).into(), (size * 0.48).into()]),
                 Operation::new("l", vec![(size * 0.42).into(), (size * 0.25).into()]),
                 Operation::new("l", vec![(size * 0.82).into(), (size * 0.77).into()]),
@@ -265,10 +305,12 @@ pub(super) fn appearance(
             ]);
         }
         Marks::Radio => {
-            let (x, y, r) = (width / 2.0, height / 2.0, width.min(height) * 0.23);
+            // Chromium's checked button holds a dot of 3.7 pixels' radius in its 13 pixels.
+            let share = if accent.is_some() { 0.285 } else { 0.23 };
+            let (x, y, r) = (width / 2.0, height / 2.0, width.min(height) * share);
             let c = r * 0.552_284_8;
             operations.extend([
-                Operation::new("rg", color(style.text)),
+                Operation::new("rg", color(accent.unwrap_or(style.text))),
                 Operation::new("m", vec![(x + r).into(), y.into()]),
                 Operation::new(
                     "c",
@@ -523,6 +565,8 @@ pub(crate) fn refresh_appearance(
         text,
         border: rgb(b"BC")?.unwrap_or([0.0; 3]),
         background: rgb(b"BG")?,
+        radius: 0.0,
+        accent: None,
     };
     let marks = match value {
         VariableValue::Text(text, multiline) => {
@@ -552,4 +596,50 @@ pub(crate) fn refresh_appearance(
         .map_err(|_| FormError::InvalidForm)?
         .set("AP", dictionary! { "N" => appearance });
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    /// The content an appearance draws, as text.
+    fn drawn(look: Value, marks: Marks<'_>) -> String {
+        let mut document = Document::with_version("1.7");
+        let style = Appearance::parse(Some(&look)).unwrap();
+        let size = BoxSize { width: 9.75, height: 9.75 };
+        let object = appearance(&mut document, &Dictionary::new(), &size, &style, marks).unwrap();
+        let stream = document.get_object(object.as_reference().unwrap()).unwrap();
+        String::from_utf8(stream.as_stream().unwrap().content.clone()).unwrap()
+    }
+
+    #[test]
+    fn a_round_field_is_drawn_with_curves_and_a_square_one_as_before() {
+        let square = drawn(json!({"borderWidth": 0.75}), Marks::Empty);
+        assert!(!square.lines().any(|line| line.ends_with(" c")), "{square}");
+        let round = drawn(json!({"borderWidth": 0.75, "borderRadius": 4.875}), Marks::Empty);
+        assert_eq!(round.lines().filter(|line| line.ends_with(" c")).count(), 4, "{round}");
+        assert!(round.lines().any(|line| line == "h"), "{round}");
+    }
+
+    #[test]
+    fn a_checked_box_takes_the_accent_and_a_white_mark() {
+        let look = json!({"borderWidth": 0.75, "borderColor": [0.463, 0.463, 0.463],
+            "accentColor": [0, 0.459, 1]});
+        let checked = drawn(look.clone(), Marks::Check);
+        assert!(checked.contains("0.0 0.459 1.0 rg"), "{checked}");
+        assert!(checked.contains("0.0 0.459 1.0 RG"), "{checked}");
+        assert!(checked.contains("1.0 1.0 1.0 RG"), "{checked}");
+        // Unchecked, the box keeps its own border and no fill.
+        let empty = drawn(look.clone(), Marks::Empty);
+        assert!(empty.contains("0.463 0.463 0.463 RG") && !empty.contains(" rg"), "{empty}");
+        let radio = drawn(look, Marks::Radio);
+        assert!(
+            radio.contains("0.0 0.459 1.0 RG") && radio.contains("0.0 0.459 1.0 rg"),
+            "{radio}"
+        );
+        // Without an accent a checked box is drawn as before, in the text color.
+        let plain = drawn(json!({}), Marks::Check);
+        assert!(plain.contains("0.0 0.0 0.0 RG") && !plain.contains(" rg"), "{plain}");
+    }
 }

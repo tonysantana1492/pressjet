@@ -1101,6 +1101,24 @@
                   "minimum": 0,
                   "maximum": 5
                 },
+                "borderRadius": {
+                  "type": "number",
+                  "minimum": 0,
+                  "maximum": 100,
+                  "default": 0,
+                  "description": "The corners' radius; half the field or more draws a circle."
+                },
+                "accentColor": {
+                  "type": "array",
+                  "minItems": 3,
+                  "maxItems": 3,
+                  "items": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 1
+                  },
+                  "description": "A checked checkbox or radio button is drawn in it: box, ring and dot, with a white check mark."
+                },
                 "backgroundColor": {
                   "type": "array",
                   "minItems": 3,

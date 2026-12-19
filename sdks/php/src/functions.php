@@ -221,9 +221,11 @@ function page(array $properties, mixed ...$children): Page
  *         paddingLeft?: int|float,
  *         paddingTop?: int|float,
  *         borderWidth?: int|float,
+ *         borderRadius?: int|float,
  *         backgroundColor?: array{int|float, int|float, int|float},
  *         borderColor?: array{int|float, int|float, int|float},
- *         textColor?: array{int|float, int|float, int|float}
+ *         textColor?: array{int|float, int|float, int|float},
+ *         accentColor?: array{int|float, int|float, int|float}
  *     }
  * } $properties
  */

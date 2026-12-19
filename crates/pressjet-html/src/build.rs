@@ -19,8 +19,9 @@ use crate::grid;
 use crate::{chart, paint};
 
 /// Properties every element takes from its parent unless it sets its own, with [`TYPOGRAPHY`].
-const INHERITED: [&str; 21] = [
+const INHERITED: [&str; 22] = [
     "color",
+    "accent-color",
     "word-spacing",
     "overflow-wrap",
     "word-wrap",
@@ -75,7 +76,8 @@ fn group(name: &str) -> Group {
 }
 
 /// Properties the compiler reads; any other is reported once as ignored.
-const KNOWN: [&str; 122] = [
+const KNOWN: [&str; 123] = [
+    "accent-color",
     "text-indent",
     "word-spacing",
     "z-index",
@@ -1458,6 +1460,8 @@ pub struct Context<'a> {
     pub initial_page_content_height: f32,
     pub initial_positioned: Vec<Value>,
     pub labels: HashMap<&'a str, String>,
+    /// Each radio button's option and whether it prints checked, from `radio_options`.
+    pub radios: HashMap<usize, (String, bool)>,
     pub anchor_ids: HashMap<&'a str, usize>,
     pub placed_floats: HashSet<usize>,
     /// The elements whose text clamp a native text took.
@@ -1541,6 +1545,56 @@ pub fn field_labels(elements: &[Element]) -> HashMap<&str, String> {
         }
     }
     labels
+}
+
+/// Each radio button's option name and whether it is checked, as Chromium takes a group: the
+/// last checked button of a group is the checked one, and a button without a `value` is `on`.
+/// A field's options are identifiers apart from each other, so a value is spelled with letters,
+/// digits, `-` and `_` only, and a repeated one is numbered after its place in the group.
+pub fn radio_options(elements: &[Element]) -> HashMap<usize, (String, bool)> {
+    let mut groups: HashMap<&str, (HashSet<String>, Option<usize>)> = HashMap::new();
+    let mut radios = HashMap::new();
+    for (index, element) in elements.iter().enumerate() {
+        if field_kind(element) != Some("radio") {
+            continue;
+        }
+        let mut option: String = element
+            .attribute("value")
+            .unwrap_or("on")
+            .chars()
+            .map(|ch| if ch.is_ascii_alphanumeric() || ch == '_' { ch } else { '-' })
+            .take(56)
+            .collect();
+        if option.is_empty() || option == "Off" {
+            option.insert_str(0, "on");
+        }
+        let checked = element.attribute("checked").is_some();
+        let Some(name) = element
+            .attribute("name")
+            .or_else(|| element.attribute("id"))
+            .filter(|name| !name.is_empty())
+        else {
+            // A button without a name is a group of its own.
+            radios.insert(index, (option, checked));
+            continue;
+        };
+        let (seen, last_checked) = groups.entry(name).or_default();
+        let mut unique = option.clone();
+        let mut count = 1;
+        while seen.contains(&unique) {
+            count += 1;
+            unique = format!("{option}-{count}");
+        }
+        seen.insert(unique.clone());
+        if checked
+            && let Some(earlier) = last_checked.replace(index)
+            && let Some((_, on)) = radios.get_mut(&earlier)
+        {
+            *on = false;
+        }
+        radios.insert(index, (unique, checked));
+    }
+    radios
 }
 
 pub(crate) fn field_kind(element: &Element) -> Option<&'static str> {
@@ -3529,6 +3583,19 @@ impl<'a> Context<'a> {
                 look["borderColor"] = json!([channel(color.r), channel(color.g), channel(color.b)]);
             }
         }
+        // Chromium rounds a checkbox's corners by two pixels and draws a radio button round, and
+        // draws them checked in the accent color, its blue unless the author sets one.
+        if let Some(look) = look.as_mut().filter(|_| matches!(kind, "checkbox" | "radio")) {
+            look["borderRadius"] = json!(if kind == "radio" { 4.875 } else { 1.5 });
+            let accent = computed
+                .get("accent-color")
+                .filter(|value| *value != "auto")
+                .map_or_else(|| "#0075ff".to_owned(), |value| color_of(value, computed));
+            if let Ok(color) = csscolorparser::parse(&accent) {
+                let channel = |value: f32| (f64::from(value) * 1000.0).round() / 1000.0;
+                look["accentColor"] = json!([channel(color.r), channel(color.g), channel(color.b)]);
+            }
+        }
         if let Some(look) = look {
             properties.insert("appearance".into(), look);
         }
@@ -3574,7 +3641,13 @@ impl<'a> Context<'a> {
             "checkbox" | "radio" => {
                 properties.insert("value".into(), Value::Bool(attr("checked").is_some()));
                 if kind == "radio" {
-                    properties.insert("option".into(), Value::from(attr("value").unwrap_or("on")));
+                    let (option, checked) = self
+                        .radios
+                        .get(&index)
+                        .cloned()
+                        .unwrap_or_else(|| (attr("value").unwrap_or("on").to_owned(), false));
+                    properties.insert("value".into(), Value::Bool(checked));
+                    properties.insert("option".into(), Value::from(option));
                     if let Some(option_label) =
                         explicit_label.filter(|option| *option != label).or(linked_label)
                     {

@@ -547,7 +547,10 @@ a textarea as its `cols` and `rows` with room for a scroll bar, a dropdown as it
 option, a list box as its widest option and four options (or `size`) of 17 px, a checkbox or
 radio button 13 px, and a date input 124 px. An inline control sits on the baseline of its line
 of text as in Chromium, and keeps its width; its text is drawn in Chromium's place, a textarea's
-in Courier. A `fieldset` draws its `legend` on its top border, as Chromium does. The PDF carries form values and
+in Courier. A checkbox has Chromium's rounded corners and a radio button is round; checked, they
+are drawn in Chromium's blue, or in the `accent-color` CSS sets. In a radio group the last
+checked button is the checked one, and buttons without a `value`, or with the same one, each
+get an option of their own. A `fieldset` draws its `legend` on its top border, as Chromium does. The PDF carries form values and
 appearances. Form actions and JavaScript are
 ignored by the renderer. For `pdf-ua-1` and `pdf-ua-2`, keyboard traversal follows the
 logical order of the form in the document. If you supply `tabindex`, use values that

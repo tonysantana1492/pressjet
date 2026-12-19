@@ -984,6 +984,7 @@ fn compile_within(
         initial_page_content_height: page.height - page.margins[0] - page.margins[2],
         initial_positioned: Vec::new(),
         labels: build::field_labels(&elements),
+        radios: build::radio_options(&elements),
         anchor_ids,
         placed_floats: Default::default(),
         clamped: Default::default(),
@@ -3104,6 +3105,40 @@ mod tests {
         assert_eq!(look(1)["borderWidth"], json!(1.5), "{text}");
         assert_eq!(look(1)["borderColor"], json!([1.0, 0.0, 0.0]), "{text}");
         assert_eq!(look(2)["borderWidth"], json!(0.0), "{text}");
+    }
+
+    #[test]
+    fn a_radio_group_takes_chromiums_checked_button_and_options_of_its_own() {
+        let (body, _) = compiled(
+            "<p><input type=radio name=r checked><input type=radio name=r checked>\
+             <input type=radio name=q value='Sí, claro'><input type=radio name=q value='Sí, claro'>\
+             <input type=radio name=q value=Off></p>",
+        );
+        let fields = all(&body, &|node| node["type"] == "field");
+        let field = |at: usize| {
+            let properties = &fields[at]["properties"];
+            (properties["option"].clone(), properties["value"].clone())
+        };
+        assert_eq!(field(0), (json!("on"), json!(false)), "{body}");
+        assert_eq!(field(1), (json!("on-2"), json!(true)), "{body}");
+        assert_eq!(field(2), (json!("S---claro"), json!(false)), "{body}");
+        assert_eq!(field(3), (json!("S---claro-2"), json!(false)), "{body}");
+        assert_eq!(field(4), (json!("onOff"), json!(false)), "{body}");
+    }
+
+    #[test]
+    fn checkboxes_and_radio_buttons_take_chromiums_shape_and_accent() {
+        let (body, _) = compiled(
+            "<p><input type=checkbox name=a><input type=radio name=b>\
+             <input type=checkbox name=c style='accent-color:#c33'><input name=d></p>",
+        );
+        let fields = all(&body, &|node| node["type"] == "field");
+        let look = |at: usize| fields[at]["properties"]["appearance"].clone();
+        assert_eq!(look(0)["borderRadius"], json!(1.5), "{body}");
+        assert_eq!(look(0)["accentColor"], json!([0.0, 0.459, 1.0]), "{body}");
+        assert_eq!(look(1)["borderRadius"], json!(4.875), "{body}");
+        assert_eq!(look(2)["accentColor"], json!([0.8, 0.2, 0.2]), "{body}");
+        assert!(look(3).get("borderRadius").is_none() && look(3).get("accentColor").is_none());
     }
 
     #[test]
