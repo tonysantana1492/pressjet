@@ -95,7 +95,7 @@ It does not run JavaScript or load web pages by URL, convert Office or Markdown 
 
 ## Is PressJet ready for production?
 
-PressJet is in public beta. Every feature in the documentation ships in the release image and packages, with automated tests and published benchmarks. APIs can still change between betas, so pin a version and read the changelog before upgrading.
+Yes. PressJet 0.1.0 is the first stable release. Every feature in the documentation ships in the release image and packages, with automated tests and published benchmarks. Pin a version and read the changelog before upgrading.
 
 [Read more](changelog.md)
 
