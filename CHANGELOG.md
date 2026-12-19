@@ -6,6 +6,12 @@ All notable changes are listed here. The format follows
 
 ## Unreleased
 
+## 0.1.0
+
+PressJet leaves beta. The document format, the HTTP API, the CLI and the SDKs released as
+0.1.0 are the first stable release; HTML prints as Chromium prints it across the layouts the
+fidelity corpus covers, and native documents keep their bytes.
+
 ### Added
 
 - The new document property `splitMinHeight` counts a view's `minHeight` once over the pages it
