@@ -56,7 +56,7 @@ def header(prefix, active):
           <button class="menu-toggle" type="button" aria-expanded="false" aria-controls="mobile-menu" aria-label="Open menu">{menu_icon}</button>
         </div>
       </div>
-      <nav class="mobile-menu" id="mobile-menu" aria-label="Main menu" hidden>{links(' class="item"')}<div class="row"><a class="btn sm" href="{github}">GitHub<span class="ext" aria-hidden="true"></span></a><a class="btn sm" href="{prefix}beta.html">Install beta</a></div></nav>
+      <nav class="mobile-menu" id="mobile-menu" aria-label="Main menu" hidden>{links(' class="item"')}<div class="row"><a class="btn sm" href="{github}">GitHub<span class="ext" aria-hidden="true"></span></a><a class="btn sm" href="{prefix}beta.html">Install</a></div></nav>
     </header>"""
 
 
@@ -73,7 +73,7 @@ def footer(prefix):
             <span>Self-hosted PDF infrastructure: render JSON and HTML, fill templates, edit and sign PDFs, and run e-signature workflows.</span>
           </div>
           {group("Product", [("Features", "features/"), ("Templates", "templates/"), ("Signing", "signing/"), ("Benchmarks", "benchmarks/"), ("Playground", "playground/"), ("All tools", "tools/"), ("Pricing", "pricing/")])}
-          {group("Developers", [("Get started", "get-started/"), ("Install beta", "beta.html"), ("Docs", docs), ("Changelog", docs + "changelog/"), ("HTML to PDF", "html-to-pdf/"), ("GitHub", github)])}
+          {group("Developers", [("Get started", "get-started/"), ("Install", "beta.html"), ("Docs", docs), ("Changelog", docs + "changelog/"), ("HTML to PDF", "html-to-pdf/"), ("GitHub", github)])}
           {group("Learn", [("Use cases", "use-cases/"), ("FAQ", "faq/"), ("Compare", "compare/"), ("Digital signatures", "digital-signatures/"), ("Blog", "blog/"), ("Discussions", github + "/discussions"), ("Sponsor", "https://github.com/sponsors/tonysantana1492")])}
         </div>
         <div class="footer-base"><span>© 2026 Tony Santana. PressJet is a project by <a href="https://tonysantana.dev" rel="author">Tony Santana</a>.</span><a href="{prefix}assets/NOTICES.txt">Logo and font notices</a></div>

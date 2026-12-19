@@ -14,6 +14,16 @@ All notable changes are listed here. The format follows
   post-quantum key exchange (X25519MLKEM768) where the server supports it, and leaves the binaries
   with one cryptographic library. cargo-deny refuses a dependency that brings ring or OpenSSL back.
 
+### Fixed
+
+- The Compose, Kubernetes and Helm manifests give the server a writable `/tmp` on disk (an
+  `emptyDir` of 2 GiB in Kubernetes, `tmp.sizeLimit` in the chart). With their read-only root file
+  system, 0.1.0 kept large request bodies and answers in memory instead of spooling them. Helm
+  chart 0.1.6.
+- The Helm test pod no longer carries the server's selector labels, so the Service does not route
+  to it and the network policy does not block its health request. The chart's test passed or
+  failed depending on how quickly the cluster applied the policy.
+
 ## 0.1.0
 
 PressJet leaves beta. The document format, the HTTP API, the CLI and the SDKs released as

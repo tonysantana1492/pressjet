@@ -60,7 +60,7 @@ HISTORICAL_LINES = {
     "README.md": ("Real PDFs from PressJet Beta 9.",),
     "docs/comparison.md": ("PressJet Beta 6 had the lower observed",),
     "docs/examples/index.md": ("by PressJet Beta 9 with its built-in fonts",),
-    "docs/performance.md": ("Published Beta 6 and Forme HTML 0.34.1",),
+    "docs/performance.md": ("Published Beta 6 and Forme HTML 0.34.1", "1.56 s in Beta 12."),
     "docs/typography.md": ("[Beta 9 text implementation]",),
     "docs/vs/forme.md": ("Paired trials with PressJet Beta 6 and Forme HTML 0.34.1",),
     "web/install.sh": ("macOS binaries start with v0.1.0-beta.9.",),
@@ -151,7 +151,14 @@ def update_text(path, text, version, known):
         if historic(path, line):
             return line
         for match in reversed(list(project_references(line, known))):
-            line = line[:match.start()] + canonical_reference(match.group(), version) + line[match.end():]
+            reference = canonical_reference(match.group(), version)
+            # A shields.io badge splits its text on dashes, so it takes the label (Beta_3, 0.1.0).
+            if line[:match.start()].endswith("shields.io/badge/Install-"):
+                reference = version.label.replace(" ", "_")
+            # A pip pin takes the Python spelling (0.1.0b3).
+            elif line[:match.start()].endswith("=="):
+                reference = version.python
+            line = line[:match.start()] + reference + line[match.end():]
         return line
 
     return "".join(map(update, body.splitlines(keepends=True))) + history

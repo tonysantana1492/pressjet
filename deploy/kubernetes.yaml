@@ -20,7 +20,7 @@ spec:
         seccompProfile: { type: RuntimeDefault }
       containers:
         - name: pressjet
-          image: ghcr.io/tonysantana1492/pressjet:0.1.0-beta.12
+          image: ghcr.io/tonysantana1492/pressjet:0.1.0
           ports:
             - containerPort: 8080
           env:
@@ -29,6 +29,9 @@ spec:
             - name: PRESSJET_WORKERS
               value: "2"
           volumeMounts:
+            # Writable scratch space: large request bodies and answers are spooled here.
+            - name: tmp
+              mountPath: /tmp
             - name: keys
               mountPath: /keys
               readOnly: true
@@ -50,6 +53,8 @@ spec:
             allowPrivilegeEscalation: false
             capabilities: { drop: ["ALL"] }
       volumes:
+        - name: tmp
+          emptyDir: { sizeLimit: 2Gi }
         - name: keys
           secret:
             secretName: pressjet-keys

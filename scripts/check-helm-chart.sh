@@ -17,6 +17,15 @@ if [[ "${image##*:}" != "$app_version" ]]; then
   exit 1
 fi
 
+# The test pod must not carry the selector labels of the Service, network policy and disruption
+# budget, or the Service routes to it and the policy blocks its request.
+test_pod=$(helm template check "$chart" --set auth.apiKey.value=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa \
+  --show-only templates/tests/test-health.yaml)
+if grep -q 'app.kubernetes.io/name:' <<<"$test_pod"; then
+  echo "The Helm test pod carries the server's selector labels" >&2
+  exit 1
+fi
+
 for values in "$chart"/ci/*.yaml; do
   name=$(basename "$values" .yaml)
   helm lint --strict "$chart" -f "$values" >/dev/null

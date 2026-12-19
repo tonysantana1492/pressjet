@@ -27,7 +27,7 @@ bundled database with more than one replica.
 Make a key and a key file, then install with it:
 
 ```sh
-docker run --rm ghcr.io/tonysantana1492/pressjet:0.1.0-beta.12 keys new --id my-backend
+docker run --rm ghcr.io/tonysantana1492/pressjet:0.1.0 keys new --id my-backend
 # Keep the printed API key for the client; put the key file entry in keys.json:
 #   {"keys": [{"id": "my-backend", "hash": "sha256:..."}]}
 kubectl create secret generic pressjet-keys --from-file=keys.json
@@ -48,7 +48,9 @@ Add keys by updating the Secret: the server reloads the file within 5 seconds of
 
 A worker renders one job at a time. Keep `config.PRESSJET_WORKERS` equal to the CPUs in
 `resources.limits.cpu`, and allow about 512 MiB per worker for large documents
-(`PRESSJET_WORKER_HEAP_MB`). Scale out with replicas: each pod keeps its own queue and cache. See
+(`PRESSJET_WORKER_HEAP_MB`). Large request bodies and answers go to the pod's `/tmp` on the node's
+disk instead of memory; `tmp.sizeLimit` (2 GiB) covers the default request and queue limits, so
+raise it with them. Scale out with replicas: each pod keeps its own queue and cache. See
 [Sizing and scaling](../../../docs/self-hosting.md#sizing-and-scaling).
 
 Behind an ingress controller or load balancer, set `config.PRESSJET_PROXY_ADDRESSES` to the ranges

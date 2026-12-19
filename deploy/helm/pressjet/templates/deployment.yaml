@@ -248,6 +248,9 @@ spec:
           securityContext:
             {{- toYaml $v.securityContext | nindent 12 }}
           volumeMounts:
+            # Large request bodies and answers are spooled here (PRESSJET_SPOOL_BYTES).
+            - name: tmp
+              mountPath: /tmp
             {{- if $keysSecret }}
             - name: keys
               mountPath: /etc/pressjet/keys
@@ -309,6 +312,8 @@ spec:
         {{- toYaml . | nindent 8 }}
         {{- end }}
       volumes:
+        - name: tmp
+          emptyDir: { sizeLimit: {{ $v.tmp.sizeLimit | quote }} }
         {{- if $keysSecret }}
         - name: keys
           secret:

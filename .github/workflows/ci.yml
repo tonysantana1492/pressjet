@@ -122,6 +122,10 @@ jobs:
           helm install pressjet deploy/helm/pressjet -f deploy/helm/pressjet/ci/keys-file-values.yaml \
             --set htmlReference.enabled=true --set networkPolicy.enabled=true --wait --timeout 5m
           helm test pressjet
+          # The server spools large bodies to /tmp; on a read-only root without it, it says so.
+          if kubectl logs -l app.kubernetes.io/name=pressjet -c pressjet | grep 'large bodies stay in memory'; then
+            exit 1
+          fi
       - name: Show the pods
         if: failure()
         run: kubectl describe pods; kubectl logs -l app.kubernetes.io/name=pressjet --all-containers --tail 50
