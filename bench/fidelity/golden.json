@@ -100,11 +100,11 @@
       "tree": "ec71692a48eff1052b83f361ed97c7262f2009fbf25543d92d7e386b72a46a3f"
     },
     "intake": {
-      "baseline": "f3cd20d",
-      "pdf": "2af678fb5b75e5427f6038306ee37e751c86bb31bfc9e1e2d51f2a013c5ba97f",
-      "baseline_pdf": "2af678fb5b75e5427f6038306ee37e751c86bb31bfc9e1e2d51f2a013c5ba97f",
-      "reason": "Form controls drawn with Chromium's gray border; tolerant distance 1.44% to 1.21%",
-      "tree": "a8b0c41afb778277c1a026929196c04a6444f661be24928075d0b79803e929ca"
+      "baseline": "bacd85a",
+      "pdf": "4dbd5980ced3369e301bf818bf324b0cb9c9ee045ab39aecf6172b2ea718e24b",
+      "baseline_pdf": "4dbd5980ced3369e301bf818bf324b0cb9c9ee045ab39aecf6172b2ea718e24b",
+      "reason": "Checkboxes and radio buttons drawn round and in Chromium's blue when checked",
+      "tree": "2339c2848e51fe17fd2e60adca9fdeebfaaba73da314f1f1897ff2edbbb154c2"
     },
     "simple-invoice": {
       "baseline": "0bcd755",
