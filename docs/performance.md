@@ -1,7 +1,7 @@
 # Performance and benchmarks
 
-PressJet renders a 500-item invoice over HTTP in a median 52.73 ms from JSON and 108.21 ms from
-HTML, with about 26 MiB of memory, about 10 times faster than Gotenberg and 15 to 48 times faster
+PressJet renders a 500-item invoice over HTTP in a median 40.07 ms from JSON and 77.37 ms from
+HTML, with about 17 MiB of memory, about 12 times faster than Gotenberg and 20 to 62 times faster
 than Browserless, WeasyPrint and react-pdf in the same run. It starts in under 7 ms and serves
 about 590 one-page PDFs per second on one client. Every study below publishes its workload,
 versions, settings and raw data so you can reproduce it.
@@ -11,30 +11,30 @@ samples; measure your own documents and hardware before sizing a production depl
 
 ## Warm HTTP renders
 
-The November 30, 2026 invoice run pinned each container to logical CPU 2 of an Intel Core
+The December 18, 2026 invoice run pinned each container to logical CPU 2 of an Intel Core
 i7-1265U Linux host with a 1 GiB limit. It used one warm-up and 21 sequential timed requests
 per input and engine at each size, with caching disabled. Poppler checked line items, amounts,
 totals and page footers for all 504 measured PDFs. PressJet used the static binary with SHA-256
-`c375141db2bb89c2e569e30b47f723f2c13d2245e9e6df4e436c9353b7f73257`.
+`cced396f8c26222bc362e9d4166f3b8307324060200ac11575cbac5877db9680`.
 
 | 500-item invoice | Median HTTP | p95 HTTP | Median CPU | Median sampled peak RAM |
 | --- | ---: | ---: | ---: | ---: |
-| PressJet JSON | 52.73 ms | 92.91 ms | 51.97 ms | 25.65 MiB |
-| PressJet HTML | 108.21 ms | 192.86 ms | 107.26 ms | 25.65 MiB |
-| jsPDF 4.2.1 | 133.56 ms | 206.17 ms | 130.26 ms | 47.01 MiB |
-| Gotenberg 9.10.3 | 536.87 ms | 666.30 ms | 534.96 ms | 573.20 MiB |
-| Browserless Chromium 2.64.4 | 804.84 ms | 1,225.72 ms | 800.47 ms | 817.73 MiB |
-| Dompdf 3.1.6 | 902.41 ms | 1,647.87 ms | 897.26 ms | 94.64 MiB |
-| WeasyPrint 70.0 | 2,419.25 ms | 4,225.06 ms | 2,405.10 ms | 117.82 MiB |
-| react-pdf 4.9.2 | 2,524.93 ms | 3,872.35 ms | 2,469.60 ms | 173.69 MiB |
+| PressJet JSON | 40.07 ms | 52.92 ms | 39.21 ms | 17.18 MiB |
+| PressJet HTML | 77.37 ms | 87.75 ms | 76.73 ms | 16.97 MiB |
+| jsPDF 4.2.1 | 156.91 ms | 209.22 ms | 152.15 ms | 56.43 MiB |
+| Gotenberg 9.10.3 | 468.01 ms | 503.69 ms | 463.46 ms | 564.21 MiB |
+| Browserless Chromium 2.64.4 | 783.13 ms | 888.78 ms | 781.43 ms | 817.27 MiB |
+| Dompdf 3.1.6 | 916.42 ms | 1,021.56 ms | 913.28 ms | 74.58 MiB |
+| react-pdf 4.9.2 | 2,123.04 ms | 2,582.74 ms | 2,119.03 ms | 147.43 MiB |
+| WeasyPrint 70.0 | 2,493.18 ms | 3,433.55 ms | 2,416.61 ms | 84.09 MiB |
 
 HTTP time ends after reading all PDF bytes. CPU is the cgroup v2 usage delta, including
 subprocesses. RAM is the maximum `memory.current` observed per request, sampled every 5 ms
 and summarized across requests. It includes service and charged file cache. The services
 render equivalent invoice content through different authoring inputs and adapters. They can
 produce different geometry, file sizes and structure. [Method and reproduction](../bench/competitors/README.md) ·
-[Summary CSV](../bench/results/competitors-2026-11-30-summary.csv) ·
-[Per-request CSV](../bench/results/competitors-2026-11-30.csv)
+[Summary CSV](../bench/results/competitors-2026-12-18-summary.csv) ·
+[Per-request CSV](../bench/results/competitors-2026-12-18.csv)
 
 ## Startup, scale and concurrency
 

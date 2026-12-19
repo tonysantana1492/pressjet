@@ -230,7 +230,7 @@ When a mixed workload needs a latency target, `PRESSJET_SHORT_JOB_WAIT_MS` lets 
 
 - A worker renders one job at a time, so `PRESSJET_WORKERS` equal to the CPUs is right for most
   loads. A worker may grow up to `PRESSJET_WORKER_HEAP_MB`. The warm service measured about
-  10–26 MiB on the [invoice benchmark](../bench/competitors/README.md), including charged file
+  5–17 MiB on the [invoice benchmark](../bench/competitors/README.md), including charged file
   cache.
 - A worker keeps some of the memory a large document used after the job ends. The default
   `PRESSJET_WORKER_RECYCLE_RSS_MIB=96` replaces only workers left that large. A replaced worker's
@@ -509,18 +509,18 @@ services/html/check-deployment.sh pressjet:local results.csv
 python3 bench/html_service.py --plot results.csv results.png
 ```
 
-The command measures the deployment under test. The figures below come from the [service benchmark](../bench/competitors/README.md) of 30 November 2026 on an Intel Core i7-1265U: a release build, one pinned logical CPU and 1 GiB per container, one worker, and 21 warm sequential requests per cell. HTML went to `POST /v1/html` on the default native path.
+The command measures the deployment under test. The figures below come from the [service benchmark](../bench/competitors/README.md) of 18 December 2026 on an Intel Core i7-1265U: a release build, one pinned logical CPU and 1 GiB per container, one worker, and 21 warm sequential requests per cell. HTML went to `POST /v1/html` on the default native path.
 
 | Invoice items | Input | HTTP median | CPU median | Peak RAM¹ |
 | ---: | --- | ---: | ---: | ---: |
-| 1 | HTML | 6.19 ms | 4.25 ms | 9.75 MiB |
-| 1 | JSON | 5.38 ms | 3.74 ms | 9.98 MiB |
-| 100 | HTML | 35.03 ms | 34.30 ms | 12.76 MiB |
-| 100 | JSON | 18.52 ms | 17.70 ms | 12.43 MiB |
-| 500 | HTML | 108.21 ms | 107.26 ms | 25.65 MiB |
-| 500 | JSON | 52.73 ms | 51.97 ms | 25.65 MiB |
+| 1 | HTML | 3.86 ms | 2.96 ms | 4.63 MiB |
+| 1 | JSON | 3.05 ms | 2.45 ms | 4.88 MiB |
+| 100 | HTML | 16.76 ms | 16.10 ms | 6.74 MiB |
+| 100 | JSON | 9.47 ms | 8.92 ms | 6.94 MiB |
+| 500 | HTML | 77.37 ms | 76.73 ms | 16.97 MiB |
+| 500 | JSON | 40.07 ms | 39.21 ms | 17.18 MiB |
 
-¹ Median of per-request peaks of the container's cgroup `memory.current`, which includes the warm service and charged file cache. These samples measure one host and workload. [Summary CSV](../bench/results/competitors-2026-11-30-summary.csv)
+¹ Median of per-request peaks of the container's cgroup `memory.current`, which includes the warm service and charged file cache. These samples measure one host and workload. [Summary CSV](../bench/results/competitors-2026-12-18-summary.csv)
 
 ## Render a stored template
 

@@ -47,17 +47,17 @@
 
 <table align="center">
   <tr>
-    <td align="center" valign="top" width="50%"><h3>52.73 ms</h3><sub>17-page invoice over HTTP</sub></td>
-    <td align="center" valign="top" width="50%"><h3>~10×</h3><sub>faster than Gotenberg</sub></td>
+    <td align="center" valign="top" width="50%"><h3>40.07 ms</h3><sub>17-page invoice over HTTP</sub></td>
+    <td align="center" valign="top" width="50%"><h3>~12×</h3><sub>faster than Gotenberg</sub></td>
   </tr>
   <tr>
-    <td align="center" valign="top" width="50%"><h3>26 MiB</h3><sub>peak memory per render</sub></td>
+    <td align="center" valign="top" width="50%"><h3>17 MiB</h3><sub>peak memory per render</sub></td>
     <td align="center" valign="top" width="50%"><h3>&lt; 7 ms</h3><sub>from start to first response</sub></td>
   </tr>
 </table>
 
 <p align="center">
-  <sub>500-item invoice from JSON, median of 21 warm requests on one pinned logical CPU, November 30, 2026. <a href="docs/performance.md">Method, raw data and reproduction</a></sub>
+  <sub>500-item invoice from JSON, median of 21 warm requests on one pinned logical CPU, December 18, 2026. <a href="docs/performance.md">Method, raw data and reproduction</a></sub>
 </p>
 
 ## See what it makes
@@ -165,17 +165,17 @@ with one pinned logical CPU and 1 GiB of memory:
 
 | Renderer | Median HTTP (ms) | Peak RAM (MiB) |
 | --- | ---: | ---: |
-| <img src="web/pressjet-icon.svg" height="14" alt=""> **PressJet JSON** | **52.73** | **25.65** |
-| <img src="web/pressjet-icon.svg" height="14" alt=""> **PressJet HTML** | **108.21** | **25.65** |
-| <img src="web/assets/logos/jspdf.svg" height="14" alt=""> jsPDF 4.2.1 | 133.56 | 47.01 |
-| <img src="web/assets/logos/gotenberg.png" height="14" alt=""> Gotenberg 9.10.3 | 536.87 | 573.20 |
-| <img src="web/assets/logos/browserless.png" height="14" alt=""> Browserless 2.64.4 | 804.84 | 817.73 |
-| <img src="web/assets/logos/dompdf.png" height="14" alt=""> Dompdf 3.1.6 | 902.41 | 94.64 |
-| <img src="web/assets/logos/weasyprint.svg" height="14" alt=""> WeasyPrint 70.0 | 2,419.25 | 117.82 |
-| <img src="web/assets/logos/react-pdf.png" height="14" alt=""> react-pdf 4.9.2 | 2,524.93 | 173.69 |
+| <img src="web/pressjet-icon.svg" height="14" alt=""> **PressJet JSON** | **40.07** | **17.18** |
+| <img src="web/pressjet-icon.svg" height="14" alt=""> **PressJet HTML** | **77.37** | **16.97** |
+| <img src="web/assets/logos/jspdf.svg" height="14" alt=""> jsPDF 4.2.1 | 156.91 | 56.43 |
+| <img src="web/assets/logos/gotenberg.png" height="14" alt=""> Gotenberg 9.10.3 | 468.01 | 564.21 |
+| <img src="web/assets/logos/browserless.png" height="14" alt=""> Browserless 2.64.4 | 783.13 | 817.27 |
+| <img src="web/assets/logos/dompdf.png" height="14" alt=""> Dompdf 3.1.6 | 916.42 | 74.58 |
+| <img src="web/assets/logos/react-pdf.png" height="14" alt=""> react-pdf 4.9.2 | 2,123.04 | 147.43 |
+| <img src="web/assets/logos/weasyprint.svg" height="14" alt=""> WeasyPrint 70.0 | 2,493.18 | 84.09 |
 
 <p align="center">
-  <a href="bench/results/competitors-2026-11-30.png"><img src="bench/results/competitors-2026-11-30.png" width="820" alt="HTTP time, CPU time, CPU use and peak RAM for eight rendering paths at 1, 100 and 500 invoice items"></a>
+  <a href="bench/results/competitors-2026-12-18.png"><img src="bench/results/competitors-2026-12-18.png" width="820" alt="HTTP time, CPU time, CPU use and peak RAM for eight rendering paths at 1, 100 and 500 invoice items"></a>
 </p>
 
 The benchmark corpus records CLI, HTTP and WebAssembly measurements, independent output checks and

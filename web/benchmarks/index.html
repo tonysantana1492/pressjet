@@ -43,7 +43,7 @@
           <nav class="masthead" aria-label="Breadcrumb">
             <span class="crumbs"><a href="../">PressJet</a><i aria-hidden="true">/</i><b aria-current="page">Benchmarks</b></span>
             <span class="news"><span>7 renderers</span><span class="star" aria-hidden="true">✦</span><span>same invoice data</span><span class="star" aria-hidden="true">✦</span><span>1 CPU, 1 GiB each</span></span>
-            <a class="log" href="#method">Measured Nov 30, 2026</a>
+            <a class="log" href="#method">Measured Dec 18, 2026</a>
           </nav>
           <div class="press-hero">
             <div class="press-hero-copy">
@@ -55,20 +55,20 @@
                 <a class="pj-btn" href="../assets/service-benchmark-summary.csv" download>Download CSV ↓</a>
               </div>
             </div>
-            <figure class="press-hero-art tally-desk blueprint" aria-label="Finish times for the 500-item invoice, median of 21 requests: PressJet JSON 52.73 ms, PressJet HTML 108.21 ms, jsPDF 133.56 ms, Gotenberg 536.87 ms, Browserless 804.84 ms, dompdf 902.41 ms, WeasyPrint 2,419.25 ms, react-pdf 2,524.93 ms.">
+            <figure class="press-hero-art tally-desk blueprint" aria-label="Finish times for the 500-item invoice, median of 21 requests: PressJet JSON 40.07 ms, PressJet HTML 77.37 ms, jsPDF 156.91 ms, Gotenberg 468.01 ms, Browserless 783.13 ms, dompdf 916.42 ms, react-pdf 2,123.04 ms, WeasyPrint 2,493.18 ms.">
               <div class="tally" aria-hidden="true">
                 <div class="tally-head"><b>Finish line</b><span>500-item invoice · 17 pages</span></div>
                 <ol>
-                  <li class="pj"><img src="../pressjet-icon.svg" alt="" /><span>PressJet JSON</span><i></i><b>52.73 ms</b></li>
-                  <li class="pjh"><img src="../pressjet-icon.svg" alt="" /><span>PressJet HTML</span><i></i><b>108.21 ms</b></li>
-                  <li class=""><img src="../assets/logos/jspdf.svg" alt="" /><span>jsPDF</span><i></i><b>133.56 ms</b></li>
-                  <li class=""><img src="../assets/logos/gotenberg.png" alt="" /><span>Gotenberg</span><i></i><b>536.87 ms</b></li>
-                  <li class=""><img src="../assets/logos/browserless.png" alt="" /><span>Browserless</span><i></i><b>804.84 ms</b></li>
-                  <li class=""><img src="../assets/logos/dompdf.png" alt="" /><span>dompdf</span><i></i><b>902.41 ms</b></li>
-                  <li class=""><img src="../assets/logos/weasyprint.svg" alt="" /><span>WeasyPrint</span><i></i><b>2,419.25 ms</b></li>
-                  <li class=""><img src="../assets/logos/react-pdf.png" alt="" /><span>react-pdf</span><i></i><b>2,524.93 ms</b></li>
+                  <li class="pj"><img src="../pressjet-icon.svg" alt="" /><span>PressJet JSON</span><i></i><b>40.07 ms</b></li>
+                  <li class="pjh"><img src="../pressjet-icon.svg" alt="" /><span>PressJet HTML</span><i></i><b>77.37 ms</b></li>
+                  <li class=""><img src="../assets/logos/jspdf.svg" alt="" /><span>jsPDF</span><i></i><b>156.91 ms</b></li>
+                  <li class=""><img src="../assets/logos/gotenberg.png" alt="" /><span>Gotenberg</span><i></i><b>468.01 ms</b></li>
+                  <li class=""><img src="../assets/logos/browserless.png" alt="" /><span>Browserless</span><i></i><b>783.13 ms</b></li>
+                  <li class=""><img src="../assets/logos/dompdf.png" alt="" /><span>dompdf</span><i></i><b>916.42 ms</b></li>
+                  <li class=""><img src="../assets/logos/react-pdf.png" alt="" /><span>react-pdf</span><i></i><b>2,123.04 ms</b></li>
+                  <li class=""><img src="../assets/logos/weasyprint.svg" alt="" /><span>WeasyPrint</span><i></i><b>2,493.18 ms</b></li>
                 </ol>
-                <div class="tally-foot"><span>Median of 21 requests</span><span>Nov 30, 2026</span></div>
+                <div class="tally-foot"><span>Median of 21 requests</span><span>Dec 18, 2026</span></div>
               </div>
               <svg class="tally-stamp" aria-hidden="true" viewBox="0 0 180 180">
                 <defs><path id="tally-ring" d="M90 90m-64 0a64 64 0 1 1 128 0a64 64 0 1 1 -128 0" /></defs>
@@ -112,9 +112,9 @@
             </div>
           </div>
           <div class="grid-stats" id="tiles">
-            <div class="stat"><span class="label">Time vs Gotenberg</span><span class="big">10.2×<small> faster</small></span><span class="detail">52.73 ms vs 536.87 ms</span></div>
-            <div class="stat"><span class="label">CPU vs Gotenberg</span><span class="big">10.3×<small> less CPU</small></span><span class="detail">51.97 ms vs 534.96 ms of CPU</span></div>
-            <div class="stat"><span class="label">Memory vs Browserless</span><span class="big">32×<small> less RAM</small></span><span class="detail">25.65 MiB vs 817.73 MiB peak</span></div>
+            <div class="stat"><span class="label">Time vs Gotenberg</span><span class="big">11.7×<small> faster</small></span><span class="detail">40.07 ms vs 468.01 ms</span></div>
+            <div class="stat"><span class="label">CPU vs Gotenberg</span><span class="big">11.8×<small> less CPU</small></span><span class="detail">39.21 ms vs 463.46 ms of CPU</span></div>
+            <div class="stat"><span class="label">Memory vs Browserless</span><span class="big">48×<small> less RAM</small></span><span class="detail">17.18 MiB vs 817.27 MiB peak</span></div>
           </div>
           <div class="bench-sheet chart-card">
             <div class="stack" style="gap: 4px">
@@ -122,14 +122,14 @@
               <span class="small" id="chart-sub">HTTP round trip with PDF download · lower is better</span>
             </div>
             <ol class="bars" id="bars" aria-labelledby="chart-title">
-              <li><span class="who"><span class="logo pj"><img src="../pressjet-icon.svg" alt="" /></span><b>PressJet JSON</b></span><span class="track"><i class="fill pj" style="width: 2.09%"></i></span><span class="val">52.73 ms</span></li>
-              <li><span class="who"><span class="logo pj"><img src="../pressjet-icon.svg" alt="" /></span><b>PressJet HTML</b></span><span class="track"><i class="fill pjh" style="width: 4.29%"></i></span><span class="val">108.21 ms</span></li>
-              <li><span class="who"><span class="logo"><img src="../assets/logos/jspdf.svg" alt="" /></span>jsPDF</span><span class="track"><i class="fill" style="width: 5.29%"></i></span><span class="val">133.56 ms</span></li>
-              <li><span class="who"><span class="logo"><img src="../assets/logos/gotenberg.png" alt="" /></span>Gotenberg</span><span class="track"><i class="fill" style="width: 21.26%"></i></span><span class="val">536.87 ms</span></li>
-              <li><span class="who"><span class="logo"><img src="../assets/logos/browserless.png" alt="" /></span>Browserless</span><span class="track"><i class="fill" style="width: 31.88%"></i></span><span class="val">804.84 ms</span></li>
-              <li><span class="who"><span class="logo"><img src="../assets/logos/dompdf.png" alt="" /></span>dompdf</span><span class="track"><i class="fill" style="width: 35.74%"></i></span><span class="val">902.41 ms</span></li>
-              <li><span class="who"><span class="logo"><img src="../assets/logos/weasyprint.svg" alt="" /></span>WeasyPrint</span><span class="track"><i class="fill" style="width: 95.82%"></i></span><span class="val">2,419.25 ms</span></li>
-              <li><span class="who"><span class="logo"><img src="../assets/logos/react-pdf.png" alt="" /></span>react-pdf</span><span class="track"><i class="fill" style="width: 100%"></i></span><span class="val">2,524.93 ms</span></li>
+              <li><span class="who"><span class="logo pj"><img src="../pressjet-icon.svg" alt="" /></span><b>PressJet JSON</b></span><span class="track"><i class="fill pj" style="width: 1.61%"></i></span><span class="val">40.07 ms</span></li>
+              <li><span class="who"><span class="logo pj"><img src="../pressjet-icon.svg" alt="" /></span><b>PressJet HTML</b></span><span class="track"><i class="fill pjh" style="width: 3.1%"></i></span><span class="val">77.37 ms</span></li>
+              <li><span class="who"><span class="logo"><img src="../assets/logos/jspdf.svg" alt="" /></span>jsPDF</span><span class="track"><i class="fill" style="width: 6.29%"></i></span><span class="val">156.91 ms</span></li>
+              <li><span class="who"><span class="logo"><img src="../assets/logos/gotenberg.png" alt="" /></span>Gotenberg</span><span class="track"><i class="fill" style="width: 18.77%"></i></span><span class="val">468.01 ms</span></li>
+              <li><span class="who"><span class="logo"><img src="../assets/logos/browserless.png" alt="" /></span>Browserless</span><span class="track"><i class="fill" style="width: 31.41%"></i></span><span class="val">783.13 ms</span></li>
+              <li><span class="who"><span class="logo"><img src="../assets/logos/dompdf.png" alt="" /></span>dompdf</span><span class="track"><i class="fill" style="width: 36.76%"></i></span><span class="val">916.42 ms</span></li>
+              <li><span class="who"><span class="logo"><img src="../assets/logos/react-pdf.png" alt="" /></span>react-pdf</span><span class="track"><i class="fill" style="width: 85.15%"></i></span><span class="val">2,123.04 ms</span></li>
+              <li><span class="who"><span class="logo"><img src="../assets/logos/weasyprint.svg" alt="" /></span>WeasyPrint</span><span class="track"><i class="fill" style="width: 100%"></i></span><span class="val">2,493.18 ms</span></li>
             </ol>
             <div class="chart-foot split">
               <span>Medians of 21 HTTP requests per engine, one logical CPU, 1 GiB limit, same invoice data.</span>
@@ -155,14 +155,14 @@
               <tr><th scope="col">Engine</th><th scope="col" class="num">Median</th><th scope="col" class="num">p95</th><th scope="col" class="num">CPU</th><th scope="col" class="num">Peak RAM</th><th scope="col" class="num">PDF size</th></tr>
             </thead>
             <tbody id="table-body">
-              <tr class="pj"><th scope="row"><span class="who-cell"><img src="../pressjet-icon.svg" alt="" />PressJet JSON</span></th><td class="num">52.73 ms</td><td class="num">92.91 ms</td><td class="num">51.97 ms</td><td class="num">25.65 MiB</td><td class="num">63.31 KiB</td></tr>
-              <tr class="pj"><th scope="row"><span class="who-cell"><img src="../pressjet-icon.svg" alt="" />PressJet HTML</span></th><td class="num">108.21 ms</td><td class="num">192.86 ms</td><td class="num">107.26 ms</td><td class="num">25.65 MiB</td><td class="num">63.53 KiB</td></tr>
-              <tr><th scope="row"><span class="who-cell"><img src="../assets/logos/jspdf.svg" alt="" />jsPDF</span></th><td class="num">133.56 ms</td><td class="num">206.17 ms</td><td class="num">130.26 ms</td><td class="num">47.01 MiB</td><td class="num">357.43 KiB</td></tr>
-              <tr><th scope="row"><span class="who-cell"><img src="../assets/logos/gotenberg.png" alt="" />Gotenberg</span></th><td class="num">536.87 ms</td><td class="num">666.30 ms</td><td class="num">534.96 ms</td><td class="num">573.20 MiB</td><td class="num">53.13 KiB</td></tr>
-              <tr><th scope="row"><span class="who-cell"><img src="../assets/logos/browserless.png" alt="" />Browserless</span></th><td class="num">804.84 ms</td><td class="num">1,225.72 ms</td><td class="num">800.47 ms</td><td class="num">817.73 MiB</td><td class="num">375.24 KiB</td></tr>
-              <tr><th scope="row"><span class="who-cell"><img src="../assets/logos/dompdf.png" alt="" />dompdf</span></th><td class="num">902.41 ms</td><td class="num">1,647.87 ms</td><td class="num">897.26 ms</td><td class="num">94.64 MiB</td><td class="num">32.92 KiB</td></tr>
-              <tr><th scope="row"><span class="who-cell"><img src="../assets/logos/weasyprint.svg" alt="" />WeasyPrint</span></th><td class="num">2,419.25 ms</td><td class="num">4,225.06 ms</td><td class="num">2,405.10 ms</td><td class="num">117.82 MiB</td><td class="num">50.73 KiB</td></tr>
-              <tr><th scope="row"><span class="who-cell"><img src="../assets/logos/react-pdf.png" alt="" />react-pdf</span></th><td class="num">2,524.93 ms</td><td class="num">3,872.35 ms</td><td class="num">2,469.60 ms</td><td class="num">173.69 MiB</td><td class="num">48.69 KiB</td></tr>
+              <tr class="pj"><th scope="row"><span class="who-cell"><img src="../pressjet-icon.svg" alt="" />PressJet JSON</span></th><td class="num">40.07 ms</td><td class="num">52.92 ms</td><td class="num">39.21 ms</td><td class="num">17.18 MiB</td><td class="num">63.36 KiB</td></tr>
+              <tr class="pj"><th scope="row"><span class="who-cell"><img src="../pressjet-icon.svg" alt="" />PressJet HTML</span></th><td class="num">77.37 ms</td><td class="num">87.75 ms</td><td class="num">76.73 ms</td><td class="num">16.97 MiB</td><td class="num">61.87 KiB</td></tr>
+              <tr><th scope="row"><span class="who-cell"><img src="../assets/logos/jspdf.svg" alt="" />jsPDF</span></th><td class="num">156.91 ms</td><td class="num">209.22 ms</td><td class="num">152.15 ms</td><td class="num">56.43 MiB</td><td class="num">357.43 KiB</td></tr>
+              <tr><th scope="row"><span class="who-cell"><img src="../assets/logos/gotenberg.png" alt="" />Gotenberg</span></th><td class="num">468.01 ms</td><td class="num">503.69 ms</td><td class="num">463.46 ms</td><td class="num">564.21 MiB</td><td class="num">53.13 KiB</td></tr>
+              <tr><th scope="row"><span class="who-cell"><img src="../assets/logos/browserless.png" alt="" />Browserless</span></th><td class="num">783.13 ms</td><td class="num">888.78 ms</td><td class="num">781.43 ms</td><td class="num">817.27 MiB</td><td class="num">375.24 KiB</td></tr>
+              <tr><th scope="row"><span class="who-cell"><img src="../assets/logos/dompdf.png" alt="" />dompdf</span></th><td class="num">916.42 ms</td><td class="num">1,021.56 ms</td><td class="num">913.28 ms</td><td class="num">74.58 MiB</td><td class="num">32.92 KiB</td></tr>
+              <tr><th scope="row"><span class="who-cell"><img src="../assets/logos/react-pdf.png" alt="" />react-pdf</span></th><td class="num">2,123.04 ms</td><td class="num">2,582.74 ms</td><td class="num">2,119.03 ms</td><td class="num">147.43 MiB</td><td class="num">48.69 KiB</td></tr>
+              <tr><th scope="row"><span class="who-cell"><img src="../assets/logos/weasyprint.svg" alt="" />WeasyPrint</span></th><td class="num">2,493.18 ms</td><td class="num">3,433.55 ms</td><td class="num">2,416.61 ms</td><td class="num">84.09 MiB</td><td class="num">50.73 KiB</td></tr>
             </tbody>
           </table>
         </div>
@@ -214,7 +214,7 @@
         <details class="method panel">
           <summary>How to read and reproduce these results</summary>
           <p>
-            On November 30, 2026, one client rotated through renderers on an
+            On December 18, 2026, one client rotated through renderers on an
             Intel Core i7-1265U development host. HTTP time includes reading
             the finished PDF.
             CPU covers the service and its children. The RAM metric is the
@@ -244,7 +244,7 @@
           >
           ·
           <a
-            href="https://github.com/tonysantana1492/pressjet/blob/main/bench/results/competitors-2026-11-30.csv"
+            href="https://github.com/tonysantana1492/pressjet/blob/main/bench/results/competitors-2026-12-18.csv"
             >Individual requests<span class="ext" aria-hidden="true"></span></a
           >
           ·
