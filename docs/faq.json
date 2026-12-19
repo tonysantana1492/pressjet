@@ -77,7 +77,7 @@
     },
     {
       "q": "Is PressJet ready for production?",
-      "a": "Yes. PressJet 0.1.0 is the first stable release. Every feature in the documentation ships in the release image and packages, with automated tests and published benchmarks. Pin a version and read the changelog before upgrading.",
+      "a": "Yes. PressJet is out of beta and makes stable releases. Every feature in the documentation ships in the release image and packages, with automated tests and published benchmarks. Pin a version and read the changelog before upgrading.",
       "more": "changelog.md"
     },
     {
