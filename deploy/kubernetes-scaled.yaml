@@ -84,6 +84,9 @@ spec:
             - name: PRESSJET_S3_SECRET_ACCESS_KEY_FILE
               value: /s3/s3-secret-access-key
           volumeMounts:
+            # Writable scratch space: large request bodies and answers are spooled here.
+            - name: tmp
+              mountPath: /tmp
             - name: keys
               mountPath: /keys
               readOnly: true
@@ -106,6 +109,8 @@ spec:
             allowPrivilegeEscalation: false
             capabilities: { drop: ["ALL"] }
       volumes:
+        - name: tmp
+          emptyDir: { sizeLimit: 2Gi }
         - name: keys
           secret:
             secretName: pressjet-keys
@@ -185,6 +190,9 @@ spec:
             - name: PRESSJET_S3_SECRET_ACCESS_KEY_FILE
               value: /s3/s3-secret-access-key
           volumeMounts:
+            # Writable scratch space: large request bodies and answers are spooled here.
+            - name: tmp
+              mountPath: /tmp
             - name: keys
               mountPath: /keys
               readOnly: true
@@ -207,6 +215,8 @@ spec:
             allowPrivilegeEscalation: false
             capabilities: { drop: ["ALL"] }
       volumes:
+        - name: tmp
+          emptyDir: { sizeLimit: 2Gi }
         - name: keys
           secret:
             secretName: pressjet-keys

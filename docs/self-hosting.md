@@ -16,10 +16,13 @@ The commands under **Run it** use the published 0.1.0 image. The configuration r
 ```bash
 export PRESSJET_API_KEY="$(openssl rand -hex 32)"
 docker run -d --name pressjet -p 127.0.0.1:8080:8080 \
-  --read-only --memory 1g --cpus 2 \
+  --read-only -v /tmp --memory 1g --cpus 2 \
   -e PRESSJET_API_KEY \
   ghcr.io/tonysantana1492/pressjet:0.1.0
 ```
+
+`--read-only` keeps the image's files unchanged; `-v /tmp` gives the server a writable directory on
+disk, where it keeps large request bodies and answers instead of memory.
 
 `GET /health` returns `200` with `status` set to `ok`. The image's `HEALTHCHECK` uses
 `pressjet healthcheck` and works without a shell. Run health probes inside the container with
@@ -244,7 +247,9 @@ When a mixed workload needs a latency target, `PRESSJET_SHORT_JOB_WAIT_MS` lets 
   keeps large answers in files too. A document's private memory then stays near its size without
   photos: 500 pages with a photo each took about 11 MiB. The files live only as long as the
   request, and the kernel reclaims their page cache under pressure. Give a read-only container a
-  writable volume there; without a writable directory, large bodies stay in memory as before.
+  writable volume there, as the Compose, Kubernetes and Helm manifests do; without a writable
+  directory, large bodies stay in memory as before and the server logs `large bodies stay in memory`
+  at start.
 - On the [page-count benchmark](performance.md#startup-scale-and-concurrency) a page cost
   1.3–2.6 ms of CPU, and one pinned CPU served 593 one-page documents per second to one client
   (p95 2.2 ms) and 791 to eight clients (p95 13.7 ms). Heavy images and very dense pages cost

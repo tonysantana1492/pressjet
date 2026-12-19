@@ -48,7 +48,9 @@ Add keys by updating the Secret: the server reloads the file within 5 seconds of
 
 A worker renders one job at a time. Keep `config.PRESSJET_WORKERS` equal to the CPUs in
 `resources.limits.cpu`, and allow about 512 MiB per worker for large documents
-(`PRESSJET_WORKER_HEAP_MB`). Scale out with replicas: each pod keeps its own queue and cache. See
+(`PRESSJET_WORKER_HEAP_MB`). Large request bodies and answers go to the pod's `/tmp` on the node's
+disk instead of memory; `tmp.sizeLimit` (2 GiB) covers the default request and queue limits, so
+raise it with them. Scale out with replicas: each pod keeps its own queue and cache. See
 [Sizing and scaling](../../../docs/self-hosting.md#sizing-and-scaling).
 
 Behind an ingress controller or load balancer, set `config.PRESSJET_PROXY_ADDRESSES` to the ranges
