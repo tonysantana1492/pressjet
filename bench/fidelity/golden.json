@@ -100,11 +100,11 @@
       "tree": "ec71692a48eff1052b83f361ed97c7262f2009fbf25543d92d7e386b72a46a3f"
     },
     "intake": {
-      "baseline": "c18d801",
-      "pdf": "2c3c3cb4e351910d32f326dd42384bef2b7bc32900abed774da8266b88cdd286",
-      "baseline_pdf": "2c3c3cb4e351910d32f326dd42384bef2b7bc32900abed774da8266b88cdd286",
-      "reason": "Form controls and the fieldset legend placed as in Chromium; tolerant distance 2.34% to 1.44%",
-      "tree": "050305be6e1bc64623dc5ec33457baf0711f7214278603af1cb162c31316e4c8"
+      "baseline": "bacd85a",
+      "pdf": "4dbd5980ced3369e301bf818bf324b0cb9c9ee045ab39aecf6172b2ea718e24b",
+      "baseline_pdf": "4dbd5980ced3369e301bf818bf324b0cb9c9ee045ab39aecf6172b2ea718e24b",
+      "reason": "Checkboxes and radio buttons drawn round and in Chromium's blue when checked",
+      "tree": "2339c2848e51fe17fd2e60adca9fdeebfaaba73da314f1f1897ff2edbbb154c2"
     },
     "simple-invoice": {
       "baseline": "0bcd755",
@@ -114,11 +114,11 @@
       "tree": "b0118680519236465d310e4b531aafeedb395cebdb19035d3fecf474a038fb10"
     },
     "table-auto-widths": {
-      "baseline": "da69296",
-      "pdf": "d8df1244a41e7e76fc59d28ae2825a44f7e7f51634c780e951304c483c8d5fe4",
-      "baseline_pdf": "d8df1244a41e7e76fc59d28ae2825a44f7e7f51634c780e951304c483c8d5fe4",
-      "reason": "Margins collapse through a parent's edge, and the page corner, borders and half leading sit on whole CSS pixels, as in Chromium",
-      "tree": "6305c33e3a489910c5ff9ad1310ff191154e2074f549b0f2d97eb9c091e73cab"
+      "baseline": "f3cd20d",
+      "pdf": "d744f172d58389e390ad42acb136a5339a14915375c74c62af77914e1987ba35",
+      "baseline_pdf": "d744f172d58389e390ad42acb136a5339a14915375c74c62af77914e1987ba35",
+      "reason": "Automatic table columns sized from their content together, as in Chromium; tolerant distance 1.87% to 1.50%",
+      "tree": "d0d57e45dc416479821a05bf42ab7fd7b171af431212c7792382dc1e6f3a4ccb"
     },
     "table-rowspan": {
       "baseline": "da69296",
@@ -135,11 +135,11 @@
       "tree": "c4f1dae40fd9f0c9b40c6d57e755c6ab32889633a73194c412179e0ec5991999"
     },
     "mixed-font-baseline": {
-      "baseline": "da69296",
-      "pdf": "6844612f68bf5f9ab71f8b6c47eda1ba892577216b3cbd8470c2cd0f72bbe86b",
-      "baseline_pdf": "6844612f68bf5f9ab71f8b6c47eda1ba892577216b3cbd8470c2cd0f72bbe86b",
-      "reason": "Margins collapse through a parent's edge, and the page corner, borders and half leading sit on whole CSS pixels, as in Chromium",
-      "tree": "4e6c95a2888b84c8ac71367c102b2aea9a57a0a4cefffe7c83ffe2daebe83113"
+      "baseline": "f3cd20d",
+      "pdf": "8eb2d34d0067eaadc72d321ae2756f19f00bcf8a18d343f33f48048fd2e565ef",
+      "baseline_pdf": "8eb2d34d0067eaadc72d321ae2756f19f00bcf8a18d343f33f48048fd2e565ef",
+      "reason": "Sub and sup raised and lowered as in Chromium; tolerant distance 1.65% to 0.64%",
+      "tree": "1e2fffaef820ae080f9ba9c5111bb69c47718fce7ede5b661b8cc255f4b4b694"
     },
     "inline-image": {
       "baseline": "43c88cc",
@@ -184,18 +184,18 @@
       "tree": "9f4239a72520b26e0b1eb2356503f4d5ab51e5201010726fc47a957c01304ab8"
     },
     "rtl-arabic-hebrew": {
-      "baseline": "da69296",
-      "pdf": "d33c5f796ecde46cd8235bed6dd11eb4489d27ce6d073b06b9d0a55cbbce6672",
-      "baseline_pdf": "d33c5f796ecde46cd8235bed6dd11eb4489d27ce6d073b06b9d0a55cbbce6672",
-      "reason": "Margins collapse through a parent's edge, and the page corner, borders and half leading sit on whole CSS pixels, as in Chromium",
-      "tree": "beac9c0cff89e99fab9301b06ee2611ee373295430a8454a41d7fd65afe573bf"
+      "baseline": "f3cd20d",
+      "pdf": "96f4a49163e7fb0e024ae0baaec11e9f77fdb5cfb0e5e7c475e548fc586d5201",
+      "baseline_pdf": "96f4a49163e7fb0e024ae0baaec11e9f77fdb5cfb0e5e7c475e548fc586d5201",
+      "reason": "DejaVu Sans resolves to the bundled font and rtl blocks align right; tolerant distance 2.62% to 1.32%",
+      "tree": "cc0ef1987fafc5cd9a170bd4a72d151550dd9bb88e4461e6f1e6167af54a2c9c"
     },
     "borders-radius-backgrounds": {
-      "baseline": "da69296",
-      "pdf": "584159108e290cdc48fdb0de34484f938845673de190ec0743de4144619602b7",
-      "baseline_pdf": "584159108e290cdc48fdb0de34484f938845673de190ec0743de4144619602b7",
-      "reason": "Margins collapse through a parent's edge, and the page corner, borders and half leading sit on whole CSS pixels, as in Chromium",
-      "tree": "907e9b8c686785c040656d37868656c00daaf834a44ed4fb620983d100aacb31"
+      "baseline": "f3cd20d",
+      "pdf": "94cc18aec73f9653c6c5415e3518d7758146fb155f83c35704acf650acc414e5",
+      "baseline_pdf": "94cc18aec73f9653c6c5415e3518d7758146fb155f83c35704acf650acc414e5",
+      "reason": "Double, groove, ridge, inset and outset borders drawn as in Chromium; tolerant distance 1.88% to 1.61%",
+      "tree": "d3c36c9e93e5aa29a522188087637cc361b076ad4ddbffc26eccbb84f791ea64"
     },
     "gradient-card": {
       "baseline": "da69296",
@@ -212,11 +212,11 @@
       "tree": "3569068c4fc0352875b28c731cbcdf9bf9e688d4333082a253cfb37ca9f2e515"
     },
     "line-height-normal": {
-      "baseline": "da69296",
-      "pdf": "4f9b1624dfbd34158e31a88878341eced7b1a0cf0ea8f47ea57bba2eeddf25b9",
-      "baseline_pdf": "4f9b1624dfbd34158e31a88878341eced7b1a0cf0ea8f47ea57bba2eeddf25b9",
-      "reason": "Margins collapse through a parent's edge, and the page corner, borders and half leading sit on whole CSS pixels, as in Chromium",
-      "tree": "793a12bab742d91c6153fda2b7d1aceeb1cc34e9594f03697da55e6023df1b5c"
+      "baseline": "f3cd20d",
+      "pdf": "5757dc99d5d583192b790b0bb46e9d9b8dce2a60fb9b173827d8cf47c813ec99",
+      "baseline_pdf": "5757dc99d5d583192b790b0bb46e9d9b8dce2a60fb9b173827d8cf47c813ec99",
+      "reason": "DejaVu Sans resolves to the bundled font; tolerant distance 2.36% to 1.38%",
+      "tree": "579707437a6b04990a4fc189070f505bffad034c0a99507c5f252d9a9765d89f"
     },
     "table-quirks-font": {
       "baseline": "da69296",
@@ -226,25 +226,25 @@
       "tree": "68f67171538971db9a810928c9d239552be1ba9996fa8363f7b99d0bfbe1713d"
     },
     "table-auto-min-max": {
-      "baseline": "da69296",
-      "pdf": "e60a4487ec60bb8e29d53e605fdcc35e063eac4a7b6115b20071486b38f905dc",
-      "baseline_pdf": "e60a4487ec60bb8e29d53e605fdcc35e063eac4a7b6115b20071486b38f905dc",
-      "reason": "Margins collapse through a parent's edge, and the page corner, borders and half leading sit on whole CSS pixels, as in Chromium",
-      "tree": "5c819c35ae07e15c12e3aa558083c098e816b75a3d1242fd370b8d12dded9d51"
+      "baseline": "f3cd20d",
+      "pdf": "bb15f15f395a131206ccf057230956379327a358f3b460fba15f904124e66e87",
+      "baseline_pdf": "bb15f15f395a131206ccf057230956379327a358f3b460fba15f904124e66e87",
+      "reason": "Automatic table as wide as its columns' content together; tolerant distance 6.01% to 2.40%",
+      "tree": "c4cfe6dc4f9e10e2d81e0a77627432036b77d9d1b9fd8b8b3e00863586c61bec"
     },
     "table-long-cells": {
-      "baseline": "da69296",
-      "pdf": "23a170da6ed6ab0efbd9706beaf41f1e3a6f4f1e561c785b253e679529dd64e4",
-      "baseline_pdf": "23a170da6ed6ab0efbd9706beaf41f1e3a6f4f1e561c785b253e679529dd64e4",
-      "reason": "Margins collapse through a parent's edge, and the page corner, borders and half leading sit on whole CSS pixels, as in Chromium",
-      "tree": "dbf61d354e092af6d4f07c2b1262bebd993325997208a8d9a1921257d286829f"
+      "baseline": "f3cd20d",
+      "pdf": "5ec77d04274ab8532f584647ef4fd063d802bdf6bc04b6ea9850ec2b1162ebc2",
+      "baseline_pdf": "5ec77d04274ab8532f584647ef4fd063d802bdf6bc04b6ea9850ec2b1162ebc2",
+      "reason": "Automatic table columns no longer depend on cell padding; tolerant distance 6.08% to 4.08%",
+      "tree": "ae0a26a29a143b792db6d1ae1c35d81be8d44f4e6cd053f9b0307c3a5da9980a"
     },
     "break-hyphen-digit": {
-      "baseline": "da69296",
-      "pdf": "e6a28733e3a2098b1266f93bf282194ce0a3db93c2752d7a613dd2ffd0777218",
-      "baseline_pdf": "e6a28733e3a2098b1266f93bf282194ce0a3db93c2752d7a613dd2ffd0777218",
-      "reason": "Margins collapse through a parent's edge, and the page corner, borders and half leading sit on whole CSS pixels, as in Chromium",
-      "tree": "d45774916a0107601f768761328fddfb47c62b0363cbe33e7d6391de395d7223"
+      "baseline": "f3cd20d",
+      "pdf": "2605c1d49acfcbd37e90b92720fa3fa391e5453729362eb6c5618d96bff8c3fb",
+      "baseline_pdf": "2605c1d49acfcbd37e90b92720fa3fa391e5453729362eb6c5618d96bff8c3fb",
+      "reason": "White space beside an inline box takes no margin; tolerant distance 3.41% to 2.01%",
+      "tree": "0398692eba4440eea743e21421efa01a3b21db77998042240aa759e78248ee6c"
     },
     "grid-tracks": {
       "baseline": "da69296",

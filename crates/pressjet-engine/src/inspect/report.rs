@@ -926,6 +926,11 @@ fn style(out: &mut Vec<u8>, style: &Style, default: &Style, fonts: &Fonts, frame
                 BorderStyle::Solid => "solid",
                 BorderStyle::Dashed => "dashed",
                 BorderStyle::Dotted => "dotted",
+                BorderStyle::Double => "double",
+                BorderStyle::Groove => "groove",
+                BorderStyle::Ridge => "ridge",
+                BorderStyle::Inset => "inset",
+                BorderStyle::Outset => "outset",
             };
             text(out, name);
         }

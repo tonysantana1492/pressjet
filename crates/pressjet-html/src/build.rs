@@ -19,8 +19,9 @@ use crate::grid;
 use crate::{chart, paint};
 
 /// Properties every element takes from its parent unless it sets its own, with [`TYPOGRAPHY`].
-const INHERITED: [&str; 21] = [
+const INHERITED: [&str; 22] = [
     "color",
+    "accent-color",
     "word-spacing",
     "overflow-wrap",
     "word-wrap",
@@ -75,7 +76,8 @@ fn group(name: &str) -> Group {
 }
 
 /// Properties the compiler reads; any other is reported once as ignored.
-const KNOWN: [&str; 122] = [
+const KNOWN: [&str; 123] = [
+    "accent-color",
     "text-indent",
     "word-spacing",
     "z-index",
@@ -923,6 +925,11 @@ fn box_style(computed: &Computed, root: f32, parent: Option<&Computed>) -> Map<S
                 let style = match style {
                     "dashed" => "dashed",
                     "dotted" => "dotted",
+                    "double" => "double",
+                    "groove" => "groove",
+                    "ridge" => "ridge",
+                    "inset" => "inset",
+                    "outset" => "outset",
                     _ => "solid",
                 };
 
@@ -1042,6 +1049,42 @@ pub fn overflow_wrap(computed: &Computed) -> &'static str {
     }
 }
 
+/// How far `vertical-align` raises a span of text off its parent's baseline, in points (negative
+/// lowers it), as Chromium places it: `sub` and `super` by a fifth and a third of the parent's
+/// font size in CSS pixels, plus one pixel, in whole layout units (1/64 px); a length as given;
+/// a percentage of the span's line height. `None` for the baseline and for the keywords that
+/// align to the line or the parent's letters, which stay on the baseline.
+fn baseline_shift(computed: &Computed, parent: Option<&Computed>, root_size: f32) -> Option<f32> {
+    const PIXEL: f32 = 0.75;
+    let layout_units = |pixels: f32| (pixels * 64.0).floor() / 64.0 * PIXEL;
+    let parent_size = parent.map_or(computed.font_size, |parent| parent.font_size);
+    let shift = match computed.get("vertical-align")?.trim() {
+        "sub" => -layout_units(parent_size / PIXEL / 5.0 + 1.0),
+        "super" => layout_units(parent_size / PIXEL / 3.0 + 1.0),
+        value => match css::length(value, computed.font_size, root_size)? {
+            Length::Points(points) => points,
+            Length::Percent(percent) => {
+                let size = computed.font_size;
+                let line_height = match computed.get("line-height").map(str::trim) {
+                    None | Some("normal") => size * 1.15,
+                    Some(value) => match value.parse::<f32>() {
+                        Ok(multiple) => multiple * size,
+                        Err(_) => match css::length(value, size, root_size)? {
+                            Length::Points(points) => points,
+                            Length::Percent(percent) => percent / 100.0 * size,
+                            _ => return None,
+                        },
+                    },
+                };
+                percent / 100.0 * line_height
+            }
+            _ => return None,
+        },
+    };
+
+    (shift != 0.0 && shift.is_finite()).then_some(shift)
+}
+
 fn text_style(computed: &Computed, parent: Option<&Computed>, native: &mut Native<'_>) {
     if let Some(parent) = parent
         && overflow_wrap(parent) != overflow_wrap(computed)
@@ -1121,8 +1164,9 @@ fn text_style(computed: &Computed, parent: Option<&Computed>, native: &mut Nativ
         }
     }
 
-    if changed("text-align") {
-        // `start` and `end` follow the writing direction.
+    if changed("text-align") || changed("direction") {
+        // `start` and `end` follow the writing direction, so a block that only changes its
+        // direction changes its alignment too.
         let rtl = computed.get("direction") == Some("rtl");
         let align = match computed.get("text-align").unwrap_or("start") {
             "right" | "-webkit-right" => "right",
@@ -1416,6 +1460,8 @@ pub struct Context<'a> {
     pub initial_page_content_height: f32,
     pub initial_positioned: Vec<Value>,
     pub labels: HashMap<&'a str, String>,
+    /// Each radio button's option and whether it prints checked, from `radio_options`.
+    pub radios: HashMap<usize, (String, bool)>,
     pub anchor_ids: HashMap<&'a str, usize>,
     pub placed_floats: HashSet<usize>,
     /// The elements whose text clamp a native text took.
@@ -1499,6 +1545,56 @@ pub fn field_labels(elements: &[Element]) -> HashMap<&str, String> {
         }
     }
     labels
+}
+
+/// Each radio button's option name and whether it is checked, as Chromium takes a group: the
+/// last checked button of a group is the checked one, and a button without a `value` is `on`.
+/// A field's options are identifiers apart from each other, so a value is spelled with letters,
+/// digits, `-` and `_` only, and a repeated one is numbered after its place in the group.
+pub fn radio_options(elements: &[Element]) -> HashMap<usize, (String, bool)> {
+    let mut groups: HashMap<&str, (HashSet<String>, Option<usize>)> = HashMap::new();
+    let mut radios = HashMap::new();
+    for (index, element) in elements.iter().enumerate() {
+        if field_kind(element) != Some("radio") {
+            continue;
+        }
+        let mut option: String = element
+            .attribute("value")
+            .unwrap_or("on")
+            .chars()
+            .map(|ch| if ch.is_ascii_alphanumeric() || ch == '_' { ch } else { '-' })
+            .take(56)
+            .collect();
+        if option.is_empty() || option == "Off" {
+            option.insert_str(0, "on");
+        }
+        let checked = element.attribute("checked").is_some();
+        let Some(name) = element
+            .attribute("name")
+            .or_else(|| element.attribute("id"))
+            .filter(|name| !name.is_empty())
+        else {
+            // A button without a name is a group of its own.
+            radios.insert(index, (option, checked));
+            continue;
+        };
+        let (seen, last_checked) = groups.entry(name).or_default();
+        let mut unique = option.clone();
+        let mut count = 1;
+        while seen.contains(&unique) {
+            count += 1;
+            unique = format!("{option}-{count}");
+        }
+        seen.insert(unique.clone());
+        if checked
+            && let Some(earlier) = last_checked.replace(index)
+            && let Some((_, on)) = radios.get_mut(&earlier)
+        {
+            *on = false;
+        }
+        radios.insert(index, (unique, checked));
+    }
+    radios
 }
 
 pub(crate) fn field_kind(element: &Element) -> Option<&'static str> {
@@ -2771,6 +2867,10 @@ impl<'a> Context<'a> {
 
         text_style(computed, parent, &mut native);
 
+        if let Some(shift) = baseline_shift(computed, parent, self.root_size) {
+            native.set("baselineShift", json!(round(shift)));
+        }
+
         if let Some(color) =
             computed.get("background-color").filter(|color| *color != "transparent")
         {
@@ -2913,8 +3013,11 @@ impl<'a> Context<'a> {
                         {
                             set_margin(&mut pieces[index], "marginRight", space);
                         }
+                        // White space that opens the line collapses away, as CSS removes
+                        // it at the start of a line.
                         if ends_with_space
                             && !spaced
+                            && !pieces.is_empty()
                             && !(flushed
                                 && pieces.last_mut().is_some_and(|last| space_at(last, true)))
                         {
@@ -2943,8 +3046,11 @@ impl<'a> Context<'a> {
 
             let before = pieces.len();
             self.flush(parent, &mut text, &mut pieces);
+            // White space that ends the line collapses away too: a box last in it takes no
+            // margin for it.
             if let Some(index) = waiting.take()
-                && !(pieces.len() > before && space_at(&mut pieces[before], false))
+                && pieces.len() > before
+                && !space_at(&mut pieces[before], false)
             {
                 set_margin(&mut pieces[index], "marginRight", space);
             }
@@ -3440,7 +3546,7 @@ impl<'a> Context<'a> {
         // Chromium's text in its controls: Arial, or DejaVu Sans Mono in a text area, at 13.33 px,
         // whose lines are 15 px with the baseline 12 px down; a list's options are 17 px.
         let line = |height: f64, left: f64, top: f64| json!({ "lineHeight": height, "baseline": 9, "paddingLeft": left, "paddingTop": top });
-        let look = match kind {
+        let mut look = match kind {
             "text" => Some(line(11.25, 3.0, 2.25)),
             "dropdown" => Some(line(11.25, 3.75, 0.75)),
             "listbox" => Some(line(12.75, 2.25, 0.75)),
@@ -3449,8 +3555,47 @@ impl<'a> Context<'a> {
                 look["fontFamily"] = json!("Courier");
                 Some(look)
             }
+            "checkbox" | "radio" => Some(json!({})),
             _ => None,
         };
+        // Chromium draws a control's own border, one pixel of #767676, unless the author gives
+        // it a border, which it draws instead (or none).
+        if let Some(look) = &mut look {
+            let (width, color) = match computed.get("border-top-style") {
+                None => (0.75, "#767676".to_owned()),
+                Some("none" | "hidden") => (0.0, "#000".to_owned()),
+                Some(_) => (
+                    border_width(
+                        computed.get("border-top-width").unwrap_or("medium"),
+                        computed,
+                        self.root_size,
+                    )
+                    .min(5.0),
+                    color_of(computed.get("border-top-color").unwrap_or("currentcolor"), computed),
+                ),
+            };
+            look["borderWidth"] = json!(round(width));
+            if width > 0.0
+                && let Ok(color) = csscolorparser::parse(&color)
+            {
+                // As the field's appearance takes it: three numbers from 0 to 1.
+                let channel = |value: f32| (f64::from(value) * 1000.0).round() / 1000.0;
+                look["borderColor"] = json!([channel(color.r), channel(color.g), channel(color.b)]);
+            }
+        }
+        // Chromium rounds a checkbox's corners by two pixels and draws a radio button round, and
+        // draws them checked in the accent color, its blue unless the author sets one.
+        if let Some(look) = look.as_mut().filter(|_| matches!(kind, "checkbox" | "radio")) {
+            look["borderRadius"] = json!(if kind == "radio" { 4.875 } else { 1.5 });
+            let accent = computed
+                .get("accent-color")
+                .filter(|value| *value != "auto")
+                .map_or_else(|| "#0075ff".to_owned(), |value| color_of(value, computed));
+            if let Ok(color) = csscolorparser::parse(&accent) {
+                let channel = |value: f32| (f64::from(value) * 1000.0).round() / 1000.0;
+                look["accentColor"] = json!([channel(color.r), channel(color.g), channel(color.b)]);
+            }
+        }
         if let Some(look) = look {
             properties.insert("appearance".into(), look);
         }
@@ -3496,7 +3641,13 @@ impl<'a> Context<'a> {
             "checkbox" | "radio" => {
                 properties.insert("value".into(), Value::Bool(attr("checked").is_some()));
                 if kind == "radio" {
-                    properties.insert("option".into(), Value::from(attr("value").unwrap_or("on")));
+                    let (option, checked) = self
+                        .radios
+                        .get(&index)
+                        .cloned()
+                        .unwrap_or_else(|| (attr("value").unwrap_or("on").to_owned(), false));
+                    properties.insert("value".into(), Value::Bool(checked));
+                    properties.insert("option".into(), Value::from(option));
                     if let Some(option_label) =
                         explicit_label.filter(|option| *option != label).or(linked_label)
                     {

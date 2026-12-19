@@ -46,7 +46,9 @@ PageSize: TypeAlias = PageSizeName | str
 """A named size, optionally followed by an orientation (``"A4 landscape"``,
 ``"LETTER portrait"``), or a width and a height with units (``"210mm 297mm"``)."""
 
-BorderStyle = Literal["solid", "dashed", "dotted", "none", "hidden"]
+BorderStyle = Literal[
+    "solid", "dashed", "dotted", "double", "groove", "ridge", "inset", "outset", "none", "hidden"
+]
 
 Conformance = Literal["pdf-a-2b", "pdf-a-3b", "pdf-a-4", "pdf-a-4f", "pdf-ua-1", "pdf-ua-2"]
 """A standard the PDF is written to and validated against."""
@@ -182,6 +184,10 @@ class Style(TypedDict, total=False):
     ``lang``, the nearest view's, or the document's). Inherited."""
     wordSpacing: Length
     """Extra advance of each word separator. Inherited."""
+    baselineShift: Length
+    """How far a span of text inside a text sits above the baseline of its line; negative lowers
+    it, as CSS ``vertical-align`` with a length. The line grows to hold it. Not inherited, but a
+    span inside a shifted span moves with it."""
     wordBreak: Literal["normal", "break-all", "keep-all"]
     """``break-all`` breaks between any two letters; ``keep-all`` only between words, CJK text
     included. Inherited."""

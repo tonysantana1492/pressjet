@@ -320,10 +320,10 @@
         1
       ],
       "text": true,
-      "strict": 0.01590043,
-      "tolerant": 0.01443768,
+      "strict": 0.01472703,
+      "tolerant": 0.01209965,
       "tolerant_pages": [
-        0.01443768
+        0.01209965
       ],
       "word_delta_pt": 11.0093,
       "words_close": 0,
@@ -356,15 +356,15 @@
         1
       ],
       "text": true,
-      "strict": 0.02612178,
-      "tolerant": 0.01873363,
+      "strict": 0.02253092,
+      "tolerant": 0.01501363,
       "tolerant_pages": [
-        0.01873363
+        0.01501363
       ],
       "word_delta_pt": 77.5016,
-      "words_close": 39,
+      "words_close": 60,
       "word_mean_pages": [
-        3.7619
+        3.4948
       ]
     },
     "table-rowspan": {
@@ -414,15 +414,15 @@
         1
       ],
       "text": true,
-      "strict": 0.02029971,
-      "tolerant": 0.01645357,
+      "strict": 0.00888493,
+      "tolerant": 0.00636953,
       "tolerant_pages": [
-        0.01645357
+        0.00636953
       ],
-      "word_delta_pt": 13.9751,
-      "words_close": 4,
+      "word_delta_pt": 7.0736,
+      "words_close": 6,
       "word_mean_pages": [
-        4.7889
+        2.2507
       ]
     },
     "inline-image": {
@@ -544,15 +544,15 @@
         1
       ],
       "text": false,
-      "strict": 0.03090329,
-      "tolerant": 0.02619657,
+      "strict": 0.01663605,
+      "tolerant": 0.01320424,
       "tolerant_pages": [
-        0.02619657
+        0.01320424
       ],
       "word_delta_pt": "inf",
       "words_close": 0,
       "word_mean_pages": [
-        67.1933
+        15.7559
       ]
     },
     "borders-radius-backgrounds": {
@@ -562,15 +562,15 @@
         1
       ],
       "text": false,
-      "strict": 0.04167988,
-      "tolerant": 0.01878599,
+      "strict": 0.03949754,
+      "tolerant": 0.01606018,
       "tolerant_pages": [
-        0.01878599
+        0.01606018
       ],
       "word_delta_pt": "inf",
-      "words_close": 13,
+      "words_close": 15,
       "word_mean_pages": [
-        2.2716
+        1.9769
       ]
     },
     "gradient-card": {
@@ -616,25 +616,25 @@
         6
       ],
       "text": true,
-      "strict": 0.03451942,
-      "tolerant": 0.02356384,
+      "strict": 0.02431447,
+      "tolerant": 0.01384011,
       "tolerant_pages": [
         0.00745895,
         0.02254737,
         0.02553743,
         0.01364848,
-        0.04127951,
-        0.03091127
+        0.00957199,
+        0.00427643
       ],
-      "word_delta_pt": "inf",
+      "word_delta_pt": 2.6367,
       "words_close": 337,
       "word_mean_pages": [
         1.4512,
         1.613,
         1.7873,
         0.5842,
-        4.9545,
-        25.6185
+        0.9797,
+        1.686
       ]
     },
     "table-quirks-font": {
@@ -662,15 +662,15 @@
         1
       ],
       "text": false,
-      "strict": 0.07421756,
-      "tolerant": 0.06011486,
+      "strict": 0.04228019,
+      "tolerant": 0.02401024,
       "tolerant_pages": [
-        0.06011486
+        0.02401024
       ],
       "word_delta_pt": "inf",
       "words_close": 0,
       "word_mean_pages": [
-        14.1044
+        1.4815
       ]
     },
     "table-long-cells": {
@@ -680,19 +680,19 @@
         3
       ],
       "text": false,
-      "strict": 0.0809931,
-      "tolerant": 0.06076519,
+      "strict": 0.06371636,
+      "tolerant": 0.04080302,
       "tolerant_pages": [
-        0.08247675,
-        0.0767549,
-        0.02306391
+        0.06078447,
+        0.05222313,
+        0.00940147
       ],
       "word_delta_pt": "inf",
       "words_close": 0,
       "word_mean_pages": [
-        1.7538,
-        4.3216,
-        1.7701
+        1.4761,
+        1.4623,
+        1.4623
       ]
     },
     "break-hyphen-digit": {
@@ -702,15 +702,15 @@
         1
       ],
       "text": true,
-      "strict": 0.04135579,
-      "tolerant": 0.0340883,
+      "strict": 0.027641,
+      "tolerant": 0.02014515,
       "tolerant_pages": [
-        0.0340883
+        0.02014515
       ],
-      "word_delta_pt": 2.52,
+      "word_delta_pt": 1.5952,
       "words_close": 0,
       "word_mean_pages": [
-        2.52
+        1.5952
       ]
     },
     "grid-tracks": {

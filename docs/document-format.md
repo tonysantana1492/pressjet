@@ -86,7 +86,10 @@ where they are otherwise 60, the tallest column that share leaves. The HTML comp
   `letterSpacing`, `lineHeight`, `textAlign`, `textWrap`, `hyphens`, `fontFeatureSettings`,
   `fontVariantNumeric`, `opacity`, `visibility`, `overflowWrap`, `whiteSpace`, `wordSpacing`, `wordBreak` and
   `textIndent` from its ancestors. `textIndent` moves a text's first line in by a length or a
-  percentage of the text's width, or out when negative. `zIndex` orders positioned siblings as
+  percentage of the text's width, or out when negative. `baselineShift` raises a nested text
+  above the baseline of its line by a length, or lowers it when negative, as CSS
+  `vertical-align` does with a length; the line grows to hold it, and a span inside a shifted
+  span moves with it. `zIndex` orders positioned siblings as
   CSS paints them: negative under the flow, positioned boxes over it, positive above those.
   `whiteSpace: "nowrap"` keeps the words of a text on one line. A word
   wider than its line is broken to fit, unless `overflowWrap: "normal"` keeps it whole to
@@ -384,7 +387,8 @@ only how a node is painted, as in CSS: a fixed, absolute, semi-transparent text 
 is a draft watermark on every page.
 
 **Borders and background.** `borderWidth`, `borderColor`, `borderStyle` (`solid`, `dashed`,
-`dotted`, `none`), or the shorthand `borderWidth: "1 solid #ddd"`; each side on its own with
+`dotted`, `double`, `groove`, `ridge`, `inset`, `outset`, `none`; the last four shaded lighter and
+darker than the color as Chromium shades them, and `double` solid below 2.25 points), or the shorthand `borderWidth: "1 solid #ddd"`; each side on its own with
 `borderTop`, `borderRight`, `borderBottom`, `borderLeft` (the same shorthand) or their `Width`,
 `Color` and `Style` longhands; `borderRadius` and the four corner properties such as
 `borderTopLeftRadius`; `backgroundColor`; `opacity` (0–1). A side
@@ -661,8 +665,10 @@ in `placeholderColor` (three RGB components, grey `#757575` by default); it is n
 field's value. The HTML compiler writes an input's `placeholder` attribute, and the mask
 Chromium prints in an empty date or time control (`mm/dd/yyyy`), in the text colour.
 `appearance` accepts `fontSize`, `fontFamily` (`Helvetica`, the default, or `Courier`),
-`borderWidth`, `backgroundColor`, `borderColor` and `textColor`. Colors are three RGB components
-between 0 and 1. `paddingLeft` (3 points by default) sets where the text starts. With
+`borderWidth`, `borderRadius`, `backgroundColor`, `borderColor`, `textColor` and `accentColor`.
+Colors are three RGB components between 0 and 1. `borderRadius` rounds the field's corners, and
+half the field or more draws a circle. With `accentColor`, a checked checkbox is filled with it
+and drawn with a white check mark, and a checked radio button's ring and dot are drawn in it. `paddingLeft` (3 points by default) sets where the text starts. With
 `lineHeight` and `baseline`, the text is set as lines of that height with the baseline that far
 below the top of each: a one-line field's line is centred in the field, and a multiline field's
 lines and a list's options, each one line tall, start `paddingTop` below its top. The HTML

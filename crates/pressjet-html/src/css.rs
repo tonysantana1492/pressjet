@@ -47,9 +47,10 @@ u, ins { text-decoration: underline }
 s, strike, del { text-decoration: line-through }
 code, kbd, samp, pre, tt { font-family: monospace }
 pre { white-space: pre }
-small { font-size: 0.83em }
-big { font-size: 1.2em }
-sub, sup { font-size: 0.83em }
+small, sub, sup { font-size: smaller }
+big { font-size: larger }
+sub { vertical-align: sub }
+sup { vertical-align: super }
 hr { border-top: 1px solid #808080; margin-top: 0.5em; margin-bottom: 0.5em }
 fieldset { margin-left: 2px; margin-right: 2px; padding: 0.35em 0.75em 0.625em; border: 2px groove #c5c5c5 }
 legend { padding-left: 2px; padding-right: 2px }

@@ -124,6 +124,21 @@ All notable changes are listed here. The format follows
   A `page` name on a block that spans the columns starts that page. A `column-rule` on a grid or a
   flex box is reported as `ignored_css`. Before, these properties were ignored. HTML without
   columns compiles as before.
+- A span of text inside a text can be raised or lowered off the baseline of its line with the
+  new `baselineShift` style property (points or a length; negative lowers it), and the line grows
+  to hold it. The HTML compiler sets it for `vertical-align: sub`, `super`, a length or a
+  percentage on inline text, so `<sub>` and `<sup>` sit where Chromium puts them, in Chromium's
+  smaller font size (`font-size: smaller`, as `small` and `big` now are too). Documents that do
+  not set it render as before.
+- Borders may be `double`, `groove`, `ridge`, `inset` or `outset` (`borderStyle` and the side
+  longhands and shorthands), shaded lighter and darker than their color as Chromium shades them.
+  The HTML compiler now passes these styles through, where it drew them solid: a `fieldset`'s
+  default border is grooved, as in Chromium, and a `3px double` rule under a total is two lines.
+- A field's `appearance` takes `borderRadius`, which rounds its corners (half the field or more
+  draws a circle), and `accentColor`, in which a checked checkbox is filled, with a white check
+  mark, and a checked radio button's ring and dot are drawn. The HTML compiler sets them as
+  Chromium draws its controls: a round radio button, a checkbox with rounded corners, checked in
+  Chromium's blue or the `accent-color` CSS sets. Fields that do not set them draw as before.
 
 ### Changed
 
@@ -151,6 +166,27 @@ All notable changes are listed here. The format follows
 
 ### Fixed
 
+- An HTML radio group renders as Chromium prints it where it was refused: buttons without a
+  `value`, or with the same one, each get an option of their own; a `value` with spaces or other
+  characters an option cannot hold is spelled with letters, digits, `-` and `_`; and of two
+  checked buttons the last is the checked one.
+- HTML form controls draw Chromium's own one-pixel `#767676` border, or the border the author
+  gives them (`border: none` drawing none), where they drew a black 1 pt box. A field filled
+  later (`import_form_values`) sets its text as when it was made: the widget keeps its line
+  height, baseline and padding, which the appearance made again had lost. Native fields that do
+  not set them keep the same bytes.
+- An `autoTableColumns` table is as wide as its columns' widest content together, as in
+  Chromium, where it has room: a table whose widest cells sit in different rows no longer wraps
+  them. A cell over several columns widens those columns where its content needs more room, so
+  the columns of every row line up. Columns give up room in proportion to their slack, however
+  much padding their cells have.
+- `fontFamily: "DejaVu Sans"` uses the DejaVu Sans the engine embeds for symbols when no font of
+  that name is installed or sent, as a browser with that font draws it; it fell back to the
+  default sans-serif face before.
+- HTML: white space at the start or end of a line of inline-blocks or images no longer adds a
+  space's margin before the first box or after the last one, as CSS collapses it; a block that
+  sets only `direction: rtl` aligns its text to the right, as `text-align: start` does in
+  Chromium.
 - HTML lines of text beside inline images and inline-blocks line up as in Chromium: on the
   baselines of their texts, a `vertical-align: middle` box centred half the x-height above the
   baseline, a `top` box at the top of the line, and the space beside a box as wide as a space of

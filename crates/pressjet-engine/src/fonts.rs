@@ -179,6 +179,10 @@ impl Family {
                 .position(|family| family.eq_ignore_ascii_case(key))
                 .filter(|index| *index != usize::from(Family::SYMBOLS.0))
                 .map(|index| Family(index as u16))
+                // The DejaVu Sans the engine embeds for symbols, by its own name, where no font
+                // of that name is installed or added: its glyphs, and, with pixel line metrics,
+                // its own ascent and descent, as a browser with the same file draws it.
+                .or_else(|| (key == "dejavu sans").then_some(Family::SYMBOLS))
         })
     }
 }

@@ -984,6 +984,7 @@ fn compile_within(
         initial_page_content_height: page.height - page.margins[0] - page.margins[2],
         initial_positioned: Vec::new(),
         labels: build::field_labels(&elements),
+        radios: build::radio_options(&elements),
         anchor_ids,
         placed_floats: Default::default(),
         clamped: Default::default(),
@@ -3030,6 +3031,114 @@ mod tests {
         let row = rows[0].to_string();
         assert!(row.contains('\u{a0}'), "{row}");
         assert!(!row.contains("marginLeft") && !row.contains("marginRight"), "{row}");
+    }
+
+    #[test]
+    fn white_space_at_the_ends_of_a_line_of_boxes_takes_no_margin() {
+        let (body, _) = compiled(
+            "<div>\n<span style='display:inline-block;width:60px'>A</span>\n\
+             <span style='display:inline-block;width:60px'>B</span>\n</div>",
+        );
+        let rows = all(&body, &|node| node["properties"]["style"]["flexDirection"] == "row");
+        assert_eq!(rows.len(), 1, "{body}");
+        let boxes = rows[0]["children"].as_array().unwrap();
+        assert_eq!(boxes.len(), 2, "{body}");
+        // Only the space between the two boxes is kept, after the first.
+        assert!(boxes[0]["properties"]["style"].get("marginLeft").is_none(), "{body}");
+        assert!(boxes[0]["properties"]["style"].get("marginRight").is_some(), "{body}");
+        assert!(boxes[1]["properties"]["style"].get("marginLeft").is_none(), "{body}");
+        assert!(boxes[1]["properties"]["style"].get("marginRight").is_none(), "{body}");
+    }
+
+    #[test]
+    fn sub_and_sup_are_shifted_as_chromium_shifts_them() {
+        // A fifth and a third of the parent's 16 px, plus a pixel, in 1/64 px, in points; in
+        // Chromium's smaller font.
+        let (body, _) = compiled(
+            "<p style='font-size:16px'>H<sub>2</sub>O mc<sup>2</sup> \
+             <span style='vertical-align:4pt'>up</span> \
+             <span style='vertical-align:-50%;line-height:20pt'>down</span></p>",
+        );
+        let texts = all(&body, &|node| node["type"] == "text");
+        let shift = |text: &str| {
+            texts
+                .iter()
+                .find(|node| node["children"][0] == text)
+                .map(|node| &node["properties"]["style"])
+                .unwrap_or_else(|| panic!("{text} in {body}"))
+                .clone()
+        };
+        let near = |value: &Value, expected: f64| {
+            assert!((value.as_f64().unwrap() - expected).abs() < 1e-3, "{value} {body}")
+        };
+        // 4.1875 px.
+        near(&shift("2")["baselineShift"], -4.1875 * 0.75);
+        assert_eq!(shift("2")["fontSize"], json!(10.0), "{body}");
+        let sup = texts.iter().filter(|node| node["children"][0] == "2").nth(1).unwrap();
+        near(&sup["properties"]["style"]["baselineShift"], 4.746);
+        near(&shift("up")["baselineShift"], 4.0);
+        near(&shift("down")["baselineShift"], -10.0);
+    }
+
+    #[test]
+    fn a_block_that_only_turns_right_to_left_aligns_right() {
+        let (body, _) = compiled("<p>Left</p><p style='direction:rtl'>Right</p>");
+        let texts = all(&body, &|node| node["type"] == "text");
+        assert_eq!(texts[1]["properties"]["style"]["textAlign"], "right", "{body}");
+        assert_ne!(texts[0]["properties"]["style"]["textAlign"], "right", "{body}");
+    }
+
+    #[test]
+    fn borders_keep_their_style_and_controls_draw_chromiums_border() {
+        let (body, _) = compiled(
+            "<fieldset><legend>A</legend><input name=a> \
+             <input name=b style='border:2px solid red'> <input name=c style='border:none'>\
+             </fieldset><p style='border-bottom:3px double #333'>Total</p>",
+        );
+        let text = body.to_string();
+        assert!(text.contains("groove"), "{text}");
+        assert!(text.contains("double"), "{text}");
+        let fields = all(&body, &|node| node["type"] == "field");
+        let look = |at: usize| fields[at]["properties"]["appearance"].clone();
+        assert_eq!(look(0)["borderWidth"], json!(0.75), "{text}");
+        assert_eq!(look(0)["borderColor"], json!([0.463, 0.463, 0.463]), "{text}");
+        assert_eq!(look(1)["borderWidth"], json!(1.5), "{text}");
+        assert_eq!(look(1)["borderColor"], json!([1.0, 0.0, 0.0]), "{text}");
+        assert_eq!(look(2)["borderWidth"], json!(0.0), "{text}");
+    }
+
+    #[test]
+    fn a_radio_group_takes_chromiums_checked_button_and_options_of_its_own() {
+        let (body, _) = compiled(
+            "<p><input type=radio name=r checked><input type=radio name=r checked>\
+             <input type=radio name=q value='Sí, claro'><input type=radio name=q value='Sí, claro'>\
+             <input type=radio name=q value=Off></p>",
+        );
+        let fields = all(&body, &|node| node["type"] == "field");
+        let field = |at: usize| {
+            let properties = &fields[at]["properties"];
+            (properties["option"].clone(), properties["value"].clone())
+        };
+        assert_eq!(field(0), (json!("on"), json!(false)), "{body}");
+        assert_eq!(field(1), (json!("on-2"), json!(true)), "{body}");
+        assert_eq!(field(2), (json!("S---claro"), json!(false)), "{body}");
+        assert_eq!(field(3), (json!("S---claro-2"), json!(false)), "{body}");
+        assert_eq!(field(4), (json!("onOff"), json!(false)), "{body}");
+    }
+
+    #[test]
+    fn checkboxes_and_radio_buttons_take_chromiums_shape_and_accent() {
+        let (body, _) = compiled(
+            "<p><input type=checkbox name=a><input type=radio name=b>\
+             <input type=checkbox name=c style='accent-color:#c33'><input name=d></p>",
+        );
+        let fields = all(&body, &|node| node["type"] == "field");
+        let look = |at: usize| fields[at]["properties"]["appearance"].clone();
+        assert_eq!(look(0)["borderRadius"], json!(1.5), "{body}");
+        assert_eq!(look(0)["accentColor"], json!([0.0, 0.459, 1.0]), "{body}");
+        assert_eq!(look(1)["borderRadius"], json!(4.875), "{body}");
+        assert_eq!(look(2)["accentColor"], json!([0.8, 0.2, 0.2]), "{body}");
+        assert!(look(3).get("borderRadius").is_none() && look(3).get("accentColor").is_none());
     }
 
     #[test]
