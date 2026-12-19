@@ -256,6 +256,14 @@ securityContext:
   allowPrivilegeEscalation: false
   capabilities: { drop: ["ALL"] }
 
+# The server's writable /tmp, on the node's disk. Request bodies and answers of at least
+# PRESSJET_SPOOL_BYTES are kept there instead of in memory. With the default limits it holds at
+# most (workers + PRESSJET_MAX_QUEUE) × PRESSJET_MAX_REQUEST_BYTES of bodies plus
+# PRESSJET_MAX_INFLIGHT_RESPONSE_BYTES of answers: about 1.1 GiB with 8 workers. Raise sizeLimit
+# when you raise those limits; Kubernetes evicts a pod that writes past it.
+tmp:
+  sizeLimit: 2Gi
+
 # The probes run `pressjet healthcheck` inside the container: it connects over loopback, which
 # keeps reserved connections when every other slot is taken.
 readinessProbe:
