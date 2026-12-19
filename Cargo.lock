@@ -2542,7 +2542,7 @@ checksum = "925383efa346730478fb4838dbe9137d2a47675ad789c546d150a6e1dd4ab31c"
 
 [[package]]
 name = "pressjet"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "pressjet-engine",
  "pressjet-html",
@@ -2551,7 +2551,7 @@ dependencies = [
 
 [[package]]
 name = "pressjet-engine"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "barcoders",
  "base64 0.23.1",
@@ -2594,7 +2594,7 @@ dependencies = [
 
 [[package]]
 name = "pressjet-html"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "base64 0.23.1",
  "csscolorparser",
@@ -2609,7 +2609,7 @@ dependencies = [
 
 [[package]]
 name = "pressjet-pades"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "base64 0.23.1",
  "cms",
@@ -2643,7 +2643,7 @@ dependencies = [
 
 [[package]]
 name = "pressjet-server"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "axum",
  "base64 0.23.1",
@@ -2681,7 +2681,7 @@ dependencies = [
 
 [[package]]
 name = "pressjet-wasm"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "pressjet-engine",
  "pressjet-html",

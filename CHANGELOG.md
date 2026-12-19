@@ -6,6 +6,11 @@ All notable changes are listed here. The format follows
 
 ## Unreleased
 
+## 0.1.1
+
+A maintenance release: one TLS crypto library in every binary, and deployment manifests that let
+the server keep large bodies on disk.
+
 ### Changed
 
 - Outgoing TLS (time-stamp authorities, OCSP and CRL fetches, cloud KMS, S3 storage, webhooks,
