@@ -25,12 +25,12 @@
     <meta property="og:image:type" content="image/jpeg" />
     <meta property="og:image:width" content="1200" />
     <meta property="og:image:height" content="630" />
-    <meta property="og:image:alt" content="PressJet homepage: the headline Generate PDFs from JSON and HTML, fast, beside a 17-page invoice stamped with a 52.73 ms median HTTP time for 500 items." />
+    <meta property="og:image:alt" content="PressJet homepage: the headline Generate PDFs from JSON and HTML, fast, beside a 17-page invoice stamped with a 40.07 ms median HTTP time for 500 items." />
     <meta name="twitter:card" content="summary_large_image" />
     <meta name="twitter:title" content="PressJet · Self-hosted PDF generation, templates and e-signatures" />
     <meta name="twitter:description" content="Self-hosted PDF infrastructure: render invoices, contracts, labels and reports from JSON or HTML without a browser, fill reusable templates, merge, redact and encrypt PDFs, produce PDF/A, PDF/UA and Factur-X, sign with PAdES and send agreements for e-signature. SDKs for TypeScript, Python, Go, PHP and Rust." />
     <meta name="twitter:image" content="https://pressjet.dev/assets/pressjet-social-invoice-batch.jpg" />
-    <meta name="twitter:image:alt" content="PressJet homepage: the headline Generate PDFs from JSON and HTML, fast, beside a 17-page invoice stamped with a 52.73 ms median HTTP time for 500 items." />
+    <meta name="twitter:image:alt" content="PressJet homepage: the headline Generate PDFs from JSON and HTML, fast, beside a 17-page invoice stamped with a 40.07 ms median HTTP time for 500 items." />
     <script type="application/ld+json">
       {
         "@context": "https://schema.org",
@@ -190,13 +190,13 @@
                   <span style="margin-top: auto; align-self: center; font: 400 11px var(--mono); color: var(--slate)">Page 1 of 17</span>
                 </div>
               </div>
-              <svg role="img" aria-label="Stamp: 52.73 milliseconds" viewBox="0 0 180 180" style="position: absolute; right: 22px; bottom: 40px; width: 128px; height: 128px; transform: rotate(-10deg)">
+              <svg role="img" aria-label="Stamp: 40.07 milliseconds" viewBox="0 0 180 180" style="position: absolute; right: 22px; bottom: 40px; width: 128px; height: 128px; transform: rotate(-10deg)">
                 <defs><path id="hero-ring" d="M90 90m-64 0a64 64 0 1 1 128 0a64 64 0 1 1 -128 0" /></defs>
                 <circle cx="90" cy="90" r="84" fill="#fbfaf5" />
                 <circle cx="90" cy="90" r="82" fill="none" stroke="#ff6038" stroke-width="4" />
                 <circle cx="90" cy="90" r="50" fill="none" stroke="#ff6038" stroke-width="2" />
                 <text fill="#ff6038" font-family="Geist Mono, monospace" font-size="14" font-weight="700" letter-spacing="3"><textPath href="#hero-ring">MEDIAN · HTTP · 500 ITEMS ✦ MEDIAN · HTTP ✦</textPath></text>
-                <text x="90" y="96" text-anchor="middle" fill="#ff6038" font-family="Arial, Helvetica, sans-serif" font-size="28" font-weight="700" letter-spacing="-1">52.73</text>
+                <text x="90" y="96" text-anchor="middle" fill="#ff6038" font-family="Arial, Helvetica, sans-serif" font-size="28" font-weight="700" letter-spacing="-1">40.07</text>
                 <text x="90" y="114" text-anchor="middle" fill="#ff6038" font-family="Geist Mono, monospace" font-size="11" letter-spacing="2">MS</text>
               </svg>
               <div style="position: absolute; left: 18px; bottom: 26px; display: flex; align-items: flex-end; gap: 4px; transform: rotate(-4deg)">
@@ -287,31 +287,31 @@
           <div class="bench-stats">
             <article class="bench-stat">
               <div class="hd"><span>TIME PER INVOICE</span><span>VS <img src="assets/logos/gotenberg.png" alt="" width="18" height="18" /> GOTENBERG</span></div>
-              <div class="big"><b>10.2×</b><em>faster</em></div>
-              <span class="line">Ten invoices out before Gotenberg finishes one.</span>
+              <div class="big"><b>11.7×</b><em>faster</em></div>
+              <span class="line">Eleven invoices out before Gotenberg finishes one.</span>
               <div class="bench-vis">
-                <div class="vis-row"><span class="who pj"><img src="pressjet-icon.svg" alt="" width="16" height="16" />PressJet</span><span class="cells"><i class="cell on"></i><i class="cell on"></i><i class="cell on"></i><i class="cell on"></i><i class="cell on"></i><i class="cell on"></i><i class="cell on"></i><i class="cell on"></i><i class="cell on"></i><i class="cell on"></i></span></div>
-                <div class="vis-row"><span class="who"><img src="assets/logos/gotenberg.png" alt="" width="16" height="16" />Gotenberg</span><span class="cells"><i class="cell done"></i><i class="cell wait"></i><i class="cell wait"></i><i class="cell wait"></i><i class="cell wait"></i><i class="cell wait"></i><i class="cell wait"></i><i class="cell wait"></i><i class="cell wait"></i><i class="cell wait"></i></span></div>
-                <span class="note">in the same 536.87 ms</span>
+                <div class="vis-row"><span class="who pj"><img src="pressjet-icon.svg" alt="" width="16" height="16" />PressJet</span><span class="cells"><i class="cell on"></i><i class="cell on"></i><i class="cell on"></i><i class="cell on"></i><i class="cell on"></i><i class="cell on"></i><i class="cell on"></i><i class="cell on"></i><i class="cell on"></i><i class="cell on"></i><i class="cell on"></i></span></div>
+                <div class="vis-row"><span class="who"><img src="assets/logos/gotenberg.png" alt="" width="16" height="16" />Gotenberg</span><span class="cells"><i class="cell done"></i><i class="cell wait"></i><i class="cell wait"></i><i class="cell wait"></i><i class="cell wait"></i><i class="cell wait"></i><i class="cell wait"></i><i class="cell wait"></i><i class="cell wait"></i><i class="cell wait"></i><i class="cell wait"></i></span></div>
+                <span class="note">in the same 468.01 ms</span>
               </div>
             </article>
             <article class="bench-stat">
               <div class="hd"><span>CPU PER INVOICE</span><span>VS <img src="assets/logos/gotenberg.png" alt="" width="18" height="18" /> GOTENBERG</span></div>
-              <div class="big"><b>10.3×</b><em>less CPU</em></div>
-              <span class="line">The core that ran one Gotenberg render now runs ten.</span>
+              <div class="big"><b>11.8×</b><em>less CPU</em></div>
+              <span class="line">The core that ran one Gotenberg render now runs eleven.</span>
               <div class="bench-vis">
                 <div class="vis-row"><span class="who pj"><img src="pressjet-icon.svg" alt="" width="16" height="16" />PressJet</span><span class="cells"><i class="cell cpu on"></i></span></div>
-                <div class="vis-row"><span class="who"><img src="assets/logos/gotenberg.png" alt="" width="16" height="16" />Gotenberg</span><span class="cells"><i class="cell cpu hatch"></i><i class="cell cpu hatch"></i><i class="cell cpu hatch"></i><i class="cell cpu hatch"></i><i class="cell cpu hatch"></i><i class="cell cpu hatch"></i><i class="cell cpu hatch"></i><i class="cell cpu hatch"></i><i class="cell cpu hatch"></i><i class="cell cpu hatch"></i></span></div>
-                <span class="note">CPU per invoice · 51.97 ms vs 534.96 ms</span>
+                <div class="vis-row"><span class="who"><img src="assets/logos/gotenberg.png" alt="" width="16" height="16" />Gotenberg</span><span class="cells"><i class="cell cpu hatch"></i><i class="cell cpu hatch"></i><i class="cell cpu hatch"></i><i class="cell cpu hatch"></i><i class="cell cpu hatch"></i><i class="cell cpu hatch"></i><i class="cell cpu hatch"></i><i class="cell cpu hatch"></i><i class="cell cpu hatch"></i><i class="cell cpu hatch"></i><i class="cell cpu hatch"></i></span></div>
+                <span class="note">CPU per invoice · 39.21 ms vs 463.46 ms</span>
               </div>
             </article>
             <article class="bench-stat">
               <div class="hd"><span>PEAK MEMORY</span><span>VS <img src="assets/logos/gotenberg.png" alt="" width="18" height="18" /> GOTENBERG</span></div>
-              <div class="big"><b>22×</b><em>less RAM</em></div>
-              <span class="line">Twenty-two PressJet workers fit in one Gotenberg's memory.</span>
+              <div class="big"><b>33×</b><em>less RAM</em></div>
+              <span class="line">Thirty-two PressJet workers fit in one Gotenberg's memory.</span>
               <div class="bench-vis" style="flex-direction: row; align-items: flex-end; gap: 16px">
-                <span style="position: relative; width: 112px; height: 112px; flex: none; box-sizing: border-box; border: 1.5px solid var(--ink); background: repeating-linear-gradient(135deg, rgba(21, 39, 34, 0.35) 0 1.5px, transparent 1.5px 6px)"><i style="position: absolute; left: -1.5px; bottom: -1.5px; width: 24px; height: 24px; background: var(--accent); border: 1.5px solid var(--ink); box-sizing: border-box"></i></span>
-                <span style="display: flex; flex-direction: column; gap: 8px"><span><b>PressJet</b> 25.7 MiB</span><span class="note" style="font-family: var(--sans); font-size: 13px">Gotenberg 573.2 MiB</span><span class="note" style="font-family: var(--sans); font-size: 13px">Browserless 817.7 MiB</span></span>
+                <span style="position: relative; width: 112px; height: 112px; flex: none; box-sizing: border-box; border: 1.5px solid var(--ink); background: repeating-linear-gradient(135deg, rgba(21, 39, 34, 0.35) 0 1.5px, transparent 1.5px 6px)"><i style="position: absolute; left: -1.5px; bottom: -1.5px; width: 19.5px; height: 19.5px; background: var(--accent); border: 1.5px solid var(--ink); box-sizing: border-box"></i></span>
+                <span style="display: flex; flex-direction: column; gap: 8px"><span><b>PressJet</b> 17.2 MiB</span><span class="note" style="font-family: var(--sans); font-size: 13px">Gotenberg 564.2 MiB</span><span class="note" style="font-family: var(--sans); font-size: 13px">Browserless 817.3 MiB</span></span>
               </div>
             </article>
           </div>
@@ -337,14 +337,14 @@
               <p class="scale-insight" id="scale-insight" aria-live="polite"></p>
             </div>
             <ol class="bars" id="bars" aria-labelledby="chart-title">
-              <li data-engine="pressjet" title="PressJet JSON: 52.73 ms"><span class="who"><span class="logo pj"><img src="pressjet-icon.svg" alt="" /></span><b>PressJet JSON</b></span><span class="track"><i class="fill pj" style="width: 2.09%"></i></span><span class="val">52.73 ms</span></li>
-              <li data-input="html" title="PressJet HTML: 108.21 ms"><span class="who"><span class="logo pj"><img src="pressjet-icon.svg" alt="" /></span><b>PressJet HTML</b></span><span class="track"><i class="fill pjh" style="width: 4.29%"></i></span><span class="val">108.21 ms</span></li>
-              <li data-engine="jspdf" title="jsPDF: 133.56 ms"><span class="who"><span class="logo"><img src="assets/logos/jspdf.svg" alt="" /></span>jsPDF</span><span class="track"><i class="fill" style="width: 5.29%"></i></span><span class="val">133.56 ms</span></li>
-              <li data-engine="gotenberg" title="Gotenberg: 536.87 ms"><span class="who"><span class="logo"><img src="assets/logos/gotenberg.png" alt="" /></span>Gotenberg</span><span class="track"><i class="fill" style="width: 21.26%"></i></span><span class="val">536.87 ms</span></li>
-              <li data-engine="browserless" title="Browserless: 804.84 ms"><span class="who"><span class="logo"><img src="assets/logos/browserless.png" alt="" /></span>Browserless</span><span class="track"><i class="fill" style="width: 31.88%"></i></span><span class="val">804.84 ms</span></li>
-              <li data-engine="dompdf" title="dompdf: 902.41 ms"><span class="who"><span class="logo"><img src="assets/logos/dompdf.png" alt="" /></span>dompdf</span><span class="track"><i class="fill" style="width: 35.74%"></i></span><span class="val">902.41 ms</span></li>
-              <li data-engine="weasyprint" title="WeasyPrint: 2,419.25 ms"><span class="who"><span class="logo"><img src="assets/logos/weasyprint.svg" alt="" /></span>WeasyPrint</span><span class="track"><i class="fill" style="width: 95.82%"></i></span><span class="val">2,419.25 ms</span></li>
-              <li data-engine="react-pdf" title="react-pdf: 2,524.93 ms"><span class="who"><span class="logo"><img src="assets/logos/react-pdf.png" alt="" /></span>react-pdf</span><span class="track"><i class="fill" style="width: 100%"></i></span><span class="val">2,524.93 ms</span></li>
+              <li data-engine="pressjet" title="PressJet JSON: 40.07 ms"><span class="who"><span class="logo pj"><img src="pressjet-icon.svg" alt="" /></span><b>PressJet JSON</b></span><span class="track"><i class="fill pj" style="width: 1.61%"></i></span><span class="val">40.07 ms</span></li>
+              <li data-input="html" title="PressJet HTML: 77.37 ms"><span class="who"><span class="logo pj"><img src="pressjet-icon.svg" alt="" /></span><b>PressJet HTML</b></span><span class="track"><i class="fill pjh" style="width: 3.1%"></i></span><span class="val">77.37 ms</span></li>
+              <li data-engine="jspdf" title="jsPDF: 156.91 ms"><span class="who"><span class="logo"><img src="assets/logos/jspdf.svg" alt="" /></span>jsPDF</span><span class="track"><i class="fill" style="width: 6.29%"></i></span><span class="val">156.91 ms</span></li>
+              <li data-engine="gotenberg" title="Gotenberg: 468.01 ms"><span class="who"><span class="logo"><img src="assets/logos/gotenberg.png" alt="" /></span>Gotenberg</span><span class="track"><i class="fill" style="width: 18.77%"></i></span><span class="val">468.01 ms</span></li>
+              <li data-engine="browserless" title="Browserless: 783.13 ms"><span class="who"><span class="logo"><img src="assets/logos/browserless.png" alt="" /></span>Browserless</span><span class="track"><i class="fill" style="width: 31.41%"></i></span><span class="val">783.13 ms</span></li>
+              <li data-engine="dompdf" title="dompdf: 916.42 ms"><span class="who"><span class="logo"><img src="assets/logos/dompdf.png" alt="" /></span>dompdf</span><span class="track"><i class="fill" style="width: 36.76%"></i></span><span class="val">916.42 ms</span></li>
+              <li data-engine="react-pdf" title="react-pdf: 2,123.04 ms"><span class="who"><span class="logo"><img src="assets/logos/react-pdf.png" alt="" /></span>react-pdf</span><span class="track"><i class="fill" style="width: 85.15%"></i></span><span class="val">2,123.04 ms</span></li>
+              <li data-engine="weasyprint" title="WeasyPrint: 2,493.18 ms"><span class="who"><span class="logo"><img src="assets/logos/weasyprint.svg" alt="" /></span>WeasyPrint</span><span class="track"><i class="fill" style="width: 100%"></i></span><span class="val">2,493.18 ms</span></li>
             </ol>
             <div class="chart-foot">
               <span>Medians of 21 HTTP requests per engine, one logical CPU, 1 GiB limit, same invoice data.</span>
@@ -365,10 +365,10 @@
             <ol class="steps">
               <li><span class="step-stamp" style="transform: rotate(-3deg)">T = 0</span><div class="step-card"><span class="n">1</span><b>Your app sends data or HTML</b><span class="d">An order, a customer record, or the page you already print.</span><span class="tg">JSON · HTML</span></div></li>
               <li class="dark"><span class="step-stamp" style="transform: rotate(2deg)">IN MEMORY</span><div class="step-card"><span class="n">2</span><b>PressJet lays it out</b><span class="d">Pages, fonts, tables, page numbers and barcodes. No browser starts.</span><span class="tg">RUST ENGINE</span></div></li>
-              <li class="hot"><span class="step-stamp" style="transform: rotate(-2deg)">T = 52.73 MS</span><div class="step-card"><span class="n">3</span><b>The PDF is ready</b><span class="d">A 17-page, 500-item invoice, median over HTTP. Download, store or email it.</span><span class="tg">PDF · PDF/A · PDF/UA</span></div></li>
+              <li class="hot"><span class="step-stamp" style="transform: rotate(-2deg)">T = 40.07 MS</span><div class="step-card"><span class="n">3</span><b>The PDF is ready</b><span class="d">A 17-page, 500-item invoice, median over HTTP. Download, store or email it.</span><span class="tg">PDF · PDF/A · PDF/UA</span></div></li>
               <li class="opt"><span class="step-stamp" style="transform: rotate(3deg)">WHEN YOU NEED IT</span><div class="step-card"><span class="n">4</span><b>Signed and sealed</b><span class="d">Signers get a link, sign on their phone, everyone gets the sealed copy.</span><span class="tg">OPTIONAL</span></div></li>
             </ol>
-            <div class="steps-dim" aria-hidden="true"><div class="pj-dim">52.73 ms from request to finished PDF</div></div>
+            <div class="steps-dim" aria-hidden="true"><div class="pj-dim">40.07 ms from request to finished PDF</div></div>
           </div>
         </div>
       </section>
@@ -943,15 +943,15 @@
 <tbody>
 <tr style="border-bottom: 1px solid #e2ddd0">
 <th scope="row" style="text-align: left; padding: 20px 24px; font-weight: 500">Median time</th>
-<td style="padding: 20px 24px; background: #ffe6dc; font-family: 'Geist Mono', monospace; font-weight: 700"><span style="position: relative">52.73 ms<svg aria-hidden="true" viewBox="0 0 120 60" preserveAspectRatio="none" style="position: absolute; left: -18px; right: -18px; top: -12px; bottom: -12px; transform: rotate(-4deg); overflow: visible; max-width: none"><path d="M30 7C70 -1 117 9 115 30C113 51 74 58 44 56C14 54 1 42 5 26C9 11 30 3 60 3C82 3 98 6 106 13" fill="none" stroke="#1f4fc9" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" vector-effect="non-scaling-stroke"></path></svg></span></td>
-<td style="padding: 20px 24px; font-family: 'Geist Mono', monospace; color: #4a5a54">537–805 ms</td>
-<td style="padding: 20px 24px; font-family: 'Geist Mono', monospace; color: #4a5a54">134–2,525 ms</td>
+<td style="padding: 20px 24px; background: #ffe6dc; font-family: 'Geist Mono', monospace; font-weight: 700"><span style="position: relative">40.07 ms<svg aria-hidden="true" viewBox="0 0 120 60" preserveAspectRatio="none" style="position: absolute; left: -18px; right: -18px; top: -12px; bottom: -12px; transform: rotate(-4deg); overflow: visible; max-width: none"><path d="M30 7C70 -1 117 9 115 30C113 51 74 58 44 56C14 54 1 42 5 26C9 11 30 3 60 3C82 3 98 6 106 13" fill="none" stroke="#1f4fc9" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" vector-effect="non-scaling-stroke"></path></svg></span></td>
+<td style="padding: 20px 24px; font-family: 'Geist Mono', monospace; color: #4a5a54">468–783 ms</td>
+<td style="padding: 20px 24px; font-family: 'Geist Mono', monospace; color: #4a5a54">157–2,493 ms</td>
 </tr>
 <tr style="border-bottom: 1px solid #e2ddd0">
 <th scope="row" style="text-align: left; padding: 20px 24px; font-weight: 500">Peak memory</th>
-<td style="padding: 20px 24px; background: #ffe6dc; font-family: 'Geist Mono', monospace; font-weight: 700"><span style="position: relative">25.7 MiB<span aria-hidden="true" style="position: absolute; left: -10px; right: -10px; bottom: -6px; height: 8px; border-bottom: 2px solid #1f4fc9; border-radius: 0 0 50% 50%"></span></span></td>
-<td style="padding: 20px 24px; font-family: 'Geist Mono', monospace; color: #4a5a54">573–818 MiB</td>
-<td style="padding: 20px 24px; font-family: 'Geist Mono', monospace; color: #4a5a54">47–174 MiB</td>
+<td style="padding: 20px 24px; background: #ffe6dc; font-family: 'Geist Mono', monospace; font-weight: 700"><span style="position: relative">17.2 MiB<span aria-hidden="true" style="position: absolute; left: -10px; right: -10px; bottom: -6px; height: 8px; border-bottom: 2px solid #1f4fc9; border-radius: 0 0 50% 50%"></span></span></td>
+<td style="padding: 20px 24px; font-family: 'Geist Mono', monospace; color: #4a5a54">564–817 MiB</td>
+<td style="padding: 20px 24px; font-family: 'Geist Mono', monospace; color: #4a5a54">56–147 MiB</td>
 </tr>
 <tr style="border-bottom: 1px solid #e2ddd0">
 <th scope="row" style="text-align: left; padding: 20px 24px; font-weight: 500">Needs Chrome running</th>
@@ -993,10 +993,10 @@
 </style>
 <section class="mc" aria-label="Median time">
 <h3>MEDIAN TIME</h3>
-<div class="pj"><span><img src="pressjet-icon.svg" alt="" width="24" height="24" style="border-radius: 6px">PressJet</span><b style="position: relative">52.73 ms<svg aria-hidden="true" viewBox="0 0 120 60" preserveAspectRatio="none" style="position: absolute; left: -16px; right: -16px; top: -12px; bottom: -12px; width: calc(100% + 32px); height: calc(100% + 24px); overflow: visible; max-width: none"><path d="M30 7C70 -1 117 9 115 30C113 51 74 58 44 56C14 54 1 42 5 26C9 11 30 3 60 3C82 3 98 6 106 13" fill="none" stroke="#1f4fc9" stroke-width="2.2" stroke-linecap="round" vector-effect="non-scaling-stroke"></path></svg></b></div>
+<div class="pj"><span><img src="pressjet-icon.svg" alt="" width="24" height="24" style="border-radius: 6px">PressJet</span><b style="position: relative">40.07 ms<svg aria-hidden="true" viewBox="0 0 120 60" preserveAspectRatio="none" style="position: absolute; left: -16px; right: -16px; top: -12px; bottom: -12px; width: calc(100% + 32px); height: calc(100% + 24px); overflow: visible; max-width: none"><path d="M30 7C70 -1 117 9 115 30C113 51 74 58 44 56C14 54 1 42 5 26C9 11 30 3 60 3C82 3 98 6 106 13" fill="none" stroke="#1f4fc9" stroke-width="2.2" stroke-linecap="round" vector-effect="non-scaling-stroke"></path></svg></b></div>
 <div class="ot">
-<div><span><img src="assets/logos/gotenberg.png" alt="" width="18" height="18"><img src="assets/logos/browserless.png" alt="" width="18" height="18">Headless browser</span><span class="mono">537–805 ms</span></div>
-<div><span><img src="assets/logos/jspdf.svg" alt="" width="18" height="18"><img src="assets/logos/dompdf.png" alt="" width="18" height="18">PDF libraries</span><span class="mono">134–2,525 ms</span></div>
+<div><span><img src="assets/logos/gotenberg.png" alt="" width="18" height="18"><img src="assets/logos/browserless.png" alt="" width="18" height="18">Headless browser</span><span class="mono">468–783 ms</span></div>
+<div><span><img src="assets/logos/jspdf.svg" alt="" width="18" height="18"><img src="assets/logos/dompdf.png" alt="" width="18" height="18">PDF libraries</span><span class="mono">157–2,493 ms</span></div>
 </div>
 </section>
 <div style="display: flex; align-items: center; gap: 6px; margin: -6px 0 -4px 26px; transform: rotate(-2deg)">
@@ -1006,10 +1006,10 @@
 
 <section class="mc" aria-label="Peak memory">
 <h3>PEAK MEMORY</h3>
-<div class="pj"><span><img src="pressjet-icon.svg" alt="" width="24" height="24" style="border-radius: 6px">PressJet</span><b>25.7 MiB</b></div>
+<div class="pj"><span><img src="pressjet-icon.svg" alt="" width="24" height="24" style="border-radius: 6px">PressJet</span><b>17.2 MiB</b></div>
 <div class="ot">
-<div><span><img src="assets/logos/gotenberg.png" alt="" width="18" height="18"><img src="assets/logos/browserless.png" alt="" width="18" height="18">Headless browser</span><span class="mono">573–818 MiB</span></div>
-<div><span><img src="assets/logos/jspdf.svg" alt="" width="18" height="18"><img src="assets/logos/dompdf.png" alt="" width="18" height="18">PDF libraries</span><span class="mono">47–174 MiB</span></div>
+<div><span><img src="assets/logos/gotenberg.png" alt="" width="18" height="18"><img src="assets/logos/browserless.png" alt="" width="18" height="18">Headless browser</span><span class="mono">564–817 MiB</span></div>
+<div><span><img src="assets/logos/jspdf.svg" alt="" width="18" height="18"><img src="assets/logos/dompdf.png" alt="" width="18" height="18">PDF libraries</span><span class="mono">56–147 MiB</span></div>
 </div>
 </section>
 
@@ -1083,8 +1083,8 @@
 <div style="display: flex; align-items: baseline; gap: 8px"><span>Secret keys</span><span style="flex: 1; border-bottom: 2px dotted #c8d2cd"></span><b>1</b></div>
 <div style="display: flex; align-items: baseline; gap: 8px"><span>Chrome installs</span><span style="flex: 1; border-bottom: 2px dotted #c8d2cd"></span><b>0</b></div>
 <div style="display: flex; align-items: baseline; gap: 8px"><span>PDF vendors</span><span style="flex: 1; border-bottom: 2px dotted #c8d2cd"></span><b>0</b></div>
-<div style="display: flex; align-items: baseline; gap: 8px"><span>500-item invoice</span><span style="flex: 1; border-bottom: 2px dotted #c8d2cd"></span><b>52.7 ms</b></div>
-<div style="display: flex; align-items: baseline; gap: 8px"><span>Peak memory</span><span style="flex: 1; border-bottom: 2px dotted #c8d2cd"></span><b>25.7 MiB</b></div>
+<div style="display: flex; align-items: baseline; gap: 8px"><span>500-item invoice</span><span style="flex: 1; border-bottom: 2px dotted #c8d2cd"></span><b>40.1 ms</b></div>
+<div style="display: flex; align-items: baseline; gap: 8px"><span>Peak memory</span><span style="flex: 1; border-bottom: 2px dotted #c8d2cd"></span><b>17.2 MiB</b></div>
 </div>
 <div style="border-top: 1.5px dashed #152722; padding-top: 12px; display: flex; justify-content: space-between; align-items: flex-end; gap: 12px">
 <span style="font-size: 12px; letter-spacing: 0.1em; line-height: 1.4">PRESSJET FEE<br>PER PDF</span>

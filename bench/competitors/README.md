@@ -26,23 +26,23 @@ python3 bench/html-pagination.py --pressjet target/release/pressjet \
   --seed 48127 --cases 24 --output /tmp/pressjet-page-breaks --check
 ```
 
-## Results on November 30, 2026
+## Results on December 18, 2026
 
 The service comparison was repeated using the current checkout’s static release binary
-(`c375141db2bb89c2e569e30b47f723f2c13d2245e9e6df4e436c9353b7f73257`), the same three invoice sizes,
+(`cced396f8c26222bc362e9d4166f3b8307324060200ac11575cbac5877db9680`), the same three invoice sizes,
 and the same seven renderer deployments. Each container was pinned to logical CPU 2 on the
 Intel Core i7-1265U host with 1 GiB of memory. There was one warm-up and 21 measured requests
 per size and rendering path, with cache disabled. All 504 measured PDFs passed the item, amount,
 total and page-footer checks.
 
-At 500 items, Pressjet JSON measured 52.73 ms median HTTP time, 51.97 ms CPU and 25.65 MiB of
-sampled peak RAM. Pressjet HTML measured 108.21 ms, 107.26 ms CPU and 25.65 MiB. All renderers
-had higher 500-item median times than in the previous run on this development host. Use the
-paired same-session measurements below to compare builds.
+At 500 items, Pressjet JSON measured 40.07 ms median HTTP time, 39.21 ms CPU and 17.18 MiB of
+sampled peak RAM. Pressjet HTML measured 77.37 ms, 76.73 ms CPU and 16.97 MiB. Most renderers
+had lower 500-item median times than in the November 30 run on this development host, so compare
+renderers within one run. The paired same-session measurements below compare builds.
 
-[Every request](../results/competitors-2026-11-30.csv) ·
-[Medians and p95](../results/competitors-2026-11-30-summary.csv) ·
-[Driver output](../results/competitors-2026-11-30.jsonl)
+[Every request](../results/competitors-2026-12-18.csv) ·
+[Medians and p95](../results/competitors-2026-12-18-summary.csv) ·
+[Driver output](../results/competitors-2026-12-18.jsonl)
 
 ```bash
 scripts/build-binary.sh

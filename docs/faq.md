@@ -77,7 +77,7 @@ Yes. The MCP server (stdio or HTTP) lets an agent check, render, preview, merge 
 
 ## How fast is PressJet?
 
-On a 500-item invoice over HTTP, PressJet took a median 52.73 ms from JSON and 108.21 ms from HTML, with about 26 MiB of memory. In the same run Gotenberg took 536.87 ms, Browserless Chromium 804.84 ms, WeasyPrint 2,419.25 ms and react-pdf 2,524.93 ms. The method, versions and raw data are published so you can reproduce them.
+On a 500-item invoice over HTTP, PressJet took a median 40.07 ms from JSON and 77.37 ms from HTML, with about 17 MiB of memory. In the same run Gotenberg took 468.01 ms, Browserless Chromium 783.13 ms, WeasyPrint 2,493.18 ms and react-pdf 2,123.04 ms. The method, versions and raw data are published so you can reproduce them.
 
 [Read more](performance.md)
 

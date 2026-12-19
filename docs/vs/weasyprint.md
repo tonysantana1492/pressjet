@@ -6,8 +6,8 @@ format, templates, PDF operations, signatures and an HTTP server.
 
 ## Choose PressJet when
 
-- Speed and memory matter: on a 500-item invoice PressJet took a median 52.73 ms over HTTP;
-  WeasyPrint 70.0 took 2,419.25 ms.
+- Speed and memory matter: on a 500-item invoice PressJet took a median 40.07 ms over HTTP;
+  WeasyPrint 70.0 took 2,493.18 ms.
 - You want an **HTTP API**, SDKs for TypeScript, Python, Go, PHP and Rust, or **WebAssembly** in
   the browser.
 - You need **templates** stored on a server, **batches**, **PAdES signatures**, **encryption**,
