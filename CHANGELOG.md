@@ -6,6 +6,14 @@ All notable changes are listed here. The format follows
 
 ## Unreleased
 
+### Changed
+
+- Outgoing TLS (time-stamp authorities, OCSP and CRL fetches, cloud KMS, S3 storage, webhooks,
+  single sign-on, certificate providers, billing and SMTP) uses rustls with the aws-lc-rs crypto
+  provider only, as rustls, ureq and lettre do by default. It replaces ring, offers hybrid
+  post-quantum key exchange (X25519MLKEM768) where the server supports it, and leaves the binaries
+  with one cryptographic library. cargo-deny refuses a dependency that brings ring or OpenSSL back.
+
 ### Fixed
 
 - The Compose, Kubernetes and Helm manifests give the server a writable `/tmp` on disk (an

@@ -37,6 +37,13 @@ ignore = true
 multiple-versions = "allow"
 wildcards = "deny"
 allow-wildcard-paths = true
+# One TLS crypto provider: rustls with aws-lc-rs, the default of rustls, ureq and lettre. A second
+# provider doubles the cryptographic code in every binary, and OpenSSL would end the static builds.
+# A dependency that brings either needs a decision here, not a lockfile update.
+deny = [
+  { crate = "ring", reason = "TLS uses aws-lc-rs; enable a crate's aws-lc-rs feature instead" },
+  { crate = "openssl-sys", reason = "TLS uses rustls with aws-lc-rs; static builds cannot link OpenSSL" },
+]
 
 [sources]
 unknown-registry = "deny"
