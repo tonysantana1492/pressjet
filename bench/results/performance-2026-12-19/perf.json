@@ -1,0 +1,118 @@
+{
+ "commit": "a33cdcd1",
+ "cpu": "12th Gen Intel(R) Core(TM) i7-1265U",
+ "pinned_cpu": 2,
+ "load_1min": 1.97,
+ "cases": [
+  {
+   "name": "invoice-30",
+   "pages": 1,
+   "median_ms": 0.998444,
+   "min_ms": 0.906158,
+   "cpu_ms": 1.0651388000000002,
+   "peak_kib": 13652,
+   "peak_anon_kib": 2116,
+   "instructions": 10633924
+  },
+  {
+   "name": "invoice-330",
+   "pages": 11,
+   "median_ms": 11.621572,
+   "min_ms": 10.881108000000001,
+   "cpu_ms": 11.583626933333335,
+   "peak_kib": 18544,
+   "peak_anon_kib": 7172,
+   "instructions": 119018570
+  },
+  {
+   "name": "invoice-1650",
+   "pages": 54,
+   "median_ms": 62.344192,
+   "min_ms": 59.315614000000004,
+   "cpu_ms": 62.26291406666667,
+   "peak_kib": 41452,
+   "peak_anon_kib": 30240,
+   "instructions": 605674576
+  },
+  {
+   "name": "invoice-6600",
+   "pages": 213,
+   "median_ms": 242.958515,
+   "min_ms": 233.746444,
+   "cpu_ms": 244.84593080000002,
+   "peak_kib": 128460,
+   "peak_anon_kib": 116952,
+   "instructions": 2445298875
+  },
+  {
+   "name": "report-12",
+   "pages": 3,
+   "median_ms": 1.971558,
+   "min_ms": 1.744584,
+   "cpu_ms": 1.998590866666667,
+   "peak_kib": 13680,
+   "peak_anon_kib": 2128,
+   "instructions": 16024630
+  },
+  {
+   "name": "report-240",
+   "pages": 51,
+   "median_ms": 30.686802999999998,
+   "min_ms": 30.265068,
+   "cpu_ms": 30.685754,
+   "peak_kib": 16188,
+   "peak_anon_kib": 4676,
+   "instructions": 258531409
+  },
+  {
+   "name": "html-invoice-1",
+   "pages": 1,
+   "median_ms": 0.705695,
+   "min_ms": 0.6787470000000001,
+   "cpu_ms": 0.7936564666666667,
+   "peak_kib": 15076,
+   "peak_anon_kib": 1936,
+   "instructions": 4946761
+  },
+  {
+   "name": "html-invoice-100",
+   "pages": 3,
+   "median_ms": 12.021343,
+   "min_ms": 11.229526,
+   "cpu_ms": 11.984417866666668,
+   "peak_kib": 19100,
+   "peak_anon_kib": 5936,
+   "instructions": 119111328
+  },
+  {
+   "name": "html-invoice-500",
+   "pages": 15,
+   "median_ms": 59.603677,
+   "min_ms": 55.691302,
+   "cpu_ms": 60.484375666666665,
+   "peak_kib": 37336,
+   "peak_anon_kib": 23896,
+   "instructions": 605983237
+  },
+  {
+   "name": "html-invoice-8000",
+   "pages": 236,
+   "median_ms": 1066.670635,
+   "min_ms": 966.167279,
+   "cpu_ms": 1057.1616601333333,
+   "peak_kib": 365696,
+   "peak_anon_kib": 352448,
+   "instructions": 9769251517
+  },
+  {
+   "name": "invoice-logo-png",
+   "pages": 1,
+   "median_ms": 4.030638,
+   "min_ms": 3.7871390000000003,
+   "cpu_ms": 4.0676141999999995,
+   "peak_kib": 16440,
+   "peak_anon_kib": 3276,
+   "instructions": 38487799
+  }
+ ]
+}

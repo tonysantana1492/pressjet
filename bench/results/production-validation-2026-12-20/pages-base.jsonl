@@ -1,0 +1,6 @@
+{"engine": "pressjet", "target_pages": 1, "rows": 1, "statuses": [200], "pages": 1, "median_ms": 2.0, "pdf_kib": 26.4, "cpu_ms_per_document": 1.7}
+{"engine": "pressjet", "target_pages": 6, "rows": 152, "statuses": [200], "pages": 6, "median_ms": 9.1, "pdf_kib": 39.5, "cpu_ms_per_document": 8.3}
+{"engine": "pressjet", "target_pages": 50, "rows": 1516, "statuses": [200], "pages": 50, "median_ms": 79.4, "pdf_kib": 132.6, "cpu_ms_per_document": 78.5}
+{"engine": "pressjet", "target_pages": 100, "rows": 3066, "statuses": [200], "pages": 100, "median_ms": 160.9, "pdf_kib": 238.8, "cpu_ms_per_document": 164.7}
+{"engine": "pressjet", "target_pages": 200, "rows": 6166, "statuses": [200], "pages": 200, "median_ms": 444.3, "pdf_kib": 451.7, "cpu_ms_per_document": 446.5}
+{"engine": "pressjet", "target_pages": 500, "rows": 15466, "statuses": [200], "pages": 500, "median_ms": 1035.3, "pdf_kib": 1090.7, "cpu_ms_per_document": 992.8}

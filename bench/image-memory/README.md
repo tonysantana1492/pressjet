@@ -23,7 +23,7 @@ finished PDF. This branch releases the request in each process once it has been 
 decodes the photos one by one and drops their text, writes each JPEG into the finished PDF
 itself instead of through krilla, and returns large blocks to the system as they are freed.
 
-## Streaming renders
+## Streaming renders, December 9 (historical)
 
 From `perf/streaming-requests` on, a `/v1/generate` body of 1 MiB or more is written to a file as
 it arrives, the worker maps it and leaves each base64 photo in it until the photo is written into
@@ -48,3 +48,18 @@ time is the figure to compare.
 Files: `beta-12-2026-12-09.jsonl` (the released image, text and images),
 `branch-2026-12-09.jsonl` (the first branch), `streaming-2026-12-09.jsonl` (this one: private
 memory by size, text-only runs, and the 500-photo run with CPU).
+
+
+## PressJet 0.1.1, December 19
+
+The static Linux release used one CPU. The private memory driver samples every 3 ms and selects the middle of three runs by anonymous memory. The separate CPU test samples total memory every 5 ms.
+
+| Photos | PDF MiB | Private MiB | File cache MiB | Total MiB | CPU ms |
+|---:|---:|---:|---:|---:|---:|
+| 1 | 0.12 | 4.4 | 0.0 | 6.4 | 3.2 |
+| 50 | 5.82 | 4.8 | 9.4 | 16.5 | 71.6 |
+| 100 | 11.69 | 5.8 | 27.2 | 35.7 | 114.6 |
+| 200 | 23.47 | 7.6 | 51.5 | 63.0 | 238.9 |
+| 500 | 58.79 | 10.7 | 136.1 | 152.1 | 489.1 |
+
+[Private memory](../results/performance-2026-12-19/private.jsonl) · [CPU and total memory, text and photos](../results/performance-2026-12-19/photos.jsonl)

@@ -1,0 +1,42 @@
+ 19.66%  [.] zlib_rs::deflate::algorithm::medium::deflate_medium
+ 10.03%  [.] zlib_rs::deflate::longest_match::longest_match_help::<false>
+ 8.75%   [.] zlib_rs::deflate::flush_block_only
+ 8.10%   [.] __memset_avx2_unaligned_erms
+ 7.06%   [.] <zlib_rs::deflate::Heap>::pqdownheap
+ 3.66%   [.] _int_malloc
+ 3.36%   [.] __memmove_avx_unaligned_erms
+ 2.20%   [.] <skrifa::outline::glyf::FreeTypeScaler as skrifa::outline::glyf::Scaler>::load_simple
+ 1.86%   [.] subsetter::construct
+ 1.62%   [.] <subsetter::Context>::process
+ 1.12%   [.] <zlib_rs::deflate::BitWriter>::send_bits_overflow
+ 1.03%   [.] malloc_consolidate
+ 0.97%   [.] <zlib_rs::deflate::BitWriter>::send_tree
+ 0.85%   [.] <krilla::content::ContentBuilder>::fill_stroke_glyph_span::<krilla::text::glyph::KrillaGlyph>
+ 0.84%   [.] krilla::text::group::check_text_span_prop::<krilla::text::glyph::KrillaGlyph>
+ 0.81%   [.] <skrifa::outline::glyf::outline::ScaledOutline<font_types::fixed::F26Dot6>>::to_path::<krilla::text::glyph::outline::OutlineBuilder>
+ 0.81%   [.] pdf_writer::renumber::renumber
+ 0.76%   [.] <read_fonts::FontRef>::table_data
+ 0.67%   [.] zlib_rs::deflate::scan_tree
+ 0.66%   [.] taffy::compute::flexbox::compute_preliminary::<taffy::tree::taffy_tree::TaffyView<usize, <pressjet_engine::layout::engine::Pass>::compute<pressjet_engine::layout::engine::one_pass::{closure#1}>::{closure#0}>>
+ 0.63%   [.] <zlib_rs::deflate::Heap>::construct_huffman_tree
+ 0.58%   [.] <siphasher::sip128::Hasher<siphasher::sip128::Sip13Rounds> as core::hash::Hasher>::write
+ 0.57%   [.] <krilla::serialize::SerializeContext>::serialize_fonts
+ 0.56%   [.] <zlib_rs::deflate::State>::init_block
+ 0.53%   [.] _int_realloc
+ 0.52%   [.] unlink_chunk.isra.0
+ 0.51%   [.] _int_free_chunk
+ 0.46%   [.] realloc
+ 0.45%   [.] <serde_json::value::Value as serde_core::de::Deserialize>::deserialize::<&mut serde_json::de::Deserializer<serde_json::read::SliceRead>>
+ 0.45%   [.] ryu::pretty::format32
+ 0.43%   [.] zlib_rs::deflate::gen_codes
+ 0.42%   [.] <pdf_writer::object::Str as pdf_writer::object::sealed::Sealed>::write
+ 0.41%   [.] free
+ 0.41%   [.] <pdf_writer::object::Name as pdf_writer::object::sealed::Sealed>::write
+ 0.41%   [.] <krilla::text::FontContainer>::add_glyph
+ 0.40%   [.] malloc
+ 0.38%   [.] <tiny_skia_path::rect::Rect>::from_points
+ 0.36%   [.] __memcmp_avx2_movbe
+ 0.36%   [.] _int_free_create_chunk
+ 0.34%   [.] <pressjet_engine::properties::Properties>::get
+ 0.32%   [.] <taffy::tree::taffy_tree::TaffyView<usize, <pressjet_engine::layout::engine::Pass>::compute<pressjet_engine::layout::engine::one_pass::{closure#1}>::{closure#0}>>::compute_child_layout::{closure#0}
+ 0.30%   [.] <krilla::text::cid::CIDFont as krilla::text::PdfFont>::font

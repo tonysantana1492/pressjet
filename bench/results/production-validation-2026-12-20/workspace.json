@@ -1,0 +1,142 @@
+{
+  "node": "v24.22.1",
+  "platform": "linux",
+  "arch": "x64",
+  "wasmSha256": "1899cdcd3b2815984fd1183ab13bcff626b511516344c7d52b20aed1885d79d1",
+  "archivoRegularSha256": "36ce8e83756505d014a7353ae332abc19740448fba9a67007b54923ed2899bfd",
+  "moduleCompileMs": 18.023494,
+  "results": [
+    {
+      "name": "invoice-overflow",
+      "mode": "fresh",
+      "pages": 1,
+      "sourceSha256": "1e05b3ae5fad78907e0ac366d40d70690edc1426ea8ef05762177aeabfb57b9d",
+      "pdfSha256": "ed6cc3bad84cc92aacad2da0588fb6135b9404dbdc7409d2108397bc13530add",
+      "renderMs": 56.110268999999995,
+      "pageInspectionMs": 1.4266180000000048,
+      "pdfBytes": 13618,
+      "processPeakRssKiB": 118672
+    },
+    {
+      "name": "invoice-overflow",
+      "mode": "reused",
+      "pages": 1,
+      "sourceSha256": "1e05b3ae5fad78907e0ac366d40d70690edc1426ea8ef05762177aeabfb57b9d",
+      "pdfSha256": "ed6cc3bad84cc92aacad2da0588fb6135b9404dbdc7409d2108397bc13530add",
+      "renderMs": 5.360534000000001,
+      "pageInspectionMs": 1.2397279999999995,
+      "pdfBytes": 13618,
+      "processPeakRssKiB": 130320
+    },
+    {
+      "name": "invoice-corrected",
+      "mode": "fresh",
+      "pages": 1,
+      "sourceSha256": "a5b78007291441d9d4a2abc377fabfa90fd94d734118b591cdab604851ac1aba",
+      "pdfSha256": "d3b0cf0a10fbbf32883cb0fe808468f58b6963ab0289d3e308f257486dea2be0",
+      "renderMs": 5.096621999999996,
+      "pageInspectionMs": 1.162080000000003,
+      "pdfBytes": 13608,
+      "processPeakRssKiB": 138324
+    },
+    {
+      "name": "invoice-corrected",
+      "mode": "reused",
+      "pages": 1,
+      "sourceSha256": "a5b78007291441d9d4a2abc377fabfa90fd94d734118b591cdab604851ac1aba",
+      "pdfSha256": "d3b0cf0a10fbbf32883cb0fe808468f58b6963ab0289d3e308f257486dea2be0",
+      "renderMs": 1.2207529999999878,
+      "pageInspectionMs": 1.1065049999999985,
+      "pdfBytes": 13608,
+      "processPeakRssKiB": 142420
+    },
+    {
+      "name": "contract-1",
+      "mode": "fresh",
+      "pages": 1,
+      "sourceSha256": "63b314a371e5804056da2e39549305e42de084b8693efaeee33eb281fefc93fb",
+      "pdfSha256": "97543a2207451b4b639d16db0e0abab20dc4ccf67caf46a56e5eb8f7b6dcdd97",
+      "renderMs": 8.079555,
+      "pageInspectionMs": 1.3150519999999801,
+      "pdfBytes": 16076,
+      "processPeakRssKiB": 154452
+    },
+    {
+      "name": "contract-1",
+      "mode": "reused",
+      "pages": 1,
+      "sourceSha256": "63b314a371e5804056da2e39549305e42de084b8693efaeee33eb281fefc93fb",
+      "pdfSha256": "97543a2207451b4b639d16db0e0abab20dc4ccf67caf46a56e5eb8f7b6dcdd97",
+      "renderMs": 1.423944999999975,
+      "pageInspectionMs": 1.3996119999999905,
+      "pdfBytes": 16076,
+      "processPeakRssKiB": 154452
+    },
+    {
+      "name": "contract-20",
+      "mode": "fresh",
+      "pages": 20,
+      "sourceSha256": "2ad1f17abe80d3943775ba5a558d6d854d9af54d1375cf02caa2a69678facae2",
+      "pdfSha256": "632603310735d2a356b49daa136cf846e8230d97ee0e25add2fb676c986627b1",
+      "renderMs": 10.953532999999993,
+      "pageInspectionMs": 4.920299,
+      "pdfBytes": 30852,
+      "processPeakRssKiB": 175728
+    },
+    {
+      "name": "contract-20",
+      "mode": "reused",
+      "pages": 20,
+      "sourceSha256": "2ad1f17abe80d3943775ba5a558d6d854d9af54d1375cf02caa2a69678facae2",
+      "pdfSha256": "632603310735d2a356b49daa136cf846e8230d97ee0e25add2fb676c986627b1",
+      "renderMs": 5.366445999999996,
+      "pageInspectionMs": 4.9212149999999895,
+      "pdfBytes": 30852,
+      "processPeakRssKiB": 177520
+    },
+    {
+      "name": "contract-200",
+      "mode": "fresh",
+      "pages": 200,
+      "sourceSha256": "110037fb388f899a7d916a73396db905629fd90187d252d014332ec75c9b5cc8",
+      "pdfSha256": "2f2731bf0390080084edec863815872e2dc399a0d05eebcb3456f529f46f5fc5",
+      "renderMs": 56.087095000000005,
+      "pageInspectionMs": 42.13124100000002,
+      "pdfBytes": 150625,
+      "processPeakRssKiB": 202148
+    },
+    {
+      "name": "contract-200",
+      "mode": "reused",
+      "pages": 200,
+      "sourceSha256": "110037fb388f899a7d916a73396db905629fd90187d252d014332ec75c9b5cc8",
+      "pdfSha256": "2f2731bf0390080084edec863815872e2dc399a0d05eebcb3456f529f46f5fc5",
+      "renderMs": 45.712152,
+      "pageInspectionMs": 36.17165,
+      "pdfBytes": 150625,
+      "processPeakRssKiB": 202148
+    },
+    {
+      "name": "intake-form",
+      "mode": "fresh",
+      "pages": 1,
+      "sourceSha256": "94d50a8598916114961f873b131a45112374853f0c9ed6890248f9e9799b2e04",
+      "pdfSha256": "b779e2b6e751f7dfc36ee0d494c4ee216c5b610146e317be3b82c4183b44de73",
+      "renderMs": 13.475002000000018,
+      "pageInspectionMs": 1.4880309999999781,
+      "pdfBytes": 15242,
+      "processPeakRssKiB": 202148
+    },
+    {
+      "name": "intake-form",
+      "mode": "reused",
+      "pages": 1,
+      "sourceSha256": "94d50a8598916114961f873b131a45112374853f0c9ed6890248f9e9799b2e04",
+      "pdfSha256": "b779e2b6e751f7dfc36ee0d494c4ee216c5b610146e317be3b82c4183b44de73",
+      "renderMs": 1.433591999999976,
+      "pageInspectionMs": 1.2437470000000417,
+      "pdfBytes": 15242,
+      "processPeakRssKiB": 202148
+    }
+  ]
+}

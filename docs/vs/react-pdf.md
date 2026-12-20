@@ -7,8 +7,8 @@ documents from JSON, JSX, print HTML or react-pdf components, natively or in Web
 ## Choose PressJet when
 
 - You want to keep your react-pdf components: the [`@pressjet/wasm/react-pdf`](../migrations/react-pdf.md)
-  adapter renders them. On a 500-item invoice over HTTP, PressJet took a median 40.07 ms;
-  react-pdf 4.9.2 took 2,123.04 ms.
+  adapter renders them. On a 500-item invoice over HTTP, PressJet took a median 25.90 ms;
+  react-pdf 4.9.2 took 1,416.94 ms.
 - You also render from **Python, Go, PHP or Rust**, from an **HTTP server**, or from print HTML.
 - You need **PDF/UA**, **PDF/A**, **Factur-X**, **PAdES signatures**, **encryption**, merge and
   stamps, templates on a server, batches or e-signature workflows.

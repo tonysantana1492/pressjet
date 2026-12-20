@@ -26,26 +26,26 @@ python3 bench/html-pagination.py --pressjet target/release/pressjet \
   --seed 48127 --cases 24 --output /tmp/pressjet-page-breaks --check
 ```
 
-## Results on December 18, 2026
+## Results on December 19, 2026
 
-The service comparison was repeated using the current checkout’s static release binary
-(`cced396f8c26222bc362e9d4166f3b8307324060200ac11575cbac5877db9680`), the same three invoice sizes,
+The service comparison was repeated using the PressJet 0.1.1 x86_64 Linux musl release binary
+(`180d02e7062869d3829582a53e7fffc5340089c8abd63dc01817290fedd630ac`), the same three invoice sizes,
 and the same seven renderer deployments. Each container was pinned to logical CPU 2 on the
 Intel Core i7-1265U host with 1 GiB of memory. There was one warm-up and 21 measured requests
 per size and rendering path, with cache disabled. All 504 measured PDFs passed the item, amount,
 total and page-footer checks.
 
-At 500 items, Pressjet JSON measured 40.07 ms median HTTP time, 39.21 ms CPU and 17.18 MiB of
-sampled peak RAM. Pressjet HTML measured 77.37 ms, 76.73 ms CPU and 16.97 MiB. Most renderers
-had lower 500-item median times than in the November 30 run on this development host, so compare
-renderers within one run. The paired same-session measurements below compare builds.
+At 500 items, PressJet JSON measured 25.90 ms median HTTP time, 25.21 ms CPU and 17.26 MiB of
+sampled peak RAM. PressJet HTML measured 49.31 ms, 48.68 ms CPU and 17.12 MiB.
+All eight paths had lower median latency than in the [December 18 run](../results/competitors-2026-12-18-summary.csv).
+Use the [paired release comparison](../results/releases-2026-12-19/README.md) to compare 0.1.0 with 0.1.1.
 
-[Every request](../results/competitors-2026-12-18.csv) ·
-[Medians and p95](../results/competitors-2026-12-18-summary.csv) ·
-[Driver output](../results/competitors-2026-12-18.jsonl)
+[Every request](../results/competitors-2026-12-19.csv) ·
+[Medians and p95](../results/competitors-2026-12-19-summary.csv) ·
+[Driver output](../results/competitors-2026-12-19.jsonl)
 
 ```bash
-scripts/build-binary.sh
+export PRESSJET_BINARY=/absolute/path/to/pressjet-v0.1.1-x86_64-unknown-linux-musl/pressjet
 export PRESSJET_API_KEY=pj_sk_local_benchmark_fixture_only BENCH_CPU=2
 compose=(docker compose -f bench/competitors/compose.yaml)
 "${compose[@]}" up -d --build pressjet gotenberg browserless weasyprint react-pdf dompdf jspdf
@@ -60,13 +60,9 @@ Use the plotting command below to summarize `samples.csv` and reproduce the char
 
 ### Compare Pressjet builds in the same session
 
-The previous binary is the paragraph-reuse build from the November 29 queue trial
-(`245cd0bcb608aacb4a2297ca1be21db777a493b2ab74470912f12dcd9ac7cbc0`). The paired run started both
-builds in fresh containers with the same CPU, memory, one worker and disabled cache. At 500
-items, median JSON HTTP time went from 51.56 to 36.64 ms and HTML from 104.72 to 76.45 ms. CPU
-time went from 50.84 to 35.89 ms for JSON and from 104.11 to 75.79 ms for HTML. Sampled container
-peak RAM went from 22.10 to 25.89 MiB for JSON and from 21.62 to 25.90 MiB for HTML. Container
-memory includes the charged file cache.
+On December 19, the [paired static release comparison](../results/releases-2026-12-19/README.md)
+used 0.1.0 and 0.1.1. For 500 items, median JSON HTTP time went from 24.21 to 24.16 ms
+and HTML from 46.29 to 46.64 ms. Compare builds within this run.
 
 With `BASELINE` set to the absolute path to the earlier static binary and `PRESSJET_BINARY` set
 to the current static binary, start Pressjet with the base Compose file above. Both binaries need
@@ -85,11 +81,15 @@ python3 bench/compare.py --both-inputs --pressjet-baseline pj-bench-previous \
 docker rm -f pj-bench-previous
 ```
 
-The November 30 mixed-load rerun kept the same CPU and memory limits. The previous build used
-one FIFO worker. The current build used two workers and a 115 ms wait for small jobs. The
-current build reached 80.5 PDFs/s (previous 64.7). The invoice p95 stayed below 150 ms in all
-12 rounds (previous 5 of 12), with a worst observed invoice p95 of 147.7 ms. Both builds
-produced identical output. Reproduce with the 115 ms `worker_matrix.py` commands below.
+The December 19 mixed-load runs used the same 0.1.1 static binary in both configurations.
+The two releases embed different producer versions. Across versions the invoice and lease had
+identical extracted text and grayscale pixels at 72 dpi, but different PDF bytes.
+[Poppler hashes](../results/performance-2026-12-19/mixed-output.txt)
+
+One FIFO worker delivered 98.1 PDFs/s and two workers with a 115 ms wait delivered 99.7.
+The latter missed the target in one round (154.62 ms invoice p95) and raised median lease
+p95 from 134.77 to 139.74 ms. The 100 ms wait passed the invoice target in every round
+but also raised lease p95. Reproduce with the same binary for both arguments below.
 
 [Paired invoice requests](../../web/assets/pressjet-build-rerun.csv) ·
 [Paired mixed-load rounds](../../web/assets/pressjet-mixed-rerun.jsonl)
@@ -230,7 +230,7 @@ python3 -m venv /tmp/pressjet-plot-env
 
 To reproduce the published graphic from its exact inputs, replace the first argument to `plot_resources.py` with `bench/results/invoice-resources-2026-11-27.csv`.
 
-Set `PRESSJET_BINARY` to an absolute path to use an existing static release binary. Image digests, npm dependencies and Python package versions are pinned in this directory. Debian system packages are resolved when building the WeasyPrint adapter. The page-count and concurrent-client tests use [bench.py](../bench.py); their 29 November results are in [page-scaling-2026-11-29.jsonl](../results/page-scaling-2026-11-29.jsonl).
+Set `PRESSJET_BINARY` to an absolute path to use an existing static release binary. Image digests, npm dependencies and Python package versions are pinned in this directory. Debian system packages are resolved when building the WeasyPrint adapter. The page-count and concurrent-client tests use [bench.py](../bench.py); the [December 19 results](../results/performance-2026-12-19/README.md) include both Linux builds and fixed-count trials.
 
 ### Forme
 
@@ -270,7 +270,7 @@ cat workers.jsonl reservation.jsonl engine.jsonl replication.jsonl > web/assets/
 python3 bench/competitors/forme_table.py
 ```
 
-The later queue trials use the paragraph-reuse binary as their baseline. The invoice title is fixed across binaries, and fresh nonprinting job identifiers prevent cache hits. The driver verifies each completed PDF and compares the warm-up SHA-256 digests across binaries. The raw measurements include actual CPU affinity, quota, worker count, wait threshold, CPU throttling and sampled memory. The passing single-CPU configuration uses two workers, with one available to small requests after 115 ms. The independent two-CPU experiment uses three workers and a 60 ms wait.
+The December 19 queue trials use 0.1.1 for all worker counts and wait settings. The paragraph-reuse rows remain historical. The invoice title is fixed across binaries, and fresh nonprinting job identifiers prevent cache hits. The driver verifies each completed PDF and compares the warm-up SHA-256 digests across binaries. The raw measurements include actual CPU affinity, quota, worker count, wait threshold, CPU throttling and sampled memory. The 115 ms single-CPU configuration uses two workers, with one available to small requests after 115 ms. The independent two-CPU experiment uses three workers and a 60 ms wait.
 
 ```bash
 for r in 1 7; do

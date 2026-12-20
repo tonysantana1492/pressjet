@@ -1,5 +1,7 @@
 # Performance harness
 
+For release validation across three server builds, see the [dedicated server runner](../production/README.md).
+
 Every optimisation is checked against `baseline-c05ade5.json`: no case may execute more
 instructions or allocate more anonymous memory (`peak_anon_kib`) than the baseline by more than 3 %, and the cases an optimisation
 targets must reach its target ratio.

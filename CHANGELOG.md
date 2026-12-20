@@ -6,6 +6,18 @@ All notable changes are listed here. The format follows
 
 ## Unreleased
 
+### Added
+
+- A dedicated-server benchmark runner compares musl, static GNU and an experimental
+  static GNU worker with bounded reuse of compressed streams and font subsets.
+  Selective reuse requires a separate build and remains disabled in release packages.
+
+### Changed
+
+- Static glibc workers return free memory after large or spooled jobs.
+- Updated the 0.1.1 performance comparisons, documentation and website with
+  measurements and reproducible workloads.
+
 ## 0.1.1
 
 A maintenance release: one TLS crypto library in every binary, and deployment manifests that let

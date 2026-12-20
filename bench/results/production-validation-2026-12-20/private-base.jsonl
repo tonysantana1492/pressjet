@@ -1,0 +1,5 @@
+{"pages": 1, "status": 200, "pdf_mib": 0.12, "anon_peak_mib": 4.1, "current_peak_mib": 6.6, "file_peak_mib": 0.0, "ms": 3}
+{"pages": 50, "status": 200, "pdf_mib": 5.82, "anon_peak_mib": 4.8, "current_peak_mib": 17.4, "file_peak_mib": 10.0, "ms": 50}
+{"pages": 100, "status": 200, "pdf_mib": 11.69, "anon_peak_mib": 5.6, "current_peak_mib": 34.6, "file_peak_mib": 26.2, "ms": 90}
+{"pages": 200, "status": 200, "pdf_mib": 23.47, "anon_peak_mib": 7.2, "current_peak_mib": 62.5, "file_peak_mib": 51.7, "ms": 173}
+{"pages": 500, "status": 200, "pdf_mib": 58.79, "anon_peak_mib": 10.9, "current_peak_mib": 152.9, "file_peak_mib": 136.4, "ms": 534}

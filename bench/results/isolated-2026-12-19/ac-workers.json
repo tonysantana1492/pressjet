@@ -1,0 +1,1107 @@
+{
+ "commit": "a33cdcd1",
+ "pinned_cpu": 2,
+ "passes": 3,
+ "variants": {
+  "base": {
+   "invoice-30": {
+    "jobs": 15,
+    "passes": [
+     {
+      "name": "invoice-30",
+      "jobs": 15,
+      "instructions": 10765317,
+      "cpu_ms": 1.225,
+      "peak_kib": 22388,
+      "peak_anon_kib": 2960
+     },
+     {
+      "name": "invoice-30",
+      "jobs": 15,
+      "instructions": 10770652,
+      "cpu_ms": 1.226,
+      "peak_kib": 22320,
+      "peak_anon_kib": 2892
+     },
+     {
+      "name": "invoice-30",
+      "jobs": 15,
+      "instructions": 10772672,
+      "cpu_ms": 1.235,
+      "peak_kib": 22384,
+      "peak_anon_kib": 2956
+     }
+    ],
+    "instructions": 10770652,
+    "cpu_ms": 1.226,
+    "peak_kib": 22384,
+    "peak_anon_kib": 2956
+   },
+   "invoice-330": {
+    "jobs": 15,
+    "passes": [
+     {
+      "name": "invoice-330",
+      "jobs": 15,
+      "instructions": 119127878,
+      "cpu_ms": 13.345,
+      "peak_kib": 25972,
+      "peak_anon_kib": 6288
+     },
+     {
+      "name": "invoice-330",
+      "jobs": 15,
+      "instructions": 119432424,
+      "cpu_ms": 11.653,
+      "peak_kib": 25724,
+      "peak_anon_kib": 6296
+     },
+     {
+      "name": "invoice-330",
+      "jobs": 15,
+      "instructions": 119259886,
+      "cpu_ms": 11.755,
+      "peak_kib": 27252,
+      "peak_anon_kib": 7568
+     }
+    ],
+    "instructions": 119259886,
+    "cpu_ms": 11.755,
+    "peak_kib": 25972,
+    "peak_anon_kib": 6296
+   },
+   "invoice-1650": {
+    "jobs": 15,
+    "passes": [
+     {
+      "name": "invoice-1650",
+      "jobs": 15,
+      "instructions": 607669819,
+      "cpu_ms": 68.035,
+      "peak_kib": 50428,
+      "peak_anon_kib": 30744
+     },
+     {
+      "name": "invoice-1650",
+      "jobs": 15,
+      "instructions": 606740834,
+      "cpu_ms": 66.318,
+      "peak_kib": 44660,
+      "peak_anon_kib": 24976
+     },
+     {
+      "name": "invoice-1650",
+      "jobs": 15,
+      "instructions": 605926510,
+      "cpu_ms": 65.769,
+      "peak_kib": 44660,
+      "peak_anon_kib": 24976
+     }
+    ],
+    "instructions": 606740834,
+    "cpu_ms": 66.318,
+    "peak_kib": 44660,
+    "peak_anon_kib": 24976
+   },
+   "invoice-6600": {
+    "jobs": 11,
+    "passes": [
+     {
+      "name": "invoice-6600",
+      "jobs": 11,
+      "instructions": 2814150007,
+      "cpu_ms": 306.155,
+      "peak_kib": 115192,
+      "peak_anon_kib": 95508
+     },
+     {
+      "name": "invoice-6600",
+      "jobs": 11,
+      "instructions": 2811946567,
+      "cpu_ms": 288.934,
+      "peak_kib": 114808,
+      "peak_anon_kib": 95124
+     },
+     {
+      "name": "invoice-6600",
+      "jobs": 11,
+      "instructions": 2812003318,
+      "cpu_ms": 287.633,
+      "peak_kib": 114804,
+      "peak_anon_kib": 95120
+     }
+    ],
+    "instructions": 2812003318,
+    "cpu_ms": 288.934,
+    "peak_kib": 114808,
+    "peak_anon_kib": 95124
+   },
+   "report-12": {
+    "jobs": 15,
+    "passes": [
+     {
+      "name": "report-12",
+      "jobs": 15,
+      "instructions": 16271669,
+      "cpu_ms": 2.522,
+      "peak_kib": 22096,
+      "peak_anon_kib": 2668
+     },
+     {
+      "name": "report-12",
+      "jobs": 15,
+      "instructions": 16302507,
+      "cpu_ms": 2.278,
+      "peak_kib": 21724,
+      "peak_anon_kib": 2296
+     },
+     {
+      "name": "report-12",
+      "jobs": 15,
+      "instructions": 16275536,
+      "cpu_ms": 2.473,
+      "peak_kib": 22076,
+      "peak_anon_kib": 2648
+     }
+    ],
+    "instructions": 16275536,
+    "cpu_ms": 2.473,
+    "peak_kib": 22076,
+    "peak_anon_kib": 2648
+   },
+   "report-240": {
+    "jobs": 15,
+    "passes": [
+     {
+      "name": "report-240",
+      "jobs": 15,
+      "instructions": 261895328,
+      "cpu_ms": 35.381,
+      "peak_kib": 24684,
+      "peak_anon_kib": 5256
+     },
+     {
+      "name": "report-240",
+      "jobs": 15,
+      "instructions": 262501945,
+      "cpu_ms": 33.977,
+      "peak_kib": 24684,
+      "peak_anon_kib": 5256
+     },
+     {
+      "name": "report-240",
+      "jobs": 15,
+      "instructions": 261733491,
+      "cpu_ms": 33.607,
+      "peak_kib": 24044,
+      "peak_anon_kib": 4616
+     }
+    ],
+    "instructions": 261895328,
+    "cpu_ms": 33.977,
+    "peak_kib": 24684,
+    "peak_anon_kib": 5256
+   },
+   "html-invoice-1": {
+    "jobs": 15,
+    "passes": [
+     {
+      "name": "html-invoice-1",
+      "jobs": 15,
+      "instructions": 5015638,
+      "cpu_ms": 0.901,
+      "peak_kib": 23500,
+      "peak_anon_kib": 2208
+     },
+     {
+      "name": "html-invoice-1",
+      "jobs": 15,
+      "instructions": 5015671,
+      "cpu_ms": 0.859,
+      "peak_kib": 23504,
+      "peak_anon_kib": 2212
+     },
+     {
+      "name": "html-invoice-1",
+      "jobs": 15,
+      "instructions": 5015364,
+      "cpu_ms": 0.859,
+      "peak_kib": 23504,
+      "peak_anon_kib": 2212
+     }
+    ],
+    "instructions": 5015638,
+    "cpu_ms": 0.859,
+    "peak_kib": 23504,
+    "peak_anon_kib": 2212
+   },
+   "html-invoice-100": {
+    "jobs": 15,
+    "passes": [
+     {
+      "name": "html-invoice-100",
+      "jobs": 15,
+      "instructions": 116173591,
+      "cpu_ms": 13.924,
+      "peak_kib": 26576,
+      "peak_anon_kib": 5284
+     },
+     {
+      "name": "html-invoice-100",
+      "jobs": 15,
+      "instructions": 116135896,
+      "cpu_ms": 12.819,
+      "peak_kib": 26576,
+      "peak_anon_kib": 5284
+     },
+     {
+      "name": "html-invoice-100",
+      "jobs": 15,
+      "instructions": 116186468,
+      "cpu_ms": 12.958,
+      "peak_kib": 26580,
+      "peak_anon_kib": 5288
+     }
+    ],
+    "instructions": 116173591,
+    "cpu_ms": 12.958,
+    "peak_kib": 26576,
+    "peak_anon_kib": 5284
+   },
+   "html-invoice-500": {
+    "jobs": 15,
+    "passes": [
+     {
+      "name": "html-invoice-500",
+      "jobs": 15,
+      "instructions": 593173601,
+      "cpu_ms": 70.469,
+      "peak_kib": 40332,
+      "peak_anon_kib": 19040
+     },
+     {
+      "name": "html-invoice-500",
+      "jobs": 15,
+      "instructions": 592968779,
+      "cpu_ms": 65.868,
+      "peak_kib": 40340,
+      "peak_anon_kib": 19048
+     },
+     {
+      "name": "html-invoice-500",
+      "jobs": 15,
+      "instructions": 592734769,
+      "cpu_ms": 66.194,
+      "peak_kib": 40336,
+      "peak_anon_kib": 19044
+     }
+    ],
+    "instructions": 592968779,
+    "cpu_ms": 66.194,
+    "peak_kib": 40336,
+    "peak_anon_kib": 19044
+   },
+   "html-invoice-8000": {
+    "jobs": 3,
+    "passes": [
+     {
+      "name": "html-invoice-8000",
+      "jobs": 3,
+      "instructions": 9588327683,
+      "cpu_ms": 1176.15,
+      "peak_kib": 366864,
+      "peak_anon_kib": 345572
+     },
+     {
+      "name": "html-invoice-8000",
+      "jobs": 3,
+      "instructions": 9589242596,
+      "cpu_ms": 1130.943,
+      "peak_kib": 434704,
+      "peak_anon_kib": 413412
+     },
+     {
+      "name": "html-invoice-8000",
+      "jobs": 3,
+      "instructions": 9580103921,
+      "cpu_ms": 1124.07,
+      "peak_kib": 429776,
+      "peak_anon_kib": 408484
+     }
+    ],
+    "instructions": 9588327683,
+    "cpu_ms": 1130.943,
+    "peak_kib": 429776,
+    "peak_anon_kib": 408484
+   },
+   "invoice-logo-png": {
+    "jobs": 15,
+    "passes": [
+     {
+      "name": "invoice-logo-png",
+      "jobs": 15,
+      "instructions": 39547580,
+      "cpu_ms": 6.199,
+      "peak_kib": 24980,
+      "peak_anon_kib": 3432
+     },
+     {
+      "name": "invoice-logo-png",
+      "jobs": 15,
+      "instructions": 39604124,
+      "cpu_ms": 4.709,
+      "peak_kib": 24928,
+      "peak_anon_kib": 3380
+     },
+     {
+      "name": "invoice-logo-png",
+      "jobs": 15,
+      "instructions": 39598939,
+      "cpu_ms": 4.675,
+      "peak_kib": 24928,
+      "peak_anon_kib": 3380
+     }
+    ],
+    "instructions": 39598939,
+    "cpu_ms": 4.709,
+    "peak_kib": 24928,
+    "peak_anon_kib": 3380
+   }
+  },
+  "static": {
+   "invoice-30": {
+    "jobs": 15,
+    "passes": [
+     {
+      "name": "invoice-30",
+      "jobs": 15,
+      "instructions": 10751860,
+      "cpu_ms": 1.577,
+      "peak_kib": 19852,
+      "peak_anon_kib": 2632
+     },
+     {
+      "name": "invoice-30",
+      "jobs": 15,
+      "instructions": 10751593,
+      "cpu_ms": 1.005,
+      "peak_kib": 19856,
+      "peak_anon_kib": 2636
+     },
+     {
+      "name": "invoice-30",
+      "jobs": 15,
+      "instructions": 10752093,
+      "cpu_ms": 1.021,
+      "peak_kib": 19852,
+      "peak_anon_kib": 2632
+     }
+    ],
+    "instructions": 10751860,
+    "cpu_ms": 1.021,
+    "peak_kib": 19852,
+    "peak_anon_kib": 2632
+   },
+   "invoice-330": {
+    "jobs": 15,
+    "passes": [
+     {
+      "name": "invoice-330",
+      "jobs": 15,
+      "instructions": 120084822,
+      "cpu_ms": 15.497,
+      "peak_kib": 24788,
+      "peak_anon_kib": 7568
+     },
+     {
+      "name": "invoice-330",
+      "jobs": 15,
+      "instructions": 120084422,
+      "cpu_ms": 9.863,
+      "peak_kib": 24792,
+      "peak_anon_kib": 7572
+     },
+     {
+      "name": "invoice-330",
+      "jobs": 15,
+      "instructions": 120084358,
+      "cpu_ms": 9.839,
+      "peak_kib": 24792,
+      "peak_anon_kib": 7572
+     }
+    ],
+    "instructions": 120084422,
+    "cpu_ms": 9.863,
+    "peak_kib": 24792,
+    "peak_anon_kib": 7572
+   },
+   "invoice-1650": {
+    "jobs": 15,
+    "passes": [
+     {
+      "name": "invoice-1650",
+      "jobs": 15,
+      "instructions": 610470676,
+      "cpu_ms": 85.115,
+      "peak_kib": 48464,
+      "peak_anon_kib": 31244
+     },
+     {
+      "name": "invoice-1650",
+      "jobs": 15,
+      "instructions": 610470260,
+      "cpu_ms": 55.619,
+      "peak_kib": 48464,
+      "peak_anon_kib": 31244
+     },
+     {
+      "name": "invoice-1650",
+      "jobs": 15,
+      "instructions": 610469930,
+      "cpu_ms": 52.613,
+      "peak_kib": 48464,
+      "peak_anon_kib": 31244
+     }
+    ],
+    "instructions": 610470260,
+    "cpu_ms": 55.619,
+    "peak_kib": 48464,
+    "peak_anon_kib": 31244
+   },
+   "invoice-6600": {
+    "jobs": 11,
+    "passes": [
+     {
+      "name": "invoice-6600",
+      "jobs": 11,
+      "instructions": 2836395338,
+      "cpu_ms": 391.856,
+      "peak_kib": 133520,
+      "peak_anon_kib": 115404
+     },
+     {
+      "name": "invoice-6600",
+      "jobs": 11,
+      "instructions": 2836350837,
+      "cpu_ms": 253.847,
+      "peak_kib": 133520,
+      "peak_anon_kib": 115404
+     },
+     {
+      "name": "invoice-6600",
+      "jobs": 11,
+      "instructions": 2836396042,
+      "cpu_ms": 247.272,
+      "peak_kib": 133520,
+      "peak_anon_kib": 115404
+     }
+    ],
+    "instructions": 2836395338,
+    "cpu_ms": 253.847,
+    "peak_kib": 133520,
+    "peak_anon_kib": 115404
+   },
+   "report-12": {
+    "jobs": 15,
+    "passes": [
+     {
+      "name": "report-12",
+      "jobs": 15,
+      "instructions": 16075665,
+      "cpu_ms": 2.985,
+      "peak_kib": 20148,
+      "peak_anon_kib": 2480
+     },
+     {
+      "name": "report-12",
+      "jobs": 15,
+      "instructions": 16075907,
+      "cpu_ms": 1.897,
+      "peak_kib": 20144,
+      "peak_anon_kib": 2476
+     },
+     {
+      "name": "report-12",
+      "jobs": 15,
+      "instructions": 16075618,
+      "cpu_ms": 1.917,
+      "peak_kib": 20148,
+      "peak_anon_kib": 2480
+     }
+    ],
+    "instructions": 16075665,
+    "cpu_ms": 1.917,
+    "peak_kib": 20148,
+    "peak_anon_kib": 2480
+   },
+   "report-240": {
+    "jobs": 15,
+    "passes": [
+     {
+      "name": "report-240",
+      "jobs": 15,
+      "instructions": 259012527,
+      "cpu_ms": 47.601,
+      "peak_kib": 22236,
+      "peak_anon_kib": 4568
+     },
+     {
+      "name": "report-240",
+      "jobs": 15,
+      "instructions": 259012176,
+      "cpu_ms": 29.395,
+      "peak_kib": 22240,
+      "peak_anon_kib": 4572
+     },
+     {
+      "name": "report-240",
+      "jobs": 15,
+      "instructions": 259012264,
+      "cpu_ms": 29.021,
+      "peak_kib": 22236,
+      "peak_anon_kib": 4568
+     }
+    ],
+    "instructions": 259012264,
+    "cpu_ms": 29.395,
+    "peak_kib": 22236,
+    "peak_anon_kib": 4568
+   },
+   "html-invoice-1": {
+    "jobs": 15,
+    "passes": [
+     {
+      "name": "html-invoice-1",
+      "jobs": 15,
+      "instructions": 4696050,
+      "cpu_ms": 1.367,
+      "peak_kib": 23292,
+      "peak_anon_kib": 2416
+     },
+     {
+      "name": "html-invoice-1",
+      "jobs": 15,
+      "instructions": 4697858,
+      "cpu_ms": 0.61,
+      "peak_kib": 23292,
+      "peak_anon_kib": 2416
+     },
+     {
+      "name": "html-invoice-1",
+      "jobs": 15,
+      "instructions": 4694345,
+      "cpu_ms": 0.605,
+      "peak_kib": 23292,
+      "peak_anon_kib": 2416
+     }
+    ],
+    "instructions": 4696050,
+    "cpu_ms": 0.61,
+    "peak_kib": 23292,
+    "peak_anon_kib": 2416
+   },
+   "html-invoice-100": {
+    "jobs": 15,
+    "passes": [
+     {
+      "name": "html-invoice-100",
+      "jobs": 15,
+      "instructions": 106673007,
+      "cpu_ms": 18.371,
+      "peak_kib": 27212,
+      "peak_anon_kib": 6336
+     },
+     {
+      "name": "html-invoice-100",
+      "jobs": 15,
+      "instructions": 106684536,
+      "cpu_ms": 8.892,
+      "peak_kib": 27068,
+      "peak_anon_kib": 6192
+     },
+     {
+      "name": "html-invoice-100",
+      "jobs": 15,
+      "instructions": 106673663,
+      "cpu_ms": 8.767,
+      "peak_kib": 27220,
+      "peak_anon_kib": 6344
+     }
+    ],
+    "instructions": 106673663,
+    "cpu_ms": 8.892,
+    "peak_kib": 27212,
+    "peak_anon_kib": 6336
+   },
+   "html-invoice-500": {
+    "jobs": 15,
+    "passes": [
+     {
+      "name": "html-invoice-500",
+      "jobs": 15,
+      "instructions": 544852832,
+      "cpu_ms": 85.273,
+      "peak_kib": 44616,
+      "peak_anon_kib": 23740
+     },
+     {
+      "name": "html-invoice-500",
+      "jobs": 15,
+      "instructions": 544906162,
+      "cpu_ms": 46.309,
+      "peak_kib": 44612,
+      "peak_anon_kib": 23736
+     },
+     {
+      "name": "html-invoice-500",
+      "jobs": 15,
+      "instructions": 544880808,
+      "cpu_ms": 45.47,
+      "peak_kib": 44616,
+      "peak_anon_kib": 23740
+     }
+    ],
+    "instructions": 544880808,
+    "cpu_ms": 46.309,
+    "peak_kib": 44616,
+    "peak_anon_kib": 23740
+   },
+   "html-invoice-8000": {
+    "jobs": 3,
+    "passes": [
+     {
+      "name": "html-invoice-8000",
+      "jobs": 3,
+      "instructions": 8797165830,
+      "cpu_ms": 1790.65,
+      "peak_kib": 364112,
+      "peak_anon_kib": 343236
+     },
+     {
+      "name": "html-invoice-8000",
+      "jobs": 3,
+      "instructions": 8793611632,
+      "cpu_ms": 840.453,
+      "peak_kib": 364116,
+      "peak_anon_kib": 343240
+     },
+     {
+      "name": "html-invoice-8000",
+      "jobs": 3,
+      "instructions": 8793752088,
+      "cpu_ms": 828.897,
+      "peak_kib": 364116,
+      "peak_anon_kib": 343240
+     }
+    ],
+    "instructions": 8793752088,
+    "cpu_ms": 840.453,
+    "peak_kib": 364116,
+    "peak_anon_kib": 343240
+   },
+   "invoice-logo-png": {
+    "jobs": 15,
+    "passes": [
+     {
+      "name": "invoice-logo-png",
+      "jobs": 15,
+      "instructions": 36535430,
+      "cpu_ms": 3.485,
+      "peak_kib": 24904,
+      "peak_anon_kib": 3708
+     },
+     {
+      "name": "invoice-logo-png",
+      "jobs": 15,
+      "instructions": 36550010,
+      "cpu_ms": 3.333,
+      "peak_kib": 24908,
+      "peak_anon_kib": 3712
+     },
+     {
+      "name": "invoice-logo-png",
+      "jobs": 15,
+      "instructions": 36531826,
+      "cpu_ms": 3.285,
+      "peak_kib": 24896,
+      "peak_anon_kib": 3700
+     }
+    ],
+    "instructions": 36535430,
+    "cpu_ms": 3.333,
+    "peak_kib": 24904,
+    "peak_anon_kib": 3708
+   }
+  },
+  "final": {
+   "invoice-30": {
+    "jobs": 15,
+    "passes": [
+     {
+      "name": "invoice-30",
+      "jobs": 15,
+      "instructions": 11001708,
+      "cpu_ms": 1.472,
+      "peak_kib": 20256,
+      "peak_anon_kib": 2264
+     },
+     {
+      "name": "invoice-30",
+      "jobs": 15,
+      "instructions": 11001782,
+      "cpu_ms": 1.439,
+      "peak_kib": 20256,
+      "peak_anon_kib": 2264
+     },
+     {
+      "name": "invoice-30",
+      "jobs": 15,
+      "instructions": 11001747,
+      "cpu_ms": 1.441,
+      "peak_kib": 20256,
+      "peak_anon_kib": 2264
+     }
+    ],
+    "instructions": 11001747,
+    "cpu_ms": 1.441,
+    "peak_kib": 20256,
+    "peak_anon_kib": 2264
+   },
+   "invoice-330": {
+    "jobs": 15,
+    "passes": [
+     {
+      "name": "invoice-330",
+      "jobs": 15,
+      "instructions": 122871397,
+      "cpu_ms": 12.101,
+      "peak_kib": 24272,
+      "peak_anon_kib": 6280
+     },
+     {
+      "name": "invoice-330",
+      "jobs": 15,
+      "instructions": 122871457,
+      "cpu_ms": 11.281,
+      "peak_kib": 24276,
+      "peak_anon_kib": 6284
+     },
+     {
+      "name": "invoice-330",
+      "jobs": 15,
+      "instructions": 122870903,
+      "cpu_ms": 11.197,
+      "peak_kib": 24276,
+      "peak_anon_kib": 6284
+     }
+    ],
+    "instructions": 122871397,
+    "cpu_ms": 11.281,
+    "peak_kib": 24276,
+    "peak_anon_kib": 6284
+   },
+   "invoice-1650": {
+    "jobs": 15,
+    "passes": [
+     {
+      "name": "invoice-1650",
+      "jobs": 15,
+      "instructions": 624874080,
+      "cpu_ms": 68.127,
+      "peak_kib": 42868,
+      "peak_anon_kib": 24876
+     },
+     {
+      "name": "invoice-1650",
+      "jobs": 15,
+      "instructions": 624874939,
+      "cpu_ms": 62.111,
+      "peak_kib": 42868,
+      "peak_anon_kib": 24876
+     },
+     {
+      "name": "invoice-1650",
+      "jobs": 15,
+      "instructions": 624863086,
+      "cpu_ms": 61.799,
+      "peak_kib": 42868,
+      "peak_anon_kib": 24876
+     }
+    ],
+    "instructions": 624874080,
+    "cpu_ms": 62.111,
+    "peak_kib": 42868,
+    "peak_anon_kib": 24876
+   },
+   "invoice-6600": {
+    "jobs": 11,
+    "passes": [
+     {
+      "name": "invoice-6600",
+      "jobs": 11,
+      "instructions": 2885864974,
+      "cpu_ms": 303.358,
+      "peak_kib": 113492,
+      "peak_anon_kib": 94604
+     },
+     {
+      "name": "invoice-6600",
+      "jobs": 11,
+      "instructions": 2885865650,
+      "cpu_ms": 281.448,
+      "peak_kib": 113488,
+      "peak_anon_kib": 94600
+     },
+     {
+      "name": "invoice-6600",
+      "jobs": 11,
+      "instructions": 2885865538,
+      "cpu_ms": 280.24,
+      "peak_kib": 113484,
+      "peak_anon_kib": 94596
+     }
+    ],
+    "instructions": 2885865538,
+    "cpu_ms": 281.448,
+    "peak_kib": 113488,
+    "peak_anon_kib": 94600
+   },
+   "report-12": {
+    "jobs": 15,
+    "passes": [
+     {
+      "name": "report-12",
+      "jobs": 15,
+      "instructions": 16244511,
+      "cpu_ms": 3.095,
+      "peak_kib": 20572,
+      "peak_anon_kib": 2068
+     },
+     {
+      "name": "report-12",
+      "jobs": 15,
+      "instructions": 16244158,
+      "cpu_ms": 2.815,
+      "peak_kib": 20572,
+      "peak_anon_kib": 2068
+     },
+     {
+      "name": "report-12",
+      "jobs": 15,
+      "instructions": 16244500,
+      "cpu_ms": 2.942,
+      "peak_kib": 20576,
+      "peak_anon_kib": 2072
+     }
+    ],
+    "instructions": 16244500,
+    "cpu_ms": 2.942,
+    "peak_kib": 20572,
+    "peak_anon_kib": 2068
+   },
+   "report-240": {
+    "jobs": 15,
+    "passes": [
+     {
+      "name": "report-240",
+      "jobs": 15,
+      "instructions": 261288625,
+      "cpu_ms": 36.33,
+      "peak_kib": 22472,
+      "peak_anon_kib": 3968
+     },
+     {
+      "name": "report-240",
+      "jobs": 15,
+      "instructions": 261288482,
+      "cpu_ms": 33.377,
+      "peak_kib": 22468,
+      "peak_anon_kib": 3964
+     },
+     {
+      "name": "report-240",
+      "jobs": 15,
+      "instructions": 261288378,
+      "cpu_ms": 33.655,
+      "peak_kib": 22468,
+      "peak_anon_kib": 3964
+     }
+    ],
+    "instructions": 261288482,
+    "cpu_ms": 33.655,
+    "peak_kib": 22468,
+    "peak_anon_kib": 3964
+   },
+   "html-invoice-1": {
+    "jobs": 15,
+    "passes": [
+     {
+      "name": "html-invoice-1",
+      "jobs": 15,
+      "instructions": 5045631,
+      "cpu_ms": 0.667,
+      "peak_kib": 23220,
+      "peak_anon_kib": 2084
+     },
+     {
+      "name": "html-invoice-1",
+      "jobs": 15,
+      "instructions": 5045695,
+      "cpu_ms": 0.625,
+      "peak_kib": 23216,
+      "peak_anon_kib": 2080
+     },
+     {
+      "name": "html-invoice-1",
+      "jobs": 15,
+      "instructions": 5045418,
+      "cpu_ms": 0.648,
+      "peak_kib": 23220,
+      "peak_anon_kib": 2084
+     }
+    ],
+    "instructions": 5045631,
+    "cpu_ms": 0.648,
+    "peak_kib": 23220,
+    "peak_anon_kib": 2084
+   },
+   "html-invoice-100": {
+    "jobs": 15,
+    "passes": [
+     {
+      "name": "html-invoice-100",
+      "jobs": 15,
+      "instructions": 116893587,
+      "cpu_ms": 11.657,
+      "peak_kib": 26604,
+      "peak_anon_kib": 5212
+     },
+     {
+      "name": "html-invoice-100",
+      "jobs": 15,
+      "instructions": 116878461,
+      "cpu_ms": 10.514,
+      "peak_kib": 26608,
+      "peak_anon_kib": 5216
+     },
+     {
+      "name": "html-invoice-100",
+      "jobs": 15,
+      "instructions": 116882929,
+      "cpu_ms": 10.32,
+      "peak_kib": 26612,
+      "peak_anon_kib": 5220
+     }
+    ],
+    "instructions": 116882929,
+    "cpu_ms": 10.514,
+    "peak_kib": 26608,
+    "peak_anon_kib": 5216
+   },
+   "html-invoice-500": {
+    "jobs": 15,
+    "passes": [
+     {
+      "name": "html-invoice-500",
+      "jobs": 15,
+      "instructions": 596583421,
+      "cpu_ms": 68.66,
+      "peak_kib": 40444,
+      "peak_anon_kib": 19052
+     },
+     {
+      "name": "html-invoice-500",
+      "jobs": 15,
+      "instructions": 595978279,
+      "cpu_ms": 53.665,
+      "peak_kib": 40408,
+      "peak_anon_kib": 19016
+     },
+     {
+      "name": "html-invoice-500",
+      "jobs": 15,
+      "instructions": 595840508,
+      "cpu_ms": 52.951,
+      "peak_kib": 40404,
+      "peak_anon_kib": 19012
+     }
+    ],
+    "instructions": 595978279,
+    "cpu_ms": 53.665,
+    "peak_kib": 40408,
+    "peak_anon_kib": 19016
+   },
+   "html-invoice-8000": {
+    "jobs": 3,
+    "passes": [
+     {
+      "name": "html-invoice-8000",
+      "jobs": 3,
+      "instructions": 9608063597,
+      "cpu_ms": 1108.517,
+      "peak_kib": 299704,
+      "peak_anon_kib": 278312
+     },
+     {
+      "name": "html-invoice-8000",
+      "jobs": 3,
+      "instructions": 9615861196,
+      "cpu_ms": 971.063,
+      "peak_kib": 299676,
+      "peak_anon_kib": 278284
+     },
+     {
+      "name": "html-invoice-8000",
+      "jobs": 3,
+      "instructions": 9615980434,
+      "cpu_ms": 957.677,
+      "peak_kib": 299676,
+      "peak_anon_kib": 278284
+     }
+    ],
+    "instructions": 9615861196,
+    "cpu_ms": 971.063,
+    "peak_kib": 299676,
+    "peak_anon_kib": 278284
+   },
+   "invoice-logo-png": {
+    "jobs": 15,
+    "passes": [
+     {
+      "name": "invoice-logo-png",
+      "jobs": 15,
+      "instructions": 39742889,
+      "cpu_ms": 4.704,
+      "peak_kib": 25056,
+      "peak_anon_kib": 3152
+     },
+     {
+      "name": "invoice-logo-png",
+      "jobs": 15,
+      "instructions": 39743320,
+      "cpu_ms": 4.524,
+      "peak_kib": 25020,
+      "peak_anon_kib": 3116
+     },
+     {
+      "name": "invoice-logo-png",
+      "jobs": 15,
+      "instructions": 39642182,
+      "cpu_ms": 4.487,
+      "peak_kib": 25268,
+      "peak_anon_kib": 3364
+     }
+    ],
+    "instructions": 39742889,
+    "cpu_ms": 4.524,
+    "peak_kib": 25056,
+    "peak_anon_kib": 3152
+   }
+  }
+ },
+ "failures": {
+  "base": {},
+  "static": {},
+  "final": {}
+ }
+}

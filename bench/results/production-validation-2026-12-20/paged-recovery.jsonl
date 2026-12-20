@@ -1,0 +1,3 @@
+{"probe": "page", "over_budget_status": 422, "problem": "limit_exceeded", "next_request": 200}
+{"probe": "heap", "over_budget_status": 502, "problem": "render_failed", "next_request": 200}
+{"probe": "timeout", "over_budget_status": 504, "problem": "render_timeout", "next_request": 200}

@@ -21,7 +21,7 @@ def measure(binary, inputs, runs):
                 result = subprocess.run(["perf", "stat", "-x,", "-e", "instructions:u", *command],
                                         capture_output=True, text=True, check=True)
                 instructions = sum(int(line.split(",")[0]) for line in result.stderr.splitlines()
-                                   if "instructions:u" in line and line.split(",")[0].isdigit())
+                                   if ("instructions:u" in line or "/instructions/u" in line) and line.split(",")[0].isdigit())
                 if instructions == 0:
                     raise RuntimeError(f"Instructions were unavailable: {result.stderr}")
                 seconds, rss = usage.read_text().split()

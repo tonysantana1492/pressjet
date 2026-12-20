@@ -64,5 +64,6 @@ shows how much of the time is the object store's disk. A full run takes about 15
 MinIO share its CPUs with the workers, and the result file records the host's load average before
 each run. Remove the build volume with `docker volume rm pressjet-scale-target` when done.
 
-The numbers of the last run (commit `8ab9949`, which settles a batch with one index probe instead of a locked count per record; four workers gave 1.7 to 2.2 times one worker on disk and 2.6 to 2.7 times with `--objects-tmpfs`, run to run spread included) are in [performance.md](../../docs/performance.md#scaling-across-workers)
-and the raw result, with the per-second series, is `bench/results/scale-*.json`.
+The [December 19 results](../../docs/performance.md#scaling-across-workers) used the released
+0.1.1 glibc binary. Four workers achieved 3.25× on disk and 2.80× with in-memory objects.
+[Disk samples](../results/performance-2026-12-19/scale-disk.json) · [Memory samples](../results/performance-2026-12-19/scale-memory.json)

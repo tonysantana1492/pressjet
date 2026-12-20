@@ -267,3 +267,35 @@ dlmalloc's single lock and musl's `memcpy`/`memset` (see `PROFILE-c05ade5.md`) c
 Gate A against the glibc binary: every fixture has the same bytes as the goldens (recorded from
 the musl build), so musl's and glibc's `libm` give the same results for what the engine computes.
 Gate B (Chromium ratchet) passes with the glibc binary.
+
+## Static linking and allocator controls, December 19, 2026
+
+The [four-build experiment](../results/linkage-2026-12-19/README.md) compared
+musl + dlmalloc (`base`), dynamic glibc (`gnu`), dynamic glibc + dlmalloc (`dl`)
+and static glibc (`static`). The static glibc prototype recovered throughput but
+exceeded the 10% peak memory budget. Keep the production defaults.
+
+The [static glibc follow-up](../results/static-memory-2026-12-19/README.md)
+adjusted allocation by request size. At eight clients the prototype reached
+940.26 one-page PDFs/s. The worst median anonymous peak rose 0.02% against
+musl and every median total peak fell. The one-client rate dropped 5.5%
+against unchanged static glibc. The changes only apply to Linux GNU builds
+with `crt-static`. The published targets are unchanged.
+
+The [isolated-core retest](../results/isolated-2026-12-19/README.md) used
+the final build. Two low-load three-minute runs averaged 1037.47 and
+910.88 PDFs/s. Only the first cleared 900 in every ten-second window.
+All 11 worker cases met the 10% memory budget against musl.
+
+The [thermal and power investigation](../results/thermal-2026-12-20/README.md)
+found stable instructions per PDF as CPU cycles per second fell. Alternative
+glibc thread cache settings saved at most 0.52% of worker cycles in the
+one-page test. Experimental stream and font reuse saved more CPU but
+exceeded the large-invoice memory budget.
+
+The [selective reuse build](../results/selective-2026-12-20/README.md)
+limited the worker cache to 64 KiB and bypassed documents of 8 KiB or more.
+On variable invoices it sustained 1164.48 PDFs/s over three minutes. All 11
+worker memory cases passed against musl. Three total RSS measurements
+exceeded 10% when compared with the previous static GNU binary instead.
+The [build](../../scripts/selective/README.md) remains opt-in.

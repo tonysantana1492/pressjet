@@ -233,7 +233,7 @@ When a mixed workload needs a latency target, `PRESSJET_SHORT_JOB_WAIT_MS` lets 
 
 - A worker renders one job at a time, so `PRESSJET_WORKERS` equal to the CPUs is right for most
   loads. A worker may grow up to `PRESSJET_WORKER_HEAP_MB`. The warm service measured about
-  5–17 MiB on the [invoice benchmark](../bench/competitors/README.md), including charged file
+  6–17 MiB on the [invoice benchmark](../bench/competitors/README.md), including charged file
   cache.
 - A worker keeps some of the memory a large document used after the job ends. The default
   `PRESSJET_WORKER_RECYCLE_RSS_MIB=96` replaces only workers left that large. A replaced worker's
@@ -251,8 +251,8 @@ When a mixed workload needs a latency target, `PRESSJET_SHORT_JOB_WAIT_MS` lets 
   directory, large bodies stay in memory as before and the server logs `large bodies stay in memory`
   at start.
 - On the [page-count benchmark](performance.md#startup-scale-and-concurrency) a page cost
-  1.3–2.6 ms of CPU, and one pinned CPU served 593 one-page documents per second to one client
-  (p95 2.2 ms) and 791 to eight clients (p95 13.7 ms). Heavy images and very dense pages cost
+  1.7–2.0 ms of CPU with static 0.1.1, and one pinned CPU served 516 one-page documents per second to one client
+  (p95 2.2 ms) and 620 to eight clients (p95 14.4 ms). Heavy images and very dense pages cost
   more. Measure your own documents with `bench/bench.py`.
 - The server keeps no state that matters between requests (the cache is an optimization), so scale
   out by running more instances behind a load balancer. Rate limits are per instance: divide a
@@ -514,18 +514,18 @@ services/html/check-deployment.sh pressjet:local results.csv
 python3 bench/html_service.py --plot results.csv results.png
 ```
 
-The command measures the deployment under test. The figures below come from the [service benchmark](../bench/competitors/README.md) of 18 December 2026 on an Intel Core i7-1265U: a release build, one pinned logical CPU and 1 GiB per container, one worker, and 21 warm sequential requests per cell. HTML went to `POST /v1/html` on the default native path.
+The command measures the deployment under test. The figures below come from the [service benchmark](../bench/competitors/README.md) of 19 December 2026 on an Intel Core i7-1265U: a release build, one pinned logical CPU and 1 GiB per container, one worker, and 21 warm sequential requests per cell. HTML went to `POST /v1/html` on the default native path.
 
 | Invoice items | Input | HTTP median | CPU median | Peak RAM¹ |
 | ---: | --- | ---: | ---: | ---: |
-| 1 | HTML | 3.86 ms | 2.96 ms | 4.63 MiB |
-| 1 | JSON | 3.05 ms | 2.45 ms | 4.88 MiB |
-| 100 | HTML | 16.76 ms | 16.10 ms | 6.74 MiB |
-| 100 | JSON | 9.47 ms | 8.92 ms | 6.94 MiB |
-| 500 | HTML | 77.37 ms | 76.73 ms | 16.97 MiB |
-| 500 | JSON | 40.07 ms | 39.21 ms | 17.18 MiB |
+| 1 | HTML | 2.78 ms | 2.37 ms | 5.59 MiB |
+| 1 | JSON | 2.24 ms | 1.89 ms | 5.61 MiB |
+| 100 | HTML | 11.77 ms | 11.39 ms | 6.94 MiB |
+| 100 | JSON | 6.53 ms | 6.05 ms | 7.02 MiB |
+| 500 | HTML | 49.31 ms | 48.68 ms | 17.12 MiB |
+| 500 | JSON | 25.90 ms | 25.21 ms | 17.26 MiB |
 
-¹ Median of per-request peaks of the container's cgroup `memory.current`, which includes the warm service and charged file cache. These samples measure one host and workload. [Summary CSV](../bench/results/competitors-2026-12-18-summary.csv)
+¹ Median of per-request peaks of the container's cgroup `memory.current`, which includes the warm service and charged file cache. These samples measure one host and workload. [Summary CSV](../bench/results/competitors-2026-12-19-summary.csv)
 
 ## Render a stored template
 

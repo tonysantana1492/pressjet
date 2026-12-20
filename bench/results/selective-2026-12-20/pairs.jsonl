@@ -1,0 +1,4 @@
+{"run": "pair-1-final", "anon_bytes": 4554752, "current_bytes": 7892992, "seconds": 45, "completed": 39734, "refused": 0, "pdf_s": 882.15, "minimum": 812.4, "below": 5, "other": 0.488}
+{"run": "pair-2-selective", "anon_bytes": 4599808, "current_bytes": 8019968, "seconds": 45, "completed": 54160, "refused": 0, "pdf_s": 1202.35, "minimum": 1161.31, "below": 0, "other": 0.425}
+{"run": "pair-3-selective", "anon_bytes": 4575232, "current_bytes": 7577600, "seconds": 45, "completed": 53478, "refused": 0, "pdf_s": 1187.21, "minimum": 1110.28, "below": 0, "other": 0.494}
+{"run": "pair-4-final", "anon_bytes": 4550656, "current_bytes": 7598080, "seconds": 45, "completed": 37810, "refused": 0, "pdf_s": 839.36, "minimum": 688.29, "below": 8, "other": 0.709}

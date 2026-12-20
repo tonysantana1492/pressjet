@@ -1,0 +1,13 @@
+base: 591.31 PDFs/s, minimum 475.93
+final: 779.87 PDFs/s, minimum 681.46
+selective: 2041.12 PDFs/s, minimum 1170.28
+  anon_bytes +1.78%
+  current_bytes +3.29%
+varied-base: 577.74 PDFs/s, minimum 449.97
+varied-final: 735.87 PDFs/s, minimum 631.01
+varied-selective: 987.23 PDFs/s, minimum 795.39
+  anon_bytes +0.80%
+  current_bytes +0.20%
+peak_anon_kib: worst case html-invoice-500 -0.57%
+peak_kib: worst case html-invoice-500 -1.16%
+exit 1
