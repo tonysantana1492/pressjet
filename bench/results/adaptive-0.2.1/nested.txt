@@ -1,0 +1,10 @@
+{
+  "references_agree": 20,
+  "reference_errors": 0,
+  "pressjet_matches_chromium": 24,
+  "pressjet_matches_weasyprint": 20,
+  "pressjet_matches_agreed_cases": 20,
+  "baseline_matches_chromium": 24,
+  "baseline_matches_weasyprint": 20,
+  "baseline_matches_agreed_cases": 20
+}

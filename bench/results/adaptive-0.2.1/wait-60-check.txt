@@ -1,0 +1,17 @@
+{
+  "baseline": {
+    "passed_rounds": 11,
+    "max_invoice_p95_ms": 176.52,
+    "median_invoice_p95_ms": 104.595,
+    "median_lease_p95_ms": 130.075,
+    "median_pdfs_per_second": 117.235
+  },
+  "candidate": {
+    "passed_rounds": 12,
+    "max_invoice_p95_ms": 136.56,
+    "median_invoice_p95_ms": 80.675,
+    "median_lease_p95_ms": 141.08999999999997,
+    "median_pdfs_per_second": 147.755
+  }
+}
+Lease p95 increased

@@ -233,7 +233,7 @@ When a mixed workload needs a latency target, `PRESSJET_SHORT_JOB_WAIT_MS` lets 
 
 - A worker renders one job at a time, so `PRESSJET_WORKERS` equal to the CPUs is right for most
   loads. A worker may grow up to `PRESSJET_WORKER_HEAP_MB`. The warm service measured about
-  6–17 MiB on the [invoice benchmark](../bench/competitors/README.md), including charged file
+  6–16 MiB on the [invoice benchmark](../bench/competitors/README.md), including charged file
   cache.
 - A worker keeps some of the memory a large document used after the job ends. The default
   `PRESSJET_WORKER_RECYCLE_RSS_MIB=96` replaces only workers left that large. A replaced worker's
@@ -245,15 +245,15 @@ When a mixed workload needs a latency target, `PRESSJET_SHORT_JOB_WAIT_MS` lets 
   (default the system temporary directory). The worker reads it from there, keeps its photos in
   the file until they are written into the PDF, and writes the PDF straight to the server, which
   keeps large answers in files too. A document's private memory then stays near its size without
-  photos: 500 pages with a photo each took about 11 MiB. The files live only as long as the
+  photos: 500 pages with a photo each peaked at 9.9 MiB of anonymous memory. The files live only as long as the
   request, and the kernel reclaims their page cache under pressure. Give a read-only container a
   writable volume there, as the Compose, Kubernetes and Helm manifests do; without a writable
   directory, large bodies stay in memory as before and the server logs `large bodies stay in memory`
   at start.
-- On the [page-count benchmark](performance.md#startup-scale-and-concurrency) a page cost
-  1.7–2.0 ms of CPU with static 0.2.1, and one pinned CPU served 516 one-page documents per second to one client
-  (p95 2.2 ms) and 620 to eight clients (p95 14.4 ms). Heavy images and very dense pages cost
-  more. Measure your own documents with `bench/bench.py`.
+- In [20-second throughput trials](performance.md#startup-scale-and-concurrency), one
+  worker pinned to one CPU served 1,682 one-page PDFs/s to one client (p95 0.8 ms)
+  and 2,077 to eight (p95 10.5 ms). Each invoice had a different title but reused
+  most content. Test variable line items and larger documents before sizing a deployment.
 - The server keeps no state that matters between requests (the cache is an optimization), so scale
   out by running more instances behind a load balancer. Rate limits are per instance: divide a
   key's limit by the number of instances, or put a gateway in front for exact global limits.
@@ -514,18 +514,18 @@ services/html/check-deployment.sh pressjet:local results.csv
 python3 bench/html_service.py --plot results.csv results.png
 ```
 
-The command measures the deployment under test. The figures below come from the [service benchmark](../bench/competitors/README.md) of 19 December 2026 on an Intel Core i7-1265U: a release build, one pinned logical CPU and 1 GiB per container, one worker, and 21 warm sequential requests per cell. HTML went to `POST /v1/html` on the default native path.
+The command measures the deployment under test. The figures below come from the [service benchmark](../bench/competitors/README.md) of 20 December 2026 on an Intel Core i7-1265U: PressJet 0.2.1 with adaptive reuse, one pinned logical CPU and 1 GiB per container, one worker, and 21 warm sequential requests per cell. HTML went to `POST /v1/html` on the default native path.
 
 | Invoice items | Input | HTTP median | CPU median | Peak RAM¹ |
 | ---: | --- | ---: | ---: | ---: |
-| 1 | HTML | 2.78 ms | 2.37 ms | 5.59 MiB |
-| 1 | JSON | 2.24 ms | 1.89 ms | 5.61 MiB |
-| 100 | HTML | 11.77 ms | 11.39 ms | 6.94 MiB |
-| 100 | JSON | 6.53 ms | 6.05 ms | 7.02 MiB |
-| 500 | HTML | 49.31 ms | 48.68 ms | 17.12 MiB |
-| 500 | JSON | 25.90 ms | 25.21 ms | 17.26 MiB |
+| 1 | HTML | 2.29 ms | 1.77 ms | 4.38 MiB |
+| 1 | JSON | 2.10 ms | 1.40 ms | 4.55 MiB |
+| 100 | HTML | 9.77 ms | 9.03 ms | 6.43 MiB |
+| 100 | JSON | 6.40 ms | 5.97 ms | 6.51 MiB |
+| 500 | HTML | 37.79 ms | 36.77 ms | 15.68 MiB |
+| 500 | JSON | 23.72 ms | 22.63 ms | 15.68 MiB |
 
-¹ Median of per-request peaks of the container's cgroup `memory.current`, which includes the warm service and charged file cache. These samples measure one host and workload. [Summary CSV](../bench/results/competitors-2026-12-19-summary.csv)
+¹ Median of per-request peaks of the container's cgroup `memory.current`, which includes the warm service and charged file cache. These samples measure one host and workload. [Summary CSV](../bench/results/adaptive-0.2.1/competitors-summary.csv)
 
 ## Render a stored template
 

@@ -124,7 +124,13 @@ def main():
     tables["pressjet-tail"] = render_latency_trials(trials)
     local = [json.loads(line) for line in (assets / "pressjet-tail-local.jsonl").read_text().splitlines()]
     verification = []
-    for cpuset, label in [("", "With a one-CPU quota and unrestricted affinity"), ("0", "Pinned to one logical CPU")]:
+    pinned = {r["cpuset"] for r in trials if r["workers"] == 2 and r["short_wait_ms"] == 115}
+    if len(pinned) != 1 or len(local) != 24:
+        raise ValueError("Expected one pinned CPU and 24 local API samples")
+    pinned_cpu, = pinned
+    if not pinned_cpu.isdigit():
+        raise ValueError("Expected a single logical CPU")
+    for cpuset, label in [("", "With a one-CPU quota and unrestricted affinity"), (pinned_cpu, "Pinned to one logical CPU")]:
         rows = [r for r in local if r["cpuset"] == cpuset]
         if sorted(r["round"] for r in rows) != list(range(1, 13)) or any(
             r["clients"] != 8 or r["requests"] != 96 or r["workers"] != 2 or r["short_wait_ms"] != 115

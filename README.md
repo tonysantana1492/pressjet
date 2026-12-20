@@ -47,17 +47,17 @@
 
 <table align="center">
   <tr>
-    <td align="center" valign="top" width="50%"><h3>25.90 ms</h3><sub>17-page invoice over HTTP</sub></td>
-    <td align="center" valign="top" width="50%"><h3>~12×</h3><sub>faster than Gotenberg</sub></td>
+    <td align="center" valign="top" width="50%"><h3>23.72 ms</h3><sub>17-page invoice over HTTP</sub></td>
+    <td align="center" valign="top" width="50%"><h3>~14×</h3><sub>faster than Gotenberg</sub></td>
   </tr>
   <tr>
-    <td align="center" valign="top" width="50%"><h3>17 MiB</h3><sub>peak memory per render</sub></td>
-    <td align="center" valign="top" width="50%"><h3>5.13 ms</h3><sub>median time to first health response</sub></td>
+    <td align="center" valign="top" width="50%"><h3>16 MiB</h3><sub>median sampled peak RAM</sub></td>
+    <td align="center" valign="top" width="50%"><h3>5.52 ms</h3><sub>median time to first health response</sub></td>
   </tr>
 </table>
 
 <p align="center">
-  <sub>500-item invoice from JSON, median of 21 warm requests on one pinned logical CPU, December 19, 2026. <a href="docs/performance.md">Method, raw data and reproduction</a></sub>
+  <sub>500-item invoice from JSON, median of 21 warm requests on one pinned logical CPU, December 20, 2026. <a href="docs/performance.md">Method, raw data and reproduction</a></sub>
 </p>
 
 ## See what it makes
@@ -164,26 +164,31 @@ GitHub Releases, the server image, PyPI, npm, crates.io and the Go module are at
 
 ## Benchmarks
 
-The same 500-item invoice rendered through eight paths across seven services, each in its own container
-with one pinned logical CPU and 1 GiB of memory:
+PressJet 0.2.1 ran in adaptive mode alongside six other services on December 20, 2026.
+Each container had one pinned logical CPU and 1 GiB of memory. The table shows medians
+from 21 warm requests for the same 500-item invoice. Dompdf produced 18 pages and the other paths produced 17.
 
 | Renderer | Median HTTP (ms) | Peak RAM (MiB) |
 | --- | ---: | ---: |
-| <img src="web/pressjet-icon.svg" height="14" alt=""> **PressJet JSON** | **25.90** | **17.26** |
-| <img src="web/pressjet-icon.svg" height="14" alt=""> **PressJet HTML** | **49.31** | **17.12** |
-| <img src="web/assets/logos/jspdf.svg" height="14" alt=""> jsPDF 4.2.1 | 98.02 | 61.38 |
-| <img src="web/assets/logos/gotenberg.png" height="14" alt=""> Gotenberg 9.10.3 | 306.34 | 271.40 |
-| <img src="web/assets/logos/browserless.png" height="14" alt=""> Browserless 2.64.4 | 535.64 | 469.50 |
-| <img src="web/assets/logos/dompdf.png" height="14" alt=""> Dompdf 3.1.6 | 632.47 | 82.41 |
-| <img src="web/assets/logos/react-pdf.png" height="14" alt=""> react-pdf 4.9.2 | 1,416.94 | 140.93 |
-| <img src="web/assets/logos/weasyprint.svg" height="14" alt=""> WeasyPrint 70.0 | 1,627.75 | 85.89 |
+| <img src="web/pressjet-icon.svg" height="14" alt=""> **PressJet JSON** | **23.72** | **15.68** |
+| <img src="web/pressjet-icon.svg" height="14" alt=""> **PressJet HTML** | **37.79** | **15.68** |
+| <img src="web/assets/logos/jspdf.svg" height="14" alt=""> jsPDF 4.2.1 | 113.77 | 80.71 |
+| <img src="web/assets/logos/gotenberg.png" height="14" alt=""> Gotenberg 9.10.3 | 333.37 | 482.74 |
+| <img src="web/assets/logos/browserless.png" height="14" alt=""> Browserless 2.64.4 | 551.72 | 977.59 |
+| <img src="web/assets/logos/dompdf.png" height="14" alt=""> Dompdf 3.1.6 | 696.06 | 92.69 |
+| <img src="web/assets/logos/react-pdf.png" height="14" alt=""> react-pdf 4.9.2 | 1,610.68 | 183.24 |
+| <img src="web/assets/logos/weasyprint.svg" height="14" alt=""> WeasyPrint 70.0 | 1,848.19 | 85.22 |
 
 <p align="center">
-  <a href="bench/results/competitors-2026-12-19.png"><img src="bench/results/competitors-2026-12-19.png" width="820" alt="HTTP time, CPU time, CPU use and peak RAM for eight rendering paths at 1, 100 and 500 invoice items"></a>
+  <a href="bench/results/adaptive-0.2.1/competitors.png"><img src="bench/results/adaptive-0.2.1/competitors.png" width="820" alt="HTTP time, CPU time, CPU use and peak RAM for eight rendering paths at 1, 100 and 500 invoice items"></a>
 </p>
 
-The static release generated **500 separate one-page invoices in 0.814 s** with eight clients.
-In [distributed trials](docs/performance.md#scaling-across-workers), four workers processed 233.22 PDFs/s with PostgreSQL and MinIO on disk. All 96,000 documents across eight runs were accounted for, including two worker failures.
+With eight clients, PressJet generated **500 distinct one-page PDFs in 0.220 s** using a fresh connection for each request. A separate 20-second trial with persistent connections reached **2,077 PDFs/s**.
+
+In that 20-second test, the same glibc binary in legacy mode served 573 PDFs/s with eight clients.
+The [full session report](bench/results/adaptive-0.2.1/README.md) covers Forme, memory limits and the interrupted endurance test. Sustained adaptive throughput remains unverified.
+
+In [distributed trials](docs/performance.md#scaling-across-workers), four workers processed 212.87 PDFs/s with PostgreSQL and MinIO on disk. All 96,000 documents across eight runs were accounted for, including two worker failures.
 
 The benchmark corpus records CLI, HTTP and WebAssembly measurements, independent output checks and
 raw samples for its tested workloads. The agent studies cover tokens, wall time and output checks.

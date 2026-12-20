@@ -1,0 +1,17 @@
+{
+  "baseline": {
+    "passed_rounds": 11,
+    "max_invoice_p95_ms": 165.35,
+    "median_invoice_p95_ms": 110.81,
+    "median_lease_p95_ms": 131.84500000000003,
+    "median_pdfs_per_second": 95.64500000000001
+  },
+  "candidate": {
+    "passed_rounds": 10,
+    "max_invoice_p95_ms": 167.18,
+    "median_invoice_p95_ms": 98.775,
+    "median_lease_p95_ms": 123.685,
+    "median_pdfs_per_second": 113.965
+  }
+}
+The invoice p95 missed the target

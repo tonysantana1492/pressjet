@@ -64,6 +64,6 @@ shows how much of the time is the object store's disk. A full run takes about 15
 MinIO share its CPUs with the workers, and the result file records the host's load average before
 each run. Remove the build volume with `docker volume rm pressjet-scale-target` when done.
 
-The [December 19 results](../../docs/performance.md#scaling-across-workers) used the released
-0.1.1 glibc binary. Four workers achieved 3.25× on disk and 2.80× with in-memory objects.
-[Disk samples](../results/performance-2026-12-19/scale-disk.json) · [Memory samples](../results/performance-2026-12-19/scale-memory.json)
+The [December 20 results](../../docs/performance.md#scaling-across-workers) used the released
+0.2.1 glibc binary in adaptive mode. Four workers achieved 3.71× on disk and 3.67× with in-memory objects.
+[Disk samples](../results/adaptive-0.2.1/scale-disk.json) · [Memory samples](../results/adaptive-0.2.1/scale-memory.json)

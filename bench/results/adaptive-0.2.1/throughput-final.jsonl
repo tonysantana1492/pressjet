@@ -1,0 +1,2 @@
+{"engine": "pressjet", "pages": 1, "clients": 1, "documents_per_second": 391.24, "completed": 7817, "refused": 0, "p50_ms": 2.2, "p95_ms": 4.2, "cpu_ms_per_document": 1.7}
+{"engine": "pressjet", "pages": 1, "clients": 8, "documents_per_second": 572.95, "completed": 11458, "refused": 0, "p50_ms": 14.5, "p95_ms": 22.2, "cpu_ms_per_document": 1.6}

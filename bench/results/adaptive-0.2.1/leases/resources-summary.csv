@@ -1,0 +1,16 @@
+lease,path,pages,chromiumPages,medianMs,p95Ms,medianCpuMs,medianPeakMiB,medianBytes
+notice,gotenberg-html,2,2,272.05,348.18,264.88,476.66,87715
+notice,pressjet-html,2,2,4.33,5.02,2.96,5.36,20589
+notice,pressjet-json,2,2,3.11,3.87,2.45,5.41,20581
+addendum,gotenberg-html,4,4,345.37,373.32,343.04,481.06,122821
+addendum,pressjet-html,4,4,8.4,8.64,7.68,5.48,32326
+addendum,pressjet-json,4,4,7.11,7.43,6.46,5.35,32494
+lease10,gotenberg-html,10,10,360.7,416.25,359.31,482.66,174715
+lease10,pressjet-html,10,10,16.52,18.65,15.83,7.64,58849
+lease10,pressjet-json,10,10,12.67,14.68,11.82,7.52,59846
+lease20,gotenberg-html,20,20,363.25,514.85,362.36,490.92,270187
+lease20,pressjet-html,20,20,26.16,34.5,25.39,8.08,112831
+lease20,pressjet-json,20,20,21.91,27.81,20.9,8.01,113810
+lease50,gotenberg-html,47,47,485.24,603.78,476.54,513.69,507206
+lease50,pressjet-html,47,47,49.09,70.49,48.18,10.73,255525
+lease50,pressjet-json,47,47,41.41,58.46,40.71,10.97,256321

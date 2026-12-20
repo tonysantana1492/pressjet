@@ -1,0 +1,7 @@
+footnote.pdf: MuPDF and PDFium resolved all links
+footnote-ua2.pdf: MuPDF and PDFium resolved all links
+endnotes.pdf: MuPDF and PDFium resolved all links
+endnotes-ua2.pdf: MuPDF and PDFium resolved all links
+figure-table-index.pdf: MuPDF and PDFium resolved all links
+figure-table-index-ua2.pdf: MuPDF and PDFium resolved all links
+Note calls precede their bodies in reading order. Inline styles and the note link survive.

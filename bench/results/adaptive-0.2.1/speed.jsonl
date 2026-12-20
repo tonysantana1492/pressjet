@@ -1,0 +1,14 @@
+{"name":"invoice-30","pages":1,"median_ms":0.9934200000000001,"min_ms":0.920961,"cpu_ms":0.9755984666666666,"peak_kib":12796,"peak_anon_kib":1620}
+{"name":"invoice-330","pages":11,"median_ms":10.526861,"min_ms":9.212149,"cpu_ms":10.636490666666665,"peak_kib":18300,"peak_anon_kib":6688}
+{"name":"invoice-1650","pages":54,"median_ms":65.196243,"min_ms":57.299467,"cpu_ms":64.92556619999999,"peak_kib":41392,"peak_anon_kib":29780}
+{"name":"invoice-6600","pages":213,"median_ms":251.923536,"min_ms":211.477746,"cpu_ms":240.4104898,"peak_kib":128120,"peak_anon_kib":116508}
+{"name":"report-12","pages":3,"median_ms":1.867483,"min_ms":1.819883,"cpu_ms":1.8655783333333333,"peak_kib":128248,"peak_anon_kib":116508}
+{"name":"report-240","pages":51,"median_ms":28.645709,"min_ms":27.587653,"cpu_ms":28.532487133333337,"peak_kib":128248,"peak_anon_kib":116508}
+{"name":"floats-200","pages":20,"median_ms":11.534054,"min_ms":11.259365,"cpu_ms":11.591494466666665,"peak_kib":128344,"peak_anon_kib":116508}
+{"name":"float-free-200","pages":31,"median_ms":10.700661,"min_ms":10.478831,"cpu_ms":10.7256854,"peak_kib":128356,"peak_anon_kib":116520}
+{"name":"many-floats-1000","pages":6,"median_ms":16.108155999999997,"min_ms":15.272664,"cpu_ms":16.0551782,"peak_kib":128436,"peak_anon_kib":116520}
+{"name":"html-invoice-1","pages":1,"median_ms":0.658004,"min_ms":0.623913,"cpu_ms":0.598732,"peak_kib":130112,"peak_anon_kib":116520}
+{"name":"html-invoice-100","pages":3,"median_ms":9.6738,"min_ms":9.216967,"cpu_ms":9.722680266666666,"peak_kib":130120,"peak_anon_kib":116528}
+{"name":"html-invoice-500","pages":15,"median_ms":58.011396,"min_ms":50.238654000000004,"cpu_ms":57.013278799999995,"peak_kib":130120,"peak_anon_kib":116528}
+{"name":"html-invoice-8000","pages":236,"median_ms":1044.644385,"min_ms":896.670455,"cpu_ms":1023.1047043333331,"peak_kib":300892,"peak_anon_kib":287300}
+{"name":"invoice-logo-png","pages":1,"median_ms":3.5137150000000004,"min_ms":3.340591,"cpu_ms":3.528988733333333,"peak_kib":300892,"peak_anon_kib":287072}

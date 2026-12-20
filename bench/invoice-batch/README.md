@@ -1,7 +1,7 @@
 # Invoice batch HTTP benchmark
 
-The December 19, 2026 run printed a batch of synthetic North Quay Supply invoices. PressJet 0.1.1,
-from the official container image, received native JSON. Gotenberg 9.10.3
+The December 20, 2026 run printed a batch of synthetic North Quay Supply invoices. PressJet 0.2.1,
+using the release glibc binary in adaptive mode, received native JSON. Gotenberg 9.10.3
 received equivalent HTML, and both used the same monochrome PNG logo. Each page uses the playground invoice layout and has a unique
 invoice number, billing data, a purchase order, 6–8 line items and calculated totals. Poppler
 checked page numbering, all line items and amounts, matching extracted words and an embedded
@@ -15,8 +15,8 @@ The Pressjet API used a 25,000-node layout budget for the batch. The CLI and Web
 
 | Pages | Pressjet JSON | Gotenberg HTML |
 | ---: | ---: | ---: |
-| 20 | 17.7 ms | 333.3 ms |
-| 200 | 192.8 ms | 1,198.8 ms |
+| 20 | 18.0 ms | 345.1 ms |
+| 200 | 216.6 ms | 1,338.6 ms |
 
 [Measured requests](../../web/assets/invoice-batch-http.json) · [CLI measurements](../../web/assets/invoice-batch-metrics.json)
 
