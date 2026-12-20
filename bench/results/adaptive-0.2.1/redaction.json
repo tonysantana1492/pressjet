@@ -1,0 +1,36 @@
+{
+  "pages": 10,
+  "runs": 9,
+  "medians": {
+    "baseline_rectangles": {
+      "wall_ms": 167.84,
+      "cpu_ms": 165.29,
+      "peak_rss_kib": 21260,
+      "output_bytes": 172181
+    },
+    "candidate_rectangles": {
+      "wall_ms": 169.93,
+      "cpu_ms": 168.33,
+      "peak_rss_kib": 25784,
+      "output_bytes": 172181
+    },
+    "candidate_plan": {
+      "wall_ms": 9.15,
+      "cpu_ms": 7.36,
+      "peak_rss_kib": 16684,
+      "output_bytes": 554
+    },
+    "candidate_preview": {
+      "wall_ms": 158.49,
+      "cpu_ms": 154.07,
+      "peak_rss_kib": 26104,
+      "output_bytes": 173118
+    },
+    "candidate_apply": {
+      "wall_ms": 154.42,
+      "cpu_ms": 150.68,
+      "peak_rss_kib": 25936,
+      "output_bytes": 172181
+    }
+  }
+}

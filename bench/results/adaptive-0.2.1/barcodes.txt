@@ -1,0 +1,3 @@
+qr stamp at bottom-right: 3 pages read
+pdf417 stamp at bottom-center: 3 pages read
+datamatrix stamp at left-edge: 3 pages read

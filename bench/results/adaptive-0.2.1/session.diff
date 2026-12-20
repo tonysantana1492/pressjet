@@ -1,0 +1,25 @@
+--- a/bench/production/suite.sh
++++ b/bench/production/suite.sh
+@@ -85 +85 @@
+-        base=target/opt/base final=target/opt/final@GLIBC_TUNABLES=glibc.malloc.tcache_count=0 \
++        base=target/opt/base@PRESSJET_RENDER_MODE=legacy final=target/opt/final@PRESSJET_RENDER_MODE=legacy,GLIBC_TUNABLES=glibc.malloc.tcache_count=0 \
+@@ -98 +98 @@
+-    for build in selective base final gnu previous; do
++    for build in selective base final gnu previous 0.2.0; do
+@@ -102,0 +103 @@
++            0.2.0) path="$tools/0.2.0" ;;
+@@ -137 +138 @@
+-    for version in 0.1.0 0.1.1; do
++    for version in 0.1.0 0.1.1 0.2.0; do
+@@ -298,2 +299,2 @@
+-revision="$(git rev-parse --short HEAD)+selective"
+-lease_image=ghcr.io/tonysantana1492/pressjet@sha256:004e4103bccf5387735975234308059122895becdc97d7dcc1f8d75341ce8cfb
++revision="$(git rev-parse --short HEAD)+adaptive"
++lease_image=ghcr.io/tonysantana1492/pressjet@sha256:acfacbb456d7932d0f45907314a4645f5e87ea74641952ce72ce52dc3b649aa0
+diff --git a/bench/competitors/worker_matrix.py b/bench/competitors/worker_matrix.py
+index dd985df9..e2f0c128 100644
+--- a/bench/competitors/worker_matrix.py
++++ b/bench/competitors/worker_matrix.py
+@@ -65,0 +66,2 @@ def main():
++            else:
++                command += ["-e", "PRESSJET_RENDER_MODE=legacy"]

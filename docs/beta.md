@@ -160,6 +160,6 @@ The package includes adapters for React, Preact, Vue and Svelte. The [WebAssembl
 
 ## Evaluate PressJet
 
-Use a representative document, check extracted text and page breaks, and measure a complete export. The December 19 service comparison uses 21 warm sequential requests per configuration on one logical CPU, with eight rendering paths across seven deployments. Agent token costs and local CLI memory use have their own measurements. [Performance and raw observations](performance.md) · [Agent results](../reports/pdf-agent-benchmark.md)
+Use a representative document, check extracted text and page breaks, and measure a complete export. The December 20 service comparison uses 21 warm sequential requests per configuration on one logical CPU, with eight rendering paths across seven deployments. Agent token costs and local CLI memory use have their own measurements. [Performance and raw observations](performance.md) · [Agent results](../reports/pdf-agent-benchmark.md)
 
 Report issues with the version, input format, expected output and a synthetic reproduction. [Issue tracker](https://github.com/tonysantana1492/pressjet/issues)

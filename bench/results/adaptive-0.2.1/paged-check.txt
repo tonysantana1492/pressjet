@@ -1,0 +1,7 @@
+PASS /pdf/footnote-ua2.pdf ua2
+PASS /pdf/endnotes-ua2.pdf ua2
+PASS /pdf/figure-table-index-ua2.pdf ua2
+PASS /pdf/footnote-ua2.pdf 4
+PASS /pdf/endnotes-ua2.pdf 4
+PASS /pdf/figure-table-index-ua2.pdf 4
+Paged-media PDF text, positions, controls and diagnostics passed.

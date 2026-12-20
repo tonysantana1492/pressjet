@@ -50,16 +50,19 @@ Files: `beta-12-2026-12-09.jsonl` (the released image, text and images),
 memory by size, text-only runs, and the 500-photo run with CPU).
 
 
-## PressJet 0.1.1, December 19
+## PressJet 0.2.1, December 20
 
-The static Linux release used one CPU. The private memory driver samples every 3 ms and selects the middle of three runs by anonymous memory. The separate CPU test samples total memory every 5 ms.
+The Linux glibc binary ran in adaptive mode with one worker. The private memory
+driver samples every 3 ms and selects the middle of three runs by anonymous memory.
+The last column comes from a separate CPU test. Individual component peaks may
+occur at different times.
 
-| Photos | PDF MiB | Private MiB | File cache MiB | Total MiB | CPU ms |
+| Photos | PDF MiB | Anonymous MiB | File cache MiB | Total MiB | CPU ms |
 |---:|---:|---:|---:|---:|---:|
-| 1 | 0.12 | 4.4 | 0.0 | 6.4 | 3.2 |
-| 50 | 5.82 | 4.8 | 9.4 | 16.5 | 71.6 |
-| 100 | 11.69 | 5.8 | 27.2 | 35.7 | 114.6 |
-| 200 | 23.47 | 7.6 | 51.5 | 63.0 | 238.9 |
-| 500 | 58.79 | 10.7 | 136.1 | 152.1 | 489.1 |
+| 1 | 0.12 | 3.3 | 0.0 | 5.2 | 3.5 |
+| 50 | 5.82 | 4.0 | 12.8 | 18.8 | 69.7 |
+| 100 | 11.69 | 4.5 | 24.4 | 31.7 | 139.2 |
+| 200 | 23.47 | 5.9 | 54.4 | 63.9 | 238.8 |
+| 500 | 58.79 | 9.9 | 135.0 | 151.6 | 565.8 |
 
-[Private memory](../results/performance-2026-12-19/private.jsonl) · [CPU and total memory, text and photos](../results/performance-2026-12-19/photos.jsonl)
+[Private memory](../results/adaptive-0.2.1/private-selective.jsonl) · [CPU and total memory, text and photos](../results/adaptive-0.2.1/photos-selective.jsonl)

@@ -62,18 +62,18 @@ profiles, and still does after `/v1/sign`.
 to Pressjet as the same HTML and as native JSON, in containers that share one pinned logical CPU
 and have 1 GiB each. One client sends the requests in turn, alternating the order every round
 after a warm-up. CPU time and the sampled memory peak come from each container's cgroup v2
-counters. Medians of seven requests on 19 December 2026, on an Intel Core i7-1265U:
+counters. Medians of seven requests on 20 December 2026, on an Intel Core i7-1265U:
 
 | Document | Pages | Gotenberg HTML | Pressjet HTML | Pressjet JSON |
 | --- | ---: | ---: | ---: | ---: |
-| Notice | 2 | 250.3 ms · 247.7 ms CPU · 232.0 MiB | 3.8 ms · 3.3 ms CPU · 6.2 MiB | 3.0 ms · 2.5 ms CPU · 6.2 MiB |
-| Addendum | 4 | 266.2 ms · 265.4 ms CPU · 234.6 MiB | 6.5 ms · 5.9 ms CPU · 7.1 MiB | 5.8 ms · 4.6 ms CPU · 7.5 MiB |
-| Lease, 16 clauses | 10 | 287.7 ms · 286.9 ms CPU · 238.9 MiB | 15.2 ms · 14.5 ms CPU · 9.6 MiB | 10.3 ms · 9.7 ms CPU · 9.3 MiB |
-| Lease, 40 clauses | 20 | 322.3 ms · 321.6 ms CPU · 245.3 MiB | 26.6 ms · 25.7 ms CPU · 9.6 MiB | 19.7 ms · 19.0 ms CPU · 9.5 MiB |
-| Lease, 104 clauses | 47 | 423.2 ms · 422.2 ms CPU · 263.1 MiB | 57.9 ms · 57.0 ms CPU · 12.4 MiB | 45.6 ms · 44.7 ms CPU · 12.4 MiB |
+| Notice | 2 | 272.1 ms · 264.9 ms CPU · 476.7 MiB | 4.3 ms · 3.0 ms CPU · 5.4 MiB | 3.1 ms · 2.5 ms CPU · 5.4 MiB |
+| Addendum | 4 | 345.4 ms · 343.0 ms CPU · 481.1 MiB | 8.4 ms · 7.7 ms CPU · 5.5 MiB | 7.1 ms · 6.5 ms CPU · 5.3 MiB |
+| Lease, 16 clauses | 10 | 360.7 ms · 359.3 ms CPU · 482.7 MiB | 16.5 ms · 15.8 ms CPU · 7.6 MiB | 12.7 ms · 11.8 ms CPU · 7.5 MiB |
+| Lease, 40 clauses | 20 | 363.2 ms · 362.4 ms CPU · 490.9 MiB | 26.2 ms · 25.4 ms CPU · 8.1 MiB | 21.9 ms · 20.9 ms CPU · 8.0 MiB |
+| Lease, 104 clauses | 47 | 485.2 ms · 476.5 ms CPU · 513.7 MiB | 49.1 ms · 48.2 ms CPU · 10.7 MiB | 41.4 ms · 40.7 ms CPU · 11.0 MiB |
 
-Every PDF had Chromium's page count. [Every request](../results/performance-2026-12-19/leases/resources.csv) ·
-[Medians and p95](../results/performance-2026-12-19/leases/resources-summary.csv)
+Every PDF had Chromium's page count. [Every request](../results/adaptive-0.2.1/leases/resources.csv) ·
+[Medians and p95](../results/adaptive-0.2.1/leases/resources-summary.csv)
 
 ```bash
 python3 bench/leases/resources.py --binary target/static/release/pressjet --cpu 2

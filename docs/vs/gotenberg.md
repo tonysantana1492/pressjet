@@ -7,8 +7,8 @@ engine, without a browser, and adds templates, standards and signing workflows.
 ## Choose PressJet when
 
 - You render **your own data** into invoices, statements, labels or contracts and want it fast and
-  small: on a 500-item invoice, PressJet took a median 25.90 ms over HTTP against 306.34 ms, with
-  17.26 MiB of memory against 271.40 MiB. One-page throughput was 516.04 PDFs/s against 3.57.
+  small: on a 500-item invoice, PressJet took a median 23.72 ms over HTTP against 333.37 ms, with
+  15.68 MiB of memory against 482.74 MiB. One-page throughput was 1,682.40 PDFs/s against 2.88 with one client over 20 seconds.
 - You want **reusable templates** stored on the server, batches, and SDKs in five languages.
 - You need **Factur-X**, **PAdES B-T to B-LTA**, a [layout check](../layout-report.md), barcodes,
   charts, or **electronic signature workflows**.
@@ -37,12 +37,12 @@ engine, without a browser, and adds templates, standards and signing workflows.
 
 | 500-item invoice, warm HTTP | Median | p95 | Peak RAM |
 | --- | ---: | ---: | ---: |
-| PressJet JSON | 25.90 ms | 26.24 ms | 17.26 MiB |
-| PressJet HTML | 49.31 ms | 50.69 ms | 17.12 MiB |
-| Gotenberg 9.10.3 | 306.34 ms | 313.53 ms | 271.40 MiB |
+| PressJet JSON | 23.72 ms | 34.21 ms | 15.68 MiB |
+| PressJet HTML | 37.79 ms | 64.50 ms | 15.68 MiB |
+| Gotenberg 9.10.3 | 333.37 ms | 504.44 ms | 482.74 MiB |
 
-A 20-page invoice batch took 17.7 ms against 333.3 ms, and 200 pages 192.8 ms against
-1,198.8 ms. [Method and data](../performance.md)
+A 20-page invoice batch took 18.0 ms against 345.1 ms, and 200 pages 216.6 ms against
+1,338.6 ms. [Method and data](../performance.md)
 
 ## Move from Gotenberg
 

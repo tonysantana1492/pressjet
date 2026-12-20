@@ -1,0 +1,42 @@
+20 Pressjet JSON 0 19.06 139
+20 Gotenberg HTML 0 731.1 139
+20 Gotenberg HTML 1 344.44 139
+20 Pressjet JSON 1 16.73 139
+20 Pressjet JSON 2 17.92 139
+20 Gotenberg HTML 2 329.89 139
+20 Gotenberg HTML 3 352.96 139
+20 Pressjet JSON 3 18.0 139
+20 Pressjet JSON 4 18.04 139
+20 Gotenberg HTML 4 317.91 139
+20 Gotenberg HTML 5 345.09 139
+20 Pressjet JSON 5 18.45 139
+20 Pressjet JSON 6 19.75 139
+20 Gotenberg HTML 6 433.06 139
+20 Gotenberg HTML 7 351.72 139
+20 Pressjet JSON 7 17.77 139
+{
+  "Pressjet JSON": {
+    "samples_ms": [
+      16.733,
+      17.919,
+      17.999000000000002,
+      18.041,
+      18.455,
+      19.751,
+      17.766000000000002
+    ],
+    "median_ms": 17.999000000000002
+  },
+  "Gotenberg HTML": {
+    "samples_ms": [
+      344.439,
+      329.895,
+      352.964,
+      317.914,
+      345.088,
+      433.062,
+      351.724
+    ],
+    "median_ms": 345.088
+  }
+}

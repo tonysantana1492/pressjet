@@ -1,0 +1,10 @@
+{"images": false, "pages": 1, "status": 200, "request_mib": 0.0, "pdf_mib": 0.02, "ram_before_mib": 5.551, "ram_peak_mib": 5.789, "max_peak_mib": 5.789, "ms": 2.2, "cpu_ms": 1.7}
+{"images": false, "pages": 50, "status": 200, "request_mib": 0.06, "pdf_mib": 0.05, "ram_before_mib": 5.957, "ram_peak_mib": 6.355, "max_peak_mib": 6.355, "ms": 11.3, "cpu_ms": 9.3}
+{"images": false, "pages": 100, "status": 200, "request_mib": 0.11, "pdf_mib": 0.09, "ram_before_mib": 5.816, "ram_peak_mib": 5.949, "max_peak_mib": 6.199, "ms": 19.0, "cpu_ms": 17.9}
+{"images": false, "pages": 200, "status": 200, "request_mib": 0.22, "pdf_mib": 0.16, "ram_before_mib": 6.992, "ram_peak_mib": 7.012, "max_peak_mib": 7.246, "ms": 42.2, "cpu_ms": 40.7}
+{"images": false, "pages": 500, "status": 200, "request_mib": 0.55, "pdf_mib": 0.38, "ram_before_mib": 6.199, "ram_peak_mib": 10.188, "max_peak_mib": 10.637, "ms": 110.3, "cpu_ms": 108.9}
+{"images": true, "pages": 1, "status": 200, "request_mib": 0.14, "pdf_mib": 0.12, "ram_before_mib": 5.121, "ram_peak_mib": 5.547, "max_peak_mib": 5.547, "ms": 5.2, "cpu_ms": 4.3}
+{"images": true, "pages": 50, "status": 200, "request_mib": 7.73, "pdf_mib": 5.82, "ram_before_mib": 4.426, "ram_peak_mib": 16.113, "max_peak_mib": 16.711, "ms": 61.9, "cpu_ms": 57.2}
+{"images": true, "pages": 100, "status": 200, "request_mib": 15.57, "pdf_mib": 11.69, "ram_before_mib": 7.176, "ram_peak_mib": 34.215, "max_peak_mib": 34.512, "ms": 130.4, "cpu_ms": 133.0}
+{"images": true, "pages": 200, "status": 200, "request_mib": 31.26, "pdf_mib": 23.47, "ram_before_mib": 4.855, "ram_peak_mib": 62.621, "max_peak_mib": 63.926, "ms": 215.2, "cpu_ms": 210.5}
+{"images": true, "pages": 500, "status": 200, "request_mib": 78.33, "pdf_mib": 58.79, "ram_before_mib": 5.777, "ram_peak_mib": 152.828, "max_peak_mib": 154.734, "ms": 581.8, "cpu_ms": 550.8}

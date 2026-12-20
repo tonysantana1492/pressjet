@@ -1,0 +1,12 @@
+{"engine": "pressjet", "target_pages": 1, "rows": 1, "statuses": [200], "pages": 1, "median_ms": 2.5, "pdf_kib": 26.4, "cpu_ms_per_document": 1.6}
+{"engine": "gotenberg", "target_pages": 1, "rows": 1, "statuses": [200], "pages": 1, "median_ms": 481.5, "pdf_kib": 25.2, "cpu_ms_per_document": 455.8}
+{"engine": "pressjet", "target_pages": 6, "rows": 152, "statuses": [200], "pages": 6, "median_ms": 20.4, "pdf_kib": 39.5, "cpu_ms_per_document": 13.7}
+{"engine": "gotenberg", "target_pages": 6, "rows": 147, "statuses": [200], "pages": 6, "median_ms": 374.0, "pdf_kib": 35.3, "cpu_ms_per_document": 406.1}
+{"engine": "pressjet", "target_pages": 50, "rows": 1516, "statuses": [200], "pages": 50, "median_ms": 167.4, "pdf_kib": 132.6, "cpu_ms_per_document": 109.1}
+{"engine": "gotenberg", "target_pages": 50, "rows": 1467, "statuses": [200], "pages": 50, "median_ms": 806.2, "pdf_kib": 104.1, "cpu_ms_per_document": 776.4}
+{"engine": "pressjet", "target_pages": 100, "rows": 3066, "statuses": [200], "pages": 100, "median_ms": 289.2, "pdf_kib": 238.8, "cpu_ms_per_document": 257.5}
+{"engine": "gotenberg", "target_pages": 100, "rows": 2967, "statuses": [200], "pages": 100, "median_ms": 1345.6, "pdf_kib": 182.4, "cpu_ms_per_document": 1281.6}
+{"engine": "pressjet", "target_pages": 200, "rows": 6166, "statuses": [200], "pages": 200, "median_ms": 372.0, "pdf_kib": 451.7, "cpu_ms_per_document": 376.1}
+{"engine": "gotenberg", "target_pages": 200, "rows": 5967, "statuses": [200], "pages": 200, "median_ms": 2622.6, "pdf_kib": 339.0, "cpu_ms_per_document": 2366.1}
+{"engine": "pressjet", "target_pages": 500, "rows": 15466, "statuses": [200], "pages": 500, "median_ms": 834.0, "pdf_kib": 1090.7, "cpu_ms_per_document": 866.6}
+{"engine": "gotenberg", "target_pages": 500, "rows": 14967, "statuses": [200], "pages": 500, "median_ms": 4855.0, "pdf_kib": 811.4, "cpu_ms_per_document": 4775.3}

@@ -26,26 +26,26 @@ python3 bench/html-pagination.py --pressjet target/release/pressjet \
   --seed 48127 --cases 24 --output /tmp/pressjet-page-breaks --check
 ```
 
-## Results on December 19, 2026
+## Results on December 20, 2026
 
-The service comparison was repeated using the PressJet 0.1.1 x86_64 Linux musl release binary
-(`180d02e7062869d3829582a53e7fffc5340089c8abd63dc01817290fedd630ac`), the same three invoice sizes,
+The service comparison was repeated using the PressJet 0.2.1 x86_64 Linux glibc release binary in adaptive mode
+(`b089dfa35180b2b7eab0d39b76d6723d101a71976ff9e6ab2c88cfab586d6112`), the same three invoice sizes,
 and the same seven renderer deployments. Each container was pinned to logical CPU 2 on the
 Intel Core i7-1265U host with 1 GiB of memory. There was one warm-up and 21 measured requests
 per size and rendering path, with cache disabled. All 504 measured PDFs passed the item, amount,
 total and page-footer checks.
 
-At 500 items, PressJet JSON measured 25.90 ms median HTTP time, 25.21 ms CPU and 17.26 MiB of
-sampled peak RAM. PressJet HTML measured 49.31 ms, 48.68 ms CPU and 17.12 MiB.
+At 500 items, PressJet JSON measured 23.72 ms median HTTP time, 22.63 ms CPU and 15.68 MiB of
+sampled peak RAM. PressJet HTML measured 37.79 ms, 36.77 ms CPU and 15.68 MiB.
 All eight paths had lower median latency than in the [December 18 run](../results/competitors-2026-12-18-summary.csv).
-Use the [paired release comparison](../results/releases-2026-12-19/README.md) to compare 0.1.0 with 0.1.1.
+The [paired release comparison](../results/adaptive-0.2.1/release-0.2.0.csv) alternates requests between 0.2.0 and 0.2.1.
 
-[Every request](../results/competitors-2026-12-19.csv) ·
-[Medians and p95](../results/competitors-2026-12-19-summary.csv) ·
-[Driver output](../results/competitors-2026-12-19.jsonl)
+[Every request](../results/adaptive-0.2.1/competitors.csv) ·
+[Medians and p95](../results/adaptive-0.2.1/competitors-summary.csv) ·
+[Driver output](../results/adaptive-0.2.1/competitors.jsonl)
 
 ```bash
-export PRESSJET_BINARY=/absolute/path/to/pressjet-v0.1.1-x86_64-unknown-linux-musl/pressjet
+export PRESSJET_BINARY=/absolute/path/to/pressjet-v0.2.1-x86_64-unknown-linux-gnu/pressjet
 export PRESSJET_API_KEY=pj_sk_local_benchmark_fixture_only BENCH_CPU=2
 compose=(docker compose -f bench/competitors/compose.yaml)
 "${compose[@]}" up -d --build pressjet gotenberg browserless weasyprint react-pdf dompdf jspdf
@@ -60,12 +60,13 @@ Use the plotting command below to summarize `samples.csv` and reproduce the char
 
 ### Compare Pressjet builds in the same session
 
-On December 19, the [paired static release comparison](../results/releases-2026-12-19/README.md)
-used 0.1.0 and 0.1.1. For 500 items, median JSON HTTP time went from 24.21 to 24.16 ms
-and HTML from 46.29 to 46.64 ms. Compare builds within this run.
+On December 20, the [paired glibc comparison](../results/adaptive-0.2.1/release-0.2.0.csv)
+used 0.2.0 and 0.2.1. For 500 items, median JSON HTTP time rose from 23.87 to
+25.18 ms and HTML fell from 37.43 to 35.44 ms. Neither input qualifies for
+adaptive reuse. Compare builds within this paired run.
 
-With `BASELINE` set to the absolute path to the earlier static binary and `PRESSJET_BINARY` set
-to the current static binary, start Pressjet with the base Compose file above. Both binaries need
+Set `BASELINE` to the earlier glibc binary and `PRESSJET_BINARY` to the current
+one. Use absolute paths. Start PressJet with the base Compose file. Both binaries need
 access to the benchmark’s private network and the same test key.
 
 ```bash
@@ -81,15 +82,14 @@ python3 bench/compare.py --both-inputs --pressjet-baseline pj-bench-previous \
 docker rm -f pj-bench-previous
 ```
 
-The December 19 mixed-load runs used the same 0.1.1 static binary in both configurations.
-The two releases embed different producer versions. Across versions the invoice and lease had
-identical extracted text and grayscale pixels at 72 dpi, but different PDF bytes.
-[Poppler hashes](../results/performance-2026-12-19/mixed-output.txt)
+The December 20 mixed-load runs used the same 0.2.1 glibc binary in both configurations.
+The invoice and lease also had identical extracted text and grayscale pixels at 72 dpi
+when compared with 0.1.0 and 0.1.1. [Poppler hashes](../results/adaptive-0.2.1/mixed-output.json)
 
-One FIFO worker delivered 98.1 PDFs/s and two workers with a 115 ms wait delivered 99.7.
-The latter missed the target in one round (154.62 ms invoice p95) and raised median lease
-p95 from 134.77 to 139.74 ms. The 100 ms wait passed the invoice target in every round
-but also raised lease p95. Reproduce with the same binary for both arguments below.
+One FIFO worker delivered 121.3 PDFs/s and two workers with a 115 ms wait delivered 106.9.
+The latter missed the invoice target in one round (160.36 ms p95) and raised median
+lease p95 from 121.13 to 126.74 ms. The 100 ms wait met the invoice target in all
+rounds but also raised lease p95. Use the same binary for both arguments below.
 
 [Paired invoice requests](../../web/assets/pressjet-build-rerun.csv) ·
 [Paired mixed-load rounds](../../web/assets/pressjet-mixed-rerun.jsonl)
@@ -270,7 +270,7 @@ cat workers.jsonl reservation.jsonl engine.jsonl replication.jsonl > web/assets/
 python3 bench/competitors/forme_table.py
 ```
 
-The December 19 queue trials use 0.1.1 for all worker counts and wait settings. The paragraph-reuse rows remain historical. The invoice title is fixed across binaries, and fresh nonprinting job identifiers prevent cache hits. The driver verifies each completed PDF and compares the warm-up SHA-256 digests across binaries. The raw measurements include actual CPU affinity, quota, worker count, wait threshold, CPU throttling and sampled memory. The 115 ms single-CPU configuration uses two workers, with one available to small requests after 115 ms. The independent two-CPU experiment uses three workers and a 60 ms wait.
+The December 20 queue trials use 0.2.1 for all worker counts and wait settings. The paragraph-reuse rows remain historical. The invoice title is fixed across binaries, and fresh nonprinting job identifiers prevent cache hits. The driver verifies each completed PDF and compares the warm-up SHA-256 digests across binaries. The raw measurements include actual CPU affinity, quota, worker count, wait threshold, CPU throttling and sampled memory. The 115 ms single-CPU configuration uses two workers, with one available to small requests after 115 ms. The independent two-CPU experiment uses three workers and a 60 ms wait.
 
 ```bash
 for r in 1 7; do
