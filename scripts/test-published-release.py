@@ -63,6 +63,18 @@ class PublishedReleaseTests(unittest.TestCase):
         self.assertIn("| 8.7.6 |", generated[self.repo / "docs/release-notes.md"])
         self.assertIn('PRESSJET_VERSION:-v8.7.6}', generated[self.repo / "web/install.sh"])
 
+    def test_benchmark_evidence_does_not_hide_stale_install_instructions(self):
+        self.set_version(public="8.7.6", source="8.7.7")
+        paths = ["docs/performance.md", "web/benchmarks/index.html"]
+        for name in paths:
+            page = self.repo / name
+            page.parent.mkdir(parents=True, exist_ok=True)
+            page.write_text("PressJet used the static 0.1.1 Linux x86_64 musl binary.\nInstall PressJet 0.1.1\n")
+        subprocess.run(["git", "init", "-q"], cwd=self.repo, check=True)
+        subprocess.run(["git", "add", *paths], cwd=self.repo, check=True)
+        self.assertEqual(list(stale_references(self.repo)),
+                         [f"{name}:2: 0.1.1 should be 8.7.6" for name in paths])
+
     def test_detects_a_stale_reference_on_a_new_web_page(self):
         self.set_version()
         path = self.repo / "web/assets/extra.js"
