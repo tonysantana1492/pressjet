@@ -6,6 +6,8 @@ All notable changes are listed here. The format follows
 
 ## Unreleased
 
+## 0.2.1
+
 ### Changed
 
 - Server workers now reuse compressed streams and font subsets by default for eligible
