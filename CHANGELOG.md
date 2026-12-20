@@ -6,6 +6,11 @@ All notable changes are listed here. The format follows
 
 ## Unreleased
 
+## 0.2.0
+
+This release adds an opt-in Linux x86-64 build and a dedicated-server validation
+suite. The standard installers keep their existing rendering behavior.
+
 ### Added
 
 - A dedicated-server benchmark runner compares musl, static GNU and an experimental

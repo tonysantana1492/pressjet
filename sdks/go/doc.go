@@ -20,4 +20,4 @@
 package pressjet
 
 // Version is the version of this SDK, sent in the User-Agent header as pressjet-go/<Version>.
-const Version = "0.1.1"
+const Version = "0.2.0"
