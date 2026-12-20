@@ -307,6 +307,11 @@ fn read_text(source: &mut impl Read) -> io::Result<String> {
     String::from_utf8(read_bytes(source)?).map_err(|_| io::ErrorKind::InvalidData.into())
 }
 
+#[cfg(all(target_os = "linux", target_env = "gnu", target_feature = "crt-static"))]
+pub(crate) fn trim_job(length: usize, streamed_or_spooled: bool) -> bool {
+    length >= 8 * 1024 || streamed_or_spooled
+}
+
 /// Reads one job frame. `Ok(None)` means the stream closed between jobs.
 pub fn read_job(source: &mut impl Read) -> io::Result<Option<Job>> {
     let mut code = [0u8; 1];
@@ -351,8 +356,25 @@ pub fn read_job(source: &mut impl Read) -> io::Result<Option<Job>> {
     source.read_exact(&mut cache_scope)?;
 
     let length = read_u32(source)? as usize;
-    // A large job frees large blocks while it renders: from its first one on, the worker returns
-    // them to the system (small jobs keep glibc's defaults, which cost less CPU).
+    // Drop the prior working set before allocating the next body. Only small, direct
+    // native documents can use it. A spooled frame holds a path, not the document.
+    #[cfg(pressjet_selective)]
+    {
+        let eligible = code[0] == Operation::Generate as u8 && !spooled && length < 8 * 1024;
+        krilla::reuse::prepare(eligible.then_some(cache_scope));
+    }
+    // A low mapping threshold limits peak memory for medium requests but costs
+    // small invoices too much CPU. The worker resets it after writing the reply.
+    #[cfg(all(target_os = "linux", target_env = "gnu", target_feature = "crt-static"))]
+    if trim_job(length, spooled) {
+        // SAFETY: glibc serializes allocator configuration changes.
+        #[allow(unsafe_code)]
+        unsafe {
+            libc::mallopt(libc::M_TOP_PAD, 0);
+            libc::mallopt(libc::M_MMAP_THRESHOLD, 8 * 1024);
+        }
+    }
+    // Keep the 64 KiB mapping threshold for large and spooled jobs.
     if length >= PARSE_AS_READ_BYTES {
         crate::return_large_blocks_when_freed();
     }

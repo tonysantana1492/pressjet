@@ -26,6 +26,7 @@ lopdf = { version = "0.48", default-features = false }
 
 [workspace.lints.rust]
 unsafe_code = "deny"
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(pressjet_selective)'] }
 
 # Tests render real documents and generate an RSA key: optimized dependencies keep them quick.
 [profile.dev.package."*"]

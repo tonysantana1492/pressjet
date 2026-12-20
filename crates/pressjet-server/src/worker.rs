@@ -382,6 +382,10 @@ pub fn run(heap_mb: Option<usize>) -> io::Result<()> {
     let mut output = io::stdout().lock();
 
     while let Some(job) = read_job(&mut input)? {
+        // Skip trimming for small jobs. Streamed and spooled jobs have an empty body.
+        #[cfg(all(target_os = "linux", target_env = "gnu", target_feature = "crt-static"))]
+        let trim =
+            crate::protocol::trim_job(job.body.len(), job.request.is_some() || job.spool.is_some());
         let limit = job.limits.maximum_response_bytes;
 
         // Verification codes are signed only for the key scope the server sent with the job, and
@@ -439,6 +443,8 @@ pub fn run(heap_mb: Option<usize>) -> io::Result<()> {
             }
             .map(Output::Bytes)
         };
+        #[cfg(pressjet_selective)]
+        let render = || krilla::reuse::render(render);
         let result = pressjet_engine::with_cache_scope(cache_scope, || {
             pressjet_engine::with_verification_scope(verification, render)
         })
@@ -454,6 +460,17 @@ pub fn run(heap_mb: Option<usize>) -> io::Result<()> {
         });
 
         write_output(&mut output, result)?;
+        #[cfg(all(target_os = "linux", target_env = "gnu", target_feature = "crt-static"))]
+        if trim {
+            // Give the next small job room to reuse the heap without frequent mappings.
+            // SAFETY: glibc manages its own free pages and locks allocator setting changes.
+            #[allow(unsafe_code)]
+            unsafe {
+                libc::malloc_trim(0);
+                libc::mallopt(libc::M_TOP_PAD, 128 * 1024);
+                libc::mallopt(libc::M_MMAP_THRESHOLD, 1024 * 1024);
+            }
+        }
     }
 
     Ok(())

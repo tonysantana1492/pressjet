@@ -1,0 +1,105 @@
+--- a/src/lib.rs
++++ b/src/lib.rs
+@@ -168,6 +168,7 @@
+ #[cfg(feature = "pdf")]
+ pub mod pdf;
+ pub mod stream;
++pub mod reuse;
+ pub mod surface;
+ pub mod text;
+ 
+--- a/src/text/font.rs
++++ b/src/text/font.rs
+@@ -24,6 +24,22 @@
+ #[derive(Clone, Hash, Eq, PartialEq)]
+ pub struct Font(Arc<Prehashed<Repr>>);
+ 
++// The allocation identifies the exact face, collection index and variation coordinates.
++// A weak reference prevents address reuse without retaining the source font or its buffers.
++pub(crate) struct FontIdentity(std::sync::Weak<Prehashed<Repr>>);
++
++impl FontIdentity {
++    pub(crate) const CHARGE: usize = std::mem::size_of::<Prehashed<Repr>>() + 2 * std::mem::size_of::<usize>();
++
++    pub(crate) fn new(font: &Font) -> Self {
++        Self(Arc::downgrade(&font.0))
++    }
++
++    pub(crate) fn matches(&self, font: &Font) -> bool {
++        self.0.as_ptr() == Arc::as_ptr(&font.0)
++    }
++}
++
+ impl Font {
+     /// Create a new font from some data. If you want to create a variable font at a specific
+     /// location, use [`Font::new_variable`] instead.
+--- a/src/text/cid.rs
++++ b/src/text/cid.rs
+@@ -234,23 +234,41 @@
+             sc.register_validation_error(ValidationError::RestrictedLicense(self.font.clone()));
+         }
+ 
+-        let (subsetted, global_bbox) = subset_font(self.font.clone(), glyph_remapper)?;
+-        let num_glyphs = subsetted.num_glyphs();
+-        let subsetted_data = subsetted.font_data().0;
+-
+-        let font_stream = {
+-            let mut data = subsetted_data.as_ref().as_ref();
+-
+-            // If we have a CFF font, only embed the standalone CFF program.
+-            let subsetted_ref = skrifa::FontRef::new(data).map_err(|_| {
+-                KrillaError::Font(self.font.clone(), "failed to read font subset".to_string())
+-            })?;
++        let settings = sc.serialize_settings();
++        let subsetted_data;
++        let compressed;
++        let cached = if settings.ascii_compatible {
++            None
++        } else {
++            crate::reuse::font(&self.font, glyph_remapper)
++        };
++        let (num_glyphs, global_bbox, font_stream) = if let Some((count, bbox, bytes)) = cached {
++            compressed = bytes;
++            (count, bbox, FilterStreamBuilder::new_from_deflated(&compressed).finish(&settings))
++        } else {
++            let (subsetted, global_bbox) = subset_font(self.font.clone(), glyph_remapper)?;
++            let num_glyphs = subsetted.num_glyphs();
++            subsetted_data = subsetted.font_data().0;
++
++            let font_stream = {
++                let mut data = subsetted_data.as_ref().as_ref();
++
++                // If we have a CFF font, only embed the standalone CFF program.
++                let subsetted_ref = skrifa::FontRef::new(data).map_err(|_| {
++                    KrillaError::Font(self.font.clone(), "failed to read font subset".to_string())
++                })?;
++
++                if let Some(cff) = subsetted_ref.data_for_tag(Cff::TAG) {
++                    data = cff.as_bytes();
++                }
+ 
+-            if let Some(cff) = subsetted_ref.data_for_tag(Cff::TAG) {
+-                data = cff.as_bytes();
+-            }
++                FilterStreamBuilder::new_from_binary_data(data).finish(&sc.serialize_settings())
++            };
+ 
+-            FilterStreamBuilder::new_from_binary_data(data).finish(&sc.serialize_settings())
++            if !settings.ascii_compatible {
++                crate::reuse::remember(&self.font, glyph_remapper, num_glyphs, global_bbox, font_stream.encoded_data());
++            }
++            (num_glyphs, global_bbox, font_stream)
+         };
+ 
+         let base_font = base_font_name(&self.font, &self.glyph_remapper);
+--- a/src/stream.rs
++++ b/src/stream.rs
+@@ -168,7 +168,7 @@
+     pub(crate) fn apply(&self, content: &[u8]) -> Vec<u8> {
+         match self {
+             StreamFilter::Flate => deflate_encode(content),
+-            StreamFilter::FlateMemoized => deflate_encode_memoized(content),
++            StreamFilter::FlateMemoized => crate::reuse::compressed(content, || deflate_encode_memoized(content)),
+             StreamFilter::AsciiHex => hex_encode(content),
+             // Note: We don't actually encode manually with DCT, because
+             // this is only used for JPEG images which are already encoded,
