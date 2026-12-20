@@ -16,6 +16,7 @@ services:
     volumes:
       - ${PRESSJET_BINARY:-../../target/static/release/pressjet}:/bench/pressjet:ro
     environment:
+      PRESSJET_EXPERIMENTAL_REUSE: "${PRESSJET_EXPERIMENTAL_REUSE:-false}"
       PRESSJET_API_KEY: ${PRESSJET_API_KEY:?Set a disposable local benchmark key}
       PRESSJET_WORKERS: "1"
       PRESSJET_CACHE_BYTES: "0"

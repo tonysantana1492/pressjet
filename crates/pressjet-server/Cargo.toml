@@ -26,6 +26,8 @@ axum = "0.8"
 multer = "3"
 deadpool-postgres = "0.15"
 hmac = "0.13"
+# Also used by the engine. The selective worker configures the same renderer instance.
+krilla = { version = "0.8", default-features = false }
 jsonwebtoken = { version = "12", default-features = false, features = ["rust_crypto"] }
 lettre = { version = "0.11", default-features = false, features = ["builder", "smtp-transport", "tokio1-rustls", "aws-lc-rs", "webpki-roots", "pool"] }
 tokio-postgres = { version = "0.7", features = ["with-serde_json-1"] }

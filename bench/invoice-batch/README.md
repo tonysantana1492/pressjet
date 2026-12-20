@@ -1,7 +1,7 @@
 # Invoice batch HTTP benchmark
 
-The November 30, 2026 run printed a batch of synthetic North Quay Supply invoices. Pressjet,
-built from the 2026-11-30 working tree (version 0.1.0-beta.1), received native JSON. Gotenberg 9.10.3
+The December 19, 2026 run printed a batch of synthetic North Quay Supply invoices. PressJet 0.1.1,
+from the official container image, received native JSON. Gotenberg 9.10.3
 received equivalent HTML, and both used the same monochrome PNG logo. Each page uses the playground invoice layout and has a unique
 invoice number, billing data, a purchase order, 6–8 line items and calculated totals. Poppler
 checked page numbering, all line items and amounts, matching extracted words and an embedded
@@ -15,8 +15,8 @@ The Pressjet API used a 25,000-node layout budget for the batch. The CLI and Web
 
 | Pages | Pressjet JSON | Gotenberg HTML |
 | ---: | ---: | ---: |
-| 20 | 36.6 ms | 425.2 ms |
-| 200 | 276.1 ms | 1,453.5 ms |
+| 20 | 17.7 ms | 333.3 ms |
+| 200 | 192.8 ms | 1,198.8 ms |
 
 [Measured requests](../../web/assets/invoice-batch-http.json) · [CLI measurements](../../web/assets/invoice-batch-metrics.json)
 
@@ -29,13 +29,13 @@ Run from the repository root on Linux with Docker, Node.js 22+, pnpm, Python 3, 
 BENCH_CPU=2
 work=$(mktemp -d)
 (cd sdks/typescript && pnpm install --frozen-lockfile && pnpm build)
-docker build -t pressjet:comparison .
+image=ghcr.io/tonysantana1492/pressjet@sha256:004e4103bccf5387735975234308059122895becdc97d7dcc1f8d75341ce8cfb
 export PRESSJET_COMPARE_KEY="$(openssl rand -hex 32)"
 docker run -d --name pressjet-report-native --cpuset-cpus "$BENCH_CPU" --cpus 1 \
   --memory 1g --memory-swap 1g -p 127.0.0.1:18982:8080 \
   -e PRESSJET_API_KEY="$PRESSJET_COMPARE_KEY" -e PRESSJET_CACHE_BYTES=0 -e PRESSJET_WORKERS=1 \
   -e PRESSJET_MAX_NODES=25000 \
-  pressjet:comparison
+  "$image"
 docker run -d --name pressjet-report-gotenberg --cpuset-cpus "$BENCH_CPU" --cpus 1 \
   --memory 1g --memory-swap 1g -p 127.0.0.1:18983:3000 \
   gotenberg/gotenberg:9.10.3@sha256:a7726e0f52a4344656031393f0f61fdf35cd28aaf697c7ac3aea9519d72d726e

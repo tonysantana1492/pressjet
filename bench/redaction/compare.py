@@ -3,6 +3,7 @@
 
 import argparse
 import json
+import os
 from pathlib import Path
 import resource
 import statistics
@@ -21,6 +22,9 @@ def main():
     baseline, candidate = args.baseline.resolve(), args.candidate.resolve()
     with tempfile.TemporaryDirectory(prefix="pressjet-redaction-bench-") as folder:
         directory = Path(folder)
+        # Keep the disposable plan key out of the user's configuration.
+        (directory / "pressjet").mkdir(mode=0o700)
+        env = dict(os.environ, XDG_CONFIG_HOME=folder, HOME=folder)
         layout, original = directory / "layout.json", directory / "original.pdf"
         selectors, plan = directory / "selectors.json", directory / "plan.json"
         rectangles, result = directory / "rectangles.json", directory / "output"
@@ -33,7 +37,7 @@ def main():
         selectors.write_text(json.dumps({
             "version": 1, "selectors": [{"type": "text", "text": "P-123456", "page": 1}],
         }))
-        subprocess.run([candidate, "redact", "plan", original, selectors, plan], check=True)
+        subprocess.run([candidate, "redact", "plan", original, selectors, plan], check=True, env=env)
         details = json.loads(plan.read_bytes())["details"]
         assert len(details["regions"]) == 1 and not details["unmatchedSelectors"]
         rectangles.write_text(json.dumps(details["regions"]))
@@ -52,7 +56,7 @@ def main():
                 usage_before = resource.getrusage(resource.RUSAGE_CHILDREN)
                 process = subprocess.run(
                     ["/usr/bin/time", "-f", "%M", *commands[name], result],
-                    check=True, stderr=subprocess.PIPE, text=True,
+                    check=True, env=env, stderr=subprocess.PIPE, text=True,
                 )
                 wall_ms = (time.perf_counter_ns() - before) / 1e6
                 usage_after = resource.getrusage(resource.RUSAGE_CHILDREN)

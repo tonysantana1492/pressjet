@@ -7,8 +7,8 @@ print HTML or a JSON document with its own engine and never starts a browser.
 ## Choose PressJet when
 
 - You print **documents from your data**: invoices, statements, contracts, labels. On a 500-item
-  invoice PressJet took a median 40.07 ms over HTTP; the Browserless Chromium container took
-  783.13 ms and used 817.27 MiB of memory against 17.18 MiB.
+  invoice PressJet took a median 25.90 ms over HTTP; the Browserless Chromium container took
+  535.64 ms and used 469.50 MiB of memory against 17.26 MiB.
 - You want predictable output with **no page JavaScript, no URL fetching** and no browser sandbox
   to operate.
 - You need what a browser does not give you: **PDF/A, PDF/UA, Factur-X, PAdES signatures,

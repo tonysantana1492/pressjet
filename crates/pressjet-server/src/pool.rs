@@ -730,6 +730,14 @@ impl Worker {
         let mut command = Command::new(executable);
 
         command.arg("worker").arg(heap_mb.to_string()).env_clear();
+        #[cfg(pressjet_selective)]
+        if crate::REUSE_ENABLED.get() == Some(&true) {
+            command.env(crate::REUSE_FLAG, "true");
+        }
+        // Keep free chunks available for coalescing in the single-job worker.
+        // The HTTP process keeps its own allocator settings.
+        #[cfg(all(target_os = "linux", target_env = "gnu", target_feature = "crt-static"))]
+        command.env("GLIBC_TUNABLES", "glibc.malloc.tcache_count=0");
 
         for variable in [crate::fonts::VARIABLE, crate::fonts::VERIFICATION_KEY] {
             if let Some(value) = std::env::var_os(variable) {

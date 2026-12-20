@@ -1,0 +1,6 @@
+Pillow
+PyMuPDF
+pypdf
+pypdfium2
+zxing-cpp
+matplotlib

@@ -1,0 +1,93 @@
+--- a/Cargo.lock
++++ b/Cargo.lock
+@@ -484,6 +484,30 @@
+ checksum = "3d7b894f5411737b7867f4827955924d7c254fc9f4d91a6aad6b097804b1018b"
+ 
+ [[package]]
++name = "comemo"
++version = "0.5.1"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "3c963350b2b08aa4b725d7802593245380ab53dacfedcaa971385fc33306c0d4"
++dependencies = [
++ "comemo-macros",
++ "parking_lot",
++ "rustc-hash 2.1.3",
++ "siphasher",
++ "slab",
++]
++
++[[package]]
++name = "comemo-macros"
++version = "0.5.1"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "a3c400139ba1389ef9e20ad2d87cda68b437a66483aa0da616bdf2cea7413853"
++dependencies = [
++ "proc-macro2",
++ "quote",
++ "syn 2.0.119",
++]
++
++[[package]]
+ name = "const-oid"
+ version = "0.10.3"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+@@ -1720,6 +1744,7 @@
+ dependencies = [
+  "base64 0.22.1",
+  "bumpalo",
++ "comemo",
+  "flate2",
+  "float-cmp",
+  "gif",
+@@ -2647,6 +2672,7 @@
+ dependencies = [
+  "axum",
+  "base64 0.23.1",
++ "comemo",
+  "csv",
+  "deadpool-postgres",
+  "der",
+--- a/crates/pressjet-engine/Cargo.toml
++++ b/crates/pressjet-engine/Cargo.toml
+@@ -34,7 +34,7 @@
+ # Automatic hyphenation patterns (feature `hyphenation`, on by default).
+ hypher = { version = "0.1", optional = true }
+ image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp"] }
+-krilla = { version = "0.8", default-features = false, features = ["raster-images"] }
++krilla = { version = "0.8", default-features = false, features = ["raster-images", "comemo"] }
+ lopdf.workspace = true
+ p12-keystore = "0.4"
+ pressjet-pades.workspace = true
+--- a/crates/pressjet-server/Cargo.toml
++++ b/crates/pressjet-server/Cargo.toml
+@@ -19,6 +19,7 @@
+ path = "src/main.rs"
+ 
+ [dependencies]
++comemo = "0.5"
+ pressjet-engine.workspace = true
+ pressjet-html.workspace = true
+ pressjet-pades = { workspace = true, features = ["network"] }
+--- a/crates/pressjet-server/src/worker.rs
++++ b/crates/pressjet-server/src/worker.rs
+@@ -381,7 +381,12 @@
+     // Unbuffered: a result frame leaves in one vectored write, so a buffer would only copy it.
+     let mut output = io::stdout().lock();
+ 
++    let mut previous_scope = None;
+     while let Some(job) = read_job(&mut input)? {
++        if previous_scope != Some(job.cache_scope) {
++            comemo::evict(0);
++            previous_scope = Some(job.cache_scope);
++        }
+         // Skip trimming for small jobs. Streamed and spooled jobs have an empty body.
+         #[cfg(all(target_os = "linux", target_env = "gnu", target_feature = "crt-static"))]
+         let trim =
+@@ -458,6 +463,7 @@
+         });
+ 
+         write_output(&mut output, result)?;
++        comemo::evict(1);
+         #[cfg(all(target_os = "linux", target_env = "gnu", target_feature = "crt-static"))]
+         if trim {
+             // Give the next small job room to reuse the heap without frequent mappings.

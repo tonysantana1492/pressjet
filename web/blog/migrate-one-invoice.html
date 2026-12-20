@@ -44,7 +44,7 @@
     <meta property="og:image:height" content="630" />
     <meta
       property="og:image:alt"
-      content="PressJet homepage: the headline Generate PDFs from JSON and HTML, fast, beside a 17-page invoice stamped with a 40.07 ms median HTTP time for 500 items."
+      content="PressJet homepage: the headline Generate PDFs from JSON and HTML, fast, beside a 17-page invoice stamped with a 25.90 ms median HTTP time for 500 items."
     />
     <meta name="twitter:card" content="summary_large_image" />
     <meta
@@ -61,7 +61,7 @@
     />
     <meta
       name="twitter:image:alt"
-      content="PressJet homepage: the headline Generate PDFs from JSON and HTML, fast, beside a 17-page invoice stamped with a 40.07 ms median HTTP time for 500 items."
+      content="PressJet homepage: the headline Generate PDFs from JSON and HTML, fast, beside a 17-page invoice stamped with a 25.90 ms median HTTP time for 500 items."
     />
     <script type="application/ld+json">
       {
@@ -270,9 +270,9 @@ file_put_contents('candidate.pdf', $client-&gt;html($html));</code></pre>
             Route a small set of exports through the new path once those checks
             pass. Keep the previous route available while you measure latency
             for your own documents. In PressJet’s 500-item, 17-page invoice
-            test, the HTML endpoint took 77.37 ms and Gotenberg took 468.01 ms
+            test, the HTML endpoint took 49.31 ms and Gotenberg took 306.34 ms
             at the median. Rebuilding that invoice as native JSON took
-            40.07 ms. Moving the existing HTML is a useful migration in its own
+            25.90 ms. Moving the existing HTML is a useful migration in its own
             right.
           </p>
           <p class="refs">

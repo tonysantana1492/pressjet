@@ -1,0 +1,18 @@
+input: 10 pages, 2757 bytes; 30 iterations; median latency
+| Operation | Key | Median | Output bytes |
+| --- | --- | ---: | ---: |
+| sign B-B | RSA-2048 PKCS#1 v1.5 SHA-256 | 1.68 ms | 10822 |
+| sign B-B | RSA-3072 PSS SHA-256 | 3.77 ms | 11542 |
+| sign B-B | RSA-4096 PKCS#1 v1.5 SHA-512 | 8.01 ms | 12008 |
+| sign B-B | ECDSA P-256 SHA-256 | 0.32 ms | 10031 |
+| sign B-B | ECDSA P-384 SHA-384 | 0.77 ms | 10252 |
+| sign B-B, 2,000 pages (497 KiB) | ECDSA P-256 SHA-256 | 5.15 ms | 516331 |
+| sign B-T (in-memory TSA and OCSP) | ECDSA P-256 SHA-256 | 1.31 ms | 34608 |
+| sign B-LT (in-memory TSA and OCSP) | ECDSA P-256 SHA-256 | 5.41 ms | 39691 |
+| sign B-LTA (in-memory TSA and OCSP) | ECDSA P-256 SHA-256 | 6.54 ms | 65020 |
+| validate B-B (online OCSP, in memory) | ECDSA P-256 SHA-256 | 2.69 ms | — |
+| validate B-LTA (offline, DSS) | ECDSA P-256 SHA-256 | 9.12 ms | — |
+| throughput, 12 threads | RSA-2048 PKCS#1 v1.5 SHA-256 | 1922 signatures/s | — |
+| throughput, 12 threads | ECDSA P-256 SHA-256 | 16439 signatures/s | — |
+
+peak resident memory: 17.6 MiB

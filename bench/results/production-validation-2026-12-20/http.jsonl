@@ -1,0 +1,6 @@
+{"run": "varied-base", "anon_bytes": 4595712, "current_bytes": 8073216, "seconds": 180, "completed": 104096, "refused": 0, "pdf_s": 577.74, "minimum": 449.97, "below": 36, "other": 0.56}
+{"run": "base", "anon_bytes": 4608000, "current_bytes": 7725056, "seconds": 180, "completed": 106542, "refused": 0, "pdf_s": 591.31, "minimum": 475.93, "below": 36, "other": 0.517}
+{"run": "varied-selective", "anon_bytes": 4632576, "current_bytes": 8089600, "seconds": 180, "completed": 177879, "refused": 0, "pdf_s": 987.23, "minimum": 795.39, "below": 17, "other": 1.849}
+{"run": "selective", "anon_bytes": 4689920, "current_bytes": 7979008, "seconds": 180, "completed": 367766, "refused": 0, "pdf_s": 2041.12, "minimum": 1170.27, "below": 0, "other": 2.876}
+{"run": "varied-final", "anon_bytes": 4567040, "current_bytes": 7958528, "seconds": 180, "completed": 132590, "refused": 0, "pdf_s": 735.87, "minimum": 631.0, "below": 34, "other": 1.598}
+{"run": "final", "anon_bytes": 4603904, "current_bytes": 7950336, "seconds": 180, "completed": 140518, "refused": 0, "pdf_s": 779.87, "minimum": 681.46, "below": 32, "other": 1.464}

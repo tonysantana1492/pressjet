@@ -1,0 +1,16 @@
+{
+  "baseline": {
+    "passed_rounds": 12,
+    "max_invoice_p95_ms": 110.28,
+    "median_invoice_p95_ms": 61.13,
+    "median_lease_p95_ms": 98.655,
+    "median_pdfs_per_second": 145.585
+  },
+  "candidate": {
+    "passed_rounds": 12,
+    "max_invoice_p95_ms": 92.81,
+    "median_invoice_p95_ms": 63.59,
+    "median_lease_p95_ms": 94.35,
+    "median_pdfs_per_second": 145.85
+  }
+}

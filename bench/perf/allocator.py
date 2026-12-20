@@ -16,9 +16,9 @@ minus RssFile and RssShmem at the same moment, as in `speed`. A pass runs every 
 binary, one container per binary, and the binaries' order rotates between passes; the table gives
 the median over passes. Statically linked (musl) and glibc binaries both run in the dev image.
 
-`@NAME=VALUE,...` after a binary sets environment variables of its worker (only MIMALLOC_* options
-are passed); WORKER_HEAP_MB changes the heap limit. A case whose worker refuses a job or exits early
-is recorded as failed and left out of the medians.
+`@NAME=VALUE,...` after a binary sets environment variables of its worker (only MIMALLOC_* and
+GLIBC_TUNABLES are passed); WORKER_HEAP_MB changes the heap limit. A case whose worker refuses a job
+or exits early is recorded as failed and left out of the medians.
 """
 
 import argparse
@@ -47,12 +47,14 @@ def jobs_for(name):
 def measure(binary, frames, jobs, cpu):
     """Runs `binary worker 512` on `jobs` frames; returns perf's counts and the worker's memory,
     or raises RuntimeError when a job fails or the worker exits early."""
+    event = "cpu_core/instructions/u" if Path("/sys/bus/event_source/devices/cpu_core").exists() else "instructions:u"
     with tempfile.NamedTemporaryFile(suffix=".perf") as counts:
         process = subprocess.Popen(
-            ["perf", "stat", "-x,", "-e", "cpu_core/instructions/u,task-clock", "-o", counts.name, "--",
+            ["perf", "stat", "-x,", "-e", f"{event},task-clock", "-o", counts.name, "--",
              "taskset", "-c", str(cpu), binary, "worker", os.environ.get("WORKER_HEAP_MB", "512")],
             stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
-            env={"PATH": "/usr/bin:/bin", **{k: v for k, v in os.environ.items() if k.startswith("MIMALLOC_")}})
+            env={"PATH": "/usr/bin:/bin", **{k: v for k, v in os.environ.items()
+                                             if k.startswith("MIMALLOC_") or k in ("GLIBC_TUNABLES", "PRESSJET_EXPERIMENTAL_REUSE")}})
         data = Path(frames).read_bytes()
 
         def write():

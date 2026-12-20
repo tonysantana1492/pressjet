@@ -1,0 +1,14 @@
+{"name":"invoice-30","pages":1,"median_ms":1.0953060000000001,"min_ms":0.927524,"cpu_ms":1.0640037333333332,"peak_kib":13348,"peak_anon_kib":2140}
+{"name":"invoice-330","pages":11,"median_ms":11.459228999999999,"min_ms":11.058432999999999,"cpu_ms":11.586631866666664,"peak_kib":18932,"peak_anon_kib":7212}
+{"name":"invoice-1650","pages":54,"median_ms":63.789412000000006,"min_ms":60.213687,"cpu_ms":64.21901460000001,"peak_kib":42024,"peak_anon_kib":30304}
+{"name":"invoice-6600","pages":213,"median_ms":254.44390099999998,"min_ms":234.132511,"cpu_ms":252.49140933333334,"peak_kib":128752,"peak_anon_kib":117032}
+{"name":"report-12","pages":3,"median_ms":1.974503,"min_ms":1.9284599999999998,"cpu_ms":2.0655290666666666,"peak_kib":129008,"peak_anon_kib":117032}
+{"name":"report-240","pages":51,"median_ms":30.936437,"min_ms":30.643225,"cpu_ms":31.051214666666667,"peak_kib":129008,"peak_anon_kib":117032}
+{"name":"floats-200","pages":20,"median_ms":12.514251,"min_ms":12.280212,"cpu_ms":12.56059,"peak_kib":129072,"peak_anon_kib":117032}
+{"name":"float-free-200","pages":31,"median_ms":11.418104,"min_ms":11.216386,"cpu_ms":11.461445666666668,"peak_kib":129084,"peak_anon_kib":117044}
+{"name":"many-floats-1000","pages":6,"median_ms":17.340744,"min_ms":16.850909,"cpu_ms":17.455801133333335,"peak_kib":129148,"peak_anon_kib":117044}
+{"name":"html-invoice-1","pages":1,"median_ms":0.71275,"min_ms":0.6904450000000001,"cpu_ms":0.6788043333333332,"peak_kib":130812,"peak_anon_kib":117044}
+{"name":"html-invoice-100","pages":3,"median_ms":10.652419,"min_ms":10.333613999999999,"cpu_ms":10.7327498,"peak_kib":130720,"peak_anon_kib":116952}
+{"name":"html-invoice-500","pages":15,"median_ms":54.873342,"min_ms":53.702903000000006,"cpu_ms":54.94433040000001,"peak_kib":130720,"peak_anon_kib":116952}
+{"name":"html-invoice-8000","pages":236,"median_ms":975.433821,"min_ms":957.4825030000001,"cpu_ms":977.1131327999998,"peak_kib":301588,"peak_anon_kib":287820}
+{"name":"invoice-logo-png","pages":1,"median_ms":3.768561,"min_ms":3.64505,"cpu_ms":3.8638826000000006,"peak_kib":301588,"peak_anon_kib":287692}

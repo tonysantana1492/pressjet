@@ -8,7 +8,7 @@ HTML, and Pressjet must match that page for page from the same HTML and from the
 | --- | --- |
 | [content.py](content.py) | The five documents: a 2-page notice, a 4-page addendum and leases of 16, 40 and 104 clauses. |
 | [build.py](build.py) | Writes each in every form: print HTML and CSS as written for a browser (`.html`); a node-for-node port to the 0.1 native format (`.port.json`); the native format with its own rules (`.json`); the same asking for PDF/A-2b and PDF/UA-1 (`.standards.json`). |
-| [reference/](reference) | Gotenberg 8.39 (Chromium 156) rendering the print HTML with Archivo installed. |
+| [reference/](reference) | Gotenberg 8.39 with Archivo rendering the print HTML with Archivo installed. |
 | [compare.py](compare.py) | Compares a PDF with the reference, with poppler only. |
 | [check.py](check.py) | Renders everything with a Pressjet binary, compares, and validates the standards version with veraPDF. |
 
@@ -58,22 +58,22 @@ profiles, and still does after `/v1/sign`.
 
 ## Moving off Gotenberg: time, CPU and memory
 
-[resources.py](resources.py) sends each lease to Gotenberg 8.39 (Chromium 156) as print HTML, and
+[resources.py](resources.py) sends each lease to Gotenberg 8.39 with Archivo as print HTML, and
 to Pressjet as the same HTML and as native JSON, in containers that share one pinned logical CPU
 and have 1 GiB each. One client sends the requests in turn, alternating the order every round
 after a warm-up. CPU time and the sampled memory peak come from each container's cgroup v2
-counters. Medians of seven requests on 29 November 2026, on an Intel Core i7-1265U:
+counters. Medians of seven requests on 19 December 2026, on an Intel Core i7-1265U:
 
 | Document | Pages | Gotenberg HTML | Pressjet HTML | Pressjet JSON |
 | --- | ---: | ---: | ---: | ---: |
-| Notice | 2 | 217.1 ms · 215.2 ms CPU · 533.5 MiB | 5.4 ms · 4.8 ms CPU · 12.1 MiB | 4.3 ms · 4.0 ms CPU · 11.8 MiB |
-| Addendum | 4 | 257.4 ms · 252.6 ms CPU · 538.9 MiB | 11.4 ms · 10.8 ms CPU · 12.6 MiB | 9.3 ms · 8.8 ms CPU · 12.6 MiB |
-| Lease, 16 clauses | 10 | 273.8 ms · 271.6 ms CPU · 542.5 MiB | 29.4 ms · 28.1 ms CPU · 14.7 MiB | 21.0 ms · 20.1 ms CPU · 14.4 MiB |
-| Lease, 40 clauses | 20 | 284.1 ms · 282.8 ms CPU · 547.5 MiB | 53.2 ms · 52.5 ms CPU · 16.3 MiB | 43.6 ms · 42.8 ms CPU · 16.3 MiB |
-| Lease, 104 clauses | 47 | 405.6 ms · 404.7 ms CPU · 569.2 MiB | 116.2 ms · 114.0 ms CPU · 22.4 MiB | 99.0 ms · 98.1 ms CPU · 22.1 MiB |
+| Notice | 2 | 250.3 ms · 247.7 ms CPU · 232.0 MiB | 3.8 ms · 3.3 ms CPU · 6.2 MiB | 3.0 ms · 2.5 ms CPU · 6.2 MiB |
+| Addendum | 4 | 266.2 ms · 265.4 ms CPU · 234.6 MiB | 6.5 ms · 5.9 ms CPU · 7.1 MiB | 5.8 ms · 4.6 ms CPU · 7.5 MiB |
+| Lease, 16 clauses | 10 | 287.7 ms · 286.9 ms CPU · 238.9 MiB | 15.2 ms · 14.5 ms CPU · 9.6 MiB | 10.3 ms · 9.7 ms CPU · 9.3 MiB |
+| Lease, 40 clauses | 20 | 322.3 ms · 321.6 ms CPU · 245.3 MiB | 26.6 ms · 25.7 ms CPU · 9.6 MiB | 19.7 ms · 19.0 ms CPU · 9.5 MiB |
+| Lease, 104 clauses | 47 | 423.2 ms · 422.2 ms CPU · 263.1 MiB | 57.9 ms · 57.0 ms CPU · 12.4 MiB | 45.6 ms · 44.7 ms CPU · 12.4 MiB |
 
-Every PDF had Chromium's page count. [Every request](results/resources.csv) ·
-[Medians and p95](results/resources-summary.csv)
+Every PDF had Chromium's page count. [Every request](../results/performance-2026-12-19/leases/resources.csv) ·
+[Medians and p95](../results/performance-2026-12-19/leases/resources-summary.csv)
 
 ```bash
 python3 bench/leases/resources.py --binary target/static/release/pressjet --cpu 2

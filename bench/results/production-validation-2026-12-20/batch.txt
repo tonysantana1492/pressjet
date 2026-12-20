@@ -1,0 +1,93 @@
+cdfd05ad97f90b1d4483b43209f861a38b9209039a3890ca37b35f15e7a13327
+2b305bc4a5de51cb942d65d87b2195fa34feed66cda88d5b41c3b39218d03b16
+20 Pressjet JSON 0 18.8 139
+20 Gotenberg HTML 0 631.88 139
+20 Gotenberg HTML 1 281.41 139
+20 Pressjet JSON 1 18.61 139
+20 Pressjet JSON 2 18.63 139
+20 Gotenberg HTML 2 282.64 139
+20 Gotenberg HTML 3 294.81 139
+20 Pressjet JSON 3 18.07 139
+20 Pressjet JSON 4 18.07 139
+20 Gotenberg HTML 4 285.88 139
+20 Gotenberg HTML 5 280.19 139
+20 Pressjet JSON 5 18.53 139
+20 Pressjet JSON 6 18.27 139
+20 Gotenberg HTML 6 284.01 139
+20 Gotenberg HTML 7 369.2 139
+20 Pressjet JSON 7 18.71 139
+{
+  "Pressjet JSON": {
+    "samples_ms": [
+      18.613999999999997,
+      18.634999999999998,
+      18.073999999999998,
+      18.073,
+      18.526,
+      18.273999999999997,
+      18.715
+    ],
+    "median_ms": 18.526
+  },
+  "Gotenberg HTML": {
+    "samples_ms": [
+      281.40500000000003,
+      282.645,
+      294.812,
+      285.884,
+      280.185,
+      284.006,
+      369.20399999999995
+    ],
+    "median_ms": 284.006
+  }
+}
+200 Pressjet JSON 0 188.75 1399
+200 Gotenberg HTML 0 1003.32 1399
+200 Gotenberg HTML 1 1001.22 1399
+200 Pressjet JSON 1 187.99 1399
+200 Pressjet JSON 2 202.32 1399
+200 Gotenberg HTML 2 988.83 1399
+200 Gotenberg HTML 3 1006.72 1399
+200 Pressjet JSON 3 188.25 1399
+200 Pressjet JSON 4 194.5 1399
+200 Gotenberg HTML 4 1128.86 1399
+200 Gotenberg HTML 5 1069.67 1399
+200 Pressjet JSON 5 188.49 1399
+200 Pressjet JSON 6 189.67 1399
+200 Gotenberg HTML 6 1104.44 1399
+200 Gotenberg HTML 7 1091.69 1399
+200 Pressjet JSON 7 188.31 1399
+{
+  "Pressjet JSON": {
+    "samples_ms": [
+      187.99099999999999,
+      202.324,
+      188.251,
+      194.496,
+      188.486,
+      189.672,
+      188.311
+    ],
+    "median_ms": 188.486
+  },
+  "Gotenberg HTML": {
+    "samples_ms": [
+      1001.2239999999999,
+      988.834,
+      1006.721,
+      1128.858,
+      1069.6680000000001,
+      1104.442,
+      1091.6889999999999
+    ],
+    "median_ms": 1069.6680000000001
+  }
+}
+1 5.2 ms 23.9 MiB
+10 23.1 ms 30.3 MiB
+50 107.7 ms 58.4 MiB
+100 212.8 ms 93.5 MiB
+200 427.9 ms 163.6 MiB
+pressjet-report-native
+pressjet-report-gotenberg

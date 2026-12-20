@@ -1,0 +1,4 @@
+PASS /pdfs/pressjet-report-ua2.pdf ua2
+PASS /pdfs/forme-report-ua2.pdf ua2
+PASS /pdfs/pressjet-report-ua2.pdf ua2
+PASS /pdfs/forme-report-ua2.pdf ua2

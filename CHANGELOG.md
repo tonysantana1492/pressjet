@@ -6,6 +6,28 @@ All notable changes are listed here. The format follows
 
 ## Unreleased
 
+## 0.2.0
+
+This release adds an opt-in Linux x86-64 build and a dedicated-server validation
+suite. The standard installers keep their existing rendering behavior.
+
+### Added
+
+- A dedicated-server benchmark runner compares musl, static GNU and an experimental
+  static GNU worker with bounded reuse of compressed streams and font subsets.
+- An optional Linux x86-64 archive in the GitHub release includes the experimental
+  worker. Set `PRESSJET_EXPERIMENTAL_REUSE=true` to enable reuse. It defaults to off.
+  Workers track recurring streams and font subsets independently and skip
+  storing one-off outputs unless their fingerprints collide.
+  The experimental binary uses compact font and HTML lookup tables to reduce
+  private memory across server and worker processes.
+
+### Changed
+
+- Static glibc workers return free memory after large or spooled jobs.
+- Updated the 0.1.1 performance comparisons, documentation and website with
+  measurements and reproducible workloads.
+
 ## 0.1.1
 
 A maintenance release: one TLS crypto library in every binary, and deployment manifests that let

@@ -13,6 +13,8 @@ image=${PRESSJET_DEV_IMAGE:-pressjet-dev:1.100}
 # CPU 2 is a P-core on a different physical core than CPU 0, which the desktop favours.
 cpu=${PERF_CPU:-2}
 runs=${PERF_RUNS:-15}
+event=instructions:u
+if [ -d /sys/bus/event_source/devices/cpu_core ]; then event=cpu_core/instructions/u; fi
 cases="invoice-30 invoice-330 invoice-1650 invoice-6600 report-12 report-240 html-invoice-1 html-invoice-100 html-invoice-500 html-invoice-8000 invoice-logo-png"
 
 load=$(cut -d' ' -f1 /proc/loadavg)
@@ -42,7 +44,7 @@ for name in $cases; do
     for n in "$runs" 0; do
         # Root inside the container: CAP_PERFMON only takes effect for uid 0 here.
         docker_run --user 0 --cpuset-cpus "$cpu" "$image" taskset -c "$cpu" \
-            perf stat -x, -e cpu_core/instructions/u -o "$rel/$name.$n.perf" \
+            perf stat -x, -e "$event" -o "$rel/$name.$n.perf" \
             "$speed" --runs "$n" --only "$name" --json > "$work/$name.$n.json"
     done
 done
@@ -59,7 +61,7 @@ def instructions(path):
         if len(fields) > 2 and "instructions" in fields[2]:
             if not fields[0].strip().isdigit():
                 raise SystemExit(f"perf could not count instructions in {path} ({fields[0].strip()}): "
-                                 "it needs a cpu_core PMU and --cap-add PERFMON as root")
+                                 "it needs hardware instruction counters and --cap-add PERFMON as root")
             return int(fields[0])
     raise SystemExit(f"error: no instructions line in {path}; perf stat did not report the event")
 

@@ -38,7 +38,7 @@ def start(cpu: str, binary: Path, key: str, pressjet_image: str, gotenberg_image
     limits = ["--cpuset-cpus", cpu, "--cpus", "1", "--memory", "1g", "--memory-swap", "1g"]
     subprocess.run(["docker", "rm", "-f", PRESSJET[0], GOTENBERG[0]], capture_output=True)
     subprocess.run(["docker", "run", "-d", "--name", PRESSJET[0], *limits, "-p", f"127.0.0.1:{PRESSJET[1]}:8080",
-                    "-e", f"PRESSJET_API_KEY={key}", "-e", "PRESSJET_CACHE_BYTES=0", "-e", "PRESSJET_WORKERS=1",
+                    "-e", "PRESSJET_EXPERIMENTAL_REUSE", "-e", f"PRESSJET_API_KEY={key}", "-e", "PRESSJET_CACHE_BYTES=0", "-e", "PRESSJET_WORKERS=1",
                     "-e", "PRESSJET_ACCESS_LOG=false", "-v", f"{binary.resolve()}:/usr/local/bin/pressjet:ro",
                     pressjet_image], check=True, capture_output=True)
     subprocess.run(["docker", "run", "-d", "--name", GOTENBERG[0], *limits, "-p", f"127.0.0.1:{GOTENBERG[1]}:3000",

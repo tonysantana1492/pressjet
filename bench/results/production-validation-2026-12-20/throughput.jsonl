@@ -1,0 +1,4 @@
+{"engine": "pressjet", "pages": 1, "clients": 1, "documents_per_second": 1266.01, "completed": 25305, "refused": 0, "p50_ms": 0.6, "p95_ms": 1.2, "cpu_ms_per_document": 0.5}
+{"engine": "pressjet", "pages": 1, "clients": 8, "documents_per_second": 1981.97, "completed": 39618, "refused": 0, "p50_ms": 1.5, "p95_ms": 10.8, "cpu_ms_per_document": 0.5}
+{"engine": "gotenberg", "pages": 1, "clients": 1, "documents_per_second": 2.93, "completed": 59, "refused": 0, "p50_ms": 337.0, "p95_ms": 413.5, "cpu_ms_per_document": 337.8}
+{"engine": "gotenberg", "pages": 1, "clients": 8, "documents_per_second": 2.23, "completed": 49, "refused": 0, "p50_ms": 3220.3, "p95_ms": 4925.8, "cpu_ms_per_document": 445.6}
