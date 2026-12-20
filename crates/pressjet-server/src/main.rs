@@ -153,30 +153,37 @@ must print the document as JSON. A render file is either a document (a node of t
 \"document\") or a full request body with \"version\": 1. An image \"src\" may be the path of a PNG
 or JPEG file, relative to the document. `check` and `inspect` exit 1 when the report has errors.
 
+Server workers use adaptive stream and font reuse by default. Set
+PRESSJET_RENDER_MODE=legacy to disable reuse.
+
 Local render, check, template, dev and redact commands read PRESSJET_MAX_PIXELS
 (default 24000000, range 1 to 200000000). Redact commands stop after
 PRESSJET_REDACTION_TIMEOUT_MS (default 30000, range 100 to 600000).
 
 Documentation: https://pressjet.dev/docs/ (CLI reference: https://pressjet.dev/docs/cli/)";
 
-const REUSE_FLAG: &str = "PRESSJET_EXPERIMENTAL_REUSE";
-
-#[cfg(pressjet_selective)]
+const RENDER_MODE: &str = "PRESSJET_RENDER_MODE";
+const OLD_REUSE_FLAG: &str = "PRESSJET_EXPERIMENTAL_REUSE";
 static REUSE_ENABLED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
 
 fn configure_reuse(server: bool) -> Result<(), String> {
-    let enabled = match std::env::var(REUSE_FLAG).as_deref() {
-        Ok("true") => true,
-        Ok("false") | Err(std::env::VarError::NotPresent) => false,
-        _ => return Err(format!("{REUSE_FLAG} must be true or false")),
+    let enabled = match std::env::var(RENDER_MODE).as_deref() {
+        Ok("adaptive") => true,
+        Ok("legacy") => false,
+        Err(std::env::VarError::NotPresent) => match std::env::var(OLD_REUSE_FLAG).as_deref() {
+            Ok("true") | Err(std::env::VarError::NotPresent) => true,
+            Ok("false") => false,
+            _ => return Err(format!("{OLD_REUSE_FLAG} must be true or false")),
+        },
+        _ => return Err(format!("{RENDER_MODE} must be adaptive or legacy")),
     };
-    if enabled && !cfg!(pressjet_selective) {
-        return Err(format!("{REUSE_FLAG} requires the experimental Linux x86-64 binary"));
-    }
-    #[cfg(pressjet_selective)]
     REUSE_ENABLED.get_or_init(|| enabled);
-    if enabled && server {
-        eprintln!("pressjet: experimental stream and font reuse enabled (64 KiB per worker)");
+    if server {
+        if enabled {
+            eprintln!("pressjet: adaptive stream and font reuse enabled (64 KiB per worker)");
+        } else {
+            eprintln!("pressjet: legacy rendering (stream and font reuse disabled)");
+        }
     }
     Ok(())
 }
@@ -1045,7 +1052,7 @@ fn serve_from_environment() -> i32 {
 
     // With a single rendering worker, keeping a heap per HTTP thread costs
     // more than sharing one arena. Leave parallel servers unconstrained.
-    #[cfg(all(pressjet_selective, target_env = "gnu", target_feature = "crt-static"))]
+    #[cfg(all(target_os = "linux", target_env = "gnu", target_feature = "crt-static"))]
     if config.workers == 1 && REUSE_ENABLED.get() == Some(&true) {
         // SAFETY: glibc locks allocator configuration. Set it before Tokio starts.
         #[allow(unsafe_code)]

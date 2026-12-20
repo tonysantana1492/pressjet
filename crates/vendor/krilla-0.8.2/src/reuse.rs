@@ -1,4 +1,4 @@
-//! Private integration for sequential PressJet workers. Disabled unless a worker opts in.
+//! Private integration for sequential PressJet workers. Active only for eligible worker renders.
 use rustc_hash::FxHasher;
 use std::cell::RefCell;
 use std::hash::{Hash, Hasher};
@@ -195,3 +195,6 @@ pub(crate) fn remember(font: &Font, map: &GlyphRemapper, count: u32, bbox: Rect,
         }
     });
 }
+
+#[cfg(test)]
+mod tests;

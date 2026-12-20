@@ -40,7 +40,7 @@ def jobs():
 def render(binary, frames, enabled=False):
     result = subprocess.run([binary, "worker", "512"], input=b"".join(frames), check=True,
                             env={"GLIBC_TUNABLES": "glibc.malloc.tcache_count=0",
-                                 "PRESSJET_EXPERIMENTAL_REUSE": str(enabled).lower()},
+                                 **({} if enabled else {"PRESSJET_RENDER_MODE": "legacy"})},
                             stdout=subprocess.PIPE, timeout=120)
     offset = 0
     outputs = []
@@ -61,7 +61,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("reference")
     parser.add_argument("candidates", nargs="+")
-    parser.add_argument("--enable", type=Path, help="Enable experimental reuse for this candidate only")
+    parser.add_argument("--enable", type=Path, help="Test this candidate with its default settings")
     args = parser.parse_args()
     if args.enable and str(args.enable) not in args.candidates:
         parser.error("--enable must name a candidate")

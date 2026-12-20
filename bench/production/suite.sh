@@ -14,7 +14,7 @@ export PRESSJET_DEV_IMAGE=${PRESSJET_DEV_IMAGE:-pressjet-validation:1.100}
 if [[ -d $tools/python ]]; then export PYTHONPATH="$tools/python${PYTHONPATH:+:$PYTHONPATH}"; fi
 if [[ -x $tools/edge/msedge ]]; then export EDGE=${EDGE:-$tools/edge/msedge}; fi
 export CHROME=${CHROME:-google-chrome} EDGE=${EDGE:-microsoft-edge}
-export PRESSJET_EXPERIMENTAL_REUSE=true
+export PRESSJET_RENDER_MODE=adaptive
 export NODE_PATH=$PWD/bench/competitors/forme/node_modules
 
 fidelity() {
@@ -83,10 +83,10 @@ gallery() {
 memory() {
     python3 bench/perf/allocator.py --passes 3 --out "$out/workers.json" \
         base=target/opt/base final=target/opt/final@GLIBC_TUNABLES=glibc.malloc.tcache_count=0 \
-        selective=target/opt/selective@PRESSJET_EXPERIMENTAL_REUSE=true,GLIBC_TUNABLES=glibc.malloc.tcache_count=0
+        selective=target/opt/selective@PRESSJET_RENDER_MODE=adaptive,GLIBC_TUNABLES=glibc.malloc.tcache_count=0
     for name in selective base; do
-        export PRESSJET_EXPERIMENTAL_REUSE=false
-        if [[ $name == selective ]]; then export PRESSJET_EXPERIMENTAL_REUSE=true; fi
+        export PRESSJET_RENDER_MODE=legacy
+        if [[ $name == selective ]]; then export PRESSJET_RENDER_MODE=adaptive; fi
         python3 bench/image-memory/private_memory.py "$PWD/target/opt/$name" 1,50,100,200,500 >"$out/private-$name.jsonl"
         python3 bench/image-memory/image_memory.py "local:$PWD/target/opt/$name" 1,50,100,200,500 >"$out/photos-$name.jsonl"
     done
@@ -103,9 +103,9 @@ documents() {
             gnu) path="$tools/gnu" ;;
             selective) suffix=""; opts=() ;;
         esac
-        local reuse=false
-        if [[ $build == selective ]]; then reuse=true; fi
-        docker run -d -e PRESSJET_EXPERIMENTAL_REUSE="$reuse" --name pj-long "${limits[@]}" -p 127.0.0.1:18100:8080 -e PRESSJET_API_KEY \
+        local reuse=legacy
+        if [[ $build == selective ]]; then reuse=adaptive; fi
+        docker run -d -e PRESSJET_RENDER_MODE="$reuse" --name pj-long "${limits[@]}" -p 127.0.0.1:18100:8080 -e PRESSJET_API_KEY \
             -e PRESSJET_WORKERS=1 -e PRESSJET_CACHE_BYTES=0 -e PRESSJET_MAX_PAGES=2000 \
             -e PRESSJET_MAX_NODES=200000 -e PRESSJET_ACCESS_LOG=false \
             -v "$path:/bench/pressjet:ro" python:3.13-slim /bench/pressjet serve
@@ -186,7 +186,7 @@ queues() {
     for mode in all pinned; do
         opts=()
         if [[ $mode == pinned ]]; then opts=(--cpuset-cpus "$cpu"); fi
-        docker run -d -e PRESSJET_EXPERIMENTAL_REUSE --name pj-test-tail --network pj-invoice-bench "${opts[@]}" --cpus=1 --memory 1g \
+        docker run -d -e PRESSJET_RENDER_MODE --name pj-test-tail --network pj-invoice-bench "${opts[@]}" --cpus=1 --memory 1g \
             --memory-swap 1g -e PRESSJET_API_KEY -e PRESSJET_CACHE_BYTES=16777216 -e PRESSJET_WORKERS=2 \
             -e PRESSJET_SHORT_JOB_WAIT_MS=115 -e PRESSJET_ACCESS_LOG=false -e PRESSJET_SERVER_TIMING=1 \
             -v "$bin:/bench/pressjet:ro" python:3.13-slim /bench/pressjet serve
@@ -212,7 +212,7 @@ features() {
     local work="$out/batchfiles"
     mkdir -p "$work"
     trap 'docker rm -f pressjet-report-native pressjet-report-gotenberg >/dev/null 2>&1 || true' EXIT
-    docker run -d -e PRESSJET_EXPERIMENTAL_REUSE --name pressjet-report-native "${limits[@]}" -p 127.0.0.1:18982:8080 -e PRESSJET_API_KEY \
+    docker run -d -e PRESSJET_RENDER_MODE --name pressjet-report-native "${limits[@]}" -p 127.0.0.1:18982:8080 -e PRESSJET_API_KEY \
         -e PRESSJET_CACHE_BYTES=0 -e PRESSJET_WORKERS=1 -e PRESSJET_MAX_NODES=25000 \
         -v "$bin:/bench/pressjet:ro" python:3.13-slim /bench/pressjet serve
     docker run -d --name pressjet-report-gotenberg "${limits[@]}" -p 127.0.0.1:18983:3000 "$got"

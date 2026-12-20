@@ -25,9 +25,9 @@ keys = [{"id": f"gallery{i}", "hash": "sha256:" + hashlib.sha256(token.encode())
 print(json.dumps({"keys": keys}))
 PY
 for build in selective base final final selective base base final selective; do
-    reuse=false
-    if [[ $build == selective ]]; then reuse=true; fi
-    docker run -d -e PRESSJET_EXPERIMENTAL_REUSE="$reuse" --name "$name" --cpus 1 --cpuset-cpus "${BENCH_CPU:-2}" \
+    reuse=legacy
+    if [[ $build == selective ]]; then reuse=adaptive; fi
+    docker run -d -e PRESSJET_RENDER_MODE="$reuse" --name "$name" --cpus 1 --cpuset-cpus "${BENCH_CPU:-2}" \
         --memory 1g --memory-swap 1g -p 127.0.0.1::8080 \
         -e PRESSJET_API_KEYS_FILE=/keys.json -v "$work/keys.json:/keys.json:ro" \
         -e PRESSJET_WORKERS=1 -e PRESSJET_CACHE_BYTES=0 -e PRESSJET_ACCESS_LOG=false \

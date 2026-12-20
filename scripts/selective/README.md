@@ -1,35 +1,25 @@
-# Selective reuse for static GNU workers
+# Adaptive reuse in server workers
 
-See [usage and rollback](USAGE.md) for the opt-in runtime setting.
-The release workflow attaches a separate experimental tarball and checksum to
-the same GitHub release. Standard SDKs, images and installers keep their existing builds.
-
-Run from the repository root on Linux x86-64 with Docker, Python 3, Bash, tar and patch.
+See [usage and rollback](USAGE.md) for the default mode and the legacy setting.
+The standard server uses the [workspace renderer](../../crates/vendor/README.md).
+The helper below builds the same source with static glibc for Linux x86-64
+benchmark comparisons. Run from the repository root with Docker and Python 3.
 
 ```sh
 scripts/selective/build.sh --test
 scripts/selective/build.sh
-python3 scripts/selective/test_mode.py target/selective/pressjet
-scripts/selective/package.sh
-python3 scripts/selective/verify.py target/opt/final target/selective/pressjet --enable target/selective/pressjet
+binary=target/selective/pressjet
+python3 scripts/selective/test_mode.py "$binary" --static-gnu
+python3 scripts/selective/verify.py "$binary" "$binary" --enable "$binary"
 ```
 
-The final command uses the previous static glibc binary as the reference.
-Substitute its path if needed. See the [measurements](../../bench/results/selective-2026-12-20/README.md)
-for the tested binaries and baseline.
-
-The builder applies [a small patch](krilla.patch) to an isolated copy of
-krilla 0.8.2 from the locked Cargo registry. The copy is selected only for
-this build through Cargo's path override. It exposes two points inside the
-renderer that are private upstream. The registry source stays untouched.
-The build-only cfg `pressjet_selective` makes the hooks available. Each worker
-requires `PRESSJET_EXPERIMENTAL_REUSE=true` to activate them.
-Normal Cargo builds and published targets keep the upstream implementation.
-Review the hooks before upgrading krilla.
+The final command compares legacy and default workers byte for byte.
+See the [measurements](../../bench/results/selective-2026-12-20/README.md)
+for earlier binaries and baselines.
 
 ## Memory layout
 
-The experimental binary stores HTML entity names, glyph names and standard
+The server stores HTML entity names, glyph names and standard
 font metrics in sorted read-only arrays. Integer offsets replace per-entry
 pointers that would otherwise require private relocations in each process.
 The lookup uses binary search with full key comparisons. Position-independent
@@ -39,12 +29,11 @@ The [generator](pack_tables.py) verifies source digests before changing private
 copies of hayro-font 0.6.0 and web_atoms 0.3.0. The [standalone check](check_tables.rs)
 compares every mapping with the original Rust literals, including partial HTML
 entity names and reverse glyph mappings. Review both the generated tables and
-their callers before upgrading either crate. Only the experimental archive uses
-these tables, even when runtime reuse is off.
+their callers before upgrading either crate. Both rendering modes use these tables.
 
-With reuse enabled, a single-worker server shares one glibc arena across
+With static glibc and reuse enabled, a single-worker server shares one glibc arena across
 its HTTP threads. Servers with more workers retain glibc's arena policy.
-Workers keep glibc's thread cache disabled. Even one free chunk per size
+Static glibc workers keep glibc's thread cache disabled. Even one free chunk per size
 class raised peak RSS for large invoices in local trials. The renderer's
 reuse budget is independent of the allocator.
 
@@ -83,8 +72,7 @@ and the server settings from [linkage.sh](../../bench/perf/linkage.sh).
 Start a fresh server for each binary and export its PRESSJET_API_KEY to the
 client. Each command below records one run and needs a new output file.
 Use the same server for both loads, then repeat with the other binaries.
-Set `label` to `selective`, `final` or `base`. Pass `-e PRESSJET_EXPERIMENTAL_REUSE=true`
-only to the selective server container.
+Set `label` to `selective`, `final` or `base`. Use `-e PRESSJET_RENDER_MODE=legacy` for the baseline servers.
 
 ```sh
 python3 bench/perf/selective.py record "$container" "$origin" "$dir/$label.jsonl" >>"$dir/http.jsonl"
@@ -92,7 +80,7 @@ python3 bench/perf/selective.py record "$container" "$origin" "$dir/varied-$labe
 python3 bench/perf/allocator.py --passes 3 --out "$dir/workers.json" \
   base=target/opt/base \
   final=target/opt/final@GLIBC_TUNABLES=glibc.malloc.tcache_count=0 \
-  selective=target/selective/pressjet@PRESSJET_EXPERIMENTAL_REUSE=true,GLIBC_TUNABLES=glibc.malloc.tcache_count=0
+  selective=target/selective/pressjet@PRESSJET_RENDER_MODE=adaptive,GLIBC_TUNABLES=glibc.malloc.tcache_count=0
 python3 bench/perf/selective.py check "$dir"
 ```
 

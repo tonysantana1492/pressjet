@@ -11,10 +11,11 @@ import time
 import urllib.request
 
 
-FLAG = "PRESSJET_EXPERIMENTAL_REUSE"
+FLAG = "PRESSJET_RENDER_MODE"
+OLD = "PRESSJET_EXPERIMENTAL_REUSE"
 
 
-def run(binary, value):
+def run(binary, settings, expected):
     env = {k: v for k, v in os.environ.items() if not k.startswith("PRESSJET_")}
     key = "pj_sk_" + secrets.token_hex(24)
     with socket.socket() as sock:
@@ -22,8 +23,7 @@ def run(binary, value):
         port = sock.getsockname()[1]
     env.update(PRESSJET_API_KEY=key, PRESSJET_HOST="127.0.0.1", PRESSJET_PORT=str(port),
                PRESSJET_WORKERS="1", PRESSJET_CACHE_BYTES="0")
-    if value is not None:
-        env[FLAG] = value
+    env.update(settings)
     with tempfile.TemporaryFile() as log:
         process = subprocess.Popen([binary, "serve"], env=env, stderr=log)
         try:
@@ -54,24 +54,30 @@ def run(binary, value):
             if len(children) != 1:
                 raise RuntimeError("expected one live worker")
             entries = Path(f"/proc/{children.pop()}/environ").read_bytes().split(b"\0")
-            if ((FLAG + "=true").encode() in entries) != (value == "true"):
+            if f"{FLAG}={expected}".encode() not in entries:
                 raise RuntimeError("worker activation differs from requested mode")
-            if b"GLIBC_TUNABLES=glibc.malloc.tcache_count=0" not in entries:
+            if "--static-gnu" in sys.argv and b"GLIBC_TUNABLES=glibc.malloc.tcache_count=0" not in entries:
                 raise RuntimeError("worker allocator differs from requested mode")
         finally:
             process.terminate()
             process.wait(timeout=10)
         log.seek(0)
-        if (b"experimental stream and font reuse enabled" in log.read()) != (value == "true"):
+        if f"pressjet: {expected} ".encode() not in log.read():
             raise RuntimeError("incorrect startup message")
         return pdf
 
 
 if __name__ == "__main__":
     binary = sys.argv[1]
-    bad = subprocess.run([binary, "serve"], env={FLAG: "typo"}, capture_output=True, timeout=5)
-    if bad.returncode != 2 or FLAG.encode() not in bad.stderr:
-        raise RuntimeError("invalid value was not rejected")
-    if len({run(binary, mode) for mode in (None, "false", "true")}) != 1:
+    for flag in (FLAG, OLD):
+        bad = subprocess.run([binary, "serve"], env={flag: "typo"}, capture_output=True, timeout=5)
+        if bad.returncode != 2 or flag.encode() not in bad.stderr:
+            raise RuntimeError("invalid value was not rejected")
+    cases = [
+        ({}, "adaptive"), ({FLAG: "adaptive"}, "adaptive"), ({FLAG: "legacy"}, "legacy"),
+        ({OLD: "false"}, "legacy"), ({OLD: "true"}, "adaptive"),
+        ({FLAG: "legacy", OLD: "true"}, "legacy"), ({FLAG: "adaptive", OLD: "false"}, "adaptive"),
+    ]
+    if len({run(binary, settings, expected) for settings, expected in cases}) != 1:
         raise RuntimeError("mode changed PDF output")
-    print("Default, disabled and enabled modes matched. Invalid settings were rejected.")
+    print("Default, explicit and compatibility modes matched. Invalid settings were rejected.")

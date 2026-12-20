@@ -443,7 +443,6 @@ pub fn run(heap_mb: Option<usize>) -> io::Result<()> {
             }
             .map(Output::Bytes)
         };
-        #[cfg(pressjet_selective)]
         let render = || krilla::reuse::render(render);
         let result = pressjet_engine::with_cache_scope(cache_scope, || {
             pressjet_engine::with_verification_scope(verification, render)

@@ -54,7 +54,7 @@ def measure(binary, frames, jobs, cpu):
              "taskset", "-c", str(cpu), binary, "worker", os.environ.get("WORKER_HEAP_MB", "512")],
             stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
             env={"PATH": "/usr/bin:/bin", **{k: v for k, v in os.environ.items()
-                                             if k.startswith("MIMALLOC_") or k in ("GLIBC_TUNABLES", "PRESSJET_EXPERIMENTAL_REUSE")}})
+                                             if k.startswith("MIMALLOC_") or k in ("GLIBC_TUNABLES", "PRESSJET_RENDER_MODE")}})
         data = Path(frames).read_bytes()
 
         def write():

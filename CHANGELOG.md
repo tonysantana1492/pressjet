@@ -6,6 +6,13 @@ All notable changes are listed here. The format follows
 
 ## Unreleased
 
+### Changed
+
+- Server workers now reuse compressed streams and font subsets by default for eligible
+  native requests. Set `PRESSJET_RENDER_MODE=legacy` and restart to disable reuse.
+  Standard builds include compact font and HTML tables in both modes.
+  The separate Linux reuse archive is retired.
+
 ## 0.2.0
 
 This release adds an opt-in Linux x86-64 build and a dedicated-server validation

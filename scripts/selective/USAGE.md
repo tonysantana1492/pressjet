@@ -1,20 +1,20 @@
-# PressJet experimental reuse for Linux x86-64
+# Server rendering modes
 
-This optional static GNU binary ships separately from the standard installers.
-Reuse is disabled by default. For a local trial, generate a disposable API key
-and start a single worker on loopback.
+Servers built from this source use `adaptive` by default. The startup log reports
+the resolved mode. To restore the previous rendering behavior, restart with:
 
-```bash
-export PRESSJET_API_KEY="pj_sk_$(openssl rand -hex 24)"
-export PRESSJET_HOST=127.0.0.1
-export PRESSJET_WORKERS=1
-export PRESSJET_CACHE_BYTES=0
-PRESSJET_EXPERIMENTAL_REUSE=true ./pressjet serve
+```sh
+PRESSJET_RENDER_MODE=legacy ./pressjet serve
 ```
 
-Check stderr for “experimental stream and font reuse enabled”. To turn it off,
-restart without the flag or set it to `false`. A standard binary built from
-this revision rejects `true` at startup. Older releases may ignore the flag.
+Set `PRESSJET_RENDER_MODE=adaptive` or remove both mode variables to enable
+reuse again. For Docker, pass `-e PRESSJET_RENDER_MODE=legacy` when recreating
+the container. The server forwards its mode to every replacement worker.
+
+The standard 0.2.0 binaries predate this setting. When upgrading from the
+optional 0.2.0 archive, remove `PRESSJET_EXPERIMENTAL_REUSE`. Its old values
+`true` and `false` remain aliases for `adaptive` and `legacy` when the new
+variable is absent. Invalid values for the selected setting stop startup.
 
 Eligible native JSON generation jobs below 8192 bytes can reuse compressed
 streams and font subsets within the same API key scope. Workers track recurring streams
@@ -24,9 +24,6 @@ Each worker budgets up to 64 KiB for entries and tracking. Larger or spooled job
 changes clear the cache. This budget excludes allocator overhead and temporary
 rendering buffers. The cache does not store completed PDFs.
 
-The experimental executable also uses compact read-only font and HTML tables.
-Turning off reuse keeps those tables. To restore the original memory layout,
-switch back to the standard binary.
-
-Use test data. Sustained throughput and large-document latency still need
-dedicated-server validation. Keep your existing production binary for rollback.
+Both modes use compact read-only font and HTML tables. Legacy mode disables
+cross-document stream and font reuse. The completed-PDF cache has a separate
+setting, `PRESSJET_CACHE_BYTES`.

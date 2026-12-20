@@ -62,7 +62,7 @@ def main():
                        "-e", "PRESSJET_CACHE_BYTES=0", "-e", "PRESSJET_ACCESS_LOG=false", "-e", "PRESSJET_SERVER_TIMING=1",
                        "-v", f"{binary.resolve(strict=True)}:/bench/pressjet:ro"]
             if environment.get("PRESSJET_BINARY") and binary.resolve() == Path(environment["PRESSJET_BINARY"]).resolve():
-                command += ["-e", "PRESSJET_EXPERIMENTAL_REUSE"]
+                command += ["-e", "PRESSJET_RENDER_MODE"]
             if label == "candidate" and args.candidate_short_wait:
                 command += ["-e", f"PRESSJET_SHORT_JOB_WAIT_MS={args.candidate_short_wait}"]
             if label == "split":

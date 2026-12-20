@@ -27,6 +27,7 @@ RUN set -eu; \
 
 # Dependencies build once and stay cached until a manifest changes.
 COPY Cargo.toml Cargo.lock ./
+COPY crates/vendor crates/vendor
 COPY crates/pressjet-engine/Cargo.toml crates/pressjet-engine/Cargo.toml
 COPY crates/pressjet-html/Cargo.toml crates/pressjet-html/Cargo.toml
 COPY crates/pressjet-pades/Cargo.toml crates/pressjet-pades/Cargo.toml
