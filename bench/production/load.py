@@ -21,9 +21,10 @@ def docker(*args):
 
 
 @contextmanager
-def server(binary, cpus):
+def server(binary, cpus, *, selective=None):
     n = len(cpus)
-    selective = binary.resolve() == Path("target/opt/selective").resolve()
+    if selective is None:
+        selective = binary.resolve() == Path("target/opt/selective").resolve()
     reuse = "true" if selective else "false"
     container = docker("run", "-d", "--cpuset-cpus", ",".join(map(str, cpus)),
                        "--cpus", str(n), "--memory", f"{n}g", "--memory-swap", f"{n}g",
@@ -54,9 +55,19 @@ def server(binary, cpus):
         docker("rm", "-f", container)
 
 
-def memory(group):
+def cpu_usage(group):
+    stats = dict(line.split() for line in (group / "cpu.stat").read_text().splitlines())
+    return int(stats["usage_usec"])
+
+
+def memory(group, peaks):
     stats = dict(line.split() for line in (group / "memory.stat").read_text().splitlines())
-    return int(stats["anon"]), int((group / "memory.current").read_text())
+    # These independent peaks can overlap and need not coincide in time.
+    # memory.current remains the total used by the release gate.
+    for key in ("anon", "file", "kernel", "sock", "slab", "pagetables"):
+        if key in stats:
+            peaks[key] = max(peaks.get(key, 0), int(stats[key]))
+    return int((group / "memory.current").read_text())
 
 
 def clients(engine, cpu, index, varying, counters, stop):
@@ -100,13 +111,14 @@ def sustained(engine, group, n, client_cpus, varying, seconds, path):
             processes.append(proc)
         if stop.wait(5) or not all(counters):
             raise RuntimeError("warm-up failed")
+        prior_cpu = cpu_usage(group)
         previous, started = list(counters), time.monotonic()
         with path.open("x") as stream:
             for i in range(seconds // 5):
-                anon = total = 0
+                peaks = {}
+                total = 0
                 while True:
-                    a, t = memory(group)
-                    anon, total = max(a, anon), max(t, total)
+                    total = max(total, memory(group, peaks))
                     remaining = started + 5 - time.monotonic()
                     if remaining <= 0:
                         break
@@ -117,10 +129,12 @@ def sustained(engine, group, n, client_cpus, varying, seconds, path):
                     raise RuntimeError("load generator exited")
                 elapsed = now - started
                 done = sum(current) - sum(previous)
+                cpu = cpu_usage(group)
                 print(json.dumps(dict(window=i+1, elapsed=elapsed, completed=done, pdf_s=done/elapsed,
-                                      anon_bytes=anon, current_bytes=total, load1=os.getloadavg()[0])),
+                                      anon_bytes=peaks["anon"], current_bytes=total, load1=os.getloadavg()[0],
+                                      cpu_usec=cpu - prior_cpu, memory_peaks=peaks)),
                       file=stream, flush=True)
-                previous, started = current, now
+                previous, started, prior_cpu = current, now, cpu
     finally:
         stop.set()
         for proc in processes:

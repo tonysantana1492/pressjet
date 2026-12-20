@@ -17,10 +17,16 @@ restart without the flag or set it to `false`. A standard binary built from
 this revision rejects `true` at startup. Older releases may ignore the flag.
 
 Eligible native JSON generation jobs below 8192 bytes can reuse compressed
-streams and font subsets within the same API key scope. Each worker accounts
-for up to 64 KiB of entries. Larger or spooled jobs, other operations and scope
+streams and font subsets within the same API key scope. Workers track recurring streams
+and font subsets separately. A first occurrence records a fingerprint.
+Repeated use across documents can admit an entry for later exact matches.
+Each worker budgets up to 64 KiB for entries and tracking. Larger or spooled jobs, other operations and scope
 changes clear the cache. This budget excludes allocator overhead and temporary
 rendering buffers. The cache does not store completed PDFs.
+
+The experimental executable also uses compact read-only font and HTML tables.
+Turning off reuse keeps those tables. To restore the original memory layout,
+switch back to the standard binary.
 
 Use test data. Sustained throughput and large-document latency still need
 dedicated-server validation. Keep your existing production binary for rollback.

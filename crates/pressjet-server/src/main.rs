@@ -1043,6 +1043,17 @@ fn serve_from_environment() -> i32 {
         Authentication::Disabled { .. } | Authentication::Tenancy { .. } => KeyRing::default(),
     };
 
+    // With a single rendering worker, keeping a heap per HTTP thread costs
+    // more than sharing one arena. Leave parallel servers unconstrained.
+    #[cfg(all(pressjet_selective, target_env = "gnu", target_feature = "crt-static"))]
+    if config.workers == 1 && REUSE_ENABLED.get() == Some(&true) {
+        // SAFETY: glibc locks allocator configuration. Set it before Tokio starts.
+        #[allow(unsafe_code)]
+        unsafe {
+            libc::mallopt(libc::M_ARENA_MAX, 1);
+        }
+    }
+
     let runtime = tokio::runtime::Builder::new_multi_thread()
         .worker_threads(2)
         .enable_all()

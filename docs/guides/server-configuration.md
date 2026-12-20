@@ -30,7 +30,7 @@ reports the variable name.
 | Variable | Default | Meaning |
 | --- | --- | --- |
 | `PRESSJET_WORKERS` | CPU count | Worker processes, one job each at a time. |
-| `PRESSJET_EXPERIMENTAL_REUSE` | `false` | Only the experimental Linux x86-64 archive accepts `true`. It allows each worker to reuse up to 64 KiB of compressed streams and font subsets for direct native requests below 8192 bytes. Scope changes and ineligible requests clear retained entries. Restart with `false` to disable it. |
+| `PRESSJET_EXPERIMENTAL_REUSE` | `false` | Only the experimental Linux x86-64 archive accepts `true`. For direct native requests below 8192 bytes, workers automatically track recurring streams and font subsets separately within a 64 KiB budget per worker. Scope changes and ineligible requests clear retained entries. Restart with `false` to disable it. |
 | `PRESSJET_SHORT_JOB_WAIT_MS` | `0` | With at least two workers, a positive value reserves one worker for small jobs whose queue wait reaches this age in milliseconds. Zero enables the regular FIFO pool for all workers. |
 | `PRESSJET_MAX_QUEUE` | `32` | Requests that may wait for a worker before new ones get `503 server_busy`. |
 | `PRESSJET_MAX_CONCURRENT_PER_KEY` | with several keys, `PRESSJET_MAX_RUNNING_PER_KEY` + a quarter of `PRESSJET_MAX_QUEUE` (at least 1); with one key or `PRESSJET_AUTH=disabled`, half of workers + queue | Requests one key may have in progress at once (1–8192), from arrival until its client has the answer, so one caller cannot take every slot. Beyond it the key gets `429 rate_limited`. A value set here applies however many keys there are; a key's `maxConcurrent` overrides it. |

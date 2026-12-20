@@ -56,6 +56,8 @@ def run(binary, value):
             entries = Path(f"/proc/{children.pop()}/environ").read_bytes().split(b"\0")
             if ((FLAG + "=true").encode() in entries) != (value == "true"):
                 raise RuntimeError("worker activation differs from requested mode")
+            if b"GLIBC_TUNABLES=glibc.malloc.tcache_count=0" not in entries:
+                raise RuntimeError("worker allocator differs from requested mode")
         finally:
             process.terminate()
             process.wait(timeout=10)

@@ -31,11 +31,20 @@ if [[ ${1-} == --test ]]; then
     sed -i '/^\[dev-dependencies.parley\]/,+1d' "$stage/Cargo.toml"
 fi
 docker cp "$stage" "$container:/renderer"
+# Private path overrides keep the locked registry and standard releases unchanged.
+mkdir "$stage/tables"
+docker exec "$container" sh -ec 'cd /cargo/registry/src/index.crates.io-* && tar cf - hayro-font-0.6.0 web_atoms-0.3.0' |
+    tar xf - -C "$stage/tables"
+python3 scripts/selective/pack_tables.py "$stage/tables"
+cp scripts/selective/check_tables.rs "$stage/tables/"
+docker cp "$stage/tables" "$container:/tables"
+docker exec "$container" rustc --edition 2024 /tables/check_tables.rs -o /tmp/check_tables
+docker exec "$container" /tmp/check_tables
 if [[ ${1-} == --test ]]; then
     docker exec -w /renderer -e TEST_FONT=/app/crates/pressjet-engine/fonts/Archivo_400Regular.ttf \
         "$container" cargo test --lib --no-default-features --features raster-images reuse::tests
 else
-    docker exec "$container" cargo rustc --config 'paths=["/renderer"]' --release --locked \
+    docker exec "$container" cargo rustc --config 'paths=["/renderer","/tables/hayro-font-0.6.0","/tables/web_atoms-0.3.0"]' --release --locked \
         -p pressjet-server --bin pressjet --target "$target" -- --cfg pressjet_selective -C target-feature=+crt-static
     mkdir -p target/selective
     docker cp "$container:/target/$target/release/pressjet" target/selective/pressjet

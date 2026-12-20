@@ -12,17 +12,29 @@ from bench import request_for
 from worker_frames import LIMITS, frame
 
 
+def native_frame(body, scope):
+    header = struct.pack("<BQQQQB8s8sI", 1, *LIMITS, 0, bytes(8),
+                         scope.to_bytes(8, "little"), len(body))
+    return header + body + bytes(5)
+
+
 def jobs():
     for scope in (1, 1, 2, 1):
         for index in range(24):
             body = request_for("pressjet", 1 + index % 4, "")[1]
             if index in (12, 13, 14):
                 body = body.ljust(8192 + index - 13)
-            header = struct.pack("<BQQQQB8s8sI", 1, *LIMITS, 0, bytes(8),
-                                 scope.to_bytes(8, "little"), len(body))
-            yield header + body + bytes(5)
+            yield native_frame(body, scope)
         for case in ("invoice-30", "report-12", "html-invoice-1", "invoice-logo-png", "invoice-1650"):
             yield frame(case)
+
+    # Alternate recurring and changing content in one scope, long enough for
+    # admission, expiry, and re-admission. Each request has its own title.
+    for index in range(500):
+        body = request_for("pressjet", 1, "")[1]
+        if (index // 50) % 2:
+            body = body.replace(b"Item 0001:", f"Item {index:04d}:".encode())
+        yield native_frame(body, 3)
 
 
 def render(binary, frames, enabled=False):

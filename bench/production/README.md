@@ -34,6 +34,13 @@ its data. Checksums detect accidental changes and do not authenticate the manife
 metrics. A driver that exits early on a fidelity error leaves the suite incomplete
 and blocks approval. An incomplete run takes precedence over failed thresholds.
 
+Each HTTP window records cgroup CPU time in microseconds and independent
+sampled peaks for anonymous, file, kernel, socket, slab and page-table memory
+when exposed by the host. Divide `cpu_usec` by `completed` to estimate CPU
+time per PDF. Components overlap and peaks may occur at different times.
+Use `current_bytes` for total charged memory. The gate still evaluates both
+total and anonymous memory against musl.
+
 ## Server setup
 
 Use a dedicated Linux x86-64 host with cgroup v2, at least nine physical cores visible

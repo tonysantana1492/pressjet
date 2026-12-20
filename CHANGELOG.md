@@ -12,6 +12,10 @@ All notable changes are listed here. The format follows
   static GNU worker with bounded reuse of compressed streams and font subsets.
 - An optional Linux x86-64 archive in the GitHub release includes the experimental
   worker. Set `PRESSJET_EXPERIMENTAL_REUSE=true` to enable reuse. It defaults to off.
+  Workers track recurring streams and font subsets independently and skip
+  storing one-off outputs unless their fingerprints collide.
+  The experimental binary uses compact font and HTML lookup tables to reduce
+  private memory across server and worker processes.
 
 ### Changed
 

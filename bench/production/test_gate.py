@@ -6,6 +6,7 @@ import tempfile
 import unittest
 
 from gate import BUILDS, Gate, windows
+from load import cpu_usage, memory
 from validate import report
 
 
@@ -20,6 +21,20 @@ class Tests(unittest.TestCase):
             rows = [dict(window=i+1, elapsed=5, completed=n, anon_bytes=100, current_bytes=110)
                     for i, n in enumerate(values)]
             (self.path / f"variable-1-{name}.jsonl").write_text("".join(json.dumps(r) + "\n" for r in rows))
+
+    def test_component_peaks_do_not_replace_charged_memory(self):
+        (self.path / "cpu.stat").write_text("usage_usec 3456\nuser_usec 3000\n")
+        self.assertEqual(cpu_usage(self.path), 3456)
+        stats = self.path / "memory.stat"
+        current = self.path / "memory.current"
+        peaks = {}
+        stats.write_text("anon 100\nfile 10\nkernel 30\nslab 20\n")
+        current.write_text("150\n")
+        self.assertEqual(memory(self.path, peaks), 150)
+        stats.write_text("anon 80\nfile 30\nkernel 32\nslab 15\n")
+        current.write_text("145\n")
+        self.assertEqual(memory(self.path, peaks), 145)
+        self.assertEqual(peaks, {"anon": 100, "file": 30, "kernel": 32, "slab": 20})
 
     def test_all_intervals(self):
         self.samples([4500, 6000, 4499])
