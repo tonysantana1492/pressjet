@@ -61,7 +61,7 @@ def image_args():
 def start():
     subprocess.run(["docker", "rm", "-f", NAME], capture_output=True)
     subprocess.check_call(["docker", "run", "-d", "--name", NAME, "--cpus=1", "-p", f"127.0.0.1:{PORT}:8080",
-        "-e", f"PRESSJET_API_KEY={KEY}", "-e", "PRESSJET_MAX_PAGES=2000", "-e", "PRESSJET_MAX_PIXELS=200000000",
+        "-e", "PRESSJET_EXPERIMENTAL_REUSE", "-e", f"PRESSJET_API_KEY={KEY}", "-e", "PRESSJET_MAX_PAGES=2000", "-e", "PRESSJET_MAX_PIXELS=200000000",
         "-e", "PRESSJET_MAX_NODES=500000", "-e", f"PRESSJET_MAX_REQUEST_BYTES={256*2**20}",
         "-e", f"PRESSJET_MAX_RESPONSE_BYTES={512*2**20}", "-e", "PRESSJET_WORKER_HEAP_MB=8192",
         "-e", "PRESSJET_TIMEOUT_MS=300000", "-e", "PRESSJET_CACHE_BYTES=0", *image_args()], stdout=subprocess.DEVNULL)

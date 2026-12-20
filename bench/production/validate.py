@@ -56,6 +56,8 @@ def preflight(smoke):
         hashes[b] = digest(path)
     require(len(set(hashes.values())) == 3, "expected three distinct binaries")
     docker("image", "inspect", "python:3.13-slim")
+    with server(BIN / "selective", [int(os.environ["BENCH_CPU"])]):
+        pass
     if not smoke:
         subprocess.run(["bash", SUITE, "preflight"], check=True)
     return hashes

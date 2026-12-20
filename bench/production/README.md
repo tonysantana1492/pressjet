@@ -46,6 +46,9 @@ cores for servers and the others for clients. Reserve sibling threads and keep t
 host idle externally. CPU affinity does not prevent other processes from using a core.
 Provide enough client cores to avoid client saturation at 64 concurrent requests.
 
+Install the new experimental binary as `target/opt/selective`. Preflight starts
+a local candidate container and checks its startup confirmation. The runner passes
+`PRESSJET_EXPERIMENTAL_REUSE=true` only to the experimental build.
 Prepare the actual binaries under test. All are Linux executables.
 
 | Path | Build |

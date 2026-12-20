@@ -359,7 +359,7 @@ pub fn read_job(source: &mut impl Read) -> io::Result<Option<Job>> {
     // Drop the prior working set before allocating the next body. Only small, direct
     // native documents can use it. A spooled frame holds a path, not the document.
     #[cfg(pressjet_selective)]
-    {
+    if crate::REUSE_ENABLED.get() == Some(&true) {
         let eligible = code[0] == Operation::Generate as u8 && !spooled && length < 8 * 1024;
         krilla::reuse::prepare(eligible.then_some(cache_scope));
     }

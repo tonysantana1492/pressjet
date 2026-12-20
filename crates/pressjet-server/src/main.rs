@@ -159,9 +159,39 @@ PRESSJET_REDACTION_TIMEOUT_MS (default 30000, range 100 to 600000).
 
 Documentation: https://pressjet.dev/docs/ (CLI reference: https://pressjet.dev/docs/cli/)";
 
+const REUSE_FLAG: &str = "PRESSJET_EXPERIMENTAL_REUSE";
+
+#[cfg(pressjet_selective)]
+static REUSE_ENABLED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+
+fn configure_reuse(server: bool) -> Result<(), String> {
+    let enabled = match std::env::var(REUSE_FLAG).as_deref() {
+        Ok("true") => true,
+        Ok("false") | Err(std::env::VarError::NotPresent) => false,
+        _ => return Err(format!("{REUSE_FLAG} must be true or false")),
+    };
+    if enabled && !cfg!(pressjet_selective) {
+        return Err(format!("{REUSE_FLAG} requires the experimental Linux x86-64 binary"));
+    }
+    #[cfg(pressjet_selective)]
+    REUSE_ENABLED.get_or_init(|| enabled);
+    if enabled && server {
+        eprintln!("pressjet: experimental stream and font reuse enabled (64 KiB per worker)");
+    }
+    Ok(())
+}
+
 fn main() {
     let arguments: Vec<String> = std::env::args().skip(1).collect();
     let words: Vec<&str> = arguments.iter().map(String::as_str).collect();
+
+    let server = matches!(words.as_slice(), [] | ["serve"]);
+    if (server || matches!(words.as_slice(), ["worker", ..]))
+        && let Err(reason) = configure_reuse(server)
+    {
+        eprintln!("pressjet: {reason}");
+        std::process::exit(2);
+    }
 
     // Every mode that renders, and the server that starts the workers, reads the deployment's fonts.
     let renders = !matches!(

@@ -10,7 +10,8 @@ All notable changes are listed here. The format follows
 
 - A dedicated-server benchmark runner compares musl, static GNU and an experimental
   static GNU worker with bounded reuse of compressed streams and font subsets.
-  Selective reuse requires a separate build and remains disabled in release packages.
+- An optional Linux x86-64 archive in the GitHub release includes the experimental
+  worker. Set `PRESSJET_EXPERIMENTAL_REUSE=true` to enable reuse. It defaults to off.
 
 ### Changed
 

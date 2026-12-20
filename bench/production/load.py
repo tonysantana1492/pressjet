@@ -23,9 +23,12 @@ def docker(*args):
 @contextmanager
 def server(binary, cpus):
     n = len(cpus)
+    selective = binary.resolve() == Path("target/opt/selective").resolve()
+    reuse = "true" if selective else "false"
     container = docker("run", "-d", "--cpuset-cpus", ",".join(map(str, cpus)),
                        "--cpus", str(n), "--memory", f"{n}g", "--memory-swap", f"{n}g",
                        "-p", "127.0.0.1::8080", "-e", "PRESSJET_API_KEY",
+                       "-e", f"PRESSJET_EXPERIMENTAL_REUSE={reuse}",
                        "-e", f"PRESSJET_WORKERS={n}", "-e", "PRESSJET_CACHE_BYTES=0",
                        "-e", "PRESSJET_ACCESS_LOG=false", "-v", f"{binary.resolve()}:/pressjet:ro",
                        "python:3.13-slim", "/pressjet", "serve")
@@ -40,6 +43,10 @@ def server(binary, cpus):
                 time.sleep(.1)
         else:
             raise RuntimeError("server did not become healthy")
+        if selective:
+            logs = subprocess.check_output(["docker", "logs", container], stderr=subprocess.STDOUT, timeout=10)
+            if b"experimental stream and font reuse enabled" not in logs:
+                raise RuntimeError("candidate did not confirm selective reuse at startup")
         pid = docker("inspect", "-f", "{{.State.Pid}}", container)
         path = Path(f"/proc/{pid}/cgroup").read_text().strip().split("0::/")[1]
         yield bench.Engine("pressjet", url, os.environ["PRESSJET_API_KEY"], container), Path("/sys/fs/cgroup") / path

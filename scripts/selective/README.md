@@ -1,11 +1,17 @@
 # Selective reuse for static GNU workers
 
+See [usage and rollback](USAGE.md) for the opt-in runtime setting.
+The release workflow attaches a separate experimental tarball and checksum to
+the same GitHub release. Standard SDKs, images and installers keep their existing builds.
+
 Run from the repository root on Linux x86-64 with Docker, Bash, tar and patch.
 
 ```sh
 scripts/selective/build.sh --test
 scripts/selective/build.sh
-python3 scripts/selective/verify.py target/opt/final target/selective/pressjet
+python3 scripts/selective/test_mode.py target/selective/pressjet
+scripts/selective/package.sh
+python3 scripts/selective/verify.py target/opt/final target/selective/pressjet --enable target/selective/pressjet
 ```
 
 The final command uses the previous static glibc binary as the reference.
@@ -16,7 +22,8 @@ The builder applies [a small patch](krilla.patch) to an isolated copy of
 krilla 0.8.2 from the locked Cargo registry. The copy is selected only for
 this build through Cargo's path override. It exposes two points inside the
 renderer that are private upstream. The registry source stays untouched.
-The server activates the hooks with the build-only cfg `pressjet_selective`.
+The build-only cfg `pressjet_selective` makes the hooks available. Each worker
+requires `PRESSJET_EXPERIMENTAL_REUSE=true` to activate them.
 Normal Cargo builds and published targets keep the upstream implementation.
 Review the hooks before upgrading krilla.
 
@@ -46,7 +53,8 @@ and the server settings from [linkage.sh](../../bench/perf/linkage.sh).
 Start a fresh server for each binary and export its PRESSJET_API_KEY to the
 client. Each command below records one run and needs a new output file.
 Use the same server for both loads, then repeat with the other binaries.
-Set `label` to `selective`, `final` or `base`.
+Set `label` to `selective`, `final` or `base`. Pass `-e PRESSJET_EXPERIMENTAL_REUSE=true`
+only to the selective server container.
 
 ```sh
 python3 bench/perf/selective.py record "$container" "$origin" "$dir/$label.jsonl" >>"$dir/http.jsonl"
@@ -54,7 +62,7 @@ python3 bench/perf/selective.py record "$container" "$origin" "$dir/varied-$labe
 python3 bench/perf/allocator.py --passes 3 --out "$dir/workers.json" \
   base=target/opt/base \
   final=target/opt/final@GLIBC_TUNABLES=glibc.malloc.tcache_count=0 \
-  selective=target/selective/pressjet@GLIBC_TUNABLES=glibc.malloc.tcache_count=0
+  selective=target/selective/pressjet@PRESSJET_EXPERIMENTAL_REUSE=true,GLIBC_TUNABLES=glibc.malloc.tcache_count=0
 python3 bench/perf/selective.py check "$dir"
 ```
 
