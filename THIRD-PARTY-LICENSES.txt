@@ -4270,6 +4270,7 @@ limitations under the License.
 Apache License 2.0 (Apache-2.0)
 
 Used by:
+  - web_atoms 0.3.0 <https://github.com/servo/html5ever>
   - arrayvec 0.7.8 <https://github.com/bluss/arrayvec>
   - asn1-rs-derive 0.6.0 <https://github.com/rusticata/asn1-rs.git>
   - asn1-rs 0.7.2 <https://github.com/rusticata/asn1-rs.git>
@@ -4343,7 +4344,6 @@ Used by:
   - wasm-bindgen-macro 0.2.130 <https://github.com/wasm-bindgen/wasm-bindgen/tree/master/crates/macro>
   - wasm-bindgen-shared 0.2.130 <https://github.com/wasm-bindgen/wasm-bindgen/tree/master/crates/shared>
   - wasm-bindgen 0.2.130 <https://github.com/wasm-bindgen/wasm-bindgen>
-  - web_atoms 0.3.0 <https://github.com/servo/html5ever>
   - wit-bindgen 0.57.1 <https://github.com/bytecodealliance/wit-bindgen>
   - x509-parser 0.18.1 <https://github.com/rusticata/x509-parser.git>
   - xml5ever 0.40.0 <https://github.com/servo/html5ever>
@@ -6491,6 +6491,8 @@ limitations under the License.
 Apache License 2.0 (Apache-2.0)
 
 Used by:
+  - hayro-font 0.6.0 <https://github.com/LaurenzV/hayro>
+  - krilla 0.8.2 <https://github.com/LaurenzV/krilla>
   - ab_glyph_rasterizer 0.1.10 <https://github.com/alexheretic/ab-glyph>
   - asn1-rs-impl 0.2.0 <https://github.com/rusticata/asn1-rs.git>
   - async-trait 0.1.92 <https://github.com/dtolnay/async-trait>
@@ -6506,7 +6508,6 @@ Used by:
   - guillotiere 0.7.0 <https://github.com/nical/guillotiere>
   - hayro-ccitt 0.6.0 <https://github.com/LaurenzV/hayro>
   - hayro-cmap 0.1.2 <https://github.com/LaurenzV/hayro>
-  - hayro-font 0.6.0 <https://github.com/LaurenzV/hayro>
   - hayro-interpret 0.10.0 <https://github.com/LaurenzV/hayro>
   - hayro-jbig2 0.5.0 <https://github.com/LaurenzV/hayro>
   - hayro-jpeg2000 0.6.0 <https://github.com/LaurenzV/hayro>
@@ -6517,7 +6518,6 @@ Used by:
   - image-webp 0.2.4 <https://github.com/image-rs/image-webp>
   - image 0.25.10 <https://github.com/image-rs/image>
   - itoa 1.0.19 <https://github.com/dtolnay/itoa>
-  - krilla 0.8.2 <https://github.com/LaurenzV/krilla>
   - libc 0.2.191 <https://github.com/rust-lang/libc>
   - linebender_resource_handle 0.1.1 <https://github.com/linebender/raw_resource_handle>
   - miniz_oxide 0.8.9 <https://github.com/Frommi/miniz_oxide/tree/master/miniz_oxide>

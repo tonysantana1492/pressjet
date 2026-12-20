@@ -166,7 +166,7 @@ const RENDER_MODE: &str = "PRESSJET_RENDER_MODE";
 const OLD_REUSE_FLAG: &str = "PRESSJET_EXPERIMENTAL_REUSE";
 static REUSE_ENABLED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
 
-fn configure_reuse(server: bool) -> Result<(), String> {
+fn configure_reuse() -> Result<(), String> {
     let enabled = match std::env::var(RENDER_MODE).as_deref() {
         Ok("adaptive") => true,
         Ok("legacy") => false,
@@ -178,13 +178,6 @@ fn configure_reuse(server: bool) -> Result<(), String> {
         _ => return Err(format!("{RENDER_MODE} must be adaptive or legacy")),
     };
     REUSE_ENABLED.get_or_init(|| enabled);
-    if server {
-        if enabled {
-            eprintln!("pressjet: adaptive stream and font reuse enabled (64 KiB per worker)");
-        } else {
-            eprintln!("pressjet: legacy rendering (stream and font reuse disabled)");
-        }
-    }
     Ok(())
 }
 
@@ -194,7 +187,7 @@ fn main() {
 
     let server = matches!(words.as_slice(), [] | ["serve"]);
     if (server || matches!(words.as_slice(), ["worker", ..]))
-        && let Err(reason) = configure_reuse(server)
+        && let Err(reason) = configure_reuse()
     {
         eprintln!("pressjet: {reason}");
         std::process::exit(2);
@@ -1195,6 +1188,13 @@ async fn serve(config: Arc<Config>, keys: KeyRing) -> std::io::Result<()> {
         listener.local_addr()?,
         config.workers
     );
+
+    // Clients discover the bound address from the first line of stderr.
+    if REUSE_ENABLED.get() == Some(&true) {
+        eprintln!("pressjet: adaptive stream and font reuse enabled (64 KiB per worker)");
+    } else {
+        eprintln!("pressjet: legacy rendering (stream and font reuse disabled)");
+    }
 
     let limits = listener::Limits {
         maximum_connections: config.maximum_connections,

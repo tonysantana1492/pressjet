@@ -732,11 +732,7 @@ impl Worker {
         command.arg("worker").arg(heap_mb.to_string()).env_clear();
         // The child starts with an empty environment. Forward the resolved mode
         // explicitly so a restarted legacy worker cannot revert to the default.
-        let mode = if crate::REUSE_ENABLED.get() == Some(&false) {
-            "legacy"
-        } else {
-            "adaptive"
-        };
+        let mode = if crate::REUSE_ENABLED.get() == Some(&false) { "legacy" } else { "adaptive" };
         command.env(crate::RENDER_MODE, mode);
         // Keep free chunks available for coalescing in the single-job worker.
         // The HTTP process keeps its own allocator settings.
