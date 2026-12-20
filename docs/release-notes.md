@@ -9,15 +9,25 @@ updates ship separately. Pin deployments and SDKs to an artifact version.
 
 | Channel | Availability | Installation or evidence |
 | --- | --- | --- |
-| GitHub binary and SDK archives, skill ZIP and release OCI image | 0.1.1 | [Release assets](https://github.com/tonysantana1492/pressjet/releases/tag/v0.1.1) · [Install](beta.md) |
-| npm `pressjet` | `0.1.1` (`latest` tag), with native packages for Linux glibc, Linux musl and macOS | `npm install pressjet@0.1.1`. [Registry metadata](https://registry.npmjs.org/pressjet) |
-| npm `@pressjet/wasm` | `0.1.1` (`latest` tag) | `npm install @pressjet/wasm@0.1.1`. [Registry metadata](https://registry.npmjs.org/@pressjet%2fwasm) |
-| PyPI | `0.1.1` | `python -m pip install pressjet==0.1.1`. [Files and provenance](https://pypi.org/project/pressjet/0.1.1/) |
-| Go | `sdks/go/v0.1.1` | [Module proxy metadata](https://proxy.golang.org/github.com/tonysantana1492/pressjet/sdks/go/@v/v0.1.1.info) · [Install](beta.md#choose-an-sdk) |
-| PHP | 0.1.1 ZIP through GitHub Releases | Use the Composer path repository in the [install guide](beta.md#choose-an-sdk). |
-| crates.io | `pressjet`, `pressjet-engine`, `pressjet-html` and `pressjet-pades` at `0.1.1` | [Rust facade](https://docs.rs/pressjet/0.1.1/pressjet/) · [Engine](https://docs.rs/pressjet-engine/0.1.1/pressjet_engine/) · [HTML](https://docs.rs/pressjet-html/0.1.1/pressjet_html/) · [PAdES](https://docs.rs/pressjet-pades/0.1.1/pressjet_pades/) · [Rust guide](guides/rust.md) |
+| GitHub binary and SDK archives, skill ZIP and release OCI image | 0.2.0 | [Release assets](https://github.com/tonysantana1492/pressjet/releases/tag/v0.2.0) · [Install](beta.md) |
+| npm `pressjet` | `0.2.0` (`latest` tag), with native packages for Linux glibc, Linux musl and macOS | `npm install pressjet@0.2.0`. [Registry metadata](https://registry.npmjs.org/pressjet) |
+| npm `@pressjet/wasm` | `0.2.0` (`latest` tag) | `npm install @pressjet/wasm@0.2.0`. [Registry metadata](https://registry.npmjs.org/@pressjet%2fwasm) |
+| PyPI | `0.2.0` | `python -m pip install pressjet==0.2.0`. [Files and provenance](https://pypi.org/project/pressjet/0.2.0/) |
+| Go | `sdks/go/v0.2.0` | [Module proxy metadata](https://proxy.golang.org/github.com/tonysantana1492/pressjet/sdks/go/@v/v0.2.0.info) · [Install](beta.md#choose-an-sdk) |
+| PHP | 0.2.0 ZIP through GitHub Releases | Use the Composer path repository in the [install guide](beta.md#choose-an-sdk). |
+| crates.io | `pressjet`, `pressjet-engine`, `pressjet-html` and `pressjet-pades` at `0.2.0` | [Rust facade](https://docs.rs/pressjet/0.2.0/pressjet/) · [Engine](https://docs.rs/pressjet-engine/0.2.0/pressjet_engine/) · [HTML](https://docs.rs/pressjet-html/0.2.0/pressjet_html/) · [PAdES](https://docs.rs/pressjet-pades/0.2.0/pressjet_pades/) · [Rust guide](guides/rust.md) |
 | MCP Registry | `dev.pressjet/pressjet` | [Registry record](https://registry.modelcontextprotocol.io/v0.1/servers?search=dev.pressjet%2Fpressjet) |
 | `main` | Source build | [Rust build](guides/rust.md) · [Deployment](self-hosting.md) · [Capability catalog](capabilities.md) |
+
+## 0.2.0
+
+Static glibc workers now return unused memory after large or spooled jobs.
+Standard installations keep the existing rendering behavior.
+
+To test reuse of compressed streams and font subsets, download the experimental
+Linux x86-64 archive and set `PRESSJET_EXPERIMENTAL_REUSE=true`. Reuse is off by
+default. See [server configuration](guides/server-configuration.md) for the request
+size and memory limits and the [changelog](changelog.md#020) for the full list of changes.
 
 ## Beta 12 { #pressjet-beta-12 }
 
