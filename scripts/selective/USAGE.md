@@ -1,6 +1,6 @@
 # Server rendering modes
 
-Servers built from this source use `adaptive` by default. The startup log reports
+PressJet servers use `adaptive` by default. The startup log reports
 the resolved mode. To restore the previous rendering behavior, restart with:
 
 ```sh

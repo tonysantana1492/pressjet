@@ -30,8 +30,8 @@ reports the variable name.
 | Variable | Default | Meaning |
 | --- | --- | --- |
 | `PRESSJET_WORKERS` | CPU count | Worker processes, one job each at a time. |
-| `PRESSJET_RENDER_MODE` | `adaptive` | Source builds after 0.2.0 reuse compressed streams and font subsets for direct native requests below 8192 bytes. The budget is 64 KiB per worker. Scope changes and ineligible requests clear retained entries. Set `legacy` and restart to disable reuse. |
-| `PRESSJET_EXPERIMENTAL_REUSE` | unset | Compatibility setting for the optional 0.2.0 archive. New source builds honor `false` as `legacy` and `true` as `adaptive` only when `PRESSJET_RENDER_MODE` is unset. |
+| `PRESSJET_RENDER_MODE` | `adaptive` | Workers reuse compressed streams and font subsets for direct native requests below 8192 bytes. The budget is 64 KiB per worker. Scope changes and ineligible requests clear retained entries. Set `legacy` and restart to disable reuse. |
+| `PRESSJET_EXPERIMENTAL_REUSE` | unset | Compatibility setting for upgrades from the optional reuse archive. Workers honor `false` as `legacy` and `true` as `adaptive` only when `PRESSJET_RENDER_MODE` is unset. |
 | `PRESSJET_SHORT_JOB_WAIT_MS` | `0` | With at least two workers, a positive value reserves one worker for small jobs whose queue wait reaches this age in milliseconds. Zero enables the regular FIFO pool for all workers. |
 | `PRESSJET_MAX_QUEUE` | `32` | Requests that may wait for a worker before new ones get `503 server_busy`. |
 | `PRESSJET_MAX_CONCURRENT_PER_KEY` | with several keys, `PRESSJET_MAX_RUNNING_PER_KEY` + a quarter of `PRESSJET_MAX_QUEUE` (at least 1); with one key or `PRESSJET_AUTH=disabled`, half of workers + queue | Requests one key may have in progress at once (1–8192), from arrival until its client has the answer, so one caller cannot take every slot. Beyond it the key gets `429 rate_limited`. A value set here applies however many keys there are; a key's `maxConcurrent` overrides it. |
