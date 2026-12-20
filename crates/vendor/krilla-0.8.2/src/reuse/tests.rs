@@ -100,7 +100,7 @@ fn charges_keys_and_values_and_evicts_the_least_recently_used() {
 
 #[test]
 fn reuse_requires_same_face_and_same_glyph_order() {
-    let bytes = include_bytes!(env!("TEST_FONT")).as_slice();
+    let bytes = include_bytes!("../../../../pressjet-engine/fonts/Archivo_400Regular.ttf").as_slice();
     let face = Font::new(bytes.into(), 0).unwrap();
     let other = Font::new(bytes.into(), 0).unwrap();
     let map = GlyphRemapper::new_from_glyphs(&[1, 2]);

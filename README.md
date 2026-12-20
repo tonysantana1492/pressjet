@@ -106,6 +106,10 @@ records each acceptance. (Signed here with the repository's throwaway test certi
 
 ## Generate a PDF
 
+**Building from source?** Server workers use adaptive compression and font reuse by
+default. To disable reuse, set `PRESSJET_RENDER_MODE=legacy` and restart the server.
+See [rendering modes](scripts/selective/USAGE.md) for eligibility and upgrade details.
+
 Start the 0.2.0 server with Docker:
 
 ```sh

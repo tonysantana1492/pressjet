@@ -24,7 +24,7 @@ x-pressjet: &pressjet
     - ${PRESSJET_KEYS_FILE:?Set PRESSJET_KEYS_FILE}:/etc/pressjet/keys.json:ro
     - ${PRESSJET_TEMPLATES:?Set PRESSJET_TEMPLATES}:/srv/templates:ro
   environment: &pressjet-environment
-    PRESSJET_EXPERIMENTAL_REUSE: "${PRESSJET_EXPERIMENTAL_REUSE:-false}"
+    PRESSJET_RENDER_MODE: "${PRESSJET_RENDER_MODE:-adaptive}"
     PRESSJET_PORT: "8080"
     PRESSJET_API_KEYS_FILE: /etc/pressjet/keys.json
     PRESSJET_JOBS_DATABASE_URL: "host=/var/run/postgresql user=pressjet dbname=pressjet_jobs password=${PRESSJET_POSTGRES_PASSWORD:?Set PRESSJET_POSTGRES_PASSWORD}"

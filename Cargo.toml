@@ -1,5 +1,6 @@
 [workspace]
 resolver = "2"
+exclude = ["crates/vendor/krilla-0.8.2", "crates/vendor/hayro-font-0.6.0", "crates/vendor/web_atoms-0.3.0"]
 members = ["crates/pressjet-engine", "crates/pressjet-pades", "crates/pressjet-html", "crates/pressjet-server", "crates/pressjet", "crates/pressjet-wasm"]
 
 [workspace.package]
@@ -26,7 +27,6 @@ lopdf = { version = "0.48", default-features = false }
 
 [workspace.lints.rust]
 unsafe_code = "deny"
-unexpected_cfgs = { level = "warn", check-cfg = ['cfg(pressjet_selective)'] }
 
 # Tests render real documents and generate an RSA key: optimized dependencies keep them quick.
 [profile.dev.package."*"]
@@ -38,3 +38,8 @@ lto = "thin"
 opt-level = 3
 panic = "abort"
 strip = true
+
+[patch.crates-io]
+krilla = { path = "crates/vendor/krilla-0.8.2" }
+hayro-font = { path = "crates/vendor/hayro-font-0.6.0" }
+web_atoms = { path = "crates/vendor/web_atoms-0.3.0" }

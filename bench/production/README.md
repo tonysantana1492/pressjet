@@ -53,9 +53,9 @@ cores for servers and the others for clients. Reserve sibling threads and keep t
 host idle externally. CPU affinity does not prevent other processes from using a core.
 Provide enough client cores to avoid client saturation at 64 concurrent requests.
 
-Install the new experimental binary as `target/opt/selective`. Preflight starts
+Install the current server binary as `target/opt/selective`. Preflight starts
 a local candidate container and checks its startup confirmation. The runner passes
-`PRESSJET_EXPERIMENTAL_REUSE=true` only to the experimental build.
+`PRESSJET_RENDER_MODE=adaptive` to the candidate and uses `legacy` for baseline workers.
 Prepare the actual binaries under test. All are Linux executables.
 
 | Path | Build |
@@ -92,7 +92,7 @@ python3 bench/production/validate.py --preflight
 
 Other images and Cargo dependencies are fetched on demand. `PRESSJET_DEV_IMAGE`
 can override the validation image. The Rust examples are separate engine benchmarks.
-Only the supplied selective executable exercises the experimental HTTP worker.
+The HTTP comparisons exercise adaptive reuse on the candidate worker.
 
 ## Workloads and decision rules
 

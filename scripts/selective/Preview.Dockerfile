@@ -3,7 +3,7 @@ FROM gcr.io/distroless/cc-debian13:nonroot@sha256:147226966a55b5d45e282d5c504872
 COPY --chmod=755 pressjet /usr/local/bin/pressjet
 COPY LICENSE.md NOTICE THIRD-PARTY-LICENSES.txt /usr/share/licenses/pressjet/
 COPY fonts /usr/share/licenses/pressjet/fonts/
-ENV PRESSJET_PORT=8080 PRESSJET_WORKERS=1 PRESSJET_CACHE_BYTES=0 PRESSJET_EXPERIMENTAL_REUSE=true
+ENV PRESSJET_PORT=8080 PRESSJET_WORKERS=1 PRESSJET_CACHE_BYTES=0
 EXPOSE 8080
 ENTRYPOINT ["/usr/local/bin/pressjet"]
 CMD ["serve"]
