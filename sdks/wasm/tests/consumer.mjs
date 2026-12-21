@@ -141,7 +141,7 @@ assert.deepEqual(inspectedHtml.diagnostics, plainHtml.diagnostics);
 console.log("The inspection of HTML carried its source lines and the same PDF");
 
 // `pressjet inspect statement.html --json-report` wrote this golden report: the same HTML inspected
-// here gives the same report, the compiler's diagnostics first in `inspection.diagnostics`.
+// here gives the same report, with errors first in `inspection.diagnostics`.
 const statement = readFileSync(new URL("statement.html", import.meta.url), "utf8");
 const statementGolden = JSON.parse(readFileSync(new URL("statement.inspection.json", import.meta.url), "utf8"));
 const inspectedStatement = await renderer.renderHtml(statement, { inspect: true });
@@ -150,7 +150,11 @@ assert.ok(statementTimings.phases.some(({ name }) => name === "check"));
 assert.deepEqual(untimedStatement, statementGolden);
 assert.ok(inspectedStatement.diagnostics.length > 0);
 assert.deepEqual(
-  inspectedStatement.inspection.diagnostics.slice(0, inspectedStatement.diagnostics.length),
+  inspectedStatement.inspection.diagnostics.map(({ severity }) => severity),
+  ["error", "warning", "warning"],
+);
+assert.deepEqual(
+  inspectedStatement.inspection.diagnostics.filter(({ code }) => code === "ignored_css"),
   inspectedStatement.diagnostics,
 );
 console.log("The inspection of HTML matched the command line's golden report");

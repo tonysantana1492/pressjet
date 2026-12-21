@@ -25,7 +25,7 @@ export interface InspectOptions {
 export interface RenderResult {
   pdf: Uint8Array;
   /** The HTML compiler's diagnostics; empty for a native layout. `inspection.diagnostics` lists them too. */
-  diagnostics: { code: string; message: string; severity: "warning" | "error"; fix: string }[];
+  diagnostics: Diagnostic[];
   /** Present only when the render was asked to `inspect`. */
   inspection?: Inspection;
 }
@@ -55,7 +55,10 @@ export interface Overflow {
 /** One finding of the layout checker (`spec/check.schema.json`). */
 export interface Diagnostic {
   code: string;
-  severity: "error" | "warning";
+  severity: "error" | "warning" | "info";
+  source?: string;
+  line?: number;
+  element?: string;
   /** A JSON Pointer into the document; empty for the document itself. */
   pointer: string;
   /** The first page the problem appears on; absent for problems found before layout. */
@@ -305,7 +308,7 @@ export interface Inspection {
   /** Each face used, once, for the whole render. */
   fonts: InspectionFont[];
   /**
-   * For HTML, the compiler's diagnostics first; then the layout checker's findings, at most 50.
+   * HTML and layout findings, errors first. Layout warnings fill remaining slots up to 50.
    * They cover the whole render and never withhold the PDF.
    */
   diagnostics: Diagnostic[];
@@ -318,7 +321,7 @@ export interface Inspection {
   omittedBoxes: number;
   /** Page break decisions beyond the 5,000 listed. */
   omittedBreaks: number;
-  /** Checker findings beyond the 50 listed; `/v1/check` calls this `dropped`. The compiler's are not counted. */
+  /** Omitted layout warnings, called `dropped` in /v1/check. */
   omittedDiagnostics: number;
 }
 /**

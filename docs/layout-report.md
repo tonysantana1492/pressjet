@@ -147,9 +147,9 @@ The readable output has five sections:
   the room it had. For HTML the line of the element is added.
 - **Timings:** the phases of the render in milliseconds, then the total.
 - **Fonts:** each face used, once, and where it came from.
-- **Diagnostics:** for HTML the compiler's diagnostics first, then the findings of
-  `pressjet check`. The checker's findings stop at 50, as in `check`; the compiler's are not
-  counted against that cap.
+- **Diagnostics** combine HTML compiler and layout findings, errors first. The layout
+  checker keeps every error and fills any remaining slots up to 50 with warnings.
+  Compiler diagnostics are counted separately.
 
 The command exits `0`, or `1` when the diagnostics contain an error, or `2` when the file cannot be
 read or rendered. The report is printed with exit `0` or `1`.

@@ -67,9 +67,9 @@ An engine module built before this option refuses `inspect` instead of ignoring 
 - Timings are wall clock and vary between runs.
 - The `images` phase covers reading and admitting images. Pixel decoding done while the PDF is
   written counts under `paint`.
-- `inspection.diagnostics` lists the HTML compiler's diagnostics (the result's own `diagnostics`)
-  first, then the layout checker's findings. Only the checker's stop at 50; `omittedDiagnostics`
-  counts the checker's findings beyond them.
+- `inspection.diagnostics` combines the HTML compiler's diagnostics and the layout checker's
+  findings, errors first. The checker keeps all errors and fills any remaining slots up to 50
+  with warnings. `omittedDiagnostics` counts omitted layout warnings.
 - The layout checker's pass is the `check` phase, between `pagination` and `paint`.
 - A break entry's `remaining` is the room at the node's own nesting level.
 - Boxes, breaks and `repeated` name nodes by id: `inspection.nodes[id]` has the node's `parent` id
