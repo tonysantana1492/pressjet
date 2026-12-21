@@ -34,7 +34,7 @@ fn page_range(text: &str) -> Result<(usize, usize), String> {
 
 /// Prints the inspection of a file and returns whether it is free of errors.
 pub(crate) fn command(arguments: &[&str]) -> Result<bool, String> {
-    const WITH_VALUE: [&str; 5] = ["-o", "--output", "--pages", "--data", "--css"];
+    const WITH_VALUE: [&str; 6] = ["-o", "--output", "--pages", "--data", "--css", "--pagination"];
 
     crate::known_flags(arguments, &WITH_VALUE, &["--html", "--json", "--json-report"])?;
 
@@ -45,6 +45,7 @@ pub(crate) fn command(arguments: &[&str]) -> Result<bool, String> {
     let output = crate::option(arguments, &["-o", "--output"])?;
     let pages = crate::option(arguments, &["--pages"])?.map(page_range).transpose()?;
     let data = crate::option(arguments, &["--data"])?;
+    let pagination = crate::option(arguments, &["--pagination"])?;
     let styles = crate::option(arguments, &["--css"])?;
     let format = match (arguments.contains(&"--html"), arguments.contains(&"--json")) {
         (true, true) => return Err("Select at most one of --html and --json".into()),
@@ -55,6 +56,9 @@ pub(crate) fn command(arguments: &[&str]) -> Result<bool, String> {
     let limits = crate::local_limits()?;
     let (body, html) = match data {
         Some(data) => {
+            if pagination.is_some() {
+                return Err("--pagination needs an HTML document".into());
+            }
             if format.is_some() || styles.is_some() {
                 return Err("--data reads a template; it takes no --html, --json or --css".into());
             }
@@ -69,7 +73,7 @@ pub(crate) fn command(arguments: &[&str]) -> Result<bool, String> {
             (serde_json::json!({ "version": 1, "layout": layout }), None)
         }
         // As `render` and `check` read a file, with its images and fonts.
-        None => crate::read_request_recording(input, false, true, format, styles)?,
+        None => crate::read_request_recording(input, false, true, format, styles, pagination)?,
     };
     let inspected = inspect_body(&body, html, pages, &limits)?;
     let inspection: Value = serde_json::from_str(&inspected.inspection)

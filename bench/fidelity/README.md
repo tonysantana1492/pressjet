@@ -107,7 +107,8 @@ baseline faded with differing pixels in red).
 Render commands (the CLI has no per-command `--help`; see `pressjet --help`), run with every
 `PRESSJET_*` variable removed from the environment:
 
-    pressjet render <file.json|file.html> -o <out.pdf> --quiet          # kind json, html
+    pressjet render <file.json> -o <out.pdf> --quiet                    # kind json
+    pressjet render <file.html> -o <out.pdf> --quiet --pagination chromium
     pressjet template render <template.json> <data.json> <out.pdf>      # kind template
 
 ### The visual-equivalence rule
@@ -457,7 +458,14 @@ Run `python3 bench/fidelity/browser_gate.py target/release/pressjet` from the
 repository root with Docker, Python 3 and Poppler installed. The gate uses
 the same digest-pinned Gotenberg image and fonts as Gate B. It sends each
 file in `browser/` to Chromium and to a temporary PressJet server on
-loopback. Both native requests carry the unmodified HTML and version only.
+loopback. Both the check and render requests carry the unmodified HTML,
+version and `pagination: "chromium"`. Gate B also selects Chromium pagination
+for HTML. Gate A compares HTML PDFs in the same mode with the historical
+outputs that predate editorial pagination. Older baseline binaries run
+without the flag. JSON and template renders keep their own settings.
+To compare the editorial
+defaults against the same references locally, add `--pagination smart`.
+The engine and HTTP tests check intentional differences in page breaks.
 Use `--reuse` locally to skip regenerating pinned references. CI regenerates
 them on each run. PDFs stay under `target/browser`.
 
@@ -494,6 +502,12 @@ faces. Request preparation is outside the timer. A fresh connection per request
 includes loopback HTTP and reading the entire PDF. The last three lines give
 the medians across five runs, reversing execution order on alternate runs.
 The separate 5 ms configuration exercises the opt-in reserved worker.
+
+Add `--memory` to sample combined server and worker RSS from Linux
+`/proc` every 50 ms during the mixed phase and once after one second
+idle. The idle interval is outside the latency measurements. The sampled
+peak can miss short spikes and shared pages count once per process.
+Use the same flag for both builds in a comparison.
 
 #### Local results on 2026-12-21
 

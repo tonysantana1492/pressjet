@@ -6,6 +6,32 @@ All notable changes are listed here. The format follows
 
 ## Unreleased
 
+## 0.2.3
+
+### Added
+
+- Select `smart` (default) or `chromium` pagination per document. HTML
+  rendering, checking and inspection share the selected mode.
+
+### Fixed
+
+- Keep headings and standalone labels with the start of their descriptions
+  across page breaks, including inside rows with repeated table headers.
+- Keep radio buttons circular and checkboxes square in rectangular layout
+  boxes, including checked and unchecked fillable PDF fields.
+- Resolve CSS font faces by family, style and weight before decoding.
+  Unused faces no longer block printing. Selected fonts retain licensing checks.
+- Prefer to keep short paragraphs of up to four lines together across
+  page breaks. Respect custom widow and orphan limits.
+- Honor break avoidance before a block without splitting a completed
+  table to move its last row onto an approval page.
+- Split page-leading keep chains at nested block boundaries. Collapsed
+  tables ignore table padding and fixed columns account for cell borders.
+- Honor more print selectors, hidden placeholders, empty editing hosts,
+  hidden images and text styling in header and footer templates.
+- Reuse remote connections within a document and skip unused linked CSS
+  resources. Linux glibc workers release memory after large requests.
+
 ## 0.2.2
 
 ### Changed

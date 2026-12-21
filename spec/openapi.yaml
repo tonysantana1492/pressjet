@@ -207,6 +207,7 @@ paths:
                 displayHeaderFooter: { type: boolean }
                 headerTemplate: { type: string, maxLength: 65536 }
                 footerTemplate: { type: string, maxLength: 65536 }
+                pagination: { type: string, enum: [smart, chromium], default: smart }
                 forms: { type: string, enum: [static, fillable], default: static }
                 omitImages: { type: array, maxItems: 16, items: { type: string } }
                 facturX: { type: string, minLength: 1, maxLength: 2097152 }
@@ -325,6 +326,7 @@ paths:
                 displayHeaderFooter: { type: boolean }
                 headerTemplate: { type: string, maxLength: 65536 }
                 footerTemplate: { type: string, maxLength: 65536 }
+                pagination: { type: string, enum: [smart, chromium], default: smart }
                 forms: { type: string, enum: [static, fillable], default: static }
                 omitImages: { type: array, items: { type: string } }
                 facturX: { type: string, minLength: 1, maxLength: 2097152 }

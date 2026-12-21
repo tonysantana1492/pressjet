@@ -428,6 +428,7 @@ export interface DocumentProperties {
   splitFlexMargins?: boolean;
   /** Make balanced columns as tall as an even share of their content, with the margins at its ends, whenever it fits them, as Chromium balances columns. Without it, they are as tall as the tallest column that share leaves. */
   evenColumnShare?: boolean;
+  pagination?: "smart" | "chromium";
   /**
    * Words `hyphens: "auto"` breaks only where a `-` marks them, such as `Press-jet`; a word without
    * one is never broken. Up to 256 words of letters, each once.
@@ -1679,6 +1680,7 @@ export interface HtmlOptions {
   /** Resource names mapped to PNG or JPEG bytes; up to 16. No URL is fetched. */
   images?: Readonly<Record<string, BinaryInput>> | undefined;
   /** Print controls as page content (default) or interactive PDF fields. */
+  pagination?: "smart" | "chromium" | undefined;
   forms?: "static" | "fillable" | undefined;
   onMissingResource?: "error" | "browser" | "omit" | undefined;
   fetch?: boolean | undefined;

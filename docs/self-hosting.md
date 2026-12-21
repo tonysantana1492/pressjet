@@ -235,7 +235,12 @@ When a mixed workload needs a latency target, `PRESSJET_SHORT_JOB_WAIT_MS` lets 
   loads. A worker may grow up to `PRESSJET_WORKER_HEAP_MB`. The warm service measured about
   6–16 MiB on the [invoice benchmark](../bench/competitors/README.md), including charged file
   cache.
-- A worker keeps some of the memory a large document used after the job ends. The default
+- A worker keeps some of the memory a large document used after the job ends.
+  Dynamically linked glibc workers on Linux return free heap pages after
+  100 ms of inactivity following a request of at least 128 KiB or a streamed
+  or spooled request. They send the response first. New work interrupts the
+  wait immediately. This preserves reusable allocations during bursts.
+  The default
   `PRESSJET_WORKER_RECYCLE_RSS_MIB=96` replaces only workers left that large. A replaced worker's
   caches of request fonts and decoded images go with it, and those caches count toward its resident
   memory, so heavy use of large request fonts or images can by itself bring a worker to the

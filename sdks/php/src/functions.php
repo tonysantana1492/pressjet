@@ -46,6 +46,7 @@ namespace Pressjet;
  *     lineMetrics?: 'font'|'pixel',
  *     splitMinHeight?: bool,
  *     splitFlexMargins?: bool,
+ *     pagination?: 'smart'|'chromium',
  *     evenColumnShare?: bool,
  * } $properties `lang` is a language tag such as `en` or `es-MX` (needed for PDF/UA-1);
  *              `hyphenationExceptions` lists words `hyphens: "auto"` breaks only where a `-`

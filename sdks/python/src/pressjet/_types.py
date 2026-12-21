@@ -353,6 +353,7 @@ class DocumentProperties(TypedDict, total=False):
     splitFlexMargins: bool
     """Split a flex item's margin at a page break, as Chromium does: the part above the break stays
     on the page and the rest starts the next one. Without it, the margin is dropped."""
+    pagination: Literal["smart", "chromium"]
     evenColumnShare: bool
     """Make balanced columns as tall as an even share of their content, with the margins at its
     ends, whenever it fits them, as Chromium balances columns. Without it, they are as tall as the

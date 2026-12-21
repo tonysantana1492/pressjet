@@ -79,6 +79,10 @@ fn button(field: &Map<String, Value>, mut style: Map<String, Value>) -> Value {
         "<svg xmlns='http://www.w3.org/2000/svg' width='13' height='13' viewBox='0 0 13 13'>{shape}</svg>"
     );
     style.retain(|key, _| !key.starts_with("border"));
+    // The CSS box still determines line and table layout. Fit the generated
+    // square glyph inside its final bounds, even after flex or grid sizing.
+    style.insert("objectFit".into(), json!("contain"));
+    style.remove("objectPosition");
     let mut properties = Map::new();
     properties.insert("style".into(), Value::Object(style));
     properties.insert("src".into(), json!(src));

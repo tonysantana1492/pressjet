@@ -52,7 +52,7 @@ pub(super) struct Appearance {
     pub(super) border: [f32; 3],
     text: [f32; 3],
     /// The corners' radius; half the box or more draws a circle.
-    radius: f32,
+    pub(super) radius: f32,
     /// A checked box or button drawn as Chromium draws it: box, ring and dot in this color and
     /// the check mark white.
     accent: Option<[f32; 3]>,

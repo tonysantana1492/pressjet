@@ -178,6 +178,17 @@ class GateTest(unittest.TestCase):
     def review_image(self):
         return self.out / "fx-p1-diff.png"
 
+    def test_html_candidates_request_chromium_pagination_even_with_old_baselines(self):
+        self.with_html_fixture()
+        gate = golden.Gate(self.fixtures, self.golden, self.out, FakePoppler(), None)
+        with mock.patch.object(golden, "supports_pagination", return_value=False), \
+             mock.patch.object(golden, "render") as render:
+            for fixture, role, expected in [(self.fixtures[0], "candidate", None),
+                                            (self.fixtures[1], "baseline", None),
+                                            (self.fixtures[1], "candidate", "chromium")]:
+                gate.render(self.baseline, fixture, role)
+                self.assertEqual(render.call_args.kwargs["pagination"], expected)
+
     def test_record_writes_the_baseline_commit_and_pdf_hash(self):
         self.record()
         recorded = json.loads(self.golden.read_text())

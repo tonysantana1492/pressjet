@@ -258,6 +258,7 @@ type Properties struct {
 	// EvenColumnShare makes balanced columns an even share of their content tall whenever it
 	// fits them, as Chromium balances columns; without it they are as tall as the tallest column.
 	EvenColumnShare bool   `json:"evenColumnShare,omitempty"`
+	Pagination      string `json:"pagination,omitempty"`
 	Kind            string `json:"kind,omitempty"`
 	Name            string `json:"name,omitempty"`
 	Label           string `json:"label,omitempty"`
@@ -617,6 +618,8 @@ type DocumentProps struct {
 	SplitFlexMargins bool
 	// EvenColumnShare balances columns to an even share of their content, as Chromium does.
 	EvenColumnShare bool
+	// Pagination selects smart (default) or chromium.
+	Pagination string
 }
 
 // PageProps are the properties of [Page].
@@ -831,6 +834,7 @@ func Document(props DocumentProps, pages ...any) *Node {
 			HyphenationExceptions: props.HyphenationExceptions, ShrinkToFit: props.ShrinkToFit,
 			LineMetrics: props.LineMetrics, SplitMinHeight: props.SplitMinHeight,
 			SplitFlexMargins: props.SplitFlexMargins, EvenColumnShare: props.EvenColumnShare,
+			Pagination: props.Pagination,
 		},
 		Children: children(pages),
 	}

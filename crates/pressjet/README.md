@@ -8,7 +8,7 @@ Published on [crates.io](https://crates.io/crates/pressjet):
 
 ```toml
 [dependencies]
-pressjet = "0.2.2"
+pressjet = "0.2.3"
 ```
 
 ```rust

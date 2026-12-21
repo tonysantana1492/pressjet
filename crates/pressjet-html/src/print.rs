@@ -176,8 +176,24 @@ impl Options {
             let Some(mut root) = els.iter().position(|el| el.name == "body") else { continue };
             let mut size = "9pt";
             let mut align = "center";
+            let mut inherited = Vec::new();
             loop {
                 let el = &els[root];
+                for (key, value) in css::declarations(el.attribute("style").unwrap_or("")) {
+                    match key.as_str() {
+                        "color" | "font-family" | "font-weight" | "font-style" => {
+                            inherited.push((key, value))
+                        }
+                        "padding" | "padding-left" | "padding-right" => {
+                            for (name, v) in css::expand(&key, &value) {
+                                if matches!(name.as_str(), "padding-left" | "padding-right") {
+                                    inherited.push((format!("-pressjet-template-{name}"), v));
+                                }
+                            }
+                        }
+                        _ => {}
+                    }
+                }
                 for decl in el.attribute("style").unwrap_or("").split(';') {
                     if let Some((key, v)) = decl.split_once(':') {
                         match key.trim() {
@@ -220,6 +236,29 @@ impl Options {
                                 if matches!(node.name.as_str(), "style" | "script" | "template") {
                                     continue;
                                 }
+                                if *i != index
+                                    && !content.is_empty()
+                                    && let Some(style) = node.attribute("style")
+                                {
+                                    // Counters are substituted into a single text run. Use its
+                                    // standard space advance to preserve inline separation.
+                                    for (k, v) in css::declarations(style) {
+                                        if k == "margin-left"
+                                            && let Some(css::Length::Points(em)) =
+                                                css::length(size, 9., 12.)
+                                            && let Some(css::Length::Points(gap)) =
+                                                css::length(&v, em, 12.)
+                                            && em > 0.
+                                            && gap > 0.
+                                        {
+                                            let spaces = (gap / (0.278 * em)).round().clamp(1., 64.)
+                                                as usize;
+                                            content.push('"');
+                                            content.extend(std::iter::repeat_n(' ', spaces));
+                                            content.push('"');
+                                        }
+                                    }
+                                }
                                 match node
                                     .attribute("class")
                                     .unwrap_or("")
@@ -255,10 +294,27 @@ impl Options {
                         content.push_str(&literal.replace('\\', "\\\\").replace('"', "\\\""));
                         content.push('"');
                     }
-                    rule.boxes.push((
-                        format!("{edge}-{side}"),
-                        vec![("content".into(), content), ("font-size".into(), size.into())],
-                    ));
+                    let mut decl =
+                        vec![("content".into(), content), ("font-size".into(), size.into())];
+                    decl.extend(inherited.iter().cloned());
+                    if index != root {
+                        decl.extend(
+                            css::declarations(els[index].attribute("style").unwrap_or(""))
+                                .into_iter()
+                                .filter(|(k, _)| {
+                                    matches!(
+                                        k.as_str(),
+                                        "color"
+                                            | "font-size"
+                                            | "font-weight"
+                                            | "font-style"
+                                            | "font-family"
+                                            | "text-align"
+                                    )
+                                }),
+                        );
+                    }
+                    rule.boxes.push((format!("{edge}-{side}"), decl));
                 }
                 break;
             }
@@ -271,6 +327,15 @@ impl Options {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn margin_template_inherits_color_and_separates_inline_text() {
+        let mut fields = json!({"displayHeaderFooter":true,"footerTemplate":"<div style='color:#666;padding:5px 15px;font-size:9px'>Report<span style='margin-left:10px'>Page <span class=pageNumber></span></span></div>"});
+        let opts = Options::take(fields.as_object_mut().unwrap(), String::new()).unwrap().unwrap();
+        let decl = opts.rule("").unwrap().boxes.remove(0).1;
+        assert!(decl.contains(&("color".into(), "#666".into())));
+        assert!(crate::content_text(&decl[0].1).0.contains("Report "));
+    }
 
     #[test]
     fn validates_ranges_and_duplicate_options() {
