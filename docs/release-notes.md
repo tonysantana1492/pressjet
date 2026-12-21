@@ -29,12 +29,17 @@ a separate signature block.
 For browser-style breaks, send `"pagination": "chromium"` to both
 `/v1/check` and `/v1/html`, or pass `--pagination chromium` to `render`,
 `check` or `inspect`. Both modes use the native engine. See
-[Choosing a pagination mode](html.md#choosing-a-pagination-mode).
+[Choosing a pagination mode](html.md#choosing-a-pagination-mode) and
+[compare page breaks on the same input](guides/pagination.md#compare-html-page-breaks).
 
-Radio buttons and checkboxes retain their proportions in rectangular
-boxes. The HTML renderer also skips unused linked resources and font
-faces, checks embedding permissions on selected fonts and reuses remote
-connections within a document.
+[Radio buttons and checkboxes](html.md#printing-form-controls) retain their
+proportions in rectangular boxes in static and fillable PDFs. Collapsed
+tables ignore table padding, and fixed columns account for cell borders.
+
+The HTML renderer skips unused font faces, checks embedding permissions on
+selected fonts and reuses remote connections within a document. Linked
+stylesheets can skip unused images and fonts. Linux glibc workers release
+memory after large requests. See the [full changelog](changelog.md).
 
 ## 0.2.2
 
