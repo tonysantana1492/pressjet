@@ -247,8 +247,9 @@ final class ClientTest extends TestCase
             'pages' => [['number' => 1, 'width' => 612, 'height' => 792, 'filled' => 0.5]],
             'diagnostics' => [
                 ['code' => 'ignored_css', 'severity' => 'warning', 'pointer' => '', 'message' => 'float is ignored',
-                    'fix' => 'Use flexbox.'],
+                    'fix' => 'Use flexbox.', 'line' => 1, 'source' => 'style[1]', 'element' => '#rent'],
             ],
+            'compatibility' => ['reference' => 'Chromium', 'method' => 'static', 'differences' => []],
             'anchors' => [['id' => 'rent', 'page' => 1, 'x' => 72, 'y' => 96.5, 'width' => 468, 'height' => 14]],
         ]));
 
@@ -268,6 +269,10 @@ final class ClientTest extends TestCase
         ], $transport->body());
         self::assertTrue($report->ok);
         self::assertTrue($report->diagnostics[0]->is(DiagnosticCode::IgnoredCss));
+        self::assertSame('#rent', $report->diagnostics[0]->element);
+        self::assertSame(1, $report->diagnostics[0]->line);
+        self::assertSame('style[1]', $report->diagnostics[0]->source);
+        self::assertSame('Chromium', $report->compatibility['reference'] ?? null);
         self::assertEquals([new Anchor('rent', 1, 72.0, 96.5, 468.0, 14.0)], $report->anchors);
     }
 

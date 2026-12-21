@@ -1120,6 +1120,8 @@ class Client
             );
         }
 
+        $compatibility = $answer['compatibility'] ?? null;
+
         return new Check(
             $ok,
             self::int($answer, 'pageCount'),
@@ -1127,7 +1129,11 @@ class Client
             $diagnostics,
             is_int($dropped) ? $dropped : 0,
             $anchors,
-            is_array($answer['compatibility'] ?? null) ? $answer['compatibility'] : null,
+            is_array($compatibility) ? [
+                'reference' => self::string($compatibility, 'reference'),
+                'method' => self::string($compatibility, 'method'),
+                'differences' => self::list($compatibility, 'differences'),
+            ] : null,
         );
     }
 
@@ -1206,9 +1212,6 @@ class Client
             reason: $string('reason'),
             id: $string('id'),
             digest: $string('digest'),
-            source: is_string($value['source'] ?? null) ? $value['source'] : null,
-            element: is_string($value['element'] ?? null) ? $value['element'] : null,
-            line: $integer('line'),
             page: $integer('page'),
             totalPages: $integer('totalPages'),
             signature: $signature,
