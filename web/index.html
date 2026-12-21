@@ -126,7 +126,7 @@
               "Local console",
               "VS Code live preview"
             ],
-            "softwareVersion": "0.2.2",
+            "softwareVersion": "0.2.3",
             "publisher": { "@id": "https://pressjet.dev/#publisher" }
           }
         ]
@@ -154,14 +154,14 @@
       <section class="home-sec home-paper" id="top" aria-labelledby="hero-title">
         <div class="home-wrap">
           <div class="masthead">
-            <a id="current-release" class="log" href="docs/release-notes/">0.2.2</a>
+            <a id="current-release" class="log" href="docs/release-notes/">0.2.3</a>
             <span aria-hidden="true" style="width: 1px; height: 16px; background: var(--ink)"></span>
-            <span class="news"><a href="docs/pdf-signatures/">PAdES signing up to B-LTA</a><span class="star" aria-hidden="true">✦</span><a href="docs/layout-report/">Inspection report</a><span class="star" aria-hidden="true">✦</span><a href="docs/api/operations/#paint-marks-over-pdf-pages">Overlay API</a><span class="star" aria-hidden="true">✦</span><a href="playground/">react-pdf in the browser</a><span class="star" aria-hidden="true">✦</span><a href="templates/">Versioned templates</a></span>
+            <span class="news"><a href="docs/guides/pagination/#compare-html-page-breaks">Smart page breaks</a><span class="star" aria-hidden="true">✦</span><a href="docs/pdf-signatures/">PAdES B-LTA</a><span class="star" aria-hidden="true">✦</span><a href="docs/layout-report/">Inspection report</a><span class="star" aria-hidden="true">✦</span><a href="docs/api/operations/#paint-marks-over-pdf-pages">Overlay API</a><span class="star" aria-hidden="true">✦</span><a href="playground/">react-pdf in the browser</a><span class="star" aria-hidden="true">✦</span><a href="templates/">Versioned templates</a></span>
             <a class="log" href="docs/changelog/">Changelog →</a>
           </div>
           <div class="home-hero">
             <div class="home-hero-copy">
-              <span class="pj-eyebrow">Self-hosted PDF engine · stable 0.2.2</span>
+              <span class="pj-eyebrow">Self-hosted PDF engine · stable 0.2.3</span>
               <h1 class="pj-h1" id="hero-title">Generate PDFs from <em>JSON and HTML</em>, <span class="pj-underline">fast</span><span class="pj-dot">.</span></h1>
               <p class="pj-lede">Generate invoices, contracts, labels and reports without running a headless browser. Fill reusable <a href="templates/">templates</a>, edit and sign PDFs, and send agreements for <a href="signing/">e-signature</a>, all on your infrastructure.</p>
               <div class="home-hero-cta">
@@ -247,11 +247,11 @@
                 </div>
               </details>
             </div>
-            <div class="agent-term" role="img" aria-label="Example setup output: it checks the download, installs pressjet 0.2.2, adds the MCP server and the skill to Claude Code and Codex, and reports that PressJet is ready.">
+            <div class="agent-term" role="img" aria-label="Example setup output: it checks the download, installs pressjet 0.2.3, adds the MCP server and the skill to Claude Code and Codex, and reports that PressJet is ready.">
               <div class="agent-term-bar" aria-hidden="true"><i></i><i></i><i></i><span>~ · zsh</span></div>
               <div class="agent-term-body" aria-hidden="true">
                 <div class="dim">Checked SHA-256 8d03a3a5…c8c16f</div>
-                <div>Installed pressjet 0.2.2</div>
+                <div>Installed pressjet 0.2.3</div>
                 <div>Claude Code</div>
                 <div class="dim">  <span class="ok">✓</span> mcp: added pressjet for every project</div>
                 <div class="dim">  <span class="ok">✓</span> skill: ~/.claude/skills/pressjet-pdf</div>
@@ -861,6 +861,7 @@
             <div><span class="pj-kicker">Playground · runs in your browser</span><h2 class="pj-h2" id="play-title">Bring your <em>own</em> invoice<span class="pj-dot">.</span></h2></div>
             <p class="pj-lede" style="max-width: 440px">Drop an HTML invoice and see the PDF PressJet makes from it, with a note on anything it couldn't read. It runs here as WebAssembly, so your file never leaves this page.</p>
           </div>
+          <p class="pj-lede">By default, PressJet tries to keep headings with their text and short paragraphs together. A signature can start on a new page without taking the last row of a finished table with it. <a href="docs/guides/pagination/#compare-html-page-breaks" style="color: var(--accent-ink); text-decoration: underline">Compare smart and Chromium page breaks</a>.</p>
           <div class="proof">
             <div class="proof-in">
               <div class="src-tabs" role="tablist" aria-label="Source" data-tabs="source" data-manual>
@@ -1168,7 +1169,7 @@
 <div class="pj-console-body">
 <div><span class="c-prompt">$</span> export PRESSJET_API_KEY=$(openssl rand -hex 32)</div>
 <div><span class="c-prompt">$</span> docker run --rm -p 127.0.0.1:8080:8080 -e PRESSJET_API_KEY \</div>
-<div>    ghcr.io/tonysantana1492/pressjet:0.2.2</div>
+<div>    ghcr.io/tonysantana1492/pressjet:0.2.3</div>
 <div><span class="c-ok">listening on 127.0.0.1:8080</span> <span class="pj-cursor"></span></div>
 </div>
 </div>

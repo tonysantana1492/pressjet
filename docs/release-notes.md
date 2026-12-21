@@ -9,15 +9,37 @@ updates ship separately. Pin deployments and SDKs to an artifact version.
 
 | Channel | Availability | Installation or evidence |
 | --- | --- | --- |
-| GitHub binary and SDK archives, skill ZIP and release OCI image | 0.2.2 | [Release assets](https://github.com/tonysantana1492/pressjet/releases/tag/v0.2.2) · [Install](beta.md) |
-| npm `pressjet` | `0.2.2` (`latest` tag), with native packages for Linux glibc, Linux musl and macOS | `npm install pressjet@0.2.2`. [Registry metadata](https://registry.npmjs.org/pressjet) |
-| npm `@pressjet/wasm` | `0.2.2` (`latest` tag) | `npm install @pressjet/wasm@0.2.2`. [Registry metadata](https://registry.npmjs.org/@pressjet%2fwasm) |
-| PyPI | `0.2.2` | `python -m pip install pressjet==0.2.2`. [Files and provenance](https://pypi.org/project/pressjet/0.2.2/) |
-| Go | `sdks/go/v0.2.2` | [Module proxy metadata](https://proxy.golang.org/github.com/tonysantana1492/pressjet/sdks/go/@v/v0.2.2.info) · [Install](beta.md#choose-an-sdk) |
-| PHP | 0.2.2 ZIP through GitHub Releases | Use the Composer path repository in the [install guide](beta.md#choose-an-sdk). |
-| crates.io | `pressjet`, `pressjet-engine`, `pressjet-html` and `pressjet-pades` at `0.2.2` | [Rust facade](https://docs.rs/pressjet/0.2.2/pressjet/) · [Engine](https://docs.rs/pressjet-engine/0.2.2/pressjet_engine/) · [HTML](https://docs.rs/pressjet-html/0.2.2/pressjet_html/) · [PAdES](https://docs.rs/pressjet-pades/0.2.2/pressjet_pades/) · [Rust guide](guides/rust.md) |
+| GitHub binary and SDK archives, skill ZIP and release OCI image | 0.2.3 | [Release assets](https://github.com/tonysantana1492/pressjet/releases/tag/v0.2.3) · [Install](beta.md) |
+| npm `pressjet` | `0.2.3` (`latest` tag), with native packages for Linux glibc, Linux musl and macOS | `npm install pressjet@0.2.3`. [Registry metadata](https://registry.npmjs.org/pressjet) |
+| npm `@pressjet/wasm` | `0.2.3` (`latest` tag) | `npm install @pressjet/wasm@0.2.3`. [Registry metadata](https://registry.npmjs.org/@pressjet%2fwasm) |
+| PyPI | `0.2.3` | `python -m pip install pressjet==0.2.3`. [Files and provenance](https://pypi.org/project/pressjet/0.2.3/) |
+| Go | `sdks/go/v0.2.3` | [Module proxy metadata](https://proxy.golang.org/github.com/tonysantana1492/pressjet/sdks/go/@v/v0.2.3.info) · [Install](beta.md#choose-an-sdk) |
+| PHP | 0.2.3 ZIP through GitHub Releases | Use the Composer path repository in the [install guide](beta.md#choose-an-sdk). |
+| crates.io | `pressjet`, `pressjet-engine`, `pressjet-html` and `pressjet-pades` at `0.2.3` | [Rust facade](https://docs.rs/pressjet/0.2.3/pressjet/) · [Engine](https://docs.rs/pressjet-engine/0.2.3/pressjet_engine/) · [HTML](https://docs.rs/pressjet-html/0.2.3/pressjet_html/) · [PAdES](https://docs.rs/pressjet-pades/0.2.3/pressjet_pades/) · [Rust guide](guides/rust.md) |
 | MCP Registry | `dev.pressjet/pressjet` | [Registry record](https://registry.modelcontextprotocol.io/v0.1/servers?search=dev.pressjet%2Fpressjet) |
 | `main` | Source build | [Rust build](guides/rust.md) · [Deployment](self-hosting.md) · [Capability catalog](capabilities.md) |
+
+## 0.2.3
+
+PressJet now defaults to `smart` pagination. Headings and standalone labels
+stay with the start of their descriptions when space permits. Short
+paragraphs tend to stay together, and a completed table can end before
+a separate signature block.
+
+For browser-style breaks, send `"pagination": "chromium"` to both
+`/v1/check` and `/v1/html`, or pass `--pagination chromium` to `render`,
+`check` or `inspect`. Both modes use the native engine. See
+[Choosing a pagination mode](html.md#choosing-a-pagination-mode) and
+[compare page breaks on the same input](guides/pagination.md#compare-html-page-breaks).
+
+[Radio buttons and checkboxes](html.md#printing-form-controls) retain their
+proportions in rectangular boxes in static and fillable PDFs. Collapsed
+tables ignore table padding, and fixed columns account for cell borders.
+
+The HTML renderer skips unused font faces, checks embedding permissions on
+selected fonts and reuses remote connections within a document. Linked
+stylesheets can skip unused images and fonts. Linux glibc workers release
+memory after large requests. See the [full changelog](changelog.md).
 
 ## 0.2.2
 

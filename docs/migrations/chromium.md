@@ -10,17 +10,23 @@ Save a representative invoice with its final rows, fonts, images, and print CSS.
 
 | Browser PDF setting | PressJet equivalent |
 | --- | --- |
-| `format`, `width`, `height`, `landscape` | `size` inside `@page` |
-| PDF margin option | `margin` inside `@page` |
-| Header or footer template | Margin boxes or running elements in [print CSS](../guides/pagination.md) |
+| Paper size, orientation and margins | Send `format`, `width`, `height`, `landscape` and `margin` in `options` |
+| Header or footer template | Use `displayHeaderFooter`, `headerTemplate` and `footerTemplate` in [browser print options](../html.md#browser-print-options) |
 | Wait for a selector or for network idle | Complete data preparation first and supply [assets explicitly](../guides/resources.md) |
 
 ## Render and compare
 
 ```bash
-pressjet check invoice.html
-pressjet render invoice.html -o pressjet.pdf
+pressjet check invoice.html --pagination chromium
+pressjet render invoice.html --pagination chromium -o pressjet.pdf
+pressjet render invoice.html -o smart.pdf
 ```
+
+Start with `chromium` for a browser comparison. PressJet still renders
+natively, so font metrics and CSS support can affect the result. Compare
+the default `smart` output before fixing page ranges. It can move a short
+paragraph to the next page or keep a title with its description.
+[Compare the two modes on a four-line paragraph](../guides/pagination.md#compare-html-page-breaks).
 
 Read the diagnostics for unsupported CSS, substituted fonts, and missing resources. Compare totals and page starts on a one-page invoice and a long invoice with repeated headers. Pay particular attention to automatic table widths, float layouts, and mixed-font baselines. [HTML behavior and known differences](../html.md#how-close-it-is-to-chrome)
 

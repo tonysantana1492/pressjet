@@ -16,6 +16,16 @@ jq -n --rawfile html invoice.html '{version: 1, html: $html}' |
     --data-binary @- -o invoice.pdf
 ```
 
+HTML requests use `"pagination": "smart"` by default. For browser-style breaks,
+add `"pagination": "chromium"` alongside `html` in the JSON body. Keep it
+outside `options`, which holds [browser print settings](../html.md#browser-print-options).
+Send the same body to `POST /v1/check` before rendering. A different mode can
+change page counts and which content falls within `pageRanges`.
+
+Use [static or fillable controls](../html.md#printing-form-controls) in either
+mode. Radio buttons stay round and checkboxes stay square even when the CSS
+box is taller than it is wide.
+
 See [fonts and images](../guides/resources.md) for explicit assets and [HTML](../html.md) for options and limits.
 
 ## Render a native document
