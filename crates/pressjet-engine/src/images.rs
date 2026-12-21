@@ -1,4 +1,4 @@
-//! Embedded images: PNG and JPEG only, measured before they are decoded, within a pixel budget.
+//! Embedded images: PNG, JPEG, GIF and WebP, measured before they are decoded, within a pixel budget.
 
 use std::collections::{HashMap, VecDeque};
 use std::hash::BuildHasher;
@@ -243,8 +243,13 @@ impl PixelBudget {
             .with_guessed_format()
             .map_err(|_| unreadable())?;
         let format = match reader.format() {
-            Some(format @ (ImageFormat::Png | ImageFormat::Jpeg)) => format,
-            Some(_) => return Err("Embedded images must be PNG or JPEG".into()),
+            Some(
+                format @ (ImageFormat::Png
+                | ImageFormat::Jpeg
+                | ImageFormat::Gif
+                | ImageFormat::WebP),
+            ) => format,
+            Some(_) => return Err("Embedded images must be PNG, JPEG, GIF or WebP".into()),
             None => return Err(unreadable()),
         };
         let mut decoder = reader.into_decoder().map_err(|_| unreadable())?;
@@ -297,7 +302,9 @@ impl PixelBudget {
         let image = match format {
             ImageFormat::Png => Image::from_png(data.into(), self.interpolate),
             ImageFormat::Jpeg => Image::from_jpeg(data.into(), self.interpolate),
-            _ => return Err("Embedded images must be PNG or JPEG".into()),
+            ImageFormat::Gif => Image::from_gif(data.into(), self.interpolate),
+            ImageFormat::WebP => Image::from_webp(data.into(), self.interpolate),
+            _ => return Err("Embedded images must be PNG, JPEG, GIF or WebP".into()),
         }
         .map_err(|_| unreadable())?;
 
@@ -370,6 +377,7 @@ fn retained_bound(
         None => 0,
     };
     let data = match format {
+        ImageFormat::Gif | ImageFormat::WebP => return None,
         ImageFormat::Png => deflated_capacity(
             pixels.checked_mul(u64::from(decoder.color_type().bytes_per_pixel()))?,
         )?,
@@ -758,10 +766,10 @@ mod tests {
 
     #[test]
     fn unsupported_image_types_are_refused_before_decoder_setup() {
-        let bytes = b"RIFF0000WEBP".to_vec();
+        let bytes = b"BM0000000000".to_vec();
         assert_eq!(
             super::PixelBudget::new(100).admit(bytes).err().as_deref(),
-            Some("Embedded images must be PNG or JPEG")
+            Some("Embedded images must be PNG, JPEG, GIF or WebP")
         );
     }
 

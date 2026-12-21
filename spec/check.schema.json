@@ -12,6 +12,26 @@
     "diagnostics"
   ],
   "properties": {
+    "compatibility": {
+      "type": "object",
+      "required": ["method", "reference", "differences"],
+      "properties": {
+        "method": { "const": "static" },
+        "reference": { "const": "Chromium" },
+        "differences": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["diagnostic", "reason", "fix"],
+            "properties": {
+              "diagnostic": { "type": "integer", "minimum": 0 },
+              "reason": { "type": "string" },
+              "fix": { "type": "string" }
+            }
+          }
+        }
+      }
+    },
     "ok": {
       "type": "boolean",
       "description": "True when no diagnostic has severity error. Warnings do not change it."
@@ -29,7 +49,6 @@
     },
     "diagnostics": {
       "type": "array",
-      "maxItems": 50,
       "items": {
         "$ref": "#/$defs/diagnostic"
       }
@@ -169,6 +188,8 @@
             "html_too_large",
             "unsupported_svg",
             "unsupported_generated_content",
+            "duplicate_field_name",
+            "invalid_field_name",
             "duplicate_generated_destination",
             "hidden_generated_destination",
             "unsupported_footnote",
@@ -183,10 +204,14 @@
         "severity": {
           "enum": [
             "error",
-            "warning"
+            "warning",
+            "info"
           ],
           "description": "error: content is missing or unreadable, or the document cannot be rendered. warning: the content is complete but the page looks wrong."
         },
+        "source": { "type": "string" },
+        "line": { "type": "integer", "minimum": 1 },
+        "element": { "type": "string" },
         "pointer": {
           "type": "string",
           "description": "RFC 6901 JSON Pointer into the layout; empty for the document itself."

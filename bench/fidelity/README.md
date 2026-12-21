@@ -450,3 +450,66 @@ text is enough), so it guards word positions only on `notice`, `addendum`, the l
 pairs some words with occurrences lines away, so those means run to tens or hundreds of points
 (`borders-radius-backgrounds` 293.7, `floats` 170.6); they still hold the pairing as recorded, and a
 change that re-pairs words can move such a mean either way.
+
+## Raw HTML browser gate
+
+Run `python3 bench/fidelity/browser_gate.py target/release/pressjet` from the
+repository root with Docker, Python 3 and Poppler installed. The gate uses
+the same digest-pinned Gotenberg image and fonts as Gate B. It sends each
+file in `browser/` to Chromium and to a temporary PressJet server on
+loopback. Both native requests carry the unmodified HTML and version only.
+Use `--reuse` locally to skip regenerating pinned references. CI regenerates
+them on each run. PDFs stay under `target/browser`.
+
+The gate requires a successful check, identical page counts, at most 1%
+word error and at least 0.95 mean local SSIM on **every page**. It compares
+NFKC-normalized word multisets. The larger of missing and extra word counts
+is divided by the reference count, allowing one copy of each image's alt
+text. SSIM averages 8 by 8 pixel windows per channel after Poppler rasterizes
+the page at 768 pixels on its longer edge. At 384 pixels, subpixel shifts
+of fine table rules dominated comparisons even with nearly identical
+word coordinates. This gate complements the existing higher-resolution
+Chromium ratchet.
+
+The invoice and intake samples embed the upstream Bootstrap Reboot CSS
+from bootstrap@4.6.2 and bootstrap@5.3.3. The operations report embeds
+the utility rules it uses from tailwindcss@2.2.19. Each includes only
+synthetic data. Licenses accompany the HTML files. The six WPT inputs
+are unmodified web-platform-tests/wpt files. `browser/wpt.json` records
+their upstream paths and Git blob IDs. These comparisons measure agreement
+with Chromium, independently of WPT's own reference assertions.
+
+Only add sanitized template exports to this public corpus. Keep local
+database documents outside it.
+
+### Repeating the mixed HTTP benchmark
+
+On Linux run
+`python3 bench/fidelity/browser_load.py /path/to/previous/pressjet target/release/pressjet`
+on an otherwise idle machine. The script pins each server to two CPUs and uses
+two workers, no response cache and unique request bodies. Each trial measures
+32 sequential invoices after eight warmups, then 160 requests from eight
+clients. One in four requests is a 120-row report. Each includes three Archivo
+faces. Request preparation is outside the timer. A fresh connection per request
+includes loopback HTTP and reading the entire PDF. The last three lines give
+the medians across five runs, reversing execution order on alternate runs.
+The separate 5 ms configuration exercises the opt-in reserved worker.
+
+#### Local results on 2026-12-21
+
+The release builds received 486,646-byte invoices and 490,438-byte reports.
+Times are milliseconds. Each column shows the median of five trial results.
+
+| Build | Single invoice p50 | Mixed p50 | Mixed p95 | Invoice p95 under load | Documents/s |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 0.2.1 | 3.18 | 30.98 | 47.53 | 44.87 | 247.10 |
+| Updated, default | 3.38 | 31.66 | 47.26 | 42.76 | 240.96 |
+| Updated, 5 ms reservation | 3.40 | 32.86 | 49.73 | 47.07 | 234.39 |
+
+Default throughput fell 2.5%, with trial ranges of 244–249 and 239–244
+documents/s respectively. Mixed p50 rose 2.2% and isolated p50 rose 6.1%.
+The mixed p95 ranges overlapped (44.38–50.21 and 46.66–49.65 ms).
+The reserved worker offered no benefit here and remains opt-in.
+These synthetic jobs do not reproduce the original 21-document workload
+or its long queue delays. Measure with representative jobs before enabling
+the reservation.

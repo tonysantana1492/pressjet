@@ -47,13 +47,15 @@ error missing_glyph at /children/0/children/2 (page 4): 1 character(s) have no g
   measurements and anchors that the caller supplied. Apply your application's logging policy.
 - **A finding is reported once** per code and node, with the first page it appears on, even when
   the node repeats on every page.
-- At most 50 diagnostics are listed; `dropped` counts the rest. An error takes the place of a
-  warning, so no error is left out while a warning is listed.
+- Errors come first and have no count limit. Layout warnings use the remaining
+  slots up to 50 entries. `dropped` counts omitted layout warnings.
 - **`anchors`**, when nodes have an `id`, lists where each was placed: `{ "id", "page", "x", "y",
   "width", "height" }`, the page it first appears on and its box there in points from the page's
   top left corner. The PDF carries the same places as named destinations.
-- **HTML:** a check of an HTML request lists the compiler's findings first, with an empty
-  `pointer`, then the layout report of the document it compiled to.
+- HTML findings can include `source`, `line` and `element` (an id or CSS path).
+  The compiler groups inactive print selectors and animations as `info` with
+  a `count`. Locations can be absent for document-wide findings or approximate
+  for rewritten stylesheets, repeated declarations and imported rules.
 - Every definition below is geometry or font coverage. Nothing is a judgement of taste; look at a
   preview for balance, spacing and emphasis.
 
@@ -91,6 +93,8 @@ Lengths are points. "Past" an edge means by more than 0.5 pt.
 | `html_too_large` | error | HTML only: more elements and comments, styles or layout nodes than a document within the server's node limit can hold. See [HTML](html.md). | |
 | `unsupported_svg` | error | HTML only: an inline SVG the renderer cannot draw. See [HTML](html.md). | |
 | `unsupported_generated_content` | warning | HTML only: generated content (`content`, `string-set`, a margin box, a footnote call or marker) with a function or argument the print profile does not have; the whole value is left out, or the default marker used. See [HTML](html.md). | |
+| `duplicate_field_name` | warning | A fillable HTML control shares a PDF name with another field and received a suffix. | Give independent controls distinct names. |
+| `invalid_field_name` | warning | A fillable HTML control needed a PDF-safe name. | Use 1–64 ASCII letters, digits, underscores or hyphens. |
 | `duplicate_generated_destination` | warning | HTML only: a generated reference, such as `target-counter()`, points to an `id` that several elements have; the first is used. | |
 | `hidden_generated_destination` | warning | HTML only: a generated reference, such as `target-counter()`, points to an element with `visibility: hidden`. | |
 | `unsupported_footnote` | error | HTML only: a footnote or endnote is inside another. | |
@@ -173,3 +177,11 @@ defaults and `children` when it has none. Whole numbers are written without a fr
 `pressjet dev` serves the same report as JSON at `/<token>/inspection/<revision>` for the revision
 it is previewing. In the browser SDK, `renderHtml` and `renderDocument` return it as `inspection`
 when called with `{ inspect: true }`; see the [WASM package](../sdks/wasm/README.md).
+
+### Chromium compatibility
+
+POST `{"version":1,"html":"<script>loadInvoice()</script>","compat":true}`
+to `/v1/check`. Each item in `compatibility.differences` gives a `reason`,
+a `fix` and a zero-based `diagnostic` index into the report. The check
+predicts differences from the supplied markup and layout findings. It does
+not launch Chromium. An empty list cannot guarantee a pixel match.

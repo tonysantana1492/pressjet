@@ -112,7 +112,7 @@ function readDiagnostic(value: unknown, requestId: string): Diagnostic {
     throw unexpected("a diagnostic is not an object", requestId);
   }
   const severity = stringField(value, "severity", requestId);
-  if (severity !== "error" && severity !== "warning") {
+  if (severity !== "error" && severity !== "warning" && severity !== "info") {
     throw unexpected(`unknown severity "${severity}"`, requestId);
   }
   const diagnostic: Diagnostic = {
@@ -122,6 +122,9 @@ function readDiagnostic(value: unknown, requestId: string): Diagnostic {
     message: stringField(value, "message", requestId),
     fix: stringField(value, "fix", requestId),
   };
+  if (typeof value.source === "string") diagnostic.source = value.source;
+  if (typeof value.element === "string") diagnostic.element = value.element;
+  if (typeof value.line === "number") diagnostic.line = value.line;
   const page = optionalNumber(value.page);
   const characters = optionalStrings(value.characters);
   const overflow = readOverflow(value.overflow);
@@ -186,6 +189,22 @@ export function readCheck(value: unknown, requestId: string): CheckResult {
   };
   if (Array.isArray(value.anchors)) {
     report.anchors = value.anchors.map((item: unknown) => readAnchor(item, requestId));
+  }
+  if (isRecord(value.compatibility) && Array.isArray(value.compatibility.differences)) {
+    report.compatibility = {
+      reference: "Chromium",
+      method: "static",
+      differences: value.compatibility.differences.map((item: unknown) => {
+        if (!isRecord(item) || typeof item.diagnostic !== "number") {
+          throw unexpected("invalid compatibility finding", requestId);
+        }
+        return {
+          diagnostic: item.diagnostic,
+          reason: stringField(item, "reason", requestId),
+          fix: stringField(item, "fix", requestId),
+        };
+      }),
+    };
   }
   return report;
 }

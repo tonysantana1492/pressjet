@@ -313,6 +313,7 @@ pub fn rewrite(
 ) -> Rewritten {
     let mut rewritten = Rewritten::default();
     let mut rest = rules;
+    let mut line = 0;
 
     while let Some(open) = rest.find('{') {
         let prelude = &rest[..open];
@@ -321,6 +322,9 @@ pub fn rewrite(
 
         rest = &rest[(close + 1).min(rest.len())..];
 
+        let offset = line
+            + prelude[..prelude.len() - prelude.trim_start().len()].matches('\n').count() as u32;
+        line += (prelude.matches('\n').count() + block.matches('\n').count()) as u32;
         let mut groups: [Vec<String>; 10] = Default::default();
 
         for part in selector_list(prelude) {
@@ -330,6 +334,16 @@ pub fn rewrite(
                 continue;
             }
 
+            let lower = part.to_ascii_lowercase();
+            if !lower.contains(['(', '['])
+                && let Some(kind) =
+                    [":hover", ":focus-visible", ":focus-within", ":focus", "::-moz-", "::-webkit-"]
+                        .into_iter()
+                        .find(|kind| lower.contains(kind))
+            {
+                diagnostics.inactive(kind, offset);
+                continue;
+            }
             let (base, bucket) = [
                 ("::before", 1),
                 (":before", 1),

@@ -12,7 +12,7 @@ final class Diagnostic
 {
     /**
      * @param string $code See {@see DiagnosticCode}.
-     * @param 'error'|'warning' $severity `error`: content is missing or unreadable, or the
+     * @param 'error'|'warning'|'info' $severity `error`: content is missing or unreadable, or the
      *                                    document cannot be rendered. `warning`: the content is
      *                                    complete but the page looks wrong.
      * @param string $pointer A JSON Pointer into the document; empty for the document itself.
@@ -50,6 +50,9 @@ final class Diagnostic
         public readonly ?float $lineHeight = null,
         public readonly ?float $fontSize = null,
         public readonly ?float $module = null,
+        public readonly ?string $source = null,
+        public readonly ?int $line = null,
+        public readonly ?string $element = null,
     ) {
     }
 

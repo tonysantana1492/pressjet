@@ -11,13 +11,6 @@
     ],
     "diagnostics": [
         {
-            "code": "ignored_value",
-            "severity": "warning",
-            "pointer": "/children/0/children/5/properties/style/flexDirection",
-            "message": "the value of \"flexDirection\" is not one the format has, so it is ignored",
-            "fix": "Use one of: column, row, column-reverse, row-reverse."
-        },
-        {
             "code": "missing_glyph",
             "severity": "error",
             "pointer": "/children/0/children/1",
@@ -39,6 +32,13 @@
             "overflow": {
                 "right": 124.0
             }
+        },
+        {
+            "code": "ignored_value",
+            "severity": "warning",
+            "pointer": "/children/0/children/5/properties/style/flexDirection",
+            "message": "the value of \"flexDirection\" is not one the format has, so it is ignored",
+            "fix": "Use one of: column, row, column-reverse, row-reverse."
         },
         {
             "code": "word_broken",

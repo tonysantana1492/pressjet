@@ -420,6 +420,7 @@ pub struct FontFace {
 }
 
 /// A style sheet split into ordinary rules (for simplecss) and the at-rules it does not read.
+#[derive(Default)]
 pub struct Split {
     pub rules: String,
     pub pages: Vec<PageRule>,
@@ -565,7 +566,12 @@ pub fn split(text: &str, diagnostics: &mut Diagnostics) -> Split {
     let mut split = Split { rules: String::new(), pages: Vec::new(), fonts: Vec::new() };
     let mut rest = text.as_str();
 
+    let mut offset = 0;
+    let mut start = 0;
     while let Some(at) = rest.find('@') {
+        let end = text.len() - rest.len() + at;
+        offset += text[start..end].matches('\n').count() as u32;
+        start = end;
         split.rules.push_str(&rest[..at]);
 
         let after = &rest[at + 1..];
@@ -614,6 +620,18 @@ pub fn split(text: &str, diagnostics: &mut Diagnostics) -> Split {
                         "Use a page name or :first, :left, :right or :blank.",
                     );
                 }
+            }
+            "keyframes" | "-webkit-keyframes" | "-moz-keyframes" => {
+                diagnostics.inactive("@keyframes", offset)
+            }
+            "supports"
+                if !prelude.starts_with("not ")
+                    && !matches!(
+                        prelude.replace(' ', "").as_str(),
+                        "(display:grid)" | "(display:flex)"
+                    ) =>
+            {
+                diagnostics.inactive("@supports", offset)
             }
             "font-face" => split.fonts.push(FontFace { declarations: declarations(inside) }),
             other => diagnostics.warn(

@@ -55,6 +55,11 @@ use Pressjet\Internal\Time;
  * @phpstan-type HtmlSettings array{
  *     stylesheets?: list<string>,
  *     images?: array<string, string|Base64>,
+ *     options?: array<string, mixed>,
+ *     fetch?: bool,
+ *     assets?: array<string, string>,
+ *     onMissingResource?: 'error'|'browser'|'omit',
+ *     forms?: 'static'|'fillable',
  *     omitImages?: list<string>,
  *     profile?: 'standard'|'pdf-ua-1'|'pdf-ua-2'|'pdf-a-2b'|'pdf-a-3b'|'pdf-a-4'|'pdf-a-4f',
  *     conformance?: 'pdf-a-2b'|'pdf-a-3b'|'pdf-a-4'|'pdf-a-4f'|'pdf-ua-1'|'pdf-ua-2'|list<'pdf-a-2b'|'pdf-a-3b'|'pdf-a-4'|'pdf-a-4f'|'pdf-ua-1'|'pdf-ua-2'>,
@@ -68,8 +73,14 @@ use Pressjet\Internal\Time;
  *     verification?: VerificationSettings,
  * }
  * @phpstan-type HtmlCheckSettings array{
+ *     compat?: bool,
  *     stylesheets?: list<string>,
  *     images?: array<string, string|Base64>,
+ *     options?: array<string, mixed>,
+ *     fetch?: bool,
+ *     assets?: array<string, string>,
+ *     onMissingResource?: 'error'|'browser'|'omit',
+ *     forms?: 'static'|'fillable',
  *     omitImages?: list<string>,
  *     profile?: 'standard'|'pdf-ua-1'|'pdf-ua-2'|'pdf-a-2b'|'pdf-a-3b'|'pdf-a-4'|'pdf-a-4f',
  *     conformance?: 'pdf-a-2b'|'pdf-a-3b'|'pdf-a-4'|'pdf-a-4f'|'pdf-ua-1'|'pdf-ua-2'|list<'pdf-a-2b'|'pdf-a-3b'|'pdf-a-4'|'pdf-a-4f'|'pdf-ua-1'|'pdf-ua-2'>,
@@ -83,7 +94,7 @@ use Pressjet\Internal\Time;
  */
 class Client
 {
-    public const VERSION = '0.2.1';
+    public const VERSION = '0.2.2';
     public const DEFAULT_BASE_URL = 'http://localhost:8080';
     public const DEFAULT_TIMEOUT = 60.0;
     public const DEFAULT_MAX_RETRIES = 2;
@@ -1116,6 +1127,7 @@ class Client
             $diagnostics,
             is_int($dropped) ? $dropped : 0,
             $anchors,
+            is_array($answer['compatibility'] ?? null) ? $answer['compatibility'] : null,
         );
     }
 
@@ -1127,7 +1139,7 @@ class Client
 
         $severity = self::string($value, 'severity');
 
-        if ($severity !== 'error' && $severity !== 'warning') {
+        if ($severity !== 'error' && $severity !== 'warning' && $severity !== 'info') {
             throw new UnexpectedResponseException(sprintf('The answer has the unknown severity "%s"', $severity));
         }
 
@@ -1149,6 +1161,9 @@ class Client
             self::string($value, 'pointer'),
             self::string($value, 'message'),
             self::string($value, 'fix'),
+            source: is_string($value['source'] ?? null) ? $value['source'] : null,
+            element: is_string($value['element'] ?? null) ? $value['element'] : null,
+            line: $integer('line'),
             page: $integer('page'),
             characters: array_values(array_filter($characters, 'is_string')),
             count: $integer('count'),
@@ -1191,6 +1206,9 @@ class Client
             reason: $string('reason'),
             id: $string('id'),
             digest: $string('digest'),
+            source: is_string($value['source'] ?? null) ? $value['source'] : null,
+            element: is_string($value['element'] ?? null) ? $value['element'] : null,
+            line: $integer('line'),
             page: $integer('page'),
             totalPages: $integer('totalPages'),
             signature: $signature,

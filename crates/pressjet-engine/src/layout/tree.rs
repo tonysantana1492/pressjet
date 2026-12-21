@@ -2999,18 +2999,7 @@ pub fn build(
     limits: &Limits,
     assets: Option<&ImageAssets>,
 ) -> Result<Document, String> {
-    build_from(layout.map(Cow::Borrowed), limits, assets)
-}
-
-/// Validates the request's layout and builds the typed tree, one source page per page node. An
-/// owned layout is rewritten in place and released before this returns, so the caller holds only
-/// the tree.
-pub(crate) fn build_from(
-    layout: Option<Cow<'_, Value>>,
-    limits: &Limits,
-    assets: Option<&ImageAssets>,
-) -> Result<Document, String> {
-    build_with(layout, limits, false, assets).map(|(document, _)| document)
+    build_with(layout.map(Cow::Borrowed), limits, false, assets).map(|(document, _)| document)
 }
 
 /// Builds the tree as [`build`] does and also returns where each node sits in the layout.
@@ -3021,7 +3010,7 @@ pub fn build_with_pointers(
     build_with(layout.map(Cow::Borrowed), limits, true, None)
 }
 
-fn build_with(
+pub(super) fn build_with(
     layout: Option<Cow<'_, Value>>,
     limits: &Limits,
     with_pointers: bool,

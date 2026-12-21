@@ -74,6 +74,10 @@ enum DiagnosticCode: string
     case UnsupportedSvg = 'unsupported_svg';
     /** CSS generated content the print profile does not have; it is left out. */
     case UnsupportedGeneratedContent = 'unsupported_generated_content';
+    /** A duplicate field received a unique PDF name. */
+    case DuplicateFieldName = 'duplicate_field_name';
+    /** An HTML field name was adjusted for PDF. */
+    case InvalidFieldName = 'invalid_field_name';
     /** A generated reference to an HTML `id` that several elements have; the first is used. */
     case DuplicateGeneratedDestination = 'duplicate_generated_destination';
     /** A generated reference to an element with `visibility: hidden`. */

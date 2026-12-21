@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8">
+<title>Tailwind Report</title>
+<style>
+.font-bold{font-weight:700}
+.text-lg{font-size:1.125rem;line-height:1.75rem}
+.text-right{text-align:right}
+.p-4{padding:1rem}
+.mt-4{margin-top:1rem}
+.text-sm{font-size:.875rem;line-height:1.25rem}
+.w-full{width:100%}
+.border-collapse{border-collapse:collapse}
+.leading-6{line-height:1.5rem}
+@page { size: letter; margin: 16mm }
+body { margin: 0; font: 14px/20px sans-serif; color: #183149 }
+table { width: 100%; border-collapse: collapse }
+th, td { padding: 6px; text-align: left; border: 1px solid #889db1 }
+h1 { font-size: 24px; line-height: 32px }
+</style>
+<body>
+<div class="p-4">
+<div class="text-lg font-bold">Quarterly operations report</div>
+<p class="text-sm">North district warehouse</p>
+<table class="w-full border-collapse"><tr><th>Month</th><th>Orders</th><th>Returns</th></tr>
+<tr><td>April</td><td>1650</td><td>28</td></tr>
+<tr><td>May</td><td>1731</td><td>17</td></tr>
+<tr><td>June</td><td>1840</td><td>15</td></tr></table>
+<p class="mt-4 leading-6">Orders rose each month while returns declined.</p>
+<div class="text-right font-bold">Total orders 5221</div>
+</div>
+</body></html>

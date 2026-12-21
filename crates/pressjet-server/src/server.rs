@@ -11,6 +11,7 @@ mod batches;
 mod documents;
 mod jobs;
 mod mcp_http;
+mod resources;
 mod ticket_http;
 use std::collections::HashMap;
 use std::future::poll_fn;
@@ -54,13 +55,13 @@ const RATE_LIMIT_LIMIT: HeaderName = HeaderName::from_static("ratelimit-limit");
 const RATE_LIMIT_REMAINING: HeaderName = HeaderName::from_static("ratelimit-remaining");
 const RATE_LIMIT_RESET: HeaderName = HeaderName::from_static("ratelimit-reset");
 const ERRORS_URL: &str = "https://github.com/tonysantana1492/pressjet/blob/main/docs/errors.md";
-const EXPOSED: &str =
-    "x-request-id, ratelimit-limit, ratelimit-remaining, ratelimit-reset, retry-after";
+const EXPOSED: &str = "x-request-id, ratelimit-limit, ratelimit-remaining, ratelimit-reset, retry-after, x-pressjet-layout";
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 const REFUSAL_DRAIN_TIMEOUT: Duration = Duration::from_secs(1);
 const OVERSIZED_DRAIN_BYTES: usize = 2 * 1024 * 1024;
 
 pub struct App {
+    resources: Arc<resources::Registry>,
     pub config: Arc<Config>,
     pub pool: Pool,
     pub keys: KeySource,
@@ -197,7 +198,8 @@ fn title(code: &str) -> &'static str {
         "decline_has_signature_values" => "A declined decision carries no signature values",
         "template_changed" => "The template changed since it was read",
         "incompatible_template" => "The template cannot be used for signing",
-        "layout_invalid" => "The template has layout errors",
+        "missing_resource" => "A document resource could not be loaded",
+        "layout_invalid" => "The document has layout errors",
         "prepared_pdf_too_large" => "The prepared PDF is too large",
         "invalid_template_sha256" => "The template hash is not valid",
         "envelope_seal_invalid" => "The envelope was changed outside PressJet",
@@ -430,6 +432,7 @@ impl App {
         });
 
         App {
+            resources: Arc::default(),
             spool,
             multipart_slots: Arc::new(tokio::sync::Semaphore::new(config.workers)),
             response_bytes: ByteBudget::new(config.maximum_inflight_response_bytes),
@@ -619,7 +622,9 @@ impl App {
         headers.insert(ACCESS_CONTROL_ALLOW_METHODS, HeaderValue::from_static("POST, GET"));
         headers.insert(
             ACCESS_CONTROL_ALLOW_HEADERS,
-            HeaderValue::from_static("authorization, content-type, x-request-id"),
+            HeaderValue::from_static(
+                "authorization, content-type, x-request-id, x-pressjet-strict",
+            ),
         );
         headers.insert(ACCESS_CONTROL_MAX_AGE, HeaderValue::from_static("600"));
         headers.insert(VARY, HeaderValue::from_static("Origin"));
@@ -844,9 +849,9 @@ impl App {
         let headers = &head.headers;
 
         let template_id = crate::template_registry::id_from_path(path);
-        let Some(operation) =
-            template_id.map(|_| Operation::TemplateRender).or_else(|| Operation::from_path(path))
-        else {
+        let Some(operation) = template_id.map(|_| Operation::TemplateRender).or_else(|| {
+            if path == "/v1/assets" { Some(Operation::Html) } else { Operation::from_path(path) }
+        }) else {
             return Err(Failure::new(404, "not_found"));
         };
 
@@ -1007,6 +1012,15 @@ impl App {
             }
         }
 
+        let permitted =
+            key.kind == Kind::Secret && exchange.ticket.is_none() && self.anonymous.is_none();
+        if path == "/v1/assets" {
+            if !permitted || multipart {
+                return Err(Failure::new(403, "forbidden"));
+            }
+            let answer = self.resources.upload(key.cache_scope, &payload.body)?;
+            return Ok(with_body(StatusCode::CREATED, JSON, answer));
+        }
         // `store` keeps the PDF as a document of the key's project instead of answering it.
         let (storage, idempotency) = if let Some(spooled) = payload.spool.clone() {
             // A spooled body is read in place; the worker drops the members `store` asks for.
@@ -1081,17 +1095,30 @@ impl App {
             return Err(Failure::new(501, "html_not_configured"));
         }
 
+        if !reference && matches!(operation, Operation::Html | Operation::Check) {
+            payload.body = self
+                .resources
+                .prepare(payload.body, key.cache_scope, permitted, body_limit)
+                .await?;
+        }
         let engine = (operation == Operation::Html).then_some(if reference {
             "reference"
         } else {
             "native"
         });
+        let strict = match headers.get("x-pressjet-strict").filter(|_| operation == Operation::Html)
+        {
+            None => false,
+            Some(value) if value == "false" => false,
+            Some(value) if value == "true" && !reference => true,
+            _ => return Err(Failure::new(400, "invalid_request")),
+        };
         let queued = tokio::time::Instant::now();
         let tenant = crate::pool::Tenant::new(&key.id, self.running_share());
         let spent = self.spend_ticket(exchange).await?;
         let submitted = self
             .pool
-            .submit_served(
+            .submit_checked(
                 operation,
                 &key.cache_scope,
                 key.verification_scope(),
@@ -1103,7 +1130,14 @@ impl App {
         if submitted.is_err() {
             self.give_back_ticket(spent.as_deref()).await;
         }
-        let (bytes, served) = submitted?;
+        let (answer, served) = submitted?;
+        let bytes = answer.bytes;
+        let native_html = engine == Some("native");
+        if native_html && answer.layout_error && strict {
+            let mut response = problem(&Failure::new(422, "layout_invalid"), &exchange.request_id);
+            response.headers_mut().insert("x-pressjet-layout", HeaderValue::from_static("error"));
+            return Ok(response);
+        }
 
         // The render is done and paid for: it counts now, before anything that waits, so a client
         // that goes away from here on has still used the operation.
@@ -1148,6 +1182,10 @@ impl App {
             let body = self.admitted_answer(&key, admission, bytes, deadline).await?;
             with_body(status, content_type, body)
         };
+        if native_html {
+            let status = if answer.layout_error { "error" } else { "ok" };
+            response.headers_mut().insert("x-pressjet-layout", HeaderValue::from_static(status));
+        }
         if let Some(template) = &template {
             response.headers_mut().insert("pressjet-template-digest", template.digest.clone());
         }

@@ -138,6 +138,41 @@ fn rasterize(markup: &str, remaining: &mut u32) -> Result<(String, f32, f32), &'
     Ok((STANDARD.encode(png), width * 0.75, height * 0.75))
 }
 
+/// Use the inline SVG parser and its local-reference checks for image attachments.
+pub(crate) fn attach(elements: &mut [Element], images: &HashMap<&str, &str>) {
+    let mut remaining = PLACED_BYTES;
+    for el in elements.iter_mut().filter(|el| el.name == "img") {
+        let Some(source) = el.attribute("src") else { continue };
+        let Some(data) =
+            source.split_once(";base64,").map(|(_, s)| s).or_else(|| images.get(source).copied())
+        else {
+            continue;
+        };
+        if data.len() > 180_000
+            || !matches!(data.as_bytes().first(), Some(b'P' | b'I' | b'C' | b'D' | b'7'))
+        {
+            continue;
+        }
+        let Ok(bytes) = STANDARD.decode(data) else { continue };
+        let Ok(text) = std::str::from_utf8(&bytes) else { continue };
+        let text = text.trim_start_matches('\u{feff}').trim_start();
+        if !text.starts_with('<') || !text.contains("<svg") {
+            continue;
+        }
+        let Some(left) = remaining.checked_sub(text.len()) else {
+            el.svg = Some(Err("SVG attachments exceed the document limit"));
+            continue;
+        };
+        remaining = left;
+        el.svg = Some(
+            crate::dom::parse(text, 8192, false)
+                .ok()
+                .and_then(|(elements, _)| elements.into_iter().find_map(|e| e.svg))
+                .unwrap_or(Err("Invalid SVG attachment")),
+        );
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::Rasters;

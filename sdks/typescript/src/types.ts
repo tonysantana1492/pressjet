@@ -1118,6 +1118,10 @@ export const DiagnosticCode = {
   UnsupportedSvg: "unsupported_svg",
   /** CSS generated content the print profile does not have; it is left out. */
   UnsupportedGeneratedContent: "unsupported_generated_content",
+  /** A duplicate field received a unique PDF name. */
+  DuplicateFieldName: "duplicate_field_name",
+  /** An HTML field name was adjusted for PDF. */
+  InvalidFieldName: "invalid_field_name",
   /** A generated reference to an HTML `id` that several elements have; the first is used. */
   DuplicateGeneratedDestination: "duplicate_generated_destination",
   /** A generated reference to an element with `visibility: hidden`. */
@@ -1154,7 +1158,10 @@ export interface Diagnostic {
   /** What kind of problem; see {@link DiagnosticCode}. */
   code: DiagnosticCode;
   /** `error`: content is missing or unreadable, or the document cannot be rendered. `warning`: it is complete but looks wrong. */
-  severity: "error" | "warning";
+  severity: "error" | "warning" | "info";
+  source?: string;
+  line?: number;
+  element?: string;
   /** A JSON Pointer into the document; empty for the document itself. */
   pointer: string;
   /** The first page the problem appears on; absent for problems found before layout. */
@@ -1218,15 +1225,20 @@ export interface Anchor {
 
 /** The answer of check: what is wrong with a document's layout. */
 export interface CheckResult {
+  compatibility?: {
+    method: "static";
+    reference: "Chromium";
+    differences: { diagnostic: number; reason: string; fix: string }[];
+  };
   /** True when no diagnostic is an error. */
   ok: boolean;
   /** The pages the document renders to; 0 when it cannot be rendered. */
   pageCount: number;
   /** One entry per page. */
   pages: CheckedPage[];
-  /** The problems found, at most 50. */
+  /** Errors, warnings and grouped information. */
   diagnostics: Diagnostic[];
-  /** Problems found beyond the 50 listed; 0 when none were left out. */
+  /** Layout warnings omitted from the report. 0 when none were left out. */
   dropped: number;
   /** Where each node with an `id` was placed; present when nodes have one. */
   anchors?: Anchor[];
@@ -1464,7 +1476,7 @@ export interface Inspection {
   /** Each face used, once, for the whole render. */
   fonts: InspectionFont[];
   /**
-   * For HTML, the compiler's diagnostics first; then the layout checker's findings, at most 50.
+   * Errors precede warnings and grouped print information.
    * They cover the whole render and never withhold the PDF.
    */
   diagnostics: Diagnostic[];
@@ -1666,6 +1678,27 @@ export interface HtmlOptions {
   stylesheets?: readonly string[] | undefined;
   /** Resource names mapped to PNG or JPEG bytes; up to 16. No URL is fetched. */
   images?: Readonly<Record<string, BinaryInput>> | undefined;
+  /** Print controls as page content (default) or interactive PDF fields. */
+  forms?: "static" | "fillable" | undefined;
+  onMissingResource?: "error" | "browser" | "omit" | undefined;
+  fetch?: boolean | undefined;
+  assets?: Readonly<Record<string, string>> | undefined;
+  options?:
+    | {
+        format?: string;
+        width?: number | string;
+        height?: number | string;
+        margin?: Partial<Record<"top" | "bottom" | "left" | "right", number | string>>;
+        landscape?: boolean;
+        printBackground?: boolean;
+        preferCSSPageSize?: boolean;
+        scale?: number;
+        pageRanges?: string;
+        displayHeaderFooter?: boolean;
+        headerTemplate?: string;
+        footerTemplate?: string;
+      }
+    | undefined;
   /** Image names the HTML refers to that are left out on purpose; up to 16. */
   omitImages?: readonly string[] | undefined;
   /** The print profile. Server default `standard`. */
@@ -1690,7 +1723,7 @@ export interface HtmlOptions {
 }
 
 /** Attachments and print settings for checking HTML: those of {@link HtmlOptions} except `engine`. */
-export type HtmlCheckOptions = Omit<HtmlOptions, "engine">;
+export type HtmlCheckOptions = Omit<HtmlOptions, "engine"> & { compat?: boolean };
 
 /**
  * The document and the positions to sign, fixed and sealed by PressJet. An opaque value: store it

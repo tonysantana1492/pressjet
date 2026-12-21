@@ -1209,14 +1209,36 @@ fn plan_fits(
             || (child.columns.is_some() && overflows_columns(child))
         {
             let can_move = preceding_flow || page_has_flow;
-            if child.keep_together && node_height <= content_area + SAFETY_THRESHOLD && can_move {
+            // A fixed-height block in a column can start in the next column
+            // before relaxing avoidance, even when it spans multiple columns.
+            let next_column = in_columns
+                && page_has_flow
+                && child.kind == Kind::View
+                && child.style.height.is_some();
+            if child.keep_together
+                && (node_height <= content_area + SAFETY_THRESHOLD || next_column)
+                && can_move
+            {
                 plan.note(index, Reason::KeepTogether, remaining, node_height);
                 plan.fates.push(Fate::MovesOn { rearmed: false });
                 plan.repeated_after = repeated_from(index + 1);
                 return plan;
             }
-            let (mut cut, relaxed) =
-                plan_split(child, height, content_area, over(can_move, page_has_content, repeats));
+            // CSS Break 3 §4.4: drop orphans/widows before breaking an avoid chain.
+            // If every preceding block keeps with its successor and the chain begins
+            // this page, moving just the paragraph would violate break-after.
+            let pinned_text = child.kind == Kind::Text
+                && page_has_flow
+                && !preceding_flow
+                && !beside
+                && !in_columns
+                && nodes.range(..index).filter(|node| flows(node)).all(keeps_with_next);
+            let (mut cut, relaxed) = plan_split(
+                child,
+                height,
+                content_area,
+                over(can_move && !pinned_text, page_has_content, repeats),
+            );
 
             // Columns that hold all their content in the room left stay as they are: their
             // balanced height passed the cut by less than balancing's precision. Those balanced
@@ -2538,10 +2560,21 @@ fn apply_plan(
                 moving.push(rest);
             }
             Fate::Cut(Cut::View { available, plan }) => {
+                let columns_end=plan.fates.iter().any(|fate|matches!(fate,Fate::Cut(Cut::Columns(cut)) if cut.holds_all && !cut.beside));
                 let (kept, rest) = cut_view(child, available, plan);
 
                 staying.push_back(kept);
-                moving.push(rest);
+                // A balanced column set may consume the last of its content on
+                // this page even though its estimated height required a cut.
+                // Do not paginate an empty, auto-height continuation of its parent.
+                if !columns_end
+                    || !rest.children.is_empty()
+                    || has_set_height(&rest)
+                    || rest.style.min_height.is_some()
+                    || trailing_edge(&rest) > EDGE_SLACK
+                {
+                    moving.push(rest);
+                }
             }
             Fate::Cut(Cut::Columns(cut)) => {
                 let (kept, rest) = cut_columns(child, *cut);
@@ -3795,6 +3828,16 @@ mod tests {
         let pages = pages(chain);
 
         assert!(pages.len() >= 2 && pages.len() < 10);
+    }
+
+    #[test]
+    fn relax_orphans_before_breaking_an_unmovable_chain() {
+        let mut first = filler(704.0);
+        first["properties"]["keepWithNext"] = json!(true);
+        let laid = pages(vec![first, paragraph(12, json!({"orphans": 3}))]);
+        assert_eq!(laid.len(), 2);
+        assert_eq!(laid[0].node.children.len(), 2);
+        assert_eq!(laid[0].node.children[1].lines.len(), 2);
     }
 
     #[test]
@@ -5398,6 +5441,72 @@ mod tests {
             assert!(pieces_of[1].iter().all(|line| line.1.abs() < 0.01), "{count}: {pieces_of:?}");
             assert_whole_text(&laid, "text");
         }
+    }
+
+    fn checked_html_pages(html: &str) -> Vec<Vec<String>> {
+        let request = json!({ "version": 1, "html": html });
+        let compiled = pressjet_html::compile(
+            request.as_object().expect("an object"),
+            &crate::font_families(),
+        )
+        .expect("compiled");
+        let layout = &compiled.body["layout"];
+        let report = crate::layout::check_layout(Some(layout), None, &LIMITS);
+        assert_eq!(report["ok"], true, "{report}");
+        crate::layout::page_lines(Some(layout), None, &LIMITS).expect("laid out")
+    }
+
+    #[test]
+    fn oversized_avoid_chains_continue_across_pages() {
+        let rows: String = (0..120)
+            .map(|i| {
+                format!("<section><div><table><tr><td>Row {i}</td></tr></table></div></section>")
+            })
+            .collect();
+        let html = format!(
+            "<!doctype html><style>@page {{ size: 300pt 200pt; margin: 20pt }}
+             body, section, div, table, tr, td {{
+               break-before: avoid; break-inside: avoid; break-after: avoid
+             }}
+             td {{ padding: 5pt }}</style><body>{rows}</body>"
+        );
+        let pages = checked_html_pages(&html);
+        assert_eq!(pages.len(), 21);
+        let lines: Vec<_> = pages.into_iter().flatten().collect();
+        assert_eq!(lines, (0..120).map(|i| format!("Row {i}")).collect::<Vec<_>>());
+    }
+
+    #[test]
+    fn visible_overflow_of_a_percentage_height_body_continues() {
+        let rows: String = (0..24).map(|i| format!("<div>Line {i}</div>")).collect();
+        for selectors in ["html, body", "body"] {
+            let html = format!(
+                "<!doctype html><style>@page {{size: 300pt 200pt; margin: 20pt}}
+                 body {{margin: 0; font: 10pt/20pt sans-serif}}
+                 {selectors} {{height: 100%; overflow: visible}}</style>
+                 <section>{rows}</section>"
+            );
+            let pages = checked_html_pages(&html);
+            assert_eq!(pages.len(), 3);
+            let lines: Vec<_> = pages.into_iter().flatten().collect();
+            assert_eq!(lines, (0..24).map(|i| format!("Line {i}")).collect::<Vec<_>>());
+        }
+    }
+
+    #[test]
+    fn an_oversized_avoided_table_row_keeps_all_its_lines() {
+        let rows: String = (0..24).map(|i| format!("<div>Line {i}</div>")).collect();
+        let html = format!(
+            "<!doctype html><style>@page {{size: 300pt 200pt; margin: 20pt}}
+             body {{margin: 0; font: 10pt/20pt sans-serif}}
+             table {{border-collapse: collapse}} td {{padding: 0}}
+             tr {{break-inside: avoid}}</style>
+             <table><tr><td>{rows}</td></tr></table>"
+        );
+        let pages = checked_html_pages(&html);
+        assert_eq!(pages.len(), 3);
+        let lines: Vec<_> = pages.into_iter().flatten().collect();
+        assert_eq!(lines, (0..24).map(|i| format!("Line {i}")).collect::<Vec<_>>());
     }
 
     /// The `outside_page` findings of the layout check of `document`.

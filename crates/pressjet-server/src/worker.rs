@@ -10,7 +10,7 @@ use std::time::{Duration, SystemTime};
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use pressjet_engine::envelope::{EnvelopeError, KeyRing};
 use pressjet_engine::{
-    Error, ErrorKind, ImageAssets, Limits, Operation, Output, Signer, generate_with_images_owned,
+    Error, ErrorKind, ImageAssets, Limits, Operation, Output, Signer, generate_checked_html,
     run as render,
 };
 use serde_json::Value;
@@ -188,6 +188,47 @@ pub(crate) fn limit(limit: Limit) -> io::Result<()> {
     Ok(())
 }
 
+/// Predictions from the native checker. Never imply that a browser ran here.
+fn compatibility(report: &Value) -> Value {
+    let mut differences = Vec::new();
+    for (i, d) in report["diagnostics"].as_array().into_iter().flatten().enumerate() {
+        if d["severity"] == "info" {
+            continue;
+        }
+        let code = d["code"].as_str().unwrap_or_default();
+        let message = d["message"].as_str().unwrap_or_default();
+        let (reason, fix) = match code {
+            "ignored_html" if message.contains("scripts") => (
+                "Chromium can execute JavaScript before printing. PressJet prints the supplied DOM.",
+                "Snapshot the DOM after the application finishes rendering and send that HTML.",
+            ),
+            "ignored_css" => (
+                "Chromium may apply this declaration or rule. PressJet ignores it.",
+                d["fix"].as_str().unwrap_or_default(),
+            ),
+            "font_substituted" | "missing_glyph" => (
+                "Different font coverage or metrics can change line breaks and pagination.",
+                d["fix"].as_str().unwrap_or_default(),
+            ),
+            "missing_resource" => (
+                "A browser can load this resource from the page origin. PressJet needs an attachment or an approved URL.",
+                d["fix"].as_str().unwrap_or_default(),
+            ),
+            "ignored_html" | "unsupported_svg" | "unsupported_generated_content" => (
+                "The native print profile omits or simplifies this content.",
+                d["fix"].as_str().unwrap_or_default(),
+            ),
+            _ if d["severity"] == "error" => (
+                "The native check found content that may be missing or clipped.",
+                d["fix"].as_str().unwrap_or_default(),
+            ),
+            _ => continue,
+        };
+        differences.push(serde_json::json!({"diagnostic":i,"reason":reason,"fix":fix}));
+    }
+    serde_json::json!({"reference":"Chromium","method":"static","differences":differences})
+}
+
 /// Runs one job. HTML is compiled into a native document first, and a check of HTML reports
 /// what the compiler noticed with the layout report.
 pub fn run_job(
@@ -196,6 +237,7 @@ pub fn run_job(
     limits: &Limits,
     signer: Option<&Signer>,
     images: BTreeMap<String, Vec<u8>>,
+    layout_error: &mut bool,
 ) -> Result<Vec<u8>, Error> {
     if operation == Operation::Sign {
         let stamped = stamped_sign_request(body)?;
@@ -213,8 +255,11 @@ pub fn run_job(
 
     let mut assets = ImageAssets::with_capacity(images.len());
     // The parsed request is released here, once compiled: rendering starts without it.
+    let mut sources = pressjet_html::SourceMap::default();
+    let compat;
+    let mut settings = pressjet_engine::PrintSettings::default();
     let compiled = {
-        let request: Value = match serde_json::from_slice(body) {
+        let mut request: Value = match serde_json::from_slice(body) {
             Ok(request) => request,
             Err(_) => return render(operation, body, limits, signer),
         };
@@ -222,9 +267,34 @@ pub fn run_job(
             return render(operation, body, limits, signer);
         }
         let fields = request
-            .as_object()
+            .as_object_mut()
             .ok_or_else(|| refusal(ErrorKind::Request, "The request body must be an object"))?;
+        compat = match fields.remove("compat") {
+            None => false,
+            Some(Value::Bool(enabled)) if operation == Operation::Check => enabled,
+            _ => {
+                return Err(refusal(
+                    ErrorKind::Request,
+                    "compat is a boolean for HTML checks only",
+                ));
+            }
+        };
+        // HTTP prints controls by default. Keep the CLI's interactive form workflow.
+        fields.entry("forms").or_insert_with(|| Value::from("static"));
 
+        if fields.contains_key("options") {
+            fields.entry("version").or_insert(Value::from(1));
+        }
+        let date = time::OffsetDateTime::now_utc().date();
+        let print = pressjet_html::print::Options::take(
+            fields,
+            format!("{}/{}/{}", date.month() as u8, date.day(), date.year()),
+        )
+        .map_err(|message| refusal(ErrorKind::Request, message))?;
+        if let Some(options) = &print {
+            settings.scale = options.scale;
+            settings.ranges = options.ranges.clone();
+        }
         if fields.get("version").and_then(Value::as_f64) != Some(1.0) {
             return Err(refusal(
                 ErrorKind::Request,
@@ -234,6 +304,22 @@ pub fn run_job(
 
         let mut references = HashMap::with_capacity(images.len());
         for (name, bytes) in images {
+            // SVG markup uses the HTML compiler's self-contained SVG profile.
+            if bytes.len() <= 180_000
+                && bytes.windows(4).any(|w| w == b"<svg")
+                && std::str::from_utf8(&bytes).is_ok()
+            {
+                let map = fields
+                    .entry("images")
+                    .or_insert_with(|| serde_json::json!({}))
+                    .as_object_mut()
+                    .ok_or_else(|| refusal(ErrorKind::Request, "images must be an object"))?;
+                map.insert(
+                    name,
+                    Value::String(base64::engine::general_purpose::STANDARD.encode(bytes)),
+                );
+                continue;
+            }
             // The layout needs to commit to the image content, including when it is signed.
             let reference =
                 format!("pressjet-image:{}", URL_SAFE_NO_PAD.encode(Sha256::digest(&bytes)));
@@ -241,11 +327,13 @@ pub fn run_job(
             assets.entry(reference).or_insert_with(|| bytes.into());
         }
         // The parser stops at the elements a document within the node budget can hold.
-        pressjet_html::compile_with_node_limit(
+        pressjet_html::compile_for_print(
             fields,
             &pressjet_engine::font_families(),
             &references,
             limits.maximum_nodes,
+            print.as_ref(),
+            (operation == Operation::Check).then_some(&mut sources),
         )
     };
 
@@ -258,9 +346,12 @@ pub fn run_job(
             let mut report: Value = match &body {
                 // The compiled document is checked as a value: writing it out and reading it back
                 // would refuse nesting that the layout checker reports precisely.
-                Some(body) => {
-                    pressjet_engine::check_layout(body.get("layout"), body.get("fonts"), limits)
-                }
+                Some(body) => pressjet_engine::check_print_layout(
+                    body.get("layout"),
+                    body.get("fonts"),
+                    limits,
+                    &settings,
+                ),
                 None => {
                     serde_json::json!({ "ok": false, "pageCount": 0, "pages": [], "diagnostics": [] })
                 }
@@ -271,9 +362,37 @@ pub fn run_job(
             }
 
             if let Some(diagnostics) = report["diagnostics"].as_array_mut() {
+                if !diagnostics.is_empty() {
+                    let mut by_pointer = HashMap::new();
+                    for (i, node) in sources.nodes.iter().enumerate() {
+                        if let (Some((line, _)), Some(path)) = (&node.element, &node.path) {
+                            by_pointer.insert(sources.pointer(i), (line, path));
+                        }
+                    }
+                    for d in diagnostics.iter_mut() {
+                        let mut pointer = d["pointer"].as_str().unwrap_or_default();
+                        while !pointer.is_empty() {
+                            if let Some((line, path)) = by_pointer.get(pointer) {
+                                d["source"] = "html".into();
+                                d["line"] = (**line).into();
+                                d["element"] = Value::String((*path).clone());
+                                break;
+                            }
+                            pointer = pointer.rsplit_once('/').map_or("", |v| v.0);
+                        }
+                    }
+                }
                 diagnostics.splice(0..0, found);
+                diagnostics.sort_by_key(|d| match d["severity"].as_str() {
+                    Some("error") => 0,
+                    Some("warning") => 1,
+                    _ => 2,
+                });
             }
 
+            if compat {
+                report["compatibility"] = compatibility(&report);
+            }
             Ok(report.to_string().into_bytes())
         }
         // The compiled layout is handed over and released once its tree is built.
@@ -283,8 +402,10 @@ pub fn run_job(
                 _ => (None, None),
             };
 
-            generate_with_images_owned(layout, fonts, limits, Some(&assets))
-                .map_err(Error::from_reason)
+            let (pdf, errors) = generate_checked_html(layout, fonts, limits, &assets, &settings)
+                .map_err(Error::from_reason)?;
+            *layout_error = errors;
+            Ok(pdf)
         }
         (_, Err(diagnostics)) => {
             // The reason names only diagnostic codes: messages can name the caller's resources.
@@ -391,6 +512,7 @@ pub fn run(heap_mb: Option<usize>) -> io::Result<()> {
         // Verification codes are signed only for the key scope the server sent with the job, and
         // the fonts and images it caches are found again only by jobs of the same key.
         let (cache_scope, verification) = (job.cache_scope, job.verification);
+        let mut layout_error = false;
         let render = || -> Result<Output, Error> {
             // A spooled request's PDF is written straight to the output, JPEGs and all.
             if let Some(spool) = &job.spool {
@@ -439,7 +561,14 @@ pub fn run(heap_mb: Option<usize>) -> io::Result<()> {
                     job.signer.as_deref(),
                 )
             } else {
-                run_job(job.operation, &job.body, &job.limits, job.signer.as_deref(), job.images)
+                run_job(
+                    job.operation,
+                    &job.body,
+                    &job.limits,
+                    job.signer.as_deref(),
+                    job.images,
+                    &mut layout_error,
+                )
             }
             .map(Output::Bytes)
         };
@@ -458,7 +587,7 @@ pub fn run(heap_mb: Option<usize>) -> io::Result<()> {
             }
         });
 
-        write_output(&mut output, result)?;
+        write_output(&mut output, result, layout_error)?;
         #[cfg(all(target_os = "linux", target_env = "gnu", target_feature = "crt-static"))]
         if trim {
             // Give the next small job room to reuse the heap without frequent mappings.

@@ -1,6 +1,6 @@
 # pressjet
 
-**0.2.1** · [Documentation](https://pressjet.dev/docs/sdks/typescript/) · [What PressJet does](https://pressjet.dev/docs/features/)
+**0.2.2** · [Documentation](https://pressjet.dev/docs/sdks/typescript/) · [What PressJet does](https://pressjet.dev/docs/features/)
 
 The official TypeScript and JavaScript SDK for [PressJet](https://pressjet.dev/), self-hosted PDF
 infrastructure. Build documents with plain functions, JSX or HTML and render them locally in Node.js
@@ -15,7 +15,7 @@ own database. The package also installs the `pressjet` CLI and its MCP server.
 ## Install
 
 ```sh
-npm install pressjet@0.2.1
+npm install pressjet@0.2.2
 ```
 
 ## Agent Skill
@@ -44,8 +44,8 @@ To install the native Linux package from GitHub Releases manually, use the archi
 
 ```sh
 arch=$(node -p 'process.arch')
-release=https://github.com/tonysantana1492/pressjet/releases/download/v0.2.1
-npm install "$release/pressjet-linux-$arch-0.2.1.tgz"
+release=https://github.com/tonysantana1492/pressjet/releases/download/v0.2.2
+npm install "$release/pressjet-linux-$arch-0.2.2.tgz"
 ```
 
 `pressjet-linux-<arch>` holds the glibc build (glibc 2.28 or later) and

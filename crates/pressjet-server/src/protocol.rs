@@ -19,6 +19,8 @@ pub const STATUS_DONE: u8 = 0;
 pub const STATUS_REQUEST: u8 = 1;
 pub const STATUS_DOCUMENT: u8 = 2;
 pub const STATUS_LIMIT: u8 = 3;
+/// A complete native HTML PDF whose page inspection found layout errors.
+pub const STATUS_LAYOUT_ERROR: u8 = 4;
 
 const MCP_FLAG: u8 = 0x80;
 /// A page-count job: its body is a rendered PDF, and the result is the PDF's page count as a
@@ -502,7 +504,9 @@ fn read_json(source: &mut impl Read, length: usize) -> io::Result<Option<serde_j
 pub fn write_output(
     target: &mut impl Write,
     result: Result<pressjet_engine::Output, Error>,
+    layout_error: bool,
 ) -> io::Result<()> {
+    let status = if layout_error { STATUS_LAYOUT_ERROR } else { STATUS_DONE };
     match result {
         Ok(pressjet_engine::Output::Spliced(splice)) => {
             let output = pressjet_engine::Output::Spliced(splice);
@@ -510,21 +514,29 @@ pub fn write_output(
             let [a, b, c, d] = length.to_le_bytes();
             let mut buffered = io::BufWriter::with_capacity(1 << 16, &mut *target);
 
-            buffered.write_all(&[STATUS_DONE, a, b, c, d])?;
+            buffered.write_all(&[status, a, b, c, d])?;
             output.write_to(&mut buffered)?;
             buffered.flush()?;
             drop(buffered);
             target.flush()
         }
-        Ok(output) => write_result(target, &output.into_bytes().map_err(Error::from_reason)),
+        Ok(output) => write_frame(target, &output.into_bytes().map_err(Error::from_reason), status),
         Err(error) => write_result(target, &Err(error)),
     }
 }
 
 /// Writes one result frame: the status byte and the payload length, then the payload.
 pub fn write_result(target: &mut impl Write, result: &Result<Vec<u8>, Error>) -> io::Result<()> {
+    write_frame(target, result, STATUS_DONE)
+}
+
+fn write_frame(
+    target: &mut impl Write,
+    result: &Result<Vec<u8>, Error>,
+    success: u8,
+) -> io::Result<()> {
     let (status, payload) = match result {
-        Ok(bytes) => (STATUS_DONE, bytes.as_slice()),
+        Ok(bytes) => (success, bytes.as_slice()),
         Err(error) => {
             let status = match error.kind {
                 ErrorKind::Request => STATUS_REQUEST,

@@ -81,6 +81,12 @@ class HtmlCheckOptions(TypedDict, total=False):
     stylesheets: Sequence[str]
     images: Mapping[str, Binary]
     """Resource names mapped to PNG or JPEG bytes. No URL is fetched."""
+    options: Mapping[str, object]
+    fetch: bool
+    assets: Mapping[str, str]
+    compat: bool
+    onMissingResource: Literal["error", "browser", "omit"]
+    forms: Literal["static", "fillable"]
     omitImages: Sequence[str]
     profile: Literal[
         "standard", "pdf-ua-1", "pdf-ua-2", "pdf-a-2b", "pdf-a-3b", "pdf-a-4", "pdf-a-4f"
@@ -217,6 +223,10 @@ class DiagnosticCode(StrEnum):
     """An inline SVG the renderer cannot draw."""
     UNSUPPORTED_GENERATED_CONTENT = "unsupported_generated_content"
     """CSS generated content the print profile does not have; it is left out."""
+    DUPLICATE_FIELD_NAME = "duplicate_field_name"
+    """A duplicate field received a unique PDF name."""
+    INVALID_FIELD_NAME = "invalid_field_name"
+    """An HTML field name was adjusted for PDF."""
     DUPLICATE_GENERATED_DESTINATION = "duplicate_generated_destination"
     """A generated reference to an HTML ``id`` that several elements have; the first is used."""
     HIDDEN_GENERATED_DESTINATION = "hidden_generated_destination"
@@ -243,7 +253,7 @@ class Diagnostic:
 
     code: str
     """What kind of problem; compare with ``DiagnosticCode``."""
-    severity: Literal["error", "warning"]
+    severity: Literal["error", "warning", "info"]
     """``error``: content is missing or unreadable, or the document cannot be rendered.
     ``warning``: the content is complete but the page looks wrong."""
     pointer: str
@@ -252,6 +262,9 @@ class Diagnostic:
     """What is wrong."""
     fix: str
     """What to change."""
+    source: str | None = None
+    line: int | None = None
+    element: str | None = None
     page: int | None = None
     """The first page the problem appears on; ``None`` for problems found before layout."""
     characters: list[str] | None = None
@@ -318,9 +331,10 @@ class Check:
     """The pages the document renders to; 0 when it cannot be rendered."""
     pages: list[CheckedPage]
     diagnostics: list[Diagnostic]
-    """At most 50."""
+    """Errors precede warnings and information."""
+    compatibility: Mapping[str, object] | None = None
     dropped: int = 0
-    """Problems found beyond the 50 listed."""
+    """Layout warnings omitted from the report."""
     anchors: list[Anchor] = field(default_factory=list)
     """Where each node with an ``id`` was placed; empty when no node has one."""
 
@@ -1394,6 +1408,7 @@ def _check(response: Response) -> Check:
         raise PressjetError("the layout report's anchors is not a list")
     return Check(
         ok=ok,
+        compatibility=value.get("compatibility"),
         page_count=_int(value, "pageCount"),
         pages=[_checked_page(item) for item in pages],
         diagnostics=[_diagnostic(item) for item in diagnostics],
@@ -1433,13 +1448,16 @@ def _diagnostic(item: Any) -> Diagnostic:
     if not all(isinstance(value, str) for value in texts.values()):
         raise PressjetError("a diagnostic lacks its code, severity, pointer, message or fix")
     severity = texts["severity"]
-    if severity not in ("error", "warning"):
+    if severity not in ("error", "warning", "info"):
         raise PressjetError(f"a diagnostic has the unknown severity {severity!r}")
     characters = item.get("characters")
     overflow = item.get("overflow")
     return Diagnostic(
         code=str(texts["code"]),
-        severity="error" if severity == "error" else "warning",
+        severity="error" if severity == "error" else "warning" if severity == "warning" else "info",
+        source=item.get("source"),
+        line=_optional_int(item.get("line")),
+        element=item.get("element"),
         pointer=str(texts["pointer"]),
         message=str(texts["message"]),
         fix=str(texts["fix"]),

@@ -50,7 +50,7 @@
       "items": {
         "$ref": "check.schema.json#/$defs/diagnostic"
       },
-      "description": "For HTML input, the HTML compiler's diagnostics first; then the layout checker's findings, the same objects /v1/check returns, at most 50 (the rest are counted in omittedDiagnostics). They never withhold the PDF here. They cover the whole render, whatever the page range."
+      "description": "Compiler and layout findings in severity order, with omitted layout warnings counted in omittedDiagnostics. They never withhold the PDF here. They cover the whole render, whatever the page range."
     },
     "timings": {
       "$ref": "#/$defs/timings"
