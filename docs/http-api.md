@@ -4,7 +4,7 @@ The PressJet HTTP API renders JSON documents, HTML and stored templates to PDF, 
 
 The PressJet API runs on your own deployment. For the examples below, use the local server from the [quickstart](quickstart.md) at `http://127.0.0.1:8080`.
 
-For the 0.2.2 image, use the [0.2.2 OpenAPI contract](https://github.com/tonysantana1492/pressjet/blob/v0.2.2/spec/openapi.yaml). The table below describes the current source tree.
+For the 0.2.3 image, use the [0.2.3 OpenAPI contract](https://github.com/tonysantana1492/pressjet/blob/v0.2.3/spec/openapi.yaml). The table below describes the current source tree.
 
 ## Authentication and request bodies
 
