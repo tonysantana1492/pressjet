@@ -3,7 +3,7 @@
   "repository": "https://github.com/tonysantana1492/pressjet",
   "auditedCommit": "70e9ed9daea6d67fd32ff1ae9a1ec0b51188d23d",
   "sourceVersion": "0.2.2",
-  "githubTag": "v0.2.1",
+  "githubTag": "v0.2.2",
   "checkedOn": "2026-12-06",
   "channels": {
     "Beta 9": "GitHub v0.1.0-beta.9 and matching server image, npm, PyPI 0.1.0b9, crates.io and the Go module",
@@ -12,7 +12,8 @@
     "0.1.0": "GitHub v0.1.0 and matching server image, npm, PyPI 0.1.0, crates.io and the Go module",
     "0.1.1": "GitHub v0.1.1 and matching server image, npm, PyPI 0.1.1, crates.io and the Go module",
     "0.2.0": "GitHub v0.2.0 and matching server image, npm, PyPI 0.2.0, crates.io and the Go module",
-    "0.2.1": "GitHub v0.2.1 and matching server image, npm, PyPI 0.2.1, crates.io and the Go module"
+    "0.2.1": "GitHub v0.2.1 and matching server image, npm, PyPI 0.2.1, crates.io and the Go module",
+    "0.2.2": "GitHub v0.2.2 and matching server image, npm, PyPI 0.2.2, crates.io and the Go module"
   },
   "features": [
     {
@@ -33,7 +34,8 @@
         "0.1.0": "HTTP, HTTP SDKs, CLI, Rust, WASM, MCP",
         "0.1.1": "HTTP, HTTP SDKs, CLI, Rust, WASM, MCP",
         "0.2.0": "HTTP, HTTP SDKs, CLI, Rust, WASM, MCP",
-        "0.2.1": "HTTP, HTTP SDKs, CLI, Rust, WASM, MCP"
+        "0.2.1": "HTTP, HTTP SDKs, CLI, Rust, WASM, MCP",
+        "0.2.2": "HTTP, HTTP SDKs, CLI, Rust, WASM, MCP"
       },
       "source": [
         "crates/pressjet-engine/src/layout/engine.rs",
@@ -72,7 +74,8 @@
         "0.1.0": "HTTP, HTTP SDKs, CLI, Rust, WASM",
         "0.1.1": "HTTP, HTTP SDKs, CLI, Rust, WASM",
         "0.2.0": "HTTP, HTTP SDKs, CLI, Rust, WASM",
-        "0.2.1": "HTTP, HTTP SDKs, CLI, Rust, WASM"
+        "0.2.1": "HTTP, HTTP SDKs, CLI, Rust, WASM",
+        "0.2.2": "HTTP, HTTP SDKs, CLI, Rust, WASM"
       },
       "source": [
         "crates/pressjet-html/src/lib.rs",
@@ -110,7 +113,8 @@
         "0.1.0": "HTTP, HTTP SDKs, CLI, Rust, WASM, MCP",
         "0.1.1": "HTTP, HTTP SDKs, CLI, Rust, WASM, MCP",
         "0.2.0": "HTTP, HTTP SDKs, CLI, Rust, WASM, MCP",
-        "0.2.1": "HTTP, HTTP SDKs, CLI, Rust, WASM, MCP"
+        "0.2.1": "HTTP, HTTP SDKs, CLI, Rust, WASM, MCP",
+        "0.2.2": "HTTP, HTTP SDKs, CLI, Rust, WASM, MCP"
       },
       "source": [
         "crates/pressjet-engine/src/layout/text.rs",
@@ -141,7 +145,8 @@
         "0.1.0": "CLI, Rust, WASM",
         "0.1.1": "CLI, Rust, WASM",
         "0.2.0": "CLI, Rust, WASM",
-        "0.2.1": "CLI, Rust, WASM"
+        "0.2.1": "CLI, Rust, WASM",
+        "0.2.2": "CLI, Rust, WASM"
       },
       "source": [
         "crates/pressjet-engine/src/inspect/mod.rs",
@@ -176,7 +181,8 @@
         "0.1.0": "HTTP, HTTP SDKs, CLI, Rust, WASM",
         "0.1.1": "HTTP, HTTP SDKs, CLI, Rust, WASM",
         "0.2.0": "HTTP, HTTP SDKs, CLI, Rust, WASM",
-        "0.2.1": "HTTP, HTTP SDKs, CLI, Rust, WASM"
+        "0.2.1": "HTTP, HTTP SDKs, CLI, Rust, WASM",
+        "0.2.2": "HTTP, HTTP SDKs, CLI, Rust, WASM"
       },
       "source": [
         "crates/pressjet-engine/src/layout/vector.rs",
@@ -209,7 +215,8 @@
         "0.1.0": "HTTP, HTTP SDKs, CLI, Rust",
         "0.1.1": "HTTP, HTTP SDKs, CLI, Rust",
         "0.2.0": "HTTP, HTTP SDKs, CLI, Rust",
-        "0.2.1": "HTTP, HTTP SDKs, CLI, Rust"
+        "0.2.1": "HTTP, HTTP SDKs, CLI, Rust",
+        "0.2.2": "HTTP, HTTP SDKs, CLI, Rust"
       },
       "source": [
         "crates/pressjet-engine/src/flow.rs",
@@ -244,7 +251,8 @@
         "0.1.0": "HTTP, HTTP SDKs, CLI, Rust, WASM",
         "0.1.1": "HTTP, HTTP SDKs, CLI, Rust, WASM",
         "0.2.0": "HTTP, HTTP SDKs, CLI, Rust, WASM",
-        "0.2.1": "HTTP, HTTP SDKs, CLI, Rust, WASM"
+        "0.2.1": "HTTP, HTTP SDKs, CLI, Rust, WASM",
+        "0.2.2": "HTTP, HTTP SDKs, CLI, Rust, WASM"
       },
       "source": [
         "crates/pressjet-engine/src/fonts.rs",
@@ -281,7 +289,8 @@
         "0.1.0": "HTTP, HTTP SDKs, CLI, Rust, WASM",
         "0.1.1": "HTTP, HTTP SDKs, CLI, Rust, WASM",
         "0.2.0": "HTTP, HTTP SDKs, CLI, Rust, WASM",
-        "0.2.1": "HTTP, HTTP SDKs, CLI, Rust, WASM"
+        "0.2.1": "HTTP, HTTP SDKs, CLI, Rust, WASM",
+        "0.2.2": "HTTP, HTTP SDKs, CLI, Rust, WASM"
       },
       "source": [
         "crates/pressjet-engine/src/layout/table.rs",
@@ -313,7 +322,8 @@
         "0.1.0": "HTTP, HTTP SDKs, CLI, Rust, WASM",
         "0.1.1": "HTTP, HTTP SDKs, CLI, Rust, WASM",
         "0.2.0": "HTTP, HTTP SDKs, CLI, Rust, WASM",
-        "0.2.1": "HTTP, HTTP SDKs, CLI, Rust, WASM"
+        "0.2.1": "HTTP, HTTP SDKs, CLI, Rust, WASM",
+        "0.2.2": "HTTP, HTTP SDKs, CLI, Rust, WASM"
       },
       "source": [
         "crates/pressjet-engine/src/barcode/mod.rs",
@@ -345,7 +355,8 @@
         "0.1.0": "HTTP, HTTP SDKs, CLI, Rust, WASM",
         "0.1.1": "HTTP, HTTP SDKs, CLI, Rust, WASM",
         "0.2.0": "HTTP, HTTP SDKs, CLI, Rust, WASM",
-        "0.2.1": "HTTP, HTTP SDKs, CLI, Rust, WASM"
+        "0.2.1": "HTTP, HTTP SDKs, CLI, Rust, WASM",
+        "0.2.2": "HTTP, HTTP SDKs, CLI, Rust, WASM"
       },
       "source": [
         "crates/pressjet-engine/src/layout/chart/mod.rs",
@@ -377,7 +388,8 @@
         "0.1.0": "HTTP, HTTP SDKs, CLI, Rust, WASM",
         "0.1.1": "HTTP, HTTP SDKs, CLI, Rust, WASM",
         "0.2.0": "HTTP, HTTP SDKs, CLI, Rust, WASM",
-        "0.2.1": "HTTP, HTTP SDKs, CLI, Rust, WASM"
+        "0.2.1": "HTTP, HTTP SDKs, CLI, Rust, WASM",
+        "0.2.2": "HTTP, HTTP SDKs, CLI, Rust, WASM"
       },
       "source": [
         "crates/pressjet-engine/src/layout/paint.rs"
@@ -409,7 +421,8 @@
         "0.1.0": "HTTP, HTTP SDKs, CLI, Rust, WASM, MCP",
         "0.1.1": "HTTP, HTTP SDKs, CLI, Rust, WASM, MCP",
         "0.2.0": "HTTP, HTTP SDKs, CLI, Rust, WASM, MCP",
-        "0.2.1": "HTTP, HTTP SDKs, CLI, Rust, WASM, MCP"
+        "0.2.1": "HTTP, HTTP SDKs, CLI, Rust, WASM, MCP",
+        "0.2.2": "HTTP, HTTP SDKs, CLI, Rust, WASM, MCP"
       },
       "source": [
         "crates/pressjet-engine/src/layout/check.rs",
@@ -441,7 +454,8 @@
         "0.1.0": "HTTP, HTTP SDKs, CLI, Rust, MCP",
         "0.1.1": "HTTP, HTTP SDKs, CLI, Rust, MCP",
         "0.2.0": "HTTP, HTTP SDKs, CLI, Rust, MCP",
-        "0.2.1": "HTTP, HTTP SDKs, CLI, Rust, MCP"
+        "0.2.1": "HTTP, HTTP SDKs, CLI, Rust, MCP",
+        "0.2.2": "HTTP, HTTP SDKs, CLI, Rust, MCP"
       },
       "source": [
         "crates/pressjet-engine/src/template.rs",
@@ -477,7 +491,8 @@
         "0.1.0": "HTTP",
         "0.1.1": "HTTP",
         "0.2.0": "HTTP",
-        "0.2.1": "HTTP"
+        "0.2.1": "HTTP",
+        "0.2.2": "HTTP"
       },
       "source": [
         "crates/pressjet-server/src/template_registry.rs",
@@ -510,7 +525,8 @@
         "0.1.0": "CLI, HTTP, HTTP SDKs",
         "0.1.1": "CLI, HTTP, HTTP SDKs",
         "0.2.0": "CLI, HTTP, HTTP SDKs",
-        "0.2.1": "CLI, HTTP, HTTP SDKs"
+        "0.2.1": "CLI, HTTP, HTTP SDKs",
+        "0.2.2": "CLI, HTTP, HTTP SDKs"
       },
       "source": [
         "templates/README.md",
@@ -540,7 +556,8 @@
         "0.1.0": "HTTP, HTTP SDKs, CLI, Rust, WASM, MCP",
         "0.1.1": "HTTP, HTTP SDKs, CLI, Rust, WASM, MCP",
         "0.2.0": "HTTP, HTTP SDKs, CLI, Rust, WASM, MCP",
-        "0.2.1": "HTTP, HTTP SDKs, CLI, Rust, WASM, MCP"
+        "0.2.1": "HTTP, HTTP SDKs, CLI, Rust, WASM, MCP",
+        "0.2.2": "HTTP, HTTP SDKs, CLI, Rust, WASM, MCP"
       },
       "source": [
         "crates/pressjet-engine/src/merge.rs",
@@ -576,7 +593,8 @@
         "0.1.0": "HTTP, HTTP SDKs, CLI, Rust",
         "0.1.1": "HTTP, HTTP SDKs, CLI, Rust",
         "0.2.0": "HTTP, HTTP SDKs, CLI, Rust",
-        "0.2.1": "HTTP, HTTP SDKs, CLI, Rust"
+        "0.2.1": "HTTP, HTTP SDKs, CLI, Rust",
+        "0.2.2": "HTTP, HTTP SDKs, CLI, Rust"
       },
       "source": [
         "crates/pressjet-engine/src/overlay.rs",
@@ -611,7 +629,8 @@
         "0.1.0": "HTTP, HTTP SDKs, CLI, Rust, MCP",
         "0.1.1": "HTTP, HTTP SDKs, CLI, Rust, MCP",
         "0.2.0": "HTTP, HTTP SDKs, CLI, Rust, MCP",
-        "0.2.1": "HTTP, HTTP SDKs, CLI, Rust, MCP"
+        "0.2.1": "HTTP, HTTP SDKs, CLI, Rust, MCP",
+        "0.2.2": "HTTP, HTTP SDKs, CLI, Rust, MCP"
       },
       "source": [
         "crates/pressjet-engine/src/raster.rs",
@@ -647,7 +666,8 @@
         "0.1.0": "HTTP, HTTP SDKs, CLI, Rust, WASM",
         "0.1.1": "HTTP, HTTP SDKs, CLI, Rust, WASM",
         "0.2.0": "HTTP, HTTP SDKs, CLI, Rust, WASM",
-        "0.2.1": "HTTP, HTTP SDKs, CLI, Rust, WASM"
+        "0.2.1": "HTTP, HTTP SDKs, CLI, Rust, WASM",
+        "0.2.2": "HTTP, HTTP SDKs, CLI, Rust, WASM"
       },
       "source": [
         "crates/pressjet-engine/src/layout/fields.rs",
@@ -682,7 +702,8 @@
         "0.1.0": "CLI, Rust",
         "0.1.1": "CLI, Rust",
         "0.2.0": "CLI, Rust",
-        "0.2.1": "CLI, Rust"
+        "0.2.1": "CLI, Rust",
+        "0.2.2": "CLI, Rust"
       },
       "source": [
         "crates/pressjet-engine/src/redact.rs",
@@ -715,7 +736,8 @@
         "0.1.0": "HTTP, HTTP SDKs, CLI, Rust",
         "0.1.1": "HTTP, HTTP SDKs, CLI, Rust",
         "0.2.0": "HTTP, HTTP SDKs, CLI, Rust",
-        "0.2.1": "HTTP, HTTP SDKs, CLI, Rust"
+        "0.2.1": "HTTP, HTTP SDKs, CLI, Rust",
+        "0.2.2": "HTTP, HTTP SDKs, CLI, Rust"
       },
       "source": [
         "crates/pressjet-engine/src/encrypt.rs",
@@ -751,7 +773,8 @@
         "0.1.0": "Rust, WASM, Web",
         "0.1.1": "Rust, WASM, Web",
         "0.2.0": "Rust, WASM, Web",
-        "0.2.1": "Rust, WASM, Web"
+        "0.2.1": "Rust, WASM, Web",
+        "0.2.2": "Rust, WASM, Web"
       },
       "source": [
         "crates/pressjet-engine/src/merge/pages.rs",
@@ -781,7 +804,8 @@
         "0.1.0": "HTTP, HTTP SDKs, CLI, Rust, WASM",
         "0.1.1": "HTTP, HTTP SDKs, CLI, Rust, WASM",
         "0.2.0": "HTTP, HTTP SDKs, CLI, Rust, WASM",
-        "0.2.1": "HTTP, HTTP SDKs, CLI, Rust, WASM"
+        "0.2.1": "HTTP, HTTP SDKs, CLI, Rust, WASM",
+        "0.2.2": "HTTP, HTTP SDKs, CLI, Rust, WASM"
       },
       "source": [
         "crates/pressjet-engine/src/layout/paint.rs",
@@ -818,7 +842,8 @@
         "0.1.0": "HTTP, HTTP SDKs, CLI, Rust, WASM",
         "0.1.1": "HTTP, HTTP SDKs, CLI, Rust, WASM",
         "0.2.0": "HTTP, HTTP SDKs, CLI, Rust, WASM",
-        "0.2.1": "HTTP, HTTP SDKs, CLI, Rust, WASM"
+        "0.2.1": "HTTP, HTTP SDKs, CLI, Rust, WASM",
+        "0.2.2": "HTTP, HTTP SDKs, CLI, Rust, WASM"
       },
       "source": [
         "crates/pressjet-engine/src/layout/factur_x.rs",
@@ -852,7 +877,8 @@
         "0.1.0": "HTTP, HTTP SDKs, CLI, Rust",
         "0.1.1": "HTTP, HTTP SDKs, CLI, Rust",
         "0.2.0": "HTTP, HTTP SDKs, CLI, Rust",
-        "0.2.1": "HTTP, HTTP SDKs, CLI, Rust"
+        "0.2.1": "HTTP, HTTP SDKs, CLI, Rust",
+        "0.2.2": "HTTP, HTTP SDKs, CLI, Rust"
       },
       "source": [
         "crates/pressjet-engine/src/verification.rs",
@@ -886,7 +912,8 @@
         "0.1.0": "HTTP, HTTP SDKs, Rust, MCP",
         "0.1.1": "HTTP, HTTP SDKs, Rust, MCP",
         "0.2.0": "HTTP, HTTP SDKs, Rust, MCP",
-        "0.2.1": "HTTP, HTTP SDKs, Rust, MCP"
+        "0.2.1": "HTTP, HTTP SDKs, Rust, MCP",
+        "0.2.2": "HTTP, HTTP SDKs, Rust, MCP"
       },
       "source": [
         "crates/pressjet-engine/src/sign.rs",
@@ -920,7 +947,8 @@
         "0.1.0": "HTTP, HTTP SDKs, CLI, Rust",
         "0.1.1": "HTTP, HTTP SDKs, CLI, Rust",
         "0.2.0": "HTTP, HTTP SDKs, CLI, Rust",
-        "0.2.1": "HTTP, HTTP SDKs, CLI, Rust"
+        "0.2.1": "HTTP, HTTP SDKs, CLI, Rust",
+        "0.2.2": "HTTP, HTTP SDKs, CLI, Rust"
       },
       "source": [
         "crates/pressjet-pades/src/sign.rs",
@@ -953,7 +981,8 @@
         "0.1.0": "Rust",
         "0.1.1": "Rust",
         "0.2.0": "Rust",
-        "0.2.1": "Rust"
+        "0.2.1": "Rust",
+        "0.2.2": "Rust"
       },
       "source": [
         "crates/pressjet-engine/src/sign.rs",
@@ -981,7 +1010,8 @@
         "0.1.0": "Rust",
         "0.1.1": "Rust",
         "0.2.0": "Rust",
-        "0.2.1": "Rust"
+        "0.2.1": "Rust",
+        "0.2.2": "Rust"
       },
       "source": [
         "crates/pressjet-pades/src/provider.rs",
@@ -1012,7 +1042,8 @@
         "0.1.0": "HTTP, CLI",
         "0.1.1": "HTTP, CLI",
         "0.2.0": "HTTP, CLI",
-        "0.2.1": "HTTP, CLI"
+        "0.2.1": "HTTP, CLI",
+        "0.2.2": "HTTP, CLI"
       },
       "source": [
         "crates/pressjet-server/src/signing/schema.sql",
@@ -1042,7 +1073,8 @@
         "0.1.0": "HTTP",
         "0.1.1": "HTTP",
         "0.2.0": "HTTP",
-        "0.2.1": "HTTP"
+        "0.2.1": "HTTP",
+        "0.2.2": "HTTP"
       },
       "source": [
         "crates/pressjet-server/src/signing/http/cloud.rs",
@@ -1079,7 +1111,8 @@
         "0.1.0": "HTTP",
         "0.1.1": "HTTP",
         "0.2.0": "HTTP",
-        "0.2.1": "HTTP"
+        "0.2.1": "HTTP",
+        "0.2.2": "HTTP"
       },
       "source": [
         "crates/pressjet-server/src/signing/http/cloud.rs",
@@ -1109,7 +1142,8 @@
         "0.1.0": "HTTP",
         "0.1.1": "HTTP",
         "0.2.0": "HTTP",
-        "0.2.1": "HTTP"
+        "0.2.1": "HTTP",
+        "0.2.2": "HTTP"
       },
       "source": [
         "crates/pressjet-server/src/signing/http/cloud_access.rs",
@@ -1139,7 +1173,8 @@
         "0.1.0": "HTTP",
         "0.1.1": "HTTP",
         "0.2.0": "HTTP",
-        "0.2.1": "HTTP"
+        "0.2.1": "HTTP",
+        "0.2.2": "HTTP"
       },
       "source": [
         "crates/pressjet-server/src/signing/http/embed.rs",
@@ -1167,7 +1202,8 @@
         "0.1.0": "HTTP",
         "0.1.1": "HTTP",
         "0.2.0": "HTTP",
-        "0.2.1": "HTTP"
+        "0.2.1": "HTTP",
+        "0.2.2": "HTTP"
       },
       "source": [
         "crates/pressjet-server/src/signing/webhooks.rs",
@@ -1195,7 +1231,8 @@
         "0.1.0": "HTTP",
         "0.1.1": "HTTP",
         "0.2.0": "HTTP",
-        "0.2.1": "HTTP"
+        "0.2.1": "HTTP",
+        "0.2.2": "HTTP"
       },
       "source": [
         "crates/pressjet-server/src/signing/http/cloud_templates.rs",
@@ -1225,7 +1262,8 @@
         "0.1.0": "HTTP",
         "0.1.1": "HTTP",
         "0.2.0": "HTTP",
-        "0.2.1": "HTTP"
+        "0.2.1": "HTTP",
+        "0.2.2": "HTTP"
       },
       "source": [
         "crates/pressjet-server/src/signing/http/personal.rs",
@@ -1256,7 +1294,8 @@
         "0.1.0": "HTTP",
         "0.1.1": "HTTP",
         "0.2.0": "HTTP",
-        "0.2.1": "HTTP"
+        "0.2.1": "HTTP",
+        "0.2.2": "HTTP"
       },
       "source": [
         "crates/pressjet-server/src/signing/http/cloud_team.rs",
@@ -1288,7 +1327,8 @@
         "0.1.0": "HTTP",
         "0.1.1": "HTTP",
         "0.2.0": "HTTP",
-        "0.2.1": "HTTP"
+        "0.2.1": "HTTP",
+        "0.2.2": "HTTP"
       },
       "source": [
         "crates/pressjet-server/src/signing/http/audit.rs",
@@ -1318,7 +1358,8 @@
         "0.1.0": "HTTP, HTTP SDKs, Rust",
         "0.1.1": "HTTP, HTTP SDKs, Rust",
         "0.2.0": "HTTP, HTTP SDKs, Rust",
-        "0.2.1": "HTTP, HTTP SDKs, Rust"
+        "0.2.1": "HTTP, HTTP SDKs, Rust",
+        "0.2.2": "HTTP, HTTP SDKs, Rust"
       },
       "source": [
         "crates/pressjet-engine/src/envelope/job.rs",
@@ -1362,7 +1403,8 @@
         "0.1.0": "HTTP, HTTP SDKs, Rust",
         "0.1.1": "HTTP, HTTP SDKs, Rust",
         "0.2.0": "HTTP, HTTP SDKs, Rust",
-        "0.2.1": "HTTP, HTTP SDKs, Rust"
+        "0.2.1": "HTTP, HTTP SDKs, Rust",
+        "0.2.2": "HTTP, HTTP SDKs, Rust"
       },
       "source": [
         "crates/pressjet-pades/src/evidence.rs",
@@ -1394,7 +1436,8 @@
         "0.1.0": "HTTP",
         "0.1.1": "HTTP",
         "0.2.0": "HTTP",
-        "0.2.1": "HTTP"
+        "0.2.1": "HTTP",
+        "0.2.2": "HTTP"
       },
       "source": [
         "crates/pressjet-server/src/server/jobs.rs",
@@ -1429,7 +1472,8 @@
         "0.1.0": "HTTP, HTTP SDKs",
         "0.1.1": "HTTP, HTTP SDKs",
         "0.2.0": "HTTP, HTTP SDKs",
-        "0.2.1": "HTTP, HTTP SDKs"
+        "0.2.1": "HTTP, HTTP SDKs",
+        "0.2.2": "HTTP, HTTP SDKs"
       },
       "source": [
         "crates/pressjet-server/src/server/documents.rs",
@@ -1461,7 +1505,8 @@
         "0.1.0": "HTTP",
         "0.1.1": "HTTP",
         "0.2.0": "HTTP",
-        "0.2.1": "HTTP"
+        "0.2.1": "HTTP",
+        "0.2.2": "HTTP"
       },
       "source": [
         "crates/pressjet-server/src/tenancy/mod.rs",
@@ -1506,7 +1551,8 @@
         "0.1.0": "HTTP, HTTP SDKs, CLI",
         "0.1.1": "HTTP, HTTP SDKs, CLI",
         "0.2.0": "HTTP, HTTP SDKs, CLI",
-        "0.2.1": "HTTP, HTTP SDKs, CLI"
+        "0.2.1": "HTTP, HTTP SDKs, CLI",
+        "0.2.2": "HTTP, HTTP SDKs, CLI"
       },
       "source": [
         "crates/pressjet-server/src/tickets.rs",
@@ -1541,7 +1587,8 @@
         "0.1.0": "HTTP",
         "0.1.1": "HTTP",
         "0.2.0": "HTTP",
-        "0.2.1": "HTTP"
+        "0.2.1": "HTTP",
+        "0.2.2": "HTTP"
       },
       "source": [
         "crates/pressjet-server/src/artifact/s3.rs",
@@ -1570,7 +1617,8 @@
         "0.1.0": "HTTP",
         "0.1.1": "HTTP",
         "0.2.0": "HTTP",
-        "0.2.1": "HTTP"
+        "0.2.1": "HTTP",
+        "0.2.2": "HTTP"
       },
       "source": [
         "Dockerfile",
@@ -1599,7 +1647,8 @@
         "0.1.0": "HTTP",
         "0.1.1": "HTTP",
         "0.2.0": "HTTP",
-        "0.2.1": "HTTP"
+        "0.2.1": "HTTP",
+        "0.2.2": "HTTP"
       },
       "source": [
         "crates/pressjet-server/src/metrics.rs",
@@ -1624,7 +1673,8 @@
         "0.1.0": "WASM",
         "0.1.1": "WASM",
         "0.2.0": "WASM",
-        "0.2.1": "WASM"
+        "0.2.1": "WASM",
+        "0.2.2": "WASM"
       },
       "source": [
         "sdks/wasm/frameworks/react-pdf.js"
@@ -1653,7 +1703,8 @@
         "0.1.0": "CLI, HTTP, MCP",
         "0.1.1": "CLI, HTTP, MCP",
         "0.2.0": "CLI, HTTP, MCP",
-        "0.2.1": "CLI, HTTP, MCP"
+        "0.2.1": "CLI, HTTP, MCP",
+        "0.2.2": "CLI, HTTP, MCP"
       },
       "source": [
         "crates/pressjet-server/src/mcp/tools.rs",
@@ -1686,7 +1737,8 @@
         "0.1.0": "WASM",
         "0.1.1": "WASM",
         "0.2.0": "WASM",
-        "0.2.1": "WASM"
+        "0.2.1": "WASM",
+        "0.2.2": "WASM"
       },
       "source": [
         "sdks/wasm/package.json",
@@ -1719,7 +1771,8 @@
         "0.1.0": "CLI",
         "0.1.1": "CLI",
         "0.2.0": "CLI",
-        "0.2.1": "CLI"
+        "0.2.1": "CLI",
+        "0.2.2": "CLI"
       },
       "source": [
         "crates/pressjet-server/src/main.rs"
@@ -1746,7 +1799,8 @@
         "0.1.0": "HTTP SDKs",
         "0.1.1": "HTTP SDKs",
         "0.2.0": "HTTP SDKs",
-        "0.2.1": "HTTP SDKs"
+        "0.2.1": "HTTP SDKs",
+        "0.2.2": "HTTP SDKs"
       },
       "source": [
         "sdks/typescript/src/client.ts",
@@ -1777,7 +1831,8 @@
         "0.1.0": "Rust",
         "0.1.1": "Rust",
         "0.2.0": "Rust",
-        "0.2.1": "Rust"
+        "0.2.1": "Rust",
+        "0.2.2": "Rust"
       },
       "source": [
         "crates/pressjet/src/lib.rs"
@@ -1804,7 +1859,8 @@
         "0.1.0": "Web",
         "0.1.1": "Web",
         "0.2.0": "Web",
-        "0.2.1": "Web"
+        "0.2.1": "Web",
+        "0.2.2": "Web"
       },
       "source": [
         "web/template-builder/editor.mjs",
@@ -1833,7 +1889,8 @@
         "0.1.0": "Web",
         "0.1.1": "Web",
         "0.2.0": "Web",
-        "0.2.1": "Web"
+        "0.2.1": "Web",
+        "0.2.2": "Web"
       },
       "source": [
         "web/playground/index.html",
@@ -1862,7 +1919,8 @@
         "0.1.0": "Web",
         "0.1.1": "Web",
         "0.2.0": "Web",
-        "0.2.1": "Web"
+        "0.2.1": "Web",
+        "0.2.2": "Web"
       },
       "source": [
         "services/local-console/app.py",
@@ -1890,7 +1948,8 @@
         "0.1.0": "CLI",
         "0.1.1": "CLI",
         "0.2.0": "CLI",
-        "0.2.1": "CLI"
+        "0.2.1": "CLI",
+        "0.2.2": "CLI"
       },
       "source": [
         "tools/vscode/extension.cjs",
