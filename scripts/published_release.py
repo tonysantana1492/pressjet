@@ -57,10 +57,17 @@ PACKAGE_READMES = (
 )
 # Evidence tied to a specific older release, with the surrounding lines still audited.
 HISTORICAL_LINES = {
-    "README.md": ("Real PDFs from PressJet Beta 9.",),
+    "README.md": ("Real PDFs from PressJet Beta 9.", "PressJet 0.2.1 ran in adaptive mode", "bench/results/adaptive-0.2.1/"),
+    "web/index.html": ("Benchmarks · 0.2.1 adaptive",),
+    "docs/self-hosting.md": ("PressJet 0.2.1 with adaptive reuse", "bench/results/adaptive-0.2.1/"),
+    "docs/html.md": (
+        "compared 0.2.1 and", "6 of 11** on 0.2.1", "Pages on 0.2.1", "62.5% of words on 0.2.1",
+    ),
     "docs/comparison.md": ("PressJet Beta 6 had the lower observed",),
     "docs/examples/index.md": ("by PressJet Beta 9 with its built-in fonts",),
     "docs/performance.md": (
+        "bench/results/adaptive-0.2.1/", "PressJet 0.2.1 rendered a 500-item invoice",
+        "used the 0.2.1 Linux x86_64", "On December 20, PressJet 0.2.1",
         "Published Beta 6 and Forme HTML 0.34.1", "1.56 s in Beta 12.",
         "static 0.1.1 Linux x86_64 musl binary", "Static 0.1.1 reached",
         "Static 0.1.1 rendered", "static 0.1.1 served", "Static 0.1.1 generated",
@@ -68,6 +75,9 @@ HISTORICAL_LINES = {
         "PressJet WASM 0.1.1 and 100.1 ms", "On December 19, PressJet 0.1.1",
     ),
     "web/benchmarks/index.html": (
+        "bench/results/adaptive-0.2.1", "used the 0.2.1 Linux x86_64", "PressJet 0.2.1 generated 500",
+        "On December 20, 0.2.1 adaptive", "PressJet 0.2.1 alternated", "Worker count and reservation used 0.2.1",
+        "candidate configuration on 0.2.1",
         "static 0.1.1 Linux x86_64 musl binary", "PressJet 0.1.1 generated 500",
         "On December 19, the static 0.1.1 release", "PressJet 0.1.1 alternated",
         "Worker count and reservation used 0.1.1", "candidate configuration on 0.1.1",
