@@ -270,6 +270,7 @@ pub fn compute(
     elements: &[Element],
     declared: &[HashMap<String, Declared>],
     default_font_family: &str,
+    images: &HashMap<&str, &str>,
     diagnostics: &mut Diagnostics,
     budget: &mut StyleBudget,
 ) -> Vec<Computed> {
@@ -467,6 +468,15 @@ pub fn compute(
         };
 
         if paint {
+            if let Some(value) = values.get("background-image").cloned()
+                && let Some(r) = crate::resources::css(&value).next()
+                && !r.stylesheet
+                && r.span == (0..value.len())
+                && images.contains_key(r.name.as_str())
+            {
+                values.remove("background-image");
+                values.insert("-pressjet-attached-background".into(), r.name);
+            }
             native_paint(&mut values, font_size, root_size, &mut ignored_paint);
         }
 
@@ -1295,6 +1305,7 @@ fn family_list(value: &str) -> String {
 thread_local! {
     /// The native nodes the document being compiled on this thread may still build, or `None`
     /// once it has asked for more.
+    static IMAGE_BYTES: Cell<usize> = const { Cell::new(0) };
     static NODES_LEFT: Cell<Option<usize>> = const { Cell::new(Some(usize::MAX)) };
 }
 
@@ -1314,6 +1325,7 @@ pub(crate) struct NodeBudget;
 
 impl NodeBudget {
     pub(crate) fn start(limit: usize) -> Self {
+        IMAGE_BYTES.set(0);
         NODES_LEFT.with(|left| left.set(Some(limit)));
         Self
     }
@@ -1321,6 +1333,17 @@ impl NodeBudget {
     pub(crate) fn spent(&self) -> bool {
         nodes_spent()
     }
+}
+
+// Bound amplification from placing one large attachment many times.
+fn charge_image(bytes: usize) -> bool {
+    let total = IMAGE_BYTES.get().saturating_add(bytes);
+    if total > 64 * 1024 * 1024 {
+        NODES_LEFT.set(None);
+        return false;
+    }
+    IMAGE_BYTES.set(total);
+    true
 }
 
 /// Whether the document being built has asked for more native nodes than it may have.
@@ -1459,6 +1482,9 @@ pub struct Context<'a> {
     pub initial_page_margins: [f32; 4],
     pub initial_page_content_height: f32,
     pub initial_positioned: Vec<Value>,
+    pub static_forms: bool,
+    pub missing: &'a str,
+    pub field_names: crate::controls::Names,
     pub labels: HashMap<&'a str, String>,
     /// Each radio button's option and whether it prints checked, from `radio_options`.
     pub radios: HashMap<usize, (String, bool)>,
@@ -2082,17 +2108,20 @@ pub fn fit_print_body(
             outer_width - width + width.min(max_width).max(min_width) > page_width + 0.01
         });
 
-    let flow_height = overflow_visible("overflow-y")
-        && style.get("height").is_some_and(|value| {
-            matches!(css::length(value, style.font_size, root_size), Some(Length::Points(_)))
-        });
+    // The page is the initial containing block. A percentage height can run
+    // out just like an absolute one, but does not describe a fixed-size sheet.
+    let specified = style.get("height").and_then(|v| css::length(v, style.font_size, root_size));
+    let fixed = matches!(specified, Some(Length::Points(_)));
+    let flow_height =
+        overflow_visible("overflow-y") && (fixed || matches!(specified, Some(Length::Percent(_))));
     let height = length("height", page_height).unwrap_or_default();
     let width = length("width", page_width).unwrap_or_default();
-    let scale = if clamp_width && flow_height && height >= page_height && width > page_width {
-        page_width / width
-    } else {
-        1.0
-    };
+    let scale =
+        if clamp_width && flow_height && fixed && height >= page_height && width > page_width {
+            page_width / width
+        } else {
+            1.0
+        };
     let minimum = length("min-height", page_height).unwrap_or_default();
 
     if clamp_width {
@@ -2550,6 +2579,15 @@ impl<'a> Context<'a> {
                             } else {
                                 output.push(block);
                             }
+                        } else if pending_break != Break::None
+                            && is_in_flow(self.style_of(child))
+                            && display == "block"
+                        {
+                            // A zero-height in-flow block still consumes a forced break.
+                            let mut empty = node("view", Map::new(), Vec::new());
+                            pending_break.set(&mut empty);
+                            output.push(empty);
+                            pending_break = Break::None;
                         }
                     } else {
                         run.push(self.inline(child));
@@ -3283,6 +3321,7 @@ impl<'a> Context<'a> {
         } else {
             self.images
                 .get(source)
+                .filter(|data| charge_image(data.len()))
                 .map(|data| (*data).to_owned())
                 .or_else(|| self.image_references.get(source).cloned())
         };
@@ -3290,15 +3329,6 @@ impl<'a> Context<'a> {
             return None;
         }
 
-        let Some(data) = data else {
-            self.diagnostics.error(
-                "missing_resource",
-                format!("the image {} is not attached", shorten(source)),
-                "Attach it under images with the same name, or use a data: URL.",
-            );
-
-            return None;
-        };
         let computed = &self.computed[index];
         let parent = element.parent.map(|parent| &self.computed[parent]);
         let mut style = box_style(computed, self.root_size, parent);
@@ -3317,6 +3347,31 @@ impl<'a> Context<'a> {
 
         let mut properties = with_style(style);
 
+        let Some(data) = data else {
+            self.diagnostics.location(
+                "html",
+                element.line,
+                &crate::dom::path(self.elements, index),
+            );
+            let message = format!("the image {} is not attached", shorten(source));
+            let fix = "Attach it under images with the same name, or use a data: URL.";
+            if self.missing == "error" {
+                self.diagnostics.error("missing_resource", message, fix);
+                self.diagnostics.location("", 0, "");
+                return None;
+            }
+            self.diagnostics.warn("missing_resource", message, fix);
+            self.diagnostics.location("", 0, "");
+            if self.missing == "omit" {
+                return None;
+            }
+            let alt = element.attribute("alt").unwrap_or_default();
+            return Some(if alt.is_empty() {
+                node("view", properties, vec![])
+            } else {
+                node("text", properties, vec![json!(alt)])
+            });
+        };
         properties.insert("src".into(), Value::String(data));
         let anchor = std::iter::successors(element.parent, |&parent| self.elements[parent].parent)
             .map(|parent| &self.elements[parent])
@@ -3327,7 +3382,7 @@ impl<'a> Context<'a> {
             properties.insert("href".into(), json!(href));
         }
 
-        let alt = if svg_size.is_some() {
+        let alt = if svg_size.is_some() && element.name != "img" {
             if element.attribute("aria-hidden") == Some("true") {
                 Some("")
             } else {
@@ -3515,6 +3570,12 @@ impl<'a> Context<'a> {
             }
             _ => (180.0, 22.0),
         };
+        let height = if self.static_forms && kind == "text" && style.contains_key("lineHeight") {
+            // A text control reserves its line plus two 2px borders and 1px vertical padding.
+            f64::from(line_height(computed)) + pixels(6)
+        } else {
+            height
+        };
         style.entry("width").or_insert(json!(width));
         style.entry("height").or_insert(json!(height));
         // A widget takes 8 to 750 points: a smaller control, such as a 4 pt checkbox, is drawn
@@ -3692,7 +3753,11 @@ impl<'a> Context<'a> {
             }
             _ => {}
         }
-        node("field", properties, Vec::new())
+        if self.static_forms {
+            crate::controls::printed(properties)
+        } else {
+            node("field", properties, Vec::new())
+        }
     }
 
     /// What an element with columns is laid out as. The engine refuses columns in columns, so
@@ -3944,6 +4009,9 @@ impl<'a> Context<'a> {
                 return None;
             }
             let mut value = self.form_field(index, kind);
+            if !self.static_forms {
+                self.field_names.register(&mut value, self.diagnostics);
+            }
             if self.place(index).inside {
                 self.forced_break(index, "break-before").set(&mut value);
             } else if is_forced_break(style.get("break-before")) {
@@ -4236,6 +4304,16 @@ impl<'a> Context<'a> {
                     children.insert(at, legend);
                 }
             }
+        }
+        // Absolute decoration paints first without changing the flow height.
+        if let Some(name) = computed.get("-pressjet-attached-background")
+            && let Some(data) =
+                self.images.get(name).filter(|data| !data.is_empty() && charge_image(data.len()))
+        {
+            let properties = json!({"src":data,"role":"artifact","style":{
+                "position":"absolute","left":0,"top":0,"width":"100%","height":"100%","objectFit":"fill"
+            }});
+            children.insert(0, node("image", properties.as_object().unwrap().clone(), Vec::new()));
         }
         // The block's own inline content has no style yet, and a lone child element that adds
         // nothing (no style, no other property) can take the block's box as well. A child with
@@ -4998,6 +5076,21 @@ impl<'a> Context<'a> {
             && columns <= usize::from(u8::MAX) + 1
             && (unstated || in_points);
         let row_count = rows.len();
+        // Index the starts of cells, not the slots covered by their spans.
+        let mut starts = HashMap::new();
+        if collapse {
+            remove_frame(&mut style);
+            for (y, row) in cells.iter().enumerate() {
+                let mut x = 0;
+                for (i, &cell) in row.iter().enumerate() {
+                    if let Some(grid) = &grid {
+                        x = grid.rows[y][i].column;
+                    }
+                    starts.insert((y, x), cell);
+                    x += span(&self.elements[cell]);
+                }
+            }
+        }
         let mut native_rows = Vec::new();
         // In the separated border model, cells are spaced apart by border-spacing (2px by default).
         let spacing = if collapse {
@@ -5032,6 +5125,9 @@ impl<'a> Context<'a> {
             let row_computed = self.computed[*row].clone();
             let mut row_style = box_style(&row_computed, self.root_size, Some(&computed));
 
+            if collapse {
+                remove_frame(&mut row_style);
+            }
             row_style.insert("flexDirection".into(), json!("row"));
 
             if spacing > 0.0 && grid.is_none() {
@@ -5051,13 +5147,51 @@ impl<'a> Context<'a> {
                     column = position.column;
                     grid_end = grid_end.max(row_index + position.height);
                 }
-                let mut value = self.cell(
-                    *cell,
-                    collapse,
-                    row_index == 0,
-                    column == 0,
-                    row_index + 1 == row_count,
-                )?;
+                let mut value = self.cell(*cell)?;
+                if collapse {
+                    let end = row_index + position.map_or(1, |p| p.height);
+                    let right = column + spans;
+                    let mut edges = Map::new();
+                    let current = &self.computed[*cell];
+                    let last = &self.computed[rows[end - 1].0];
+                    let next_row = rows.get(end).map(|(row, _)| &self.computed[*row]);
+                    let neighbour = |y, x| starts.get(&(y, x)).map(|&id| &self.computed[id]);
+                    // The upper or left cell owns a shared edge. Resolve both sides
+                    // before discarding the other copy, including one-sided rules.
+                    for (side, outer, adjacent, row, other_row) in [
+                        (0, row_index == 0, None, Some(&row_computed), None),
+                        (
+                            1,
+                            right == columns,
+                            neighbour(row_index, right),
+                            (right == columns).then_some(&row_computed),
+                            None,
+                        ),
+                        (2, end == row_count, neighbour(end, column), Some(last), next_row),
+                        (3, column == 0, None, (column == 0).then_some(&row_computed), None),
+                    ] {
+                        if !outer && matches!(side, 0 | 3) {
+                            continue;
+                        }
+                        let opposite = (side + 2) % 4;
+                        let candidates = [
+                            (Some(current), side),
+                            (adjacent, opposite),
+                            (row, side),
+                            (other_row, opposite),
+                            (outer.then_some(&computed), side),
+                        ];
+                        if let Some(edge) = collapsed_edge(candidates, self.root_size) {
+                            edges.insert(BORDERS[side].into(), edge);
+                        }
+                    }
+                    if let Some(style) =
+                        value["properties"].get_mut("style").and_then(Value::as_object_mut)
+                    {
+                        remove_frame(style);
+                    }
+                    set_style(&mut value, edges);
+                }
                 let mut size = Map::new();
 
                 if let Some(position) = position {
@@ -5134,8 +5268,11 @@ impl<'a> Context<'a> {
 
             // Header and footer rows repeat on every page, so each moves whole, as Chromium
             // never splits them.
-            if self.avoids_break(*row, "break-inside") || *header || footer {
+            if *header || footer {
                 properties.insert("wrap".into(), json!(false));
+            } else if self.avoids_break(*row, "break-inside") {
+                // An ordinary row taller than a page still has to fragment.
+                properties.insert("keepTogether".into(), json!(true));
             }
 
             let mut native_row = node("view", properties, native_cells);
@@ -5307,14 +5444,7 @@ impl<'a> Context<'a> {
         Some(if fits || held { node("view", with_style(holder), vec![table]) } else { table })
     }
 
-    fn cell(
-        &mut self,
-        cell: usize,
-        collapse: bool,
-        first_row: bool,
-        first_column: bool,
-        last_row: bool,
-    ) -> Option<Value> {
+    fn cell(&mut self, cell: usize) -> Option<Value> {
         let element = &self.elements[cell];
         let header = element.name == "th";
         let column_span = span(element);
@@ -5349,22 +5479,6 @@ impl<'a> Context<'a> {
                 node("view", with_style(style), Vec::new())
             }
         };
-
-        if collapse
-            && let Some(style) = value["properties"].get_mut("style").and_then(Value::as_object_mut)
-        {
-            // Neighbouring cells share an edge: a cell draws its left and top edges only where
-            // no other cell draws them.
-            if !first_row {
-                style.remove("borderTop");
-            }
-
-            if !first_column {
-                style.remove("borderLeft");
-            }
-
-            let _ = last_row;
-        }
 
         // A cell's content sits in the middle of its row unless it asks for the top or bottom.
         let align = match self.computed[cell].get("vertical-align").unwrap_or("middle") {
@@ -5533,6 +5647,61 @@ fn is_box_key(key: &str) -> bool {
                 | "boxSizing"
                 | "opacity"
         )
+}
+
+const BORDERS: [&str; 4] = ["borderTop", "borderRight", "borderBottom", "borderLeft"];
+
+fn remove_frame(style: &mut Map<String, Value>) {
+    for key in BORDERS {
+        style.remove(key);
+    }
+}
+
+/// CSS 2 §17.6.2.1. Candidates come in source priority order, so ties
+/// favour cells over rows over the table, then the upper or left cell.
+fn collapsed_edge(candidates: [(Option<&Computed>, usize); 5], root: f32) -> Option<Value> {
+    let mut best = (0.0, 0);
+    let mut winner = None;
+    for (candidate, side) in candidates {
+        let Some(style) = candidate else { continue };
+        let name = ["top", "right", "bottom", "left"][side];
+        let Some(line) = style.get(
+            ["border-top-style", "border-right-style", "border-bottom-style", "border-left-style"]
+                [side],
+        ) else {
+            continue;
+        };
+        let rank = match line {
+            "hidden" => return None,
+            "double" => 8,
+            "solid" => 7,
+            "dashed" => 6,
+            "dotted" => 5,
+            "ridge" => 4,
+            "outset" => 3,
+            "groove" => 2,
+            "inset" => 1,
+            _ => continue,
+        };
+        let width = border_width(
+            style.get(&format!("border-{name}-width")).unwrap_or("medium"),
+            style,
+            root,
+        );
+        if width > 0.0 && (width, rank) > best {
+            best = (width, rank);
+            winner = Some((style, name, line));
+        }
+    }
+    let (style, side, line) = winner?;
+    let color =
+        color_of(style.get(&format!("border-{side}-color")).unwrap_or("currentcolor"), style);
+    let line = match line {
+        "inset" => "ridge",
+        "outset" => "groove",
+        _ => line,
+    };
+    Some(json!(format!("{} {line} {color}", round(best.0))))
 }
 
 fn span(element: &Element) -> usize {

@@ -78,9 +78,12 @@ DejaVu Sans. Test representative text with the real fonts for each language and 
 - HTML can register fonts with `@font-face` using inline or supplied bytes. The rendering engines
   do not fetch font URLs. Use `Renderer::add_font` to register fonts in a Rust renderer instance.
   Browser and edge callers supply the supported resource fields with the render request.
-- PressJet checks embedding permissions in the OpenType OS/2 table and refuses restricted faces.
-  Its admission check does not enforce every high-bit restriction. Confirm that the font license
-  allows your use, redistribution, embedding and subsetting before you deploy it.
+- The native engine reads [OpenType OS/2 fsType](https://learn.microsoft.com/en-us/typography/opentype/spec/os2#fstype).
+  It ignores reserved bit zero and refuses Restricted License embedding (`0x0002`).
+  For conflicting permissions it uses the least restrictive one. The PDF writer subsets
+  outlines, so it also refuses no-subsetting and bitmap-only faces from OS/2 version 2
+  onward. A refusal names the face and flag value. Confirm that the font license allows
+  your use, redistribution, embedding and subsetting before deploying it.
 
 [Resource formats and examples](guides/resources.md) · [Font admission and tests](../crates/pressjet-engine/src/fonts.rs) ·
 [Deployment font loader](../crates/pressjet-server/src/fonts.rs) · [Bundled font notices](../crates/pressjet-engine/fonts)

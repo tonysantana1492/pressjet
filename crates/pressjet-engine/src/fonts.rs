@@ -1619,14 +1619,32 @@ fn describe(data: &[u8]) -> Result<(String, f32, bool, usize), String> {
     let face = skrifa::FontRef::new(data).map_err(|_| "a font could not be read")?;
     let layout_bytes = layout_bound(&face)?;
     let os2 = face.os2().ok();
-    if os2.as_ref().is_some_and(|table| {
-        let flags = table.fs_type() & 0xF;
-        if table.version() <= 2 { flags != 0 && flags & 0xC == 0 } else { flags == 2 }
-    }) {
-        return Err("a font's license does not allow embedding it".into());
-    }
-
     let name = |id| face.localized_strings(id).next().map(|value| value.to_string());
+    if let Some(table) = &os2 {
+        // OpenType OS/2 fsType: bit zero is reserved. Use the least restrictive
+        // declared permission for legacy combinations. Our PDF writer embeds
+        // subset outlines, so both independent restrictions matter from v2 on.
+        let flags = table.fs_type();
+        let reason = if flags & 0x000e == 0x0002 {
+            Some("restricted license does not allow embedding")
+        } else if table.version() >= 2 && flags & 0x0200 != 0 {
+            Some("only bitmap embedding is permitted")
+        } else if table.version() >= 2 && flags & 0x0100 != 0 {
+            Some("font subsetting is prohibited")
+        } else {
+            None
+        };
+        if let Some(reason) = reason {
+            let label: String = name(StringId::FULL_NAME)
+                .or_else(|| name(StringId::FAMILY_NAME))
+                .unwrap_or_else(|| "unnamed face".into())
+                .chars()
+                .filter(|c| !c.is_control())
+                .take(128)
+                .collect();
+            return Err(format!("font {label} (OS/2 fsType {flags:#06x}): {reason}"));
+        }
+    }
     let family = name(StringId::TYPOGRAPHIC_FAMILY_NAME)
         .or_else(|| name(StringId::FAMILY_NAME))
         .ok_or("a font has no family name")?;
@@ -1635,6 +1653,44 @@ fn describe(data: &[u8]) -> Result<(String, f32, bool, usize), String> {
         table.fs_selection().contains(skrifa::raw::tables::os2::SelectionFlags::ITALIC)
     }) || face.post().is_ok_and(|post| post.italic_angle().to_bits() != 0);
     Ok((family, f32::from(weight), italic, layout_bytes))
+}
+
+fn decode_web_font(data: Vec<u8>) -> Result<Vec<u8>, String> {
+    if !data.starts_with(b"wOFF") && !data.starts_with(b"wOF2") {
+        return Ok(data);
+    }
+    let invalid = "Unreadable web font";
+    if data.len() < 44 || data.len() > MAXIMUM_FACE_BYTES {
+        return Err(invalid.into());
+    }
+    let size = u32::from_be_bytes(data[16..20].try_into().unwrap()) as usize;
+    if size > MAXIMUM_FACE_BYTES {
+        return Err("a font exceeds 8 MiB".into());
+    }
+    let decoded = if data.starts_with(b"wOFF") {
+        // Bound individual allocations as well as the advertised total.
+        let tables = u16::from_be_bytes([data[12], data[13]]) as usize;
+        let entries = data.get(44..44 + 20 * tables).ok_or(invalid)?;
+        let mut total = 12 + 16 * tables;
+        for entry in entries.as_chunks::<20>().0 {
+            let raw = u32::from_be_bytes(entry[12..16].try_into().unwrap()) as usize;
+            if raw > MAXIMUM_FACE_BYTES || total + raw > MAXIMUM_FACE_BYTES {
+                return Err(invalid.into());
+            }
+            total += raw.next_multiple_of(4);
+        }
+        if total != size {
+            return Err(invalid.into());
+        }
+        wuff::decompress_woff1(&data)
+    } else {
+        wuff::decompress_woff2(&data)
+    }
+    .map_err(|_| invalid)?;
+    if decoded.len() > MAXIMUM_FACE_BYTES {
+        return Err("a font exceeds 8 MiB".into());
+    }
+    Ok(decoded)
 }
 
 fn read_added(
@@ -1719,6 +1775,7 @@ fn read_request_fonts(value: Option<&Value>) -> Result<Vec<Added>, String> {
                 Some(_) => return Err("font style is normal or italic".into()),
             };
 
+            let data = decode_web_font(data)?;
             total += data.len();
 
             if total > MAXIMUM_REQUEST_FONT_BYTES {
@@ -1745,7 +1802,7 @@ fn read_request_fonts(value: Option<&Value>) -> Result<Vec<Added>, String> {
 pub fn install_fonts(files: Vec<Vec<u8>>) -> Result<Vec<String>, String> {
     let added = files
         .into_iter()
-        .map(|data| read_added(data, None, None, None))
+        .map(|data| read_added(decode_web_font(data)?, None, None, None))
         .collect::<Result<Vec<_>, _>>()?;
     let mut names: Vec<String> = added.iter().map(|added| added.family.clone()).collect();
 
@@ -2167,6 +2224,70 @@ mod tests {
 
     fn refusal(font: Vec<u8>) -> Option<String> {
         super::read_added(font, None, None, None).err()
+    }
+
+    #[test]
+    fn woff_roundtrip_preserves_embedding_permissions() {
+        let font = include_bytes!("../fonts/Archivo_400Regular.ttf");
+        let n = u16::from_be_bytes([font[4], font[5]]) as usize;
+        let mut bytes = vec![0u8; 44 + 20 * n];
+        bytes[..4].copy_from_slice(b"wOFF");
+        bytes[4..8].copy_from_slice(&font[..4]);
+        bytes[12..14].copy_from_slice(&font[4..6]);
+        let mut os2 = 0;
+        for (i, record) in font[12..].as_chunks::<16>().0.iter().take(n).enumerate() {
+            let offset = u32::from_be_bytes(record[8..12].try_into().unwrap()) as usize;
+            let len = u32::from_be_bytes(record[12..].try_into().unwrap()) as usize;
+            let start = bytes.len();
+            if &record[..4] == b"OS/2" {
+                os2 = start
+            }
+            let at = 44 + 20 * i;
+            bytes[at..at + 4].copy_from_slice(&record[..4]);
+            bytes[at + 4..at + 8].copy_from_slice(&(start as u32).to_be_bytes());
+            bytes[at + 8..at + 12].copy_from_slice(&record[12..]);
+            bytes[at + 12..at + 16].copy_from_slice(&record[12..]);
+            bytes[at + 16..at + 20].copy_from_slice(&record[4..8]);
+            bytes.extend_from_slice(&font[offset..offset + len]);
+            bytes.resize(bytes.len().next_multiple_of(4), 0);
+        }
+        let len = bytes.len() as u32;
+        bytes[8..12].copy_from_slice(&len.to_be_bytes());
+        bytes[16..20].copy_from_slice(&(len - 32 - 4 * n as u32).to_be_bytes());
+        assert_eq!(refusal(super::decode_web_font(bytes.clone()).unwrap()), None);
+        bytes[os2 + 8..os2 + 10].copy_from_slice(&2_u16.to_be_bytes());
+        assert!(refusal(super::decode_web_font(bytes).unwrap()).unwrap().contains("0x0002"));
+    }
+
+    fn embedding_refusal(version: u16, flags: u16) -> Option<String> {
+        let mut font = include_bytes!("../fonts/Archivo_400Regular.ttf").to_vec();
+        let record = font[12..].as_chunks::<16>().0.iter().find(|r| &r[..4] == b"OS/2").unwrap();
+        let start = u32::from_be_bytes(record[8..12].try_into().unwrap()) as usize;
+        font[start..start + 2].copy_from_slice(&version.to_be_bytes());
+        font[start + 8..start + 10].copy_from_slice(&flags.to_be_bytes());
+        refusal(font)
+    }
+
+    #[test]
+    fn embedding_ignores_reserved_bits_and_honours_print_permissions() {
+        for version in [0, 1, 2, 3, 4] {
+            for flags in [1, 0, 4, 6, 8, 10, 12, 14, 15, 0x8001] {
+                assert_eq!(embedding_refusal(version, flags), None, "{version} {flags}");
+            }
+        }
+    }
+
+    #[test]
+    fn embedding_restrictions_name_the_face() {
+        for version in [0, 1, 2, 3, 4] {
+            for flags in [2, 3, 0x8002] {
+                let reason = embedding_refusal(version, flags).expect("restricted");
+                assert!(reason.contains("Archivo") && reason.contains("Regular"), "{reason}");
+            }
+            for flags in [0x0100, 0x0200, 0x0104, 0x0208] {
+                assert_eq!(embedding_refusal(version, flags).is_some(), version >= 2);
+            }
+        }
     }
 
     #[test]

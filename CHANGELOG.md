@@ -6,6 +6,36 @@ All notable changes are listed here. The format follows
 
 ## Unreleased
 
+## 0.2.2
+
+### Changed
+
+- Native HTTP HTML requests print control values as page content by default.
+  Send `"forms": "fillable"` to retain PDF widgets. Duplicate field names
+  receive a suffix and a warning.
+
+### Fixed
+
+- Font admission ignores reserved OS/2 bit zero, names restricted faces and checks
+  no-subsetting and bitmap-only restrictions on version 2 and newer tables.
+- Collapsed HTML tables resolve competing table, row and cell borders once.
+- Visible content in a block body with a percentage height continues past page one.
+- HTML table body rows with `break-inside: avoid` can split when taller than a page.
+  Page-leading keep chains can relax paragraph line limits before breaking the chain.
+
+### Added
+
+- Native HTML checks and renders accept browser print options, text header
+  and footer templates, page ranges and missing-resource policies.
+- Secret-key callers can register resources in memory and opt in to
+  host-restricted HTTPS resolution. Fetching defaults to off.
+- Web fonts, GIF, WebP and SVG image attachments are supported.
+- HTML checks support a static Chromium compatibility report. Errors come
+  first, and inactive print rules are grouped as information.
+- A pinned Chromium gate compares raw HTTP output on 11 documents.
+- Native `/v1/html` reports page errors in `X-PressJet-Layout`. Send
+  `X-PressJet-Strict: true` to refuse PDFs with layout errors.
+
 ## 0.2.1
 
 ### Changed

@@ -488,7 +488,7 @@ mod report {
     }
 
     #[test]
-    fn html_sources_come_first() {
+    fn layout_errors_precede_html_warnings() {
         // The document, the page, the paragraph from line 3 and the view.
         let nodes = vec![
             HtmlNode { parent: None, element: None },
@@ -525,10 +525,12 @@ mod report {
         assert_eq!(inspection["nodes"]["0"], json!({}));
         assert!(inspection.get("sources").is_none());
         assert_eq!(inspection["timings"]["phases"][0], json!({ "name": "htmlParse", "ms": 1.5 }));
-        // The compiler's diagnostics come first, then the checker's.
-        assert_eq!(diagnostics[0], compiled);
-        assert_eq!(&diagnostics[1..], plain["diagnostics"].as_array().expect("diagnostics"));
-        assert!(diagnostics[1..].iter().any(|finding| finding["code"] == "outside_page"));
+        assert_eq!(diagnostics[0]["code"], "outside_page");
+        assert_eq!(diagnostics.last(), Some(&compiled));
+        assert_eq!(
+            &diagnostics[..diagnostics.len() - 1],
+            plain["diagnostics"].as_array().expect("diagnostics")
+        );
         assert_eq!(plain["nodes"][&text], json!({ "parent": 1, "index": 0 }));
     }
 
@@ -582,7 +584,7 @@ mod report {
     }
 
     #[test]
-    fn omitted_diagnostics_counts_what_the_cap_dropped() {
+    fn inspection_keeps_all_errors_past_the_warning_budget() {
         let wide: Vec<Value> = (0..60)
             .map(|_| node("view", json!({ "style": { "width": 2000, "height": 5 } }), vec![]))
             .collect();
@@ -590,12 +592,12 @@ mod report {
         let inspection = inspected(&request);
         let (report, _) = check_and_generate(&request, &Limits::default(), false).unwrap();
 
-        assert_eq!(inspection["diagnostics"].as_array().unwrap().len(), 50);
-        assert!(report["dropped"].as_u64().unwrap() >= 10, "{}", report["dropped"]);
-        assert_eq!(inspection["omittedDiagnostics"], report["dropped"]);
+        assert_eq!(inspection["diagnostics"].as_array().unwrap().len(), 60);
+        assert!(report.get("dropped").is_none());
+        assert_eq!(inspection["omittedDiagnostics"], 0);
         assert_eq!(inspected(&self::request(vec![]))["omittedDiagnostics"], 0);
 
-        // The cap covers the checker only: the compiler's diagnostics come on top of the 50.
+        // Compiler findings are added to all 60 errors.
         let compiled: Vec<Value> = (0..3)
             .map(|index| {
                 json!({
@@ -609,8 +611,9 @@ mod report {
         let inspection =
             raw(&inspect(&request, &Limits::default(), &options).expect("an inspection"));
 
-        assert_eq!(inspection["diagnostics"].as_array().unwrap().len(), 53);
-        assert_eq!(inspection["omittedDiagnostics"], report["dropped"]);
+        assert_eq!(inspection["diagnostics"].as_array().unwrap().len(), 63);
+        assert_eq!(inspection["diagnostics"][0]["severity"], "error");
+        assert_eq!(inspection["omittedDiagnostics"], 0);
     }
 
     #[test]

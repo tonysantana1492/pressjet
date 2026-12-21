@@ -308,6 +308,23 @@ fn server_timing_is_sent_only_when_enabled() {
 }
 
 #[test]
+fn html_surfaces_layout_errors_even_on_cache_hits() {
+    let server = Server::start(&[]);
+    let body = json!({"version": 1, "html": "<div style='width:2000pt'>Wide</div>"});
+    let pdf = server.post("/v1/html", &body);
+    assert_eq!(pdf.status, 200);
+    assert_eq!(pdf.header("x-pressjet-layout"), "error");
+    let strict = [("x-pressjet-strict", "true")];
+    let refused = server.post_as(KEY, "/v1/html", &body, &strict);
+    assert_eq!(refused.status, 422);
+    assert_eq!(refused.header("x-pressjet-layout"), "error");
+    let valid = json!({"version": 1, "html": "<p>Fits</p>"});
+    let ok = server.post_as(KEY, "/v1/html", &valid, &strict);
+    assert_eq!(ok.status, 200);
+    assert_eq!(ok.header("x-pressjet-layout"), "ok");
+}
+
+#[test]
 fn html_renders_deeply_nested_plain_wrappers() {
     // 31 plain divs fit the renderer's 32-level nesting limit once they are left out, around
     // the bare text and around a paragraph that keeps its own style.
@@ -818,10 +835,76 @@ fn overlay_paints_marks_over_a_tagged_pdf_and_refuses_signed_ones() {
 }
 
 #[test]
+fn html_print_options_keep_original_page_numbers_in_a_range() {
+    let server = Server::start(&[]);
+    let mut request = json!({
+        "html": "<title>Memo</title><style>@page {size:A5}p{break-before:page}</style><p>Alpha</p><p>Bravo</p><p>Charlie</p>",
+        "options": {
+            "format": "letter", "landscape": true, "scale": 0.9,
+            "margin": {"top": "1in", "bottom": "25.4mm", "left": 48, "right": "0.5in"},
+            "pageRanges": "2", "printBackground": true, "preferCSSPageSize": false,
+            "displayHeaderFooter": true,
+            "footerTemplate": "<div style='display:flex;font-size:10px'><span class='title'></span><span>Center</span><span>Page <b class='pageNumber'></b> of <b class='totalPages'></b></span></div>"
+        }
+    });
+    let report = server.post("/v1/check", &request).json();
+    assert_eq!(report["ok"], true, "{report}");
+    assert_eq!(report["pageCount"], 1);
+    assert_eq!(report["pages"][0]["width"], 792.0);
+    let reply = server.post("/v1/html", &request);
+    assert_eq!(reply.status, 200, "{}", String::from_utf8_lossy(&reply.body));
+    let pdf = lopdf::Document::load_mem(&reply.body).unwrap();
+    assert_eq!(pdf.get_pages().len(), 1);
+    let text = pdf.extract_text(&[1]).unwrap();
+    for expected in ["Memo", "Center", "Page 2 of 3", "Bravo"] {
+        assert!(text.contains(expected), "{text}");
+    }
+    assert!(!text.contains("Alpha") && !text.contains("Charlie"));
+    request["options"]["preferCSSPageSize"] = json!(true);
+    let report = server.post("/v1/check", &request).json();
+    assert_eq!(report["pages"][0]["width"], 419.5);
+    request["options"]["scale"] = json!(0);
+    assert_eq!(server.post("/v1/html", &request).status, 400);
+}
+
+#[test]
+fn html_prints_values_by_default_and_disambiguates_fillable_names() {
+    let server = Server::start(&[]);
+    let html = "<input name=x value=Apricot><input name=x value=Pear>
+                <input type=radio name=r><input type=radio name=r checked>";
+    let mut body = json!({"version": 1, "html": html});
+    let response = server.post("/v1/html", &body);
+    assert_eq!(response.status, 200, "{}", String::from_utf8_lossy(&response.body));
+    let pdf = lopdf::Document::load_mem(&response.body).unwrap();
+    assert!(!pdf.catalog().unwrap().has(b"AcroForm"));
+    let text = pdf.extract_text(&[1]).unwrap();
+    assert!(text.contains("Apricot") && text.contains("Pear"), "{text}");
+    body["forms"] = json!("static");
+    assert_eq!(response.body, server.post("/v1/html", &body).body);
+    body["forms"] = json!("fillable");
+    let report = server.post("/v1/check", &body).json();
+    assert_eq!(report["ok"], true, "{report}");
+    assert!(
+        report["diagnostics"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|d| { d["code"] == "duplicate_field_name" && d["severity"] == "warning" })
+    );
+    let response = server.post("/v1/html", &body);
+    assert_eq!(response.status, 200);
+    let pdf = lopdf::Document::load_mem(&response.body).unwrap();
+    assert!(pdf.catalog().unwrap().has(b"AcroForm"));
+    body["forms"] = json!("other");
+    assert_eq!(server.post("/v1/html", &body).status, 400);
+}
+
+#[test]
 fn html_returns_real_interactive_form_fields() {
     let server = Server::start(&[]);
     let html = include_str!("../../../examples/forms/intake.html");
-    let reply = server.post("/v1/html", &json!({ "version": 1, "html": html }));
+    let reply =
+        server.post("/v1/html", &json!({ "version": 1, "html": html, "forms": "fillable" }));
     assert_eq!(reply.status, 200, "{}", String::from_utf8_lossy(&reply.body));
     let pdf = lopdf::Document::load_mem(&reply.body).expect("a PDF");
     let resolve = |value| pdf.dereference(value).unwrap().1.as_dict().unwrap();
@@ -4483,9 +4566,9 @@ fn inspect_html_matches_the_golden_report() {
         .filter_map(|finding| finding["code"].as_str())
         .collect();
 
-    // The compiler's diagnostics come first, then the checker's.
-    assert_eq!(codes.first(), Some(&"ignored_css"), "{codes:?}");
-    assert!(codes.contains(&"outside_page"), "{codes:?}");
+    // Errors precede compiler warnings.
+    assert_eq!(codes.first(), Some(&"outside_page"), "{codes:?}");
+    assert!(codes.contains(&"ignored_css"), "{codes:?}");
     assert!(report["pages"].as_array().is_some_and(|pages| pages.len() > 1));
     assert!(report == golden, "the inspection of statement.html differs from {golden_path}");
 }
@@ -5950,4 +6033,104 @@ fn a_ticket_pinned_to_a_body_opens_it_when_the_body_is_spooled() {
     assert_eq!(pdf.status, 200, "{}", String::from_utf8_lossy(&pdf.body));
     assert!(pdf.body.starts_with(b"%PDF-"));
     let _ = std::fs::remove_dir_all(directory);
+}
+
+#[test]
+fn html_registry_resolves_link_and_import_and_blocks_private_fetch() {
+    let server = Server::start(&[("PRESSJET_FETCH_ALLOW", "127.0.0.1")]);
+    let upload = server.post(
+        "/v1/assets",
+        &json!({"name":"paper.css","data":STANDARD.encode("@page {size: A5}")}),
+    );
+    assert_eq!(upload.status, 201, "{}", String::from_utf8_lossy(&upload.body));
+    let hash = upload.json()["sha256"].as_str().unwrap().to_owned();
+    assert_eq!(hash.len(), 64);
+    for id in [hash, "paper.css".to_string()] {
+        for html in [
+            "<link rel=stylesheet href='paper.css'>Hello",
+            "<style>@import url('paper.css');</style>Hello",
+        ] {
+            let report = server
+                .post("/v1/check", &json!({"version":1,"html":html,"assets":{"paper.css":id}}))
+                .json();
+            assert_eq!(report["pages"][0]["width"], 419.5, "{report}");
+        }
+    }
+    let upload =
+        server.post("/v1/assets", &json!({"name":"logo","data":STANDARD.encode(png(40,20))}));
+    assert_eq!(upload.status, 201);
+    let rendered=server.post("/v1/html",&json!({"version":1,"assets":{"logo.png":"logo"},"html":"<div style='height:40px;background-image:url(logo.png)'>Caption</div>"}));
+    assert_eq!(rendered.status, 200, "{}", String::from_utf8_lossy(&rendered.body));
+    let pdf = lopdf::Document::load_mem(&rendered.body).unwrap();
+    assert!(pdf.objects.values().any(|obj| obj.as_stream().is_ok_and(|stream| {
+        stream.dict.get(b"Subtype").and_then(|v| v.as_name()).ok() == Some(b"Image")
+    })));
+    let request = json!({"version":1,"html":"<link rel=stylesheet href='https://127.0.0.1/a.css'>Hello","fetch":true});
+    assert_eq!(server.post("/v1/html", &request).status, 422);
+}
+
+#[test]
+fn html_accepts_web_fonts_and_image_formats() {
+    let server = Server::start(&[]);
+    let font = STANDARD.encode(include_bytes!("../../../web/assets/fonts/Geist-Variable.woff2"));
+    let request = json!({"version":1,"html":"<style>@font-face{font-family:Geist;src:url(face)}body{font-family:Geist}</style>Hello","images":{"face":font}});
+    let reply = server.post("/v1/html", &request);
+    assert_eq!(reply.status, 200, "{}", String::from_utf8_lossy(&reply.body));
+    for data in [
+        "R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==".to_owned(),
+        "UklGRiIAAABXRUJQVlA4IBYAAAAwAQCdASoBAAEADsD+JaQAA3AAAAAA".to_owned(),
+        STANDARD.encode("<svg xmlns='http://www.w3.org/2000/svg' width='20' height='20'><rect width='20' height='20'/></svg>"),
+    ]{
+        let reply=server.post("/v1/html",&json!({"version":1,"html":"<img src='icon'>","images":{"icon":data}}));
+        assert_eq!(reply.status,200,"{}",String::from_utf8_lossy(&reply.body));
+    }
+}
+
+#[test]
+fn html_missing_image_policy_preserves_alternative_text_only_in_browser_mode() {
+    let server = Server::start(&[]);
+    let mut request = json!({"version":1,"html":"<p>A<img width=120 height=45 alt='Diagram' src='https://example.invalid/expired'>B</p>"});
+    assert_eq!(server.post("/v1/html", &request).status, 422);
+    for mode in ["browser", "omit"] {
+        request["onMissingResource"] = json!(mode);
+        for fetch in [false, true] {
+            request["fetch"] = json!(fetch);
+            let reply = server.post("/v1/html", &request);
+            assert_eq!(reply.status, 200, "{}", String::from_utf8_lossy(&reply.body));
+            let text = lopdf::Document::load_mem(&reply.body).unwrap().extract_text(&[1]).unwrap();
+            assert_eq!(text.contains("Diagram"), mode == "browser", "{text}");
+            assert!(text.contains("A") && text.contains("B"), "{text}");
+        }
+    }
+}
+
+#[test]
+fn html_check_keeps_all_errors_and_groups_non_print_rules() {
+    let server = Server::start(&[]);
+    let html = format!(
+        "<style>\n{}\n@keyframes x{{to{{color:red}}}}</style>\n{}",
+        (0..130).map(|n| format!(".s{n}:hover{{color:blue}}")).collect::<String>(),
+        (0..121).map(|n| format!("<img id='img{n}' src='missing{n}'>")).collect::<String>()
+    );
+    let report = server.post("/v1/check", &json!({"version":1,"html":html})).json();
+    let entries = report["diagnostics"].as_array().unwrap();
+    assert_eq!(entries.iter().filter(|d| d["severity"] == "error").count(), 121);
+    assert_eq!(entries[0]["element"], "#img0");
+    assert_eq!(entries[0]["line"], 4);
+    let hover = entries.iter().find(|d| d["count"] == 130).unwrap();
+    assert_eq!(hover["severity"], "info");
+    assert_eq!(hover["line"], 2);
+    assert_eq!(hover["source"], "style[1]");
+}
+
+#[test]
+fn html_compat_explains_differences_and_excludes_inactive_rules() {
+    let server = Server::start(&[]);
+    let body = json!({"version":1,"compat":true,"html":"<style>a:hover {color:red}</style><script>document.write('total')</script><p>Report</p>"});
+    let result = server.post("/v1/check", &body).json();
+    let differences = result["compatibility"]["differences"].as_array().unwrap();
+    assert_eq!(differences.len(), 1, "{result}");
+    assert!(differences[0]["reason"].as_str().unwrap().contains("JavaScript"));
+    assert!(differences[0]["fix"].as_str().unwrap().contains("DOM"));
+    assert_eq!(server.post("/v1/html", &body).status, 400);
 }

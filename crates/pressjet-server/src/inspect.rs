@@ -5,7 +5,7 @@ use pressjet_engine::{HtmlSources, InspectOptions, Inspected, Limits};
 use serde_json::Value;
 
 /// Renders a request body into its PDF and inspection. For HTML, `html` carries the compiler's
-/// diagnostics, which the engine lists before the checker's.
+/// diagnostics, which the engine combines with layout findings, errors first.
 pub(crate) fn inspect_body(
     body: &Value,
     html: Option<HtmlSources>,

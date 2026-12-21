@@ -69,8 +69,9 @@ pub use job::{
     run, run_owned, run_value, run_value_with_images,
 };
 pub use layout::{
-    check_layout, generate, generate_owned_output, generate_with_images,
-    generate_with_images_owned, generate_with_resources,
+    PrintSettings, check_layout, check_print_layout, generate, generate_checked_html,
+    generate_owned_output, generate_with_images, generate_with_images_owned,
+    generate_with_resources,
 };
 pub use limits::Limits;
 pub use merge::{

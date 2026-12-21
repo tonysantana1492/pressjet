@@ -126,12 +126,41 @@ paths:
               schema: { $ref: "#/components/schemas/Document" }
         "201": { $ref: "#/components/responses/StoredDocument" }
         default: { $ref: "#/components/responses/Problem" }
+  /v1/assets:
+    post:
+      summary: Register an HTML resource under the current secret key
+      operationId: registerAsset
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [data]
+              properties:
+                name: { type: string, minLength: 1, maxLength: 128 }
+                data: { $ref: "#/components/schemas/Base64" }
+      responses:
+        "201":
+          description: Registered in server memory
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [sha256]
+                properties:
+                  sha256: { type: string, pattern: "^[0-9a-f]{64}$" }
   /v1/html:
     post:
       operationId: html
       summary: Print populated HTML and CSS
       parameters:
         - $ref: "#/components/parameters/StoreIdempotency"
+        - in: header
+          name: X-PressJet-Strict
+          description: Reject native HTML PDFs with layout errors before returning or storing them.
+          schema: { type: boolean, default: false }
       description: |
         The HTML and its print CSS are compiled into the native document tree in the isolated
         workers and rendered by the same engine as /v1/generate: the cascade with the browser
@@ -149,7 +178,10 @@ paths:
             schema:
               type: object
               additionalProperties: false
-              required: [version, html]
+              required: [html]
+              anyOf:
+                - required: [version]
+                - required: [options]
               properties:
                 version: { $ref: "#/components/schemas/Version" }
                 html: { type: string }
@@ -159,6 +191,23 @@ paths:
                   maxProperties: 16
                   description: Resource names mapped to PNG or JPEG bytes. No URL is fetched.
                   additionalProperties: { $ref: "#/components/schemas/Base64" }
+                onMissingResource: { type: string, enum: [error, browser, omit] }
+                fetch: { type: boolean, default: false }
+                assets: { type: object, maxProperties: 64, additionalProperties: { type: string } }
+                options: { $ref: "#/components/schemas/PrintOptions" }
+                format: { type: string }
+                width: { $ref: "#/components/schemas/PrintLength" }
+                height: { $ref: "#/components/schemas/PrintLength" }
+                margin: { $ref: "#/components/schemas/PrintMargin" }
+                landscape: { type: boolean }
+                printBackground: { type: boolean }
+                preferCSSPageSize: { type: boolean }
+                scale: { type: number, minimum: 0.1, maximum: 2 }
+                pageRanges: { type: string, maxLength: 4096 }
+                displayHeaderFooter: { type: boolean }
+                headerTemplate: { type: string, maxLength: 65536 }
+                footerTemplate: { type: string, maxLength: 65536 }
+                forms: { type: string, enum: [static, fillable], default: static }
                 omitImages: { type: array, maxItems: 16, items: { type: string } }
                 facturX: { type: string, minLength: 1, maxLength: 2097152 }
                 associatedFiles: { type: array, items: { $ref: "./document.schema.json#/$defs/associatedFile" } }
@@ -193,6 +242,9 @@ paths:
         "200":
           description: The PDF.
           headers:
+            x-pressjet-layout:
+              description: Native HTML page checks. Send the same body to /v1/check for details.
+              schema: { type: string, enum: [ok, error] }
             x-pressjet-engine:
               description: native or reference, the engine that printed the PDF.
               schema: { type: string, enum: [native, reference] }
@@ -245,7 +297,9 @@ paths:
             schema:
               type: object
               additionalProperties: false
-              required: [version]
+              anyOf:
+                - required: [version]
+                - required: [html, options]
               properties:
                 version: { $ref: "#/components/schemas/Version" }
                 layout:
@@ -254,6 +308,24 @@ paths:
                 html: { type: string, description: Instead of layout, HTML as for /v1/html; the compiler's findings come first in the report. }
                 stylesheets: { type: array, maxItems: 8, items: { type: string } }
                 images: { type: object, additionalProperties: { $ref: "#/components/schemas/Base64" } }
+                onMissingResource: { type: string, enum: [error, browser, omit] }
+                compat: { type: boolean, default: false, description: Include static Chromium compatibility findings for HTML. }
+                fetch: { type: boolean, default: false }
+                assets: { type: object, maxProperties: 64, additionalProperties: { type: string } }
+                options: { $ref: "#/components/schemas/PrintOptions" }
+                format: { type: string }
+                width: { $ref: "#/components/schemas/PrintLength" }
+                height: { $ref: "#/components/schemas/PrintLength" }
+                margin: { $ref: "#/components/schemas/PrintMargin" }
+                landscape: { type: boolean }
+                printBackground: { type: boolean }
+                preferCSSPageSize: { type: boolean }
+                scale: { type: number, minimum: 0.1, maximum: 2 }
+                pageRanges: { type: string, maxLength: 4096 }
+                displayHeaderFooter: { type: boolean }
+                headerTemplate: { type: string, maxLength: 65536 }
+                footerTemplate: { type: string, maxLength: 65536 }
+                forms: { type: string, enum: [static, fillable], default: static }
                 omitImages: { type: array, items: { type: string } }
                 facturX: { type: string, minLength: 1, maxLength: 2097152 }
                 associatedFiles: { type: array, items: { $ref: "./document.schema.json#/$defs/associatedFile" } }
@@ -1716,6 +1788,34 @@ components:
       description: Echoes a safe caller-provided id, or a new one. Present on every answer.
       schema: { type: string }
   schemas:
+    PrintLength:
+      oneOf:
+        - { type: number, minimum: 0 }
+        - { type: string }
+    PrintMargin:
+      type: object
+      additionalProperties: false
+      properties:
+        top: { $ref: "#/components/schemas/PrintLength" }
+        right: { $ref: "#/components/schemas/PrintLength" }
+        bottom: { $ref: "#/components/schemas/PrintLength" }
+        left: { $ref: "#/components/schemas/PrintLength" }
+    PrintOptions:
+      type: object
+      additionalProperties: false
+      properties:
+        format: { type: string }
+        width: { $ref: "#/components/schemas/PrintLength" }
+        height: { $ref: "#/components/schemas/PrintLength" }
+        margin: { $ref: "#/components/schemas/PrintMargin" }
+        landscape: { type: boolean }
+        printBackground: { type: boolean }
+        preferCSSPageSize: { type: boolean }
+        scale: { type: number, minimum: 0.1, maximum: 2 }
+        pageRanges: { type: string, maxLength: 4096 }
+        displayHeaderFooter: { type: boolean }
+        headerTemplate: { type: string, maxLength: 65536 }
+        footerTemplate: { type: string, maxLength: 65536 }
     AdminPlanBody:
       type: object
       additionalProperties: false

@@ -2155,13 +2155,6 @@
   ],
   "diagnostics": [
     {
-      "code": "ignored_css",
-      "severity": "warning",
-      "pointer": "",
-      "message": "the property mix-blend-mode has no effect in print and is ignored",
-      "fix": "Remove it, or use a property the print profile reads."
-    },
-    {
       "code": "outside_page",
       "severity": "error",
       "pointer": "/children/0/children/0/children/47",
@@ -2171,6 +2164,16 @@
       "overflow": {
         "right": 19.8
       }
+    },
+    {
+      "line": 11,
+      "source": "style[1]",
+      "element": "html:nth-child(1) > body:nth-child(2) > div:nth-child(48)",
+      "code": "ignored_css",
+      "severity": "warning",
+      "pointer": "",
+      "message": "the property mix-blend-mode has no effect in print and is ignored",
+      "fix": "Remove it, or use a property the print profile reads."
     },
     {
       "code": "sparse_last_page",

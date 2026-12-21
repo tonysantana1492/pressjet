@@ -6748,7 +6748,9 @@ BSD 3-Clause "New" or "Revised" License (BSD-3-Clause)
 
 Used by:
   - alloc-no-stdlib 2.0.4 <https://github.com/dropbox/rust-alloc-no-stdlib>
+  - alloc-no-stdlib 3.0.0 <https://github.com/dropbox/rust-alloc-no-stdlib>
   - brotli-decompressor 5.0.3 <https://github.com/dropbox/rust-brotli-decompressor>
+  - brotli-decompressor 6.4.2 <https://github.com/dropbox/rust-brotli-decompressor>
   - brotli 8.0.4 <https://github.com/dropbox/rust-brotli>
 
 Copyright (c) 2016 Dropbox, Inc.
@@ -7814,6 +7816,7 @@ MIT License (MIT)
 Used by:
   - libm 0.2.16 <https://github.com/rust-lang/compiler-builtins>
   - taffy 0.16.1 <https://github.com/DioxusLabs/taffy>
+  - wuff 0.2.10 <https://github.com/nicoburns/wuff>
 
 MIT License
 

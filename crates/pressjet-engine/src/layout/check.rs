@@ -101,22 +101,20 @@ impl Report {
             return;
         }
 
-        if finding.severity == Severity::Error {
-            self.errors += 1;
-        }
-
         if self.diagnostics.len() >= MAXIMUM_DIAGNOSTICS {
-            self.dropped += 1;
-
-            let warning =
-                self.diagnostics.iter().rposition(|entry| entry["severity"] == json!("warning"));
-
-            match warning {
-                Some(index) if finding.severity == Severity::Error => {
-                    self.diagnostics.remove(index);
-                }
-                _ => return,
+            if finding.severity == Severity::Warning {
+                self.dropped += 1;
+                return;
             }
+            if self.diagnostics.len() > self.errors
+                && let Some(i) = self.diagnostics.iter().rposition(|d| d["severity"] == "warning")
+            {
+                self.diagnostics.remove(i);
+                self.dropped += 1;
+            }
+        }
+        if finding.severity == Severity::Error {
+            self.errors += 1
         }
 
         let mut entry = Map::new();
@@ -152,7 +150,7 @@ impl Report {
         });
     }
 
-    fn finish(self, pages: Vec<Value>) -> Value {
+    fn finish(mut self, pages: Vec<Value>) -> Value {
         let mut report = Map::new();
 
         report.insert("ok".into(), json!(self.errors == 0));
@@ -170,6 +168,7 @@ impl Report {
             report.insert("omittedFragments".into(), json!(self.omitted_fragments));
         }
 
+        self.diagnostics.sort_by_key(|d| d["severity"] != "error");
         report.insert("diagnostics".into(), Value::Array(self.diagnostics));
 
         if self.dropped > 0 {
@@ -1666,7 +1665,16 @@ pub fn check(layout: Option<&Value>, fonts: Option<&Value>, limits: &Limits) -> 
 
 /// Check an in-memory layout and return its report for local callers.
 pub fn check_layout(layout: Option<&Value>, fonts: Option<&Value>, limits: &Limits) -> Value {
-    check_then(layout, fonts, limits, false, |_, _| ()).0
+    check_print_layout(layout, fonts, limits, &super::PrintSettings::default())
+}
+
+pub fn check_print_layout(
+    layout: Option<&Value>,
+    fonts: Option<&Value>,
+    limits: &Limits,
+    settings: &super::PrintSettings,
+) -> Value {
+    check_then(layout, fonts, limits, false, settings, |_, _| ()).0
 }
 
 pub(crate) fn checked_pdf(
@@ -1675,9 +1683,14 @@ pub(crate) fn checked_pdf(
     limits: &Limits,
     trace: bool,
 ) -> Result<(Value, Option<Vec<u8>>), String> {
-    let (report, pdf) = check_then(layout, fonts, limits, trace, |document, laid| {
-        super::paint_document(document, laid, limits)
-    });
+    let (report, pdf) = check_then(
+        layout,
+        fonts,
+        limits,
+        trace,
+        &super::PrintSettings::default(),
+        |document, laid| super::paint_document(document, laid, limits),
+    );
     Ok((report, pdf.transpose()?))
 }
 
@@ -1686,14 +1699,21 @@ pub(crate) fn checked_signing_pdf(
     layout: &Value,
     limits: &Limits,
 ) -> Result<(Value, Option<Vec<u8>>), String> {
-    let (mut report, rendered) = check_then(Some(layout), None, limits, false, |document, laid| {
-        if document.has_fields {
-            return Err("Signing templates must use static PDF content".into());
-        }
-        let fields = super::signing_boxes(&laid.pages)?;
-        let pdf = super::paint_document(document, laid, limits)?;
-        Ok::<_, String>((fields, pdf))
-    });
+    let (mut report, rendered) = check_then(
+        Some(layout),
+        None,
+        limits,
+        false,
+        &super::PrintSettings::default(),
+        |document, laid| {
+            if document.has_fields {
+                return Err("Signing templates must use static PDF content".into());
+            }
+            let fields = super::signing_boxes(&laid.pages)?;
+            let pdf = super::paint_document(document, laid, limits)?;
+            Ok::<_, String>((fields, pdf))
+        },
+    );
     let pdf = rendered.transpose()?.map(|(fields, pdf)| {
         report["fields"] = json!(fields);
         pdf
@@ -1706,10 +1726,11 @@ fn check_then<T>(
     fonts: Option<&Value>,
     limits: &Limits,
     trace: bool,
+    settings: &super::PrintSettings,
     when_valid: impl FnOnce(tree::Document, &Laid) -> T,
 ) -> (Value, Option<T>) {
     crate::fonts::with_request_fonts(fonts, || {
-        Ok(check_with_fonts(layout, limits, trace, when_valid))
+        Ok(check_with_fonts(layout, limits, trace, settings, when_valid))
     }).unwrap_or_else(|reason| {
         let mut report = Report::default();
 
@@ -1732,6 +1753,13 @@ fn lint(root: &Value, report: &mut Report) {
     });
 
     Lint { report, path: Vec::new(), accessible }.node(root, None, 0);
+}
+
+/// Inspect the same pages that will be painted, including binary attachments.
+pub(super) fn has_errors(laid: &Laid, pointers: &tree::NodePaths) -> bool {
+    let mut report = Report::default();
+    inspect(laid, pointers, None, false, &mut report);
+    report.errors != 0
 }
 
 /// The findings [`check`] reports, for a layout already laid out as `laid`: those of the request
@@ -1757,6 +1785,7 @@ fn check_with_fonts<T>(
     layout: Option<&Value>,
     limits: &Limits,
     trace: bool,
+    settings: &super::PrintSettings,
     when_valid: impl FnOnce(tree::Document, &Laid) -> T,
 ) -> (Value, Option<T>) {
     let mut report = Report::default();
@@ -1780,7 +1809,8 @@ fn check_with_fonts<T>(
         tree::build_with_pointers(layout, limits)
     })
     .and_then(|(mut document, pointers)| {
-        let laid = lay_out(std::mem::take(&mut document.pages), limits)?;
+        let laid =
+            super::paged::print_pages(std::mem::take(&mut document.pages), limits, settings)?;
         Ok((document, laid, pointers))
     });
 
@@ -2316,7 +2346,7 @@ mod tests {
     fn a_bare_dense_grid_flow_is_refused() {
         // A grid's flow is one of the four the format lists: CSS's bare `dense` is `row dense`.
         for (flow, codes_of) in
-            [("dense", vec!["ignored_value", "invalid_document"]), ("row dense", vec![])]
+            [("dense", vec!["invalid_document", "ignored_value"]), ("row dense", vec![])]
         {
             let report = report(&document(vec![node(
                 "view",
@@ -2708,7 +2738,7 @@ mod tests {
         assert_eq!(report["ok"], json!(false));
         assert_eq!(codes.len(), 50);
         assert_eq!(codes.iter().filter(|code| *code == "hyphens_without_language").count(), 49);
-        assert_eq!(codes.last().map(String::as_str), Some("outside_page"));
+        assert_eq!(codes.first().map(String::as_str), Some("outside_page"));
         assert_eq!(report["dropped"], json!(11));
     }
 

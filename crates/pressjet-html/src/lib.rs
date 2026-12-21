@@ -12,6 +12,7 @@
 mod build;
 mod chart;
 mod columns;
+mod controls;
 mod counters;
 mod css;
 mod diagnostics;
@@ -22,6 +23,8 @@ mod hash;
 mod margins;
 mod paged;
 mod paint;
+pub mod print;
+pub mod resources;
 mod selectors;
 mod svg;
 
@@ -70,12 +73,15 @@ thread_local! {
 }
 
 /// The keys an HTML request may carry.
-pub const REQUEST_KEYS: [&str; 15] = [
+pub const REQUEST_KEYS: [&str; 18] = [
     "version",
     "html",
     "stylesheets",
+    "linkedStyles",
     "images",
+    "forms",
     "omitImages",
+    "onMissingResource",
     "fontFamily",
     "fonts",
     "profile",
@@ -103,6 +109,7 @@ pub struct SourceNode {
     /// The line of the element's start tag, counted from 1, and the element's name. The document,
     /// the page and margin boxes made from CSS alone come from no element and have none.
     pub element: Option<(u32, String)>,
+    pub path: Option<String>,
 }
 
 /// The least height Chromium gives a grid `body` in quirks mode: the page area, less the
@@ -239,6 +246,7 @@ pub fn compile_with_sources(
             css::MAXIMUM_STYLE_BYTES,
             build::built_node_limit(dom::MAXIMUM_ELEMENTS),
             Some(&mut recording),
+            None,
         ),
         Some(maximum_nodes) => compile_within(
             request,
@@ -248,6 +256,7 @@ pub fn compile_with_sources(
             css::style_budget(maximum_nodes),
             build::built_node_limit(maximum_nodes),
             Some(&mut recording),
+            None,
         ),
     }?;
 
@@ -274,6 +283,7 @@ pub fn compile_with_images(
         css::MAXIMUM_STYLE_BYTES,
         build::built_node_limit(dom::MAXIMUM_ELEMENTS),
         None,
+        None,
     )
 }
 
@@ -287,20 +297,39 @@ pub fn compile_with_node_limit(
     image_references: &std::collections::HashMap<String, String>,
     maximum_nodes: usize,
 ) -> Result<Compiled, Diagnostics> {
-    compile_within(
+    compile_for_print(request, families, image_references, maximum_nodes, None, None)
+}
+
+/// Apply browser print defaults only for requests specifying print options.
+pub fn compile_for_print(
+    request: &Map<String, Value>,
+    families: &[String],
+    image_references: &std::collections::HashMap<String, String>,
+    maximum_nodes: usize,
+    print: Option<&print::Options>,
+    sources: Option<&mut SourceMap>,
+) -> Result<Compiled, Diagnostics> {
+    let mut recording = Recording { since: Instant::now(), map: SourceMap::default() };
+    let result = compile_within(
         request,
         families,
         image_references,
         dom::element_limit(maximum_nodes),
         css::style_budget(maximum_nodes),
         build::built_node_limit(maximum_nodes),
-        None,
-    )
+        sources.is_some().then_some(&mut recording),
+        print,
+    );
+    if let Some(sources) = sources {
+        *sources = recording.map
+    }
+    result
 }
 
 /// Compiles with the parser building at most `element_limit` nodes, styles holding at most
 /// `style_bytes` (see [`css::StyleBudget`]) and at most `node_limit` native nodes built. With a
 /// `recording`, also maps the nodes to their elements and times the phases.
+#[allow(clippy::too_many_arguments)]
 fn compile_within(
     request: &Map<String, Value>,
     families: &[String],
@@ -309,6 +338,7 @@ fn compile_within(
     style_bytes: usize,
     node_limit: usize,
     mut recording: Option<&mut Recording>,
+    print: Option<&print::Options>,
 ) -> Result<Compiled, Diagnostics> {
     let mut diagnostics = Diagnostics::default();
     let mut budget = css::StyleBudget::new(style_bytes);
@@ -330,6 +360,30 @@ fn compile_within(
         );
     }
 
+    let missing = match request.get("onMissingResource") {
+        None => "error",
+        Some(Value::String(mode)) if matches!(mode.as_str(), "browser" | "omit" | "error") => {
+            mode.as_str()
+        }
+        _ => {
+            diagnostics.error(
+                "invalid_request",
+                "Invalid onMissingResource".into(),
+                "Use error, browser or omit.",
+            );
+            return Err(diagnostics);
+        }
+    };
+    diagnostics.strict_resources = request.get("onMissingResource").is_some() && missing == "error";
+    let static_forms = match request.get("forms") {
+        None => false,
+        Some(value) if value == "static" => true,
+        Some(value) if value == "fillable" => false,
+        _ => {
+            diagnostics_error(&mut diagnostics, "forms must be static or fillable".into());
+            return Err(diagnostics);
+        }
+    };
     let Some(html) = request.get("html").and_then(Value::as_str) else {
         diagnostics.error(
             "invalid_request",
@@ -395,7 +449,11 @@ fn compile_within(
     if let Some(recording) = recording.as_deref_mut() {
         recording.lap("htmlParse");
     }
+    svg::attach(&mut elements, &images);
     let mut author_text = Vec::new();
+    let mut origins = Vec::new();
+    let sheets = request.get("linkedStyles").and_then(Value::as_object);
+    let mut remaining = 4 * 1024 * 1024usize;
 
     for element in &elements {
         match element.name.as_str() {
@@ -405,6 +463,10 @@ fn compile_within(
                 if media.contains("print") || media.contains("all") || !media.contains("screen") {
                     for child in &element.children {
                         if let dom::Child::Text(text) = child {
+                            origins.push((
+                                format!("style[{}]", origins.len() + 1),
+                                element.line.max(1),
+                            ));
                             author_text.push(text.clone());
                         }
                     }
@@ -415,6 +477,18 @@ fn compile_within(
                     .attribute("rel")
                     .is_some_and(|rel| rel.eq_ignore_ascii_case("stylesheet")) =>
             {
+                if let Some(sheet) =
+                    element.attribute("href").and_then(|href| sheets?.get(href)?.as_str())
+                {
+                    let Some(left) = remaining.checked_sub(sheet.len()) else {
+                        too_many_styles(&mut diagnostics);
+                        return Err(diagnostics);
+                    };
+                    remaining = left;
+                    origins.push((element.attribute("href").unwrap_or_default().to_owned(), 1));
+                    author_text.push(sheet.to_owned());
+                    continue;
+                }
                 diagnostics.warn(
                     "missing_resource",
                     format!(
@@ -443,16 +517,65 @@ fn compile_within(
         }
     }
 
+    origins.extend((0..stylesheets.len()).map(|i| (format!("stylesheets[{i}]"), 1)));
     author_text.extend(stylesheets.iter().map(|text| (*text).to_owned()));
 
-    let splits: Vec<css::Split> =
-        author_text.iter().map(|text| css::split(text, &mut diagnostics)).collect();
+    if let Some(sheets) = sheets {
+        for text in &mut author_text {
+            let Some(expanded) = resources::expand(text, sheets, &mut remaining) else {
+                too_many_styles(&mut diagnostics);
+                return Err(diagnostics);
+            };
+            *text = expanded;
+        }
+    }
+    let mut splits: Vec<css::Split> = author_text
+        .iter()
+        .zip(&origins)
+        .map(|(text, (name, line))| {
+            diagnostics.location(name, *line, "");
+            css::split(text, &mut diagnostics)
+        })
+        .collect();
+    diagnostics.location("", 0, "");
+    let title = elements.iter().find(|element| element.name == "title").map(|title| {
+        title
+            .children
+            .iter()
+            .filter_map(
+                |child| if let dom::Child::Text(text) = child { Some(text.as_str()) } else { None },
+            )
+            .collect::<String>()
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" ")
+    });
+
+    if let Some(options) = print {
+        if !options.prefer_css {
+            for page in splits.iter_mut().flat_map(|s| &mut s.pages) {
+                page.declarations.retain(|(key, _)| key != "size");
+            }
+        }
+        match options.rule(title.as_deref().unwrap_or_default()) {
+            Ok(rule) => splits.insert(0, css::Split { pages: vec![rule], ..Default::default() }),
+            Err(message) => {
+                diagnostics_error(&mut diagnostics, message.into());
+                return Err(diagnostics);
+            }
+        }
+    }
+    if print.is_some() {
+        origins.insert(0, ("options".into(), 1))
+    }
     let mut nths = Vec::new();
     let mut excluded_classes = Vec::new();
     let mut has = Vec::new();
     let rewritten: Vec<selectors::Rewritten> = splits
         .iter()
-        .map(|split| {
+        .zip(&origins)
+        .map(|(split, (name, line))| {
+            diagnostics.location(name, *line, "");
             selectors::rewrite(
                 &split.rules,
                 &mut nths,
@@ -463,6 +586,7 @@ fn compile_within(
         })
         .collect();
 
+    diagnostics.location("", 0, "");
     selectors::mark(&mut elements, &nths, &excluded_classes, &mut budget);
     selectors::mark_has(&mut elements, &has, &mut budget);
 
@@ -521,6 +645,7 @@ fn compile_within(
             .or_insert(Declared::new(default_font_family.to_owned(), (false, 0, [0, 0, 0], 0)));
     }
 
+    let mut sheet_ends = Vec::new();
     for sheet in &rewritten {
         css::cascade(
             &css::author_stylesheet(&sheet.element),
@@ -530,6 +655,7 @@ fn compile_within(
             &mut order,
             &mut budget,
         );
+        sheet_ends.push(order);
         for (rules, declared) in [
             (&sheet.before, &mut before),
             (&sheet.after, &mut after),
@@ -583,6 +709,7 @@ fn compile_within(
             &elements,
             &declared,
             default_font_family,
+            &images,
             &mut diagnostics,
             &mut budget,
         );
@@ -597,6 +724,7 @@ fn compile_within(
                 parent: Some(index),
                 svg: None,
                 previous: None,
+                ordinal: 1,
                 children: Vec::new(),
                 line: elements[index].line,
             });
@@ -606,12 +734,54 @@ fn compile_within(
             &all_elements,
             &all_declared,
             default_font_family,
+            &images,
             &mut diagnostics,
             &mut budget,
         );
         let virtual_styles = computed.split_off(elements.len());
         (computed, virtual_styles)
     };
+    // Locate the winning declaration rather than a rule that lost the cascade.
+    if recording.is_some() {
+        for entry in
+            diagnostics.list.iter_mut().filter(|d| d.code == "ignored_css" && d.source.is_empty())
+        {
+            let Some(property) = entry
+                .message
+                .strip_prefix("the property ")
+                .or_else(|| entry.message.strip_prefix("the declaration "))
+                .and_then(|v| v.split([' ', ':']).next())
+            else {
+                continue;
+            };
+            let Some((index, d)) =
+                declared.iter().enumerate().find_map(|(i, m)| Some((i, m.get(property)?)))
+            else {
+                continue;
+            };
+            entry.element = dom::path(&elements, index);
+            match d.rank.1 {
+                2 => {
+                    entry.source = "html".into();
+                    entry.line = elements[index].line;
+                }
+                1 => {
+                    let n = sheet_ends.partition_point(|end| *end < d.rank.3);
+                    if let Some((name, line)) = origins.get(n) {
+                        entry.source = name.chars().take(256).collect();
+                        entry.line = *line;
+                        if let Some(text) =
+                            author_text.get(n.saturating_sub(usize::from(print.is_some())))
+                            && let Some(at) = text.find(property)
+                        {
+                            entry.line += text[..at].matches('\n').count() as u32;
+                        }
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
     let mut pseudo = build::PseudoStyles::default();
     for (&(kind, index), style) in virtual_children.iter().zip(pseudo_styles) {
         let content = pseudo_rules[kind][index]
@@ -721,6 +891,13 @@ fn compile_within(
         page.width - page.margins[1] - page.margins[3],
         page.height - page.margins[0] - page.margins[2],
     );
+    if print.is_some_and(|opts| !opts.backgrounds) {
+        for style in &mut computed {
+            style.values.remove("background-color");
+            style.values.remove("background-image");
+            style.values.remove("-pressjet-attached-background");
+        }
+    }
     let styles = computed.iter_mut().chain(
         [&mut pseudo.marker, &mut pseudo.first_letter, &mut pseudo.first_line]
             .into_iter()
@@ -985,6 +1162,9 @@ fn compile_within(
         initial_positioned: Vec::new(),
         labels: build::field_labels(&elements),
         radios: build::radio_options(&elements),
+        static_forms,
+        missing,
+        field_names: Default::default(),
         anchor_ids,
         placed_floats: Default::default(),
         clamped: Default::default(),
@@ -1198,19 +1378,6 @@ fn compile_within(
     }
 
     let mut document = Map::new();
-    let title = elements.iter().find(|element| element.name == "title").map(|title| {
-        title
-            .children
-            .iter()
-            .filter_map(
-                |child| if let dom::Child::Text(text) = child { Some(text.as_str()) } else { None },
-            )
-            .collect::<String>()
-            .split_whitespace()
-            .collect::<Vec<_>>()
-            .join(" ")
-    });
-
     if let Some(title) = title.filter(|title| !title.is_empty()) {
         document.insert("title".into(), Value::String(title));
     }
@@ -1311,12 +1478,15 @@ fn take_sources(layout: &mut Value, elements: &[dom::Element]) -> Vec<SourceNode
     while let Some((value, parent)) = pending.pop() {
         let Value::Object(node) = value else { continue };
         let position = nodes.len() as u32;
-        let element = node
+        let index = node
             .shift_remove(build::SOURCE)
-            .and_then(|index| elements.get(index.as_u64()? as usize))
-            .map(|element| (element.line, element.name.clone()));
+            .and_then(|i| i.as_u64().map(|i| i as usize))
+            .filter(|i| *i < elements.len());
+        let path = index.map(|i| dom::path(elements, i));
+        let element =
+            index.map(|i| &elements[i]).map(|element| (element.line, element.name.clone()));
 
-        nodes.push(SourceNode { parent, element });
+        nodes.push(SourceNode { parent, element, path });
         if let Some(Value::Array(children)) = node.get_mut("children") {
             // Pushed in reverse so the nodes are listed in document order.
             pending.extend(
@@ -2567,6 +2737,20 @@ mod tests {
     }
 
     #[test]
+    fn nested_body_attributes_style_one_box() {
+        let (body, _) = compiled(
+            "<!doctype html><style>body#outer.merged {padding: 15pt}</style>
+             <body id=outer>A<body id=inner class=merged>B</body>C",
+        );
+        let page = &body["layout"]["children"][0];
+        let content = &page["children"][0];
+        assert_eq!(page["children"].as_array().unwrap().len(), 1);
+        assert_eq!(content["properties"]["id"], "outer");
+        assert_eq!(content["properties"]["style"]["paddingTop"], 15.0);
+        assert_eq!(content["children"], json!(["ABC"]));
+    }
+
+    #[test]
     fn the_roots_margin_and_padding_are_a_box_around_the_body() {
         let (body, _) =
             compiled("<!doctype html><style>html{margin:15pt; padding:3pt}</style><p>A</p>");
@@ -3108,6 +3292,39 @@ mod tests {
     }
 
     #[test]
+    fn print_controls_use_point_line_heights_and_round_radios() {
+        let request = json!({
+            "version": 1, "forms": "static",
+            "html": "<textarea>One\nTwo</textarea><input type=radio><input type=radio checked>
+                     <input style='border:none' value=Printed><input type=checkbox checked>"
+        });
+        let result = compile(request.as_object().unwrap(), &[]).unwrap();
+        let text = all(&result.body, &|n| n["type"] == "text");
+        assert_eq!(text[0]["properties"]["style"]["lineHeight"], "11.25pt");
+        assert!(text[1]["properties"]["style"].get("borderWidth").is_none());
+        let shapes = all(&result.body, &|n| n["type"] == "svg");
+        assert_eq!(shapes.len(), 3);
+        for shape in &shapes[..2] {
+            assert!(shape["properties"]["src"].as_str().unwrap().contains("<circle"));
+        }
+        assert!(shapes[2]["properties"]["src"].as_str().unwrap().contains("<path"));
+    }
+
+    #[test]
+    fn fillable_field_names_do_not_collide_with_radio_groups() {
+        let (body, warnings) = compiled(
+            "<input name=x><input name=x-2><input name=x>
+             <input name=x type=radio><input name=x type=radio>",
+        );
+        let names: Vec<_> = all(&body, &|n| n["type"] == "field")
+            .iter()
+            .map(|field| field["properties"]["name"].as_str().unwrap())
+            .collect();
+        assert_eq!(names, ["x", "x-2", "x-3", "x-4", "x-4"]);
+        assert!(warnings.iter().any(|w| w.contains("duplicate_field_name")));
+    }
+
+    #[test]
     fn a_radio_group_takes_chromiums_checked_button_and_options_of_its_own() {
         let (body, _) = compiled(
             "<p><input type=radio name=r checked><input type=radio name=r checked>\
@@ -3198,6 +3415,29 @@ mod tests {
         // A fieldset of a set height keeps its legend inside.
         assert!(body.to_string().contains("\"Set\""), "{body}");
         assert!(!body.to_string().contains("pjLegend"), "{body}");
+    }
+
+    #[test]
+    fn collapsed_table_edges_have_one_winner() {
+        let (body, _) = compiled(
+            "<!doctype html><style>table {border-collapse:collapse; border:2px solid red}
+             td {border:2px solid blue} td+td {border-left:4px dashed green}
+             tr+tr td {border-top:hidden}</style>
+             <table><tr><td>A</td><td>B</td></tr><tr><td>C</td><td>D</td></tr></table>",
+        );
+        let style = |role: &str| {
+            all(&body, &|n| n["properties"]["role"] == role)
+                .into_iter()
+                .map(|n| n["properties"]["style"].clone())
+                .collect::<Vec<_>>()
+        };
+        assert!(style("table")[0].get("borderTop").is_none());
+        let cells = style("cell");
+        assert_eq!(cells[0]["borderTop"], "1.5 solid blue");
+        assert_eq!(cells[0]["borderRight"], "3 dashed green");
+        assert!(cells[1].get("borderLeft").is_none());
+        assert!(cells[0].get("borderBottom").is_none());
+        assert!(cells[2].get("borderTop").is_none());
     }
 
     #[test]

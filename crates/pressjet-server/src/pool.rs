@@ -35,8 +35,8 @@ use pressjet_engine::{Operation, Signer};
 
 use crate::config::Config;
 use crate::protocol::{
-    STATUS_DOCUMENT, STATUS_DONE, STATUS_LIMIT, STATUS_REQUEST, encode_job_header,
-    encode_job_trailer, encode_merge_header, encode_page_count_header,
+    STATUS_DOCUMENT, STATUS_DONE, STATUS_LAYOUT_ERROR, STATUS_LIMIT, STATUS_REQUEST,
+    encode_job_header, encode_job_trailer, encode_merge_header, encode_page_count_header,
 };
 
 /// Why a job did not produce output: the HTTP status, a stable code and, when the engine refused
@@ -248,6 +248,28 @@ pub fn requested_engine(body: &[u8]) -> Option<EngineKind> {
     Some(if name == "reference" { EngineKind::Reference } else { EngineKind::Native })
 }
 
+/// Only an estimate for the opt-in short lane. RawValue skips the attachments
+/// without allocating another copy of every font or parsing the markup.
+fn short_body(operation: Operation, body: &[u8]) -> bool {
+    if body.len() <= 16 * 1024 {
+        return true;
+    }
+    if operation != Operation::Html || body.len() > 1024 * 1024 {
+        return false;
+    }
+    #[derive(serde::Deserialize)]
+    struct Estimate<'a> {
+        #[serde(borrow)]
+        html: &'a serde_json::value::RawValue,
+    }
+    serde_json::from_slice::<Estimate<'_>>(body).is_ok_and(|job| {
+        let html = job.html.get();
+        html.starts_with('"')
+            && html.len() <= 32 * 1024 + 2
+            && html.bytes().filter(|c| *c == b'<').take(513).count() <= 512
+    })
+}
+
 const SHUTTING_DOWN: Failure = Failure::new(503, "shutting_down");
 const BUSY: Failure = Failure::new(503, "server_busy");
 const TIMEOUT: Failure = Failure::new(504, "render_timeout");
@@ -274,6 +296,7 @@ impl Served {
 }
 
 /// A finished job: the output bytes, or why there are none.
+#[cfg(test)]
 pub type Outcome = Result<Bytes, Failure>;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -293,7 +316,14 @@ pub struct JobTiming {
     pub render: Duration,
 }
 
-type TimedOutcome = Result<(Bytes, JobTiming), Failure>;
+type TimedOutcome = Result<(Answer, JobTiming), Failure>;
+
+/// Keep the page check with the PDF across cache hits and shared renders.
+#[derive(Clone)]
+pub struct Answer {
+    pub bytes: Bytes,
+    pub layout_error: bool,
+}
 
 /// The key a job runs for, and how many of that key's jobs may be on workers at once.
 pub struct Tenant {
@@ -551,7 +581,7 @@ fn cache_scope(scope: &[u8; 32]) -> [u8; 8] {
 }
 
 struct CacheEntry {
-    bytes: Bytes,
+    answer: Answer,
     expires_at: Instant,
     order: u64,
 }
@@ -577,12 +607,12 @@ impl Cache {
     fn remove(&mut self, key: &Key) {
         if let Some(entry) = self.entries.remove(key) {
             self.recency.remove(&entry.order);
-            self.size -= entry.bytes.len();
+            self.size -= entry.answer.bytes.len();
         }
     }
 
     /// A live entry becomes the most recent one; an expired entry is dropped.
-    fn get(&mut self, key: &Key, now: Instant) -> Option<Bytes> {
+    fn get(&mut self, key: &Key, now: Instant) -> Option<Answer> {
         let entry = self.entries.get_mut(key)?;
 
         if entry.expires_at <= now {
@@ -596,10 +626,11 @@ impl Cache {
         entry.order = self.clock;
         self.recency.insert(entry.order, *key);
 
-        Some(entry.bytes.clone())
+        Some(entry.answer.clone())
     }
 
-    fn store(&mut self, key: Key, bytes: Bytes, now: Instant, config: &Config) {
+    fn store(&mut self, key: Key, answer: Answer, now: Instant, config: &Config) {
+        let bytes = &answer.bytes;
         if bytes.len() > config.cache_bytes {
             return;
         }
@@ -625,7 +656,7 @@ impl Cache {
             let Some((_, oldest)) = self.recency.pop_first() else { break };
 
             if let Some(entry) = self.entries.remove(&oldest) {
-                self.size -= entry.bytes.len();
+                self.size -= entry.answer.bytes.len();
             }
         }
 
@@ -634,7 +665,7 @@ impl Cache {
         self.recency.insert(self.clock, key);
         self.entries.insert(
             key,
-            CacheEntry { bytes, expires_at: now + config.cache_ttl, order: self.clock },
+            CacheEntry { answer, expires_at: now + config.cache_ttl, order: self.clock },
         );
     }
 }
@@ -679,7 +710,7 @@ impl Drop for Worker {
 /// Validate the worker's frame header before reserving memory in the server process.
 fn check_result_frame(status: u8, length: usize, maximum: usize) -> std::io::Result<()> {
     let limit = match status {
-        STATUS_DONE => maximum,
+        STATUS_DONE | STATUS_LAYOUT_ERROR => maximum,
         STATUS_DOCUMENT | STATUS_REQUEST | STATUS_LIMIT => 16 * 1024,
         _ => return Err(std::io::ErrorKind::InvalidData.into()),
     };
@@ -793,7 +824,7 @@ impl Worker {
         trailer: &[u8],
         maximum: usize,
         spool: Option<&crate::spool::Spool>,
-    ) -> std::io::Result<Result<Bytes, (u8, Vec<u8>)>> {
+    ) -> std::io::Result<Result<Answer, (u8, Vec<u8>)>> {
         let image_count = (images.len() as u32).to_le_bytes();
         if images.is_empty() {
             write_parts(
@@ -846,17 +877,17 @@ async fn read_answer(
     source: &mut (impl AsyncRead + Unpin),
     maximum: usize,
     spool: Option<&crate::spool::Spool>,
-) -> io::Result<Result<Bytes, (u8, Vec<u8>)>> {
+) -> io::Result<Result<Answer, (u8, Vec<u8>)>> {
     let mut frame = [0u8; 5];
     source.read_exact(&mut frame).await?;
     let [status, length @ ..] = frame;
     let length = u32::from_le_bytes(length) as usize;
     check_result_frame(status, length, maximum)?;
 
-    if status == STATUS_DONE
-        && let Some(spool) = spool.filter(|spool| length >= spool.threshold)
-    {
-        return Ok(Ok(spool.read_mapped(source, length).await?));
+    let done = matches!(status, STATUS_DONE | STATUS_LAYOUT_ERROR);
+    let answer = |bytes| Answer { bytes, layout_error: status == STATUS_LAYOUT_ERROR };
+    if done && let Some(spool) = spool.filter(|spool| length >= spool.threshold) {
+        return Ok(Ok(answer(spool.read_mapped(source, length).await?)));
     }
 
     let mut payload = Vec::with_capacity(length);
@@ -865,7 +896,7 @@ async fn read_answer(
         return Err(io::ErrorKind::UnexpectedEof.into());
     }
 
-    Ok(if status == STATUS_DONE { Ok(Bytes::from(payload)) } else { Err((status, payload)) })
+    Ok(if done { Ok(answer(Bytes::from(payload))) } else { Err((status, payload)) })
 }
 
 #[cfg(test)]
@@ -1199,6 +1230,20 @@ impl Pool {
         payload: Payload,
         admission: impl Send + 'static,
     ) -> Result<(Bytes, Served), Failure> {
+        self.submit_checked(operation, scope, verification, tenant, payload, admission)
+            .await
+            .map(|(answer, served)| (answer.bytes, served))
+    }
+
+    pub async fn submit_checked(
+        &self,
+        operation: Operation,
+        scope: &[u8; 32],
+        verification: Option<[u8; 8]>,
+        tenant: Tenant,
+        payload: Payload,
+        admission: impl Send + 'static,
+    ) -> Result<(Answer, Served), Failure> {
         let shared = &self.shared;
         let mut digest = Sha256::new()
             .chain_update(scope)
@@ -1311,7 +1356,7 @@ impl Pool {
             && matches!(operation, Operation::Html | Operation::Generate)
             && payload.format == Format::Json
             && payload.images.is_empty()
-            && payload.body.len() <= 16 * 1024
+            && short_body(operation, &payload.body)
             && payload.spool.is_none()
             && (operation != Operation::Html || payload.engine != Some(EngineKind::Reference));
         let waiting = shared.lanes.wait(&tenant);
@@ -1353,7 +1398,7 @@ impl Pool {
 
                     self.run_on_worker(Operation::Generate, scopes, job, deadline).await
                 }
-                Ok(crate::html::Output::Pdf(pdf)) => Ok(pdf),
+                Ok(crate::html::Output::Pdf(pdf)) => Ok(Answer { bytes: pdf, layout_error: false }),
                 Err(error) => Err(error),
             }
         } else {
@@ -1385,7 +1430,7 @@ impl Pool {
         (cache_scope, verification): Scopes,
         job: Job,
         deadline: tokio::time::Instant,
-    ) -> Outcome {
+    ) -> Result<Answer, Failure> {
         let Job { body, images, format, certify, spool, strip_storage } = job;
         let shared = &self.shared;
         let config = &shared.config;
@@ -1540,23 +1585,24 @@ mod frame_tests {
         let mut cache = Cache::default();
         let (a, b, c, d) = ([1; 32], [2; 32], [3; 32], [4; 32]);
 
-        cache.store(a, Bytes::from_static(b"aaaa"), t0, &config);
+        let answer = |data| Answer { bytes: Bytes::from_static(data), layout_error: false };
+        cache.store(a, answer(b"aaaa"), t0, &config);
         // A is still live, so this sweep keeps it.
         let t1 = t0 + Duration::from_millis(9500);
-        cache.store(b, Bytes::from_static(b"bbbb"), t1, &config);
+        cache.store(b, answer(b"bbbb"), t1, &config);
         assert_eq!(cache.swept, Some(t1));
 
         // 0.7 s after the last sweep: no sweep, so A (expired at t0 + 10 s) is still stored,
         // but a lookup treats it as a miss.
         let t2 = t0 + Duration::from_millis(10200);
-        cache.store(c, Bytes::from_static(b"cccc"), t2, &config);
+        cache.store(c, answer(b"cccc"), t2, &config);
         assert_eq!(cache.swept, Some(t1));
         assert!(cache.entries.contains_key(&a));
         assert!(cache.get(&a, t2).is_none());
         assert!(!cache.entries.contains_key(&a));
 
         // Inside the window the byte cap is still enforced: the oldest live entry makes room.
-        cache.store(d, Bytes::from_static(b"dddddddd"), t2, &config);
+        cache.store(d, answer(b"dddddddd"), t2, &config);
         assert_eq!(cache.swept, Some(t1));
         assert!(cache.size <= config.cache_bytes);
         assert!(!cache.entries.contains_key(&b));
@@ -1964,9 +2010,15 @@ mod frame_tests {
     #[test]
     fn the_warm_up_document_renders() {
         let limits = test_config(1, 1).limits;
-        let pdf =
-            crate::worker::run_job(Operation::Generate, WARM_UP, &limits, None, BTreeMap::new())
-                .expect("the warm-up document renders");
+        let pdf = crate::worker::run_job(
+            Operation::Generate,
+            WARM_UP,
+            &limits,
+            None,
+            BTreeMap::new(),
+            &mut false,
+        )
+        .expect("the warm-up document renders");
 
         assert!(pdf.starts_with(b"%PDF-"));
     }
@@ -2006,6 +2058,21 @@ mod frame_tests {
 
         pool.close();
         let _ = std::fs::remove_dir_all(directory);
+    }
+
+    #[test]
+    fn short_html_with_large_attachments_can_use_the_reserved_worker() {
+        let body = |html: &str| {
+            serde_json::to_vec(
+                &serde_json::json!({"html":html,"stylesheets":[" ".repeat(475*1024)]}),
+            )
+            .unwrap()
+        };
+        let invoice = body(&"a".repeat(25 * 1024));
+        assert!(super::short_body(Operation::Html, &invoice));
+        assert!(!super::short_body(Operation::Generate, &invoice));
+        assert!(!super::short_body(Operation::Html, &body(&"<p>row</p>".repeat(600))));
+        assert!(!super::short_body(Operation::Html, &body(&"a".repeat(40 * 1024))));
     }
 
     #[tokio::test]

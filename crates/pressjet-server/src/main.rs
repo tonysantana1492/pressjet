@@ -715,6 +715,11 @@ fn append_html_diagnostics(report: &mut Value) {
 
     if let Some(diagnostics) = report["diagnostics"].as_array_mut() {
         diagnostics.splice(0..0, compiled);
+        diagnostics.sort_by_key(|d| match d["severity"].as_str() {
+            Some("error") => 0,
+            Some("warning") => 1,
+            _ => 2,
+        });
     }
 }
 

@@ -229,7 +229,7 @@ timeouts: the server's limits protect one process, not a public edge.
 
 ## Sizing and scaling
 
-When a mixed workload needs a latency target, `PRESSJET_SHORT_JOB_WAIT_MS` lets small native HTML and generate requests keep their place in the regular queue while waiting to use the reserved worker. Eligibility uses a JSON body of at most 16 KiB. Body size is a scheduling estimate. Multipart requests, reference renders and other operations use the regular workers. The pool enforces the configured worker count, queue limit, per-key admission and job deadline across both paths.
+When a mixed workload needs a latency target, `PRESSJET_SHORT_JOB_WAIT_MS` lets small native HTML and generate requests keep their place in the regular queue while waiting to use the reserved worker. JSON bodies up to 16 KiB qualify. Native HTML requests up to 1 MiB also qualify when the encoded HTML is at most 32 KiB with at most 512 opening angle brackets. This keeps a small invoice with a large attached stylesheet eligible. Body size is a scheduling estimate. Multipart requests, reference renders and other operations use the regular workers. The pool enforces the configured worker count, queue limit, per-key admission and job deadline across both paths.
 
 - A worker renders one job at a time, so `PRESSJET_WORKERS` equal to the CPUs is right for most
   loads. A worker may grow up to `PRESSJET_WORKER_HEAP_MB`. The warm service measured about

@@ -6,7 +6,7 @@ written like any document: the same rendering pipeline, font resources, diagnost
 
 ```bash
 pressjet render lease.html -o lease.pdf      # images and font files beside it are read
-pressjet check lease.html                    # the compiler's findings, then the layout report
+pressjet check lease.html                    # errors before warnings and print information
 pressjet compile lease.html > lease.json     # the native document, to keep as a template
 ```
 
@@ -15,11 +15,44 @@ Over HTTP, `POST /v1/html` takes `{ "version": 1, "html": "…" }` with optional
 `profile` (`pdf-ua-1`, `pdf-ua-2`, `pdf-a-2b`, `pdf-a-3b`, `pdf-a-4`, `pdf-a-4f`),
 `conformance`, `created` and `lang`. For accessible PDF 2.0 archival output, send
 `"conformance":["pdf-ua-2","pdf-a-4"]` with a document title, a language and a creation date. `POST /v1/check` takes the
-same body and answers with every finding at once. Nothing is fetched from the network.
+same body and answers with every finding at once. The server fetches nothing by default.
+
+## HTML recovery
+
+PressJet parses the input as a complete HTML document with html5ever. A second
+`<body>` start tag adds missing attributes to the existing body and keeps
+the original values for attributes already present. Content after a stray
+`</html>` can still belong to that body. A section closes an open paragraph,
+and a table with direct rows gets an implicit `tbody`. Include
+`<!doctype html>` for standards mode, where a table also closes a paragraph.
+In quirks mode a table can remain inside it.
+
+## Checking page boundaries
+
+The native engine checks the pages it paints. A successful HTTP response carries
+`X-PressJet-Layout: ok` or `X-PressJet-Layout: error`. The latter means the PDF
+has a layout error such as content extending outside the page. Send the same
+request to `/v1/check` for the affected page, location and suggested fix.
+Warnings alone leave the header at `ok`.
+
+Send `X-PressJet-Strict: true` to `/v1/html` to get HTTP 422 with
+`layout_invalid` in place of a PDF with layout errors. This also applies when
+the PDF came from the render cache. Strict mode requires the native engine.
+
+A normal-flow block body with visible vertical overflow continues across
+pages even when screen styles set `html, body { height: 100% }`. Shorter
+body heights act as minimums when there is more content.
+
+Use `tr { break-inside: avoid }` to keep a table row together when it fits
+on a fresh page. A taller body row can split across pages. Repeating table
+headers and footers must fit on each page. When a chain of blocks with
+`break-after: avoid` begins a page and the next paragraph cannot move with
+them, the engine can relax `orphans` and `widows` to fit its first lines.
+See [CSS Fragmentation §4.4](https://www.w3.org/TR/css-break-3/#unforced-breaks).
 
 ## Binary images
 
-Use `multipart/form-data` on `POST /v1/html` to send JPEG or PNG files as binary
+Use `multipart/form-data` on `POST /v1/html` to send JPEG, PNG, WebP, GIF or SVG files as binary
 parts. Put the JSON request in the text field `request`. Use each image's exact
 `src` as its file field name. A field name can be a relative path such as
 `photos/kitchen.jpg`. Its segments may contain letters, digits, dots, hyphens
@@ -435,7 +468,11 @@ their content, where PressJet keeps them.
 The old table attributes are read as Chromium reads them, below any author style: `border` (an
 outset border on the table and a one-pixel inset border on each cell), `cellpadding`,
 `cellspacing`, `width` and `height` (pixels or percent), `bgcolor`, and `align` and `valign` on
-rows and cells. A table's `width` holds its borders, as Chromium's tables are
+rows and cells. With `border-collapse: collapse`, the table, rows and cells compete for
+each edge. A hidden edge suppresses the line. Wider borders win, followed by
+line style and then cell, row and table priority. A cell paints the winning
+edge once. Spanning cells currently use one style along each whole side.
+A table's `width` holds its borders, as Chromium's tables are
 `box-sizing: border-box`.
 
 Inline images with baseline alignment reserve space below the line according to the
@@ -526,7 +563,20 @@ Under `pdf-ua-1` and `pdf-ua-2` a chart without `alt` is refused and fails the d
 as an image without `alt` does. This is the one deliberate exception to "a chart never stops the
 document": the profile requires alternative text, and a chart cannot supply it for the author.
 
-## Fillable controls
+## Printing form controls
+
+Native `POST /v1/html` and `POST /v1/check` default to `"forms": "static"`.
+Text values and placeholders print as page text. A selected dropdown prints
+its label. Checkboxes and radio buttons print as vector shapes. No PDF widget
+is created and duplicate HTML names are valid.
+
+Send `"forms": "fillable"` to create interactive PDF fields. Independent
+controls sharing a name get distinct PDF names such as `address` and
+`address-2`. Check `/v1/check` for a `duplicate_field_name` warning. Radio
+buttons still share their group name. The CLI retains its interactive
+default for raw HTML files.
+
+### Fillable controls
 
 Use `input`, `textarea` and `select` controls in the native HTML renderer. Name them:
 a control without a `name` is named by its `id`, or else by its place in the document.
@@ -563,3 +613,159 @@ pressjet render examples/forms/intake.html -o intake.pdf
 ```
 
 See [fillable fields](document-format.md#fillable-fields) for the supported geometry and encoding.
+
+### Browser print options
+
+Send a Browserless-style body to `/v1/html` or `/v1/check`. The same keys can
+also go alongside `html` in a version 1 request. Omit all print keys to keep
+the native page defaults.
+
+```json
+{
+  "html": "<title>Invoices</title><p>Invoice 27</p>",
+  "options": {
+    "format": "A4",
+    "margin": {"top": "15mm", "bottom": "20mm", "left": 48, "right": 48},
+    "printBackground": true,
+    "displayHeaderFooter": true,
+    "footerTemplate": "<div style='display:flex;font-size:10px'><span class='title'></span><span>Accounts</span><span>Page <b class='pageNumber'></b> of <b class='totalPages'></b></span></div>"
+  }
+}
+```
+
+* Options default to Letter, zero margins, portrait, scale 1 and suppressed
+  element backgrounds. Numeric lengths are CSS pixels. Use units such as
+  `mm`, `cm`, `in` and `px` in strings. `format` (Letter, Legal, Tabloid,
+  Ledger or A0 through A6) takes precedence over `width` and `height`.
+  `landscape` exchanges the dimensions. Set `preferCSSPageSize` to use
+  author `@page size` declarations. CSS page margins can override the defaults.
+* `scale` ranges from 0.1 to 2. A `pageRanges` value like `1,3-5,8-` selects
+  sheets in document order after numbering and pagination.
+* Give `headerTemplate` and `footerTemplate` space in the margins.
+  Templates translate to text margin boxes. Use three children in a flex
+  container for left, center and right, or one block with `text-align`.
+  Inline font size is supported. The classes `date`, `title`, `url`,
+  `pageNumber` and `totalPages` insert the UTC date at render time, document
+  title, `about:blank` for supplied markup, page number and full page count.
+  Arbitrary template CSS, images, browser-generated default headers and
+  script execution are unsupported. Each template is limited to 64 KiB.
+
+### Reusing resources with the native HTTP engine
+
+With a secret key that permits HTML, POST `{"name":"paper","data":"QHBhZ2Uge3NpemU6QTU7fQ=="}`
+to `/v1/assets`. The response gives the SHA-256 hex digest. Reuse either
+the name or the digest in the `assets` map on `/v1/html` and `/v1/check`.
+
+```json
+{
+  "version": 1,
+  "html": "<link rel='stylesheet' href='paper.css'><p>Hello</p>",
+  "assets": {"paper.css": "paper"}
+}
+```
+
+The same mapping accepts images and font files. Names are optional, up to
+128 bytes, with length 64 reserved for hashes. Re-uploading a name changes
+its target. A hash remains pinned to its bytes. Each server process holds
+up to 1,024 distinct registrations and 64 MiB in memory across all keys.
+Registrations disappear on restart. Use the same key and instance for
+upload and render. Tickets, anonymous requests and publishable keys cannot
+use this feature.
+
+Fetching is off by default. To enable it, set `PRESSJET_FETCH_ALLOW` to
+comma-separated exact hostnames and send `"fetch":true` with the request.
+The HTTP front end resolves HTTPS URLs on port 443 before dispatch.
+It checks the host at each redirect and rejects private and special-use
+destinations at the connector. Proxies and automatic redirects are disabled.
+Use a dedicated public asset host. Anyone with an authorized key can request
+paths on that host. See [OWASP's SSRF guidance](https://cheatsheetseries.owasp.org/cheatsheets/Server_Side_Request_Forgery_Prevention_Cheat_Sheet.html).
+
+The resolver reads stylesheet links, print imports, font and image URLs
+and inline styles. Relative addresses use the document base or the final
+stylesheet URL. A single block background image stretches to its box.
+Tiling and multiple layers are unsupported. Limits include 2 MiB and three
+seconds per download, four redirects, eight nested imports, 64 loads and
+eight seconds per document. The expanded request must fit the request
+budget. The separate remote cache keeps content by digest and reuses URL
+entries for 60 seconds within the same key scope.
+
+### Web fonts and image formats
+
+Attach WOFF or WOFF2 data under the name used by `@font-face`, or pass it
+in the font's `src`. The engine decodes the SFNT before checking embedding
+rights and charging the 8 MiB per face and 24 MiB per request limits.
+
+The native engine accepts PNG, JPEG, GIF and WebP images within the pixel
+budget. Animated images print as a still. For an SVG in `<img>`, attach
+UTF-8 source or use a base64 data URL. The inline SVG profile applies,
+including its 128 KiB limit and self-contained references.
+
+### Missing resources
+
+Set `onMissingResource` to `"browser"` to keep a missing image's specified
+width and height and print its alt text, or `"omit"` to drop the image.
+Both modes skip unavailable downloads and registry misses. They preserve
+size limits and font embedding checks. Use `"error"` to refuse missing
+resources. Without this option missing images fail and unattached
+stylesheet links produce warnings as in earlier releases.
+
+### Pages that depend on JavaScript
+
+PressJet never runs page scripts. In the browser your app already controls,
+select print media, wait for your own ready signal and take one DOM snapshot.
+The [snapshot helper](../examples/migration/snapshot.mjs) works with Puppeteer
+and Playwright. It copies live input values, selections and check states
+into an inert clone and removes script nodes. It skips password and file values.
+
+```js
+import { snapshot } from "./snapshot.mjs";
+
+await page.emulateMediaType("print"); // Playwright uses page.emulateMedia({media: "print"})
+await page.waitForSelector("[data-invoice-ready]");
+const html = await snapshot(page);
+const response = await fetch(new URL("/v1/html", process.env.PRESSJET_URL), {
+  method: "POST",
+  headers: {
+    Authorization: "Bearer " + process.env.PRESSJET_API_KEY,
+    "Content-Type": "application/json",
+    "X-PressJet-Strict": "true"
+  },
+  body: JSON.stringify({ html, options: { format: "A4", printBackground: true } })
+});
+if (!response.ok) throw new Error(await response.text());
+const pdf = Buffer.from(await response.arrayBuffer());
+```
+
+Send styles and images separately if the markup links to them. Canvas pixels,
+shadow roots, iframe documents and styles inserted only through CSSOM are
+outside this snapshot. Export drawings as images and supply the relevant
+styles or markup explicitly. Treat the snapshot as sensitive application data.
+
+### Measured browser compatibility
+
+On 2026-12-21 the [raw HTML gate](../bench/fidelity/README.md#raw-html-browser-gate)
+compared 0.2.1 and the updated native engine against Chromium 156.0.8078.108
+in Gotenberg 9.10.3, with Poppler 26.05.0. The same 11 HTML files went
+through both HTTP endpoints. The gate passed **6 of 11** on 0.2.1 and
+**11 of 11** after the changes. Each updated document passed the layout
+check and matched the page count and word multiset exactly.
+
+| Input | Pages on 0.2.1 | Updated and Chromium pages | Lowest updated page SSIM |
+| --- | ---: | ---: | ---: |
+| Bootstrap 4 invoice | 1 | 1 | 0.9889 |
+| Bootstrap 5 intake form | HTTP 422 | 1 | 0.9897 |
+| Tailwind report | 1 | 1 | 0.9743 |
+| Oversized table row | 2 | 3 | 0.9937 |
+| Percentage-height body | 1 | 3 | 0.9998 |
+| WPT empty collapsed cells | 1 | 1 | 0.9866 |
+| WPT continued collapsed borders | 2 | 2 | 0.9798 |
+| WPT multicolumn avoidance | 2 | 2 | 0.9938 |
+| WPT forced break before an empty block | 1 | 2 | 1.0000 |
+| WPT page margins | 3 | 3 | 0.9995 |
+| WPT page sizing | 3 | 3 | 1.0000 |
+
+Both three-page overflow cases lost 62.5% of words on 0.2.1 and none
+on the updated engine. The multicolumn case improved from 0.8849 to
+0.9938 SSIM. The corpus covers these cases only. Larger production
+templates, remote resource latency and browser-specific control styling
+need separate validation.

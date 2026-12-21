@@ -4,7 +4,7 @@ Generate PDFs from HTML with print CSS or a JSON document in the browser, Node.j
 
 It accepts a native document tree or HTML with print CSS. Compile the module once and reuse the renderer. Each renderer reuses its WASI instance and font catalog, with separate in-memory input, output and diagnostics for each call. Failed renders and guests exceeding 32 MiB of linear memory are retired. Create separate renderers for separate trust boundaries. Use a Web Worker for interactive pages. Inputs are limited to 4 MiB. Supply remote images and styles as attachments or inline data.
 
-Install it from npm with `npm install @pressjet/wasm@0.2.1`. Each [GitHub release](https://github.com/tonysantana1492/pressjet/releases) also attaches the `pressjet-wasm-*.tgz` package and its checksum.
+Install it from npm with `npm install @pressjet/wasm@0.2.2`. Each [GitHub release](https://github.com/tonysantana1492/pressjet/releases) also attaches the `pressjet-wasm-*.tgz` package and its checksum.
 
 From the repository root, build the engine, prepare its runtime and create a local tarball:
 
@@ -67,9 +67,9 @@ An engine module built before this option refuses `inspect` instead of ignoring 
 - Timings are wall clock and vary between runs.
 - The `images` phase covers reading and admitting images. Pixel decoding done while the PDF is
   written counts under `paint`.
-- `inspection.diagnostics` lists the HTML compiler's diagnostics (the result's own `diagnostics`)
-  first, then the layout checker's findings. Only the checker's stop at 50; `omittedDiagnostics`
-  counts the checker's findings beyond them.
+- `inspection.diagnostics` combines the HTML compiler's diagnostics and the layout checker's
+  findings, errors first. The checker keeps all errors and fills any remaining slots up to 50
+  with warnings. `omittedDiagnostics` counts omitted layout warnings.
 - The layout checker's pass is the `check` phase, between `pagination` and `paint`.
 - A break entry's `remaining` is the room at the node's own nesting level.
 - Boxes, breaks and `repeated` name nodes by id: `inspection.nodes[id]` has the node's `parent` id

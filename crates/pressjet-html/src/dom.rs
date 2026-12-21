@@ -36,6 +36,7 @@ pub struct Element {
     pub svg: Option<Result<Svg, &'static str>>,
     /// The previous sibling that is an element.
     pub previous: Option<usize>,
+    pub ordinal: usize,
     pub children: Vec<Child>,
     /// The line of the markup, from 1, where the parser made the element; 0 for the document,
     /// and for every element when lines were not recorded.
@@ -45,6 +46,23 @@ pub struct Element {
 /// The element a native `chart` node is written as. Its content is fallback for browsers, which do
 /// not know it, and is not read.
 pub const CHART: &str = "pressjet-chart";
+
+pub(crate) fn path(elements: &[Element], index: usize) -> String {
+    let mut parts = vec![];
+    for i in std::iter::successors(Some(index), |&i| elements[i].parent).take(20) {
+        let el = &elements[i];
+        if el.name.is_empty() {
+            break;
+        }
+        if let Some(id) = el.attribute("id").filter(|s| !s.is_empty() && s.len() <= 128) {
+            parts.push(format!("#{id}"));
+            break;
+        }
+        parts.push(format!("{}:nth-child({})", el.name, el.ordinal));
+    }
+    parts.reverse();
+    parts.join(" > ")
+}
 
 impl Element {
     pub(crate) fn is_image(&self) -> bool {
@@ -529,6 +547,7 @@ fn visit_all(
                     attributes,
                     svg,
                     parent: Some(parent),
+                    ordinal: previous.map_or(1, |i: usize| elements[i].ordinal + 1),
                     previous,
                     children: Vec::new(),
                     line,
@@ -662,6 +681,34 @@ mod tests {
 
         serialize(&mut bytes, &document, SerializeOpts::default()).expect("serializes");
         String::from_utf8(bytes).expect("utf-8")
+    }
+
+    #[test]
+    fn html_tree_recovery_in_print_documents() {
+        let cases = [
+            (
+                "<body id=outer>A<body id=inner class=merged>B</body>C",
+                r#"<body id="outer" class="merged">ABC</body>"#,
+            ),
+            ("<body>A</html><div>B</div>", "<body>A<div>B</div></body>"),
+            ("<p>A<section>B</section>C", "<body><p>A</p><section>B</section>C</body>"),
+            (
+                "<p>A<table><tr><td>B</table>C",
+                "<body><p>A</p><table><tbody><tr><td>B</td></tr></tbody></table>C</body>",
+            ),
+        ];
+        for (source, expected) in cases {
+            let markup = format!("<!doctype html>{source}");
+            for lines in [false, true] {
+                let tree = build_tree(&markup, MAXIMUM_ELEMENTS, lines).0.expect("parses");
+                let html = serialized(&tree.dom);
+                assert!(html.contains(expected), "{html}");
+            }
+        }
+        // Quirks mode allows a table inside the paragraph.
+        let tree =
+            build_tree("<p>A<table><tr><td>B</table>C", MAXIMUM_ELEMENTS, false).0.expect("parses");
+        assert!(serialized(&tree.dom).contains("<p>A<table>"));
     }
 
     #[test]

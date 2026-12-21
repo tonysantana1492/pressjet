@@ -263,6 +263,10 @@ const (
 	// DiagnosticUnsupportedGeneratedContent is CSS generated content the print profile does not
 	// have; it is left out.
 	DiagnosticUnsupportedGeneratedContent = "unsupported_generated_content"
+	// DiagnosticDuplicateFieldName reports a duplicate field received a unique PDF name.
+	DiagnosticDuplicateFieldName = "duplicate_field_name"
+	// DiagnosticInvalidFieldName reports an HTML field name was adjusted for PDF.
+	DiagnosticInvalidFieldName = "invalid_field_name"
 	// DiagnosticDuplicateGeneratedDestination is a generated reference to an HTML id that several
 	// elements have; the first is used.
 	DiagnosticDuplicateGeneratedDestination = "duplicate_generated_destination"
@@ -295,11 +299,15 @@ const (
 	SeverityError = "error"
 	// SeverityWarning means the content is complete but the page looks wrong.
 	SeverityWarning = "warning"
+	SeverityInfo    = "info"
 )
 
 // Diagnostic is one problem in a layout report, with its place and its fix. Fields that do not
 // apply to its code are zero.
 type Diagnostic struct {
+	Source   string `json:"source,omitempty"`
+	Line     int    `json:"line,omitempty"`
+	Element  string `json:"element,omitempty"`
 	Code     string `json:"code"`
 	Severity string `json:"severity"`
 	// Pointer is a JSON Pointer into the document; empty for the document itself.
@@ -355,6 +363,7 @@ type Anchor struct {
 // CheckResult is the answer of [Client.Check] and [Client.CheckHTML]: what is wrong with a
 // document's layout.
 type CheckResult struct {
+	Compatibility map[string]any `json:"compatibility,omitempty"`
 	// OK is true when no diagnostic is an error.
 	OK bool `json:"ok"`
 	// PageCount is the pages the document renders to; 0 when it cannot be rendered.
@@ -512,9 +521,15 @@ const (
 // HTMLOptions configures the HTML printer. Images contain raw PNG or JPEG bytes; no URL is
 // fetched.
 type HTMLOptions struct {
-	Stylesheets []string          `json:"stylesheets,omitempty"`
-	Images      map[string][]byte `json:"images,omitempty"`
-	OmitImages  []string          `json:"omitImages,omitempty"`
+	Compat            bool              `json:"compat,omitempty"`
+	OnMissingResource string            `json:"onMissingResource,omitempty"`
+	Fetch             bool              `json:"fetch,omitempty"`
+	Assets            map[string]string `json:"assets,omitempty"`
+	Options           map[string]any    `json:"options,omitempty"`
+	Stylesheets       []string          `json:"stylesheets,omitempty"`
+	Images            map[string][]byte `json:"images,omitempty"`
+	Forms             string            `json:"forms,omitempty"`
+	OmitImages        []string          `json:"omitImages,omitempty"`
 	// Profile is one of the Profile constants; the server default is [ProfileStandard].
 	Profile string `json:"profile,omitempty"`
 	// Conformance lists the standards the PDF is written to and validated against.

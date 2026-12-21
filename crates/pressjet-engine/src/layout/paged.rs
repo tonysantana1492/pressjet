@@ -559,6 +559,59 @@ fn target_text(
     Ok(())
 }
 
+/// Browser print scale changes the area available for layout. Keep the
+/// physical sheet and its margin boxes at their original size.
+pub(super) fn print_pages(
+    mut sources: Vec<PageSource>,
+    limits: &Limits,
+    settings: &super::PrintSettings,
+) -> Result<Laid, String> {
+    let scale = settings.scale;
+    if !(0.1..=2.0).contains(&scale) {
+        return Err("Print scale must be between 0.1 and 2".into());
+    }
+    let mut sizes = Vec::new();
+    if scale != 1.0 {
+        for source in &mut sources {
+            sizes.push((source.width, source.height));
+            let [top, right, bottom, left] = page_margins(&source.node);
+            source.width = left + right + (source.width - left - right) / scale;
+            source.height = top + bottom + (source.height - top - bottom) / scale;
+        }
+    }
+    let mut laid = lay_out(sources, limits)?;
+    if scale != 1.0 {
+        for (page, source) in laid.pages.iter_mut().zip(&laid.sources) {
+            (page.width, page.height) = sizes[*source];
+            page.scale *= scale;
+            place_page_margins(page)?;
+        }
+    }
+    // Filter after pagination and counters, including the full page budget.
+    if !settings.ranges.is_empty() {
+        let mut selected = vec![false; laid.pages.len()];
+        for &(first, last) in &settings.ranges {
+            if first == 0 || last < first {
+                return Err("Invalid print page range".into());
+            }
+            if first <= selected.len() {
+                let end = last.min(selected.len());
+                selected[first - 1..end].fill(true);
+            }
+        }
+        if !selected.contains(&true) {
+            return Err("Print page range selects no pages".into());
+        }
+        let mut keep = selected.iter();
+        laid.pages.retain(|_| keep.next() == Some(&true));
+        let mut keep = selected.iter();
+        laid.sources.retain(|_| keep.next() == Some(&true));
+        let mut keep = selected.iter();
+        laid.labels.retain(|_| keep.next() == Some(&true));
+    }
+    Ok(laid)
+}
+
 /// Chromium prints content no smaller than this share of its size to fit a page.
 const LEAST_SHRINK: f32 = 2.0 / 3.0;
 

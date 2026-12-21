@@ -46,7 +46,7 @@ pub(crate) use crate::layout::paginate::LaidPage;
 use crate::layout::tree::{Node, PageSource};
 use crate::limits::Limits;
 
-pub use check::{check, check_layout, page_lines};
+pub use check::{check, check_layout, check_print_layout, page_lines};
 pub(crate) use check::{checked_pdf, checked_signing_pdf};
 
 /// The laid-out pages of a document and, for each, which page node of the request it came from.
@@ -410,6 +410,39 @@ pub fn generate_with_images_owned(
     })
 }
 
+/// Physical printing options applied after compiling HTML.
+pub struct PrintSettings {
+    pub scale: f32,
+    /// Inclusive, one-based page numbers. Empty selects every page.
+    pub ranges: Vec<(usize, usize)>,
+}
+
+impl Default for PrintSettings {
+    fn default() -> Self {
+        Self { scale: 1.0, ranges: Vec::new() }
+    }
+}
+
+/// Writes a PDF and reports whether its laid-out pages contain errors.
+pub fn generate_checked_html(
+    layout: Option<Value>,
+    fonts: Option<Value>,
+    limits: &Limits,
+    assets: &ImageAssets,
+    settings: &PrintSettings,
+) -> Result<(Vec<u8>, bool), String> {
+    crate::fonts::with_owned_request_fonts(fonts, move || {
+        let mut errors = false;
+        let pdf = generate_output(
+            layout.map(Cow::Owned),
+            limits,
+            Some(assets),
+            Some((settings, &mut errors)),
+        )?;
+        Ok((pdf.into_bytes()?, errors))
+    })
+}
+
 /// Renders with caller-owned compressed images and font data alongside inline request fonts.
 pub fn generate_with_resources(
     layout: &Value,
@@ -469,7 +502,7 @@ fn generate_with_fonts(
     limits: &Limits,
     assets: Option<&ImageAssets>,
 ) -> Result<Vec<u8>, String> {
-    generate_output(layout, limits, assets)?.into_bytes()
+    generate_output(layout, limits, assets, None)?.into_bytes()
 }
 
 /// Writes a native layout the caller hands over, as [`generate_with_images_owned`] does, into a
@@ -482,7 +515,7 @@ pub fn generate_owned_output(
     assets: Option<&ImageAssets>,
 ) -> Result<crate::Output, String> {
     crate::fonts::with_owned_request_fonts(fonts, move || {
-        generate_output(layout.map(Cow::Owned), limits, assets)
+        generate_output(layout.map(Cow::Owned), limits, assets, None)
     })
 }
 
@@ -490,6 +523,7 @@ fn generate_output(
     layout: Option<Cow<'_, Value>>,
     limits: &Limits,
     assets: Option<&ImageAssets>,
+    print: Option<(&PrintSettings, &mut bool)>,
 ) -> Result<crate::Output, String> {
     let stamped = crate::verification::stamp(layout.as_deref());
     // A stamped copy takes the layout's place; a layout handed over is released here.
@@ -509,12 +543,19 @@ fn generate_output(
     // JPEGs are written into the PDF once it is finished (see `passthrough`), so the decoded
     // images are held once, by the placeholders' registry, and released as they are written.
     let pdf = crate::passthrough::scope(|| {
-        let mut document = crate::inspect::span(Phase::Build, || {
-            tree::build_from(layout, limits, inline.as_ref().or(assets))
+        let (mut document, pointers) = crate::inspect::span(Phase::Build, || {
+            tree::build_with(layout, limits, print.is_some(), inline.as_ref().or(assets))
         })?;
         // The tree and the registry hold what they use; the rest of the attachments goes now.
         drop(inline);
-        let laid = lay_out(std::mem::take(&mut document.pages), limits)?;
+        let pages = std::mem::take(&mut document.pages);
+        let laid = if let Some((settings, errors)) = print {
+            let laid = paged::print_pages(pages, limits, settings)?;
+            *errors = check::has_errors(&laid, &pointers);
+            laid
+        } else {
+            lay_out(pages, limits)?
+        };
         paint_document(document, &laid, limits)
     })?;
 
@@ -2813,6 +2854,21 @@ mod chromium_parity {
         let compiled = compiled(html);
         super::page_lines(compiled.body.get("layout"), compiled.body.get("fonts"), &LIMITS)
             .expect("pages")
+    }
+
+    #[test]
+    fn forced_break_before_an_empty_block_still_begins_a_page() {
+        let start = "<!doctype html><div style='break-after:page'>First</div>";
+        assert_eq!(pages(&format!("{start}<div></div>")).len(), 2);
+        assert_eq!(pages(&format!("{start}<div hidden></div>")).len(), 1);
+    }
+
+    #[test]
+    fn oversized_kept_column_boxes_start_fresh_without_a_trailing_page() {
+        let html = include_str!(
+            "../../../../bench/fidelity/browser/break-inside-avoid-multicol-001-print.html"
+        );
+        assert_eq!(pages(html).len(), 2);
     }
 
     /// The codes `check` reports for the HTML.

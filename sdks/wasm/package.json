@@ -1,6 +1,6 @@
 {
   "name": "@pressjet/wasm",
-  "version": "0.2.1",
+  "version": "0.2.2",
   "type": "module",
   "description": "HTML-to-PDF and JSON-to-PDF in the browser, Node.js and edge workers with WebAssembly. No server, no headless browser. React, Preact, Vue, Svelte and react-pdf adapters, PDF merge and page assembly, PDF/A, PDF/UA and Factur-X.",
   "homepage": "https://pressjet.dev/docs/sdks/wasm/",

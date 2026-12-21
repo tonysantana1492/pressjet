@@ -55,7 +55,7 @@ pub struct HtmlSources {
     pub nodes: Vec<HtmlNode>,
     /// The compiler's own phases in milliseconds, listed before the engine's.
     pub phases: Vec<(&'static str, f64)>,
-    /// The compiler's diagnostics, listed before the checker's findings.
+    /// The compiler's diagnostics, merged in severity order.
     pub diagnostics: Vec<Value>,
 }
 
@@ -163,7 +163,13 @@ pub(crate) fn assemble(
 
     let compiled = options.html.as_ref().map_or(&[][..], |html| html.diagnostics.as_slice());
 
-    for (index, diagnostic) in compiled.iter().chain(&diagnostics).enumerate() {
+    let mut ordered = compiled.iter().chain(&diagnostics).collect::<Vec<_>>();
+    ordered.sort_by_key(|d| match d["severity"].as_str() {
+        Some("error") => 0,
+        Some("warning") => 1,
+        _ => 2,
+    });
+    for (index, diagnostic) in ordered.into_iter().enumerate() {
         if index > 0 {
             out.push(b',');
         }
