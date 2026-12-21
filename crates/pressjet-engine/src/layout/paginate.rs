@@ -117,6 +117,10 @@ struct Note {
 pub(super) struct Above {
     /// Whether anything flows on this page before the list.
     pub(super) flow: bool,
+    /// An unbreakable chain reaches this list from the start of the page.
+    pub(super) pinned: bool,
+    /// The one earlier cut is already being planned. Do not retry inside it.
+    pub(super) backing_up: bool,
     /// Whether any of it is content that flows: neither `fixed` nor absolute.
     pub(super) content: bool,
     /// Whether the cut is one between columns. The size of a box out of the flow makes no cut
@@ -308,6 +312,18 @@ fn line_top(node: &Node, index: usize) -> f32 {
         Some(line) => line.y - first.y,
         None => node.lines.last().map_or(0.0, |last| last.y - first.y + last.height),
     }
+}
+
+/// Keep short, unfragmented paragraphs intact by default. Non-default line
+/// limits, sized boxes and continuations use the usual line-breaking rules.
+fn short_paragraph(node: &Node) -> bool {
+    node.kind == Kind::Text
+        && node.style.orphans.map_or(DEFAULT_ORPHANS, usize::from) == DEFAULT_ORPHANS
+        && node.style.widows.map_or(DEFAULT_WIDOWS, usize::from) == DEFAULT_WIDOWS
+        && !has_set_height(node)
+        && node.style.min_height.is_none()
+        && node.lines.len() <= DEFAULT_ORPHANS + DEFAULT_WIDOWS
+        && node.lines.first().is_some_and(|line| line.glyphs.start == 0)
 }
 
 /// The number of lines that stay on the current page, and whether `orphans` and `widows` were
@@ -929,7 +945,7 @@ pub(super) fn plan_cut(
 ) -> Plan {
     let mut plan = plan_fits(height, room, nodes, window_end, above, parent);
 
-    keep_with_next(&mut plan, nodes, height, room, above.flow);
+    keep_with_next(&mut plan, nodes, height, room, above);
 
     plan
 }
@@ -966,12 +982,160 @@ fn follows_flow(child: &Node, parent: Display) -> bool {
     !child.is_fixed() && (!child.style.absolute || (parent.is_block() && offset.is_none()))
 }
 
+/// A single line inside nested boxes has no usable internal break.
+/// Parallel cells share the same band, so count breaks within them.
+fn has_internal_break(node: &Node) -> bool {
+    if node.kind == Kind::Text {
+        return node.lines.len() > 1;
+    }
+    if node.kind != Kind::View {
+        return false;
+    }
+    let mut children = node.children.iter().filter(|n| flows(n));
+    let Some(first) = children.next() else { return false };
+    if node.style.is_row() {
+        has_internal_break(first) || children.any(has_internal_break)
+    } else {
+        children.next().is_some() || has_internal_break(first)
+    }
+}
+
+/// Find a break in preceding prose or at the last row of a table.
+/// Only follow the trailing flow, never split a set of parallel cells.
+fn tail_boundary(node: &Node, room: f32) -> Option<f32> {
+    if room <= 0.0
+        || !splits(node)
+        || node.columns.is_some()
+        || has_set_height(node)
+        || node.style.display == Display::Grid
+    {
+        return None;
+    }
+    if node.kind == Kind::Text {
+        if !node.style.chromium_pagination && short_paragraph(node) {
+            return None;
+        }
+        let widows = node.style.widows.map_or(DEFAULT_WIDOWS, usize::from).max(1);
+        let orphans = node.style.orphans.map_or(DEFAULT_ORPHANS, usize::from).max(1);
+        let kept = node.lines.len().checked_sub(widows)?;
+        if kept < orphans {
+            return None;
+        }
+        let end = node.frame.padding[TOP]
+            + node.frame.border[TOP]
+            + line_top(node, kept - 1)
+            + node.lines[kept - 1].height;
+        return (node.frame.height - end <= room).then_some(end + SAFETY_THRESHOLD);
+    }
+    if node.kind != Kind::View {
+        return None;
+    }
+    let mut children = node.children.iter().rev().filter(|n| flows(n));
+    let last = children.next()?;
+    let previous = children.next();
+    if node.style.is_row() && previous.is_some() {
+        return None;
+    }
+    let head: f32 =
+        node.children.iter().filter(|c| repeats_at_top(c)).map(|c| c.frame.height).sum();
+    let (_, foot) = foot_rows(&node.children);
+    let after = (node.frame.height - last.frame.top - last.frame.height).max(0.);
+    let room = room - head - after;
+    if previous.is_some() && last.frame.height <= room && has_content(last) {
+        return Some(last.frame.top + foot);
+    }
+    tail_boundary(last, room).map(|at| last.frame.top + at + foot)
+}
+
+/// If a chain cannot move as a unit, try one earlier break in the
+/// preceding block. Use the ordinary splitter to preserve repeated rows
+/// and shared column widths. A failed attempt leaves the plan untouched.
+fn keep_tail(
+    plan: &mut Plan,
+    nodes: &VecDeque<Node>,
+    index: usize,
+    area: f32,
+    above: Above,
+) -> bool {
+    let Some(prev) = (0..index).rev().find(|&i| flows(&nodes[i])) else { return false };
+    let before = &nodes[prev];
+    if !matches!(plan.fates[prev], Fate::Stays) || !keeps_with_next(before) {
+        return false;
+    }
+    let next = &nodes[index].frame;
+    let gap = (next.top - before.frame.top - before.frame.height).max(0.);
+    let room = area - above.repeats - next.height - gap;
+    if before.frame.height <= room
+        && ((above.flow && !above.pinned)
+            || nodes.range(..prev).filter(|n| flows(n)).any(|n| !keeps_with_next(n)))
+    {
+        return false; // Normal keep-with-next can move the entire pair.
+    }
+    // In smart mode a completed table takes priority over keeping the pair together.
+    // Move only the following block, even when the table is wrapped.
+    if !before.style.chromium_pagination {
+        let mut tail = before;
+        loop {
+            if tail.role == Some(super::tree::Role::Table) {
+                plan.note(index, Reason::KeepTogether, area - next.top, next.height);
+                return true;
+            }
+            let Some(last) = tail.children.iter().rev().find(|n| flows(n)) else { break };
+            tail = last;
+        }
+    }
+    let Some(boundary) = tail_boundary(before, room) else {
+        return false;
+    };
+    let (cut, _) = plan_split(
+        before,
+        before.frame.top + boundary,
+        area,
+        Above { pinned: true, backing_up: true, flow: false, content: false, ..above },
+    );
+    let valid = match &cut {
+        Cut::View { plan, .. } => {
+            plan.keeps_content(&before.children)
+                && !plan.stuck
+                && !plan.keeps_all(before.children.len())
+        }
+        Cut::Text { kept, .. } => *kept > 0 && *kept < before.lines.len(),
+        Cut::Columns(_) => false,
+    };
+    if !valid || keeps_only_leading_repeats(before, &cut) {
+        return false;
+    }
+    plan.fates[prev] = Fate::Cut(cut);
+    plan.note(prev, Reason::KeepWithNext, boundary, before.frame.height);
+    true
+}
+
 /// Whether no cut may follow the node: its own `keepWithNext`, or that of the last child that
 /// flows in a view, as CSS carries `break-after` from a last child to its parent.
 fn keeps_with_next(node: &Node) -> bool {
     node.keep_with_next
         || (matches!(node.kind, Kind::View)
             && node.children.iter().rev().find(|child| flows(child)).is_some_and(keeps_with_next))
+}
+
+/// Count a single text run even when it is wrapped in an inline box.
+fn is_leading_title(node: &Node) -> bool {
+    if matches!(node.role, Some(super::tree::Role::Heading(_))) {
+        return true;
+    }
+    if node.kind == Kind::Text {
+        return node.lines.len() == 1;
+    }
+    if node.kind != Kind::View
+        || matches!(node.role, Some(super::tree::Role::Table | super::tree::Role::Row))
+    {
+        return false;
+    }
+    let mut flow = node.children.iter().filter(|n| flows(n));
+    let Some(child) = flow.next() else {
+        return false;
+    };
+    flow.next().is_none() && is_leading_title(child)
 }
 
 /// Moves the cut of a column up when it would fall right after a node that keeps with the next.
@@ -983,7 +1147,7 @@ fn keep_with_next(
     nodes: &VecDeque<Node>,
     height: f32,
     content_area: f32,
-    preceding_flow: bool,
+    above: Above,
 ) {
     // The cut falls before the first child that does not stay whole. A child cut with part of it
     // kept holds the cut inside itself, where its own plan applied the rule.
@@ -1023,7 +1187,17 @@ fn keep_with_next(
     let chain_height: f32 = (first..cut).map(|index| nodes[index].frame.height).sum();
     let remaining = height - nodes[first].frame.top;
 
-    if (earlier.is_none() && !preceding_flow) || chain_height > content_area {
+    // A chain starting at the page edge cannot move wholesale. Inside a
+    // later block, however, moving just a leading title still makes progress.
+    // Relax the outer boundary first, not the one after a lone title.
+    let can_move = above.flow
+        && (!above.pinned
+            || (!nodes[first].style.chromium_pagination
+                && !above.beside
+                && !above.backing_up
+                && cut == first + 1
+                && is_leading_title(&nodes[first])));
+    if (earlier.is_none() && !can_move) || chain_height > content_area {
         plan.bent = true;
         plan.note(first, Reason::KeepWithNextChainTooTall, remaining, chain_height);
 
@@ -1057,6 +1231,8 @@ fn plan_fits(
 ) -> Plan {
     let Above {
         flow: preceding_flow,
+        pinned,
+        backing_up,
         content: content_before,
         in_columns,
         beside,
@@ -1095,6 +1271,8 @@ fn plan_fits(
     let mut columns_go_on = false;
     let over = |flow: bool, content: bool, repeats: f32| Above {
         flow,
+        pinned: false,
+        backing_up,
         content,
         in_columns,
         beside: false,
@@ -1145,6 +1323,26 @@ fn plan_fits(
             plan.fates.push(Fate::MovesOn { rearmed: false });
 
             continue;
+        }
+
+        if !backing_up
+            && !beside
+            && !in_columns
+            && !cut_above
+            && page_has_flow
+            && child.keep_together
+            && !child.page_break
+            && flows(child)
+            && child.kind == Kind::View
+            && !child.style.is_row()
+            && child.role != Some(super::tree::Role::Table)
+            && node_height > remaining + SAFETY_THRESHOLD
+            && node_height < content_area - repeats
+            && keep_tail(&mut plan, nodes, index, content_area, Above { repeats, ..above })
+        {
+            plan.fates.push(Fate::MovesOn { rearmed: false });
+            plan.repeated_after = repeated_from(index + 1);
+            return plan;
         }
 
         if height <= top {
@@ -1215,9 +1413,26 @@ fn plan_fits(
                 && page_has_flow
                 && child.kind == Kind::View
                 && child.style.height.is_some();
-            if child.keep_together
-                && (node_height <= content_area + SAFETY_THRESHOLD || next_column)
-                && can_move
+            // When moving the whole chain would make no progress, fill the
+            // remaining space at a child boundary. Carry that constraint
+            // through leading wrappers and the parallel flows of a row.
+            let chained = !in_columns
+                && (pinned || (!beside && !preceding_flow && page_has_flow))
+                && (beside || nodes.range(..index).filter(|n| flows(n)).all(keeps_with_next));
+            // Prefer a boundary before short prose when the keep chain
+            // cannot fit, including anonymous text in a kept wrapper.
+            let keep_short = !child.style.chromium_pagination
+                && !in_columns
+                && !beside
+                && !backing_up
+                && (chained || child.role == Some(super::tree::Role::Paragraph))
+                && node_height <= content_area - repeats
+                && short_paragraph(child);
+            if can_move
+                && (keep_short
+                    || (child.keep_together
+                        && !(chained && has_internal_break(child))
+                        && (node_height <= content_area + SAFETY_THRESHOLD || next_column)))
             {
                 plan.note(index, Reason::KeepTogether, remaining, node_height);
                 plan.fates.push(Fate::MovesOn { rearmed: false });
@@ -1225,19 +1440,15 @@ fn plan_fits(
                 return plan;
             }
             // CSS Break 3 §4.4: drop orphans/widows before breaking an avoid chain.
-            // If every preceding block keeps with its successor and the chain begins
-            // this page, moving just the paragraph would violate break-after.
-            let pinned_text = child.kind == Kind::Text
-                && page_has_flow
-                && !preceding_flow
-                && !beside
-                && !in_columns
-                && nodes.range(..index).filter(|node| flows(node)).all(keeps_with_next);
+            let pinned_text = child.kind == Kind::Text && chained;
             let (mut cut, relaxed) = plan_split(
                 child,
                 height,
                 content_area,
-                over(can_move && !pinned_text, page_has_content, repeats),
+                Above {
+                    pinned: chained,
+                    ..over(can_move && !pinned_text, page_has_content, repeats)
+                },
             );
 
             // Columns that hold all their content in the room left stay as they are: their
@@ -1321,7 +1532,7 @@ fn plan_fits(
                 || keeps_only_leading_repeats(child, &cut);
 
             let fits_next_page = node_height <= content_area;
-            let torn = tears_row(child, &cut) && fits_next_page && page_has_flow;
+            let torn = !chained && tears_row(child, &cut) && fits_next_page && page_has_flow;
 
             if emptied || torn {
                 // A node that would leave nothing of itself here stays and overflows when nothing
@@ -3831,6 +4042,21 @@ mod tests {
     }
 
     #[test]
+    fn a_page_leading_chain_can_split_a_nested_kept_group_between_rows() {
+        let mut first = filler(645.);
+        first["properties"]["keepWithNext"] = json!(true);
+        let mut row = filler(60.);
+        row["properties"]["keepWithNext"] = json!(true);
+        let mut last = filler(60.);
+        last["properties"]["keepTogether"] = json!(true);
+        let group = node("view", json!({"keepTogether":true}), vec![row, last]);
+        let laid = pages(vec![first, node("view", json!({}), vec![group])]);
+        assert_eq!(laid.len(), 2);
+        assert_eq!(laid[0].node.children.len(), 2);
+        assert_eq!(laid[0].node.children[1].children[0].children.len(), 1);
+    }
+
+    #[test]
     fn relax_orphans_before_breaking_an_unmovable_chain() {
         let mut first = filler(704.0);
         first["properties"]["keepWithNext"] = json!(true);
@@ -5444,7 +5670,11 @@ mod tests {
     }
 
     fn checked_html_pages(html: &str) -> Vec<Vec<String>> {
-        let request = json!({ "version": 1, "html": html });
+        html_pages_with_mode(html, "smart")
+    }
+
+    fn html_pages_with_mode(html: &str, mode: &str) -> Vec<Vec<String>> {
+        let request = json!({ "version": 1, "html": html, "pagination": mode });
         let compiled = pressjet_html::compile(
             request.as_object().expect("an object"),
             &crate::font_families(),
@@ -5454,6 +5684,209 @@ mod tests {
         let report = crate::layout::check_layout(Some(layout), None, &LIMITS);
         assert_eq!(report["ok"], true, "{report}");
         crate::layout::page_lines(Some(layout), None, &LIMITS).expect("laid out")
+    }
+
+    #[test]
+    fn continued_table_headers_align_until_the_separate_approval_page() {
+        use crate::layout::tree::Role;
+        fn rows<'a>(node: &'a Node, out: &mut Vec<&'a Node>) {
+            if node.role == Some(Role::Row) {
+                out.push(node);
+            } else {
+                for child in &node.children {
+                    rows(child, out);
+                }
+            }
+        }
+        let body: String =
+            (1..=65).map(|i| format!("<tr><td>Item{i}</td><td>{i}</td></tr>")).collect();
+        for mode in ["fixed", "auto"] {
+            let html = format!("<!doctype html><style>@page{{size:300pt 200pt;margin:20pt}}
+                body{{margin:0;font:10pt/16pt sans-serif}}
+                table{{table-layout:{mode};width:100%;border-collapse:collapse}}
+                th,td{{height:24pt;padding:0;text-align:left}}tr{{break-inside:avoid}}
+                section{{break-before:avoid-page;break-inside:avoid}}section div{{height:36pt}}</style>
+                <table><thead><tr><th>Product</th><th>Qty</th></tr></thead>
+                <tbody>{body}</tbody></table><section><div>Approval</div><div>Signed</div></section>");
+            let request = json!({"version":1,"html":html});
+            let compiled =
+                pressjet_html::compile(request.as_object().unwrap(), &crate::font_families())
+                    .unwrap();
+            let doc = build(Some(&compiled.body["layout"]), &LIMITS, None).unwrap();
+            let pages =
+                paginate(doc.pages.into_iter().next().unwrap(), 1, LIMITS.maximum_pages).unwrap();
+            let mut columns = None;
+            let mut count = 0;
+            for page in &pages[..pages.len() - 1] {
+                let mut bands = Vec::new();
+                rows(&page.node, &mut bands);
+                assert!(bands.len() >= 2 && bands[0].is_fixed());
+                count += bands.len() - 1;
+                for row in bands {
+                    let lefts: Vec<_> = row.children.iter().map(|cell| cell.frame.left).collect();
+                    assert_eq!(lefts.len(), 2);
+                    assert_eq!(&lefts, columns.get_or_insert_with(|| lefts.clone()), "{mode}");
+                }
+            }
+            assert_eq!(count, 65);
+            assert_eq!(deep_texts(pages.last().unwrap()), ["Approval", "Signed"]);
+        }
+    }
+
+    #[test]
+    fn an_avoided_row_does_not_leave_only_its_label_under_a_repeated_header() {
+        let html = "<!doctype html><style>@page{size:300pt 207pt;margin:20pt}
+            body{margin:0;font:10pt/20pt sans-serif}table{border-collapse:collapse}
+            td,th{padding:0}section,table,tr,td,div,label{break-after:avoid;break-inside:avoid}
+            label{display:inline-block;font-weight:bold}</style>
+            <section><table><thead><tr><th>Summary</th></tr></thead><tbody>
+            <tr><td><div>One<br>Two<br>Three<br>Four<br>Five<br>Six</div></td></tr>
+            <tr><td><div><label>Details</label><div>Description</div></div></td></tr>
+            </tbody></table></section>";
+        let pages = checked_html_pages(html);
+        assert_eq!(pages.len(), 2);
+        assert_eq!(pages[0].join(" "), "Summary One Two Three Four Five Six");
+        assert_eq!(pages[1].join(" "), "Summary Details Description");
+    }
+
+    #[test]
+    fn a_standalone_heading_or_label_starts_with_its_description() {
+        for title in [
+            "<h3>Title</h3>",
+            "<label>Title</label>",
+            "<label style='display:inline-block'>Title</label>",
+            "<label style='display:block'>Title</label>",
+        ] {
+            let html = format!(
+                "<!doctype html><style>@page{{size:300pt 200pt;margin:20pt}}
+              body,h3{{margin:0;font:10pt/20pt sans-serif}}</style>
+              <div style='height:140pt'>Previous</div>{title}<div>Description</div>"
+            );
+            let pages = checked_html_pages(&html);
+            assert_eq!(pages[0], ["Previous"], "{title}: {pages:?}");
+            assert_eq!(pages[1], ["Title", "Description"], "{title}");
+        }
+    }
+
+    #[test]
+    fn chromium_uses_author_breaks_without_implicit_heading_preferences() {
+        for title in
+            ["<h2>Title</h2>", "<label>Title</label>", "<label style='display:block'>Title</label>"]
+        {
+            let html = format!(
+                "<!doctype html><style>@page{{size:300pt 200pt;margin:20pt}}
+                body,h2{{margin:0;font:10pt/20pt sans-serif}}</style>
+                <div style='height:140pt'>Previous</div>{title}<div>Description</div>"
+            );
+            let pages = html_pages_with_mode(&html, "chromium");
+            assert_eq!(pages[0].join(" "), "Previous Title");
+            assert_eq!(pages[1], ["Description"]);
+            let kept = html.replace("</style>", "h2,label{break-after:avoid}</style>");
+            assert_eq!(html_pages_with_mode(&kept, "chromium")[1], ["Title", "Description"]);
+            let forced =
+                html.replace("<div>Description", "<div style='break-before:page'>Description");
+            for mode in ["chromium", "smart"] {
+                assert_eq!(html_pages_with_mode(&forced, mode)[1], ["Description"]);
+            }
+        }
+    }
+
+    #[test]
+    fn heading_defaults_respect_explicit_breaks_and_inline_prose() {
+        for pair in [
+            "<h3 style='break-after:auto'>Title</h3><div>Description</div>",
+            "<h3>Title</h3><div style='break-before:page'>Description</div>",
+            "Inline <label>Title</label><div>Description</div>",
+        ] {
+            let html = format!(
+                "<!doctype html><style>@page{{size:300pt 200pt;margin:20pt}}
+                body,h3{{margin:0;font:10pt/20pt sans-serif}}</style>
+                <div style='height:140pt'>Previous</div>{pair}"
+            );
+            let pages = checked_html_pages(&html);
+            assert_eq!(pages.len(), 2);
+            assert!(pages[0].join(" ").ends_with("Title"), "{pair}: {pages:?}");
+            assert_eq!(pages[1], ["Description"]);
+        }
+    }
+
+    #[test]
+    fn paragraphs_balance_at_page_breaks_and_respect_line_limits() {
+        for (lines, room, css, kept) in [
+            (3, 1, "", 0),
+            (4, 2, "", 0),
+            (5, 4, "", 3),
+            (6, 2, "", 2),
+            (4, 1, "orphans:1;widows:1", 1),
+        ] {
+            let text = vec!["Line"; lines].join("<br>");
+            let height = 160 - room * 20;
+            let html = format!(
+                "<!doctype html><style>@page{{size:300pt 200pt;margin:20pt}}
+                body,p{{margin:0;font:10pt/20pt sans-serif}}p{{{css}}}
+                div{{height:{height}pt}}</style><div>Before</div><p>{text}</p>"
+            );
+            let pages = checked_html_pages(&html);
+            assert_eq!(pages.len(), 2);
+            assert_eq!(pages[0].join(" ").matches("Line").count(), kept, "{html}");
+            assert_eq!(pages[1].join(" ").matches("Line").count(), lines - kept);
+        }
+    }
+
+    #[test]
+    fn short_paragraphs_move_whole_even_after_a_kept_table() {
+        for lines in [3, 4] {
+            let text = vec!["Line"; lines].join("<br>");
+            let html = format!(
+                "<!doctype html><style>@page{{size:300pt 200pt;margin:20pt}}
+                body,div{{margin:0;font:10pt/20pt sans-serif}}
+                table{{border-collapse:collapse;break-after:avoid}}
+                td{{padding:0;height:120pt}}div{{break-inside:avoid;orphans:2;widows:2}}</style>
+                <section><table><tr><td>Last</td></tr></table><div>{text}</div></section>"
+            );
+            let pages = checked_html_pages(&html);
+            assert_eq!(pages.len(), 2);
+            assert_eq!(pages[0].join(" "), "Last");
+            assert_eq!(pages[1].join(" "), vec!["Line"; lines].join(" "));
+        }
+    }
+
+    #[test]
+    fn kept_approval_does_not_split_a_finished_table() {
+        let html = "<!doctype html><style>@page{size:300pt 200pt;margin:20pt}
+            body{margin:0;font:10pt/16pt sans-serif}table{width:100%;border-collapse:collapse}
+            th,td{height:24pt;padding:0}tr{break-inside:avoid}
+            section{break-before:avoid;break-inside:avoid}section div{height:36pt}</style>
+            <table><thead><tr><th>Item</th><th>Units</th></tr></thead>
+            <tbody><tr><td>Alpha</td><td>1</td></tr><tr><td>Beta</td><td>2</td></tr>
+            <tr><td>Gamma</td><td>3</td></tr><tr><td>Delta</td><td>4</td></tr></tbody></table>
+            <section><div>Approval</div><div>Signed</div></section>";
+        let pages = checked_html_pages(html);
+        assert_eq!(pages.len(), 2);
+        assert_eq!(pages[0].join(" "), "Item | Units Alpha | 1 Beta | 2 Gamma | 3 Delta | 4");
+        assert_eq!(pages[1].join(" "), "Approval Signed");
+        let browser = html_pages_with_mode(html, "chromium");
+        assert_eq!(browser[0].join(" "), "Item | Units Alpha | 1 Beta | 2 Gamma | 3");
+        assert_eq!(browser[1].join(" "), "Item | Units Delta | 4 Approval Signed");
+        let forced = checked_html_pages(&html.replace("break-before:avoid", "break-before:page"));
+        assert_eq!(forced[1].join(" "), "Approval Signed");
+        let fits = checked_html_pages(&html.replace("36pt", "18pt"));
+        assert_eq!(fits.len(), 1);
+    }
+
+    #[test]
+    fn kept_approval_takes_context_from_the_preceding_paragraph() {
+        let html = "<!doctype html><style>@page{size:300pt 200pt;margin:20pt}
+            body,p{margin:0;font:10pt/20pt sans-serif}p{break-after:avoid}
+            section{break-inside:avoid}section div{height:32pt}</style>
+            <p>One<br>Two<br>Three<br>Four<br>Five<br>Six</p>
+            <section><div>Approval</div><div>Signed</div></section>";
+        let pages = checked_html_pages(html);
+        assert_eq!(pages.len(), 2);
+        assert_eq!(pages[1].join(" "), "Five Six Approval Signed");
+        let browser = html_pages_with_mode(html, "chromium");
+        assert_eq!(browser, pages);
+        assert_eq!(pages[0].join(" "), "One Two Three Four");
     }
 
     #[test]

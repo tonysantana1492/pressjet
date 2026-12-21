@@ -78,11 +78,68 @@ pub fn css(text: &str) -> impl Iterator<Item = Reference> + '_ {
 }
 
 pub fn discover(html: &str) -> Result<(Option<String>, Vec<Reference>), &'static str> {
+    discover_usage(html).map(|(base, refs, _)| (base, refs))
+}
+
+/// A conservative preflight for downloads. Ambiguous selectors still go
+/// through the ordinary CSS cascade. No network or renderer state is kept.
+#[derive(Default)]
+pub struct Usage {
+    classes: crate::hash::HashSet<String>,
+    styles: String,
+}
+impl Usage {
+    pub fn styles(&mut self, text: &str) {
+        // Do not mistake a font's own declaration for a use of its family.
+        for block in text.split('}') {
+            let (selector, decl) = block.rsplit_once('{').unwrap_or(("", block));
+            if !selector.to_ascii_lowercase().contains("@font-face") {
+                self.styles.push_str(&decl.to_ascii_lowercase());
+                self.styles.push(';');
+            }
+        }
+    }
+    pub fn needs(&self, text: &str, start: usize) -> bool {
+        let Some((before, decl)) = text.get(..start).and_then(|s| s.rsplit_once('{')) else {
+            return true;
+        };
+        let selector = before.rsplit(['}', '{']).next().unwrap_or("").trim();
+        if selector.eq_ignore_ascii_case("@font-face") {
+            let Some((_, name)) =
+                crate::css::declarations(decl).into_iter().find(|(k, _)| k == "font-family")
+            else {
+                return true;
+            };
+            let family = name.trim().trim_matches(['\'', '"']);
+            return self.styles.contains(&family.to_ascii_lowercase());
+        }
+        // A selector requiring a class absent from the DOM cannot match.
+        // Leave escaped names, strings and functional selectors alone.
+        if selector.contains(['(', '[', '\\', '/', '@', '"', '\'']) {
+            return true;
+        }
+        selector.split(',').any(|part| {
+            part.split('.').skip(1).all(|suffix| {
+                let n = suffix
+                    .find(|c: char| !c.is_alphanumeric() && !matches!(c, '-' | '_'))
+                    .unwrap_or(suffix.len());
+                n == 0 || self.classes.contains(&suffix[..n])
+            })
+        })
+    }
+}
+
+pub fn discover_usage(html: &str) -> Result<(Option<String>, Vec<Reference>, Usage), &'static str> {
+    let mut usage = Usage::default();
     let (els, _) = dom::parse(html, 100_000, false).map_err(|_| "HTML too complex")?;
     let mut refs = vec![];
     let mut base = None;
     for el in els {
+        if let Some(classes) = el.attribute("class") {
+            usage.classes.extend(classes.split_ascii_whitespace().map(str::to_owned));
+        }
         if let Some(style) = el.attribute("style") {
+            usage.styles(style);
             refs.extend(css(style).take(65))
         }
         match el.name.as_str() {
@@ -90,6 +147,7 @@ pub fn discover(html: &str) -> Result<(Option<String>, Vec<Reference>), &'static
             "style" => {
                 for child in &el.children {
                     if let Child::Text(s) = child {
+                        usage.styles(s);
                         refs.extend(css(s).take(65))
                     }
                 }
@@ -113,7 +171,7 @@ pub fn discover(html: &str) -> Result<(Option<String>, Vec<Reference>), &'static
             return Err("Too many references");
         }
     }
-    Ok((base, refs))
+    Ok((base, refs, usage))
 }
 
 /// Imports in the original markup use the same names as linked sheets.
@@ -153,5 +211,24 @@ mod tests {
         let body = serde_json::json!({"version":1,"html":"<div style='height:40px;background-image:url(logo.png)'>Caption</div>","images":{"logo.png":"YWJj"}});
         let result = crate::compile(body.as_object().unwrap(), &["Helvetica".to_owned()]).unwrap();
         assert!(result.body.to_string().contains("YWJj"));
+    }
+}
+
+#[cfg(test)]
+mod usage_tests {
+    use super::*;
+    #[test]
+    fn inactive_background_and_unreferenced_family_do_not_need_downloads() {
+        let (_, _, mut usage) =
+            discover_usage("<div class='used' style='font-family: Demo'></div>").unwrap();
+        let css = "@font-face{font-family:Other;src:url(no.ttf)} .absent,.x .absent:hover{background:url(no.png)} .absent,.used{background:url(yes.png)} @font-face{font-family:Demo;src:url(yes.ttf)}";
+        usage.styles(css);
+        assert_eq!(
+            super::css(css)
+                .filter(|r| usage.needs(css, r.span.start))
+                .map(|r| r.name)
+                .collect::<Vec<_>>(),
+            ["yes.png", "yes.ttf"]
+        );
     }
 }

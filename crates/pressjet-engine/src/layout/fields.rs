@@ -533,9 +533,21 @@ pub(super) fn add_widgets(
         let mut annotations = annotations(document, id)?;
         for Placed { id: node, field, x, top, size } in widgets {
             // On a shrunk page, the widget is where its box is drawn, at the same scale.
-            let (x, top) = page.map(x, top);
-            let size = BoxSize { width: size.width * page.scale, height: size.height * page.scale };
-            let look_style = field.appearance.scaled(page.scale);
+            let (mut x, mut top) = page.map(x, top);
+            let mut size =
+                BoxSize { width: size.width * page.scale, height: size.height * page.scale };
+            let mut look_style = field.appearance.scaled(page.scale);
+            // Match the centered, aspect-preserving static glyph. Use the
+            // final widget bounds for both states, including an empty radio.
+            if matches!(field.kind, Kind::Checkbox { .. } | Kind::Radio { .. }) {
+                let side = size.width.min(size.height);
+                x += (size.width - side) * 0.5;
+                top += (size.height - side) * 0.5;
+                size = BoxSize { width: side, height: side };
+                if matches!(field.kind, Kind::Radio { .. }) {
+                    look_style.radius = side * 0.5;
+                }
+            }
             let BoxSize { width, height } = size;
             if !seen.insert(node) {
                 return Err("A PDF field appears on more than one page".into());

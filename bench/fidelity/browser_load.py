@@ -1,4 +1,5 @@
 """Compare two native binaries on an uncached mixed HTML workload on Linux."""
+import argparse
 import base64
 import concurrent.futures
 import http.client
@@ -9,7 +10,7 @@ import secrets
 import socket
 import statistics
 import subprocess
-import sys
+import threading
 import time
 
 
@@ -38,7 +39,33 @@ def requests():
     }).encode()) for i in range(-40, 160)]
 
 
-def measure(binary, jobs, wait):
+def rss_mib(pid, proc=Path("/proc")):
+    """Sum the resident sets of the server and its current direct workers."""
+    parent = proc / str(pid)
+    children = set()
+    for task in (parent / "task").glob("*/children"):
+        try:
+            children.update(task.read_text().split())
+        except FileNotFoundError:
+            continue
+    pages = 0
+    for process in [parent, *(proc / child for child in children)]:
+        try:
+            pages += int((process / "statm").read_text().split()[1])
+        except FileNotFoundError:
+            continue  # A worker recycled between samples.
+    return pages * os.sysconf("SC_PAGE_SIZE") / (1024 * 1024)
+
+
+def sample_peak(pid, done):
+    peak = 0
+    while True:
+        peak = max(peak, rss_mib(pid))
+        if done.wait(.05):
+            return peak
+
+
+def measure(binary, jobs, wait, memory=False):
     key = secrets.token_hex(32)
     with socket.socket() as listener:
         listener.bind(("127.0.0.1", 0))
@@ -75,29 +102,47 @@ def measure(binary, jobs, wait):
             except OSError:
                 time.sleep(.05)
         single = [send(job)[1] for job in jobs[:40]][8:]
-        start = time.perf_counter()
-        with concurrent.futures.ThreadPoolExecutor(8) as pool:
-            result = list(pool.map(send, jobs[40:]))
-        elapsed = time.perf_counter() - start
+        readings = {}
+        done = threading.Event()
+        with concurrent.futures.ThreadPoolExecutor(1) as monitor:
+            if memory:
+                peak = monitor.submit(sample_peak, service.pid, done)
+            start = time.perf_counter()
+            try:
+                with concurrent.futures.ThreadPoolExecutor(8) as pool:
+                    result = list(pool.map(send, jobs[40:]))
+                elapsed = time.perf_counter() - start
+            finally:
+                done.set()
+            if memory:
+                readings["peak_rss_mib"] = peak.result()
+                time.sleep(1)
+                readings["idle_rss_mib"] = rss_mib(service.pid)
         short = [ms for long, ms in result if not long]
         mixed = [ms for _, ms in result]
         return dict(single_p50=statistics.median(single), short_p50=statistics.median(short),
                     short_p95=statistics.quantiles(short, n=20)[18], mixed_p50=statistics.median(mixed),
-                    mixed_p95=statistics.quantiles(mixed, n=20)[18], docs_s=len(mixed)/elapsed)
+                    mixed_p95=statistics.quantiles(mixed, n=20)[18], docs_s=len(mixed)/elapsed,
+                    **readings)
     finally:
         service.terminate()
         service.wait(timeout=10)
 
 
 if __name__ == "__main__":
-    before, after = sys.argv[1:]
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("before")
+    parser.add_argument("after")
+    parser.add_argument("--memory", action="store_true", help="Sample combined RSS under load and after one second idle")
+    args = parser.parse_args()
+    before, after = args.before, args.after
     jobs = requests()
     print("Request bytes", len(jobs[0][1]), len(jobs[40][1]), flush=True)
     configurations = [(before, 0), (after, 0), (after, 5)]
     trials = {config: [] for config in configurations}
     for i in range(5):
         for binary, wait in configurations:
-            row = measure(binary, jobs, wait)
+            row = measure(binary, jobs, wait, args.memory)
             trials[binary, wait].append(row)
             print(i, binary, wait, json.dumps(row), flush=True)
         configurations.reverse()

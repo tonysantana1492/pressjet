@@ -76,9 +76,9 @@ def similarity(a, b):
     return score / max(1, count)
 
 
-def evaluate(source, actual, reference, post):
+def evaluate(source, actual, reference, post, pagination="chromium"):
     html = source.read_text(encoding="utf-8")
-    body = json.dumps({"version": 1, "html": html}).encode()
+    body = json.dumps({"version": 1, "html": html, "pagination": pagination}).encode()
     report = json.loads(post("check", body))
     actual.write_bytes(post("html", body))
     a, b = POPPLER.pages(actual), POPPLER.pages(reference)
@@ -94,6 +94,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("binary", type=pathlib.Path)
     parser.add_argument("--out", type=pathlib.Path, default=pathlib.Path("target/browser"))
+    parser.add_argument("--pagination", choices=("chromium", "smart"), default="chromium")
     parser.add_argument("--reuse", action="store_true", help="Use previously rendered local references")
     args = parser.parse_args()
     args.out.mkdir(parents=True, exist_ok=True)
@@ -106,7 +107,7 @@ def main():
     version = json.loads((references / "VERSION.json").read_text())
     if version["image"] != chromium.pinned_image():
         raise RuntimeError("Unexpected Chromium container")
-    print("Chromium", version["chromium"], "Poppler", POPPLER.version())
+    print("Chromium", version["chromium"], "Poppler", POPPLER.version(), "pagination", args.pagination)
     with socket.socket() as listener:
         listener.bind(("127.0.0.1", 0))
         port = listener.getsockname()[1]
@@ -133,7 +134,7 @@ def main():
         for source in sources:
             pdf = source.with_suffix(".pdf").name
             try:
-                if evaluate(source, args.out / pdf, references / pdf, post):
+                if evaluate(source, args.out / pdf, references / pdf, post, args.pagination):
                     continue
             except urllib.error.HTTPError as exc:
                 print(source.stem, exc.code, exc.read()[:400])

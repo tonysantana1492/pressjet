@@ -508,6 +508,8 @@ pub struct Style {
     /// them, as Chromium makes them, instead of as tall as the tallest column the share leaves.
     /// From the document's `evenColumnShare`, set on the root and inherited.
     pub even_column_share: bool,
+    /// Disable editorial break preferences for Chromium compatibility.
+    pub chromium_pagination: bool,
 }
 
 impl Default for Style {
@@ -581,6 +583,7 @@ impl Default for Style {
             split_min_height: false,
             split_flex_margins: false,
             even_column_share: false,
+            chromium_pagination: false,
         }
     }
 }
@@ -1243,6 +1246,7 @@ impl Style {
         self.split_min_height |= parent.split_min_height;
         self.split_flex_margins |= parent.split_flex_margins;
         self.even_column_share |= parent.even_column_share;
+        self.chromium_pagination |= parent.chromium_pagination;
     }
 
     /// The lines a text in this style keeps; `None` when `maxLines` is not set, whatever

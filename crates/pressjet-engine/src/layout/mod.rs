@@ -2795,7 +2795,7 @@ mod chromium_parity {
     };
 
     fn compiled(html: &str) -> pressjet_html::Compiled {
-        let request = json!({ "version": 1, "html": html });
+        let request = json!({ "version": 1, "html": html, "pagination": "chromium" });
         pressjet_html::compile(request.as_object().expect("an object"), &crate::font_families())
             .expect("compiled")
     }
@@ -6386,7 +6386,8 @@ mod chromium_parity {
         let colors = ["ff0000", "00ff00", "0000ff", "ffff00", "text"];
 
         for profile in ["standard", "pdf-ua-1"] {
-            let request = json!({ "version": 1, "html": html, "profile": profile });
+            let request =
+                json!({ "version": 1, "html": html, "pagination": "chromium", "profile": profile });
             let compiled = pressjet_html::compile(
                 request.as_object().expect("request"),
                 &crate::font_families(),

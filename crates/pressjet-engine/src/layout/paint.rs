@@ -1339,6 +1339,11 @@ fn paint_image(
     bounds: Bounds,
     collect_bounds: bool,
 ) -> Option<Rect> {
+    // Hidden replaced elements participate in layout but contribute neither
+    // a PDF image stream nor a clickable rectangle.
+    if node.style.hidden == Some(true) {
+        return None;
+    }
     let picture = node.picture.as_deref();
     let vector = node.vector.as_deref();
     let size = picture

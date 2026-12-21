@@ -11,6 +11,7 @@ fixture, `id status detail`, and exits non-zero when any fixture fails. See READ
 visual-equivalence rule and how its thresholds were calibrated.
 """
 import argparse
+import functools
 import hashlib
 import json
 import os
@@ -208,7 +209,7 @@ def _first_difference(a, b):
     return b[max(0, index - 10):index + 20]
 
 
-def render(binary, fixture, target):
+def render(binary, fixture, target, *, pagination=None):
     """Renders `fixture` with `binary` into `target`; returns (target, None) or (None, error)."""
     target = pathlib.Path(target)
     target.parent.mkdir(parents=True, exist_ok=True)
@@ -218,6 +219,8 @@ def render(binary, fixture, target):
         command = [binary, "template", "render", fixture["path"], fixture["data"], str(target)]
     else:
         command = [binary, "render", fixture["path"], "-o", str(target), "--quiet"]
+        if pagination and fixture["kind"] == "html":
+            command.extend(["--pagination", pagination])
     result, error = run(binary, command)
     if error is None and not target.is_file():
         error = f"exit status {result.returncode}"
@@ -237,6 +240,13 @@ def run(binary, command):
     return result, None
 
 
+@functools.lru_cache(maxsize=None)
+def supports_pagination(binary):
+    """Historical baselines predate the HTML pagination flag."""
+    result, error = run(binary, [str(pathlib.Path(binary).resolve()), "--help"])
+    return error is None and b"--pagination" in result.stdout
+
+
 class Gate:
     def __init__(self, fixtures, golden_path, out, poppler, baseline_bin, limits=None):
         self.fixtures, self.golden_path, self.out = fixtures, pathlib.Path(golden_path), pathlib.Path(out)
@@ -246,7 +256,11 @@ class Gate:
 
     def render(self, binary, fixture, role):
         """Renders `fixture` with `binary` into out/golden/<role>/<id>.pdf; returns (path, error)."""
-        return render(binary, fixture, self.out / "golden" / role / f"{fixture['id']}.pdf")
+        pagination = None
+        if fixture["kind"] == "html" and (role == "candidate" or supports_pagination(binary)):
+            pagination = "chromium"
+        return render(binary, fixture, self.out / "golden" / role / f"{fixture['id']}.pdf",
+                      pagination=pagination)
 
     def tree(self, binary, fixture, role):
         """The native JSON tree `pressjet compile` prints for an html fixture, saved as

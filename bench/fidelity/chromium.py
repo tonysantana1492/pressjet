@@ -326,7 +326,8 @@ class Gate:
                 yield (fixture, None, None, "fail",
                        f"no Chromium reference {reference.name}; run chromium.py reference on the host")
                 continue
-            candidate, error = golden.render(binary, fixture, self.out / "chromium" / f"{name}.pdf")
+            candidate, error = golden.render(binary, fixture, self.out / "chromium" / f"{name}.pdf",
+                                             pagination="chromium")
             if error:
                 yield fixture, None, None, "error", error
                 continue

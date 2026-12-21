@@ -86,6 +86,7 @@ class HtmlCheckOptions(TypedDict, total=False):
     assets: Mapping[str, str]
     compat: bool
     onMissingResource: Literal["error", "browser", "omit"]
+    pagination: Literal["smart", "chromium"]
     forms: Literal["static", "fillable"]
     omitImages: Sequence[str]
     profile: Literal[

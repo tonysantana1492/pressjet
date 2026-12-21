@@ -63,6 +63,7 @@ const PROPERTIES: Record<Kind, readonly string[]> = {
     "splitMinHeight",
     "splitFlexMargins",
     "evenColumnShare",
+    "pagination",
   ],
   page: ["size", "style", "pageReset", "pageGeometry"],
   view: [
@@ -764,6 +765,9 @@ function readProperties(
         fail(path, `invalid ${key}`);
       }
       if (key === "breakSide" && value !== "left" && value !== "right") fail(path, "invalid breakSide");
+      if (key === "pagination" && value !== "smart" && value !== "chromium") {
+        fail(path, "pagination must be smart or chromium");
+      }
       if (key === "lineMetrics" && value !== "font" && value !== "pixel") {
         fail(path, "lineMetrics must be font or pixel");
       }

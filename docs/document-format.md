@@ -28,7 +28,7 @@ names it and its place (`invalid_document`, see [errors](errors.md)). Nothing is
 
 | Node | Properties | Children |
 | --- | --- | --- |
-| `document` | `title`, `author`, `lang`, `hyphenationExceptions`, `created`, `conformance`, `verification`, `shrinkToFit`, `lineMetrics`, `splitMinHeight`, `splitFlexMargins`, `evenColumnShare` | one or more `page` |
+| `document` | `title`, `author`, `lang`, `hyphenationExceptions`, `created`, `conformance`, `verification`, `shrinkToFit`, `lineMetrics`, `splitMinHeight`, `splitFlexMargins`, `evenColumnShare`, `pagination` | one or more `page` |
 | `page` | `size`, `style` | `view`, `text`, `image`, `svg`, `barcode`, `table`, `chart` |
 | `view` | `style`, `fixed`, `hideOnFirstPage`, `wrap`, `break`, `keepTogether`, `keepWithNext`, `repeatAtFoot`, `sharedColumns`, `sharedColumn`, `columnWidth`, `autoTableColumns`, `tableColumns`, `columns`, `columnSpan`, `role`, `level`, `alt`, `id` | `view`, `text`, `image`, `svg`, `barcode`, `table`, `chart` |
 | `text` | `style`, `fixed`, `hideOnFirstPage`, `wrap`, `break`, `keepTogether`, `keepWithNext`, `pageNumberText`, `sharedColumn`, `columnWidth`, `columnSpan`, `role`, `level`, `alt`, `id`, `inlineMiddle` | strings, `text`, `image` |
@@ -70,6 +70,11 @@ the margins the item before it lost there do not pull it up. A line of a wrappin
 on whole starts as far down the next page as its items were below the break, or at the top, and
 the lines after it that much further down again, as in Chromium. Without it, a margin at a break
 that is not forced is dropped, as in block flow. The HTML compiler sets it.
+
+The document's `pagination` is `smart` by default. Use `chromium` to
+disable editorial page break preferences for short paragraphs and
+completed tables. When compiling HTML, set the [pagination mode](html.md#choosing-a-pagination-mode)
+on the HTML request so the compiler also applies the matching heading rules.
 
 `evenColumnShare: true` on the `document` makes balanced columns as tall as an even share of
 their content, with the margins at its ends, whenever the content fits them, as Chromium

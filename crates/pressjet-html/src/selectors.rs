@@ -40,6 +40,7 @@ pub struct Rewritten {
     pub marker: String,
     pub first_letter: String,
     pub first_line: String,
+    pub placeholder: String,
 }
 
 fn parse_nth(text: &str) -> Option<(i32, i32)> {
@@ -71,13 +72,95 @@ fn parse_nth(text: &str) -> Option<(i32, i32)> {
 /// style sheets of a document may use: each becomes an attribute on every element it marks.
 pub const MAXIMUM_MARKERS: usize = 64;
 
-/// Rewrites one selector; `None` when it uses something that cannot be matched, with `capped`
-/// set when that is a structural pseudo-class past [`MAXIMUM_MARKERS`].
-/// A `:has()` the style sheets use: the selectors it holds, each with whether it asks for a child
-/// (`>`) rather than any descendant. The elements it matches carry `data-pj-has{index}`.
+/// Predicates evaluated in registration order. An outer predicate can
+/// depend on the markers that its arguments produced.
 #[derive(Clone, Debug, PartialEq)]
-pub struct Has {
-    pub relatives: Vec<(String, bool)>,
+pub enum Has {
+    Descendants(Vec<(String, bool)>),
+    Not(Vec<String>),
+    Following(String),
+    Attribute(String, char, String),
+}
+
+impl Has {
+    pub fn needs_empty(&self) -> bool {
+        let uses = |s: &String| s.contains(EMPTY) || s.contains(FILLED);
+        match self {
+            Self::Attribute(..) => false,
+            Self::Following(s) => uses(s),
+            Self::Not(list) => list.iter().any(uses),
+            Self::Descendants(list) => list.iter().any(|(s, _)| uses(s)),
+        }
+    }
+}
+
+fn register(rule: Has, rules: &mut Vec<Has>, capped: &mut bool) -> Option<String> {
+    let index = if let Some(i) = rules.iter().position(|r| r == &rule) {
+        i
+    } else if rules.len() < MAXIMUM_MARKERS {
+        rules.push(rule);
+        rules.len() - 1
+    } else {
+        *capped = true;
+        return None;
+    };
+    Some(format!("[data-pj-has{index}]"))
+}
+
+// Only consider operators outside attribute strings and functional arguments.
+fn operator(text: &str, wanted: char) -> Option<usize> {
+    let mut depth = 0;
+    let mut quote = None;
+    let mut escape = false;
+    for (i, c) in text.char_indices() {
+        if escape {
+            escape = false;
+            continue;
+        }
+        if c == '\\' {
+            escape = true;
+            continue;
+        }
+        if let Some(q) = quote {
+            if c == q {
+                quote = None
+            }
+            continue;
+        }
+        if depth == 0 && c == wanted {
+            return Some(i);
+        }
+        match c {
+            '\'' | '"' => quote = Some(c),
+            '[' | '(' => depth += 1,
+            ']' | ')' => depth -= 1,
+            _ => {}
+        }
+    }
+    None
+}
+
+fn attributes(text: &str, rules: &mut Vec<Has>, capped: &mut bool) -> Option<String> {
+    let mut rest = text;
+    let mut out = String::new();
+    while let Some(i) = operator(rest, '[') {
+        out.push_str(&rest[..i]);
+        let inside = &rest[i + 1..];
+        let end = operator(inside, ']')?;
+        let attr = &inside[..end];
+        if let Some((key, value)) = attr.split_once('=')
+            && let Some(op @ ('^' | '$' | '*')) = key.chars().last()
+        {
+            let key = key[..key.len() - 1].trim().to_ascii_lowercase();
+            let value = value.trim().trim_matches(['\'', '"']);
+            out.push_str(&register(Has::Attribute(key, op, value.into()), rules, capped)?);
+        } else {
+            out.push_str(&rest[i..i + end + 2]);
+        }
+        rest = &inside[end + 1..];
+    }
+    out.push_str(rest);
+    Some(out)
 }
 
 fn selector(
@@ -86,7 +169,34 @@ fn selector(
     excluded_classes: &mut Vec<String>,
     has: &mut Vec<Has>,
     capped: &mut bool,
+    depth: usize,
 ) -> Option<String> {
+    if depth > 12 {
+        return None;
+    }
+    let expanded;
+    let text = if text.contains('[') {
+        expanded = attributes(text, has, capped)?;
+        &expanded[..]
+    } else {
+        text
+    };
+    if let Some(i) = operator(text, '~') {
+        let prefix = selector(text[..i].trim(), nths, excluded_classes, has, capped, depth + 1)?;
+        let marker = register(Has::Following(prefix), has, capped)?;
+        let right = text[i + 1..].trim_start();
+        let split = right
+            .find(|c: char| !c.is_alphanumeric() && !matches!(c, '-' | '_' | '*'))
+            .unwrap_or(right.len());
+        return selector(
+            &format!("{}{}{}", &right[..split], marker, &right[split..]),
+            nths,
+            excluded_classes,
+            has,
+            capped,
+            depth + 1,
+        );
+    }
     let mut out = String::with_capacity(text.len());
     let mut rest = text.trim();
 
@@ -95,7 +205,7 @@ fn selector(
         rest = after;
     }
 
-    while let Some(colon) = rest.find(':') {
+    while let Some(colon) = operator(rest, ':') {
         out.push_str(&rest[..colon]);
 
         let after = &rest[colon + 1..];
@@ -143,22 +253,29 @@ fn selector(
             "nth-last-child" => nth(Count::LastChild, argument.as_deref(), false)?,
             "nth-of-type" => nth(Count::OfType, argument.as_deref(), false)?,
             "nth-last-of-type" => nth(Count::LastOfType, argument.as_deref(), false)?,
-            // A structural pseudo-class negated: the elements it does not match are marked.
-            "not" if argument.as_deref().is_some_and(|inner| inner.trim().starts_with(':')) => {
-                let inner = argument.as_deref()?.trim().strip_prefix(':')?;
-                let (name, rest) = inner.split_once('(').unwrap_or((inner, ""));
-                let inside = rest.strip_suffix(')');
-                match name.trim() {
-                    "first-child" => nth(Count::Child, Some("1"), true)?,
-                    "empty" => format!("[{FILLED}]"),
-                    "last-child" => nth(Count::LastChild, Some("1"), true)?,
-                    "first-of-type" => nth(Count::OfType, Some("1"), true)?,
-                    "last-of-type" => nth(Count::LastOfType, Some("1"), true)?,
-                    "nth-child" => nth(Count::Child, inside, true)?,
-                    "nth-last-child" => nth(Count::LastChild, inside, true)?,
-                    "nth-of-type" => nth(Count::OfType, inside, true)?,
-                    "nth-last-of-type" => nth(Count::LastOfType, inside, true)?,
-                    _ => return None,
+            "disabled" => "[disabled]".into(),
+            "checked" => "[checked]".into(),
+            "not"
+                if !argument.as_deref()?.trim().strip_prefix('.').is_some_and(|s| {
+                    s.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-'))
+                }) =>
+            {
+                let inner = argument.as_deref()?.trim();
+                if inner == ":empty" {
+                    format!("[{FILLED}]")
+                } else {
+                    let parts = selector_list(inner);
+                    if parts.len() > MAXIMUM_EXPANSION {
+                        return None;
+                    }
+                    let list = parts
+                        .into_iter()
+                        .map(|part| selector(part, nths, excluded_classes, has, capped, depth + 1))
+                        .collect::<Option<Vec<_>>>()?;
+                    if list.iter().any(|part| simplecss::Selector::parse(part).is_none()) {
+                        return None;
+                    }
+                    register(Has::Not(list), has, capped)?
                 }
             }
             "not" => {
@@ -196,22 +313,11 @@ fn selector(
                     if relative.is_empty() || relative.starts_with(['+', '~']) {
                         return None;
                     }
-                    let rewritten = selector(relative, nths, excluded_classes, has, capped)?;
+                    let rewritten =
+                        selector(relative, nths, excluded_classes, has, capped, depth + 1)?;
                     relatives.push((rewritten, child));
                 }
-                let wanted = Has { relatives };
-                let index = match has.iter().position(|known| *known == wanted) {
-                    Some(index) => index,
-                    None if has.len() < MAXIMUM_MARKERS => {
-                        has.push(wanted);
-                        has.len() - 1
-                    }
-                    None => {
-                        *capped = true;
-                        return None;
-                    }
-                };
-                format!("[data-pj-has{index}]")
+                register(Has::Descendants(relatives), has, capped)?
             }
             "link" | "visited" => String::new(),
             _ => return None,
@@ -303,6 +409,34 @@ pub(super) fn selector_list(text: &str) -> Vec<&str> {
     parts
 }
 
+/// A top-level inactive state makes the whole selector irrelevant to print.
+/// A state inside :not(), an attribute string or an alternative need not.
+fn inactive(mut text: &str) -> Option<&'static str> {
+    while let Some(at) = operator(text, ':') {
+        let rest = &text[at..];
+        for state in [
+            ":hover",
+            ":active",
+            ":focus-visible",
+            ":focus-within",
+            ":focus",
+            "::-moz-",
+            "::-webkit-",
+            ":-moz-",
+            ":-ms-",
+        ] {
+            if let Some(after) = rest.strip_prefix(state)
+                && (state.ends_with('-')
+                    || !after.starts_with(|c: char| c.is_alphanumeric() || matches!(c, '-' | '_')))
+            {
+                return Some(state);
+            }
+        }
+        text = &rest[1..];
+    }
+    None
+}
+
 /// Rewrites the ordinary rules of a style sheet (at-rules already removed).
 pub fn rewrite(
     rules: &str,
@@ -325,7 +459,7 @@ pub fn rewrite(
         let offset = line
             + prelude[..prelude.len() - prelude.trim_start().len()].matches('\n').count() as u32;
         line += (prelude.matches('\n').count() + block.matches('\n').count()) as u32;
-        let mut groups: [Vec<String>; 10] = Default::default();
+        let mut groups: [Vec<String>; 11] = Default::default();
 
         for part in selector_list(prelude) {
             let part = part.trim();
@@ -335,16 +469,12 @@ pub fn rewrite(
             }
 
             let lower = part.to_ascii_lowercase();
-            if !lower.contains(['(', '['])
-                && let Some(kind) =
-                    [":hover", ":focus-visible", ":focus-within", ":focus", "::-moz-", "::-webkit-"]
-                        .into_iter()
-                        .find(|kind| lower.contains(kind))
-            {
+            if let Some(kind) = inactive(&lower) {
                 diagnostics.inactive(kind, offset);
                 continue;
             }
             let (base, bucket) = [
+                ("::placeholder", 10),
                 ("::before", 1),
                 (":before", 1),
                 ("::after", 2),
@@ -377,7 +507,7 @@ pub fn rewrite(
             let rewritten = expanded.and_then(|selectors| {
                 selectors
                     .iter()
-                    .map(|base| selector(base, nths, excluded_classes, has, &mut capped))
+                    .map(|base| selector(base, nths, excluded_classes, has, &mut capped, 0))
                     .collect::<Option<Vec<_>>>()
             });
 
@@ -409,6 +539,7 @@ pub fn rewrite(
             &mut rewritten.marker,
             &mut rewritten.first_letter,
             &mut rewritten.first_line,
+            &mut rewritten.placeholder,
         ];
 
         for (selectors, target) in groups.iter().zip(targets) {
@@ -434,32 +565,58 @@ fn matches(a: i32, b: i32, index: i32) -> bool {
     steps % a == 0 && steps / a >= 0
 }
 
-/// Gives every element the attributes its structural pseudo-classes stand for, in one pass over
-/// the children of each element.
-/// Each attribute added is charged to the budget; once it is spent marking stops, and the caller
-/// refuses the document.
-/// Gives each element the `:has()` markers it matches: one of its children, or, for a selector
-/// without `>`, one of its descendants, matches a selector the `:has()` holds. Called after the
-/// structural markers, which those selectors may name, are set.
+/// Evaluate registered predicates after the structural markers they can reference.
+/// Each synthetic attribute is charged against the document's style budget.
 pub fn mark_has(elements: &mut [Element], has: &[Has], budget: &mut StyleBudget) {
     for (index, rule) in has.iter().enumerate() {
         let mut found = vec![false; elements.len()];
-        for (relative, child) in &rule.relatives {
-            let Some(matched) = crate::css::matching(relative, elements) else { continue };
-            for (element, matches) in matched.into_iter().enumerate() {
-                if !matches {
-                    continue;
+        match rule {
+            Has::Attribute(name, op, value) => {
+                for (flag, element) in found.iter_mut().zip(elements.iter()) {
+                    *flag = !value.is_empty()
+                        && element.attribute(name).is_some_and(|v| match op {
+                            '^' => v.starts_with(value),
+                            '$' => v.ends_with(value),
+                            _ => v.contains(value),
+                        });
                 }
-                let mut ancestor = elements[element].parent;
-                while let Some(parent) = ancestor {
-                    if found[parent] && !child {
-                        break;
+            }
+            Has::Not(parts) => {
+                found.fill(true);
+                for part in parts {
+                    if let Some(matches) = crate::css::matching(part, elements) {
+                        for (flag, m) in found.iter_mut().zip(matches) {
+                            *flag &= !m
+                        }
                     }
-                    found[parent] = true;
-                    if *child {
-                        break;
+                }
+            }
+            Has::Following(left) => {
+                if let Some(matches) = crate::css::matching(left, elements) {
+                    for (i, element) in elements.iter().enumerate() {
+                        found[i] = element.previous.is_some_and(|p| matches[p] || found[p]);
                     }
-                    ancestor = elements[parent].parent;
+                }
+            }
+            Has::Descendants(relatives) => {
+                for (relative, child) in relatives {
+                    let Some(matched) = crate::css::matching(relative, elements) else { continue };
+                    for (element, matches) in matched.into_iter().enumerate() {
+                        if !matches {
+                            continue;
+                        }
+                        let mut ancestor = elements[element].parent;
+                        while let Some(parent) = ancestor {
+                            if found[parent] && !child {
+                                break;
+                            }
+                            found[parent] = true;
+                            if *child {
+                                break;
+                            }
+                            ancestor = elements[parent].parent;
+                        }
+                    }
                 }
             }
         }

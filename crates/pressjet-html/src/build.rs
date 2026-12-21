@@ -1483,6 +1483,7 @@ pub struct Context<'a> {
     pub initial_page_content_height: f32,
     pub initial_positioned: Vec<Value>,
     pub static_forms: bool,
+    pub smart_pagination: bool,
     pub missing: &'a str,
     pub field_names: crate::controls::Names,
     pub labels: HashMap<&'a str, String>,
@@ -2388,6 +2389,19 @@ impl<'a> Context<'a> {
         }
     }
 
+    /// Only a label on a line of its own introduces the following block.
+    /// An inline label alongside a field or other text belongs to that line.
+    fn standalone_label(&self, run: &[Inline]) -> bool {
+        let mut visible = run
+            .iter()
+            .filter(|item| !matches!(item, Inline::Text(s) if s.chars().all(is_collapsible_space)));
+        let Some(Inline::Span { source, .. }) = visible.next() else { return false };
+        self.elements[*source].name == "label"
+            && visible.next().is_none()
+            && ((self.smart_pagination && self.style_of(*source).get("break-after").is_none())
+                || self.avoids_break(*source, "break-after"))
+    }
+
     /// The native children and any forced break after the last in-flow child.
     fn block_children(&mut self, index: usize) -> (Vec<Value>, Break) {
         let mut output = Vec::new();
@@ -2547,11 +2561,27 @@ impl<'a> Context<'a> {
                             && self.container(child) != Container::None
                         || self.has_block_child(child)
                     {
+                        let label = self.standalone_label(&run);
+                        let start = output.len();
                         self.flush_block_run(index, &mut run, &mut output, &mut pending_break);
 
                         if let Some((mut block, break_after)) = self.block(child) {
                             let style = self.style_of(child);
                             if is_in_flow(style) {
+                                // Both sides of a sibling boundary constrain the same break.
+                                if ((label && output.len() > start)
+                                    || self.avoids_break(child, "break-before"))
+                                    && let Some(previous) = output.iter_mut().rev().find(|v| {
+                                        let p = &v["properties"];
+                                        p["fixed"] != true && p["style"]["position"] != "absolute"
+                                    })
+                                    && matches!(
+                                        previous["type"].as_str(),
+                                        Some("view" | "text" | "image" | "svg")
+                                    )
+                                {
+                                    set_property(previous, "keepWithNext", json!(true));
+                                }
                                 pending_break.set(&mut block);
                                 pending_break = break_after;
                                 if block_flow && let Some(clear) = float::clear(style) {
@@ -3684,7 +3714,11 @@ impl<'a> Context<'a> {
                     if let Some(mask) = empty_mask(&control) {
                         properties.insert("placeholder".into(), json!(mask));
                         properties.insert("placeholderColor".into(), json!([0, 0, 0]));
-                    } else if let Some(placeholder) = placeholder(attr("placeholder")) {
+                    } else if let Some(placeholder) =
+                        placeholder(attr("placeholder").filter(|_| {
+                            self.computed[index].get("-pressjet-placeholder-hidden").is_none()
+                        }))
+                    {
                         properties.insert("placeholder".into(), json!(placeholder));
                     }
                 }
@@ -3693,7 +3727,9 @@ impl<'a> Context<'a> {
             "multiline" => {
                 let value = element_text(self.elements, index);
                 if value.is_empty()
-                    && let Some(placeholder) = placeholder(attr("placeholder"))
+                    && let Some(placeholder) = placeholder(attr("placeholder").filter(|_| {
+                        self.computed[index].get("-pressjet-placeholder-hidden").is_none()
+                    }))
                 {
                     properties.insert("placeholder".into(), json!(placeholder));
                 }
@@ -4259,6 +4295,25 @@ impl<'a> Context<'a> {
             .into_iter()
             .any(|side| self.forced_break(index, side) != Break::None);
         let (mut children, trailing_break, left) = self.columns_children(index);
+        // Chromium reserves one line for the caret of an empty editing host.
+        if children.is_empty()
+            && display == "block"
+            && self.elements[index].children.is_empty()
+            && self.elements[index].attribute("contenteditable").is_some_and(|v| {
+                v.is_empty()
+                    || v.eq_ignore_ascii_case("true")
+                    || v.eq_ignore_ascii_case("plaintext-only")
+            })
+        {
+            children.push(node(
+                "view",
+                with_style(Map::from_iter([(
+                    "height".into(),
+                    json!(round(line_height(computed))),
+                )])),
+                vec![],
+            ));
+        }
         if flex {
             // Items are laid out in `order`, the source order among equals.
             let order = |child: &Value| child["properties"][ORDER].as_i64().unwrap_or(0);
@@ -4497,7 +4552,11 @@ impl<'a> Context<'a> {
 
         self.forced_break(index, "break-before").set(value);
 
-        if self.avoids_break(index, "break-after") {
+        if self.avoids_break(index, "break-after")
+            || (self.smart_pagination
+                && matches!(name, "h1" | "h2" | "h3" | "h4" | "h5" | "h6" | "label")
+                && computed.get("break-after").is_none())
+        {
             set_property(value, "keepWithNext", json!(true));
         }
 
@@ -4884,6 +4943,10 @@ impl<'a> Context<'a> {
         let parent = self.elements[index].parent.map(|parent| self.computed[parent].clone());
         let mut style = box_style(&computed, self.root_size, parent.as_ref());
         let collapse = computed.get("border-collapse") == Some("collapse");
+        // In the collapsed model padding belongs to cells only (CSS 2.1 §17.6.2).
+        if collapse {
+            style.retain(|name, _| !name.starts_with("padding"));
+        }
         let mut rows: Vec<(usize, bool)> = Vec::new();
         let mut caption = None;
 
@@ -5205,6 +5268,24 @@ impl<'a> Context<'a> {
                         // A grid cell keeps its column at least as wide as its longest word.
                         style.entry("minWidth").or_insert_with(|| json!("auto"));
                     }
+                } else if fixed_layout && unstated && collapse {
+                    // A colspan covers complete tracks, including padding and
+                    // borders. A flex ratio would divide only the spare space.
+                    // The leading cell owns an extra border. Exclude that
+                    // border from the track area and give it back to that cell.
+                    if column == 0
+                        && let Some(width) = value["properties"]["style"]["borderLeft"]
+                            .as_str()
+                            .and_then(|v| v.split_whitespace().next()?.parse::<f32>().ok())
+                    {
+                        row_style.insert("paddingLeft".into(), json!(width));
+                        size.insert("marginLeft".into(), json!(-width));
+                        size.insert("flex".into(), json!("1 0 auto"));
+                    }
+                    let percent = 100.0 * spans.min(columns) as f64 / columns as f64;
+                    size.insert("width".into(), json!(format!("{percent}%")));
+                    size.insert("boxSizing".into(), json!("border-box"));
+                    size.insert("minWidth".into(), json!(0));
                 } else if spans == 1
                     && !auto_columns
                     && let Some(width) = &widths[column.min(columns - 1)]

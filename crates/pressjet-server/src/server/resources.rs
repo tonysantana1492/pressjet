@@ -2,7 +2,7 @@
 use super::{Arc, Duration, Failure, HashMap, Instant, Mutex, Value};
 use axum::body::Bytes;
 use base64::{Engine, engine::general_purpose::STANDARD};
-use pressjet_html::resources::{css, discover};
+use pressjet_html::resources::{css, discover_usage};
 use serde_json::{Map, json};
 use sha2::{Digest, Sha256};
 use std::net::IpAddr;
@@ -23,6 +23,7 @@ struct Cache {
     blobs: HashMap<(Scope, String), Bytes>,
     names: HashMap<(Scope, String), String>,
     urls: HashMap<(Scope, String), (Instant, String, Url)>,
+    misses: HashMap<(Scope, String), Instant>,
     bytes: usize,
 }
 
@@ -142,6 +143,7 @@ impl Registry {
         mut url: Url,
         hosts: &str,
         deadline: Instant,
+        client: &mut Option<ureq::Agent>,
     ) -> Result<(Bytes, Url), Failure> {
         let key = (scope, url.to_string());
         let end = deadline.min(Instant::now() + Duration::from_secs(3));
@@ -151,6 +153,9 @@ impl Registry {
             }
             if hop == 0 {
                 let cache = self.remote.lock().unwrap();
+                if cache.misses.get(&key).is_some_and(|at| at.elapsed() < Duration::from_secs(60)) {
+                    return Err(MISSING);
+                }
                 if let Some((at, id, last)) = cache.urls.get(&key)
                     && at.elapsed() < Duration::from_secs(60)
                     && allowed(last, hosts)
@@ -160,14 +165,34 @@ impl Registry {
                 }
             }
             let timeout = end.checked_duration_since(Instant::now()).ok_or(MISSING)?;
-            let config = ureq::Agent::config_builder()
-                .proxy(None)
-                .max_redirects(0)
-                .max_redirects_will_error(false)
+            // Reuse TLS connections only within one document. The global
+            // deadline is recalculated on every hop, including redirects.
+            let agent = client.get_or_insert_with(|| {
+                let config = ureq::Agent::config_builder()
+                    .proxy(None)
+                    .max_redirects(0)
+                    .max_redirects_will_error(false)
+                    .build();
+                ureq::Agent::with_parts(config, DefaultConnector::default(), Public)
+            });
+            let mut response = agent
+                .get(url.as_str())
+                .config()
                 .timeout_global(Some(timeout))
-                .build();
-            let agent = ureq::Agent::with_parts(config, DefaultConnector::default(), Public);
-            let mut response = agent.get(url.as_str()).call().map_err(|_| MISSING)?;
+                .build()
+                .call()
+                .map_err(|err| {
+                    // Never retain transient network errors or a depleted deadline.
+                    if !matches!(err, ureq::Error::StatusCode(404 | 410)) {
+                        return MISSING;
+                    }
+                    let mut cache = self.remote.lock().unwrap();
+                    if cache.misses.len() >= 512 {
+                        cache.misses.clear();
+                    }
+                    cache.misses.insert(key.clone(), Instant::now());
+                    MISSING
+                })?;
             if matches!(response.status().as_u16(), 301 | 302 | 303 | 307 | 308) {
                 let location = response
                     .headers()
@@ -195,6 +220,7 @@ impl Registry {
                 *cache = Cache::default()
             }
             let id = cache.store(scope, data.clone())?;
+            cache.misses.remove(&key);
             cache.urls.insert(key, (Instant::now(), id, url.clone()));
             return Ok((data, url));
         }
@@ -252,26 +278,60 @@ impl Registry {
                 hosts,
                 assets,
                 images: Map::new(),
+                aliases: HashMap::new(),
+                client: None,
                 remaining: limit.min(8 * 1024 * 1024),
                 count: 0,
                 deadline: Instant::now() + Duration::from_secs(8),
             };
-            let (base, mut refs) =
-                discover(fields["html"].as_str().ok_or(INVALID)?).map_err(|_| INVALID)?;
+            let (base, mut refs, mut usage) =
+                discover_usage(fields["html"].as_str().ok_or(INVALID)?).map_err(|_| INVALID)?;
             let base = base.and_then(|s| Url::parse(&s).ok());
+            if let Some(family) = fields.get("fontFamily").and_then(Value::as_str) {
+                usage.styles(family);
+            }
+            for key in ["headerTemplate", "footerTemplate"] {
+                if let Some(template) = fields
+                    .get(key)
+                    .or_else(|| fields.get("options")?.get(key))
+                    .and_then(Value::as_str)
+                {
+                    usage.styles(template);
+                }
+            }
             if let Some(sheets) = fields.get("stylesheets").and_then(Value::as_array) {
                 for sheet in sheets.iter().filter_map(Value::as_str) {
+                    usage.styles(sheet);
                     refs.extend(css(sheet).take(65))
                 }
             }
             let mut sheets = Map::new();
-            for r in refs {
-                if r.stylesheet {
-                    if !sheets.contains_key(&r.name) {
-                        let sheet = loader.sheet(&r.name, base.as_ref(), 0)?;
-                        sheets.insert(r.name, Value::String(sheet));
+            for r in refs.iter().filter(|r| r.stylesheet) {
+                if !sheets.contains_key(&r.name) {
+                    let sheet = loader.sheet(&r.name, base.as_ref(), 0)?;
+                    usage.styles(&sheet);
+                    sheets.insert(r.name.clone(), Value::String(sheet));
+                }
+            }
+            // Resolve URLs after all imports and sheets have contributed their
+            // declarations. Keep the original registry alias for relative URLs.
+            let mut scanned = 0;
+            for sheet in sheets.values().filter_map(Value::as_str) {
+                for r in css(sheet).filter(|r| !r.stylesheet) {
+                    scanned += 1;
+                    if scanned > 256 {
+                        return Err(LARGE);
                     }
-                } else if fields.get("images").and_then(|v| v.get(&r.name)).is_none() {
+                    if !usage.needs(sheet, r.span.start) {
+                        continue;
+                    }
+                    let alias =
+                        loader.aliases.get(&r.name).cloned().unwrap_or_else(|| r.name.clone());
+                    loader.image(&alias, Url::parse(&r.name).ok().as_ref(), &r.name)?;
+                }
+            }
+            for r in refs.into_iter().filter(|r| !r.stylesheet) {
+                if fields.get("images").and_then(|v| v.get(&r.name)).is_none() {
                     loader.image(&r.name, base.as_ref(), &r.name)?;
                 }
             }
@@ -286,7 +346,11 @@ impl Registry {
             if !sheets.is_empty() {
                 fields.insert("linkedStyles".into(), Value::Object(sheets));
             }
-            let encoded = serde_json::to_vec(&fields).map_err(|_| INVALID)?;
+            drop(usage);
+            let capacity = body.len().saturating_add(limit.min(8 * 1024 * 1024) - loader.remaining);
+            drop(body);
+            let mut encoded = Vec::with_capacity(limit.min(capacity));
+            serde_json::to_writer(&mut encoded, &fields).map_err(|_| INVALID)?;
             if encoded.len() > limit {
                 return Err(LARGE);
             }
@@ -304,6 +368,8 @@ struct Loader<'a> {
     hosts: String,
     assets: Map<String, Value>,
     images: Map<String, Value>,
+    aliases: HashMap<String, String>,
+    client: Option<ureq::Agent>,
     remaining: usize,
     count: usize,
     deadline: Instant,
@@ -327,8 +393,13 @@ impl Loader<'_> {
                 .ok_or(MISSING)?;
             (data, url)
         } else {
-            let (data, url) =
-                self.registry.fetch(self.scope, url.ok_or(MISSING)?, &self.hosts, self.deadline)?;
+            let (data, url) = self.registry.fetch(
+                self.scope,
+                url.ok_or(MISSING)?,
+                &self.hosts,
+                self.deadline,
+                &mut self.client,
+            )?;
             (data, Some(url))
         };
         self.remaining = self.remaining.checked_sub(data.len()).ok_or(LARGE)?;
@@ -368,7 +439,12 @@ impl Loader<'_> {
                     return Err(INVALID);
                 }
                 self.remaining = self.remaining.checked_sub(key.len()).ok_or(LARGE)?;
-                self.image(&r.name, url.as_ref(), &key)?;
+                if self.assets.contains_key(&r.name) {
+                    self.aliases.insert(key.clone(), r.name);
+                }
+                if self.aliases.len() > 64 {
+                    return Err(LARGE);
+                }
                 output.push_str(&format!("url(\"{key}\")"));
             }
             at = r.span.end;
@@ -416,6 +492,27 @@ mod tests {
         }
         assert!(public("1.1.1.1".parse().unwrap()));
     }
+    #[tokio::test]
+    async fn linked_styles_resolve_relative_assets_after_imports() {
+        let registry = Arc::new(Registry::default());
+        let scope = [1; 32];
+        let store = |bytes| {
+            registry.registered.lock().unwrap().store(scope, Bytes::from_static(bytes)).unwrap()
+        };
+        let sheet = store(b"@import 'sub/theme.css'; .absent {background:url(missing.png)}");
+        let theme = store(b".card {background:url(pattern.png)}");
+        let image = store(b"texture");
+        let data = json!({"html":"<link rel=stylesheet href='https://example.org/main.css'><div class=card></div>",
+            "assets":{"https://example.org/main.css":sheet,"sub/theme.css":theme,"pattern.png":image}});
+        let body =
+            registry.prepare(Bytes::from(data.to_string()), scope, true, 65536).await.unwrap();
+        let resolved: Value = serde_json::from_slice(&body).unwrap();
+        assert_eq!(
+            resolved["images"]["https://example.org/sub/pattern.png"],
+            STANDARD.encode(b"texture")
+        );
+    }
+
     #[test]
     fn registry_is_scoped_and_bounded() {
         let registry = Registry::default();

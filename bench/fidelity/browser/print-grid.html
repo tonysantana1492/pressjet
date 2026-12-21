@@ -1,0 +1,22 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Dispatch list</title>
+<style>
+  @page { size: 320pt 240pt; margin: 20pt }
+  body { margin: 0; font: 12pt/18pt sans-serif }
+  table { border-collapse: collapse; table-layout: fixed; width: 100%; padding: 16pt }
+  td { padding: 4pt; border: 1pt solid black }
+  tr, table, section { break-inside: avoid; break-after: avoid }
+  .heading { height: 110pt; break-after: avoid }
+  .heading ~ section:not(.draft, .hidden) td[data-item^="box"] { background: #eee }
+</style>
+<div class="heading">Outgoing parcels</div>
+<section>
+  <table>
+    <tr><td data-item="box1">One</td><td>North</td></tr>
+    <tr><td data-item="box2">Two</td><td>South</td></tr>
+    <tr><td data-item="box3">Three</td><td>East</td></tr>
+    <tr><td data-item="box4">Four</td><td>West</td></tr>
+    <tr><td colspan="2">End of list</td></tr>
+  </table>
+</section>

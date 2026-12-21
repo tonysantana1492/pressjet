@@ -528,6 +528,7 @@ type HTMLOptions struct {
 	Options           map[string]any    `json:"options,omitempty"`
 	Stylesheets       []string          `json:"stylesheets,omitempty"`
 	Images            map[string][]byte `json:"images,omitempty"`
+	Pagination        string            `json:"pagination,omitempty"`
 	Forms             string            `json:"forms,omitempty"`
 	OmitImages        []string          `json:"omitImages,omitempty"`
 	// Profile is one of the Profile constants; the server default is [ProfileStandard].

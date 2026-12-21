@@ -17,6 +17,37 @@ Over HTTP, `POST /v1/html` takes `{ "version": 1, "html": "…" }` with optional
 `"conformance":["pdf-ua-2","pdf-a-4"]` with a document title, a language and a creation date. `POST /v1/check` takes the
 same body and answers with every finding at once. The server fetches nothing by default.
 
+## Choosing a pagination mode
+
+Set `pagination` at the top level of the HTML request. Use the same value
+for `POST /v1/check` and `POST /v1/html`. It applies to one document and
+can be combined with Puppeteer print options.
+
+```json
+{
+  "version": 1,
+  "html": "<h2>Summary</h2><p>Quarterly results</p>",
+  "pagination": "chromium",
+  "options": { "format": "A4" }
+}
+```
+
+| Mode | How PressJet chooses page breaks |
+| --- | --- |
+| `smart` (default) | Keep titles with their descriptions and prefer whole short paragraphs. Leave a completed table intact when a kept approval needs its own page. |
+| `chromium` | Follow CSS fragmentation without these editorial preferences. A four-line paragraph can split two and two. A request to avoid a break before an approval may carry the last table row with it. |
+
+Both modes use the native PressJet engine. Selecting `chromium` does not
+launch a browser. Forced page breaks still take priority. Fonts,
+metrics and unsupported CSS can cause differences from Chromium. Check
+the page count in the selected mode before specifying `pageRanges`.
+
+```bash
+pressjet check report.html --pagination chromium --json
+pressjet inspect report.html --pagination chromium
+pressjet render report.html --pagination chromium -o report.pdf
+```
+
 ## HTML recovery
 
 PressJet parses the input as a complete HTML document with html5ever. A second
@@ -79,9 +110,10 @@ The server admits up to one in-flight binary upload or render per worker.
 - **The cascade.** Browser defaults (margins of paragraphs and headings, list indents, bold
   headings, `body { margin: 8px }`), `<style>` elements, `stylesheets`, `style` attributes,
   specificity, `!important`, inheritance, `inherit`. Selectors: type, class, id, attribute,
+  substring attributes (`^=`, `$=`, `*=`), subsequent sibling (`~`),
   descendant, child, `:first-child`, `:last-child`, `:only-child`, `:first-of-type`,
-  `:last-of-type`, `:nth-*(an+b)`, `:empty`, `:not()` with a class or one of those
-  pseudo-classes, `:is()` and `:where()` lists of compound selectors, and `:has()` with
+  `:last-of-type`, `:nth-*(an+b)`, `:empty`, `:not()` with a list of supported
+  selectors, `:is()` and `:where()` lists of compound selectors, and `:has()` with
   descendant or child (`>`) selectors. Pseudo-elements: `::before`, `::after`, `::marker`
   (style and `content` of list markers), `::first-letter` and `::first-line` (the first line is
   set in its own style and broken there, as Chromium does).
@@ -231,7 +263,7 @@ The server admits up to one in-flight binary upload or render per worker.
   alternatives carry their roles, so `profile: "pdf-ua-1"` writes a tagged PDF from ordinary
   semantic HTML.
 
-What it cannot honour (`filter`, unsupported selectors such as `:not(.a,.b)`, scripts) is
+What it cannot honour (`filter`, unsupported selectors such as `:has(+ p)`, scripts) is
 reported as `ignored_css` or `ignored_html` and left out, as a browser ignores what it does not
 know. Two things stop a document: an image that is not attached (`missing_resource`) and a font
 family that is not available with no generic family after it (`font_substituted`). A family that
@@ -563,12 +595,80 @@ Under `pdf-ua-1` and `pdf-ua-2` a chart without `alt` is refused and fails the d
 as an image without `alt` does. This is the one deliberate exception to "a chart never stops the
 document": the profile requires alternative text, and a chart cannot supply it for the author.
 
+## Keeping titles with their descriptions
+
+In `smart` mode, PressJet keeps headings (`h1` through `h6`) and standalone
+`label` elements with the start of the following block. If only the title
+fits at the bottom of a page, it moves to the next page with the first
+part of the description. This also works inside a table row, below any
+repeated table header. Long descriptions can still span pages.
+
+Use `break-after: avoid-page` on other elements that introduce a section.
+Set `break-after: auto` to remove the default preference on a heading or
+label. Forced page breaks take priority. Page boundaries and the number
+of repeated table headers can differ from Chromium.
+
+## Short paragraphs and page breaks
+
+In `smart` mode, PressJet prefers to move a paragraph of up to four lines to the next
+page when it would otherwise split. This applies to ordinary `<p>` text
+and short text in a chain of blocks kept together. Longer paragraphs can
+split. By default the engine tries to leave at least two lines on each
+side of the break. Keeping four lines together is an additional preference
+that may change a page boundary compared with Chromium.
+
+Use CSS [orphans and widows](https://www.w3.org/TR/css-break-3/#widows-orphans)
+to set different minimum line counts before and after a page break.
+For example, `p { orphans: 1; widows: 1 }` allows single lines.
+The short-paragraph preference does not apply to columns, text with a
+set height or minimum height, or a paragraph already split across pages.
+If the text cannot fit on a fresh page, it can still split.
+
+## Keeping approvals together
+
+Use a real `<thead>` for headings that must repeat when the table continues.
+Put the approval statement, signature lines and dates in one block directly
+after the table or paragraph. For example, add this to the print stylesheet.
+
+```css
+@media print {
+  tr { break-inside: avoid; }
+  .approval {
+    break-before: avoid-page;
+    break-inside: avoid-page;
+  }
+}
+```
+
+```html
+<section class="approval">
+  <p>I approve the items listed above.</p>
+  <div>Signature ___________________ Date __________</div>
+</section>
+```
+
+The first rule asks to keep the approval with the preceding content.
+The second keeps the approval itself together. If the pair cannot move
+together, `smart` mode leaves a completed table intact and starts the approval
+on the next page. A table that actually runs out of space can still split
+and repeat its headings. After a long paragraph, the last lines can move
+with the approval. Include a short approval statement in the block so
+it makes sense on a page of its own. A forced break takes priority.
+
 ## Printing form controls
 
 Native `POST /v1/html` and `POST /v1/check` default to `"forms": "static"`.
-Text values and placeholders print as page text. A selected dropdown prints
+Text values and placeholders print as page text. Use
+`::placeholder { visibility: hidden }` to leave empty controls blank.
+An empty block editing host reserves one line of text. A selected dropdown prints
 its label. Checkboxes and radio buttons print as vector shapes. No PDF widget
 is created and duplicate HTML names are valid.
+
+Both static and fillable controls keep the space allocated by CSS. Within
+that space the engine centers a circle for a radio button or a square for
+a checkbox, using the shorter side after layout. For example, an 18 pt by
+32 pt control has an 18 pt by 18 pt mark. In fillable mode the clickable
+widget and both of its appearance states use the same square bounds.
 
 Send `"forms": "fillable"` to create interactive PDF fields. Independent
 controls sharing a name get distinct PDF names such as `address` and
@@ -644,7 +744,9 @@ the native page defaults.
 * Give `headerTemplate` and `footerTemplate` space in the margins.
   Templates translate to text margin boxes. Use three children in a flex
   container for left, center and right, or one block with `text-align`.
-  Inline font size is supported. The classes `date`, `title`, `url`,
+  Inline font settings, color and horizontal padding on the container
+  carry over to the margin boxes. Positive inline left margins are
+  approximated with spaces. The classes `date`, `title`, `url`,
   `pageNumber` and `totalPages` insert the UTC date at render time, document
   title, `about:blank` for supplied markup, page number and full page count.
   Arbitrary template CSS, images, browser-generated default headers and
@@ -687,13 +789,21 @@ Tiling and multiple layers are unsupported. Limits include 2 MiB and three
 seconds per download, four redirects, eight nested imports, 64 loads and
 eight seconds per document. The expanded request must fit the request
 budget. The separate remote cache keeps content by digest and reuses URL
-entries for 60 seconds within the same key scope.
+entries for 60 seconds within the same key scope. This includes HTTP
+404 and 410 responses. Connections are reused within a document. Linked
+stylesheets can skip background images that require absent classes and
+font families absent from the style declarations. The resolver examines
+up to 256 URL references across expanded linked stylesheets.
 
 ### Web fonts and image formats
 
 Attach WOFF or WOFF2 data under the name used by `@font-face`, or pass it
 in the font's `src`. The engine decodes the SFNT before checking embedding
 rights and charging the 8 MiB per face and 24 MiB per request limits.
+Only CSS faces selected by family, style and weight enter the decoder.
+For example, a stylesheet may declare weights 400, 500 and 700 while
+only 400 and 700 are used. Selecting 500 still requires permission to
+embed and subset that face. Explicit entries in `fonts` are always checked.
 
 The native engine accepts PNG, JPEG, GIF and WebP images within the pixel
 budget. Animated images print as a still. For an SVG in `<img>`, attach
@@ -766,6 +876,15 @@ check and matched the page count and word multiset exactly.
 
 Both three-page overflow cases lost 62.5% of words on 0.2.1 and none
 on the updated engine. The multicolumn case improved from 0.8849 to
-0.9938 SSIM. The corpus covers these cases only. Larger production
+0.9938 SSIM.
+
+The expanded gate also covers a [fixed table following a kept
+heading](../bench/fidelity/browser/print-grid.html). It tests a nested
+keep chain, collapsed borders, a spanning cell and print selectors.
+The updated engine passed **12 of 12**. This additional case produced
+two pages in both engines, zero word differences and a minimum page
+SSIM of 0.9543.
+
+The corpus covers these cases only. Larger production
 templates, remote resource latency and browser-specific control styling
 need separate validation.

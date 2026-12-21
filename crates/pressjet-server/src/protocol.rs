@@ -309,9 +309,10 @@ fn read_text(source: &mut impl Read) -> io::Result<String> {
     String::from_utf8(read_bytes(source)?).map_err(|_| io::ErrorKind::InvalidData.into())
 }
 
-#[cfg(all(target_os = "linux", target_env = "gnu", target_feature = "crt-static"))]
+#[cfg(all(target_os = "linux", target_env = "gnu"))]
 pub(crate) fn trim_job(length: usize, streamed_or_spooled: bool) -> bool {
-    length >= 8 * 1024 || streamed_or_spooled
+    let threshold = if cfg!(target_feature = "crt-static") { 8 * 1024 } else { 128 * 1024 };
+    length >= threshold || streamed_or_spooled
 }
 
 /// Reads one job frame. `Ok(None)` means the stream closed between jobs.

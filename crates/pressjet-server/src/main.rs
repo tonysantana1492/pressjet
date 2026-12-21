@@ -102,6 +102,7 @@ Usage:
       --png <prefix>                Also write the pages as <prefix>-<page>.png, to look at them
       --scale <number>              Size of those images; 1 is 72 pixels per inch (default 1)
       --pages <list>                The pages to write as images, such as 1,3-5 (default: all)
+      --pagination <mode>           HTML pagination for render, check and inspect (smart or chromium)
       --quiet                       Do not print the layout report and page summary
       --text                        Also print every page's text on standard output (needs -o)
       --embedded-images-only        Read image data from the document only
@@ -552,7 +553,8 @@ fn attach_fonts(body: &mut Value, base: &Path) -> Result<(), String> {
 
 /// Reads a document or request file into a request body, with image and font files attached.
 fn read_request(input: &str, embedded_images_only: bool) -> Result<Value, String> {
-    read_request_recording(input, embedded_images_only, false, None, None).map(|(body, _)| body)
+    read_request_recording(input, embedded_images_only, false, None, None, None)
+        .map(|(body, _)| body)
 }
 
 /// How a file is read when its name does not say: as HTML or as a JSON document.
@@ -569,6 +571,7 @@ fn read_request_recording(
     sources: bool,
     format: Option<Format>,
     styles: Option<&str>,
+    pagination: Option<&str>,
 ) -> Result<(Value, Option<pressjet_engine::HtmlSources>), String> {
     let mut text = Vec::new();
 
@@ -603,6 +606,13 @@ fn read_request_recording(
             Some(fields) => fields.insert("stylesheets".into(), serde_json::json!([css])),
             None => return Err("--css needs an HTML document".into()),
         };
+    }
+
+    if let Some(mode) = pagination {
+        if value.get("html").is_none() {
+            return Err("--pagination needs an HTML document".into());
+        }
+        value["pagination"] = Value::from(mode);
     }
 
     if value.get("html").is_some() {
@@ -790,7 +800,8 @@ fn write_page_images(
 }
 
 fn render(arguments: &[&str]) -> Result<(), String> {
-    const WITH_VALUE: [&str; 6] = ["-o", "--output", "--operation", "--png", "--scale", "--pages"];
+    const WITH_VALUE: [&str; 7] =
+        ["-o", "--output", "--operation", "--png", "--scale", "--pages", "--pagination"];
 
     known_flags(arguments, &WITH_VALUE, &["--quiet", "--text", "--embedded-images-only"])?;
 
@@ -833,7 +844,14 @@ fn render(arguments: &[&str]) -> Result<(), String> {
     }
 
     let limits = local_limits()?;
-    let body = read_request(input, arguments.contains(&"--embedded-images-only"))?;
+    let (body, _) = read_request_recording(
+        input,
+        arguments.contains(&"--embedded-images-only"),
+        false,
+        None,
+        None,
+        option(arguments, &["--pagination"])?,
+    )?;
     let subject = output.unwrap_or(input);
     let rendered = pressjet_engine::run(operation, body.to_string().as_bytes(), &limits, None);
 
@@ -904,14 +922,22 @@ fn write_result(output: Option<&str>, bytes: &[u8]) -> Result<(), String> {
 
 /// Prints the layout report of a file and returns whether it is free of errors.
 fn check(arguments: &[&str]) -> Result<bool, String> {
-    known_flags(arguments, &[], &["--json"])?;
+    known_flags(arguments, &["--pagination"], &["--json"])?;
 
-    let inputs = positional(arguments, &[]);
+    let inputs = positional(arguments, &["--pagination"]);
     let [input] = inputs.as_slice() else {
         return Err("check needs exactly one file; see pressjet --help".into());
     };
     let limits = local_limits()?;
-    let report = layout_report(&read_request(input, false)?, &limits)?;
+    let (body, _) = read_request_recording(
+        input,
+        false,
+        false,
+        None,
+        None,
+        option(arguments, &["--pagination"])?,
+    )?;
+    let report = layout_report(&body, &limits)?;
 
     if arguments.contains(&"--json") {
         println!("{report}");

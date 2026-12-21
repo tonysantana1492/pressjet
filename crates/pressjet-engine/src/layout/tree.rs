@@ -574,6 +574,7 @@ pub(crate) fn properties_of(kind: &str) -> Option<&'static [&'static str]> {
             "splitMinHeight",
             "splitFlexMargins",
             "evenColumnShare",
+            "pagination",
         ],
         "page" => &["size", "style", "pageReset", "pageGeometry"],
         "field" => &[
@@ -3156,6 +3157,16 @@ pub(super) fn build_with(
             Some(_) => {
                 return Err(
                     builder.at("splitFlexMargins is true or false", "/properties/splitFlexMargins")
+                );
+            }
+        },
+        chromium_pagination: match properties.get("pagination") {
+            None => false,
+            Some(value) if value == "smart" => false,
+            Some(value) if value == "chromium" => true,
+            Some(_) => {
+                return Err(
+                    builder.at("pagination must be smart or chromium", "/properties/pagination")
                 );
             }
         },

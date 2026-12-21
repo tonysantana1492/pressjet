@@ -780,6 +780,12 @@
               "default": false,
               "description": "A flex item's margin at a page break is split, as Chromium splits it: the part above the break stays on the page and the rest starts the next one, and the items of the part of a column on a page are not shrunk to fit it. A line of a wrapping row that moves on whole starts as far down the next page as its items were below the break, and the lines after it that much further down again. Without it, margins at an unforced break are dropped as in block flow."
             },
+            "pagination": {
+              "type": "string",
+              "enum": ["smart", "chromium"],
+              "default": "smart",
+              "description": "Use editorial page break preferences or Chromium-compatible fragmentation."
+            },
             "evenColumnShare": {
               "type": "boolean",
               "default": false,

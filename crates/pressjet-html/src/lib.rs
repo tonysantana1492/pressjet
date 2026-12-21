@@ -73,13 +73,14 @@ thread_local! {
 }
 
 /// The keys an HTML request may carry.
-pub const REQUEST_KEYS: [&str; 18] = [
+pub const REQUEST_KEYS: [&str; 19] = [
     "version",
     "html",
     "stylesheets",
     "linkedStyles",
     "images",
     "forms",
+    "pagination",
     "omitImages",
     "onMissingResource",
     "fontFamily",
@@ -375,6 +376,19 @@ fn compile_within(
         }
     };
     diagnostics.strict_resources = request.get("onMissingResource").is_some() && missing == "error";
+    let smart_pagination = match request.get("pagination") {
+        None => true,
+        Some(value) if value == "smart" => true,
+        Some(value) if value == "chromium" => false,
+        _ => {
+            diagnostics.error(
+                "invalid_request",
+                "Invalid pagination".into(),
+                "Use smart or chromium.",
+            );
+            return Err(diagnostics);
+        }
+    };
     let static_forms = match request.get("forms") {
         None => false,
         Some(value) if value == "static" => true,
@@ -588,7 +602,6 @@ fn compile_within(
 
     diagnostics.location("", 0, "");
     selectors::mark(&mut elements, &nths, &excluded_classes, &mut budget);
-    selectors::mark_has(&mut elements, &has, &mut budget);
 
     let marked = |marker: &str| {
         rewritten.iter().any(|sheet| {
@@ -603,14 +616,19 @@ fn compile_within(
                 &sheet.marker,
                 &sheet.first_letter,
                 &sheet.first_line,
+                &sheet.placeholder,
             ]
             .iter()
             .any(|text| text.contains(marker))
         })
     };
-    if marked(selectors::EMPTY) || marked(selectors::FILLED) {
+    if marked(selectors::EMPTY)
+        || marked(selectors::FILLED)
+        || has.iter().any(selectors::Has::needs_empty)
+    {
         selectors::mark_empty(&mut elements, &mut budget);
     }
+    selectors::mark_has(&mut elements, &has, &mut budget);
 
     if budget.spent() {
         too_many_styles(&mut diagnostics);
@@ -625,6 +643,7 @@ fn compile_within(
     let mut after = pseudo(rewritten.iter().any(|sheet| !sheet.after.is_empty()));
     let mut marker = pseudo(rewritten.iter().any(|sheet| !sheet.marker.is_empty()));
     let mut first_letter = pseudo(rewritten.iter().any(|sheet| !sheet.first_letter.is_empty()));
+    let mut placeholders = pseudo(rewritten.iter().any(|sheet| !sheet.placeholder.is_empty()));
     let mut first_line = pseudo(rewritten.iter().any(|sheet| !sheet.first_line.is_empty()));
     let mut order = 0;
     let element_index = css::ElementIndex::new(&elements);
@@ -662,6 +681,7 @@ fn compile_within(
             (&sheet.marker, &mut marker),
             (&sheet.first_letter, &mut first_letter),
             (&sheet.first_line, &mut first_line),
+            (&sheet.placeholder, &mut placeholders),
         ] {
             if !rules.is_empty() {
                 css::cascade(
@@ -741,6 +761,11 @@ fn compile_within(
         let virtual_styles = computed.split_off(elements.len());
         (computed, virtual_styles)
     };
+    for (style, rules) in computed.iter_mut().zip(placeholders) {
+        if rules.get("visibility").is_some_and(|d| d.value.eq_ignore_ascii_case("hidden")) {
+            style.values.insert("-pressjet-placeholder-hidden".into(), "1".into());
+        }
+    }
     // Locate the winning declaration rather than a rule that lost the cascade.
     if recording.is_some() {
         for entry in
@@ -872,13 +897,10 @@ fn compile_within(
         }
     }
 
-    for face in splits.iter().flat_map(|split| &split.fonts) {
-        if let Some(font) = font_face(face, &images, &mut diagnostics) {
-            if let Some(family) = font.get("family").and_then(Value::as_str) {
-                known.push(family.to_ascii_lowercase());
-            }
-
-            fonts.push(font);
+    let web_faces: Vec<_> = splits.iter().flat_map(|split| &split.fonts).collect();
+    for face in &web_faces {
+        if let Some(name) = descriptor(face, "font-family") {
+            known.push(name.trim().trim_matches(['\'', '"']).to_ascii_lowercase());
         }
     }
 
@@ -1163,6 +1185,7 @@ fn compile_within(
         labels: build::field_labels(&elements),
         radios: build::radio_options(&elements),
         static_forms,
+        smart_pagination,
         missing,
         field_names: Default::default(),
         anchor_ids,
@@ -1444,6 +1467,10 @@ fn compile_within(
     // Balanced columns are an even share of their content tall when it fits, as in Chromium.
     document.insert("evenColumnShare".into(), Value::Bool(true));
 
+    if !smart_pagination {
+        document.insert("pagination".into(), json!("chromium"));
+    }
+
     let mut layout = build::node("document", document, page_nodes);
 
     if let Some(recording) = recording.as_deref_mut() {
@@ -1455,6 +1482,13 @@ fn compile_within(
     body.insert("layout".into(), layout);
     let mut body = Value::Object(body);
 
+    if !web_faces.is_empty() {
+        for face in used_faces(&web_faces, &body["layout"]) {
+            if let Some(font) = font_face(face, &images, &mut diagnostics) {
+                fonts.push(font)
+            }
+        }
+    }
     if !fonts.is_empty() {
         body["fonts"] = Value::Array(fonts);
     }
@@ -1919,6 +1953,14 @@ fn margin_boxes(
 
             for (key, value) in declarations {
                 match key.as_str() {
+                    "-pressjet-template-padding-left" | "-pressjet-template-padding-right" => {
+                        if let Some(Length::Points(pt)) = css::length(value, font_size, root_size) {
+                            place.insert(
+                                if key.ends_with("left") { "left" } else { "right" }.into(),
+                                json!(pt.max(0.)),
+                            );
+                        }
+                    }
                     "font-family" => {
                         let list: Vec<&str> = value
                             .split(',')
@@ -2006,6 +2048,87 @@ fn margin_boxes(
     }
 
     boxes
+}
+
+fn descriptor<'a>(face: &'a css::FontFace, key: &str) -> Option<&'a str> {
+    face.declarations.iter().find(|(k, _)| k == key).map(|(_, v)| v.as_str())
+}
+
+/// Match faces after cascade and generated content. An unused CSS font must
+/// never enter the renderer's decode, licensing or shaping budgets.
+fn used_faces<'a>(faces: &[&'a css::FontFace], layout: &Value) -> Vec<&'a css::FontFace> {
+    use crate::hash::HashSet;
+    let mut wanted = HashSet::default();
+    let mut stack = vec![(layout, "", 400u16, false)];
+    while let Some((node, family, weight, italic)) = stack.pop() {
+        let props = &node["properties"];
+        let style = &props["style"];
+        let family = style["fontFamily"].as_str().unwrap_or(family);
+        let weight = match &style["fontWeight"] {
+            Value::Number(n) => n.as_f64().unwrap_or(400.) as u16,
+            Value::String(s) => {
+                if s == "bold" {
+                    700
+                } else {
+                    s.parse().unwrap_or(400)
+                }
+            }
+            _ => weight,
+        };
+        let italic = style["fontStyle"].as_str().map_or(italic, |s| s == "italic");
+        if node.is_string()
+            || props.get("pageNumberText").is_some()
+            || node["type"] == "field"
+            || node["type"] == "svg"
+        {
+            wanted.insert((family, weight, italic));
+        }
+        if let Some(children) = node["children"].as_array() {
+            stack.extend(children.iter().map(|child| (child, family, weight, italic)));
+        }
+    }
+    let mut by_name = HashMap::new();
+    for (i, face) in faces.iter().enumerate() {
+        let Some(name) = descriptor(face, "font-family") else { continue };
+        let name = name.trim().trim_matches(['\'', '"']).to_ascii_lowercase();
+        let italic = matches!(descriptor(face, "font-style"), Some("italic" | "oblique"));
+        let w = descriptor(face, "font-weight").unwrap_or("normal");
+        let weight = if w == "bold" {
+            700
+        } else {
+            w.split_whitespace().next().and_then(|v| v.parse::<u16>().ok()).unwrap_or(400)
+        };
+        by_name.entry(name).or_insert_with(Vec::new).push((i, weight, italic));
+    }
+    let mut used = vec![false; faces.len()];
+    for (list, w, italic) in wanted {
+        for name in list.split(',') {
+            let Some(options) = by_name.get(&name.trim().to_ascii_lowercase()) else { continue };
+            // CSS Fonts weight fallback, including the special 400..500 interval.
+            let rank = |&(_, weight, slant): &(usize, u16, bool)| {
+                let group = if (400..=500).contains(&w) {
+                    if (w..=500).contains(&weight) {
+                        0
+                    } else if weight < w {
+                        1
+                    } else {
+                        2
+                    }
+                } else {
+                    u8::from(if w < 400 { weight > w } else { weight < w })
+                };
+                (slant != italic, group, w.abs_diff(weight))
+            };
+            if let Some(best) = options.iter().map(rank).min() {
+                for opt in options {
+                    if rank(opt) == best {
+                        used[opt.0] = true;
+                    }
+                }
+            }
+        }
+    }
+    faces.iter().zip(used).filter_map(|(face, keep)| keep.then_some(*face)).collect()
 }
 
 /// A `@font-face` rule as a request font, when its source is embedded or attached.
@@ -3292,6 +3415,24 @@ mod tests {
     }
 
     #[test]
+    fn choice_controls_preserve_the_square_glyph_inside_rectangular_slots() {
+        let request = json!({"version": 1, "forms":"static",
+            "html":"<style>input{object-fit:fill;object-position:left top}</style>
+                <input type=radio style='width:18pt;height:32pt'>
+                <input type=checkbox checked style='width:32pt;height:18pt'>"});
+        let result = compile(request.as_object().unwrap(), &[]).unwrap();
+        let shapes = all(&result.body, &|n| n["type"] == "svg");
+        assert_eq!(shapes.len(), 2);
+        for (shape, (w, h)) in shapes.iter().zip([(18., 32.), (32., 18.)]) {
+            let style = &shape["properties"]["style"];
+            assert_eq!(style["width"].as_f64(), Some(w));
+            assert_eq!(style["height"].as_f64(), Some(h));
+            assert_eq!(style["objectFit"], "contain");
+            assert!(style.get("objectPosition").is_none());
+        }
+    }
+
+    #[test]
     fn print_controls_use_point_line_heights_and_round_radios() {
         let request = json!({
             "version": 1, "forms": "static",
@@ -4296,7 +4437,8 @@ mod tests {
         assert_eq!(counters.len(), 1);
         assert_eq!(footer.len(), 1);
         assert_eq!(inline.len(), 1);
-        assert!(codes.iter().any(|code| code.contains("p:not(.x,.y)")));
+        assert!(!codes.iter().any(|code| code.contains("p:not(.x,.y)")));
+        assert!(!all(&body, &|n| n["properties"]["style"]["color"] == "blue").is_empty());
     }
 
     /// Compiles `html` and returns the body, or the messages of the errors that stopped it.
@@ -6298,6 +6440,16 @@ mod tests {
     }
 
     #[test]
+    fn padded_spans_cover_whole_fixed_tracks() {
+        let (body, _) = compiled(
+            "<style>table{width:100%;table-layout:fixed;border-collapse:collapse}td{padding:8px}</style><table><tr><td colspan=3>A</td><td>B</td></tr></table>",
+        );
+        let cells = all(&body, &|n| n["properties"]["role"] == "cell");
+        assert_eq!(cells[0]["properties"]["style"]["width"], "75%");
+        assert_eq!(cells[1]["properties"]["style"]["width"], "25%");
+    }
+
+    #[test]
     fn a_table_with_fixed_layout_or_percentage_widths_keeps_its_tracks() {
         // Widths in points go to the automatic layout (`columnWidth`); these do not.
         for html in [
@@ -7755,5 +7907,56 @@ mod tests {
                 .collect();
             assert!(missing.is_empty(), "not in {path}: {missing:?}");
         }
+    }
+}
+
+#[cfg(test)]
+mod print_compat {
+    use super::*;
+    fn render(html: &str) -> Value {
+        let request = json!({"version":1,"html":html,"forms":"static"});
+        compile(request.as_object().unwrap(), &["Helvetica".into()]).unwrap().body
+    }
+    #[test]
+    fn unused_web_faces_are_not_admitted() {
+        let body = render(
+            "<style>@font-face{font-family:Unused;src:url(data:font/ttf;base64,AAAA)}@font-face{font-family:Demo;font-weight:500;src:url(data:font/ttf;base64,BBBB)}@font-face{font-family:Demo;font-weight:400;src:url(data:font/ttf;base64,CCCC)}p{font-family:Demo}</style><p>Hello</p>",
+        );
+        assert_eq!(body["fonts"].as_array().unwrap().len(), 1);
+        assert_eq!(body["fonts"][0]["src"], "CCCC");
+    }
+    #[test]
+    fn general_sibling_and_relational_negation_in_print() {
+        let s=render("<style>@media print{h2 ~ section:has(table) td,div:not(:has(*)),article:has(> b):not(:has(> *:not(b))){display:none}}</style><h2>Start</h2><p>Keep</p><section><table><tr><td>RemoveA</td></tr></table></section><div>RemoveB</div><article><b>RemoveC</b></article><article><b>KeepB</b><i>x</i></article>").to_string();
+        assert!(!s.contains("Remove") && s.contains("KeepB"));
+    }
+    #[test]
+    fn substring_attributes_are_not_token_matches() {
+        let s=render("<style>[data-v$='.png'],[title^='start'],[data-x*='mid']{display:none}</style><i data-v='x.png'>Remove1</i><b title='starter'>Remove2</b><p data-x='amidst'>Remove3</p><p data-v='png'>Keep</p>").to_string();
+        assert!(!s.contains("Remove") && s.contains("Keep"));
+    }
+    #[test]
+    fn an_empty_editing_host_reserves_a_line() {
+        let line = |attr: &str| {
+            render(&format!("<div style='line-height:25px' {attr}></div>"))
+                .to_string()
+                .contains("\"height\":18.75")
+        };
+        assert!(line("contenteditable"));
+        assert!(!line("contenteditable=false"));
+    }
+    #[test]
+    fn collapsed_tables_ignore_table_padding_only() {
+        let table = |pad| {
+            render(&format!(
+                "<style>table{{border-collapse:collapse;padding:{pad}px}}td{{padding:5px}}</style><table><tr><td>A</td></tr></table>"
+            ))
+        };
+        assert_eq!(table(18), table(0));
+    }
+    #[test]
+    fn hide_only_the_placeholder() {
+        let s=render("<style>@media print{.quiet::placeholder{visibility:hidden!important}}</style><input class=quiet placeholder=Remove><input placeholder=Keep><input class=quiet value=Filled>").to_string();
+        assert!(!s.contains("Remove") && s.contains("Keep") && s.contains("Filled"));
     }
 }

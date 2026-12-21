@@ -868,6 +868,40 @@ fn html_print_options_keep_original_page_numbers_in_a_range() {
 }
 
 #[test]
+fn html_pagination_is_per_request_and_shared_by_check_and_render() {
+    let server = Server::start(&[]);
+    let html = "<!doctype html><style>@page{size:300pt 200pt;margin:20pt}
+        body,p{margin:0;font:10pt/20pt sans-serif}</style>
+        <div style='height:120pt'>Before</div><p>One<br>Two<br>Three<br>Four</p>
+        <div style='height:100pt;break-inside:avoid'>After</div>";
+    let mut body = json!({"version":1, "html":html});
+    for (mode, count) in
+        [(None, 3), (Some("chromium"), 2), (Some("smart"), 3), (Some("chromium"), 2)]
+    {
+        if let Some(mode) = mode {
+            body["pagination"] = json!(mode);
+        }
+        let report = server.post("/v1/check", &body).json();
+        assert_eq!(report["ok"], true, "{report}");
+        assert_eq!(report["pageCount"], count, "{report}");
+        let response = server.post("/v1/html", &body);
+        assert_eq!(response.status, 200);
+        let pdf = lopdf::Document::load_mem(&response.body).unwrap();
+        assert_eq!(pdf.get_pages().len(), count);
+        assert_eq!(pdf.extract_text(&[1]).unwrap().contains("One"), count == 2);
+    }
+    for bad in [json!("unknown"), json!(false), Value::Null] {
+        body["pagination"] = bad;
+        let response = server.post("/v1/html", &body);
+        assert_eq!(response.status, 400);
+        assert!(String::from_utf8_lossy(&response.body).contains("invalid_request"));
+        let report = server.post("/v1/check", &body).json();
+        assert_eq!(report["ok"], false);
+        assert_eq!(report["diagnostics"][0]["message"], "Invalid pagination");
+    }
+}
+
+#[test]
 fn html_prints_values_by_default_and_disambiguates_fillable_names() {
     let server = Server::start(&[]);
     let html = "<input name=x value=Apricot><input name=x value=Pear>
@@ -6067,6 +6101,74 @@ fn html_registry_resolves_link_and_import_and_blocks_private_fetch() {
     })));
     let request = json!({"version":1,"html":"<link rel=stylesheet href='https://127.0.0.1/a.css'>Hello","fetch":true});
     assert_eq!(server.post("/v1/html", &request).status, 422);
+}
+
+#[test]
+fn choice_controls_keep_square_widgets_in_tall_and_wide_slots() {
+    let server = Server::start(&[]);
+    let request = json!({"version":1, "forms":"fillable",
+        "html":"<style>input{width:32pt;height:18pt}input:checked{width:18pt;height:32pt}</style>
+        <input type=radio name=a><input type=radio name=b checked>
+        <input type=checkbox name=c><input type=checkbox name=d checked>"});
+    let reply = server.post("/v1/html", &request);
+    assert_eq!(reply.status, 200);
+    let pdf = lopdf::Document::load_mem(&reply.body).unwrap();
+    let widgets: Vec<_> = pdf
+        .objects
+        .values()
+        .filter_map(|obj| obj.as_dict().ok())
+        .filter(|dict| dict.get(b"Subtype").and_then(|v| v.as_name()).ok() == Some(b"Widget"))
+        .collect();
+    assert_eq!(widgets.len(), 4);
+    for widget in widgets {
+        let rect = widget.get(b"Rect").unwrap().as_array().unwrap();
+        let coord = |i: usize| rect[i].as_float().unwrap();
+        assert!((coord(2) - coord(0) - 18.).abs() < 0.01);
+        assert!((coord(3) - coord(1) - 18.).abs() < 0.01);
+        // At a radius of half the side, the radio outline starts at the
+        // midpoint and has no flat edge. Check the off and on appearances.
+        if widget.has(b"Parent") {
+            let appearance = widget.get(b"AP").unwrap().as_dict().unwrap();
+            let states = appearance.get(b"N").unwrap().as_dict().unwrap();
+            assert_eq!(states.len(), 2);
+            for (_, state) in states.iter() {
+                let stream = pdf.dereference(state).unwrap().1.as_stream().unwrap();
+                let data = stream.get_plain_content().unwrap();
+                let path = lopdf::content::Content::decode(&data).unwrap();
+                let start = path.operations.iter().find(|op| op.operator == "m").unwrap();
+                assert!((start.operands[0].as_float().unwrap() - 9.).abs() < 0.01);
+            }
+        }
+    }
+}
+
+#[test]
+fn print_selects_web_faces_before_license_checks_and_skips_hidden_images() {
+    let server = Server::start(&[]);
+    let font = include_bytes!("../../pressjet-engine/fonts/Archivo_400Regular.ttf");
+    let mut restricted = font.to_vec();
+    let record = font[12..].as_chunks::<16>().0.iter().find(|r| &r[..4] == b"OS/2").unwrap();
+    let offset = u32::from_be_bytes(record[8..12].try_into().unwrap()) as usize;
+    restricted[offset + 8..offset + 10].copy_from_slice(&2u16.to_be_bytes());
+    let sheet = "@font-face {font-family: Sample; font-weight:400; src:url(regular)}
+                 @font-face {font-family: Sample; font-weight:500; src:url(medium)}
+                 @media print { img[src$='.png'] {visibility:hidden} }";
+    let request = |weight| {
+        json!({
+            "version":1,
+            "html":format!("<style>{sheet}</style><p style='font: {weight} 12pt Sample'>First</p><img src='hidden.png'>"),
+            "images":{"regular":STANDARD.encode(font),"medium":STANDARD.encode(&restricted),"hidden.png":STANDARD.encode(png(40,20))}
+        })
+    };
+    let reply = server.post("/v1/html", &request(400));
+    assert_eq!(reply.status, 200, "{}", String::from_utf8_lossy(&reply.body));
+    let pdf = lopdf::Document::load_mem(&reply.body).unwrap();
+    assert!(!pdf.objects.values().any(|obj| obj.as_stream().is_ok_and(|stream| {
+        stream.dict.get(b"Subtype").and_then(|v| v.as_name()).ok() == Some(b"Image")
+    })));
+    let reply = server.post("/v1/html", &request(500));
+    assert_eq!(reply.status, 422);
+    assert!(reply.json()["detail"].as_str().unwrap().contains("0x0002"));
 }
 
 #[test]
