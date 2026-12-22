@@ -77,7 +77,7 @@ type Asked = (usize, Vec<(&'static str, String)>);
 
 /// The generated boxes that ask for columns, to span them or to break them, by their declared
 /// styles. The compiler makes text of them, and [`report_generated`] says so.
-pub(crate) fn generated(declared: &[HashMap<String, Declared>]) -> Vec<Asked> {
+pub(crate) fn generated(declared: &[crate::css::Shared<Declared>]) -> Vec<Asked> {
     let mut asked = Vec::new();
 
     for (index, declared) in declared.iter().enumerate() {
@@ -221,7 +221,7 @@ pub(crate) struct Place {
 pub(crate) fn places(
     elements: &[Element],
     computed: &[Computed],
-    declared: &[HashMap<String, Declared>],
+    declared: &[crate::css::Shared<Declared>],
     before: &[Option<Generated>],
     root_size: f32,
     diagnostics: &mut Diagnostics,
@@ -229,6 +229,18 @@ pub(crate) fn places(
     if !elements.iter().zip(computed).any(|(element, style)| is_container(element, style)) {
         return None;
     }
+    Some(column_places(elements, computed, declared, before, root_size, diagnostics))
+}
+
+#[cfg_attr(target_family = "wasm", inline(never))]
+fn column_places(
+    elements: &[Element],
+    computed: &[Computed],
+    declared: &[crate::css::Shared<Declared>],
+    before: &[Option<Generated>],
+    root_size: f32,
+    diagnostics: &mut Diagnostics,
+) -> Vec<Place> {
     let mut places: Vec<Place> = Vec::with_capacity(elements.len());
     // The elements that stand before all the flow of their container, or start it.
     let mut leading = HashSet::new();
@@ -342,7 +354,7 @@ pub(crate) fn places(
         });
     }
 
-    Some(places)
+    places
 }
 
 /// Whether the blocks in a box start at its left edge.
@@ -413,13 +425,23 @@ pub(crate) fn goes_first(style: &Computed) -> bool {
 /// Moves the columns of a box to a view of their own in it, beside the positioned boxes that
 /// left them: the engine reads the children of some views as something else (a caption's), and
 /// `boxes` are placed against the box. `sized` is whether the box's height is the columns' too.
-pub(crate) fn inner(value: &mut Value, sized: bool, mut boxes: Vec<(bool, Value)>) {
+pub(crate) fn inner(value: &mut Value, sized: bool, boxes: Vec<(bool, Value)>) {
     let columns = value["properties"]
         .as_object_mut()
         .and_then(|properties| properties.shift_remove("columns"));
     if columns.is_none() && boxes.is_empty() {
         return;
     }
+    wrap_columns(value, sized, boxes, columns);
+}
+
+#[cfg_attr(target_family = "wasm", inline(never))]
+fn wrap_columns(
+    value: &mut Value,
+    sized: bool,
+    mut boxes: Vec<(bool, Value)>,
+    columns: Option<Value>,
+) {
     let sized = sized && value["properties"]["style"].get("height").is_some();
     let Some(children) = value.get_mut("children").and_then(Value::as_array_mut) else { return };
     let content = std::mem::take(children);

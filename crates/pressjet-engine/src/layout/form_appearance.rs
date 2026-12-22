@@ -463,10 +463,16 @@ pub(crate) fn refresh_appearance(
         .and_then(|da| da.as_str().ok())
         .and_then(|da| std::str::from_utf8(da).ok())
         .ok_or(unsupported)?;
-    let mut tokens = da.split_ascii_whitespace();
-    let field_font = match tokens.next() {
-        Some("/Helvetica") => FieldFont::Helvetica,
-        Some("/Courier") => FieldFont::Courier,
+    // Tf and the non-stroking color are independent graphics state settings.
+    // Accept either order and reject any extra operators.
+    let tokens = da.split_ascii_whitespace().take(8).collect::<Vec<_>>();
+    let (name, size, color) = match tokens.as_slice() {
+        [name, size, "Tf", color @ ..] | [color @ .., name, size, "Tf"] => (*name, *size, color),
+        _ => return Err(unsupported),
+    };
+    let field_font = match name {
+        "/Helvetica" => FieldFont::Helvetica,
+        "/Courier" => FieldFont::Courier,
         _ => return Err(unsupported),
     };
     let font = fonts
@@ -487,14 +493,11 @@ pub(crate) fn refresh_appearance(
     }
     let num =
         |number: &str| number.parse::<f32>().ok().filter(|n| n.is_finite()).ok_or(unsupported);
-    let (Some(size), Some("Tf")) = (tokens.next(), tokens.next()) else {
-        return Err(unsupported);
-    };
     let font_size = num(size)?;
     if !(4.0..=42.0).contains(&font_size) {
         return Err(unsupported);
     }
-    let text = match tokens.collect::<Vec<_>>().as_slice() {
+    let text = match color {
         [g, "g"] => [num(g)?; 3],
         [r, g, b, "rg"] => [num(r)?, num(g)?, num(b)?],
         _ => return Err(unsupported),

@@ -1,0 +1,727 @@
+{
+  "chrome": "159.0.8154.58",
+  "previous": {
+    "npmBytes": 8870939,
+    "sha256": "dc854d391fdc2c993199e50eb89b6169e843a0e63dda7d1224fd7dce0a55f1fe",
+    "coreBytes": 4930524
+  },
+  "candidate": {
+    "npmBytes": 8872549,
+    "sha256": "cc9f04976623914f16f70b2b8b422d27d959d8788543dc89b088af9f4c5cf51f",
+    "coreBytes": 4936470
+  },
+  "linear": {
+    "small": {
+      "previousMiB": 7.5,
+      "candidateMiB": 7.5,
+      "pdfBytes": 15350
+    },
+    "table": {
+      "previousMiB": 11.75,
+      "candidateMiB": 11.75,
+      "pdfBytes": 20276
+    },
+    "long": {
+      "previousMiB": 17.4375,
+      "candidateMiB": 17.4375,
+      "pdfBytes": 26096
+    },
+    "largeInput": {
+      "previousMiB": 12.5,
+      "candidateMiB": 12.25,
+      "pdfBytes": 20276
+    },
+    "image": {
+      "previousMiB": 6.9375,
+      "candidateMiB": 6.9375,
+      "pdfBytes": 14632
+    },
+    "jpeg": {
+      "previousMiB": 7,
+      "candidateMiB": 7,
+      "pdfBytes": 8975
+    }
+  },
+  "coverage": {
+    "contract": {
+      "core": 100,
+      "extended": 0
+    },
+    "flex": {
+      "core": 100,
+      "extended": 0
+    },
+    "form": {
+      "core": 100,
+      "extended": 0
+    },
+    "grid": {
+      "core": 100,
+      "extended": 0
+    },
+    "invoice": {
+      "core": 100,
+      "extended": 0
+    },
+    "labels": {
+      "core": 100,
+      "extended": 0
+    },
+    "ledger": {
+      "core": 100,
+      "extended": 0
+    },
+    "longrow": {
+      "core": 100,
+      "extended": 0
+    },
+    "report": {
+      "core": 100,
+      "extended": 0
+    },
+    "sections": {
+      "core": 100,
+      "extended": 0
+    }
+  },
+  "replay": {
+    "previous": {
+      "pairs": 1000,
+      "median": 5.065,
+      "p95": 21.879
+    },
+    "unified": {
+      "pairs": 1000,
+      "median": 4.466,
+      "p95": 18.843
+    }
+  },
+  "vite": {
+    "pairs": 10,
+    "reps": 3,
+    "metrics": {
+      "bytes": {
+        "portable": 1781986.0,
+        "http": 1784858.0,
+        "ratio": 1.0016,
+        "ci95": [
+          1.0016,
+          1.0016
+        ]
+      },
+      "rssMiB": {
+        "portable": 87.264,
+        "http": 86.846,
+        "ratio": 0.9952,
+        "ci95": [
+          0.9301,
+          1.0512
+        ]
+      },
+      "coldRssMiB": {
+        "portable": 49.193,
+        "http": 49.164,
+        "ratio": 0.9994,
+        "ci95": [
+          0.9685,
+          1.0391
+        ]
+      },
+      "cold.p50": {
+        "portable": 235.35,
+        "http": 254.9,
+        "ratio": 1.0831,
+        "ci95": [
+          0.7001,
+          1.5368
+        ]
+      },
+      "cold.p95": {
+        "portable": 382.9,
+        "http": 417.9,
+        "ratio": 1.0914,
+        "ci95": [
+          0.7571,
+          1.2419
+        ]
+      },
+      "invoice.p50": {
+        "portable": 19.2,
+        "http": 16.75,
+        "ratio": 0.8724,
+        "ci95": [
+          0.5975,
+          1.2477
+        ]
+      },
+      "invoice.p95": {
+        "portable": 46.9,
+        "http": 26.8,
+        "ratio": 0.5714,
+        "ci95": [
+          0.363,
+          0.9785
+        ]
+      },
+      "report.p50": {
+        "portable": 54.8,
+        "http": 50.35,
+        "ratio": 0.9188,
+        "ci95": [
+          0.735,
+          1.3339
+        ]
+      },
+      "report.p95": {
+        "portable": 129.8,
+        "http": 109.0,
+        "ratio": 0.8398,
+        "ci95": [
+          0.5967,
+          1.4987
+        ]
+      },
+      "table.p50": {
+        "portable": 59.35,
+        "http": 58.65,
+        "ratio": 0.9882,
+        "ci95": [
+          0.6701,
+          1.227
+        ]
+      },
+      "table.p95": {
+        "portable": 78.4,
+        "http": 114.2,
+        "ratio": 1.4566,
+        "ci95": [
+          0.7292,
+          1.5927
+        ]
+      },
+      "long.p50": {
+        "portable": 114.95,
+        "http": 97.7,
+        "ratio": 0.8499,
+        "ci95": [
+          0.474,
+          1.0523
+        ]
+      },
+      "long.p95": {
+        "portable": 257.1,
+        "http": 187.5,
+        "ratio": 0.7293,
+        "ci95": [
+          0.4377,
+          1.1995
+        ]
+      }
+    }
+  },
+  "repeat": {
+    "pairs": 10,
+    "reps": 3,
+    "metrics": {
+      "bytes": {
+        "portable": 1781986.0,
+        "http": 1784858.0,
+        "ratio": 1.0016,
+        "ci95": [
+          1.0016,
+          1.0016
+        ]
+      },
+      "rssMiB": {
+        "portable": 91.234,
+        "http": 90.256,
+        "ratio": 0.9893,
+        "ci95": [
+          0.957,
+          1.0451
+        ]
+      },
+      "coldRssMiB": {
+        "portable": 48.717,
+        "http": 49.225,
+        "ratio": 1.0104,
+        "ci95": [
+          0.9648,
+          1.0465
+        ]
+      },
+      "cold.p50": {
+        "portable": 189.55,
+        "http": 205.8,
+        "ratio": 1.0857,
+        "ci95": [
+          0.7219,
+          1.4379
+        ]
+      },
+      "cold.p95": {
+        "portable": 312.1,
+        "http": 393.9,
+        "ratio": 1.2621,
+        "ci95": [
+          0.7762,
+          1.7
+        ]
+      },
+      "invoice.p50": {
+        "portable": 13.55,
+        "http": 14.15,
+        "ratio": 1.0443,
+        "ci95": [
+          0.7575,
+          1.2917
+        ]
+      },
+      "invoice.p95": {
+        "portable": 25.8,
+        "http": 20.9,
+        "ratio": 0.8101,
+        "ci95": [
+          0.6323,
+          1.375
+        ]
+      },
+      "report.p50": {
+        "portable": 34.0,
+        "http": 39.35,
+        "ratio": 1.1574,
+        "ci95": [
+          0.9102,
+          1.4841
+        ]
+      },
+      "report.p95": {
+        "portable": 71.8,
+        "http": 69.3,
+        "ratio": 0.9652,
+        "ci95": [
+          0.663,
+          1.4498
+        ]
+      },
+      "table.p50": {
+        "portable": 50.9,
+        "http": 45.5,
+        "ratio": 0.8939,
+        "ci95": [
+          0.6033,
+          1.2302
+        ]
+      },
+      "table.p95": {
+        "portable": 77.9,
+        "http": 73.2,
+        "ratio": 0.9397,
+        "ci95": [
+          0.7469,
+          1.6041
+        ]
+      },
+      "long.p50": {
+        "portable": 108.1,
+        "http": 78.35,
+        "ratio": 0.7248,
+        "ci95": [
+          0.5718,
+          1.2862
+        ]
+      },
+      "long.p95": {
+        "portable": 192.3,
+        "http": 112.4,
+        "ratio": 0.5845,
+        "ci95": [
+          0.4549,
+          1.0277
+        ]
+      }
+    }
+  },
+  "pooled": {
+    "pairs": 20,
+    "reps": 3,
+    "metrics": {
+      "bytes": {
+        "portable": 1781986.0,
+        "http": 1784858.0,
+        "ratio": 1.0016,
+        "ci95": [
+          1.0016,
+          1.0016
+        ]
+      },
+      "rssMiB": {
+        "portable": 89.402,
+        "http": 88.564,
+        "ratio": 0.9906,
+        "ci95": [
+          0.9487,
+          1.0408
+        ]
+      },
+      "coldRssMiB": {
+        "portable": 48.787,
+        "http": 49.207,
+        "ratio": 1.0086,
+        "ci95": [
+          0.9762,
+          1.0315
+        ]
+      },
+      "cold.p50": {
+        "portable": 227.5,
+        "http": 237.45,
+        "ratio": 1.0437,
+        "ci95": [
+          0.8655,
+          1.2341
+        ]
+      },
+      "cold.p95": {
+        "portable": 341.3,
+        "http": 393.9,
+        "ratio": 1.1541,
+        "ci95": [
+          0.7571,
+          1.339
+        ]
+      },
+      "invoice.p50": {
+        "portable": 15.85,
+        "http": 15.9,
+        "ratio": 1.0032,
+        "ci95": [
+          0.7814,
+          1.2215
+        ]
+      },
+      "invoice.p95": {
+        "portable": 32.2,
+        "http": 23.6,
+        "ratio": 0.7329,
+        "ci95": [
+          0.4435,
+          1.0551
+        ]
+      },
+      "report.p50": {
+        "portable": 43.7,
+        "http": 45.0,
+        "ratio": 1.0297,
+        "ci95": [
+          0.8192,
+          1.2813
+        ]
+      },
+      "report.p95": {
+        "portable": 86.7,
+        "http": 105.9,
+        "ratio": 1.2215,
+        "ci95": [
+          0.5969,
+          1.5181
+        ]
+      },
+      "table.p50": {
+        "portable": 56.85,
+        "http": 49.4,
+        "ratio": 0.869,
+        "ci95": [
+          0.6712,
+          1.1525
+        ]
+      },
+      "table.p95": {
+        "portable": 77.9,
+        "http": 95.6,
+        "ratio": 1.2272,
+        "ci95": [
+          0.9016,
+          1.5204
+        ]
+      },
+      "long.p50": {
+        "portable": 111.95,
+        "http": 86.0,
+        "ratio": 0.7682,
+        "ci95": [
+          0.6275,
+          0.9976
+        ]
+      },
+      "long.p95": {
+        "portable": 211.1,
+        "http": 130.5,
+        "ratio": 0.6182,
+        "ci95": [
+          0.4485,
+          1.255
+        ]
+      }
+    }
+  },
+  "portable": {
+    "pairs": 10,
+    "reps": 3,
+    "metrics": {
+      "bytes": {
+        "portable": 2260487.0,
+        "http": 2262039.0,
+        "ratio": 1.0007,
+        "ci95": [
+          1.0007,
+          1.0007
+        ]
+      },
+      "rssMiB": {
+        "portable": 92.992,
+        "http": 90.748,
+        "ratio": 0.9759,
+        "ci95": [
+          0.9417,
+          1.0099
+        ]
+      },
+      "coldRssMiB": {
+        "portable": 52.854,
+        "http": 52.018,
+        "ratio": 0.9842,
+        "ci95": [
+          0.9579,
+          1.0072
+        ]
+      },
+      "cold.p50": {
+        "portable": 211.45,
+        "http": 183.1,
+        "ratio": 0.8659,
+        "ci95": [
+          0.7026,
+          1.2473
+        ]
+      },
+      "cold.p95": {
+        "portable": 319.3,
+        "http": 299.6,
+        "ratio": 0.9383,
+        "ci95": [
+          0.7128,
+          1.2437
+        ]
+      },
+      "invoice.p50": {
+        "portable": 17.05,
+        "http": 12.7,
+        "ratio": 0.7449,
+        "ci95": [
+          0.5979,
+          1.0305
+        ]
+      },
+      "invoice.p95": {
+        "portable": 27.4,
+        "http": 16.2,
+        "ratio": 0.5912,
+        "ci95": [
+          0.5584,
+          0.8227
+        ]
+      },
+      "report.p50": {
+        "portable": 45.8,
+        "http": 37.2,
+        "ratio": 0.8122,
+        "ci95": [
+          0.5609,
+          1.2698
+        ]
+      },
+      "report.p95": {
+        "portable": 77.7,
+        "http": 70.8,
+        "ratio": 0.9112,
+        "ci95": [
+          0.57,
+          1.075
+        ]
+      },
+      "table.p50": {
+        "portable": 49.4,
+        "http": 45.8,
+        "ratio": 0.9271,
+        "ci95": [
+          0.5653,
+          1.3989
+        ]
+      },
+      "table.p95": {
+        "portable": 96.5,
+        "http": 78.6,
+        "ratio": 0.8145,
+        "ci95": [
+          0.6358,
+          1.6863
+        ]
+      },
+      "long.p50": {
+        "portable": 101.1,
+        "http": 81.25,
+        "ratio": 0.8037,
+        "ci95": [
+          0.5723,
+          1.1742
+        ]
+      },
+      "long.p95": {
+        "portable": 161.3,
+        "http": 127.1,
+        "ratio": 0.788,
+        "ci95": [
+          0.5969,
+          1.2951
+        ]
+      }
+    }
+  },
+  "warm": {
+    "invoice": [
+      {
+        "calls": 80,
+        "p50": 9.15,
+        "p95": 23.9
+      },
+      {
+        "calls": 80,
+        "p50": 8.55,
+        "p95": 20.7
+      }
+    ],
+    "report": [
+      {
+        "calls": 80,
+        "p50": 20.1,
+        "p95": 31.7
+      },
+      {
+        "calls": 80,
+        "p50": 18.2,
+        "p95": 24.7
+      }
+    ],
+    "table": [
+      {
+        "calls": 80,
+        "p50": 46.75,
+        "p95": 76.1
+      },
+      {
+        "calls": 80,
+        "p50": 38.45,
+        "p95": 73.3
+      }
+    ],
+    "long": [
+      {
+        "calls": 80,
+        "p50": 97.95,
+        "p95": 162.5
+      },
+      {
+        "calls": 80,
+        "p50": 82.35,
+        "p95": 136.6
+      }
+    ]
+  },
+  "traces": [
+    {
+      "id": "pressjet",
+      "round": 0,
+      "linearMiB": {
+        "shell": 0.0,
+        "cold": 7.3125,
+        "invoice": 7.375,
+        "report": 8.5,
+        "table": 11.875,
+        "long": 19.3125
+      },
+      "lazy": 1194,
+      "baseline": 1194,
+      "bodyBytes": 1887023,
+      "largestBody": 56607,
+      "baselineMs": 135.775,
+      "lazyMs": 155.326,
+      "baselineThreadMs": 128.386,
+      "topTier": 10,
+      "topTierThreadMs": 261.923
+    },
+    {
+      "id": "http",
+      "round": 0,
+      "linearMiB": {
+        "shell": 0.0,
+        "cold": 7.375,
+        "invoice": 7.375,
+        "report": 8.5,
+        "table": 11.875,
+        "long": 19.3125
+      },
+      "lazy": 1197,
+      "baseline": 1197,
+      "bodyBytes": 1892557,
+      "largestBody": 56653,
+      "baselineMs": 66.289,
+      "lazyMs": 74.903,
+      "baselineThreadMs": 60.745,
+      "topTier": 11,
+      "topTierThreadMs": 127.078
+    },
+    {
+      "id": "http",
+      "round": 1,
+      "linearMiB": {
+        "shell": 0.0,
+        "cold": 7.375,
+        "invoice": 7.375,
+        "report": 8.5,
+        "table": 11.875,
+        "long": 19.3125
+      },
+      "lazy": 1197,
+      "baseline": 1197,
+      "bodyBytes": 1892557,
+      "largestBody": 56653,
+      "baselineMs": 116.267,
+      "lazyMs": 135.657,
+      "baselineThreadMs": 106.72,
+      "topTier": 11,
+      "topTierThreadMs": 256.458
+    },
+    {
+      "id": "pressjet",
+      "round": 1,
+      "linearMiB": {
+        "shell": 0.0,
+        "cold": 7.3125,
+        "invoice": 7.375,
+        "report": 8.5,
+        "table": 11.875,
+        "long": 19.3125
+      },
+      "lazy": 1194,
+      "baseline": 1194,
+      "bodyBytes": 1887023,
+      "largestBody": 56607,
+      "baselineMs": 71.95,
+      "lazyMs": 82.642,
+      "baselineThreadMs": 66.655,
+      "topTier": 12,
+      "topTierThreadMs": 174.366
+    }
+  ]
+}

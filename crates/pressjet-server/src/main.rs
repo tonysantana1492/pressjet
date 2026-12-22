@@ -48,6 +48,7 @@ mod listener;
 mod mcp;
 mod metrics;
 mod pool;
+mod programs;
 mod protocol;
 mod redaction;
 mod report;
@@ -1146,6 +1147,8 @@ async fn serve(config: Arc<Config>, keys: KeyRing) -> std::io::Result<()> {
     let pool = pool::Pool::new(config.clone())?;
 
     pool.warm().await;
+    #[cfg(target_os = "linux")]
+    pool.release_when_idle();
 
     let listener = tokio::net::TcpListener::bind((config.host.as_str(), config.port)).await?;
     let key_count = keys.len();

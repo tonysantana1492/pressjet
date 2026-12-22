@@ -1,0 +1,2110 @@
+{
+  "chrome": "159.0.8154.58",
+  "browser": {
+    "fill": {
+      "pressjet": {
+        "base": 130.605,
+        "peak": 141.484,
+        "delta": 10.656,
+        "cold": 76.8,
+        "ms": 0.85,
+        "bytes": 3762,
+        "sessions": 5,
+        "firstEdit": 64.5
+      },
+      "pdflib": {
+        "base": 130.621,
+        "peak": 141.309,
+        "delta": 10.621,
+        "cold": 62.9,
+        "ms": 2,
+        "bytes": 3477,
+        "sessions": 5,
+        "firstEdit": 27.8
+      }
+    },
+    "layout": {
+      "pressjet": {
+        "base": 130.984,
+        "peak": 186.441,
+        "delta": 55.52,
+        "cold": 182.1,
+        "ms": 1.55,
+        "bytes": 7764,
+        "sessions": 5,
+        "firstEdit": 173.1
+      },
+      "pdflib": {
+        "base": 130.98,
+        "peak": 230.543,
+        "delta": 99.391,
+        "cold": 192,
+        "ms": 23.05,
+        "bytes": 7773,
+        "sessions": 5,
+        "firstEdit": 60.8
+      }
+    },
+    "long": {
+      "pressjet": {
+        "base": 131.66,
+        "peak": 143.496,
+        "delta": 12.887,
+        "cold": 71.4,
+        "ms": 2.95,
+        "bytes": 42535,
+        "sessions": 5,
+        "firstEdit": 57.1
+      },
+      "pdflib": {
+        "base": 130.945,
+        "peak": 143.566,
+        "delta": 12.996,
+        "cold": 118.7,
+        "ms": 6.55,
+        "bytes": 42975,
+        "sessions": 5,
+        "firstEdit": 52.5
+      }
+    },
+    "prepared": {
+      "pressjet": {
+        "base": 130.531,
+        "peak": 144.543,
+        "delta": 14.297,
+        "cold": 73,
+        "ms": 0.85,
+        "bytes": 2726,
+        "sessions": 5,
+        "firstEdit": 16.9
+      },
+      "pdflib": {
+        "base": 131.016,
+        "peak": 142.223,
+        "delta": 11.246,
+        "cold": 92,
+        "ms": 6.4,
+        "bytes": 3452,
+        "sessions": 5,
+        "firstEdit": 38.5
+      }
+    },
+    "short": {
+      "pressjet": {
+        "base": 131.391,
+        "peak": 146.109,
+        "delta": 14.91,
+        "cold": 68.2,
+        "ms": 1.05,
+        "bytes": 2726,
+        "sessions": 5,
+        "firstEdit": 51.9
+      },
+      "pdflib": {
+        "base": 130.672,
+        "peak": 142.805,
+        "delta": 11.988,
+        "cold": 59,
+        "ms": 6.2,
+        "bytes": 3452,
+        "sessions": 5,
+        "firstEdit": 27.7
+      }
+    },
+    "varied": {
+      "pressjet": {
+        "base": 130.805,
+        "peak": 195.758,
+        "delta": 64.953,
+        "cold": 307.5,
+        "ms": 5.05,
+        "bytes": 8094,
+        "sessions": 5,
+        "firstEdit": 284.3
+      },
+      "pdflib": {
+        "base": 130.688,
+        "peak": 230.828,
+        "delta": 99.883,
+        "cold": 193.7,
+        "ms": 17.8,
+        "bytes": 8090,
+        "sessions": 5,
+        "firstEdit": 51.8
+      }
+    }
+  },
+  "sessions": [
+    {
+      "engine": "pressjet",
+      "mode": "short",
+      "base": 131.4296875,
+      "peak": 143.5234375,
+      "delta": 12.09375,
+      "cold": 60.900000005960464,
+      "firstEdit": 51.900000005960464,
+      "ms": 1.1499999910593033,
+      "bytes": 2726
+    },
+    {
+      "engine": "pdflib",
+      "mode": "short",
+      "base": 130.81640625,
+      "peak": 142.8046875,
+      "delta": 11.98828125,
+      "cold": 51.19999998807907,
+      "firstEdit": 17.80000001192093,
+      "ms": 6.1500000059604645,
+      "bytes": 3452
+    },
+    {
+      "engine": "pressjet",
+      "mode": "long",
+      "base": 131.66015625,
+      "peak": 144.96484375,
+      "delta": 13.3046875,
+      "cold": 71.40000000596046,
+      "firstEdit": 57.10000002384186,
+      "ms": 1.800000011920929,
+      "bytes": 42535
+    },
+    {
+      "engine": "pdflib",
+      "mode": "long",
+      "base": 130.95703125,
+      "peak": 144.07421875,
+      "delta": 13.1171875,
+      "cold": 72.80000001192093,
+      "firstEdit": 26.700000017881393,
+      "ms": 6.549999997019768,
+      "bytes": 42975
+    },
+    {
+      "engine": "pressjet",
+      "mode": "fill",
+      "base": 131.2421875,
+      "peak": 140.890625,
+      "delta": 9.6484375,
+      "cold": 93.39999997615814,
+      "firstEdit": 78.69999998807907,
+      "ms": 1.1000000089406967,
+      "bytes": 3762
+    },
+    {
+      "engine": "pdflib",
+      "mode": "fill",
+      "base": 131.41796875,
+      "peak": 141.0859375,
+      "delta": 9.66796875,
+      "cold": 148.40000000596046,
+      "firstEdit": 72.40000000596046,
+      "ms": 3.6000000089406967,
+      "bytes": 3477
+    },
+    {
+      "engine": "pressjet",
+      "mode": "layout",
+      "base": 131.50390625,
+      "peak": 187.15625,
+      "delta": 55.65234375,
+      "cold": 169.09999999403954,
+      "firstEdit": 160.2999999821186,
+      "ms": 1.5499999970197678,
+      "bytes": 7764
+    },
+    {
+      "engine": "pdflib",
+      "mode": "layout",
+      "base": 130.98046875,
+      "peak": 230.24609375,
+      "delta": 99.265625,
+      "cold": 157.5,
+      "firstEdit": 40,
+      "ms": 17.650000005960464,
+      "bytes": 7773
+    },
+    {
+      "engine": "pressjet",
+      "mode": "varied",
+      "base": 130.7109375,
+      "peak": 198.41015625,
+      "delta": 67.69921875,
+      "cold": 306,
+      "firstEdit": 278.10000002384186,
+      "ms": 4.799999982118607,
+      "bytes": 8094
+    },
+    {
+      "engine": "pdflib",
+      "mode": "varied",
+      "base": 130.5390625,
+      "peak": 231.16796875,
+      "delta": 100.62890625,
+      "cold": 325.30000001192093,
+      "firstEdit": 113.7000000178814,
+      "ms": 18.849999994039536,
+      "bytes": 8090
+    },
+    {
+      "engine": "pressjet",
+      "mode": "prepared",
+      "base": 130.53125,
+      "peak": 144.984375,
+      "delta": 14.453125,
+      "cold": 47.400000005960464,
+      "firstEdit": 14.5,
+      "ms": 0.5999999940395355,
+      "bytes": 2726
+    },
+    {
+      "engine": "pdflib",
+      "mode": "prepared",
+      "base": 131.015625,
+      "peak": 142.046875,
+      "delta": 11.03125,
+      "cold": 67.59999999403954,
+      "firstEdit": 30.80000001192093,
+      "ms": 6.1500000059604645,
+      "bytes": 3452
+    },
+    {
+      "engine": "pdflib",
+      "mode": "short",
+      "base": 130.375,
+      "peak": 144.953125,
+      "delta": 14.578125,
+      "cold": 83,
+      "firstEdit": 27.700000017881393,
+      "ms": 6.4000000059604645,
+      "bytes": 3452
+    },
+    {
+      "engine": "pressjet",
+      "mode": "short",
+      "base": 131.69921875,
+      "peak": 146.609375,
+      "delta": 14.91015625,
+      "cold": 89.5,
+      "firstEdit": 74.80000001192093,
+      "ms": 1.0499999970197678,
+      "bytes": 2726
+    },
+    {
+      "engine": "pdflib",
+      "mode": "long",
+      "base": 130.5703125,
+      "peak": 143.56640625,
+      "delta": 12.99609375,
+      "cold": 120.69999998807907,
+      "firstEdit": 53.099999994039536,
+      "ms": 6.0999999940395355,
+      "bytes": 42975
+    },
+    {
+      "engine": "pressjet",
+      "mode": "long",
+      "base": 131.75,
+      "peak": 142.49609375,
+      "delta": 10.74609375,
+      "cold": 60.5,
+      "firstEdit": 53.099999994039536,
+      "ms": 2.9500000029802322,
+      "bytes": 42535
+    },
+    {
+      "engine": "pdflib",
+      "mode": "fill",
+      "base": 130.2890625,
+      "peak": 140.91015625,
+      "delta": 10.62109375,
+      "cold": 49.19999998807907,
+      "firstEdit": 19.69999998807907,
+      "ms": 1.5999999940395355,
+      "bytes": 3477
+    },
+    {
+      "engine": "pressjet",
+      "mode": "fill",
+      "base": 130.48046875,
+      "peak": 141.65234375,
+      "delta": 11.171875,
+      "cold": 53.099999994039536,
+      "firstEdit": 46.5,
+      "ms": 0.6499999910593033,
+      "bytes": 3762
+    },
+    {
+      "engine": "pdflib",
+      "mode": "layout",
+      "base": 131.296875,
+      "peak": 230.58984375,
+      "delta": 99.29296875,
+      "cold": 283.7000000178814,
+      "firstEdit": 101.2000000178814,
+      "ms": 33,
+      "bytes": 7773
+    },
+    {
+      "engine": "pressjet",
+      "mode": "layout",
+      "base": 131.75,
+      "peak": 186.44140625,
+      "delta": 54.69140625,
+      "cold": 196.90000000596046,
+      "firstEdit": 186.80000001192093,
+      "ms": 1.4000000059604645,
+      "bytes": 7764
+    },
+    {
+      "engine": "pdflib",
+      "mode": "varied",
+      "base": 130.6875,
+      "peak": 230.5703125,
+      "delta": 99.8828125,
+      "cold": 144,
+      "firstEdit": 43.900000005960464,
+      "ms": 15.899999991059303,
+      "bytes": 8090
+    },
+    {
+      "engine": "pressjet",
+      "mode": "varied",
+      "base": 130.8046875,
+      "peak": 195.7578125,
+      "delta": 64.953125,
+      "cold": 226.40000000596046,
+      "firstEdit": 216,
+      "ms": 4.8499999940395355,
+      "bytes": 8094
+    },
+    {
+      "engine": "pdflib",
+      "mode": "prepared",
+      "base": 131.3203125,
+      "peak": 142.56640625,
+      "delta": 11.24609375,
+      "cold": 125,
+      "firstEdit": 67.7999999821186,
+      "ms": 7.899999991059303,
+      "bytes": 3452
+    },
+    {
+      "engine": "pressjet",
+      "mode": "prepared",
+      "base": 131.26953125,
+      "peak": 145.56640625,
+      "delta": 14.296875,
+      "cold": 145.59999999403954,
+      "firstEdit": 41.099999994039536,
+      "ms": 1.2999999970197678,
+      "bytes": 2726
+    },
+    {
+      "engine": "pressjet",
+      "mode": "short",
+      "base": 130.98046875,
+      "peak": 146.109375,
+      "delta": 15.12890625,
+      "cold": 68.19999998807907,
+      "firstEdit": 44.599999994039536,
+      "ms": 0.800000011920929,
+      "bytes": 2726
+    },
+    {
+      "engine": "pdflib",
+      "mode": "short",
+      "base": 130.75,
+      "peak": 143.12109375,
+      "delta": 12.37109375,
+      "cold": 59,
+      "firstEdit": 26,
+      "ms": 6.199999988079071,
+      "bytes": 3452
+    },
+    {
+      "engine": "pressjet",
+      "mode": "long",
+      "base": 130.609375,
+      "peak": 143.49609375,
+      "delta": 12.88671875,
+      "cold": 91.59999999403954,
+      "firstEdit": 64.30000001192093,
+      "ms": 4.4000000059604645,
+      "bytes": 42535
+    },
+    {
+      "engine": "pdflib",
+      "mode": "long",
+      "base": 131.4609375,
+      "peak": 144.37890625,
+      "delta": 12.91796875,
+      "cold": 118.7000000178814,
+      "firstEdit": 52.5,
+      "ms": 7.649999991059303,
+      "bytes": 42975
+    },
+    {
+      "engine": "pressjet",
+      "mode": "fill",
+      "base": 129.8828125,
+      "peak": 141.484375,
+      "delta": 11.6015625,
+      "cold": 51.900000005960464,
+      "firstEdit": 41.19999998807907,
+      "ms": 0.6500000059604645,
+      "bytes": 3762
+    },
+    {
+      "engine": "pdflib",
+      "mode": "fill",
+      "base": 130.62109375,
+      "peak": 141.30859375,
+      "delta": 10.6875,
+      "cold": 54.19999998807907,
+      "firstEdit": 24.399999976158142,
+      "ms": 2,
+      "bytes": 3477
+    },
+    {
+      "engine": "pressjet",
+      "mode": "layout",
+      "base": 130.421875,
+      "peak": 185.94140625,
+      "delta": 55.51953125,
+      "cold": 190.7000000178814,
+      "firstEdit": 180.40000000596046,
+      "ms": 1.5,
+      "bytes": 7764
+    },
+    {
+      "engine": "pdflib",
+      "mode": "layout",
+      "base": 130.37890625,
+      "peak": 230.25,
+      "delta": 99.87109375,
+      "cold": 167.39999997615814,
+      "firstEdit": 51.89999997615814,
+      "ms": 25.399999991059303,
+      "bytes": 7773
+    },
+    {
+      "engine": "pressjet",
+      "mode": "varied",
+      "base": 131.07421875,
+      "peak": 197.4375,
+      "delta": 66.36328125,
+      "cold": 318.7000000178814,
+      "firstEdit": 305.30000001192093,
+      "ms": 5.049999997019768,
+      "bytes": 8094
+    },
+    {
+      "engine": "pdflib",
+      "mode": "varied",
+      "base": 132.28515625,
+      "peak": 231.0546875,
+      "delta": 98.76953125,
+      "cold": 198.2999999821186,
+      "firstEdit": 51.79999998211861,
+      "ms": 15.900000005960464,
+      "bytes": 8090
+    },
+    {
+      "engine": "pressjet",
+      "mode": "prepared",
+      "base": 130.17578125,
+      "peak": 144.54296875,
+      "delta": 14.3671875,
+      "cold": 57.5,
+      "firstEdit": 19.900000005960464,
+      "ms": 0.5999999940395355,
+      "bytes": 2726
+    },
+    {
+      "engine": "pdflib",
+      "mode": "prepared",
+      "base": 131.1015625,
+      "peak": 142.18359375,
+      "delta": 11.08203125,
+      "cold": 92,
+      "firstEdit": 38.5,
+      "ms": 6.4000000059604645,
+      "bytes": 3452
+    },
+    {
+      "engine": "pdflib",
+      "mode": "short",
+      "base": 130.671875,
+      "peak": 141.8203125,
+      "delta": 11.1484375,
+      "cold": 96.19999998807907,
+      "firstEdit": 39.400000005960464,
+      "ms": 7.5999999940395355,
+      "bytes": 3452
+    },
+    {
+      "engine": "pressjet",
+      "mode": "short",
+      "base": 131.37109375,
+      "peak": 146.72265625,
+      "delta": 15.3515625,
+      "cold": 76,
+      "firstEdit": 64.19999998807907,
+      "ms": 1.3499999940395355,
+      "bytes": 2726
+    },
+    {
+      "engine": "pdflib",
+      "mode": "long",
+      "base": 130.9453125,
+      "peak": 143.3671875,
+      "delta": 12.421875,
+      "cold": 68,
+      "firstEdit": 27.900000005960464,
+      "ms": 6.300000011920929,
+      "bytes": 42975
+    },
+    {
+      "engine": "pressjet",
+      "mode": "long",
+      "base": 132.0078125,
+      "peak": 142.98828125,
+      "delta": 10.98046875,
+      "cold": 58.900000005960464,
+      "firstEdit": 50.30000001192093,
+      "ms": 2,
+      "bytes": 42535
+    },
+    {
+      "engine": "pdflib",
+      "mode": "fill",
+      "base": 130.234375,
+      "peak": 141.9453125,
+      "delta": 11.7109375,
+      "cold": 62.89999997615814,
+      "firstEdit": 33.19999998807907,
+      "ms": 2,
+      "bytes": 3477
+    },
+    {
+      "engine": "pressjet",
+      "mode": "fill",
+      "base": 132.07421875,
+      "peak": 142.73046875,
+      "delta": 10.65625,
+      "cold": 79.69999998807907,
+      "firstEdit": 67.7999999821186,
+      "ms": 1.0499999970197678,
+      "bytes": 3762
+    },
+    {
+      "engine": "pdflib",
+      "mode": "layout",
+      "base": 130.9375,
+      "peak": 231.3125,
+      "delta": 100.375,
+      "cold": 254,
+      "firstEdit": 68.39999997615814,
+      "ms": 22.599999994039536,
+      "bytes": 7773
+    },
+    {
+      "engine": "pressjet",
+      "mode": "layout",
+      "base": 130.984375,
+      "peak": 187.046875,
+      "delta": 56.0625,
+      "cold": 182.09999999403954,
+      "firstEdit": 173.09999999403954,
+      "ms": 1.9500000029802322,
+      "bytes": 7764
+    },
+    {
+      "engine": "pdflib",
+      "mode": "varied",
+      "base": 130.1640625,
+      "peak": 230.45703125,
+      "delta": 100.29296875,
+      "cold": 180.90000000596046,
+      "firstEdit": 42.5,
+      "ms": 18.349999979138374,
+      "bytes": 8090
+    },
+    {
+      "engine": "pressjet",
+      "mode": "varied",
+      "base": 130.21484375,
+      "peak": 190.9921875,
+      "delta": 60.77734375,
+      "cold": 307.5,
+      "firstEdit": 284.2999999821186,
+      "ms": 5.6500000059604645,
+      "bytes": 8094
+    },
+    {
+      "engine": "pdflib",
+      "mode": "prepared",
+      "base": 130.4921875,
+      "peak": 142.22265625,
+      "delta": 11.73046875,
+      "cold": 123.5,
+      "firstEdit": 54.20000001788139,
+      "ms": 6.799999997019768,
+      "bytes": 3452
+    },
+    {
+      "engine": "pressjet",
+      "mode": "prepared",
+      "base": 131.34765625,
+      "peak": 144.43359375,
+      "delta": 13.0859375,
+      "cold": 74.5,
+      "firstEdit": 14.600000023841858,
+      "ms": 0.8499999940395355,
+      "bytes": 2726
+    },
+    {
+      "engine": "pressjet",
+      "mode": "short",
+      "base": 131.390625,
+      "peak": 144.70703125,
+      "delta": 13.31640625,
+      "cold": 59.5,
+      "firstEdit": 51.400000005960464,
+      "ms": 0.9000000059604645,
+      "bytes": 2726
+    },
+    {
+      "engine": "pdflib",
+      "mode": "short",
+      "base": 130.24609375,
+      "peak": 141.5703125,
+      "delta": 11.32421875,
+      "cold": 58.39999997615814,
+      "firstEdit": 28.599999994039536,
+      "ms": 6.049999997019768,
+      "bytes": 3452
+    },
+    {
+      "engine": "pressjet",
+      "mode": "long",
+      "base": 131.23046875,
+      "peak": 144.94140625,
+      "delta": 13.7109375,
+      "cold": 77.40000000596046,
+      "firstEdit": 67,
+      "ms": 4.199999988079071,
+      "bytes": 42535
+    },
+    {
+      "engine": "pdflib",
+      "mode": "long",
+      "base": 129.9609375,
+      "peak": 143.50390625,
+      "delta": 13.54296875,
+      "cold": 127.7000000178814,
+      "firstEdit": 59.30000001192093,
+      "ms": 7.0999999940395355,
+      "bytes": 42975
+    },
+    {
+      "engine": "pressjet",
+      "mode": "fill",
+      "base": 130.60546875,
+      "peak": 140.58203125,
+      "delta": 9.9765625,
+      "cold": 76.7999999821186,
+      "firstEdit": 64.5,
+      "ms": 0.8499999940395355,
+      "bytes": 3762
+    },
+    {
+      "engine": "pdflib",
+      "mode": "fill",
+      "base": 132.078125,
+      "peak": 142.375,
+      "delta": 10.296875,
+      "cold": 67.19999998807907,
+      "firstEdit": 27.799999982118607,
+      "ms": 1.9500000029802322,
+      "bytes": 3477
+    },
+    {
+      "engine": "pressjet",
+      "mode": "layout",
+      "base": 130.92578125,
+      "peak": 185.34765625,
+      "delta": 54.421875,
+      "cold": 171.19999998807907,
+      "firstEdit": 163.19999998807907,
+      "ms": 1.6499999910593033,
+      "bytes": 7764
+    },
+    {
+      "engine": "pdflib",
+      "mode": "layout",
+      "base": 131.15234375,
+      "peak": 230.54296875,
+      "delta": 99.390625,
+      "cold": 192,
+      "firstEdit": 60.80000001192093,
+      "ms": 23.049999997019768,
+      "bytes": 7773
+    },
+    {
+      "engine": "pressjet",
+      "mode": "varied",
+      "base": 131.0859375,
+      "peak": 192.22265625,
+      "delta": 61.13671875,
+      "cold": 361.30000001192093,
+      "firstEdit": 345.5,
+      "ms": 6.25,
+      "bytes": 8094
+    },
+    {
+      "engine": "pdflib",
+      "mode": "varied",
+      "base": 131.4921875,
+      "peak": 230.828125,
+      "delta": 99.3359375,
+      "cold": 193.7000000178814,
+      "firstEdit": 61.400000005960464,
+      "ms": 17.799999997019768,
+      "bytes": 8090
+    },
+    {
+      "engine": "pressjet",
+      "mode": "prepared",
+      "base": 130.30859375,
+      "peak": 143.53125,
+      "delta": 13.22265625,
+      "cold": 73,
+      "firstEdit": 16.899999976158142,
+      "ms": 1.199999988079071,
+      "bytes": 2726
+    },
+    {
+      "engine": "pdflib",
+      "mode": "prepared",
+      "base": 130.98828125,
+      "peak": 142.4765625,
+      "delta": 11.48828125,
+      "cold": 72.2000000178814,
+      "firstEdit": 31.599999994039536,
+      "ms": 6.350000008940697,
+      "bytes": 3452
+    }
+  ],
+  "full_sdk": {
+    "read": {
+      "pressjet": {
+        "p50_ms": 0.25,
+        "p95_ms": 0.56
+      },
+      "pdflib": {
+        "p50_ms": 0.4175,
+        "p95_ms": 1.075
+      }
+    },
+    "fill": {
+      "pressjet": {
+        "p50_ms": 0.5025,
+        "p95_ms": 1.1,
+        "bytes": 3762
+      },
+      "pdflib": {
+        "p50_ms": 1.535,
+        "p95_ms": 3.415,
+        "bytes": 3477
+      }
+    },
+    "flat": {
+      "pressjet": {
+        "p50_ms": 0.4525,
+        "p95_ms": 1.07,
+        "bytes": 2609
+      },
+      "pdflib": {
+        "p50_ms": 1.6625,
+        "p95_ms": 4.065,
+        "bytes": 3584
+      }
+    },
+    "stamp": {
+      "pressjet": {
+        "p50_ms": 1.9575,
+        "p95_ms": 3.35,
+        "bytes": 7764
+      },
+      "pdflib": {
+        "p50_ms": 5.6625,
+        "p95_ms": 7.005,
+        "bytes": 3452
+      }
+    },
+    "both": {
+      "pressjet": {
+        "p50_ms": 1.895,
+        "p95_ms": 2.845,
+        "bytes": 7012
+      },
+      "pdflib": {
+        "p50_ms": 1.7,
+        "p95_ms": 3.21,
+        "bytes": 3780
+      }
+    },
+    "title": {
+      "pressjet": {
+        "p50_ms": 0.38,
+        "p95_ms": 0.61,
+        "bytes": 3716
+      },
+      "pdflib": {
+        "p50_ms": 0.77,
+        "p95_ms": 1.42,
+        "bytes": 3096
+      }
+    },
+    "label": {
+      "pressjet": {
+        "p50_ms": 0.495,
+        "p95_ms": 1.03,
+        "bytes": 2726
+      },
+      "pdflib": {
+        "p50_ms": 5.395,
+        "p95_ms": 6.395,
+        "bytes": 3452
+      }
+    }
+  },
+  "stress": {
+    "pages": [
+      {
+        "count": 100,
+        "bytes": 20554,
+        "ms": 70.89659599999999
+      },
+      {
+        "count": 500,
+        "bytes": 100891,
+        "ms": 17.879993000000013
+      },
+      {
+        "count": 1000,
+        "bytes": 201990,
+        "ms": 19.524272999999994
+      }
+    ],
+    "images": [
+      {
+        "mib": 5,
+        "bytes": 5235617,
+        "ms": 16.211096999999995
+      },
+      {
+        "mib": 10,
+        "bytes": 10478500,
+        "ms": 35.95697099999984
+      },
+      {
+        "mib": 16,
+        "bytes": 16769956,
+        "ms": 65.96717000000012
+      }
+    ],
+    "rssMiB": [
+      370.375,
+      372.875,
+      372.875,
+      373,
+      373,
+      372.875,
+      373,
+      373,
+      373,
+      373
+    ],
+    "fields": 300,
+    "batchMs": 829.424655
+  },
+  "packageAndTests": [
+    "pressjet-wasm-browser-0.2.3.tgz 8800020 bytes packed, 9381943 bytes installed",
+    "",
+    "changed 1 package in 970ms",
+    "production edit on demand, retry, cache and lazy marks OK",
+    "dev edit on demand, retry, cache and lazy marks OK",
+    "production lazy loading, retry, Node parity and reuse OK",
+    "dev lazy loading, retry, Node parity and reuse OK",
+    "9381943 bytes installed, 19 fonts, dictionaries and 21 PDFs identical",
+    "Text, image, metadata, annotations, attachments, revisions and refusals OK",
+    "Outline, XMP, markup, optimization, multiline replacement and shared form images OK",
+    "chromium 159.0.8154.58 desktop OK",
+    "chromium 159.0.8154.58 Pixel 7 OK",
+    "firefox 162.0.1 desktop OK",
+    "webkit 27.2 desktop OK",
+    "webkit 27.2 iPhone 13 OK",
+    "Repeated images 6923 1747",
+    "fill 3762 2632",
+    "combined 7012 6947",
+    "standard 1976 1906"
+  ],
+  "corpus": [
+    "Embedded chrome-invoice.pdf 18146 18146",
+    "chrome-invoice.pdf 12286 12695",
+    "Embedded chrome-long.pdf 48457 48457",
+    "chrome-long.pdf 42515 42963",
+    "Embedded chrome-report.pdf 22482 22482",
+    "chrome-report.pdf 16598 17025",
+    "Embedded chrome-table.pdf 29797 29797",
+    "chrome-table.pdf 23857 24337",
+    "Embedded jspdf-invoice.pdf 35402 35402",
+    "jspdf-invoice.pdf 29489 29947",
+    "Embedded jspdf-long.pdf 53721 53721",
+    "jspdf-long.pdf 47763 48232",
+    "Embedded jspdf-report.pdf 38089 38089",
+    "jspdf-report.pdf 32154 32616",
+    "Embedded jspdf-table.pdf 42513 42513",
+    "jspdf-table.pdf 36552 37039",
+    "Embedded pdflib-invoice.pdf 17807 17807",
+    "pdflib-invoice.pdf 11979 12361",
+    "Embedded pdflib-long.pdf 62051 62051",
+    "pdflib-long.pdf 56145 57100",
+    "Embedded pdflib-report.pdf 23635 23635",
+    "pdflib-report.pdf 17788 18315",
+    "Embedded pdflib-table.pdf 35188 35188",
+    "pdflib-table.pdf 29319 30075",
+    "Embedded pdfmake-invoice.pdf 17763 17763",
+    "pdfmake-invoice.pdf 11759 12299",
+    "Embedded pdfmake-long.pdf 50619 50619",
+    "pdfmake-long.pdf 44436 45080",
+    "Embedded pdfmake-report.pdf 22432 22432",
+    "pdfmake-report.pdf 16367 16959",
+    "Embedded pdfmake-table.pdf 30584 30584",
+    "pdfmake-table.pdf 24392 25103",
+    "Embedded pressjet-invoice.pdf 19824 19824",
+    "pressjet-invoice.pdf 14180 14485",
+    "Embedded pressjet-long.pdf 71153 71153",
+    "pressjet-long.pdf 65764 65736",
+    "Embedded pressjet-report.pdf 26461 26461",
+    "pressjet-report.pdf 20921 21118",
+    "Embedded pressjet-table.pdf 40036 40036",
+    "pressjet-table.pdf 34655 34678",
+    "Embedded reactpdf-invoice.pdf 17726 17726",
+    "reactpdf-invoice.pdf 11837 12261",
+    "Embedded reactpdf-long.pdf 47912 47912",
+    "reactpdf-long.pdf 42012 42369",
+    "Embedded reactpdf-report.pdf 22100 22100",
+    "reactpdf-report.pdf 16199 16628",
+    "Embedded reactpdf-table.pdf 29482 29482",
+    "reactpdf-table.pdf 23578 24000",
+    "{ smaller: 23, total: 682545, reference: 693421 }",
+    "Embedded font pixels identical 7764 7773"
+  ],
+  "mergedEditorTrial": [
+    {
+      "engine": "pressjet",
+      "mode": "short",
+      "base": 130.05078125,
+      "peak": 143.68359375,
+      "delta": 13.6328125,
+      "cold": 57.5,
+      "firstEdit": 44.39999997615814,
+      "ms": 0.7999999821186066,
+      "bytes": 2726
+    },
+    {
+      "engine": "previous",
+      "mode": "short",
+      "base": 130.45703125,
+      "peak": 140.41796875,
+      "delta": 9.9609375,
+      "cold": 71,
+      "firstEdit": 48.099999994039536,
+      "ms": 0.7000000178813934,
+      "bytes": 2726
+    },
+    {
+      "engine": "pressjet",
+      "mode": "long",
+      "base": 131.28515625,
+      "peak": 145.5546875,
+      "delta": 14.26953125,
+      "cold": 46.79999998211861,
+      "firstEdit": 39.69999998807907,
+      "ms": 2.0999999940395355,
+      "bytes": 42535
+    },
+    {
+      "engine": "previous",
+      "mode": "long",
+      "base": 130.98828125,
+      "peak": 143.07421875,
+      "delta": 12.0859375,
+      "cold": 93.7999999821186,
+      "firstEdit": 80.40000000596046,
+      "ms": 2.249999985098839,
+      "bytes": 42535
+    },
+    {
+      "engine": "pressjet",
+      "mode": "fill",
+      "base": 130.53515625,
+      "peak": 143.18359375,
+      "delta": 12.6484375,
+      "cold": 75.40000000596046,
+      "firstEdit": 55.099999994039536,
+      "ms": 0.699999988079071,
+      "bytes": 3762
+    },
+    {
+      "engine": "previous",
+      "mode": "fill",
+      "base": 131.390625,
+      "peak": 142.5078125,
+      "delta": 11.1171875,
+      "cold": 90.69999998807907,
+      "firstEdit": 69.2999999821186,
+      "ms": 1,
+      "bytes": 3762
+    },
+    {
+      "engine": "pressjet",
+      "mode": "layout",
+      "base": 130.9140625,
+      "peak": 187.20703125,
+      "delta": 56.29296875,
+      "cold": 353.40000000596046,
+      "firstEdit": 331.30000001192093,
+      "ms": 2.7999999970197678,
+      "bytes": 7764
+    },
+    {
+      "engine": "previous",
+      "mode": "layout",
+      "base": 130.6484375,
+      "peak": 193.30078125,
+      "delta": 62.65234375,
+      "cold": 220.60000002384186,
+      "firstEdit": 211.90000000596046,
+      "ms": 1.8500000089406967,
+      "bytes": 7764
+    },
+    {
+      "engine": "pressjet",
+      "mode": "varied",
+      "base": 130.65234375,
+      "peak": 192.50390625,
+      "delta": 61.8515625,
+      "cold": 194.69999998807907,
+      "firstEdit": 181.7999999821186,
+      "ms": 4.249999985098839,
+      "bytes": 8094
+    },
+    {
+      "engine": "previous",
+      "mode": "varied",
+      "base": 130.75390625,
+      "peak": 195.51953125,
+      "delta": 64.765625,
+      "cold": 288.59999999403954,
+      "firstEdit": 274.40000000596046,
+      "ms": 4.700000002980232,
+      "bytes": 8094
+    },
+    {
+      "engine": "previous",
+      "mode": "short",
+      "base": 130.23828125,
+      "peak": 142.07421875,
+      "delta": 11.8359375,
+      "cold": 119.10000002384186,
+      "firstEdit": 83,
+      "ms": 2.25,
+      "bytes": 2726
+    },
+    {
+      "engine": "pressjet",
+      "mode": "short",
+      "base": 131.890625,
+      "peak": 147.62890625,
+      "delta": 15.73828125,
+      "cold": 65.69999998807907,
+      "firstEdit": 55.099999994039536,
+      "ms": 1,
+      "bytes": 2726
+    },
+    {
+      "engine": "previous",
+      "mode": "long",
+      "base": 131.75390625,
+      "peak": 144.90234375,
+      "delta": 13.1484375,
+      "cold": 69.19999998807907,
+      "firstEdit": 42.29999998211861,
+      "ms": 2.5999999940395355,
+      "bytes": 42535
+    },
+    {
+      "engine": "pressjet",
+      "mode": "long",
+      "base": 130.98828125,
+      "peak": 144.609375,
+      "delta": 13.62109375,
+      "cold": 57.70000001788139,
+      "firstEdit": 37.5,
+      "ms": 2.6000000089406967,
+      "bytes": 42535
+    },
+    {
+      "engine": "previous",
+      "mode": "fill",
+      "base": 130.2734375,
+      "peak": 141.7578125,
+      "delta": 11.484375,
+      "cold": 61.099999994039536,
+      "firstEdit": 47.400000005960464,
+      "ms": 0.9000000059604645,
+      "bytes": 3762
+    },
+    {
+      "engine": "pressjet",
+      "mode": "fill",
+      "base": 131.15234375,
+      "peak": 142.8046875,
+      "delta": 11.65234375,
+      "cold": 95.90000000596046,
+      "firstEdit": 70.30000001192093,
+      "ms": 1.4500000029802322,
+      "bytes": 3762
+    },
+    {
+      "engine": "previous",
+      "mode": "layout",
+      "base": 130.484375,
+      "peak": 191.4765625,
+      "delta": 60.9921875,
+      "cold": 333.39999997615814,
+      "firstEdit": 315.09999999403954,
+      "ms": 1.9000000059604645,
+      "bytes": 7764
+    },
+    {
+      "engine": "pressjet",
+      "mode": "layout",
+      "base": 129.85546875,
+      "peak": 186.14453125,
+      "delta": 56.2890625,
+      "cold": 192.80000001192093,
+      "firstEdit": 182.10000002384186,
+      "ms": 1.5,
+      "bytes": 7764
+    },
+    {
+      "engine": "previous",
+      "mode": "varied",
+      "base": 131.31640625,
+      "peak": 190.89453125,
+      "delta": 59.578125,
+      "cold": 203.2000000178814,
+      "firstEdit": 193.7000000178814,
+      "ms": 3.5499999970197678,
+      "bytes": 8094
+    },
+    {
+      "engine": "pressjet",
+      "mode": "varied",
+      "base": 130.625,
+      "peak": 199.125,
+      "delta": 68.5,
+      "cold": 271.90000000596046,
+      "firstEdit": 259.69999998807907,
+      "ms": 4.199999988079071,
+      "bytes": 8094
+    },
+    {
+      "engine": "pressjet",
+      "mode": "short",
+      "base": 130.66796875,
+      "peak": 146.44921875,
+      "delta": 15.78125,
+      "cold": 126.30000001192093,
+      "firstEdit": 97.7000000178814,
+      "ms": 2.5499999970197678,
+      "bytes": 2726
+    },
+    {
+      "engine": "previous",
+      "mode": "short",
+      "base": 130.40234375,
+      "peak": 144.09375,
+      "delta": 13.69140625,
+      "cold": 67.40000000596046,
+      "firstEdit": 54.30000001192093,
+      "ms": 0.7000000178813934,
+      "bytes": 2726
+    },
+    {
+      "engine": "pressjet",
+      "mode": "long",
+      "base": 130.95703125,
+      "peak": 144.11328125,
+      "delta": 13.15625,
+      "cold": 77,
+      "firstEdit": 56.900000005960464,
+      "ms": 2.3499999940395355,
+      "bytes": 42535
+    },
+    {
+      "engine": "previous",
+      "mode": "long",
+      "base": 130.45703125,
+      "peak": 144.02734375,
+      "delta": 13.5703125,
+      "cold": 79.59999999403954,
+      "firstEdit": 65.7000000178814,
+      "ms": 1.7999999821186066,
+      "bytes": 42535
+    },
+    {
+      "engine": "pressjet",
+      "mode": "fill",
+      "base": 131.01171875,
+      "peak": 142.8984375,
+      "delta": 11.88671875,
+      "cold": 80.30000001192093,
+      "firstEdit": 52.30000001192093,
+      "ms": 0.5999999940395355,
+      "bytes": 3762
+    },
+    {
+      "engine": "previous",
+      "mode": "fill",
+      "base": 131.390625,
+      "peak": 143.4140625,
+      "delta": 12.0234375,
+      "cold": 103.59999999403954,
+      "firstEdit": 70.2000000178814,
+      "ms": 1.4000000059604645,
+      "bytes": 3762
+    },
+    {
+      "engine": "pressjet",
+      "mode": "layout",
+      "base": 130.15625,
+      "peak": 186.03515625,
+      "delta": 55.87890625,
+      "cold": 331.30000001192093,
+      "firstEdit": 305,
+      "ms": 2.7000000178813934,
+      "bytes": 7764
+    },
+    {
+      "engine": "previous",
+      "mode": "layout",
+      "base": 131.00390625,
+      "peak": 191.22265625,
+      "delta": 60.21875,
+      "cold": 200.80000001192093,
+      "firstEdit": 192.30000001192093,
+      "ms": 1.5,
+      "bytes": 7764
+    },
+    {
+      "engine": "pressjet",
+      "mode": "varied",
+      "base": 131.7890625,
+      "peak": 197.87109375,
+      "delta": 66.08203125,
+      "cold": 177.59999999403954,
+      "firstEdit": 170.09999999403954,
+      "ms": 3.1000000089406967,
+      "bytes": 8094
+    },
+    {
+      "engine": "previous",
+      "mode": "varied",
+      "base": 130.80859375,
+      "peak": 193.625,
+      "delta": 62.81640625,
+      "cold": 315,
+      "firstEdit": 303.2000000178814,
+      "ms": 6.1500000059604645,
+      "bytes": 8094
+    },
+    {
+      "engine": "previous",
+      "mode": "short",
+      "base": 130.58984375,
+      "peak": 144.46875,
+      "delta": 13.87890625,
+      "cold": 93.39999997615814,
+      "firstEdit": 70.39999997615814,
+      "ms": 1.199999988079071,
+      "bytes": 2726
+    },
+    {
+      "engine": "pressjet",
+      "mode": "short",
+      "base": 130.96875,
+      "peak": 146.62890625,
+      "delta": 15.66015625,
+      "cold": 70.80000001192093,
+      "firstEdit": 37.80000001192093,
+      "ms": 0.5999999940395355,
+      "bytes": 2726
+    },
+    {
+      "engine": "previous",
+      "mode": "long",
+      "base": 131.375,
+      "peak": 144.80859375,
+      "delta": 13.43359375,
+      "cold": 61.30000001192093,
+      "firstEdit": 49.400000005960464,
+      "ms": 1.5,
+      "bytes": 42535
+    },
+    {
+      "engine": "pressjet",
+      "mode": "long",
+      "base": 131.5390625,
+      "peak": 145.0390625,
+      "delta": 13.5,
+      "cold": 57.69999998807907,
+      "firstEdit": 41.79999998211861,
+      "ms": 1.8499999940395355,
+      "bytes": 42535
+    },
+    {
+      "engine": "previous",
+      "mode": "fill",
+      "base": 131.54296875,
+      "peak": 143.14453125,
+      "delta": 11.6015625,
+      "cold": 82.19999998807907,
+      "firstEdit": 53.79999998211861,
+      "ms": 0.5499999970197678,
+      "bytes": 3762
+    },
+    {
+      "engine": "pressjet",
+      "mode": "fill",
+      "base": 131.125,
+      "peak": 141.66015625,
+      "delta": 10.53515625,
+      "cold": 95.7000000178814,
+      "firstEdit": 81.40000000596046,
+      "ms": 1.25,
+      "bytes": 3762
+    },
+    {
+      "engine": "previous",
+      "mode": "layout",
+      "base": 130.6015625,
+      "peak": 192.35546875,
+      "delta": 61.75390625,
+      "cold": 355.40000000596046,
+      "firstEdit": 328.09999999403954,
+      "ms": 3.0999999940395355,
+      "bytes": 7764
+    },
+    {
+      "engine": "pressjet",
+      "mode": "layout",
+      "base": 130.44921875,
+      "peak": 185.85546875,
+      "delta": 55.40625,
+      "cold": 176.60000002384186,
+      "firstEdit": 166.5,
+      "ms": 1.3999999910593033,
+      "bytes": 7764
+    },
+    {
+      "engine": "previous",
+      "mode": "varied",
+      "base": 130.6640625,
+      "peak": 193.89453125,
+      "delta": 63.23046875,
+      "cold": 185.2000000178814,
+      "firstEdit": 174,
+      "ms": 2.5999999940395355,
+      "bytes": 8094
+    },
+    {
+      "engine": "pressjet",
+      "mode": "varied",
+      "base": 131.19921875,
+      "peak": 200.5625,
+      "delta": 69.36328125,
+      "cold": 287,
+      "firstEdit": 272.90000000596046,
+      "ms": 4.450000002980232,
+      "bytes": 8094
+    },
+    {
+      "engine": "pressjet",
+      "mode": "short",
+      "base": 130.96484375,
+      "peak": 146.6171875,
+      "delta": 15.65234375,
+      "cold": 111.19999998807907,
+      "firstEdit": 90.39999997615814,
+      "ms": 1.25,
+      "bytes": 2726
+    },
+    {
+      "engine": "previous",
+      "mode": "short",
+      "base": 130.6953125,
+      "peak": 143.7734375,
+      "delta": 13.078125,
+      "cold": 67.40000000596046,
+      "firstEdit": 54.20000001788139,
+      "ms": 1,
+      "bytes": 2726
+    },
+    {
+      "engine": "pressjet",
+      "mode": "long",
+      "base": 130.09375,
+      "peak": 142.91015625,
+      "delta": 12.81640625,
+      "cold": 75.2999999821186,
+      "firstEdit": 63.900000005960464,
+      "ms": 1.899999976158142,
+      "bytes": 42535
+    },
+    {
+      "engine": "previous",
+      "mode": "long",
+      "base": 131.4609375,
+      "peak": 144.4296875,
+      "delta": 12.96875,
+      "cold": 54.80000001192093,
+      "firstEdit": 43.70000001788139,
+      "ms": 1.800000011920929,
+      "bytes": 42535
+    },
+    {
+      "engine": "pressjet",
+      "mode": "fill",
+      "base": 130.8046875,
+      "peak": 141.75,
+      "delta": 10.9453125,
+      "cold": 45.19999998807907,
+      "firstEdit": 37.19999998807907,
+      "ms": 0.4000000059604645,
+      "bytes": 3762
+    },
+    {
+      "engine": "previous",
+      "mode": "fill",
+      "base": 130.76953125,
+      "peak": 140.859375,
+      "delta": 10.08984375,
+      "cold": 75.80000001192093,
+      "firstEdit": 58.5,
+      "ms": 0.7000000178813934,
+      "bytes": 3762
+    },
+    {
+      "engine": "pressjet",
+      "mode": "layout",
+      "base": 131,
+      "peak": 185.71875,
+      "delta": 54.71875,
+      "cold": 222.19999998807907,
+      "firstEdit": 203.69999998807907,
+      "ms": 2.550000011920929,
+      "bytes": 7764
+    },
+    {
+      "engine": "previous",
+      "mode": "layout",
+      "base": 131.09765625,
+      "peak": 191.50390625,
+      "delta": 60.40625,
+      "cold": 274.2000000178814,
+      "firstEdit": 255,
+      "ms": 1.7999999970197678,
+      "bytes": 7764
+    },
+    {
+      "engine": "pressjet",
+      "mode": "varied",
+      "base": 131.00390625,
+      "peak": 193.015625,
+      "delta": 62.01171875,
+      "cold": 200.10000002384186,
+      "firstEdit": 174.60000002384186,
+      "ms": 3.449999988079071,
+      "bytes": 8094
+    },
+    {
+      "engine": "previous",
+      "mode": "varied",
+      "base": 131.3359375,
+      "peak": 195.11328125,
+      "delta": 63.77734375,
+      "cold": 166.2000000178814,
+      "firstEdit": 154.59999999403954,
+      "ms": 2.800000011920929,
+      "bytes": 8094
+    }
+  ],
+  "previousSessions": [
+    {
+      "engine": "pressjet",
+      "mode": "short",
+      "base": 131.12890625,
+      "peak": 143.35546875,
+      "delta": 12.2265625,
+      "cold": 57.60000002384186,
+      "firstEdit": 41.10000002384186,
+      "ms": 0.6500000059604645,
+      "bytes": 2726
+    },
+    {
+      "engine": "previous",
+      "mode": "short",
+      "base": 131.5625,
+      "peak": 144.76171875,
+      "delta": 13.19921875,
+      "cold": 46.900000005960464,
+      "firstEdit": 31.69999998807907,
+      "ms": 0.699999988079071,
+      "bytes": 2726
+    },
+    {
+      "engine": "pressjet",
+      "mode": "long",
+      "base": 129.71875,
+      "peak": 143.546875,
+      "delta": 13.828125,
+      "cold": 57.29999998211861,
+      "firstEdit": 45.5,
+      "ms": 1.4000000059604645,
+      "bytes": 42535
+    },
+    {
+      "engine": "previous",
+      "mode": "long",
+      "base": 131.62109375,
+      "peak": 145.5546875,
+      "delta": 13.93359375,
+      "cold": 49.900000005960464,
+      "firstEdit": 40.5,
+      "ms": 2.1000000089406967,
+      "bytes": 42535
+    },
+    {
+      "engine": "pressjet",
+      "mode": "fill",
+      "base": 131.8359375,
+      "peak": 142.9765625,
+      "delta": 11.140625,
+      "cold": 62.19999998807907,
+      "firstEdit": 47.5,
+      "ms": 0.6000000089406967,
+      "bytes": 3762
+    },
+    {
+      "engine": "previous",
+      "mode": "fill",
+      "base": 130.58984375,
+      "peak": 141.50390625,
+      "delta": 10.9140625,
+      "cold": 68.59999999403954,
+      "firstEdit": 52.599999994039536,
+      "ms": 1.0999999940395355,
+      "bytes": 3762
+    },
+    {
+      "engine": "pressjet",
+      "mode": "layout",
+      "base": 129.75,
+      "peak": 185.1328125,
+      "delta": 55.3828125,
+      "cold": 223.2000000178814,
+      "firstEdit": 207.2000000178814,
+      "ms": 1.4000000059604645,
+      "bytes": 7764
+    },
+    {
+      "engine": "previous",
+      "mode": "layout",
+      "base": 131.640625,
+      "peak": 193.11328125,
+      "delta": 61.47265625,
+      "cold": 161.7000000178814,
+      "firstEdit": 146.7000000178814,
+      "ms": 1.199999988079071,
+      "bytes": 7764
+    },
+    {
+      "engine": "pressjet",
+      "mode": "varied",
+      "base": 130.1328125,
+      "peak": 192.28515625,
+      "delta": 62.15234375,
+      "cold": 162.5,
+      "firstEdit": 147.7000000178814,
+      "ms": 2.4000000059604645,
+      "bytes": 8094
+    },
+    {
+      "engine": "previous",
+      "mode": "varied",
+      "base": 130.75390625,
+      "peak": 194.27734375,
+      "delta": 63.5234375,
+      "cold": 165.5,
+      "firstEdit": 158.90000000596046,
+      "ms": 3.0999999940395355,
+      "bytes": 8094
+    },
+    {
+      "engine": "previous",
+      "mode": "short",
+      "base": 129.98046875,
+      "peak": 144.1953125,
+      "delta": 14.21484375,
+      "cold": 84.2999999821186,
+      "firstEdit": 69.39999997615814,
+      "ms": 1.199999988079071,
+      "bytes": 2726
+    },
+    {
+      "engine": "pressjet",
+      "mode": "short",
+      "base": 131.5703125,
+      "peak": 145.0859375,
+      "delta": 13.515625,
+      "cold": 65.40000000596046,
+      "firstEdit": 51.099999994039536,
+      "ms": 1,
+      "bytes": 2726
+    },
+    {
+      "engine": "previous",
+      "mode": "long",
+      "base": 131.21484375,
+      "peak": 145.5,
+      "delta": 14.28515625,
+      "cold": 69.30000001192093,
+      "firstEdit": 52.60000002384186,
+      "ms": 2,
+      "bytes": 42535
+    },
+    {
+      "engine": "pressjet",
+      "mode": "long",
+      "base": 130.8671875,
+      "peak": 144.37109375,
+      "delta": 13.50390625,
+      "cold": 61.099999994039536,
+      "firstEdit": 44.099999994039536,
+      "ms": 1.5,
+      "bytes": 42535
+    },
+    {
+      "engine": "previous",
+      "mode": "fill",
+      "base": 130.609375,
+      "peak": 141.25,
+      "delta": 10.640625,
+      "cold": 59,
+      "firstEdit": 42.69999998807907,
+      "ms": 0.5499999970197678,
+      "bytes": 3762
+    },
+    {
+      "engine": "pressjet",
+      "mode": "fill",
+      "base": 131.51171875,
+      "peak": 142.71484375,
+      "delta": 11.203125,
+      "cold": 51.19999998807907,
+      "firstEdit": 34.599999994039536,
+      "ms": 0.3499999940395355,
+      "bytes": 3762
+    },
+    {
+      "engine": "previous",
+      "mode": "layout",
+      "base": 131.48828125,
+      "peak": 193.0703125,
+      "delta": 61.58203125,
+      "cold": 200.09999999403954,
+      "firstEdit": 188.09999999403954,
+      "ms": 1.5999999940395355,
+      "bytes": 7764
+    },
+    {
+      "engine": "pressjet",
+      "mode": "layout",
+      "base": 130.77734375,
+      "peak": 185.9921875,
+      "delta": 55.21484375,
+      "cold": 250.7000000178814,
+      "firstEdit": 238.2000000178814,
+      "ms": 1.9000000059604645,
+      "bytes": 7764
+    },
+    {
+      "engine": "previous",
+      "mode": "varied",
+      "base": 130.53515625,
+      "peak": 194.84375,
+      "delta": 64.30859375,
+      "cold": 266.90000000596046,
+      "firstEdit": 253.10000002384186,
+      "ms": 4.200000002980232,
+      "bytes": 8094
+    },
+    {
+      "engine": "pressjet",
+      "mode": "varied",
+      "base": 130.4921875,
+      "peak": 190.0234375,
+      "delta": 59.53125,
+      "cold": 188.40000000596046,
+      "firstEdit": 172.59999999403954,
+      "ms": 3.2999999970197678,
+      "bytes": 8094
+    },
+    {
+      "engine": "pressjet",
+      "mode": "short",
+      "base": 130.00390625,
+      "peak": 144.3203125,
+      "delta": 14.31640625,
+      "cold": 44.400000005960464,
+      "firstEdit": 33.80000001192093,
+      "ms": 0.5499999970197678,
+      "bytes": 2726
+    },
+    {
+      "engine": "previous",
+      "mode": "short",
+      "base": 131.32421875,
+      "peak": 145.09765625,
+      "delta": 13.7734375,
+      "cold": 65.59999999403954,
+      "firstEdit": 45.29999998211861,
+      "ms": 0.699999988079071,
+      "bytes": 2726
+    },
+    {
+      "engine": "pressjet",
+      "mode": "long",
+      "base": 130.5078125,
+      "peak": 143.46484375,
+      "delta": 12.95703125,
+      "cold": 67.40000000596046,
+      "firstEdit": 51,
+      "ms": 2.2000000178813934,
+      "bytes": 42535
+    },
+    {
+      "engine": "previous",
+      "mode": "long",
+      "base": 131.4296875,
+      "peak": 145.07421875,
+      "delta": 13.64453125,
+      "cold": 85.09999999403954,
+      "firstEdit": 67.89999997615814,
+      "ms": 2.5499999970197678,
+      "bytes": 42535
+    },
+    {
+      "engine": "pressjet",
+      "mode": "fill",
+      "base": 131.50390625,
+      "peak": 142.84375,
+      "delta": 11.33984375,
+      "cold": 83.69999998807907,
+      "firstEdit": 68.69999998807907,
+      "ms": 0.7999999970197678,
+      "bytes": 3762
+    },
+    {
+      "engine": "previous",
+      "mode": "fill",
+      "base": 131.9453125,
+      "peak": 143.08984375,
+      "delta": 11.14453125,
+      "cold": 52.79999998211861,
+      "firstEdit": 39.39999997615814,
+      "ms": 0.5999999940395355,
+      "bytes": 3762
+    },
+    {
+      "engine": "pressjet",
+      "mode": "layout",
+      "base": 131.171875,
+      "peak": 186.15234375,
+      "delta": 54.98046875,
+      "cold": 178.90000000596046,
+      "firstEdit": 163.7999999821186,
+      "ms": 1.2999999970197678,
+      "bytes": 7764
+    },
+    {
+      "engine": "previous",
+      "mode": "layout",
+      "base": 131.32421875,
+      "peak": 192.62109375,
+      "delta": 61.296875,
+      "cold": 148.09999999403954,
+      "firstEdit": 135.2999999821186,
+      "ms": 1.2000000178813934,
+      "bytes": 7764
+    },
+    {
+      "engine": "pressjet",
+      "mode": "varied",
+      "base": 131.90234375,
+      "peak": 195.50390625,
+      "delta": 63.6015625,
+      "cold": 221.5,
+      "firstEdit": 207.60000002384186,
+      "ms": 3.5499999970197678,
+      "bytes": 8094
+    },
+    {
+      "engine": "previous",
+      "mode": "varied",
+      "base": 132.48046875,
+      "peak": 194.64453125,
+      "delta": 62.1640625,
+      "cold": 264.19999998807907,
+      "firstEdit": 245.7999999821186,
+      "ms": 5.149999991059303,
+      "bytes": 8094
+    },
+    {
+      "engine": "previous",
+      "mode": "short",
+      "base": 131.4921875,
+      "peak": 144.8828125,
+      "delta": 13.390625,
+      "cold": 98.2999999821186,
+      "firstEdit": 82.19999998807907,
+      "ms": 1.1499999910593033,
+      "bytes": 2726
+    },
+    {
+      "engine": "pressjet",
+      "mode": "short",
+      "base": 131.67578125,
+      "peak": 145.5546875,
+      "delta": 13.87890625,
+      "cold": 54.30000001192093,
+      "firstEdit": 39.80000001192093,
+      "ms": 0.699999988079071,
+      "bytes": 2726
+    },
+    {
+      "engine": "previous",
+      "mode": "long",
+      "base": 131.39453125,
+      "peak": 144.19921875,
+      "delta": 12.8046875,
+      "cold": 54.5,
+      "firstEdit": 40.80000001192093,
+      "ms": 1.5,
+      "bytes": 42535
+    },
+    {
+      "engine": "pressjet",
+      "mode": "long",
+      "base": 131.0234375,
+      "peak": 145.0078125,
+      "delta": 13.984375,
+      "cold": 71.2000000178814,
+      "firstEdit": 55.5,
+      "ms": 1.5,
+      "bytes": 42535
+    },
+    {
+      "engine": "previous",
+      "mode": "fill",
+      "base": 130.93359375,
+      "peak": 141.8671875,
+      "delta": 10.93359375,
+      "cold": 54.80000001192093,
+      "firstEdit": 45.400000005960464,
+      "ms": 0.699999988079071,
+      "bytes": 3762
+    },
+    {
+      "engine": "pressjet",
+      "mode": "fill",
+      "base": 130.87890625,
+      "peak": 142.53125,
+      "delta": 11.65234375,
+      "cold": 64.19999998807907,
+      "firstEdit": 47.5,
+      "ms": 0.7000000178813934,
+      "bytes": 3762
+    },
+    {
+      "engine": "previous",
+      "mode": "layout",
+      "base": 131.33984375,
+      "peak": 193.421875,
+      "delta": 62.08203125,
+      "cold": 222.09999999403954,
+      "firstEdit": 207.59999999403954,
+      "ms": 2.0999999940395355,
+      "bytes": 7764
+    },
+    {
+      "engine": "pressjet",
+      "mode": "layout",
+      "base": 129.8828125,
+      "peak": 185.54296875,
+      "delta": 55.66015625,
+      "cold": 227.09999999403954,
+      "firstEdit": 214.5,
+      "ms": 1.5,
+      "bytes": 7764
+    },
+    {
+      "engine": "previous",
+      "mode": "varied",
+      "base": 131.140625,
+      "peak": 192.8203125,
+      "delta": 61.6796875,
+      "cold": 173.7000000178814,
+      "firstEdit": 155.90000000596046,
+      "ms": 2.9500000029802322,
+      "bytes": 8094
+    },
+    {
+      "engine": "pressjet",
+      "mode": "varied",
+      "base": 130.25,
+      "peak": 195.59375,
+      "delta": 65.34375,
+      "cold": 153.2999999821186,
+      "firstEdit": 138.19999998807907,
+      "ms": 2.199999988079071,
+      "bytes": 8094
+    },
+    {
+      "engine": "pressjet",
+      "mode": "short",
+      "base": 131.03125,
+      "peak": 144.74609375,
+      "delta": 13.71484375,
+      "cold": 62.30000001192093,
+      "firstEdit": 43.30000001192093,
+      "ms": 0.5999999940395355,
+      "bytes": 2726
+    },
+    {
+      "engine": "previous",
+      "mode": "short",
+      "base": 131.18359375,
+      "peak": 143.80078125,
+      "delta": 12.6171875,
+      "cold": 72.2999999821186,
+      "firstEdit": 53.69999998807907,
+      "ms": 1.0999999940395355,
+      "bytes": 2726
+    },
+    {
+      "engine": "pressjet",
+      "mode": "long",
+      "base": 130.82421875,
+      "peak": 142.921875,
+      "delta": 12.09765625,
+      "cold": 104,
+      "firstEdit": 90.60000002384186,
+      "ms": 6.25,
+      "bytes": 42535
+    },
+    {
+      "engine": "previous",
+      "mode": "long",
+      "base": 130.4921875,
+      "peak": 142.73046875,
+      "delta": 12.23828125,
+      "cold": 65,
+      "firstEdit": 54.900000005960464,
+      "ms": 2.1499999910593033,
+      "bytes": 42535
+    },
+    {
+      "engine": "pressjet",
+      "mode": "fill",
+      "base": 130.8203125,
+      "peak": 142.76953125,
+      "delta": 11.94921875,
+      "cold": 54.900000005960464,
+      "firstEdit": 38.5,
+      "ms": 0.30000001192092896,
+      "bytes": 3762
+    },
+    {
+      "engine": "previous",
+      "mode": "fill",
+      "base": 129.625,
+      "peak": 141.68359375,
+      "delta": 12.05859375,
+      "cold": 59.599999994039536,
+      "firstEdit": 45.19999998807907,
+      "ms": 0.5,
+      "bytes": 3762
+    },
+    {
+      "engine": "pressjet",
+      "mode": "layout",
+      "base": 130.7421875,
+      "peak": 186.07421875,
+      "delta": 55.33203125,
+      "cold": 181.69999998807907,
+      "firstEdit": 169.7999999821186,
+      "ms": 1.4000000059604645,
+      "bytes": 7764
+    },
+    {
+      "engine": "previous",
+      "mode": "layout",
+      "base": 131.98046875,
+      "peak": 192.94140625,
+      "delta": 60.9609375,
+      "cold": 215.80000001192093,
+      "firstEdit": 196.59999999403954,
+      "ms": 1.9000000059604645,
+      "bytes": 7764
+    },
+    {
+      "engine": "pressjet",
+      "mode": "varied",
+      "base": 131.3984375,
+      "peak": 195.06640625,
+      "delta": 63.66796875,
+      "cold": 248.19999998807907,
+      "firstEdit": 232.69999998807907,
+      "ms": 3.9500000029802322,
+      "bytes": 8094
+    },
+    {
+      "engine": "previous",
+      "mode": "varied",
+      "base": 129.8203125,
+      "peak": 192.14453125,
+      "delta": 62.32421875,
+      "cold": 181,
+      "firstEdit": 163.19999998807907,
+      "ms": 3.25,
+      "bytes": 8094
+    }
+  ]
+}

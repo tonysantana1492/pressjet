@@ -34,7 +34,60 @@ export interface MergeInputInfo {
   /** The source catalog carries an AcroForm. */
   hasForm: boolean;
 }
+export type FormValues = Record<string, string | boolean | string[] | null>;
+export type PdfMark = {
+  /** One-based pages. Omit both coordinates to center on each displayed page. */
+  pages: "all" | readonly number[];
+  width: number;
+  height: number;
+  content: object;
+} & ({ x: number; y: number } | { x?: never; y?: never });
+export type PdfMetadata = Partial<Record<"title" | "author" | "subject" | "keywords" | "creator", string>>;
+export type PdfRect = [number, number, number, number];
+export interface PdfBookmark { title: string; page: number; children?: PdfBookmark[] }
+export interface InspectedBookmark { title: string; page: number | null; children: InspectedBookmark[] }
+export type AnnotationEdit = { page: number } & (
+  | { type: "link"; index?: number; rect: PdfRect; url: string }
+  | { type: "note"; index?: number; rect: PdfRect; text: string }
+  | { type: "highlight" | "underline" | "strikeout" | "square"; index?: number; rect: PdfRect; text?: string }
+  | { type: "remove"; index: number }
+);
+export interface PdfInfo {
+  metadata: PdfMetadata;
+  bookmarks: InspectedBookmark[];
+  xmp: string | null;
+  attachments: string[];
+  pages: Array<{
+    images: Array<{ forms?: string[]; name: string; width: number; height: number }>;
+    annotations: Array<{ index: number; type: string; rect: PdfRect | null; url: string | null; text: string | null }>;
+  }>;
+}
+export interface PdfEdits {
+  /** Standard Helvetica, raw PDF coordinates at the text baseline, one-based pages. */
+  drawText?: readonly { page: number; x: number; y: number; size: number; text: string }[];
+  optimize?: boolean;
+  bookmarks?: PdfBookmark[];
+  xmp?: string;
+  replaceText?: readonly { page: number; find: string; replace: string; unique?: boolean;
+    box?: {x: number; y: number; width: number; height: number}; style?: object }[];
+  replaceImages?: readonly { page: number; forms?: string[]; name: string; data: Uint8Array }[];
+  metadata?: Partial<Record<keyof PdfMetadata, string | null>>;
+  annotations?: readonly AnnotationEdit[];
+  attachments?: readonly { name: string; data: Uint8Array | null }[];
+  /** Append a revision. All previous bytes remain recoverable. */
+  incremental?: boolean;
+  values?: FormValues;
+  flatten?: boolean;
+  marks?: readonly PdfMark[];
+  fonts?: HtmlOptions["fonts"];
+}
 export interface Renderer {
+  inspectPdf(pdf: Uint8Array): Promise<PdfInfo>;
+  extractAttachment(pdf: Uint8Array, name: string): Promise<Uint8Array>;
+  /** Read transferable field values, omitting signatures and push buttons. */
+  readForm(pdf: Uint8Array): Promise<FormValues>;
+  /** Fill, optionally flatten, then paint marks. Returns a new PDF. */
+  editPdf(pdf: Uint8Array, options: PdfEdits): Promise<Uint8Array>;
   inspectMergeInput(pdf: Uint8Array): Promise<MergeInputInfo>;
   mergePdfs(pdfs: readonly Uint8Array[]): Promise<Uint8Array>;
   assemblePages(pdfs: readonly Uint8Array[], selection: readonly { document: number; page: number; turns?: number }[]): Promise<Uint8Array>;

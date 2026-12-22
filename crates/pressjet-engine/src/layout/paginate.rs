@@ -1003,6 +1003,12 @@ fn has_internal_break(node: &Node) -> bool {
 /// Find a break in preceding prose or at the last row of a table.
 /// Only follow the trailing flow, never split a set of parallel cells.
 fn tail_boundary(node: &Node, room: f32) -> Option<f32> {
+    // LayoutNG fragmentation_utils.cc, TrySoftBreak and MovePastBreakpoint:
+    // a break inside an avoided block cannot outrank a later avoided boundary.
+    // Let the normal fit pass try the later break before moving a kept tail.
+    if node.style.chromium_pagination && node.keep_together {
+        return None;
+    }
     if room <= 0.0
         || !splits(node)
         || node.columns.is_some()
@@ -5765,6 +5771,41 @@ mod tests {
             let pages = checked_html_pages(&html);
             assert_eq!(pages[0], ["Previous"], "{title}: {pages:?}");
             assert_eq!(pages[1], ["Title", "Description"], "{title}");
+        }
+    }
+
+    #[test]
+    fn chromium_keeps_avoidance_when_tracing_through_a_wrapper() {
+        let html = include_str!("../../../../bench/fidelity/browser/avoid-section-tail.html")
+            .replacen("<section>", "<article style='break-after:avoid'><section>", 1)
+            .replacen("</section>", "</section></article>", 1);
+        let pages = html_pages_with_mode(&html, "chromium");
+        assert_eq!(pages[2][0], "B1");
+    }
+
+    #[test]
+    fn chromium_prefers_a_later_equally_avoided_break() {
+        for (body, expected) in [
+            (
+                include_str!("../../../../bench/fidelity/browser/avoid-sibling-chain.html"),
+                vec!["Intro", "Terms", "B0"],
+            ),
+            (
+                include_str!("../../../../bench/fidelity/browser/avoid-section-tail.html"),
+                vec!["Intro", "A0", "B1"],
+            ),
+            (
+                include_str!("../../../../bench/fidelity/browser/avoid-table-chain.html"),
+                vec!["Intro", "Terms", "B0"],
+            ),
+            (
+                include_str!("../../../../bench/fidelity/browser/avoid-nested-table.html"),
+                vec!["Intro", "A6"],
+            ),
+        ] {
+            let pages = html_pages_with_mode(body, "chromium");
+            assert_eq!(pages.iter().map(|page| page[0].as_str()).collect::<Vec<_>>(), expected);
+            assert_eq!(pages.iter().map(Vec::len).sum::<usize>(), 16);
         }
     }
 

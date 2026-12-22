@@ -1,0 +1,117 @@
+{
+  "sha256": "be5b4458365194cb6072d148acbed64d4bf6122b4bb3c5c4c8227324eda3ee97",
+  "fileBytes": 3908992,
+  "decodedBytes": 10456018,
+  "gzip9": 4111120,
+  "brotli11": 2874142,
+  "sections": [
+    {
+      "id": 1,
+      "offset": 11,
+      "length": 3841
+    },
+    {
+      "id": 2,
+      "offset": 3855,
+      "length": 333
+    },
+    {
+      "id": 3,
+      "offset": 4191,
+      "length": 7872
+    },
+    {
+      "id": 4,
+      "offset": 12065,
+      "length": 7
+    },
+    {
+      "id": 5,
+      "offset": 12074,
+      "length": 3
+    },
+    {
+      "id": 6,
+      "offset": 12079,
+      "length": 14
+    },
+    {
+      "id": 7,
+      "offset": 12095,
+      "length": 67
+    },
+    {
+      "id": 9,
+      "offset": 12165,
+      "length": 4012
+    },
+    {
+      "id": 12,
+      "offset": 16179,
+      "length": 1
+    },
+    {
+      "id": 10,
+      "offset": 16185,
+      "length": 8194229
+    },
+    {
+      "id": 11,
+      "offset": 8210419,
+      "length": 2245599
+    }
+  ],
+  "definedFunctions": 7593,
+  "largestFunctions": [
+    {
+      "index": 3318,
+      "offset": 3552836,
+      "bytes": 71606
+    },
+    {
+      "index": 7403,
+      "offset": 8004041,
+      "bytes": 63220
+    },
+    {
+      "index": 4062,
+      "offset": 4482027,
+      "bytes": 56001
+    },
+    {
+      "index": 1581,
+      "offset": 1739577,
+      "bytes": 49802
+    },
+    {
+      "index": 3703,
+      "offset": 4182427,
+      "bytes": 42312
+    },
+    {
+      "index": 5716,
+      "offset": 6363966,
+      "bytes": 37879
+    },
+    {
+      "index": 5513,
+      "offset": 6058882,
+      "bytes": 37429
+    },
+    {
+      "index": 4229,
+      "offset": 4860020,
+      "bytes": 37258
+    },
+    {
+      "index": 2402,
+      "offset": 2516581,
+      "bytes": 36739
+    },
+    {
+      "index": 2404,
+      "offset": 2553342,
+      "bytes": 36737
+    }
+  ]
+}

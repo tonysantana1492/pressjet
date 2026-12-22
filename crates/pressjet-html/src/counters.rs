@@ -74,8 +74,8 @@ impl Counters {
     pub(crate) fn collect(
         elements: &[Element],
         styles: &[Computed],
-        before: &[HashMap<String, Declared>],
-        after: &[HashMap<String, Declared>],
+        before: &[crate::css::Shared<Declared>],
+        after: &[crate::css::Shared<Declared>],
         budget: &mut StyleBudget,
         diagnostics: &mut Diagnostics,
     ) -> Self {

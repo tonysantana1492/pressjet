@@ -317,8 +317,12 @@ jobs:
           chmod +x pressjet
           python3 -m unittest bench/fidelity/test_browser_gate.py
           set -o pipefail
-          python3 bench/fidelity/browser_gate.py ./pressjet | tee "$RUNNER_TEMP/browser-gate.txt"
+          python3 bench/fidelity/browser_gate.py ./pressjet --compare-modes | tee "$RUNNER_TEMP/browser-gate.txt"
           cat "$RUNNER_TEMP/browser-gate.txt" >> "$GITHUB_STEP_SUMMARY"
+      - name: Measure two-worker RSS and throughput
+        run: |
+          set -o pipefail
+          python3 bench/fidelity/memory_gate.py ./pressjet | tee -a "$GITHUB_STEP_SUMMARY"
       - name: List the baseline commits named in golden.json
         id: baselines
         run: |

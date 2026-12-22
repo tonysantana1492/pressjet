@@ -106,7 +106,7 @@ where
             U: Glyph,
         {
             let (identifier, pdf_glyph) =
-                font_container.add_glyph(ColoredGlyph::new(g.glyph_id(), context_color));
+                font_container.add_glyph(ColoredGlyph::new(g.glyph_id(), context_color), &text[g.text_range()]);
             let pdf_font = font_container
                 .get_from_identifier_mut(identifier.clone())
                 .unwrap();
@@ -444,7 +444,7 @@ fn check_text_span_prop(
     do_text_span: &mut bool,
 ) {
     let (identifier, pdf_glyph) =
-        font_container.add_glyph(ColoredGlyph::new(glyph.glyph_id(), context_color));
+        font_container.add_glyph(ColoredGlyph::new(glyph.glyph_id(), context_color), &text[glyph.text_range()]);
     let pdf_font = font_container
         .get_from_identifier_mut(identifier.clone())
         .unwrap();

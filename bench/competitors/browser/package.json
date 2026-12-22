@@ -1,0 +1,16 @@
+{
+  "name": "pressjet-browser-comparison",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@pdf-lib/fontkit": "1.1.1",
+    "@react-pdf/renderer": "4.9.2",
+    "jspdf": "4.2.1",
+    "pdf-lib": "1.17.1",
+    "pdfmake": "0.3.16",
+    "playwright-core": "1.66.1",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "vite": "8.4.5"
+  }
+}

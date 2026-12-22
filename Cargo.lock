@@ -1742,6 +1742,7 @@ dependencies = [
  "pdf-writer",
  "png",
  "rustc-hash 2.1.3",
+ "sha2",
  "siphasher",
  "skrifa 0.42.1",
  "smallvec",
@@ -2555,7 +2556,7 @@ checksum = "925383efa346730478fb4838dbe9137d2a47675ad789c546d150a6e1dd4ab31c"
 
 [[package]]
 name = "pressjet"
-version = "0.2.3"
+version = "0.2.4"
 dependencies = [
  "pressjet-engine",
  "pressjet-html",
@@ -2564,7 +2565,7 @@ dependencies = [
 
 [[package]]
 name = "pressjet-engine"
-version = "0.2.3"
+version = "0.2.4"
 dependencies = [
  "barcoders",
  "base64 0.23.1",
@@ -2608,7 +2609,7 @@ dependencies = [
 
 [[package]]
 name = "pressjet-html"
-version = "0.2.3"
+version = "0.2.4"
 dependencies = [
  "base64 0.23.1",
  "csscolorparser",
@@ -2616,14 +2617,16 @@ dependencies = [
  "html5ever",
  "markup5ever_rcdom",
  "resvg",
+ "self_cell",
  "serde_json",
+ "sha2",
  "simplecss",
  "stacker",
 ]
 
 [[package]]
 name = "pressjet-pades"
-version = "0.2.3"
+version = "0.2.4"
 dependencies = [
  "base64 0.23.1",
  "cms",
@@ -2657,7 +2660,7 @@ dependencies = [
 
 [[package]]
 name = "pressjet-server"
-version = "0.2.3"
+version = "0.2.4"
 dependencies = [
  "axum",
  "base64 0.23.1",
@@ -2696,8 +2699,9 @@ dependencies = [
 
 [[package]]
 name = "pressjet-wasm"
-version = "0.2.3"
+version = "0.2.4"
 dependencies = [
+ "hypher",
  "pressjet-engine",
  "pressjet-html",
  "serde_json",

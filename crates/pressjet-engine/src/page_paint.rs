@@ -22,15 +22,25 @@ const END_OF_CONTENT: &str = "PressjetEndOfContent";
 /// bare page, but inside the wrapper's `q` it would restore that save and the page would draw
 /// differently from its preview.
 pub(crate) fn open_saves(document: &Document, page: ObjectId) -> Result<usize, PaintError> {
+    checked_content(document, page, MAX_CONTENT_BYTES).map(|(_, depth)| depth)
+}
+
+/// Collect the bytes once when the caller will also rewrite the content stream.
+pub(crate) fn checked_content(
+    document: &Document,
+    page: ObjectId,
+    limit: usize,
+) -> Result<(Vec<u8>, usize), PaintError> {
     let mut content = Vec::new();
     for id in document.get_page_contents(page) {
         let Ok(stream) = document.get_object(id).and_then(Object::as_stream) else { continue };
-        let remaining = MAX_CONTENT_BYTES.saturating_sub(content.len());
+        let remaining = limit.checked_sub(content.len()).ok_or(PaintError::Content)?;
         let data =
             stream.decompressed_content_with_limit(remaining).map_err(|_| PaintError::Content)?;
         content.extend(data);
         content.push(b'\n');
     }
+    let end = content.len();
     content.extend_from_slice(END_OF_CONTENT.as_bytes());
     content.push(b'\n');
     let mut depth = 0usize;
@@ -50,7 +60,8 @@ pub(crate) fn open_saves(document: &Document, page: ObjectId) -> Result<usize, P
     if last.as_deref() != Some(END_OF_CONTENT) {
         return Err(PaintError::Content);
     }
-    Ok(depth)
+    content.truncate(end);
+    Ok((content, depth))
 }
 
 /// One XObject to draw: the form itself (a reference or an inline stream), the matrix that maps

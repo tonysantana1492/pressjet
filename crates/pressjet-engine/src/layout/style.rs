@@ -356,8 +356,21 @@ pub const TOP_RIGHT: usize = 1;
 pub const BOTTOM_RIGHT: usize = 2;
 pub const BOTTOM_LEFT: usize = 3;
 
-/// The height of a line of text.
+/// Interval between preserved tab stops.
 #[derive(Clone, Copy, Debug, PartialEq)]
+pub enum TabSize {
+    Spaces(f32),
+    Points(f32),
+}
+
+impl Default for TabSize {
+    fn default() -> Self {
+        Self::Spaces(8.)
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+/// The height of a line of text.
 pub enum LineHeight {
     /// Reset an inherited height to the natural metrics of the chosen face.
     Normal,
@@ -446,6 +459,7 @@ pub struct Style {
     /// across its inline children.
     pub decoration: Option<Decoration>,
     pub letter_spacing: Option<f32>,
+    pub tab_size: Option<TabSize>,
     /// A multiple of the font size or a height in points. A multiple is inherited as a multiple,
     /// as in CSS, so each text resolves it against its own font size.
     pub line_height: Option<LineHeight>,
@@ -558,6 +572,7 @@ impl Default for Style {
             italic: None,
             decoration: None,
             letter_spacing: None,
+            tab_size: None,
             line_height: None,
             text_align: None,
             text_wrap: None,
@@ -915,6 +930,13 @@ impl Style {
 
                 self.decoration = Some(lines);
             }
+            "tabSize" => {
+                self.tab_size = if value.is_number() {
+                    number(value).filter(|v| (0.0..=100000.).contains(v)).map(TabSize::Spaces)
+                } else {
+                    points(value, container).filter(|v| *v >= 0.).map(TabSize::Points)
+                }
+            }
             "letterSpacing" => self.letter_spacing = points(value, container),
             "lineHeight" => self.line_height = line_height(value, container),
             "textAlign" => {
@@ -1225,6 +1247,7 @@ impl Style {
         self.font_weight = self.font_weight.or(parent.font_weight);
         self.italic = self.italic.or(parent.italic);
         self.decoration = self.decoration.or(parent.decoration);
+        self.tab_size = self.tab_size.or(parent.tab_size);
         self.letter_spacing = self.letter_spacing.or(parent.letter_spacing);
         self.line_height = self.line_height.or(parent.line_height);
         self.text_align = self.text_align.or(parent.text_align);

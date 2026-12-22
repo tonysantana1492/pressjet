@@ -314,6 +314,15 @@ pub fn export_form_values(pdf: &[u8], limits: &Limits) -> Result<Value> {
 /// Applies a partial version-1 value map. Every requested change must be valid before any
 /// bytes can be returned. Current and reset values are independent.
 pub fn import_form_values(pdf: &[u8], values: &Value, limits: &Limits) -> Result<Vec<u8>> {
+    import_values(pdf, values, limits, false)
+}
+
+/// Fill and flatten in the same document, without an intermediate PDF round trip.
+pub fn fill_and_flatten_form(pdf: &[u8], values: &Value, limits: &Limits) -> Result<Vec<u8>> {
+    import_values(pdf, values, limits, true)
+}
+
+fn import_values(pdf: &[u8], values: &Value, limits: &Limits, flatten: bool) -> Result<Vec<u8>> {
     let values = values
         .as_object()
         .filter(|body| body.len() == 2 && body.get("version") == Some(&json!(1)))
@@ -344,6 +353,9 @@ pub fn import_form_values(pdf: &[u8], values: &Value, limits: &Limits) -> Result
             _ => fill_variable(&mut document, field, id, value, &form)?,
         }
         changed = true;
+    }
+    if flatten {
+        return crate::form_flatten::flatten_loaded(document, pdf, limits, false);
     }
     if !changed {
         return if pdf.len() <= limits.maximum_response_bytes {
@@ -487,10 +499,20 @@ fn fill_variable(
     };
     for &id in &field.widgets {
         let widget = document.get_dictionary(id).map_err(|_| FormError::InvalidForm)?.clone();
-        let resources = optional(document, form, b"DR")?
-            .and_then(|value| value.as_dict().ok())
-            .ok_or(FormError::UnsupportedForm)?
-            .clone();
+        // Some writers store the font only on the widget's existing normal
+        // appearance. Never substitute a font for a broken explicit DR.
+        let resources = match optional(document, form, b"DR")? {
+            Some(resources) => resources.as_dict().map_err(|_| FormError::InvalidForm)?,
+            None => {
+                let appearance = normal(document, &widget)?
+                    .as_stream()
+                    .map_err(|_| FormError::UnsupportedForm)?;
+                optional(document, &appearance.dict, b"Resources")?
+                    .and_then(|value| value.as_dict().ok())
+                    .ok_or(FormError::UnsupportedForm)?
+            }
+        }
+        .clone();
         crate::layout::form_appearance::refresh_appearance(
             document,
             id,
@@ -535,6 +557,25 @@ mod tests {
             ]
         }] });
         crate::generate(Some(&layout), None, &Limits::default()).unwrap()
+    }
+
+    #[test]
+    fn fills_using_widget_resources_and_a_color_before_the_font() {
+        let limits = Limits::default();
+        let mut doc = load(&input(json!({})), &limits, true).unwrap();
+        let form = doc.catalog().unwrap().get(b"AcroForm").unwrap().as_reference().unwrap();
+        let form = doc.get_dictionary_mut(form).unwrap();
+        form.remove(b"DR");
+        let id = form.get(b"Fields").unwrap().as_array().unwrap()[0].as_reference().unwrap();
+        doc.get_dictionary_mut(id)
+            .unwrap()
+            .set("DA", Object::string_literal("0 0 0 rg\n/Helvetica 12 Tf"));
+        let pdf = save(doc, &limits).unwrap();
+        let update = json!({"version":1,"values":{"child":"Revisado"}});
+        let edited = import_form_values(&pdf, &update, &limits).unwrap();
+        assert_eq!(export_form_values(&edited, &limits).unwrap(), update);
+        let flat = fill_and_flatten_form(&pdf, &update, &limits).unwrap();
+        assert!(super::form(&load(&flat, &limits, false).unwrap()).unwrap().is_none());
     }
 
     #[test]

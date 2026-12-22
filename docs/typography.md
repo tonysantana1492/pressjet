@@ -80,10 +80,14 @@ DejaVu Sans. Test representative text with the real fonts for each language and 
   Browser and edge callers supply the supported resource fields with the render request.
 - The native engine reads [OpenType OS/2 fsType](https://learn.microsoft.com/en-us/typography/opentype/spec/os2#fstype).
   It ignores reserved bit zero and refuses Restricted License embedding (`0x0002`).
-  For conflicting permissions it uses the least restrictive one. The PDF writer subsets
-  outlines, so it also refuses no-subsetting and bitmap-only faces from OS/2 version 2
-  onward. A refusal names the face and flag value. Confirm that the font license allows
-  your use, redistribution, embedding and subsetting before deploying it.
+  For conflicting permissions it uses the least restrictive one. From OS/2 version 2
+  onward, bitmap-only fonts are refused. When subsetting is prohibited (`0x0100`),
+  the workspace PDF writer embeds the complete static TrueType program. The
+  `full_font_embedding` information entry gives the face and compressed program
+  size in bytes. A process caches at most 32 programs in 2 MiB by SHA-256.
+  Writers without full embedding support, variable fonts and CFF outlines
+  still reject that flag. Check the license for the intended use, including
+  preview and print restrictions (`0x0004`) versus editable embedding (`0x0008`).
 
 [Resource formats and examples](guides/resources.md) · [Font admission and tests](../crates/pressjet-engine/src/fonts.rs) ·
 [Deployment font loader](../crates/pressjet-server/src/fonts.rs) · [Bundled font notices](../crates/pressjet-engine/fonts)
@@ -101,3 +105,12 @@ pagination. These checks cover implementation equivalence and bounds for their f
 [Cache and plan tests](../crates/pressjet-engine/src/fonts.rs) ·
 [Shared layout text](../crates/pressjet-engine/src/layout/tree.rs) ·
 [Pagination](../crates/pressjet-engine/src/layout/paginate.rs)
+
+## Searching and copying shaped text
+
+A glyph can represent more than one source spelling. The workspace TrueType
+writer assigns separate PDF character codes to distinct spellings of the same
+outline. For example, the ligature character `ﬁ` and the two letters `fi`
+can share an outline and still have different ToUnicode entries. Extraction
+software may apply compatibility normalization independently. Compare the
+raw extracted characters before normalizing symbols or ligatures.

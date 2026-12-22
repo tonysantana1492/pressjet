@@ -88,7 +88,7 @@ where they are otherwise 60, the tallest column that share leaves. The HTML comp
   the first line is broken and drawn in it, and the rest of the text after it as before.
 - **`text`** children are strings, or nested `text` nodes that act as spans with their own style
   (bold words in a sentence). Text inherits `color`, `fontFamily`, `fontSize`, `fontWeight`,
-  `letterSpacing`, `lineHeight`, `textAlign`, `textWrap`, `hyphens`, `fontFeatureSettings`,
+  `tabSize`, `letterSpacing`, `lineHeight`, `textAlign`, `textWrap`, `hyphens`, `fontFeatureSettings`,
   `fontVariantNumeric`, `opacity`, `visibility`, `overflowWrap`, `whiteSpace`, `wordSpacing`, `wordBreak` and
   `textIndent` from its ancestors. `textIndent` moves a text's first line in by a length or a
   percentage of the text's width, or out when negative. `baselineShift` raises a nested text
@@ -423,6 +423,7 @@ gradient header, a blurred shadow and an SVG logo with a gradient fill.
 
 **Text.** `fontFamily`, `fontSize`, `fontWeight` (100–900 or `normal`, `bold`, `semibold` …),
 `fontStyle` (`normal`, `italic`), `textDecoration` (`underline`, `line-through`), `color`,
+`tabSize` (a number of spaces, default 8, or a length such as `"24pt"`),
 `letterSpacing`, `lineHeight` (a bare number or a percentage is a multiple of the font size and is
 inherited as a multiple, as in CSS; a length such as `14pt` is absolute; the extra height is
 shared above and below the glyphs), `textAlign` (`left`, `right`, `center`, `justify`),

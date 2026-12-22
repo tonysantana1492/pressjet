@@ -12,13 +12,71 @@ crate-type = ["cdylib"]
 
 [features]
 default = ["document-rendering"]
-document-rendering = ["dep:pressjet-html"]
-visual-redaction = []
+document-rendering = ["dep:pressjet-html", "dep:pressjet-engine", "dep:serde_json"]
+editor = ["dep:pressjet-engine", "dep:serde_json"]
+visual-redaction = ["dep:pressjet-engine", "dep:serde_json"]
+patterns = ["dep:hypher", "hypher/full"]
+patterns-common = [
+    "dep:hypher",
+    "hypher/english",
+    "hypher/french",
+    "hypher/spanish",
+    "hypher/portuguese",
+    "hypher/italian",
+]
+patterns-other = [
+    "dep:hypher",
+    "hypher/afrikaans",
+    "hypher/albanian",
+    "hypher/assamese",
+    "hypher/bengali",
+    "hypher/belarusian",
+    "hypher/bulgarian",
+    "hypher/catalan",
+    "hypher/croatian",
+    "hypher/czech",
+    "hypher/danish",
+    "hypher/dutch",
+    "hypher/estonian",
+    "hypher/finnish",
+    "hypher/galician",
+    "hypher/georgian",
+    "hypher/german",
+    "hypher/greek",
+    "hypher/gujarati",
+    "hypher/hindi",
+    "hypher/hungarian",
+    "hypher/icelandic",
+    "hypher/kannada",
+    "hypher/kurmanji",
+    "hypher/latin",
+    "hypher/lithuanian",
+    "hypher/malayalam",
+    "hypher/marathi",
+    "hypher/mongolian",
+    "hypher/norwegian",
+    "hypher/oriya",
+    "hypher/panjabi",
+    "hypher/polish",
+    "hypher/russian",
+    "hypher/sanskrit",
+    "hypher/serbian",
+    "hypher/slovak",
+    "hypher/slovenian",
+    "hypher/swedish",
+    "hypher/tamil",
+    "hypher/telugu",
+    "hypher/turkish",
+    "hypher/turkmen",
+    "hypher/ukrainian",
+]
+compact = ["document-rendering", "pressjet-engine/wasm-font-assets"]
 
 [dependencies]
-pressjet-engine.workspace = true
+hypher = { version = "0.1", default-features = false, features = ["alloc"], optional = true }
+pressjet-engine = { workspace = true, optional = true }
 pressjet-html = { workspace = true, optional = true }
-serde_json.workspace = true
+serde_json = { workspace = true, optional = true }
 
 [lints]
 workspace = true

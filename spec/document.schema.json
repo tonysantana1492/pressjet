@@ -299,6 +299,10 @@
           ],
           "description": "italic selects the family's italic face, or slants the upright one when it has none."
         },
+        "tabSize": {
+          "description": "A number of spaces (default 8) or a length for preserved tab stops.",
+          "$ref": "#/$defs/length"
+        },
         "letterSpacing": {
           "$ref": "#/$defs/length"
         },

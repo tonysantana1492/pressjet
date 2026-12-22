@@ -308,6 +308,17 @@ fn server_timing_is_sent_only_when_enabled() {
 }
 
 #[test]
+fn covered_text_reaches_both_html_diagnostics() {
+    let server = Server::start(&[]);
+    let body = json!({"version":1,"html":"<style>body{margin:0}</style><div style='height:40px'>Hidden</div><div style='position:absolute;top:0;left:0;width:200px;height:50px;background:white'></div>"});
+    let check: Value = serde_json::from_slice(&server.post("/v1/check", &body).body).unwrap();
+    assert_eq!(check["ok"], false);
+    assert_eq!(check["diagnostics"][0]["code"], "covered_glyph");
+    let pdf = server.post("/v1/html", &body);
+    assert_eq!(pdf.header("x-pressjet-layout"), "error");
+}
+
+#[test]
 fn html_surfaces_layout_errors_even_on_cache_hits() {
     let server = Server::start(&[]);
     let body = json!({"version": 1, "html": "<div style='width:2000pt'>Wide</div>"});

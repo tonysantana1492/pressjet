@@ -36,6 +36,9 @@ pub struct Spooled {
 }
 
 impl Spool {
+    pub fn directory(&self) -> &Path {
+        &self.directory
+    }
     /// Makes a directory only this process may read, under `base`. Bodies of `threshold` bytes
     /// or more are spooled there.
     pub fn create(base: &Path, threshold: usize) -> io::Result<Spool> {

@@ -18,7 +18,14 @@
 //! `pressjet_abi_version()` returns 4 for the renderer and 5 for the visual redaction reactor. Modules built before the inspect flag lack the
 //! export and read any non-zero flags as HTML, so a host asks for an inspection only when it is
 //! there.
+#[cfg(any(
+    all(feature = "document-rendering", not(feature = "compact")),
+    feature = "visual-redaction",
+    feature = "editor"
+))]
 mod packet;
+#[cfg(any(feature = "patterns", feature = "patterns-common", feature = "patterns-other"))]
+mod patterns;
 #[cfg(feature = "document-rendering")]
 mod render;
 
@@ -34,8 +41,10 @@ const INSPECT: u32 = 2;
 #[allow(unsafe_code)]
 #[unsafe(no_mangle)]
 pub extern "C" fn pressjet_render(flags: u32) -> u32 {
-    let result = if flags & !(HTML | INSPECT) == 0 {
-        render::render(flags & HTML != 0, flags & INSPECT != 0)
+    let result = if cfg!(feature = "compact") && flags & INSPECT != 0 {
+        Err("Inspection requires the full engine".into())
+    } else if flags & !(HTML | INSPECT) == 0 {
+        render::render(flags & HTML != 0, !cfg!(feature = "compact") && flags & INSPECT != 0)
     } else {
         Err(format!("Unknown render flags {flags:#x}").into())
     };
@@ -43,6 +52,7 @@ pub extern "C" fn pressjet_render(flags: u32) -> u32 {
     response_status(result)
 }
 
+#[cfg(any(feature = "document-rendering", feature = "visual-redaction", feature = "editor"))]
 fn response_status(result: Result<(), Box<dyn std::error::Error>>) -> u32 {
     match result {
         Ok(()) => 0,
@@ -55,7 +65,7 @@ fn response_status(result: Result<(), Box<dyn std::error::Error>>) -> u32 {
 }
 
 /// Preflight the PDF from stdin. Writes page count and form presence as JSON.
-#[cfg(feature = "document-rendering")]
+#[cfg(all(feature = "document-rendering", not(feature = "compact")))]
 #[allow(unsafe_code)]
 #[unsafe(no_mangle)]
 pub extern "C" fn pressjet_merge_preflight() -> u32 {
@@ -63,7 +73,7 @@ pub extern "C" fn pressjet_merge_preflight() -> u32 {
 }
 
 /// Merge length-prefixed PDFs from stdin and write the merged PDF to stdout.
-#[cfg(feature = "document-rendering")]
+#[cfg(all(feature = "document-rendering", not(feature = "compact")))]
 #[allow(unsafe_code)]
 #[unsafe(no_mangle)]
 pub extern "C" fn pressjet_merge() -> u32 {
@@ -71,7 +81,7 @@ pub extern "C" fn pressjet_merge() -> u32 {
 }
 
 /// Assemble individual page occurrences from a length-prefixed packet.
-#[cfg(feature = "document-rendering")]
+#[cfg(all(feature = "document-rendering", not(feature = "compact")))]
 #[allow(unsafe_code)]
 #[unsafe(no_mangle)]
 pub extern "C" fn pressjet_assemble_pages() -> u32 {
@@ -91,4 +101,28 @@ pub extern "C" fn pressjet_visual_redaction() -> u32 {
 #[unsafe(no_mangle)]
 pub extern "C" fn pressjet_abi_version() -> u32 {
     if cfg!(feature = "visual-redaction") { 5 } else { 4 }
+}
+
+/// Return the transferable fields of an existing AcroForm as a JSON object.
+#[cfg(any(feature = "editor", all(feature = "document-rendering", not(feature = "compact"))))]
+#[allow(unsafe_code)]
+#[unsafe(no_mangle)]
+pub extern "C" fn pressjet_read_form() -> u32 {
+    response_status(packet::read_form())
+}
+
+/// Apply a batch of edits to an existing PDF.
+#[cfg(any(feature = "editor", all(feature = "document-rendering", not(feature = "compact"))))]
+#[allow(unsafe_code)]
+#[unsafe(no_mangle)]
+pub extern "C" fn pressjet_edit_pdf(stamp_len: u32) -> u32 {
+    response_status(packet::edit(stamp_len as usize))
+}
+
+/// Read page resources, fetch an attachment or prepare a mark layout.
+#[cfg(any(feature = "editor", all(feature = "document-rendering", not(feature = "compact"))))]
+#[allow(unsafe_code)]
+#[unsafe(no_mangle)]
+pub extern "C" fn pressjet_pdf_query(kind: u32) -> u32 {
+    response_status(packet::query(kind))
 }

@@ -25,6 +25,8 @@ markup5ever_rcdom = "0.40"
 resvg = { version = "0.51", default-features = false }
 serde_json.workspace = true
 simplecss = "0.2"
+sha2.workspace = true
+self_cell = "1.3"
 
 # WebAssembly has a fixed stack that a growth library cannot measure; see build.rs.
 [target.'cfg(not(target_family = "wasm"))'.dependencies]

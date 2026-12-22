@@ -204,6 +204,7 @@ Every successful response says how it was produced in `x-pressjet-served`: `rend
 (an identical request was rendering at the same moment and its result answered both) or `cache`.
 Benchmarks should send distinct requests and verify this header to measure rendering.
 With `PRESSJET_SERVER_TIMING=1`, fresh renders also include `Server-Timing`.
+For resolved resources, `resource-cache;desc="3 hits"` counts reused URLs, including cached failures.
 The `queue` duration covers admission to the job pool through acquiring a worker
 slot. The `render` duration covers wall time holding that slot, including worker
 communication and any reference service call. Both are in milliseconds.
@@ -235,13 +236,42 @@ When a mixed workload needs a latency target, `PRESSJET_SHORT_JOB_WAIT_MS` lets 
   loads. A worker may grow up to `PRESSJET_WORKER_HEAP_MB`. The warm service measured about
   6–16 MiB on the [invoice benchmark](../bench/competitors/README.md), including charged file
   cache.
+- Resource expansion for HTML and checks has one slot per worker plus one
+  waiting job. While waiting for a slot the admitted request keeps its original
+  bytes. The body timeout bounds this wait. An exhausted wait returns HTTP 503.
+- Workers reuse parsed author rules by credential and digest of the rewritten
+  CSS. Each thread keeps up to 16 sheets with a combined estimated cost of
+  2 MiB. Parsing of at-rules and selector rewriting still run for each document.
+  Each process keeps up to 32 decoded WOFF or WOFF2 programs within 8 MiB,
+  scoped by credential. The decoded size still counts against each request.
+  On Linux, pools with multiple workers and spooling enabled also share
+  immutable decoded programs through read-only mappings in a private
+  directory under `/dev/shm`. The shared directory holds at most 32 published
+  files and 8 MiB, plus one temporary file during publication. Existing
+  mappings survive eviction until their faces are released. Without shared
+  storage the process cache still works. A normal pool shutdown removes the
+  directory. An abrupt kill can leave files until the shared volume is cleared.
+  License checks run on hits too.
+- For JSON HTML renders, resolved font binaries travel separately to the
+  worker. Only selected faces need base64 in the compiled document. Request
+  limits still include the equivalent base64 size. Repeated declarations and
+  inline styles share storage within a document while retaining the full
+  per-element style budget. Structural selector matches use a bit per predicate.
+- On glibc, a worker with at least 4 MiB free in its main arena after a
+  large job asks the allocator to release unused pages even during a burst.
+  Resident memory includes mapped code and fonts in each worker.
+- After a render on Linux the HTTP service checks the pool every 12 seconds.
+  A full interval without completions, queued jobs or active workers at the
+  check releases idle workers. The next uncached request pays startup cost
+  and rebuilds worker caches. Registered assets and the HTTP response cache
+  stay in the server process.
 - A worker keeps some of the memory a large document used after the job ends.
   Dynamically linked glibc workers on Linux return free heap pages after
   100 ms of inactivity following a request of at least 128 KiB or a streamed
   or spooled request. They send the response first. New work interrupts the
   wait immediately. This preserves reusable allocations during bursts.
-  The default
-  `PRESSJET_WORKER_RECYCLE_RSS_MIB=96` replaces only workers left that large. A replaced worker's
+  During a burst the default
+  `PRESSJET_WORKER_RECYCLE_RSS_MIB=96` replaces workers left that large. A replaced worker's
   caches of request fonts and decoded images go with it, and those caches count toward its resident
   memory, so heavy use of large request fonts or images can by itself bring a worker to the
   threshold and have it replaced.

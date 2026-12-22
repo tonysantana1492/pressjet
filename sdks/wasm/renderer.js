@@ -1,4 +1,7 @@
-import { File, OpenFile, WASI } from "@bjorn3/browser_wasi_shim";
+import { WasiHost } from "./wasi-host.js";
+import { ReactorIO } from "./reactor-io.js";
+
+const Host = typeof PRESSJET_REACTOR !== "undefined" && PRESSJET_REACTOR ? ReactorIO : WasiHost;
 
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
@@ -28,29 +31,38 @@ export function inspectionPointer(inspection, id) {
 }
 
 /** Pass an imported WebAssembly.Module on edge runtimes that restrict dynamic compilation. */
-export function createRenderer(module, { maxInputBytes = maxBytes } = {}) {
+export function createRenderer(module, { maxInputBytes = maxBytes, renderStamp } = {}, fontHost) {
   if (!Number.isInteger(maxInputBytes) || maxInputBytes < 1 || maxInputBytes > maxBytes) {
     throw new RangeError("maxInputBytes must be between 1 and 4194304");
   }
   if (!(module instanceof WebAssembly.Module)) throw new TypeError("Expected a compiled WebAssembly.Module");
   const exports = WebAssembly.Module.exports(module).map(({ name }) => name);
   const canRender = exports.includes("pressjet_render");
-  const reusable = canRender || exports.includes("pressjet_visual_redaction");
+  const reusable = canRender || exports.includes("pressjet_edit_pdf") || exports.includes("pressjet_visual_redaction");
   // Reactors built before the inspect flag lack this export and read any non-zero flags as HTML.
   const inspectable = canRender && exports.includes("pressjet_abi_version");
   let current;
+  // Only the compact host calls this hook, serialized between print jobs.
+  // Keep the compiled module. Wasm linear memory can only shrink by
+  // letting go of the instance that owns it.
+  if (fontHost) fontHost.releaseMemory = async () => {
+    const guest = current;
+    current = undefined;
+    return guest ? (await guest).instance.exports.memory.buffer.byteLength : 0;
+  };
 
   async function instantiate() {
-    const wasi = new WASI([], [], []);
-    const instance = await WebAssembly.instantiate(module, { wasi_snapshot_preview1: wasi.wasiImport });
+    const wasi = new Host();
+    const imports = { wasi_snapshot_preview1: wasi.wasiImport };
+    if (fontHost) imports.pressjet = fontHost.imports(() => instance.exports.memory);
+    const instance = fontHost?.instantiate
+      ? await fontHost.instantiate(module, imports)
+      : await WebAssembly.instantiate(module, imports);
     if (reusable) wasi.initialize(instance);
     return { wasi, instance };
   }
 
   async function invoke(mode, input, run) {
-    const output = new File([]);
-    const errors = new File([]);
-    const files = [new OpenFile(new File(input)), new OpenFile(output), new OpenFile(errors)];
     // Retain compatibility with earlier single-use command modules.
     let pending;
     let guest;
@@ -66,22 +78,24 @@ export function createRenderer(module, { maxInputBytes = maxBytes } = {}) {
     } while (reusable && current !== pending);
 
     const { wasi, instance } = guest;
-    wasi.fds = files;
-    wasi.args = ["pressjet", mode];
+    wasi.attach(input, mode, instance);
     try {
       // Synchronous until all request descriptors are detached, including on exceptions.
-      const status = run(wasi, instance);
-      const detail = decoder.decode(errors.data).trim();
+      // Only the compact host may suspend. It serializes calls while the
+      // WASI descriptors are attached, including across a font download.
+      const result = run(wasi, instance);
+      const status = fontHost ? await result : result;
+      const detail = decoder.decode(wasi.stderr).trim();
       if (status !== 0) {
         const fallback = mode === "html" || mode === "generate" ? "Pressjet render failed" : "Pressjet operation failed";
         throw new Error(detail || fallback);
       }
-      return { bytes: output.data, detail };
+      return { bytes: wasi.stdout, detail };
     } catch (error) {
       if (current === pending) current = undefined;
       throw error;
     } finally {
-      wasi.fds = [];
+      wasi.detach();
       if (current === pending && instance.exports.memory.buffer.byteLength > maxIdleBytes) current = undefined;
     }
   }
@@ -93,7 +107,8 @@ export function createRenderer(module, { maxInputBytes = maxBytes } = {}) {
     // Flags: bit 0 an HTML request, bit 1 inspect the render.
     const flags = (mode === "html" ? 1 : 0) | (inspect ? 2 : 0);
     const { bytes: pdf, detail } = await invoke(mode, input, (wasi, instance) =>
-      reusable ? instance.exports.pressjet_render(flags) : wasi.start(instance));
+      fontHost ? fontHost.render(instance, flags)
+        : reusable ? instance.exports.pressjet_render(flags) : wasi.start(instance));
     if (!inspect) return { pdf, diagnostics: detail ? JSON.parse(detail) : [] };
     const report = detail ? JSON.parse(detail) : null;
     const isObject = (value) => typeof value === "object" && value !== null && !Array.isArray(value);
@@ -142,7 +157,91 @@ export function createRenderer(module, { maxInputBytes = maxBytes } = {}) {
     return packet;
   }
 
+  function editRequest(options) {
+    let binary = 0;
+    const bytes = encoder.encode(JSON.stringify(options, function (key, value) {
+      // Node Buffers call toJSON before the replacer runs.
+      if (this[key] instanceof Uint8Array) value = this[key];
+      if (!(value instanceof Uint8Array)) return value;
+      binary += value.length;
+      if (binary > maxInputBytes) throw new RangeError("Edit options exceed maxInputBytes");
+      let raw = "";
+      for (let i = 0; i < value.length; i += 16384) {
+        raw += String.fromCharCode(...value.subarray(i, i + 16384));
+      }
+      return btoa(raw);
+    }));
+    if (bytes.length > maxInputBytes) throw new RangeError("Edit options exceed maxInputBytes");
+    return bytes;
+  }
+
+  function editPacket(pdf, request, stamp) {
+    pdfBytes(pdf);
+    // Read the PDF as a separate span. No second input-sized staging array.
+    const prefix = new Uint8Array(4 + request.length);
+    new DataView(prefix.buffer).setUint32(0, request.length, true);
+    prefix.set(request, 4);
+    return stamp ? [prefix, pdf, stamp] : [prefix, pdf];
+  }
+
+  async function query(pdf, kind, options) {
+    if (!exports.includes("pressjet_pdf_query")) throw new Error("This engine does not support PDF inspection");
+    const packet = editPacket(pdf, editRequest(options));
+    const { bytes } = await invoke("pdf-query", packet, (_, instance) => instance.exports.pressjet_pdf_query(kind));
+    return kind === 1 ? bytes : JSON.parse(decoder.decode(bytes));
+  }
+
+  // The print-only build removes these bindings along with the guest exports.
+  const editing = typeof PRESSJET_PRINT_ONLY !== "undefined" && PRESSJET_PRINT_ONLY ? {} : {
+    inspectPdf: pdf => query(pdf, 0, null),
+    extractAttachment(pdf, name) {
+      if (typeof name !== "string" || !name) throw new TypeError("Expected an attachment name");
+      return query(pdf, 1, name);
+    },
+    async readForm(pdf) {
+      if (!exports.includes("pressjet_read_form")) throw new Error("This engine module does not support reading form values");
+      pdfBytes(pdf);
+      const { bytes } = await invoke("read-form", pdf, (_, instance) => instance.exports.pressjet_read_form());
+      return JSON.parse(decoder.decode(bytes));
+    },
+    async editPdf(pdf, options) {
+      if (!exports.includes("pressjet_edit_pdf")) throw new Error("This engine module does not support editing existing PDFs");
+      pdfBytes(pdf);
+      if (!options || typeof options !== "object" || Array.isArray(options)) throw new TypeError("Expected PDF edit options");
+      // Remove the original text before painting replacements, including
+      // when the new string contains the search string.
+      if (Array.isArray(options.replaceText) && options.replaceText.some(r => r?.box)) {
+        if (options.incremental) throw new Error("Box replacements require a full rewrite");
+        const marks = [...(options.marks ?? [])];
+        const replaceText = options.replaceText.map(r => {
+          if (!r.box) return r;
+          const {box, style, replace, ...source} = r;
+          if (typeof replace !== "string" || !replace.trim()) throw new Error("Expected replacement text");
+          marks.push({...box,pages:[source.page],content:{
+            type:"text",properties:{style:style ?? {}},children:[replace]
+          }});
+          return {...source, replace:"", unique:true};
+        });
+        const stripped = await editing.editPdf(pdf,{replaceText});
+        const {replaceText: _, ...rest} = options;
+        return editing.editPdf(stripped,{...rest, marks});
+      }
+      const request = editRequest(options);
+      let stamp;
+      if (!canRender && options.marks) {
+        if (!renderStamp) throw new Error("Missing print renderer for marks");
+        const layout = await query(pdf, 2, options.marks);
+        stamp = (await renderStamp(layout, { fonts: options.fonts })).pdf;
+      }
+      const packet = editPacket(pdf, request, stamp);
+      const { bytes } = await invoke("edit-pdf", packet, (_, instance) => instance.exports.pressjet_edit_pdf(stamp?.length ?? 0));
+      return bytes;
+    },
+  };
+
+  if (typeof PRESSJET_EDITOR_ONLY !== "undefined" && PRESSJET_EDITOR_ONLY) return editing;
   return {
+    ...editing,
     async inspectMergeInput(pdf) {
       const name = "pressjet_merge_preflight";
       requireMergeExport(name);
@@ -195,7 +294,7 @@ export function createRenderer(module, { maxInputBytes = maxBytes } = {}) {
     },
     async renderDocument(layout, options) {
       const { inspect, fields } = inspection(options ?? {});
-      return render("generate", { ...fields, version: 1, layout }, inspect);
+      return render("generate", { ...fields, version: 1, layout, fonts: options?.fonts }, inspect);
     },
     async renderHtml(html, options) {
       // `compile` refuses keys it does not know, so the inspection options stay out of the request.

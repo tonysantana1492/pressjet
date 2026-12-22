@@ -484,7 +484,9 @@ up room by how much wider than its longest word it is when it does not. A stated
 the cell's `columnWidth`, its padding and border added unless `box-sizing: border-box`: the
 column keeps it while columns without one take the room left over or give up room first, and
 content that cannot be narrower, such as a nested table with a set width, widens it. Without a width, the table is as wide as its content
-up to the room it has. A word wider than the table overflows it, and the page shrinks to fit.
+up to the room it has. This also applies to nested tables and to `table-layout: fixed`
+when the table width is automatic. A table with `width: 100%` fills the available width.
+A word wider than the table overflows it, and the page shrinks to fit.
 A table with `rowspan` is sized so too, and its columns line up in every row, also when some
 columns have a stated width; only the part of a table beside a float, which Chromium moves
 below it, has other columns than the part under the float. Rows joined by a `rowspan` stay
@@ -789,8 +791,12 @@ Tiling and multiple layers are unsupported. Limits include 2 MiB and three
 seconds per download, four redirects, eight nested imports, 64 loads and
 eight seconds per document. The expanded request must fit the request
 budget. The separate remote cache keeps content by digest and reuses URL
-entries for 60 seconds within the same key scope. This includes HTTP
-404 and 410 responses. Connections are reused within a document. Linked
+entries for 60 seconds within the same key scope. HTTP 403, 404 and 410
+failures are cached for up to 60 seconds. Age and Cache-Control can shorten
+this interval. Private, no-cache and no-store responses are excluded.
+Individual download timeouts are cached for 30 seconds. Independent images
+and fonts load in groups of up to three after resolving stylesheets.
+Connections are reused within a document. Linked
 stylesheets can skip background images that require absent classes and
 font families absent from the style declarations. The resolver examines
 up to 256 URL references across expanded linked stylesheets.
@@ -812,8 +818,12 @@ including its 128 KiB limit and self-contained references.
 
 ### Missing resources
 
-Set `onMissingResource` to `"browser"` to keep a missing image's specified
-width and height and print its alt text, or `"omit"` to drop the image.
+Set `onMissingResource` to `"browser"` for an image placeholder. A nonempty
+`alt` supplies the text. If `alt` is absent the renderer can use `title`,
+while `alt=""` suppresses the fallback. A single declared height may still
+apply to an image with no `src` and no label. An empty `src` with only a
+height collapses to its fallback content. The 16 px icon is a vector
+approximation. Use `"omit"` to remove the missing image and its box.
 Both modes skip unavailable downloads and registry misses. They preserve
 size limits and font embedding checks. Use `"error"` to refuse missing
 resources. Without this option missing images fail and unattached
@@ -888,3 +898,30 @@ SSIM of 0.9543.
 The corpus covers these cases only. Larger production
 templates, remote resource latency and browser-specific control styling
 need separate validation.
+
+## Visible text in tables
+
+PressJet paints table, row group, row and cell decorations before cell text.
+A long word can therefore extend into the next cell. Use wrapping or wider
+columns to avoid overlap with other text. The layout check reports
+`covered_glyph` when a later opaque rectangular background fully covers a
+glyph's ink bounds. This sets the layout error header. The check uses layout
+geometry and cannot establish visibility under arbitrary paths, masks,
+images, partial coverage or combinations of overlapping fills.
+
+## Preserved tabs
+
+In preformatted HTML (`pre`, `pre-wrap` and `break-spaces`), a tab advances
+to the next stop measured from the line start. The default interval is eight
+spaces. Use `tab-size: 4` for four spaces or `tab-size: 40px` for a fixed
+interval. Normal whitespace still collapses. The native text style uses
+`tabSize` with a number of spaces or a length such as `"30pt"`.
+
+## Avoidance across nested sections
+
+In `chromium` mode, when an earlier break inside a kept block would violate
+`break-inside: avoid`, the engine prefers a later equally discouraged break.
+This applies through wrappers and inside table cells. A block that fits a
+fresh page can leave the preceding page partly empty. Forced breaks win.
+See Chromium's [breakpoint comparison](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.108/third_party/blink/renderer/core/layout/fragmentation_utils.cc)
+and [table row propagation](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.108/third_party/blink/renderer/core/layout/table/table_row_layout_algorithm.cc).

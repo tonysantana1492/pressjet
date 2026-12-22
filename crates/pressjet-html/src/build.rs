@@ -19,7 +19,7 @@ use crate::grid;
 use crate::{chart, paint};
 
 /// Properties every element takes from its parent unless it sets its own, with [`TYPOGRAPHY`].
-const INHERITED: [&str; 22] = [
+const INHERITED: [&str; 23] = [
     "color",
     "accent-color",
     "word-spacing",
@@ -36,6 +36,7 @@ const INHERITED: [&str; 22] = [
     "letter-spacing",
     "text-transform",
     "white-space",
+    "tab-size",
     "list-style-type",
     "list-style-position",
     "orphans",
@@ -76,7 +77,7 @@ fn group(name: &str) -> Group {
 }
 
 /// Properties the compiler reads; any other is reported once as ignored.
-const KNOWN: [&str; 123] = [
+const KNOWN: [&str; 124] = [
     "accent-color",
     "text-indent",
     "word-spacing",
@@ -146,6 +147,7 @@ const KNOWN: [&str; 123] = [
     "letter-spacing",
     "text-transform",
     "white-space",
+    "tab-size",
     "text-decoration-line",
     "list-style-type",
     "list-style-position",
@@ -240,7 +242,9 @@ const HARMLESS: [&str; 21] = [
 /// The cascaded and inherited style of one element.
 #[derive(Clone, Debug, Default)]
 pub struct Computed {
-    pub values: HashMap<String, String>,
+    /// A global ::placeholder rule must not detach every element's property map.
+    pub placeholder_hidden: bool,
+    pub values: css::Shared<String>,
     /// Font size in points.
     pub font_size: f32,
     /// The elements whose font sizes apply to inherited CSS lengths.
@@ -268,13 +272,32 @@ impl Computed {
 /// and the caller refuses the document.
 pub fn compute(
     elements: &[Element],
-    declared: &[HashMap<String, Declared>],
+    declared: &[crate::css::Shared<Declared>],
     default_font_family: &str,
     images: &HashMap<&str, &str>,
     diagnostics: &mut Diagnostics,
     budget: &mut StyleBudget,
 ) -> Vec<Computed> {
     let mut computed: Vec<Computed> = Vec::with_capacity(elements.len());
+    // Include table-level hints that apply to descendants without attributes.
+    let has_table_hints = elements.iter().any(|e| {
+        e.attributes.iter().any(|(key, _)| {
+            matches!(
+                key.as_str(),
+                "bgcolor"
+                    | "align"
+                    | "valign"
+                    | "width"
+                    | "height"
+                    | "border"
+                    | "cellspacing"
+                    | "cellpadding"
+            )
+        })
+    });
+    // All maps stay alive throughout this pass. Remember the last result per
+    // declaration set, with its logical cost when it can be replayed.
+    let mut previous: HashMap<usize, (usize, Option<usize>)> = HashMap::new();
     let mut ignored: Vec<String> = Vec::new();
     let mut ignored_values: Vec<String> = Vec::new();
     let mut ignored_paint: Vec<String> = Vec::new();
@@ -298,6 +321,37 @@ pub fn compute(
             .unwrap_or_default()
             .with(&declared[index]);
 
+        let hints = if has_table_hints { table_hints(elements, index) } else { Vec::new() };
+        let plain =
+            hints.is_empty() && !matches!(element.name.as_str(), "ol" | "ul" | "li") && index > 1;
+        let key = declared[index].identity();
+        let shared = declared[index].is_shared();
+        let prior = if shared { previous.get(&key).copied() } else { None };
+        if plain
+            && let Some((last, Some(charge))) = prior
+            && let Some(parent) = parent
+            && let Some(other) = elements[last].parent.map(|p| &computed[p])
+            && parent.values.identity() == other.values.identity()
+            && parent.font_size.to_bits() == other.font_size.to_bits()
+            && parent.typography == other.typography
+        {
+            // Equal styles can belong to different branches. Inherited lengths
+            // use the current ancestor's font, local declarations use this node.
+            let mut style = computed[last].clone();
+            style.line_height_source =
+                if style.line_height_source == last { index } else { line_height_source };
+            style.letter_spacing_source =
+                if style.letter_spacing_source == last { index } else { letter_spacing_source };
+            budget.charge(charge);
+            computed.push(style);
+            environments.push(environment);
+            if budget.spent() {
+                break;
+            }
+            continue;
+        }
+        let remaining = budget.remaining();
+
         // Whether the element may hold a typography property, declares a text clamp, or a
         // gradient or shadow.
         let mut typography = false;
@@ -316,7 +370,7 @@ pub fn compute(
             typography = parent.typography;
         }
 
-        for (name, declaration) in &declared[index] {
+        for (name, declaration) in declared[index].iter() {
             if budget.spent() {
                 break;
             }
@@ -415,7 +469,7 @@ pub fn compute(
 
         // The attributes of old tables (`border`, `cellpadding`, `cellspacing`, `bgcolor`,
         // `align`, `valign`) are presentational hints too, as HTML's rendering section maps them.
-        for (name, value) in table_hints(elements, index) {
+        for (name, value) in hints {
             if declared[index].get(name.as_str()).is_none_or(|declared| declared.rank.1 == 0) {
                 budget.charge(cost(&name, &value));
                 values.insert(name, value);
@@ -484,7 +538,15 @@ pub fn compute(
 
         budget.charge(cost("font-size", &font_size_value));
         values.insert("font-size".to_owned(), font_size_value);
+        if shared {
+            // Variable expansion has its own scope-dependent cache and charges.
+            let charge = (plain && !declared[index].values().any(Declared::uses_variables))
+                .then_some(remaining - budget.remaining());
+            previous.insert(key, (index, charge));
+        }
+        let values = css::Shared::reuse(values, prior.map(|(i, _)| &computed[i].values));
         computed.push(Computed {
+            placeholder_hidden: false,
             values,
             font_size,
             line_height_source,
@@ -539,6 +601,7 @@ const PAINT: [&str; 2] = ["background-image", "box-shadow"];
 /// Writes an element's gradient and shadows as the native style takes them (see [`paint`]),
 /// in place of the CSS values. A value the native style would refuse is left out and its
 /// declaration reported as ignored.
+#[cfg_attr(target_family = "wasm", inline(never))]
 fn native_paint(
     values: &mut HashMap<String, String>,
     font_size: f32,
@@ -652,6 +715,7 @@ const MAXIMUM_LINES: u16 = 1000;
 /// with an ellipsis, and an ellipsis on a `white-space: nowrap` box that hides its overflow keeps
 /// one. What fits neither is reported as an ignored declaration. Returns whether the box's
 /// `overflow` decided the result, so it is not reported as unread, and whether a clamp was set.
+#[cfg_attr(target_family = "wasm", inline(never))]
 fn clamp_text(
     declared: &HashMap<String, Declared>,
     values: &mut HashMap<String, String>,
@@ -912,26 +976,68 @@ fn opacity(computed: &Computed) -> f32 {
     computed.get("opacity").and_then(|value| value.parse().ok()).unwrap_or(1.0)
 }
 
+/// Repeated blocks (including table cells) start from the same native style.
+/// Only retain a bounded number of small maps, before any node-specific edits.
+#[derive(Default)]
+pub struct BoxStyles(HashMap<usize, BoxEntry>);
+
+struct BoxEntry {
+    index: usize,
+    root: u32,
+    style: Map<String, Value>,
+}
+
+fn same_box_input(a: &Computed, b: &Computed) -> bool {
+    a.values.identity() == b.values.identity()
+        && a.font_size.to_bits() == b.font_size.to_bits()
+        && a.typography == b.typography
+        && a.clamp == b.clamp
+}
+
 fn box_style(computed: &Computed, root: f32, parent: Option<&Computed>) -> Map<String, Value> {
     let mut native = Native { style: Map::new(), computed, root_size: root };
 
-    for side in ["top", "right", "bottom", "left"] {
-        let title = capitalize(side);
-
-        native.set_length(&format!("margin-{side}"), &format!("margin{title}"));
-        native.set_length(&format!("padding-{side}"), &format!("padding{title}"));
-
-        let style = computed.get(&format!("border-{side}-style")).unwrap_or("none");
+    // Compile the CSS and native keys once instead of allocating them for every box.
+    macro_rules! edge {
+        ($side:literal, $title:literal) => {
+            (
+                concat!("margin-", $side),
+                concat!("margin", $title),
+                concat!("padding-", $side),
+                concat!("padding", $title),
+                concat!("border-", $side, "-style"),
+                concat!("border-", $side, "-width"),
+                concat!("border-", $side, "-color"),
+                concat!("border", $title),
+            )
+        };
+    }
+    for (
+        margin,
+        margin_key,
+        padding,
+        padding_key,
+        border_style,
+        border_size,
+        border_color,
+        border_key,
+    ) in [
+        edge!("top", "Top"),
+        edge!("right", "Right"),
+        edge!("bottom", "Bottom"),
+        edge!("left", "Left"),
+    ] {
+        native.set_length(margin, margin_key);
+        native.set_length(padding, padding_key);
+        let style = computed.get(border_style).unwrap_or("none");
 
         if !matches!(style, "none" | "hidden") {
-            let width = computed.get(&format!("border-{side}-width")).unwrap_or("medium");
+            let width = computed.get(border_size).unwrap_or("medium");
             let width = border_width(width, computed, root);
 
             if width > 0.0 {
-                let color = color_of(
-                    computed.get(&format!("border-{side}-color")).unwrap_or("currentcolor"),
-                    computed,
-                );
+                let color =
+                    color_of(computed.get(border_color).unwrap_or("currentcolor"), computed);
                 let style = match style {
                     "dashed" => "dashed",
                     "dotted" => "dotted",
@@ -943,10 +1049,7 @@ fn box_style(computed: &Computed, root: f32, parent: Option<&Computed>) -> Map<S
                     _ => "solid",
                 };
 
-                native.set(
-                    &format!("border{title}"),
-                    Value::String(format!("{} {style} {color}", round(width))),
-                );
+                native.set(border_key, Value::String(format!("{} {style} {color}", round(width))));
             }
         }
     }
@@ -1188,6 +1291,20 @@ fn text_style(computed: &Computed, parent: Option<&Computed>, native: &mut Nativ
         };
 
         native.set("textAlign", json!(align));
+    }
+
+    if changed("tab-size")
+        && let Some(value) = computed.get("tab-size")
+    {
+        if let Ok(count) = value.parse::<f32>() {
+            if count.is_finite() && count >= 0. {
+                native.set("tabSize", json!(count));
+            }
+        } else if let Some(Value::Number(points)) = native.length(value)
+            && points.as_f64().is_some_and(|v| v >= 0.)
+        {
+            native.set("tabSize", json!(format!("{points}pt")));
+        }
     }
 
     if changed("letter-spacing") {
@@ -1472,10 +1589,10 @@ pub struct Context<'a> {
     pub notes: &'a HashMap<usize, usize>,
     /// The `::marker`, `::first-letter` and `::first-line` styles by element.
     pub pseudo: &'a PseudoStyles,
-    pub note_calls: &'a [HashMap<String, Declared>],
-    pub note_markers: &'a [HashMap<String, Declared>],
-    pub endnote_calls: &'a [HashMap<String, Declared>],
-    pub endnote_markers: &'a [HashMap<String, Declared>],
+    pub note_calls: &'a [crate::css::Shared<Declared>],
+    pub note_markers: &'a [crate::css::Shared<Declared>],
+    pub endnote_calls: &'a [crate::css::Shared<Declared>],
+    pub endnote_markers: &'a [crate::css::Shared<Declared>],
     pub running: &'a HashMap<String, Vec<usize>>,
     pub dynamic_running: HashSet<usize>,
     /// The first page's content area, in points.
@@ -1500,6 +1617,7 @@ pub struct Context<'a> {
     pub list_items_before: OnceCell<Vec<usize>>,
     /// The named areas of each grid container, read once for all its items.
     pub grid_areas: RefCell<HashMap<usize, Rc<grid::Areas>>>,
+    pub box_styles: BoxStyles,
     /// Whether each node carries the element it was built for, under [`SOURCE`].
     pub sources: bool,
 }
@@ -2171,7 +2289,7 @@ pub fn discard_quirky_margins(
     container: usize,
     edge: Edge,
     elements: &[Element],
-    declared: &[HashMap<String, Declared>],
+    declared: &[crate::css::Shared<Declared>],
     before: &[Option<Generated>],
     computed: &mut [Computed],
 ) {
@@ -2833,7 +2951,7 @@ impl<'a> Context<'a> {
     fn footnote(&mut self, index: usize, number: usize) -> Inline {
         use crate::paged;
         let endnote = self.computed[index].get("float") == Some("endnote");
-        let format = |styles: &[HashMap<String, Declared>], default: String| {
+        let format = |styles: &[crate::css::Shared<Declared>], default: String| {
             styles
                 .get(index)
                 .and_then(|props| props.get("content"))
@@ -3395,12 +3513,52 @@ impl<'a> Context<'a> {
             if self.missing == "omit" {
                 return None;
             }
-            let alt = element.attribute("alt").unwrap_or_default();
-            return Some(if alt.is_empty() {
-                node("view", properties, vec![])
-            } else {
-                node("text", properties, vec![json!(alt)])
-            });
+            // A missing src and an empty src have distinct fallback boxes.
+            // An explicit empty alternative suppresses both title and icon.
+            let alt = element.attribute("alt");
+            let label = alt.or_else(|| element.attribute("title")).unwrap_or_default();
+            let absent = element.attribute("src").is_none();
+            let mut style = properties
+                .remove("style")
+                .and_then(|v| match v {
+                    Value::Object(map) => Some(map),
+                    _ => None,
+                })
+                .unwrap_or_default();
+            let sized = |key: &str| style.get(key).is_some_and(|v| v != "auto");
+            let replaced = sized("width") && sized("height") && alt.is_none_or(str::is_empty);
+            if !replaced && !(absent && label.is_empty()) {
+                style.remove("height");
+                style.remove("width");
+            }
+            let icon =
+                !label.is_empty() || (alt.is_none() && (!source.trim().is_empty() || replaced));
+            if !icon {
+                // A zero-sized inline replacement still establishes a line box.
+                if computed.display() == "inline" {
+                    style.entry("minHeight").or_insert(json!(round(line_height(computed))));
+                }
+                style.entry("width").or_insert(json!(0));
+                style.entry("height").or_insert(json!(0));
+                return Some(node("view", with_style(style), vec![]));
+            }
+            // A 16 CSS pixel placeholder drawn as vectors, independent of font coverage.
+            const SYMBOL: &str = "<svg xmlns='http://www.w3.org/2000/svg' width='16' height='16'><rect x='1' y='1' width='13' height='13' fill='white' stroke='#999'/><path d='M2 12L6 6L9 10L11 8L13 12Z' fill='#69985c'/><circle cx='10' cy='5' r='2' fill='#82afdc'/></svg>";
+            let mut children = vec![node(
+                "svg",
+                Map::from_iter([
+                    ("src".into(), json!(SYMBOL)),
+                    ("role".into(), json!("artifact")),
+                    ("style".into(), json!({"width":12,"height":12,"flex":"0 0 auto"})),
+                ]),
+                vec![],
+            )];
+            if !label.is_empty() {
+                children.push(node("text", Map::new(), vec![json!(label)]));
+            }
+            style.insert("flexDirection".into(), json!("row"));
+            style.insert("alignItems".into(), json!("flex-start"));
+            return Some(node("view", with_style(style), children));
         };
         properties.insert("src".into(), Value::String(data));
         let anchor = std::iter::successors(element.parent, |&parent| self.elements[parent].parent)
@@ -3714,11 +3872,9 @@ impl<'a> Context<'a> {
                     if let Some(mask) = empty_mask(&control) {
                         properties.insert("placeholder".into(), json!(mask));
                         properties.insert("placeholderColor".into(), json!([0, 0, 0]));
-                    } else if let Some(placeholder) =
-                        placeholder(attr("placeholder").filter(|_| {
-                            self.computed[index].get("-pressjet-placeholder-hidden").is_none()
-                        }))
-                    {
+                    } else if let Some(placeholder) = placeholder(
+                        attr("placeholder").filter(|_| !self.computed[index].placeholder_hidden),
+                    ) {
                         properties.insert("placeholder".into(), json!(placeholder));
                     }
                 }
@@ -3727,9 +3883,9 @@ impl<'a> Context<'a> {
             "multiline" => {
                 let value = element_text(self.elements, index);
                 if value.is_empty()
-                    && let Some(placeholder) = placeholder(attr("placeholder").filter(|_| {
-                        self.computed[index].get("-pressjet-placeholder-hidden").is_none()
-                    }))
+                    && let Some(placeholder) = placeholder(
+                        attr("placeholder").filter(|_| !self.computed[index].placeholder_hidden),
+                    )
                 {
                     properties.insert("placeholder".into(), json!(placeholder));
                 }
@@ -4234,10 +4390,37 @@ impl<'a> Context<'a> {
         }
     }
 
-    fn plain_block(&mut self, index: usize, display: &str) -> Option<(Value, Break)> {
+    fn block_style(&mut self, index: usize) -> Map<String, Value> {
         let computed = &self.computed[index];
-        let parent = self.elements[index].parent.map(|parent| &self.computed[parent]);
-        let mut style = box_style(computed, self.root_size, parent);
+        let parent = |i: usize| self.elements[i].parent.map(|p| &self.computed[p]);
+        let key = computed.values.identity();
+        if let Some(entry) = self.box_styles.0.get(&key)
+            && entry.root == self.root_size.to_bits()
+            && same_box_input(computed, &self.computed[entry.index])
+            && match (parent(index), parent(entry.index)) {
+                (None, None) => true,
+                (Some(a), Some(b)) => same_box_input(a, b),
+                _ => false,
+            }
+        {
+            return entry.style.clone();
+        }
+        let style = box_style(computed, self.root_size, parent(index));
+        if self.box_styles.0.len() < 64
+            && computed.values.is_shared()
+            && style.values().all(|v| v.as_str().is_none_or(|s| s.len() <= 256))
+        {
+            self.box_styles.0.insert(
+                key,
+                BoxEntry { index, root: self.root_size.to_bits(), style: style.clone() },
+            );
+        }
+        style
+    }
+
+    fn plain_block(&mut self, index: usize, display: &str) -> Option<(Value, Break)> {
+        let mut style = self.block_style(index);
+        let computed = &self.computed[index];
         let flex = matches!(display, "flex" | "inline-flex");
         let clamp = text_clamp(computed);
         // A box with a formatting context of its own, in a document with floats: it sits beside
@@ -4395,6 +4578,7 @@ impl<'a> Context<'a> {
                     "fontStyle",
                     "lineHeight",
                     "letterSpacing",
+                    "tabSize",
                     "textWrap",
                     "hyphens",
                     "fontFeatureSettings",
@@ -5135,9 +5319,8 @@ impl<'a> Context<'a> {
         // `rowspan`, keep the shared widths estimated here.
         let unstated = widths.iter().all(Option::is_none);
         let in_points = grid.is_none() && widths.iter().flatten().all(Value::is_number);
-        let auto_columns = computed.get("table-layout") != Some("fixed")
-            && columns <= usize::from(u8::MAX) + 1
-            && (unstated || in_points);
+        let auto_columns =
+            !fixed_layout && columns <= usize::from(u8::MAX) + 1 && (unstated || in_points);
         let row_count = rows.len();
         // Index the starts of cells, not the slots covered by their spans.
         let mut starts = HashMap::new();
@@ -5555,8 +5738,7 @@ impl<'a> Context<'a> {
         let mut value = match self.plain_block(cell, "block") {
             Some((value, _)) => value,
             None => {
-                let parent = self.elements[cell].parent.map(|parent| &self.computed[parent]);
-                let style = box_style(&self.computed[cell], self.root_size, parent);
+                let style = self.block_style(cell);
                 node("view", with_style(style), Vec::new())
             }
         };
@@ -5698,6 +5880,26 @@ fn middle(cell: Value, align: &str) -> Value {
         view.extend(outer);
 
         return node("view", with_style(view), vec![text]);
+    }
+
+    // Vertical alignment needs a flex wrapper, but the contents of a table
+    // cell still establish block flow. Align the group as a unit so adjoining
+    // paragraph margins collapse, including in a row taller than a page.
+    if cell["properties"]["style"]["display"] == "block"
+        && let Some(children) = cell["children"].as_array_mut()
+        && children.windows(2).any(|pair| {
+            let bottom = &pair[0]["properties"]["style"]["marginBottom"];
+            let top = &pair[1]["properties"]["style"]["marginTop"];
+            !bottom.is_null()
+                && !top.is_null()
+                && bottom.as_f64() != Some(0.0)
+                && top.as_f64() != Some(0.0)
+        })
+    {
+        let mut style = Map::new();
+        style.insert("display".into(), json!("block"));
+        let group = node("view", with_style(style), std::mem::take(children));
+        children.push(group);
     }
 
     if let Some(style) = cell["properties"].get_mut("style").and_then(Value::as_object_mut) {
@@ -6045,6 +6247,7 @@ fn spanned_track(tracks: &[Map<String, Value>], gap: f32) -> Map<String, Value> 
 /// The presentational hints of a table, row or cell's attributes, as CSS longhands (HTML
 /// §15.3.8). Chromium draws a table's `border` outset and its cells' inset, in shades of grey:
 /// they are drawn solid in those shades.
+#[cfg_attr(target_family = "wasm", inline(never))]
 fn table_hints(elements: &[Element], index: usize) -> Vec<(String, String)> {
     const SIDES: [&str; 4] = ["top", "right", "bottom", "left"];
     const LIGHT: &str = "#a8a8a8";
@@ -6719,6 +6922,60 @@ mod tests {
         list_items_before, list_items_before_quadratic, node,
     };
     use crate::dom::{MAXIMUM_ELEMENTS, parse};
+    #[test]
+    fn shared_cell_styles_keep_sources_hints_and_logical_costs() {
+        use super::{Declared, Diagnostics, HashMap, HashMapExt, StyleBudget, compute, css};
+        let html = "<table><tr><td>A<td>B<td bgcolor=red>C<td>D<tr><td>E<td>F</table>";
+        let (elements, _) = parse(html, MAXIMUM_ELEMENTS, false).unwrap();
+        let cells: Vec<_> =
+            elements.iter().enumerate().filter(|(_, e)| e.name == "td").map(|(i, _)| i).collect();
+        let mut row = css::Shared::default();
+        let mut cell = css::Shared::default();
+        let rank = (false, 1, [0; 3], 1);
+        row.insert("line-height".into(), Declared::new("2em".into(), rank));
+        cell.insert("letter-spacing".into(), Declared::new("0.1em".into(), rank));
+        let shared = elements
+            .iter()
+            .map(|e| match e.name.as_str() {
+                "tr" => row.clone(),
+                "td" => cell.clone(),
+                _ => css::Shared::default(),
+            })
+            .collect::<Vec<_>>();
+        let separate = shared
+            .iter()
+            .map(|d| {
+                let mut copy = css::Shared::default();
+                *copy = (**d).clone();
+                copy
+            })
+            .collect::<Vec<_>>();
+        let run = |maps: &[css::Shared<Declared>], size| {
+            let mut budget = StyleBudget::new(size);
+            let styles = compute(
+                &elements,
+                maps,
+                "serif",
+                &HashMap::new(),
+                &mut Diagnostics::default(),
+                &mut budget,
+            );
+            (styles, size - budget.remaining(), budget.spent())
+        };
+        let (styles, cost, _) = run(&shared, usize::MAX);
+        let (expected, independent_cost, _) = run(&separate, usize::MAX);
+        assert_eq!(cost, independent_cost);
+        assert!(!run(&shared, cost).2);
+        assert!(run(&shared, cost - 1).2);
+        for &index in &cells {
+            assert_eq!(*styles[index].values, *expected[index].values);
+            assert_eq!(styles[index].line_height_source, elements[index].parent.unwrap());
+            assert_eq!(styles[index].letter_spacing_source, index);
+        }
+        assert_eq!(styles[cells[2]].get("background-color"), Some("red"));
+        assert_eq!(styles[cells[3]].get("background-color"), None);
+        assert_eq!(styles[cells[0]].values.identity(), styles[cells[1]].values.identity());
+    }
 
     /// The flags `compute` sets from `group` decide which lookups it skips, so the match must
     /// name exactly the properties of the two lists, and every one of them must be read.

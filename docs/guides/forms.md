@@ -1,6 +1,6 @@
 # Fillable PDF forms
 
-PressJet creates fillable PDF forms (AcroForm) from JSON documents and HTML, and in Rust it reads,
+PressJet creates fillable PDF forms (AcroForm) from JSON documents and HTML, and in Rust and the full WebAssembly SDK it reads,
 fills and flattens existing forms. Forms work in default PDF output and in accessible PDF/UA-1
 and PDF/UA-2 documents, where each field takes its place in the reading order.
 
@@ -39,8 +39,11 @@ In Rust, `export_form_values` returns the values as `{"version": 1, "values": {.
 `import_form_values` takes a partial map of the same shape and returns a new PDF, and
 `flatten_form` paints the filled widgets into the page. The
 [native example](../../crates/pressjet-engine/examples/acroform.rs) renders, fills and flattens a
-form. The HTTP API, the HTTP SDKs and WebAssembly create fields; filling and flattening run in Rust
-and the CLI.
+form. In the [full WebAssembly SDK](../../sdks/wasm/README.md#edit-existing-pdfs-locally),
+`renderer.readForm(pdf)` returns the field map directly. Use
+`renderer.editPdf(pdf, { values, flatten: true })` to update and flatten in a
+single call. Omit `flatten` to keep the form editable. These methods require
+a matching build of the full engine. The compact print package omits them.
 
 ## Limits
 

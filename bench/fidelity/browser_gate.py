@@ -1,6 +1,7 @@
 """Compare native HTTP rendering of unedited HTML with pinned Chromium."""
 import argparse
 import collections
+import itertools
 import json
 import os
 import pathlib
@@ -76,18 +77,40 @@ def similarity(a, b):
     return score / max(1, count)
 
 
+def raw_text(path):
+    # Reading-order inference can regroup tab-separated columns. Compare the
+    # actual content stream without Unicode normalization, including page breaks.
+    return subprocess.check_output(["pdftotext", "-raw", str(path), "-"])
+
+
 def evaluate(source, actual, reference, post, pagination="chromium"):
     html = source.read_text(encoding="utf-8")
-    body = json.dumps({"version": 1, "html": html, "pagination": pagination}).encode()
+    request = {"version": 1, "html": html, "pagination": pagination}
+    if source.parent.name == "compat":
+        request["onMissingResource"] = "browser"
+    body = json.dumps(request).encode()
     report = json.loads(post("check", body))
     actual.write_bytes(post("html", body))
     a, b = POPPLER.pages(actual), POPPLER.pages(reference)
-    error = word_error(" ".join(POPPLER.text(reference)), " ".join(POPPLER.text(actual)), html)
+    expected, rendered = POPPLER.text(reference), POPPLER.text(actual)
+    error = word_error(" ".join(expected), " ".join(rendered), html)
+    # Compatibility normalization in the word score hides substitutions such as ™ -> TM.
+    oracle = source.with_suffix(".txt")
+    exact = not oracle.exists() or "\f".join(rendered).rstrip("\n") == oracle.read_text().rstrip("\n")
+    if pagination == "chromium" and raw_text(actual) != raw_text(reference):
+        print(f"{source.stem} character stream differs from Chromium")
+        exact = False
+    if not exact:
+        print(f"{source.stem} text layer differs from source characters")
     score = min(similarity(thumbnail(reference, n), thumbnail(actual, n))
                 for n in range(1, min(a, b) + 1))
-    ok = report["ok"] and report["pageCount"] == a
+    starts = [i for i, (x, y) in enumerate(zip(expected, rendered), 1)
+              if x.split()[:1] != y.split()[:1]]
+    if starts:
+        print(f"{source.stem} different first words on pages {starts}")
+    ok = report["ok"] and report["pageCount"] == a and (pagination != "chromium" or not starts)
     print(f"{source.stem} check={ok} pages={a}/{b} text={error:.2%} SSIM={score:.4f}", flush=True)
-    return ok and a == b and error <= .01 and score >= .95
+    return exact and ok and a == b and error <= .01 and score >= .95
 
 
 def main():
@@ -95,10 +118,12 @@ def main():
     parser.add_argument("binary", type=pathlib.Path)
     parser.add_argument("--out", type=pathlib.Path, default=pathlib.Path("target/browser"))
     parser.add_argument("--pagination", choices=("chromium", "smart"), default="chromium")
+    parser.add_argument("--compare-modes", action="store_true",
+                        help="Report pages whose raw text differs between pagination modes")
     parser.add_argument("--reuse", action="store_true", help="Use previously rendered local references")
     args = parser.parse_args()
     args.out.mkdir(parents=True, exist_ok=True)
-    sources = sorted(CORPUS.glob("*.html"))
+    sources = sorted(CORPUS.glob("*.html")) + sorted(CORPUS.with_name("compat").glob("*.html"))
     references = args.out / "pinned"
     if not args.reuse:
         fixtures = [dict(id=p.stem, kind="html", path=p, chromium=True) for p in sources]
@@ -121,6 +146,8 @@ def main():
         request = urllib.request.Request(f"{base}/v1/{path}", data, headers={
             "Content-Type": "application/json", "Authorization": f"Bearer {key}"})
         with urllib.request.urlopen(request, timeout=60) as response:
+            if path == "html" and response.getheader("X-PressJet-Layout") != "ok":
+                raise ValueError("Missing or failed X-PressJet-Layout")
             return response.read()
 
     failed = []
@@ -135,7 +162,19 @@ def main():
             pdf = source.with_suffix(".pdf").name
             try:
                 if evaluate(source, args.out / pdf, references / pdf, post, args.pagination):
+                    if args.compare_modes:
+                        other = "smart" if args.pagination == "chromium" else "chromium"
+                        second = args.out / f"{other}-{pdf}"
+                        request = {"version": 1, "html": source.read_text(), "pagination": other}
+                        if source.parent.name == "compat":
+                            request["onMissingResource"] = "browser"
+                        second.write_bytes(post("html", json.dumps(request).encode()))
+                        pages = [raw_text(path).split(b"\f")[:-1] for path in (args.out / pdf, second)]
+                        diff = [i for i, (a, b) in enumerate(itertools.zip_longest(*pages), 1) if a != b]
+                        print(source.stem, "different text between modes on pages", diff)
                     continue
+            except ValueError as exc:
+                print(source.stem, exc)
             except urllib.error.HTTPError as exc:
                 print(source.stem, exc.code, exc.read()[:400])
             failed.append(source.stem)

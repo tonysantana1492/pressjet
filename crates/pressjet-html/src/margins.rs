@@ -13,7 +13,7 @@ use crate::{columns, float};
 /// The styles the margins are read from.
 pub struct Styles<'a> {
     pub elements: &'a [Element],
-    pub declared: &'a [HashMap<String, Declared>],
+    pub declared: &'a [crate::css::Shared<Declared>],
     pub before: &'a [Option<Generated>],
     pub after: &'a [Option<Generated>],
     /// For `::before` and `::after`, whether the element's is an empty box ([`hollow`]).
@@ -24,7 +24,7 @@ pub struct Styles<'a> {
 /// For each element, whether its pseudo-element is an empty box that margins pass through: an
 /// empty `content`, inline or block, with no size, padding, border or margin of its own. A
 /// `display: table` one, as a clearfix writes, keeps them apart, as in Chromium.
-pub fn hollow(styles: &[HashMap<String, Declared>]) -> Vec<bool> {
+pub fn hollow(styles: &[crate::css::Shared<Declared>]) -> Vec<bool> {
     const SIZED: [&str; 14] = [
         "height",
         "min-height",

@@ -164,6 +164,8 @@
             "limit_exceeded",
             "ignored_value",
             "missing_glyph",
+            "covered_glyph",
+            "full_font_embedding",
             "unsupported_script",
             "outside_page",
             "overflows_parent",
@@ -210,6 +212,9 @@
           "description": "error: content is missing or unreadable, or the document cannot be rendered. warning: the content is complete but the page looks wrong."
         },
         "source": { "type": "string" },
+        "glyphs": { "type": "integer", "minimum": 1 },
+        "face": { "type": "string" },
+        "bytes": { "type": "integer", "minimum": 1 },
         "line": { "type": "integer", "minimum": 1 },
         "element": { "type": "string" },
         "pointer": {

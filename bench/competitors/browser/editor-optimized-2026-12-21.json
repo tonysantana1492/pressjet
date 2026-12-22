@@ -1,0 +1,887 @@
+{
+  "chrome": "159.0.8154.58",
+  "browser": {
+    "fill": {
+      "pressjet": {
+        "base": 130.09,
+        "peak": 141.102,
+        "delta": 11.031,
+        "cold": 62.4,
+        "ms": 0.6,
+        "bytes": 3762,
+        "sessions": 5
+      },
+      "pdflib": {
+        "base": 130.414,
+        "peak": 142.816,
+        "delta": 12.273,
+        "cold": 69.3,
+        "ms": 1.8,
+        "bytes": 3477,
+        "sessions": 5
+      }
+    },
+    "layout": {
+      "pressjet": {
+        "base": 130.312,
+        "peak": 192.691,
+        "delta": 62.324,
+        "cold": 168.3,
+        "ms": 1.4,
+        "bytes": 7764,
+        "sessions": 5
+      },
+      "pdflib": {
+        "base": 130.906,
+        "peak": 229.387,
+        "delta": 98.766,
+        "cold": 153.6,
+        "ms": 15.85,
+        "bytes": 7772,
+        "sessions": 5
+      }
+    },
+    "long": {
+      "pressjet": {
+        "base": 131.105,
+        "peak": 143.984,
+        "delta": 12.73,
+        "cold": 60.3,
+        "ms": 1.8,
+        "bytes": 42535,
+        "sessions": 5
+      },
+      "pdflib": {
+        "base": 130.223,
+        "peak": 143.289,
+        "delta": 13.023,
+        "cold": 74.2,
+        "ms": 6.1,
+        "bytes": 42975,
+        "sessions": 5
+      }
+    },
+    "short": {
+      "pressjet": {
+        "base": 130.441,
+        "peak": 143.309,
+        "delta": 13.035,
+        "cold": 57.4,
+        "ms": 0.8,
+        "bytes": 2726,
+        "sessions": 5
+      },
+      "pdflib": {
+        "base": 130.609,
+        "peak": 142.266,
+        "delta": 11.672,
+        "cold": 57.8,
+        "ms": 5.95,
+        "bytes": 3452,
+        "sessions": 5
+      }
+    },
+    "varied": {
+      "pressjet": {
+        "base": 131.238,
+        "peak": 194.371,
+        "delta": 63.23,
+        "cold": 204.5,
+        "ms": 3.7,
+        "bytes": 8095,
+        "sessions": 5
+      },
+      "pdflib": {
+        "base": 130.352,
+        "peak": 230.496,
+        "delta": 99.836,
+        "cold": 154.3,
+        "ms": 15.7,
+        "bytes": 8090,
+        "sessions": 5
+      }
+    }
+  },
+  "full_sdk": {
+    "read": {
+      "pressjet": {
+        "p50_ms": 0.275,
+        "p95_ms": 0.61
+      },
+      "pdflib": {
+        "p50_ms": 0.48,
+        "p95_ms": 1.25
+      }
+    },
+    "fill": {
+      "pressjet": {
+        "p50_ms": 0.4025,
+        "p95_ms": 0.655,
+        "bytes": 3762
+      },
+      "pdflib": {
+        "p50_ms": 1.1375,
+        "p95_ms": 2.105,
+        "bytes": 3477
+      }
+    },
+    "flat": {
+      "pressjet": {
+        "p50_ms": 0.385,
+        "p95_ms": 0.59,
+        "bytes": 2609
+      },
+      "pdflib": {
+        "p50_ms": 1.35,
+        "p95_ms": 2.145,
+        "bytes": 3584
+      }
+    },
+    "stamp": {
+      "pressjet": {
+        "p50_ms": 1.7675,
+        "p95_ms": 3.325,
+        "bytes": 7764
+      },
+      "pdflib": {
+        "p50_ms": 5.4575,
+        "p95_ms": 6.12,
+        "bytes": 3452
+      }
+    },
+    "both": {
+      "pressjet": {
+        "p50_ms": 1.7625,
+        "p95_ms": 2.41,
+        "bytes": 7012
+      },
+      "pdflib": {
+        "p50_ms": 1.615,
+        "p95_ms": 2.845,
+        "bytes": 3780
+      }
+    },
+    "title": {
+      "pressjet": {
+        "p50_ms": 0.3375,
+        "p95_ms": 0.51,
+        "bytes": 3714
+      },
+      "pdflib": {
+        "p50_ms": 0.7,
+        "p95_ms": 1.185,
+        "bytes": 3096
+      }
+    },
+    "label": {
+      "pressjet": {
+        "p50_ms": 0.485,
+        "p95_ms": 0.85,
+        "bytes": 2726
+      },
+      "pdflib": {
+        "p50_ms": 5.4375,
+        "p95_ms": 6.3,
+        "bytes": 3452
+      }
+    }
+  },
+  "sessions": [
+    {
+      "engine": "pressjet",
+      "mode": "short",
+      "base": 131.85546875,
+      "peak": 145.046875,
+      "delta": 13.19140625,
+      "cold": 45.80000001192093,
+      "ms": 0.5,
+      "bytes": 2726
+    },
+    {
+      "engine": "pdflib",
+      "mode": "short",
+      "base": 130.50390625,
+      "peak": 142.265625,
+      "delta": 11.76171875,
+      "cold": 48.400000005960464,
+      "ms": 5.450000002980232,
+      "bytes": 3452
+    },
+    {
+      "engine": "pressjet",
+      "mode": "long",
+      "base": 131.3671875,
+      "peak": 144.19140625,
+      "delta": 12.82421875,
+      "cold": 52.400000005960464,
+      "ms": 1.5499999970197678,
+      "bytes": 42535
+    },
+    {
+      "engine": "pdflib",
+      "mode": "long",
+      "base": 130.22265625,
+      "peak": 143.69921875,
+      "delta": 13.4765625,
+      "cold": 80,
+      "ms": 6.950000002980232,
+      "bytes": 42975
+    },
+    {
+      "engine": "pressjet",
+      "mode": "fill",
+      "base": 129.73046875,
+      "peak": 141.1015625,
+      "delta": 11.37109375,
+      "cold": 57.20000001788139,
+      "ms": 0.5999999940395355,
+      "bytes": 3762
+    },
+    {
+      "engine": "pdflib",
+      "mode": "fill",
+      "base": 130.4140625,
+      "peak": 144.32421875,
+      "delta": 13.91015625,
+      "cold": 55.900000005960464,
+      "ms": 1.1000000089406967,
+      "bytes": 3477
+    },
+    {
+      "engine": "pressjet",
+      "mode": "layout",
+      "base": 129.74609375,
+      "peak": 192.69140625,
+      "delta": 62.9453125,
+      "cold": 169.5,
+      "ms": 1.5,
+      "bytes": 7764
+    },
+    {
+      "engine": "pdflib",
+      "mode": "layout",
+      "base": 131.91796875,
+      "peak": 230.4296875,
+      "delta": 98.51171875,
+      "cold": 153.59999999403954,
+      "ms": 20.450000002980232,
+      "bytes": 7772
+    },
+    {
+      "engine": "pressjet",
+      "mode": "varied",
+      "base": 131.140625,
+      "peak": 194.37109375,
+      "delta": 63.23046875,
+      "cold": 311,
+      "ms": 4.149999991059303,
+      "bytes": 8095
+    },
+    {
+      "engine": "pdflib",
+      "mode": "varied",
+      "base": 130.23046875,
+      "peak": 230.06640625,
+      "delta": 99.8359375,
+      "cold": 154.2999999821186,
+      "ms": 15.699999988079071,
+      "bytes": 8090
+    },
+    {
+      "engine": "pdflib",
+      "mode": "short",
+      "base": 130.609375,
+      "peak": 142.4296875,
+      "delta": 11.8203125,
+      "cold": 57.79999998211861,
+      "ms": 5.4000000059604645,
+      "bytes": 3452
+    },
+    {
+      "engine": "pressjet",
+      "mode": "short",
+      "base": 130.2734375,
+      "peak": 143.30859375,
+      "delta": 13.03515625,
+      "cold": 61.30000001192093,
+      "ms": 1.2500000149011612,
+      "bytes": 2726
+    },
+    {
+      "engine": "pdflib",
+      "mode": "long",
+      "base": 130.09765625,
+      "peak": 142.77734375,
+      "delta": 12.6796875,
+      "cold": 74.19999998807907,
+      "ms": 5.9000000059604645,
+      "bytes": 42975
+    },
+    {
+      "engine": "pressjet",
+      "mode": "long",
+      "base": 130.7734375,
+      "peak": 142.86328125,
+      "delta": 12.08984375,
+      "cold": 73,
+      "ms": 2.300000011920929,
+      "bytes": 42535
+    },
+    {
+      "engine": "pdflib",
+      "mode": "fill",
+      "base": 130.48046875,
+      "peak": 142.75390625,
+      "delta": 12.2734375,
+      "cold": 102.7999999821186,
+      "ms": 1.949999988079071,
+      "bytes": 3477
+    },
+    {
+      "engine": "pressjet",
+      "mode": "fill",
+      "base": 130.08984375,
+      "peak": 140.52734375,
+      "delta": 10.4375,
+      "cold": 61.5,
+      "ms": 0.5,
+      "bytes": 3762
+    },
+    {
+      "engine": "pdflib",
+      "mode": "layout",
+      "base": 130.0390625,
+      "peak": 229.30078125,
+      "delta": 99.26171875,
+      "cold": 136.09999999403954,
+      "ms": 14.099999994039536,
+      "bytes": 7772
+    },
+    {
+      "engine": "pressjet",
+      "mode": "layout",
+      "base": 131.21484375,
+      "peak": 192.0078125,
+      "delta": 60.79296875,
+      "cold": 168.2999999821186,
+      "ms": 1.4000000059604645,
+      "bytes": 7764
+    },
+    {
+      "engine": "pdflib",
+      "mode": "varied",
+      "base": 129.78515625,
+      "peak": 230.91796875,
+      "delta": 101.1328125,
+      "cold": 205.2999999821186,
+      "ms": 20.650000005960464,
+      "bytes": 8090
+    },
+    {
+      "engine": "pressjet",
+      "mode": "varied",
+      "base": 129.76953125,
+      "peak": 190.03515625,
+      "delta": 60.265625,
+      "cold": 204.5,
+      "ms": 3.5499999970197678,
+      "bytes": 8095
+    },
+    {
+      "engine": "pressjet",
+      "mode": "short",
+      "base": 129.91015625,
+      "peak": 142.57421875,
+      "delta": 12.6640625,
+      "cold": 57,
+      "ms": 0.7999999821186066,
+      "bytes": 2726
+    },
+    {
+      "engine": "pdflib",
+      "mode": "short",
+      "base": 131.125,
+      "peak": 142.55859375,
+      "delta": 11.43359375,
+      "cold": 55.5,
+      "ms": 5.949999988079071,
+      "bytes": 3452
+    },
+    {
+      "engine": "pressjet",
+      "mode": "long",
+      "base": 131.09765625,
+      "peak": 143.984375,
+      "delta": 12.88671875,
+      "cold": 60.29999998211861,
+      "ms": 1.7999999970197678,
+      "bytes": 42535
+    },
+    {
+      "engine": "pdflib",
+      "mode": "long",
+      "base": 130.08203125,
+      "peak": 142.98828125,
+      "delta": 12.90625,
+      "cold": 78.80000001192093,
+      "ms": 6.100000008940697,
+      "bytes": 42975
+    },
+    {
+      "engine": "pressjet",
+      "mode": "fill",
+      "base": 130.0625,
+      "peak": 140.74609375,
+      "delta": 10.68359375,
+      "cold": 62.400000005960464,
+      "ms": 0.8499999940395355,
+      "bytes": 3762
+    },
+    {
+      "engine": "pdflib",
+      "mode": "fill",
+      "base": 131.1484375,
+      "peak": 142.81640625,
+      "delta": 11.66796875,
+      "cold": 98.09999999403954,
+      "ms": 2.3499999940395355,
+      "bytes": 3477
+    },
+    {
+      "engine": "pressjet",
+      "mode": "layout",
+      "base": 130.3125,
+      "peak": 192.9765625,
+      "delta": 62.6640625,
+      "cold": 165,
+      "ms": 1.2000000029802322,
+      "bytes": 7764
+    },
+    {
+      "engine": "pdflib",
+      "mode": "layout",
+      "base": 130.90625,
+      "peak": 229.38671875,
+      "delta": 98.48046875,
+      "cold": 136.7000000178814,
+      "ms": 14.299999982118607,
+      "bytes": 7772
+    },
+    {
+      "engine": "pressjet",
+      "mode": "varied",
+      "base": 131.25390625,
+      "peak": 191.265625,
+      "delta": 60.01171875,
+      "cold": 197.7999999821186,
+      "ms": 3.7000000178813934,
+      "bytes": 8095
+    },
+    {
+      "engine": "pdflib",
+      "mode": "varied",
+      "base": 131.0546875,
+      "peak": 231.078125,
+      "delta": 100.0234375,
+      "cold": 191.19999998807907,
+      "ms": 19.55000001192093,
+      "bytes": 8090
+    },
+    {
+      "engine": "pdflib",
+      "mode": "short",
+      "base": 131.515625,
+      "peak": 142.24609375,
+      "delta": 10.73046875,
+      "cold": 75,
+      "ms": 6.199999988079071,
+      "bytes": 3452
+    },
+    {
+      "engine": "pressjet",
+      "mode": "short",
+      "base": 130.44140625,
+      "peak": 142.78125,
+      "delta": 12.33984375,
+      "cold": 57.400000005960464,
+      "ms": 0.8500000089406967,
+      "bytes": 2726
+    },
+    {
+      "engine": "pdflib",
+      "mode": "long",
+      "base": 130.265625,
+      "peak": 143.2890625,
+      "delta": 13.0234375,
+      "cold": 43.19999998807907,
+      "ms": 6.0999999940395355,
+      "bytes": 42975
+    },
+    {
+      "engine": "pressjet",
+      "mode": "long",
+      "base": 131.10546875,
+      "peak": 143.546875,
+      "delta": 12.44140625,
+      "cold": 57,
+      "ms": 1.6500000059604645,
+      "bytes": 42535
+    },
+    {
+      "engine": "pdflib",
+      "mode": "fill",
+      "base": 130.171875,
+      "peak": 143.4921875,
+      "delta": 13.3203125,
+      "cold": 69.2999999821186,
+      "ms": 1.7000000029802322,
+      "bytes": 3477
+    },
+    {
+      "engine": "pressjet",
+      "mode": "fill",
+      "base": 130.37890625,
+      "peak": 141.41015625,
+      "delta": 11.03125,
+      "cold": 72.59999999403954,
+      "ms": 0.9000000059604645,
+      "bytes": 3762
+    },
+    {
+      "engine": "pdflib",
+      "mode": "layout",
+      "base": 130.45703125,
+      "peak": 229.23046875,
+      "delta": 98.7734375,
+      "cold": 228.7999999821186,
+      "ms": 16.5,
+      "bytes": 7772
+    },
+    {
+      "engine": "pressjet",
+      "mode": "layout",
+      "base": 130.3125,
+      "peak": 192.0859375,
+      "delta": 61.7734375,
+      "cold": 160.59999999403954,
+      "ms": 1.100000023841858,
+      "bytes": 7764
+    },
+    {
+      "engine": "pdflib",
+      "mode": "varied",
+      "base": 131.1953125,
+      "peak": 230.49609375,
+      "delta": 99.30078125,
+      "cold": 137,
+      "ms": 14.949999988079071,
+      "bytes": 8090
+    },
+    {
+      "engine": "pressjet",
+      "mode": "varied",
+      "base": 131.859375,
+      "peak": 195.34765625,
+      "delta": 63.48828125,
+      "cold": 247.89999997615814,
+      "ms": 4.199999988079071,
+      "bytes": 8095
+    },
+    {
+      "engine": "pressjet",
+      "mode": "short",
+      "base": 131.28515625,
+      "peak": 145.75,
+      "delta": 14.46484375,
+      "cold": 79.09999999403954,
+      "ms": 0.7999999821186066,
+      "bytes": 2726
+    },
+    {
+      "engine": "pdflib",
+      "mode": "short",
+      "base": 130.38671875,
+      "peak": 142.05859375,
+      "delta": 11.671875,
+      "cold": 65.7999999821186,
+      "ms": 6.300000011920929,
+      "bytes": 3452
+    },
+    {
+      "engine": "pressjet",
+      "mode": "long",
+      "base": 131.26953125,
+      "peak": 144,
+      "delta": 12.73046875,
+      "cold": 63.5,
+      "ms": 1.8499999940395355,
+      "bytes": 42535
+    },
+    {
+      "engine": "pdflib",
+      "mode": "long",
+      "base": 130.41796875,
+      "peak": 145.13671875,
+      "delta": 14.71875,
+      "cold": 56.900000005960464,
+      "ms": 5.5999999940395355,
+      "bytes": 42975
+    },
+    {
+      "engine": "pressjet",
+      "mode": "fill",
+      "base": 130.87890625,
+      "peak": 142.1640625,
+      "delta": 11.28515625,
+      "cold": 69,
+      "ms": 0.5999999940395355,
+      "bytes": 3762
+    },
+    {
+      "engine": "pdflib",
+      "mode": "fill",
+      "base": 130.3203125,
+      "peak": 141.7578125,
+      "delta": 11.4375,
+      "cold": 63.599999994039536,
+      "ms": 1.7999999821186066,
+      "bytes": 3477
+    },
+    {
+      "engine": "pressjet",
+      "mode": "layout",
+      "base": 130.765625,
+      "peak": 193.08984375,
+      "delta": 62.32421875,
+      "cold": 223.40000000596046,
+      "ms": 1.7000000178813934,
+      "bytes": 7764
+    },
+    {
+      "engine": "pdflib",
+      "mode": "layout",
+      "base": 131.171875,
+      "peak": 229.9375,
+      "delta": 98.765625,
+      "cold": 230.69999998807907,
+      "ms": 15.850000008940697,
+      "bytes": 7772
+    },
+    {
+      "engine": "pressjet",
+      "mode": "varied",
+      "base": 131.23828125,
+      "peak": 195.453125,
+      "delta": 64.21484375,
+      "cold": 151.5,
+      "ms": 2.199999988079071,
+      "bytes": 8095
+    },
+    {
+      "engine": "pdflib",
+      "mode": "varied",
+      "base": 130.3515625,
+      "peak": 229.9375,
+      "delta": 99.5859375,
+      "cold": 147.60000002384186,
+      "ms": 15.350000008940697,
+      "bytes": 8090
+    }
+  ],
+  "standard_vs_pdflib_bytes": {
+    "chrome-invoice.pdf": [
+      12286,
+      12695
+    ],
+    "chrome-long.pdf": [
+      42515,
+      42963
+    ],
+    "chrome-report.pdf": [
+      16598,
+      17025
+    ],
+    "chrome-table.pdf": [
+      23857,
+      24337
+    ],
+    "jspdf-invoice.pdf": [
+      29489,
+      29947
+    ],
+    "jspdf-long.pdf": [
+      47763,
+      48232
+    ],
+    "jspdf-report.pdf": [
+      32154,
+      32616
+    ],
+    "jspdf-table.pdf": [
+      36552,
+      37039
+    ],
+    "pdflib-invoice.pdf": [
+      11979,
+      12361
+    ],
+    "pdflib-long.pdf": [
+      56145,
+      57100
+    ],
+    "pdflib-report.pdf": [
+      17788,
+      18315
+    ],
+    "pdflib-table.pdf": [
+      29319,
+      30075
+    ],
+    "pdfmake-invoice.pdf": [
+      11759,
+      12299
+    ],
+    "pdfmake-long.pdf": [
+      44436,
+      45080
+    ],
+    "pdfmake-report.pdf": [
+      16367,
+      16959
+    ],
+    "pdfmake-table.pdf": [
+      24392,
+      25103
+    ],
+    "pressjet-invoice.pdf": [
+      14180,
+      14485
+    ],
+    "pressjet-long.pdf": [
+      65764,
+      65736
+    ],
+    "pressjet-report.pdf": [
+      20921,
+      21118
+    ],
+    "pressjet-table.pdf": [
+      34655,
+      34678
+    ],
+    "reactpdf-invoice.pdf": [
+      11837,
+      12261
+    ],
+    "reactpdf-long.pdf": [
+      42012,
+      42369
+    ],
+    "reactpdf-report.pdf": [
+      16199,
+      16628
+    ],
+    "reactpdf-table.pdf": [
+      23578,
+      24000
+    ]
+  },
+  "embedded_before_after_bytes": {
+    "chrome-invoice.pdf": [
+      18322,
+      18146
+    ],
+    "chrome-long.pdf": [
+      48633,
+      48457
+    ],
+    "chrome-report.pdf": [
+      22658,
+      22482
+    ],
+    "chrome-table.pdf": [
+      29973,
+      29797
+    ],
+    "jspdf-invoice.pdf": [
+      35578,
+      35402
+    ],
+    "jspdf-long.pdf": [
+      53897,
+      53721
+    ],
+    "jspdf-report.pdf": [
+      38265,
+      38089
+    ],
+    "jspdf-table.pdf": [
+      42689,
+      42513
+    ],
+    "pdflib-invoice.pdf": [
+      17983,
+      17807
+    ],
+    "pdflib-long.pdf": [
+      62227,
+      62051
+    ],
+    "pdflib-report.pdf": [
+      23811,
+      23635
+    ],
+    "pdflib-table.pdf": [
+      35364,
+      35188
+    ],
+    "pdfmake-invoice.pdf": [
+      17939,
+      17763
+    ],
+    "pdfmake-long.pdf": [
+      50795,
+      50619
+    ],
+    "pdfmake-report.pdf": [
+      22608,
+      22432
+    ],
+    "pdfmake-table.pdf": [
+      30760,
+      30584
+    ],
+    "pressjet-invoice.pdf": [
+      20000,
+      19824
+    ],
+    "pressjet-long.pdf": [
+      71329,
+      71153
+    ],
+    "pressjet-report.pdf": [
+      26637,
+      26461
+    ],
+    "pressjet-table.pdf": [
+      40212,
+      40036
+    ],
+    "reactpdf-invoice.pdf": [
+      17902,
+      17726
+    ],
+    "reactpdf-long.pdf": [
+      48088,
+      47912
+    ],
+    "reactpdf-report.pdf": [
+      22276,
+      22100
+    ],
+    "reactpdf-table.pdf": [
+      29658,
+      29482
+    ]
+  }
+}

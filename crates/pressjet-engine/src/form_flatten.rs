@@ -21,7 +21,15 @@ pub(super) fn flatten_saved_form(pdf: &[u8], limits: &Limits) -> Result<Vec<u8>>
 }
 
 fn flatten(pdf: &[u8], limits: &Limits, require_saved_appearance: bool) -> Result<Vec<u8>> {
-    let mut document = acroform::load(pdf, limits, true)?;
+    flatten_loaded(acroform::load(pdf, limits, true)?, pdf, limits, require_saved_appearance)
+}
+
+pub(super) fn flatten_loaded(
+    mut document: Document,
+    pdf: &[u8],
+    limits: &Limits,
+    require_saved_appearance: bool,
+) -> Result<Vec<u8>> {
     let Some(form) = acroform::form(&document)? else {
         return if pdf.len() <= limits.maximum_response_bytes {
             Ok(pdf.to_vec())

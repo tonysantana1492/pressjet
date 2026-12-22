@@ -32,6 +32,11 @@ pub struct Element {
     /// The tag name in lower case; empty for the document itself.
     pub name: String,
     pub attributes: Vec<(String, String)>,
+    /// Matches for the compiler’s bounded set of relational selectors.
+    pub predicates: u64,
+    pub excluded: u64,
+    pub nth: u64,
+    pub structure: u8,
     pub parent: Option<usize>,
     pub svg: Option<Result<Svg, &'static str>>,
     /// The previous sibling that is an element.
@@ -543,6 +548,10 @@ fn visit_all(
                 });
 
                 elements.push(Element {
+                    predicates: 0,
+                    excluded: 0,
+                    nth: 0,
+                    structure: 0,
                     name: name.local.to_string().to_ascii_lowercase(),
                     attributes,
                     svg,

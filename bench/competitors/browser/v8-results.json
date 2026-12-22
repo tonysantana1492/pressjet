@@ -1,0 +1,535 @@
+{
+  "chrome": "159.0.8154.58",
+  "preRust": {
+    "npmBytes": 8868873,
+    "sha256": "1ea33099796d8de9082569f3ac6846462654d713c62c92d0f542c7a3fd745047",
+    "coreBytes": 4930660
+  },
+  "rust": {
+    "npmBytes": 8870939,
+    "sha256": "dc854d391fdc2c993199e50eb89b6169e843a0e63dda7d1224fd7dce0a55f1fe",
+    "coreBytes": 4930524
+  },
+  "i": {
+    "npmBytes": 8552830,
+    "sha256": "69f7dd18753c72672e188d18557c56f0c66b6e793c56c6110ba3731abe208636",
+    "coreBytes": 4568592,
+    "coverage": {
+      "contract": {
+        "core": 100,
+        "extended": 0
+      },
+      "flex": {
+        "core": 100,
+        "extended": 0
+      },
+      "form": {
+        "core": 100,
+        "extended": 0
+      },
+      "grid": {
+        "core": 100,
+        "extended": 0
+      },
+      "invoice": {
+        "core": 100,
+        "extended": 0
+      },
+      "labels": {
+        "core": 100,
+        "extended": 0
+      },
+      "ledger": {
+        "core": 100,
+        "extended": 0
+      },
+      "longrow": {
+        "core": 100,
+        "extended": 0
+      },
+      "report": {
+        "core": 100,
+        "extended": 0
+      },
+      "sections": {
+        "core": 100,
+        "extended": 0
+      }
+    },
+    "linear": {
+      "small": {
+        "previousMiB": 7.5,
+        "candidateMiB": 7.5,
+        "pdfBytes": 15350
+      },
+      "table": {
+        "previousMiB": 11.75,
+        "candidateMiB": 11.8125,
+        "pdfBytes": 20276
+      },
+      "long": {
+        "previousMiB": 17.4375,
+        "candidateMiB": 17.5,
+        "pdfBytes": 26096
+      },
+      "largeInput": {
+        "previousMiB": 12.5,
+        "candidateMiB": 12.5,
+        "pdfBytes": 20276
+      },
+      "image": {
+        "previousMiB": 6.9375,
+        "candidateMiB": 7,
+        "pdfBytes": 14632
+      },
+      "jpeg": {
+        "previousMiB": 7,
+        "candidateMiB": 7,
+        "pdfBytes": 8975
+      }
+    },
+    "baseline": 2067,
+    "bodyBytes": 1616442,
+    "later": [],
+    "firstBytes": 1709139
+  },
+  "s": {
+    "npmBytes": 8352608,
+    "sha256": "f3139028c8d564df9ae76e4c38e7ef70440cf153f4ad1a2455c1eca1974da43d",
+    "coreBytes": 4219393,
+    "coverage": {
+      "contract": {
+        "core": 100,
+        "extended": 0
+      },
+      "flex": {
+        "core": 100,
+        "extended": 0
+      },
+      "form": {
+        "core": 100,
+        "extended": 0
+      },
+      "grid": {
+        "core": 100,
+        "extended": 0
+      },
+      "invoice": {
+        "core": 100,
+        "extended": 0
+      },
+      "labels": {
+        "core": 100,
+        "extended": 0
+      },
+      "ledger": {
+        "core": 100,
+        "extended": 0
+      },
+      "longrow": {
+        "core": 100,
+        "extended": 0
+      },
+      "report": {
+        "core": 100,
+        "extended": 0
+      },
+      "sections": {
+        "core": 99,
+        "extended": 1
+      }
+    },
+    "linear": {
+      "small": {
+        "previousMiB": 7.5,
+        "candidateMiB": 7.5,
+        "pdfBytes": 15350
+      },
+      "table": {
+        "previousMiB": 11.75,
+        "candidateMiB": 11.8125,
+        "pdfBytes": 20276
+      },
+      "long": {
+        "previousMiB": 17.4375,
+        "candidateMiB": 17.5,
+        "pdfBytes": 26096
+      },
+      "largeInput": {
+        "previousMiB": 12.5,
+        "candidateMiB": 12.5,
+        "pdfBytes": 20276
+      },
+      "image": {
+        "previousMiB": 6.9375,
+        "candidateMiB": 7,
+        "pdfBytes": 14632
+      },
+      "jpeg": {
+        "previousMiB": 7,
+        "candidateMiB": 7.0625,
+        "pdfBytes": 8975
+      }
+    },
+    "baseline": 2268,
+    "bodyBytes": 1362173,
+    "later": [
+      [
+        "extension.wasm-Ctn2f9Ve.pjz",
+        1621129,
+        1621429
+      ]
+    ],
+    "firstBytes": 1638019
+  },
+  "candidate": {
+    "pairs": 10,
+    "reps": 3,
+    "metrics": {
+      "bytes": {
+        "portable": 1782191.0,
+        "http": 1709139.0,
+        "ratio": 0.959,
+        "ci95": [
+          0.959,
+          0.959
+        ]
+      },
+      "rssMiB": {
+        "portable": 91.818,
+        "http": 94.586,
+        "ratio": 1.0301,
+        "ci95": [
+          0.9783,
+          1.0872
+        ]
+      },
+      "coldRssMiB": {
+        "portable": 49.094,
+        "http": 40.789,
+        "ratio": 0.8308,
+        "ci95": [
+          0.8014,
+          0.8522
+        ]
+      },
+      "cold.p50": {
+        "portable": 245.65,
+        "http": 261.4,
+        "ratio": 1.0641,
+        "ci95": [
+          0.7123,
+          1.5847
+        ]
+      },
+      "cold.p95": {
+        "portable": 340.8,
+        "http": 444.9,
+        "ratio": 1.3055,
+        "ci95": [
+          0.9281,
+          1.4698
+        ]
+      },
+      "invoice.p50": {
+        "portable": 18.5,
+        "http": 24.65,
+        "ratio": 1.3324,
+        "ci95": [
+          0.8726,
+          1.7514
+        ]
+      },
+      "invoice.p95": {
+        "portable": 29.4,
+        "http": 41.1,
+        "ratio": 1.398,
+        "ci95": [
+          0.9818,
+          2.0347
+        ]
+      },
+      "report.p50": {
+        "portable": 57.85,
+        "http": 46.7,
+        "ratio": 0.8073,
+        "ci95": [
+          0.4799,
+          1.2898
+        ]
+      },
+      "report.p95": {
+        "portable": 138.0,
+        "http": 127.6,
+        "ratio": 0.9246,
+        "ci95": [
+          0.3956,
+          2.1122
+        ]
+      },
+      "table.p50": {
+        "portable": 78.45,
+        "http": 62.75,
+        "ratio": 0.7999,
+        "ci95": [
+          0.5979,
+          1.4186
+        ]
+      },
+      "table.p95": {
+        "portable": 188.2,
+        "http": 117.2,
+        "ratio": 0.6227,
+        "ci95": [
+          0.4907,
+          1.2706
+        ]
+      },
+      "long.p50": {
+        "portable": 132.8,
+        "http": 113.9,
+        "ratio": 0.8577,
+        "ci95": [
+          0.6406,
+          1.4362
+        ]
+      },
+      "long.p95": {
+        "portable": 187.2,
+        "http": 228.7,
+        "ratio": 1.2217,
+        "ci95": [
+          0.7799,
+          1.4316
+        ]
+      }
+    }
+  },
+  "reference": {
+    "pairs": 10,
+    "reps": 3,
+    "metrics": {
+      "bytes": {
+        "portable": 1782191.0,
+        "http": 1781963.0,
+        "ratio": 0.9999,
+        "ci95": [
+          0.9999,
+          0.9999
+        ]
+      },
+      "rssMiB": {
+        "portable": 88.193,
+        "http": 88.061,
+        "ratio": 0.9985,
+        "ci95": [
+          0.9296,
+          1.0601
+        ]
+      },
+      "coldRssMiB": {
+        "portable": 48.684,
+        "http": 48.934,
+        "ratio": 1.0051,
+        "ci95": [
+          0.9854,
+          1.0263
+        ]
+      },
+      "cold.p50": {
+        "portable": 215.7,
+        "http": 227.35,
+        "ratio": 1.054,
+        "ci95": [
+          0.7392,
+          1.3208
+        ]
+      },
+      "cold.p95": {
+        "portable": 334.5,
+        "http": 296.4,
+        "ratio": 0.8861,
+        "ci95": [
+          0.7333,
+          1.2177
+        ]
+      },
+      "invoice.p50": {
+        "portable": 15.8,
+        "http": 15.75,
+        "ratio": 0.9968,
+        "ci95": [
+          0.6854,
+          1.2596
+        ]
+      },
+      "invoice.p95": {
+        "portable": 23.6,
+        "http": 21.2,
+        "ratio": 0.8983,
+        "ci95": [
+          0.7667,
+          1.152
+        ]
+      },
+      "report.p50": {
+        "portable": 34.05,
+        "http": 36.9,
+        "ratio": 1.0837,
+        "ci95": [
+          0.6813,
+          1.4109
+        ]
+      },
+      "report.p95": {
+        "portable": 84.8,
+        "http": 64.5,
+        "ratio": 0.7606,
+        "ci95": [
+          0.6108,
+          1.2012
+        ]
+      },
+      "table.p50": {
+        "portable": 59.85,
+        "http": 45.1,
+        "ratio": 0.7536,
+        "ci95": [
+          0.6534,
+          1.1498
+        ]
+      },
+      "table.p95": {
+        "portable": 106.0,
+        "http": 69.6,
+        "ratio": 0.6566,
+        "ci95": [
+          0.5559,
+          1.0287
+        ]
+      },
+      "long.p50": {
+        "portable": 100.0,
+        "http": 89.4,
+        "ratio": 0.894,
+        "ci95": [
+          0.6591,
+          1.473
+        ]
+      },
+      "long.p95": {
+        "portable": 154.5,
+        "http": 142.2,
+        "ratio": 0.9204,
+        "ci95": [
+          0.676,
+          1.175
+        ]
+      }
+    }
+  },
+  "warm": {
+    "invoice": [
+      {
+        "n": 60,
+        "p50": 11.9,
+        "p95": 17.5
+      },
+      {
+        "n": 60,
+        "p50": 13.55,
+        "p95": 17.3
+      }
+    ],
+    "report": [
+      {
+        "n": 60,
+        "p50": 22.75,
+        "p95": 34.5
+      },
+      {
+        "n": 60,
+        "p50": 24.9,
+        "p95": 37.1
+      }
+    ],
+    "table": [
+      {
+        "n": 60,
+        "p50": 37.25,
+        "p95": 69.7
+      },
+      {
+        "n": 60,
+        "p50": 41.2,
+        "p95": 78.4
+      }
+    ],
+    "long": [
+      {
+        "n": 60,
+        "p50": 83.4,
+        "p95": 172.6
+      },
+      {
+        "n": 60,
+        "p50": 93.3,
+        "p95": 206.7
+      }
+    ]
+  },
+  "traces": [
+    {
+      "id": "pressjet",
+      "round": 0,
+      "lazy": 1191,
+      "baseline": 1191,
+      "bodyBytes": 1882631,
+      "largestBody": 56607,
+      "baselineMs": 96.9,
+      "lazyMs": 111.773,
+      "baselineThreadMs": 88.906,
+      "topTier": 11,
+      "topTierThreadMs": 176.448
+    },
+    {
+      "id": "http",
+      "round": 0,
+      "lazy": 2067,
+      "baseline": 2067,
+      "bodyBytes": 1616442,
+      "largestBody": 54247,
+      "baselineMs": 55.717,
+      "lazyMs": 69.502,
+      "baselineThreadMs": 52.034,
+      "topTier": 11,
+      "topTierThreadMs": 142.5
+    },
+    {
+      "id": "http",
+      "round": 1,
+      "lazy": 2067,
+      "baseline": 2067,
+      "bodyBytes": 1616442,
+      "largestBody": 54247,
+      "baselineMs": 82.577,
+      "lazyMs": 100.865,
+      "baselineThreadMs": 77.263,
+      "topTier": 10,
+      "topTierThreadMs": 169.58
+    },
+    {
+      "id": "pressjet",
+      "round": 1,
+      "lazy": 1191,
+      "baseline": 1191,
+      "bodyBytes": 1882631,
+      "largestBody": 56607,
+      "baselineMs": 88.341,
+      "lazyMs": 103.3,
+      "baselineThreadMs": 83.075,
+      "topTier": 11,
+      "topTierThreadMs": 145.145
+    }
+  ]
+}

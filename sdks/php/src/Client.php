@@ -96,7 +96,7 @@ use Pressjet\Internal\Time;
  */
 class Client
 {
-    public const VERSION = '0.2.3';
+    public const VERSION = '0.2.4';
     public const DEFAULT_BASE_URL = 'http://localhost:8080';
     public const DEFAULT_TIMEOUT = 60.0;
     public const DEFAULT_MAX_RETRIES = 2;
@@ -1174,6 +1174,9 @@ class Client
             line: $integer('line'),
             page: $integer('page'),
             characters: array_values(array_filter($characters, 'is_string')),
+            glyphs: $integer('glyphs'),
+            face: is_string($value['face'] ?? null) ? $value['face'] : null,
+            bytes: $integer('bytes'),
             count: $integer('count'),
             overflow: $overflow,
             lines: $integer('lines'),

@@ -1,6 +1,7 @@
 //! Painting marks over the pages of an existing PDF: a signature image in its box, a stamp, a
 //! watermark. Each mark is a layout node that the engine renders into a box of its own. The box
-//! becomes a form XObject drawn over the content of its pages, whose own streams keep their bytes.
+//! becomes a form XObject drawn over the content of its pages, with the original drawing
+//! commands preserved. Small single-use text marks can share the page stream.
 
 use std::collections::{BTreeMap, HashSet};
 
@@ -10,7 +11,7 @@ use serde_json::{Value, json};
 use crate::layout::tree::PAGE_SIDE;
 use crate::limits::Limits;
 use crate::merge::{inherited, load, references};
-use crate::page_paint::{PaintError, Placement, open_saves, paint_page};
+use crate::page_paint::{PaintError, Placement, checked_content, paint_page};
 
 const MARK_KEYS: [&str; 6] = ["pages", "x", "y", "width", "height", "content"];
 /// A layout page measures at least this many points on each side.
@@ -52,6 +53,16 @@ struct Shown {
     right: f64,
     top: f64,
     turns: i64,
+}
+
+/// Prepare the same mark layout for a separately loaded print reactor.
+pub fn overlay_layout(pdf: &[u8], marks: Option<&Value>, limits: &Limits) -> Result<Value, String> {
+    let marks = read_marks(marks, limits)?;
+    let document = load(pdf)?;
+    if crate::pdf_signature::protected_by_signature(&document) {
+        return Err("Overlays require unsigned PDFs".into());
+    }
+    Ok(stamp_layout(&marks, archival_part(&document).is_some()))
 }
 
 /// Paints `marks` over the pages of the unsigned `pdf`, in order, and returns the new PDF.
@@ -127,9 +138,19 @@ pub fn overlay_pdf(
         }
     }
 
-    for (number, (_, list)) in placements {
+    for (number, (geometry, list)) in placements {
         let page = pages[&number];
-        let saves = open_saves(&document, page).map_err(|_| "Invalid PDF page content")?;
+        let (original, saves) =
+            checked_content(&document, page, 32 << 20).map_err(|_| "Invalid PDF page content")?;
+        if placed == 1
+            && archival.is_none()
+            && geometry.turns == 0
+            && saves == 0
+            && inline_text(&mut document, page, &list[0], &original).is_some()
+        {
+            continue;
+        }
+        drop(original);
         paint_page(&mut document, page, "PressjetMark", saves, list).map_err(
             |error| match error {
                 PaintError::Write => "The PDF could not be written",
@@ -140,13 +161,128 @@ pub fn overlay_pdf(
 
     let mut output = Vec::new();
 
-    document.save_to(&mut output).map_err(|_| "The PDF could not be written")?;
+    document.prune_objects();
+    save_overlay(&mut document, &mut output).map_err(|_| "The PDF could not be written")?;
 
     if output.len() > limits.maximum_response_bytes {
         return Err("Overlay response budget exceeded".into());
     }
 
     Ok(output)
+}
+
+// Preserve older reader compatibility and never change a PDF/A version.
+pub(crate) fn save_overlay(document: &mut Document, output: &mut Vec<u8>) -> std::io::Result<()> {
+    if document.version.as_str() >= "1.5" && document.objects.len() >= 12 {
+        document.save_modern(output)
+    } else {
+        document.save_to(output)
+    }
+}
+
+// A single-use, font-only form can share the page's stream. Keep complex
+// graphics in their own resource scope and never duplicate a reused form.
+fn inline_text(
+    doc: &mut Document,
+    page: ObjectId,
+    item: &Placement,
+    original: &[u8],
+) -> Option<()> {
+    if original.len() > 4096 || doc.get_page_contents(page).len() != 1 {
+        return None;
+    }
+    let form = doc.get_object(item.appearance.as_reference().ok()?).ok()?.as_stream().ok()?;
+    if form.dict.has(b"Group") || form.content.len() > 4096 {
+        return None;
+    }
+    let resources = form.dict.get_deref(b"Resources", doc).ok()?.as_dict().ok()?;
+    if resources.iter().any(|(key, _)| !matches!(key.as_slice(), b"Font" | b"ProcSet")) {
+        return None;
+    }
+    let extra = resources.get_deref(b"Font", doc).ok()?.as_dict().ok()?;
+    let inherited = inherited(doc, page, b"Resources")?;
+    let mut res = doc.dereference(&inherited).ok()?.1.as_dict().ok()?.clone();
+    let mut fonts = if res.has(b"Font") {
+        res.get_deref(b"Font", doc).ok()?.as_dict().ok()?.clone()
+    } else {
+        Dictionary::new()
+    };
+    for (key, value) in extra.iter() {
+        if fonts.has(key) {
+            return None;
+        }
+        fonts.set(key.clone(), value.clone());
+    }
+    res.set("Font", fonts);
+    let bbox = form.dict.get(b"BBox").ok()?.as_array().ok()?;
+    let [l, b, r, t] = bbox.as_slice() else { return None };
+    let (l, b, r, t) =
+        (l.as_float().ok()?, b.as_float().ok()?, r.as_float().ok()?, t.as_float().ok()?);
+    let [a, shear, c, d, x, y] = item.matrix;
+    let stamp = form.decompressed_content_with_limit(16384).ok()?;
+    let mut data = b"q\n".to_vec();
+    data.extend_from_slice(original);
+    data.extend_from_slice(
+        format!(
+            "Q\n/Artifact BMC q {a} {shear} {c} {d} {x} {y} cm {l} {b} {} {} re W n\n",
+            r - l,
+            t - b
+        )
+        .as_bytes(),
+    );
+    data.extend(stamp);
+    data.extend_from_slice(b"\nQ EMC\n");
+    let mut stream = Stream::new(Dictionary::new(), data);
+    stream.compress().ok()?;
+    let id = doc.add_object(stream);
+    let page = doc.get_dictionary_mut(page).ok()?;
+    page.set("Resources", res);
+    page.set("Contents", id);
+    Some(())
+}
+
+// Repack small generated streams only. Keep every byte of the font,
+// including hint programs, copyright and embedding metadata.
+fn compact_resource(obj: &mut Object) {
+    use flate2::{Compression, write::ZlibEncoder};
+    use std::io::Write;
+    let Object::Stream(stream) = obj else { return };
+    if !(300..=32768).contains(&stream.content.len())
+        || stream.dict.get(b"Filter").and_then(Object::as_name).ok() != Some(b"FlateDecode")
+        || stream.dict.has(b"DecodeParms")
+    {
+        return;
+    }
+    let cmap = stream.dict.get(b"Type").and_then(Object::as_name).ok() == Some(b"CMap");
+    if !cmap && stream.dict.len() != 2 {
+        return;
+    }
+    let Ok(mut bytes) = stream.decompressed_content_with_limit(65536) else { return };
+    if cmap {
+        // Strip only outer DSC comments. Keep the actual character map verbatim.
+        if !bytes.starts_with(b"%!PS-Adobe-") {
+            return;
+        }
+        let mut body = bytes.as_slice();
+        while body.starts_with(b"%") {
+            let Some(end) = body.iter().position(|&byte| byte == b'\n') else { return };
+            body = &body[end + 1..];
+        }
+        if !body.starts_with(b"/CIDInit ") {
+            return;
+        }
+        let body = body.strip_suffix(b"%%EndResource\n%%EOF").unwrap_or(body);
+        bytes = body.to_vec();
+    } else if !bytes.starts_with(b"\0\x01\0\0") {
+        return;
+    }
+    let mut z = ZlibEncoder::new(Vec::new(), Compression::best());
+    if z.write_all(&bytes).is_ok()
+        && let Ok(packed) = z.finish()
+        && packed.len() < stream.content.len()
+    {
+        stream.set_content(packed);
+    }
 }
 
 fn read_marks<'a>(value: Option<&'a Value>, limits: &Limits) -> Result<Vec<Mark<'a>>, String> {
@@ -339,7 +475,7 @@ fn point_at_marks(reason: String) -> String {
 
 /// The PDF/A part a file claims in its XMP metadata, under whatever prefix it gives the PDF/A
 /// identification namespace. PDF/A keeps that metadata stream unfiltered.
-fn archival_part(document: &Document) -> Option<u32> {
+pub(crate) fn archival_part(document: &Document) -> Option<u32> {
     const NAMESPACE: &str = "http://www.aiim.org/pdfa/ns/id/";
 
     let metadata = document.catalog().ok()?.get(b"Metadata").ok()?;
@@ -427,8 +563,9 @@ pub(crate) fn carry_forms(
             continue;
         }
 
-        let Some(object) = objects.remove(&id) else { continue };
+        let Some(mut object) = objects.remove(&id) else { continue };
 
+        compact_resource(&mut object);
         references(&object, &mut pending);
         document.objects.insert(id, object);
     }
@@ -667,6 +804,32 @@ mod tests {
                 marks.operations.iter().filter(|operation| operation.operator == "BMC").count();
 
             assert_eq!((drawn, artifacts), (painted, painted));
+        }
+    }
+
+    #[test]
+    fn single_text_stamp_shares_the_stream_without_overwriting_page_fonts() {
+        let mut doc = Document::load_mem(&sample(1)).unwrap();
+        let page = doc.get_pages()[&1];
+        let content = doc.add_object(Stream::new(Dictionary::new(), b"0 0 20 20 re f\n".to_vec()));
+        doc.get_dictionary_mut(page).unwrap().set("Contents", content);
+        let marks = json!([{"pages":[1],"width":140,"height":24,"content":text("Approved")}]);
+        // The original page already uses the same resource name. Leave it in its own scope.
+        let mut input = Vec::new();
+        doc.save_to(&mut input).unwrap();
+        let fallback = Document::load_mem(&overlay(&input, &marks).unwrap()).unwrap();
+        assert_eq!(fallback.get_page_contents(fallback.get_pages()[&1]).len(), 3);
+        doc.get_dictionary_mut(page).unwrap().set("Resources", Dictionary::new());
+        input.clear();
+        doc.save_to(&mut input).unwrap();
+        let output = Document::load_mem(&overlay(&input, &marks).unwrap()).unwrap();
+        let page = output.get_pages()[&1];
+        assert_eq!(output.get_page_contents(page).len(), 1);
+        let data = output.get_page_content(page);
+        assert!(data.starts_with(b"q\n0 0 20 20 re f\n"));
+        let ops = Content::decode(&data).unwrap().operations;
+        for expected in ["BMC", "cm", "W", "Tf", "EMC"] {
+            assert!(ops.iter().any(|op| op.operator == expected), "{expected}");
         }
     }
 

@@ -4,6 +4,25 @@
 
 Use `@pressjet/wasm` when the caller already has the document HTML or native tree and needs to produce PDF bytes in-process. [Install the WebAssembly package](../beta.md#render-in-the-browser-or-on-an-edge-worker).
 
+## One install for React and Vite
+
+The [local browser package](../../sdks/wasm/browser/README.md) includes the
+engine, fonts and dictionaries in one npm tarball. Vite emits the assets
+when building the app. The browser fetches the engine on first export and
+loads fonts and automatic hyphenation data as needed. No separate ZIP or
+PDF service is required. Enable Brotli or gzip for the engine on your static
+host. Serve the individually compressed font and dictionary files (.pjz)
+as binary assets. See the [optimized build and install tests](../../sdks/wasm/COMPACT.md#optimized-browser-package).
+
+## Smaller client-side print build
+
+The [local compact build](../../sdks/wasm/COMPACT.md) generates a separate
+npm archive for HTML, React and native document printing. Host its fonts and
+hyphenation dictionaries alongside the application. The 3 MB archive budget
+covers the compressed engine, adapters and host. Each first export also
+downloads the fonts it uses. Use the full SDK below for a single-file
+engine, inspections and PDF assembly.
+
 ## Load the module and render HTML
 
 Serve the package's exported `engine.wasm` at `/assets/pressjet.wasm` with the media type `application/wasm`. Compile it once and reuse the renderer for repeated exports.

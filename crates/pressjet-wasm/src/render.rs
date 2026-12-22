@@ -1,7 +1,9 @@
 use std::collections::HashMap;
 use std::io::{self, Read, Write};
 
-use pressjet_engine::{HtmlSources, InspectOptions, Limits, generate_request};
+use pressjet_engine::{
+    HtmlSources, ImageAssets, InspectOptions, Limits, Output, generate_value_output,
+};
 use serde_json::Value;
 
 /// The request field naming the pages to inspect; removed before the render.
@@ -19,6 +21,8 @@ pub fn render(html: bool, inspect: bool) -> Result<(), Box<dyn std::error::Error
     let mut value: Value = serde_json::from_slice(&request).map_err(|error| {
         if html { error.to_string() } else { "The request body is not valid JSON".to_owned() }
     })?;
+    // The parsed values own their strings. Reuse the input allocation during compilation.
+    drop(request);
     let pages = if inspect { inspect_pages(&mut value)? } else { None };
     let (body, diagnostics, sources) = if html {
         let fields = value.as_object().ok_or("HTML request must be an object")?;
@@ -47,6 +51,7 @@ pub fn render(html: bool, inspect: bool) -> Result<(), Box<dyn std::error::Error
             .map_err(refused)?;
             (compiled, None)
         };
+        drop(value);
         (compiled.body, compiled.diagnostics.to_json(), sources)
     } else {
         (value, Vec::new(), None)
@@ -55,15 +60,17 @@ pub fn render(html: bool, inspect: bool) -> Result<(), Box<dyn std::error::Error
         let options = InspectOptions { pages, html: sources };
         let inspected = pressjet_engine::inspect(&body, &limits, &options)?;
         write_error(&inspection_report(&diagnostics, &inspected.inspection)?)?;
-        inspected.pdf
+        Output::Bytes(inspected.pdf)
     } else {
         if !diagnostics.is_empty() {
             report(&Value::Array(diagnostics))?;
         }
-        generate_request(&body, &limits)?
+        // Consume the layout so tables can be rewritten in place and the
+        // JSON tree can be freed before pagination. Keep JPEGs segmented.
+        generate_value_output(Some(body), ImageAssets::new(), &limits)?
     };
     let mut output = io::stdout().lock();
-    output.write_all(&pdf)?;
+    pdf.write_to(&mut output)?;
     output.flush()?;
     Ok(())
 }

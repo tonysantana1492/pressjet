@@ -46,6 +46,7 @@ pub struct Span {
     pub baseline_shift: f32,
     pub word_break: crate::layout::style::WordBreak,
     pub letter_spacing: f32,
+    pub tab_size: crate::layout::style::TabSize,
     pub line_height: Option<f32>,
     pub background: Option<Color>,
     pub decoration: Decoration,
@@ -140,6 +141,14 @@ pub struct Glyph {
 }
 
 impl Glyph {
+    pub(super) fn advance_at(&self, pen: f32) -> f32 {
+        if !self.control || self.advance <= 0. {
+            return self.advance;
+        }
+        let gap = self.advance - pen.rem_euclid(self.advance);
+        if gap < self.x_offset { gap + self.advance } else { gap }
+    }
+
     /// Whether the glyph hangs past the end of a line, left out of its width: a space other
     /// than a no-break one.
     pub(crate) fn hangs(&self) -> bool {
@@ -546,7 +555,10 @@ impl Shaped {
         bands: &[Band],
         indent: f32,
     ) -> Vec<Line> {
-        let measured = width.is_finite() && width > 0.0 && indent == 0.0;
+        let measured = width.is_finite()
+            && width > 0.0
+            && indent == 0.0
+            && (!matches!(wrap, TextWrap::Pretty | TextWrap::Balance) || !self.text.contains('\t'));
 
         match wrap {
             TextWrap::Pretty if measured => {
@@ -1157,8 +1169,7 @@ pub(super) fn line_width(glyphs: &[Glyph], hyphen: bool) -> f32 {
         .iter()
         .enumerate()
         .filter(|(index, glyph)| !glyph.discretionary || hyphen && index + 1 == end)
-        .map(|(_, glyph)| glyph.advance)
-        .sum()
+        .fold(0., |pen, (_, glyph)| pen + glyph.advance_at(pen))
 }
 
 /// Spaces followed by ink are the only ones justification stretches.
@@ -1222,7 +1233,18 @@ fn shape_segment(
 
         glyphs.push(Glyph {
             id: info.glyph_id as u16,
-            advance: if control {
+            advance: if character == '\t' {
+                use crate::layout::style::TabSize;
+                match span.tab_size {
+                    TabSize::Spaces(n) => {
+                        n * (face.character_width(' ', span.size)
+                            + span.letter_spacing
+                            + span.word_spacing)
+                            .max(0.)
+                    }
+                    TabSize::Points(pt) => pt,
+                }
+            } else if control {
                 0.0
             } else {
                 let separator = matches!(character, ' ' | '\u{a0}' | '\u{1361}');
@@ -1230,7 +1252,13 @@ fn shape_segment(
                     + span.letter_spacing
                     + if separator { span.word_spacing } else { 0.0 }
             },
-            x_offset: position.x_offset as f32 * scale,
+            // A control has no ink offset. Use its spare offset for the
+            // minimum tab advance (CSS Text 3) without growing every glyph.
+            x_offset: if character == '\t' {
+                face.character_width('0', span.size) * 0.5
+            } else {
+                position.x_offset as f32 * scale
+            },
             y_offset: position.y_offset as f32 * scale,
             start: (base + start) as u32,
             end: 0,
@@ -1412,6 +1440,7 @@ pub(super) mod tests {
             word_spacing: 0.0,
             baseline_shift: 0.0,
             word_break: crate::layout::style::WordBreak::Normal,
+            tab_size: Default::default(),
             letter_spacing: 0.0,
             line_height: None,
             background: None,
@@ -1786,6 +1815,17 @@ pub(super) mod tests {
         assert_eq!(&texts(&wrapped, 90.0)[..2], ["mm", "abcdefghijkl\u{00ad}"]);
         assert!(lines[1].hyphen);
         assert!(lines[1].width <= 90.01);
+    }
+
+    #[test]
+    fn preserved_tabs_advance_to_a_stop_on_each_line() {
+        let text = shaped("o\tA\nxx\tA");
+        let lines = text.lines(500., TextAlign::Left);
+        let expected = shaped("        A").lines(500., TextAlign::Left)[0].width;
+        assert_eq!(lines.len(), 2);
+        for line in lines {
+            assert!((line.width - expected).abs() < 0.01, "{} != {expected}", line.width);
+        }
     }
 
     #[test]
