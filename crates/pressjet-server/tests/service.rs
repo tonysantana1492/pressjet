@@ -495,6 +495,36 @@ fn html_grid_and_flex_items_keep_their_plain_wrappers() {
 }
 
 #[test]
+fn html_request_limit_uses_server_configuration() {
+    let server = Server::start(&[("PRESSJET_MAX_REQUEST_BYTES", "16777216")]);
+    let html = format!("<p>Large document</p><!--{}-->", "x".repeat(4_400_000));
+    let reply = server.post("/v1/html", &json!({"version": 1, "html": html}));
+    assert_eq!(reply.status, 200, "{}", String::from_utf8_lossy(&reply.body));
+}
+
+#[test]
+fn html_repeated_registered_images_count_once() {
+    let server = Server::start(&[
+        ("PRESSJET_MAX_PIXELS", "24000000"),
+        ("PRESSJET_MAX_NODES", "20000"),
+        ("PRESSJET_MAX_PAGES", "200"),
+    ]);
+    let image = png(512, 439);
+    let uploaded =
+        server.post("/v1/assets", &json!({"name":"logo.png", "data":STANDARD.encode(&image)}));
+    assert_eq!(uploaded.status, 201, "{}", String::from_utf8_lossy(&uploaded.body));
+    let html = "<img src='logo.png' width='60'>".repeat(200);
+    let result = server
+        .post("/v1/html", &json!({"version":1, "html":html, "assets":{"logo.png":"logo.png"}}));
+    assert_eq!(result.status, 200, "{}", String::from_utf8_lossy(&result.body));
+    let checked = server
+        .post("/v1/check", &json!({"version":1, "html":html, "assets":{"logo.png":"logo.png"}}));
+    assert_eq!(checked.status, 200, "{}", String::from_utf8_lossy(&checked.body));
+    let report = checked.json();
+    assert_eq!(report["ok"], true, "{report}");
+}
+
+#[test]
 fn html_binary_parts_share_request_and_pixel_budgets() {
     let server = Server::start(&[("PRESSJET_MAX_PIXELS", "300000")]);
     let jpeg = include_bytes!("../../../web/assets/samples/invoice-batch-first.jpg");
@@ -3979,11 +4009,15 @@ fn png(width: u32, height: u32) -> Vec<u8> {
     // Each row is the filter byte 0, then its pixels.
     let row: Vec<u8> = std::iter::once(0).chain([255, 0, 0, 255].repeat(width as usize)).collect();
     let rows = row.repeat(height as usize);
-    let length = u16::try_from(rows.len()).expect("a small image");
-    let mut zlib = vec![0x78, 0x01, 1];
-    zlib.extend_from_slice(&length.to_le_bytes());
-    zlib.extend_from_slice(&(!length).to_le_bytes());
-    zlib.extend_from_slice(&rows);
+    let mut zlib = vec![0x78, 0x01];
+    let mut blocks = rows.chunks(u16::MAX as usize).peekable();
+    while let Some(block) = blocks.next() {
+        zlib.push(u8::from(blocks.peek().is_none()));
+        let length = u16::try_from(block.len()).expect("a bounded DEFLATE block");
+        zlib.extend_from_slice(&length.to_le_bytes());
+        zlib.extend_from_slice(&(!length).to_le_bytes());
+        zlib.extend_from_slice(block);
+    }
     let (mut a, mut b) = (1u32, 0u32);
     for &byte in &rows {
         a = (a + u32::from(byte)) % 65_521;

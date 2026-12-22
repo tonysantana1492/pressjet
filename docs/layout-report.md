@@ -69,6 +69,7 @@ Lengths are points. "Past" an edge means by more than 0.5 pt.
 | `limit_exceeded` | error | The document passes a budget: pages, nodes or image pixels. | |
 | `ignored_value` | warning | A keyword style (`flexDirection`, `flexWrap`, `justifyContent`, `alignItems`, `alignSelf`, `textAlign`, `textWrap`, `hyphens`, `textOverflow`, `fontVariantNumeric`, `position`, `float`, `clear`, `borderStyle`, `objectFit`) or a color whose value the format does not have, or a `float` on a child of a flex or grid container, which floats only in block flow, or on an absolutely positioned box. Rendering ignores it. | |
 | `covered_glyph` | error | A later opaque rectangular background hides the full ink bounds of one or more glyphs. | `glyphs` |
+| `table_column_shift` | error | A fragmented table row changes its set of cells or their horizontal geometry between pages. | |
 | `full_font_embedding` | info | A static TrueType face permits embedding and requires the full program. | `face`, `bytes` (compressed program) |
 | `missing_glyph` | error | A text node holds characters that neither its face nor the fallback faces (Liberation Sans, then DejaVu Sans) have a glyph for. | `characters` (up to 8 code points), `count` |
 | `unsupported_script` | error | Reserved for scripts whose layout the engine does not support. | `count` |

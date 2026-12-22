@@ -381,11 +381,12 @@ pub fn run_job(
             let mut report: Value = match &body {
                 // The compiled document is checked as a value: writing it out and reading it back
                 // would refuse nesting that the layout checker reports precisely.
-                Some(body) => pressjet_engine::check_print_layout(
+                Some(body) => pressjet_engine::check_print_layout_with_images(
                     body.get("layout"),
                     body.get("fonts"),
                     limits,
                     &settings,
+                    Some(&assets),
                 ),
                 None => {
                     serde_json::json!({ "ok": false, "pageCount": 0, "pages": [], "diagnostics": [] })

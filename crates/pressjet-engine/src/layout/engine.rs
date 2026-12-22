@@ -1289,6 +1289,15 @@ fn resumed_lines(node: &Node, width: f32, around: &[Band]) -> Option<Vec<Line>> 
     node.text.as_ref().map(|text| text.lines_from(width, node.text_align(), from, around))
 }
 
+/// Blink stores intrinsic sizes on a 1/64 CSS pixel grid (3/256 pt).
+/// Round the measured width to a layout unit once, so nested boxes do not lose a
+/// fraction of a layout unit when a parent adds and subtracts its edges.
+/// Retain the original fractional advances for painting the glyphs.
+fn intrinsic_text_width(width: f32) -> f32 {
+    const UNIT: f64 = 3.0 / 256.0;
+    ((f64::from(width) / UNIT).round() * UNIT) as f32
+}
+
 /// The size of a text node, its lines beside the floats `around` describes.
 fn measure_text(
     node: &Node,
@@ -1304,7 +1313,7 @@ fn measure_text(
         AvailableSpace::Definite(width) => width,
         AvailableSpace::MaxContent => f32::INFINITY,
         AvailableSpace::MinContent if !node.lines_kept || node.resume.is_some() => {
-            node.text.as_ref().map_or(0.0, |text| text.min_content_width())
+            node.text.as_ref().map_or(0.0, |text| intrinsic_text_width(text.min_content_width()))
         }
         AvailableSpace::MinContent => 0.0,
     };
@@ -1331,7 +1340,11 @@ fn measure_text(
     };
 
     Size {
-        width: if known.width.is_some() { width } else { natural_width.min(width) },
+        width: if known.width.is_some() {
+            width
+        } else {
+            intrinsic_text_width(natural_width).min(width)
+        },
         height: known.height.unwrap_or(natural_height),
     }
 }

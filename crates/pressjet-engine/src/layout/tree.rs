@@ -1591,7 +1591,6 @@ impl<'a> Builder<'a> {
     fn load_picture(&mut self, source: Option<&Value>) -> Result<Arc<Picture>, String> {
         let key = source.and_then(Value::as_str).filter(|text| text.len() <= 128 * 1024);
         if let Some(picture) = key.and_then(|text| self.pictures.get(text)) {
-            self.budget.count_again(picture)?;
             return Ok(picture.clone());
         }
         let attached = self.assets.and_then(|assets| assets.get(source?.as_str()?));
@@ -3567,27 +3566,20 @@ mod validation_properties {
     }
 
     #[test]
-    fn repeated_images_reuse_the_picture_and_still_count_toward_the_pixel_budget() {
+    fn repeated_images_reuse_the_picture_and_count_once_toward_the_pixel_budget() {
         let image = json!({"type":"image","properties":{
             "src":"iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4z9AAAAOBAYCirZaBAAAAAElFTkSuQmCC"
         },"children":[]});
         let root = json!({"type":"document","properties":{},"children":[
-            {"type":"page","properties":{},"children":[image, image]}
+            {"type":"page","properties":{},"children":vec![image; 200]}
         ]});
-        let mut limits = Limits { maximum_pixels: 2, ..Limits::default() };
+        let limits = Limits { maximum_pixels: 1, ..Limits::default() };
         let document = build(Some(&root), &limits, None).unwrap();
         let images = &document.pages[0].node.children;
-        assert!(Arc::ptr_eq(
+        assert!(images.iter().all(|node| Arc::ptr_eq(
             images[0].picture.as_ref().unwrap(),
-            images[1].picture.as_ref().unwrap()
-        ));
-        limits.maximum_pixels = 1;
-        assert!(
-            build(Some(&root), &limits, None)
-                .err()
-                .unwrap()
-                .contains("Image pixel budget exceeded")
-        );
+            node.picture.as_ref().unwrap()
+        )));
     }
 
     #[test]

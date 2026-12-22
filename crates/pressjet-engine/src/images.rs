@@ -1,6 +1,6 @@
 //! Embedded images: PNG, JPEG, GIF and WebP, measured before they are decoded, within a pixel budget.
 
-use std::collections::{HashMap, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::hash::BuildHasher;
 use std::io::Cursor;
 use std::sync::{Arc, Mutex};
@@ -120,7 +120,6 @@ pub struct Picture {
     pub width: f32,
     pub height: f32,
     orientation: Orientation,
-    pixels: u64,
 }
 
 /// Decoded bytes read for a header kept in text: room for the camera's EXIF segment and a colour
@@ -134,7 +133,6 @@ impl Picture {
         stored_width: u32,
         stored_height: u32,
         orientation: Orientation,
-        pixels: u64,
     ) -> Picture {
         let turned = matches!(
             orientation,
@@ -146,7 +144,7 @@ impl Picture {
         let (width, height) =
             if turned { (stored_height, stored_width) } else { (stored_width, stored_height) };
 
-        Picture { image, width: width as f32, height: height as f32, orientation, pixels }
+        Picture { image, width: width as f32, height: height as f32, orientation }
     }
 
     /// How to draw the stored pixels so the upright picture fills the box at `(x, y)`: the
@@ -174,16 +172,17 @@ impl Picture {
     }
 }
 
-/// Counts the pixels of every image a document embeds against one budget.
+/// Counts the pixels of each distinct compressed image a document embeds.
 pub struct PixelBudget {
     used: u64,
+    seen: HashSet<[u8; 32]>,
     maximum: u64,
     interpolate: bool,
 }
 
 impl PixelBudget {
     pub fn new(maximum: u64) -> Self {
-        PixelBudget { used: 0, maximum, interpolate: true }
+        PixelBudget { used: 0, seen: HashSet::new(), maximum, interpolate: true }
     }
 
     /// For archival documents: images are not interpolated, and keep krilla's own objects.
@@ -196,7 +195,7 @@ impl PixelBudget {
     /// embedding. Preparing decodes the pixels here, while the tree is built (`tree::build`), and
     /// recompresses them for the PDF; a picture prepared before from the same bytes, in the same
     /// cache scope and with the same interpolation, is reused instead (see [`IMAGES`]). The header
-    /// checks and the budget charge run on every call, reused or not.
+    /// checks run on every call; each digest is charged once per document.
     pub fn admit(&mut self, bytes: Vec<u8>) -> Result<Arc<Picture>, String> {
         self.admit_shared(bytes.into())
     }
@@ -223,9 +222,10 @@ impl PixelBudget {
             return Ok(None);
         };
         let pixels = u64::from(stored_width) * u64::from(stored_height);
-        self.charge(pixels)?;
+        // Stream the digest so passthrough JPEGs still do not allocate a decoded file.
+        self.charge(data.digest()?, pixels)?;
 
-        Ok(Some(Arc::new(Picture::new(image, stored_width, stored_height, orientation, pixels))))
+        Ok(Some(Arc::new(Picture::new(image, stored_width, stored_height, orientation))))
     }
 
     fn admit_untimed(&mut self, data: ImageData) -> Result<Arc<Picture>, String> {
@@ -267,26 +267,18 @@ impl PixelBudget {
 
         drop(decoder);
 
-        self.charge(pixels)?;
+        let digest: [u8; 32] = Sha256::digest(bytes.as_slice()).into();
+        self.charge(digest, pixels)?;
 
         // A JPEG the PDF can carry unchanged is written into it at the end, not held by krilla.
         if format == ImageFormat::Jpeg
             && let Some(image) =
                 crate::passthrough::placeholder(&ImageData::Bytes(bytes.clone()), self.interpolate)
         {
-            return Ok(Arc::new(Picture::new(
-                image,
-                stored_width,
-                stored_height,
-                orientation,
-                pixels,
-            )));
+            return Ok(Arc::new(Picture::new(image, stored_width, stored_height, orientation)));
         }
 
-        let key = cost.map(|_| {
-            let digest: [u8; 32] = Sha256::digest(bytes.as_slice()).into();
-            (crate::cache_scope::current(), digest, self.interpolate)
-        });
+        let key = cost.map(|_| (crate::cache_scope::current(), digest, self.interpolate));
 
         if let Some(key) = &key
             && let Some(picture) = IMAGES.lock().ok().and_then(|mut cache| cache.get(key))
@@ -320,13 +312,8 @@ impl PixelBudget {
         let (width, height) =
             if turned { (stored_height, stored_width) } else { (stored_width, stored_height) };
 
-        let picture = Arc::new(Picture {
-            image,
-            width: width as f32,
-            height: height as f32,
-            orientation,
-            pixels,
-        });
+        let picture =
+            Arc::new(Picture { image, width: width as f32, height: height as f32, orientation });
 
         if let (Some(key), Some(cost)) = (key, cost)
             && let Ok(mut cache) = IMAGES.lock()
@@ -337,16 +324,19 @@ impl PixelBudget {
         Ok(picture)
     }
 
-    pub(crate) fn count_again(&mut self, picture: &Picture) -> Result<(), String> {
-        self.charge(picture.pixels)
-    }
-
-    fn charge(&mut self, pixels: u64) -> Result<(), String> {
-        self.used = self
-            .used
-            .checked_add(pixels)
-            .filter(|used| *used <= self.maximum)
-            .ok_or("Image pixel budget exceeded")?;
+    fn charge(&mut self, digest: [u8; 32], pixels: u64) -> Result<(), String> {
+        if self.seen.contains(&digest) {
+            return Ok(());
+        }
+        let measured = self.used.saturating_add(pixels);
+        if measured > self.maximum {
+            return Err(format!(
+                "Image pixel budget exceeded: measured {measured} pixels, limit {} pixels (PRESSJET_MAX_PIXELS)",
+                self.maximum
+            ));
+        }
+        self.used = measured;
+        self.seen.insert(digest);
         Ok(())
     }
 }
@@ -551,13 +541,11 @@ mod tests {
             let before = decodes();
             let mut budget = PixelBudget::new(200 * 80 + 100);
             budget.admit(bytes.clone()).unwrap();
-            assert_eq!(
-                budget.admit(bytes.clone()).err().as_deref(),
-                Some("Image pixel budget exceeded")
-            );
-            assert_eq!(
-                PixelBudget::new(200 * 80 - 1).admit(bytes.clone()).err().as_deref(),
-                Some("Image pixel budget exceeded")
+            budget.admit(bytes.clone()).unwrap();
+            let refusal = PixelBudget::new(200 * 80 - 1).admit(bytes.clone()).err().unwrap();
+            assert!(
+                refusal.contains("measured 16000 pixels, limit 15999 pixels (PRESSJET_MAX_PIXELS)"),
+                "{refusal}"
             );
             assert_eq!(decodes(), before, "every refusal was a cache hit");
         });

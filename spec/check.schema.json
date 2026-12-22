@@ -165,6 +165,7 @@
             "ignored_value",
             "missing_glyph",
             "covered_glyph",
+            "table_column_shift",
             "full_font_embedding",
             "unsupported_script",
             "outside_page",

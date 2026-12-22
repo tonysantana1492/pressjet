@@ -60,13 +60,16 @@ reports the variable name.
 
 | Variable | Default | Meaning |
 | --- | --- | --- |
-| `PRESSJET_MAX_REQUEST_BYTES` | 20 MiB | Largest request body. |
+| `PRESSJET_MAX_REQUEST_BYTES` | 20 MiB | Largest incoming request body (1 KiB to 256 MiB; 413 `payload_too_large`). |
 | `PRESSJET_MAX_RESPONSE_BYTES` | 64 MiB | Largest PDF or preview a job may produce. |
 | `PRESSJET_MAX_INFLIGHT_RESPONSE_BYTES` | 4 × `PRESSJET_MAX_RESPONSE_BYTES` | Bytes of rendered answers held for their clients at once, across all requests (from `PRESSJET_MAX_RESPONSE_BYTES` to just under 4 GiB). A finished answer that does not fit waits for room until its job's deadline, then gets `503 server_busy`; an answer that fits never waits behind a larger one. The count is approximate: an answer is charged in full even when the cache shares its bytes, and it is released once the last part is handed to the socket, which may still be sending it. |
 | `PRESSJET_MAX_INFLIGHT_RESPONSE_BYTES_PER_KEY` | with several keys, a quarter of the above and at least `PRESSJET_MAX_RESPONSE_BYTES`; with one key or `PRESSJET_AUTH=disabled`, all of it | The part of that budget one key may hold. A key whose next answer would exceed it gets `429 rate_limited` with `Retry-After`, so one key's slow clients cannot keep other keys' answers waiting. With a single key (`PRESSJET_API_KEY`, a key file listing one key, or no keys) there is no one to share with, so by default that key may use the whole budget. A value set here applies however many keys there are. |
 | `PRESSJET_MAX_PAGES` | `200` | Pages per document (up to 2,000). |
 | `PRESSJET_MAX_NODES` | `20000` | Nodes per document, with the copies its `columns` make. HTML may have 6 elements and comments and 16 000 bytes of styles per node. Raising it needs a proportionally larger `PRESSJET_WORKER_HEAP_MB`. |
-| `PRESSJET_MAX_PIXELS` | 24,000,000 | Image pixels per request, counted from image dimensions. |
+| `PRESSJET_MAX_PIXELS` | 24,000,000 | Distinct image pixels per request, counted once per file digest (1 to 200,000,000; 422 `limit_exceeded`). |
+| Fixed remote resource budget (no variable) | 8 MiB | Fetched bytes plus rewritten CSS URL bytes; separate from the uploaded request (413 `payload_too_large`). |
+| Fixed remote resource size (no variable) | 2 MiB | Each download or registration (413 `payload_too_large`). |
+| Fixed reference-renderer JSON envelope (no variable) | 4 MiB | Applies only to the optional reference renderer; the HTTP request limit can lower it (413 `payload_too_large`). |
 | `PRESSJET_CACHE_BYTES` | 64 MiB | Result cache size; `0` disables it. Signed answers are never cached. |
 | `PRESSJET_CACHE_TTL_MS` | `60000` | How long a cached result is kept. |
 | `PRESSJET_FONTS_DIR` | | A folder of `.ttf` and `.otf` files (64 at most) installed for every document at startup, in the server, its workers and the CLI. `/v1/info` lists their families. Fonts whose license forbids embedding stop the start. |

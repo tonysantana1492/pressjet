@@ -98,9 +98,10 @@ curl --fail-with-body http://localhost:8080/v1/html \
 ```
 
 Multipart uses the native engine and accepts up to 64 files. The full body follows
-`PRESSJET_MAX_REQUEST_BYTES` (20 MiB by default). The manifest and the JSON-only
-HTML input each have a separate 4 MiB ceiling. Binary photos count toward
-`PRESSJET_MAX_PIXELS` just like inline images. For example, 24 images of 2000 by
+`PRESSJET_MAX_REQUEST_BYTES` (20 MiB by default). Native JSON and multipart
+manifests use the configured limit, with tenant plans able to lower it.
+Binary photos count toward `PRESSJET_MAX_PIXELS` just like inline images;
+a repeated image is charged once per document by its decoded file digest. For example, 24 images of 2000 by
 1500 pixels need a budget of at least 72 million pixels. When that load is
 expected, size the worker memory and set `PRESSJET_MAX_PIXELS` accordingly.
 The server admits up to one in-flight binary upload or render per worker.
@@ -789,8 +790,11 @@ and inline styles. Relative addresses use the document base or the final
 stylesheet URL. A single block background image stretches to its box.
 Tiling and multiple layers are unsupported. Limits include 2 MiB and three
 seconds per download, four redirects, eight nested imports, 64 loads and
-eight seconds per document. The expanded request must fit the request
-budget. The separate remote cache keeps content by digest and reuses URL
+eight seconds per document. Downloaded resources have a separate 8 MiB raw
+resource budget (including rewritten stylesheet URLs), not the incoming
+JSON body's limit. The native worker receives images and fonts as binary
+attachments and references them by content digest. The separate remote cache
+keeps content by digest and reuses URL
 entries for 60 seconds within the same key scope. HTTP 403, 404 and 410
 failures are cached for up to 60 seconds. Age and Cache-Control can shorten
 this interval. Private, no-cache and no-store responses are excluded.
@@ -925,3 +929,10 @@ This applies through wrappers and inside table cells. A block that fits a
 fresh page can leave the preceding page partly empty. Forced breaks win.
 See Chromium's [breakpoint comparison](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.108/third_party/blink/renderer/core/layout/fragmentation_utils.cc)
 and [table row propagation](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.108/third_party/blink/renderer/core/layout/table/table_row_layout_algorithm.cc).
+
+## Editable text and textareas
+
+Valid editing hosts (empty, true or plaintext-only contenteditable values)
+use the browser's inherited break-word hint unless author CSS overrides it.
+Textareas use their own monospace and wrapping defaults, rather than inheriting
+the surrounding document's font; an explicit author declaration still wins.

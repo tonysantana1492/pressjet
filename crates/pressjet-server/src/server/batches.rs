@@ -221,10 +221,7 @@ impl App {
                     .get("idempotency-key")
                     .map(|value| value.to_str().ok().map(str::to_owned));
                 let admission = self.admit(&key)?;
-                let limit = self.plan_request_bytes(
-                    &key,
-                    self.config.maximum_request_bytes.min(crate::html::MAX_REQUEST_BYTES),
-                );
+                let limit = self.plan_request_bytes(&key, self.config.maximum_request_bytes);
                 let body = tokio::time::timeout(
                     self.config.body_timeout,
                     to_bytes(request.into_body(), limit),

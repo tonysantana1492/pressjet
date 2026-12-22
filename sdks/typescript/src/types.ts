@@ -1067,6 +1067,7 @@ export const DiagnosticCode = {
   IgnoredValue: "ignored_value",
   /** A later opaque background covers glyphs. */
   CoveredGlyph: "covered_glyph",
+  TableColumnShift: "table_column_shift",
   /** A font requires a complete embedded program. */
   FullFontEmbedding: "full_font_embedding",
   /** Characters no embedded font can draw; they would print as boxes. */

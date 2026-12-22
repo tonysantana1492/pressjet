@@ -931,14 +931,14 @@ impl App {
         } else {
             None
         };
-        let body_limit = if operation == Operation::Html && !multipart {
-            config.maximum_request_bytes.min(crate::html::MAX_REQUEST_BYTES)
-        } else {
-            config.maximum_request_bytes
+        let body_limit = self.plan_request_bytes(&key, config.maximum_request_bytes);
+        let body_too_large = |measured: String| {
+            let mut error = Failure::new(413, "payload_too_large");
+            error.detail = Some(format!("Request body: measured {measured} bytes, effective limit {body_limit} bytes (PRESSJET_MAX_REQUEST_BYTES; tenant plans may lower it)").into());
+            error
         };
-        let body_limit = self.plan_request_bytes(&key, body_limit);
         if *waiting_for_continue && body.size_hint().lower() > body_limit as u64 {
-            return Err(Failure::new(413, "payload_too_large"));
+            return Err(body_too_large(body.size_hint().lower().to_string()));
         }
         *waiting_for_continue = false;
         // A large `/v1/generate` body goes to a file as it arrives, hashed on the way: the worker
@@ -970,7 +970,12 @@ impl App {
                 let body = Limited::new(&mut *body, body_limit)
                     .collect()
                     .await
-                    .map_err(|_| Failure::new(413, "payload_too_large"))?
+                    .map_err(|_| {
+                        body_too_large(declared.map_or_else(
+                            || format!("more than {body_limit}"),
+                            |length| length.to_string(),
+                        ))
+                    })?
                     .to_bytes();
                 Ok(Payload {
                     body,
@@ -1114,18 +1119,15 @@ impl App {
         };
         let mut hits = 0;
         if resource_slot.is_some() {
-            let fonts;
-            (payload.body, hits, fonts) = self
+            let attachments;
+            (payload.body, hits, attachments) = self
                 .resources
-                .prepare(
-                    payload.body,
-                    key.cache_scope,
-                    permitted,
-                    body_limit,
-                    operation == Operation::Html && !multipart,
-                )
+                .prepare(payload.body, key.cache_scope, permitted, body_limit)
                 .await?;
-            payload.images.extend(fonts);
+            if attachments.keys().any(|name| payload.images.contains_key(name)) {
+                return Err(Failure::new(400, "invalid_request"));
+            }
+            payload.images.extend(attachments);
         }
         let engine = (operation == Operation::Html).then_some(if reference {
             "reference"

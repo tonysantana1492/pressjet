@@ -46,7 +46,9 @@ pub(crate) use crate::layout::paginate::LaidPage;
 use crate::layout::tree::{Node, PageSource};
 use crate::limits::Limits;
 
-pub use check::{check, check_layout, check_print_layout, page_lines};
+pub use check::{
+    check, check_layout, check_print_layout, check_print_layout_with_images, page_lines,
+};
 pub(crate) use check::{checked_pdf, checked_signing_pdf};
 
 /// The laid-out pages of a document and, for each, which page node of the request it came from.

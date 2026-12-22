@@ -582,6 +582,9 @@ fn tears_row(row: &Node, cut: &Cut) -> bool {
             flows(cell)
                 && match fate {
                     Fate::Stays => has_content(cell),
+                    Fate::Cut(cut) if row.role == Some(super::tree::Role::Row) => {
+                        shows_content(cell, cut)
+                    }
                     Fate::Cut(cut) => kept_has_content(cell, cut),
                     Fate::Repeats | Fate::MovesOn { .. } => false,
                 }
@@ -780,8 +783,17 @@ fn plan_child(child: &Node, height: f32, content_area: f32, above: Above) -> (Cu
             let available = height - child.frame.top;
             let (children, end) = (&child.children, child.window_end);
             let above = Above { beside: child.style.is_row(), ..above };
-            let mut plan =
-                plan_cut(available, content_area, children, end, above, child.style.display);
+            // A table row contains parallel flows, not consecutive blocks (CSS Break 3
+            // §2.1). A keep-with-next chain cannot cross the boundary of a table cell.
+            let table_row = child.role == Some(super::tree::Role::Row);
+            let mut plan = if table_row {
+                let mut plan =
+                    plan_fits(available, content_area, children, end, above, child.style.display);
+                keep_table_cell_boxes(child, available, &mut plan);
+                plan
+            } else {
+                plan_cut(available, content_area, children, end, above, child.style.display)
+            };
             if above.in_columns {
                 plan.keep_absolute_with(children, || {
                     child.frame.height > available + trailing_edge(child) + EDGE_SLACK
@@ -790,6 +802,36 @@ fn plan_child(child: &Node, height: f32, content_area: f32, above: Above) -> (Cu
 
             (Cut::View { available, plan }, false)
         }
+    }
+}
+
+/// CSS Tables 3 §6.1: every fragment of a broken row includes all its cells.
+/// Replace a whole-cell fate with a cut of its box, keeping the contents on
+/// the planned side. This retains the original cell's borders, colspan,
+/// width, and shared-column index without introducing another source node.
+fn keep_table_cell_boxes(row: &Node, available: f32, plan: &mut Plan) {
+    if plan.keeps_nothing() || plan.keeps_all(row.children.len()) {
+        return;
+    }
+    plan.fates.resize_with(row.children.len(), || Fate::MovesOn { rearmed: false });
+    for (cell, fate) in row.children.iter().zip(&mut plan.fates) {
+        if cell.kind != Kind::View || cell.columns.is_some() || cell.is_fixed() {
+            continue;
+        }
+        let keeps_all = matches!(fate, Fate::Stays);
+        if !keeps_all && !matches!(fate, Fate::MovesOn { .. }) {
+            continue;
+        }
+        let mut cell_plan = Plan::new(false);
+        if keeps_all {
+            cell_plan.fates = cell
+                .children
+                .iter()
+                .map(|child| if child.is_fixed() { Fate::Repeats } else { Fate::Stays })
+                .collect();
+        }
+        let available = (available - cell.frame.top).clamp(0.0, cell.frame.height);
+        *fate = Fate::Cut(Cut::View { available, plan: cell_plan });
     }
 }
 
@@ -1121,6 +1163,7 @@ fn keep_tail(
 fn keeps_with_next(node: &Node) -> bool {
     node.keep_with_next
         || (matches!(node.kind, Kind::View)
+            && !matches!(node.role, Some(super::tree::Role::Cell | super::tree::Role::HeaderCell))
             && node.children.iter().rev().find(|child| flows(child)).is_some_and(keeps_with_next))
 }
 
@@ -1434,8 +1477,16 @@ fn plan_fits(
                 && (chained || child.role == Some(super::tree::Role::Paragraph))
                 && node_height <= content_area - repeats
                 && short_paragraph(child);
+            // In smart pagination an avoided table row takes priority over a keep
+            // chain inside its cells. Move it intact if it fits under the repeated
+            // header and above the footer on a fresh page.
+            let keep_table_row = !child.style.chromium_pagination
+                && child.role == Some(super::tree::Role::Row)
+                && child.keep_together
+                && node_height <= content_area - repeats + SAFETY_THRESHOLD;
             if can_move
                 && (keep_short
+                    || keep_table_row
                     || (child.keep_together
                         && !(chained && has_internal_break(child))
                         && (node_height <= content_area + SAFETY_THRESHOLD || next_column)))
@@ -5690,6 +5741,207 @@ mod tests {
         let report = crate::layout::check_layout(Some(layout), None, &LIMITS);
         assert_eq!(report["ok"], true, "{report}");
         crate::layout::page_lines(Some(layout), None, &LIMITS).expect("laid out")
+    }
+
+    #[test]
+    fn nested_inline_boxes_at_intrinsic_width_keep_their_items_on_one_line() {
+        fn inspect(node: &Node, count: &mut usize) {
+            if node.style.is_row()
+                && node.children.len() == 2
+                && node.children[0].kind == Kind::Image
+            {
+                *count += 1;
+                let (first, second) = (&node.children[0].frame, &node.children[1].frame);
+                assert!(
+                    second.left >= first.left + first.width,
+                    "inline box wrapped in {:?}: {first:?} {second:?}",
+                    node.frame
+                );
+            }
+            for child in &node.children {
+                inspect(child, count);
+            }
+        }
+        let render = |html: &str, expected| {
+            let request = json!({"version":1,"html":html,"forms":"static"});
+            let compiled =
+                pressjet_html::compile(request.as_object().unwrap(), &crate::font_families())
+                    .unwrap();
+            let doc = build(Some(&compiled.body["layout"]), &LIMITS, None).unwrap();
+            let pages =
+                paginate(doc.pages.into_iter().next().unwrap(), 1, LIMITS.maximum_pages).unwrap();
+            let mut count = 0;
+            for page in &pages {
+                inspect(&page.node, &mut count);
+            }
+            assert_eq!(count, expected);
+        };
+        // Generate combinations of font metrics, box geometry and nesting.
+        // The outer intrinsic box is narrower than the page, so it must fit
+        // all its immediate content on the same line.
+        for family in ["sans-serif", "serif", "monospace"] {
+            for size in [9.0, 10.0, 11.0, 12.0, 12.8, 13.0, 14.4, 16.0, 18.0] {
+                let mut html = format!(
+                    "<!doctype html><style>@page{{size:A4;margin:8mm}}
+                     body{{margin:0;font:{size}px {family}}}
+                     *{{box-sizing:border-box}}
+                     .o,.i,.n{{display:inline-block;border:1px solid #999}}
+                     .o{{margin-right:8px}}.i{{margin-left:4px}}input{{margin:0;width:20px}}</style>"
+                );
+                for n in 0..50 {
+                    let word = match n {
+                        0 => "No".to_owned(),
+                        1 => "Yes".to_owned(),
+                        2 => "Standard".to_owned(),
+                        _ => format!("Choice{n}{}", "m".repeat(n % 6)),
+                    };
+                    let padding = [0.0, 0.5, 1.25, 0.7][n % 4];
+                    let nesting = if n % 3 == 0 {
+                        format!("<span class=n style='padding:{padding}px'>{word}</span>")
+                    } else {
+                        word
+                    };
+                    html.push_str(&format!(
+                        "<span class=o><input type=radio><span class=i style='padding:{padding}px'>{nesting}</span></span>"
+                    ));
+                }
+                render(&html, 50);
+            }
+        }
+    }
+
+    // A generated table with uneven columns, an empty cell, wrapped content and
+    // nested break preferences exercises row fragmentation without external data.
+    fn table_with_avoided_rows(spacer: usize) -> String {
+        let mut html = format!(
+            r#"<!doctype html><style>
+            @page {{size:A4;margin:10mm}}
+            body {{margin:0;font:12px/20px Arial}}
+            table {{width:100%;table-layout:fixed;border-collapse:collapse}}
+            td {{border:1px solid;padding:4px;vertical-align:top;overflow-wrap:break-word}}
+            tr {{break-inside:avoid}}
+            div {{break-before:avoid;break-after:avoid}}
+            </style><div style="height:{spacer}px"></div>
+            <table><thead><tr><td colspan="6">Grid</td></tr>
+            <tr><td colspan="2">Index</td><td>Value</td><td>Gap</td>
+            <td colspan="2">Payload</td></tr></thead><tbody>"#
+        );
+        for n in 1..=3 {
+            let payload = "0123456789abcdef".repeat(5);
+            html.push_str(&format!(
+                r#"<tr><td colspan="2"><div>Row-{n}</div></td>
+                <td><div>Value-{n}</div></td><td><div></div></td>
+                <td colspan="2"><div>{payload}</div></td></tr>"#
+            ));
+        }
+        html.push_str("</tbody></table><p>End</p>");
+        html
+    }
+
+    #[test]
+    fn avoided_table_row_with_cell_break_preferences_moves_whole() {
+        let html = table_with_avoided_rows(790);
+        let pages = html_pages_with_mode(&html, "smart");
+        assert_eq!(pages.len(), 2, "{pages:?}");
+        assert!(!pages[0].iter().any(|line| line.contains("Row-3")), "{pages:?}");
+        assert!(pages[1].iter().any(|line| line.contains("Row-3")), "{pages:?}");
+        assert!(pages[1].iter().any(|line| line.contains("Value-3")), "{pages:?}");
+    }
+
+    #[test]
+    fn avoided_rows_keep_their_columns_through_page_break_sweep() {
+        for mode in ["smart", "chromium"] {
+            for spacer in (0..=950).step_by(10) {
+                let html = table_with_avoided_rows(spacer);
+                let request = json!({"version":1,"html":html,"pagination":mode});
+                let compiled =
+                    pressjet_html::compile(request.as_object().unwrap(), &crate::font_families())
+                        .unwrap();
+                let layout = &compiled.body["layout"];
+                let report = crate::layout::check_layout(Some(layout), None, &LIMITS);
+                assert_eq!(report["ok"], true, "{mode}/{spacer}: {report}");
+                if mode == "smart" {
+                    let doc = build(Some(layout), &LIMITS, None).unwrap();
+                    let pages =
+                        paginate(doc.pages.into_iter().next().unwrap(), 1, LIMITS.maximum_pages)
+                            .unwrap();
+                    fn body_rows(node: &Node, seen: &mut std::collections::HashSet<u32>) {
+                        if node.role == Some(crate::layout::tree::Role::Row) && !node.is_fixed() {
+                            assert!(seen.insert(node.id), "an avoided row fragmented");
+                        }
+                        for child in &node.children {
+                            body_rows(child, seen);
+                        }
+                    }
+                    let mut seen = std::collections::HashSet::new();
+                    for page in &pages {
+                        body_rows(&page.node, &mut seen);
+                    }
+                    assert_eq!(seen.len(), 3, "{mode}/{spacer}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn fragmented_table_rows_preserve_every_cell_position() {
+        use crate::layout::tree::Role;
+        fn rows<'a>(node: &'a Node, out: &mut Vec<&'a Node>) {
+            if node.role == Some(Role::Row) {
+                out.push(node);
+            } else {
+                for child in &node.children {
+                    rows(child, out);
+                }
+            }
+        }
+        let content = (0..30).map(|n| format!("<div>Line {n}</div>")).collect::<String>();
+        for mode in ["smart", "chromium"] {
+            for layout in ["auto", "fixed"] {
+                let html = format!(
+                    r#"<!doctype html><style>
+                    @page {{size: 300pt 200pt; margin:20pt}}
+                    body {{margin:0; font:10pt/20pt sans-serif}}
+                    table {{table-layout:{layout}; width:100%; border-collapse:collapse}}
+                    th,td {{padding:2pt; text-align:left; vertical-align:top}}
+                    div {{break-before:avoid;break-after:avoid}}
+                    </style><table><thead><tr><th colspan="2">Name</th><th>Value</th><th>End</th></tr></thead>
+                    <tbody><tr><td colspan="2"><div>Label</div></td>
+                    <td>{content}</td><td><div>Tail</div></td></tr></tbody></table>"#
+                );
+                let request = json!({"version":1,"html":html,"pagination":mode});
+                let compiled =
+                    pressjet_html::compile(request.as_object().unwrap(), &crate::font_families())
+                        .unwrap();
+                let doc = build(Some(&compiled.body["layout"]), &LIMITS, None).unwrap();
+                let pages =
+                    paginate(doc.pages.into_iter().next().unwrap(), 1, LIMITS.maximum_pages)
+                        .unwrap();
+                assert!(pages.len() > 1, "{mode}/{layout}");
+                for page in &pages {
+                    let mut bands = Vec::new();
+                    rows(&page.node, &mut bands);
+                    assert_eq!(bands.len(), 2, "{mode}/{layout}");
+                    let columns = |row: &Node| {
+                        row.children
+                            .iter()
+                            .map(|cell| (cell.frame.left, cell.frame.width))
+                            .collect::<Vec<_>>()
+                    };
+                    let header = columns(bands[0]);
+                    let body = columns(bands[1]);
+                    assert_eq!(body.len(), 3, "{mode}/{layout}: {body:?}");
+                    for ((left, width), (expected_left, expected_width)) in body.iter().zip(&header)
+                    {
+                        assert!(
+                            (left - expected_left).abs() < 0.75
+                                && (width - expected_width).abs() < 0.75,
+                            "{mode}/{layout}: {body:?} != {header:?}"
+                        );
+                    }
+                }
+            }
+        }
     }
 
     #[test]

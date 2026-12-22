@@ -207,6 +207,8 @@ const (
 	DiagnosticIgnoredValue = "ignored_value"
 	// DiagnosticCoveredGlyph reports text obscured by a later background.
 	DiagnosticCoveredGlyph = "covered_glyph"
+	// DiagnosticTableColumnShift reports column changes in a fragmented table row.
+	DiagnosticTableColumnShift = "table_column_shift"
 	// DiagnosticFullFontEmbedding reports complete embedded font programs.
 	DiagnosticFullFontEmbedding = "full_font_embedding"
 	// DiagnosticMissingGlyph is characters no embedded font can draw.

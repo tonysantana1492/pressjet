@@ -275,6 +275,7 @@ pub fn compute(
     declared: &[crate::css::Shared<Declared>],
     default_font_family: &str,
     images: &HashMap<&str, &str>,
+    image_references: &std::collections::HashMap<String, String>,
     diagnostics: &mut Diagnostics,
     budget: &mut StyleBudget,
 ) -> Vec<Computed> {
@@ -321,7 +322,23 @@ pub fn compute(
             .unwrap_or_default()
             .with(&declared[index]);
 
-        let hints = if has_table_hints { table_hints(elements, index) } else { Vec::new() };
+        let mut hints = if has_table_hints { table_hints(elements, index) } else { Vec::new() };
+        if matches!(element.name.as_str(), "img" | "hr") {
+            for key in ["width", "height"] {
+                if element.name == "hr" && key == "height" {
+                    continue;
+                }
+                if let Some(value) = element.attribute(key).and_then(dimension_hint) {
+                    hints.push((key.to_owned(), value));
+                }
+            }
+        }
+        // Blink maps valid editing-host attributes to a presentational hint,
+        // not an author declaration. False and invalid values set nothing, so
+        // they still inherit the wrapping behavior of an editable ancestor.
+        if is_editing_host(element) {
+            hints.push(("overflow-wrap".to_owned(), "break-word".to_owned()));
+        }
         let plain =
             hints.is_empty() && !matches!(element.name.as_str(), "ol" | "ul" | "li") && index > 1;
         let key = declared[index].identity();
@@ -526,7 +543,8 @@ pub fn compute(
                 && let Some(r) = crate::resources::css(&value).next()
                 && !r.stylesheet
                 && r.span == (0..value.len())
-                && images.contains_key(r.name.as_str())
+                && (images.contains_key(r.name.as_str())
+                    || image_references.contains_key(r.name.as_str()))
             {
                 values.remove("background-image");
                 values.insert("-pressjet-attached-background".into(), r.name);
@@ -1149,6 +1167,14 @@ fn text_clamp(computed: &Computed) -> Map<String, Value> {
 }
 
 /// The inherited text properties an element sets differently from its parent.
+fn is_editing_host(element: &Element) -> bool {
+    element.attribute("contenteditable").is_some_and(|value| {
+        value.is_empty()
+            || value.eq_ignore_ascii_case("true")
+            || value.eq_ignore_ascii_case("plaintext-only")
+    })
+}
+
 /// The native `overflowWrap` of an element: whether a word wider than its line breaks to fit
 /// (`break-word`, `anywhere`, or the older `word-wrap` and `word-break: break-word`) or
 /// overflows its box (`normal`, the default).
@@ -1199,9 +1225,8 @@ fn baseline_shift(computed: &Computed, parent: Option<&Computed>, root_size: f32
 }
 
 fn text_style(computed: &Computed, parent: Option<&Computed>, native: &mut Native<'_>) {
-    if let Some(parent) = parent
-        && overflow_wrap(parent) != overflow_wrap(computed)
-    {
+    let inherited_wrap = parent.map_or("normal", overflow_wrap);
+    if inherited_wrap != overflow_wrap(computed) {
         native.set("overflowWrap", json!(overflow_wrap(computed)));
     }
 
@@ -3481,13 +3506,41 @@ impl<'a> Context<'a> {
         let parent = element.parent.map(|parent| &self.computed[parent]);
         let mut style = box_style(computed, self.root_size, parent);
 
-        for (attribute, key) in [("width", "width"), ("height", "height")] {
-            if !style.contains_key(key)
-                && let Some(points) = image_attribute_length(element, attribute).or_else(|| {
-                    svg_size.map(|(width, height)| if key == "width" { width } else { height })
-                })
+        // SVG attributes use SVG lengths. HTML image dimensions were already
+        // applied as presentational hints in the cascade.
+        if element.name != "img" {
+            for key in ["width", "height"] {
+                if !style.contains_key(key)
+                    && let Some(points) = image_attribute_length(element, key)
+                {
+                    style.insert(key.into(), json!(round(points)));
+                }
+            }
+        }
+
+        if let Some((width, height)) = svg_size {
+            // Intrinsic dimensions are not both definite CSS constraints: doing so
+            // stretches the artwork when one author size or a min/max size changes.
+            style.entry("aspectRatio").or_insert(json!(width / height));
+            let specified = |key: &str| style.get(key).is_some_and(|v| v != "auto");
+            if !specified("width") && !specified("height") {
+                let markup = match &element.svg {
+                    Some(Ok(Svg::Raster(markup) | Svg::Native(markup))) => markup.as_str(),
+                    _ => "",
+                };
+                let relative =
+                    crate::svg::viewport(markup).is_some_and(|viewport| viewport.relative);
+                style.insert(
+                    "width".into(),
+                    if relative { json!("100%") } else { json!(round(width)) },
+                );
+            }
+            if let Some(Ok(Svg::Raster(markup) | Svg::Native(markup))) = &element.svg
+                && let Some(viewport) = crate::svg::viewport(markup)
+                && let Some(fit) = viewport.fit
             {
-                style.insert(key.into(), json!(round(points)));
+                style.entry("objectFit").or_insert(json!(fit));
+                style.entry("objectPosition").or_insert(json!(viewport.position));
             }
         }
 
@@ -4482,11 +4535,7 @@ impl<'a> Context<'a> {
         if children.is_empty()
             && display == "block"
             && self.elements[index].children.is_empty()
-            && self.elements[index].attribute("contenteditable").is_some_and(|v| {
-                v.is_empty()
-                    || v.eq_ignore_ascii_case("true")
-                    || v.eq_ignore_ascii_case("plaintext-only")
-            })
+            && is_editing_host(&self.elements[index])
         {
             children.push(node(
                 "view",
@@ -4545,8 +4594,12 @@ impl<'a> Context<'a> {
         }
         // Absolute decoration paints first without changing the flow height.
         if let Some(name) = computed.get("-pressjet-attached-background")
-            && let Some(data) =
-                self.images.get(name).filter(|data| !data.is_empty() && charge_image(data.len()))
+            && let Some(data) = self
+                .images
+                .get(name)
+                .copied()
+                .filter(|data| !data.is_empty() && charge_image(data.len()))
+                .or_else(|| self.image_references.get(name).map(String::as_str))
         {
             let properties = json!({"src":data,"role":"artifact","style":{
                 "position":"absolute","left":0,"top":0,"width":"100%","height":"100%","objectFit":"fill"
@@ -5240,10 +5293,10 @@ impl<'a> Context<'a> {
                     .and_then(|value| {
                         css::length(value, self.computed[col].font_size, self.root_size)
                     })
-                    .filter(|width| !matches!(width, Length::Auto))
                     .or_else(|| {
                         self.elements[col].attribute("width").and_then(css::cell_width_hint)
-                    });
+                    })
+                    .filter(|width| !matches!(width, Length::Auto));
                 let end = (column + spans).min(columns);
                 for slot in fixed.iter_mut().take(end).skip(column) {
                     *slot = slot.or(width);
@@ -5829,7 +5882,10 @@ impl<'a> Context<'a> {
         };
         let width = match length("width") {
             Some(Length::Points(points)) => Some(points),
-            None => image_attribute_length(&self.elements[index], "width"),
+            None if self.elements[index].name != "img" => {
+                image_attribute_length(&self.elements[index], "width")
+            }
+            None => None,
             _ => None,
         };
         let width = width.unwrap_or(cap);
@@ -6243,7 +6299,15 @@ fn spanned_track(tracks: &[Map<String, Value>], gap: f32) -> Map<String, Value> 
     style
 }
 
-/// The `list-style-type` an HTML list `type` attribute stands for; the letters are case-sensitive.
+/// Convert a legacy HTML dimension to a CSS declaration.
+fn dimension_hint(value: &str) -> Option<String> {
+    match css::cell_width_hint(value)? {
+        Length::Points(points) => Some(format!("{}px", points / 0.75)),
+        Length::Percent(percent) => Some(format!("{percent}%")),
+        Length::Auto => None,
+    }
+}
+
 /// The presentational hints of a table, row or cell's attributes, as CSS longhands (HTML
 /// §15.3.8). Chromium draws a table's `border` outset and its cells' inset, in shades of grey:
 /// they are drawn solid in those shades.
@@ -6263,16 +6327,9 @@ fn table_hints(elements: &[Element], index: usize) -> Vec<(String, String)> {
             value.trim_start().chars().take_while(char::is_ascii_digit).take(6).collect();
         digits.parse().ok()
     };
-    // A dimension attribute: a number of pixels, or a percentage; zero is none.
-    let dimension = |value: &str| -> Option<String> {
-        let value = value.trim();
-        let (amount, unit) = match value.strip_suffix('%') {
-            Some(amount) => (amount.trim(), "%"),
-            None => (value.strip_suffix("px").unwrap_or(value).trim(), "px"),
-        };
-        let amount: f32 = amount.parse().ok().filter(|amount: &f32| amount.is_finite())?;
-        (amount > 0.0).then(|| format!("{amount}{unit}"))
-    };
+    // Legacy table dimensions ignore zero.
+    let dimension =
+        |value: &str| dimension_hint(value).filter(|value| value != "0px" && value != "0%");
     let border = |width: u32, light_first: bool, hints: &mut Vec<(String, String)>| {
         for (at, side) in SIDES.iter().enumerate() {
             let light = (at == 0 || at == 3) == light_first;
@@ -6957,6 +7014,7 @@ mod tests {
                 maps,
                 "serif",
                 &HashMap::new(),
+                &std::collections::HashMap::new(),
                 &mut Diagnostics::default(),
                 &mut budget,
             );

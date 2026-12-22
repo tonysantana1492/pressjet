@@ -6,6 +6,25 @@ All notable changes are listed here. The format follows
 
 ## Unreleased
 
+### Fixed
+
+- Preserve cell columns across table row fragments and keep an avoided row
+  together in smart pagination when it fits on the next page. Report changes
+  in a fragmented row’s cell geometry as a layout error.
+- Apply the editing-host break-word presentational hint below author CSS,
+  including the word-wrap alias and textarea wrapping and font defaults.
+- Round intrinsic text widths to layout-unit precision to prevent shrink-to-fit
+  containers from wrapping their own measured content.
+- Keep SVG intrinsic proportions when one dimension is set; preserve viewBox
+  alignment in differently shaped raster or vector placements.
+- Parse legacy percentage dimension values, including image and horizontal-rule
+  sizes, below author CSS.
+- Honor the configured native HTTP request limit without a separate 4 MiB cap.
+  Keep fetched assets under a separate resource budget and pass their compressed
+  data to the worker outside the request JSON.
+- Count repeated image pixels once per file digest and include budget values
+  in image and native request-size refusals.
+
 ## 0.2.4
 
 ### Added
