@@ -145,12 +145,12 @@ pub fn read_form() -> Result<(), Box<dyn std::error::Error>> {
 const MAX_EDITS: usize = 4 * 1024 * 1024;
 
 #[cfg(any(feature = "editor", feature = "document-rendering"))]
-fn split_request(bytes: &[u8]) -> Result<(&[u8], &[u8]), Box<dyn std::error::Error>> {
+fn split_request(bytes: &[u8]) -> Result<(&[u8], &[u8]), &'static str> {
     let (word, rest) = bytes.split_first_chunk::<LENGTH_BYTES>().ok_or("Missing edit length")?;
     let size = u32::from_le_bytes(*word) as usize;
     let (request, pdf) = rest.split_at_checked(size).ok_or("Incomplete edit packet")?;
     if size > MAX_EDITS || pdf.is_empty() || pdf.len() > MAX_PDF_BYTES {
-        return Err("Invalid edit or PDF input size".into());
+        return Err("Invalid edit or PDF input size");
     }
     Ok((request, pdf))
 }
