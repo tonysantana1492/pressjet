@@ -5,7 +5,7 @@ use base64::{Engine, engine::general_purpose::STANDARD};
 use pressjet_html::resources::{css, discover_usage};
 use serde_json::{Map, json};
 use sha2::{Digest, Sha256};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 use std::net::IpAddr;
 use ureq::unversioned::{
     resolver::{DefaultResolver, ResolvedSocketAddrs, Resolver},
@@ -17,6 +17,7 @@ const INVALID: Failure = Failure::new(400, "invalid_request");
 const MISSING: Failure = Failure::new(422, "missing_resource");
 const LARGE: Failure = Failure::new(413, "payload_too_large");
 const LIMIT: usize = 2 * 1024 * 1024;
+const RESOURCE_BYTES: usize = 8 * 1024 * 1024;
 type Scope = [u8; 32];
 
 #[derive(Default)]
@@ -248,10 +249,13 @@ impl Registry {
         scope: Scope,
         permitted: bool,
         limit: usize,
-        binary: bool,
+        mut supplied: HashSet<String>,
     ) -> Result<(Bytes, usize, BTreeMap<String, Bytes>), Failure> {
         let registry = self.clone();
         tokio::task::spawn_blocking(move || {
+            if body.len() > limit {
+                return Err(LARGE);
+            }
             let Ok(Value::Object(mut fields)) = serde_json::from_slice(&body) else {
                 return Ok((body, 0, BTreeMap::new()));
             };
@@ -278,7 +282,11 @@ impl Registry {
             } else {
                 String::new()
             };
+            if let Some(inline) = fields.get("images").and_then(Value::as_object) {
+                supplied.extend(inline.keys().cloned());
+            }
             let mut loader = Loader {
+                supplied,
                 tolerant: matches!(
                     fields.get("onMissingResource").and_then(Value::as_str),
                     Some("browser" | "omit")
@@ -287,16 +295,13 @@ impl Registry {
                 scope,
                 hosts,
                 assets,
-                images: Map::new(),
                 aliases: HashMap::new(),
                 client: None,
-                binary,
-                fonts: BTreeMap::new(),
-                encoded_bytes: 0,
+                attachments: BTreeMap::new(),
                 hits: 0,
                 pending: Vec::new(),
                 seen: Default::default(),
-                remaining: limit.min(8 * 1024 * 1024),
+                remaining: RESOURCE_BYTES,
                 count: 0,
                 deadline: Instant::now() + Duration::from_secs(8),
             };
@@ -347,32 +352,23 @@ impl Registry {
                 }
             }
             for r in refs.into_iter().filter(|r| !r.stylesheet) {
-                if fields.get("images").and_then(|v| v.get(&r.name)).is_none() {
-                    loader.image(&r.name, base.as_ref(), &r.name)?;
-                }
+                loader.image(&r.name, base.as_ref(), &r.name)?;
             }
             loader.flush()?;
-            if !loader.images.is_empty() {
-                fields
-                    .entry("images")
-                    .or_insert(json!({}))
-                    .as_object_mut()
-                    .ok_or(INVALID)?
-                    .extend(loader.images)
-            }
             if !sheets.is_empty() {
                 fields.insert("linkedStyles".into(), Value::Object(sheets));
             }
             drop(usage);
-            let capacity = body.len().saturating_add(limit.min(8 * 1024 * 1024) - loader.remaining);
+            // Admission limits the original JSON independently of the downloaded bytes.
+            // Account for JSON escaping in linked CSS, separately from the request limit.
+            let capacity = body.len();
             drop(body);
-            let mut encoded =
-                Vec::with_capacity(limit.min(capacity.saturating_sub(loader.encoded_bytes)));
+            let mut encoded = Vec::with_capacity(capacity);
             serde_json::to_writer(&mut encoded, &fields).map_err(|_| INVALID)?;
-            if encoded.len().saturating_add(loader.encoded_bytes) > limit {
+            if encoded.len() > limit.saturating_add(RESOURCE_BYTES * 6) {
                 return Err(LARGE);
             }
-            Ok((encoded.into(), loader.hits, loader.fonts))
+            Ok((encoded.into(), loader.hits, loader.attachments))
         })
         .await
         .map_err(|_| Failure::new(503, "server_busy"))?
@@ -413,10 +409,8 @@ struct Loader<'a> {
     scope: Scope,
     hosts: String,
     assets: Map<String, Value>,
-    images: Map<String, Value>,
-    binary: bool,
-    fonts: BTreeMap<String, Bytes>,
-    encoded_bytes: usize,
+    attachments: BTreeMap<String, Bytes>,
+    supplied: HashSet<String>,
     aliases: HashMap<String, String>,
     client: Option<ureq::Agent>,
     hits: usize,
@@ -427,6 +421,16 @@ struct Loader<'a> {
     deadline: Instant,
 }
 impl Loader<'_> {
+    fn charge(&mut self, bytes: usize) -> Result<(), Failure> {
+        let measured = RESOURCE_BYTES.saturating_sub(self.remaining).saturating_add(bytes);
+        self.remaining = self.remaining.checked_sub(bytes).ok_or_else(|| {
+            let mut error = LARGE;
+            error.detail = Some(format!("Fetched resource bytes: measured {measured}, fixed limit {RESOURCE_BYTES} (no configuration variable)").into());
+            error
+        })?;
+        Ok(())
+    }
+
     fn load(&mut self, name: &str, base: Option<&Url>) -> Result<(Bytes, Option<Url>), Failure> {
         self.count += 1;
         if self.count > 64 || name.len() > 4096 || Instant::now() >= self.deadline {
@@ -461,11 +465,11 @@ impl Loader<'_> {
                 };
             (data, Some(url))
         };
-        self.remaining = self.remaining.checked_sub(data.len()).ok_or(LARGE)?;
+        self.charge(data.len())?;
         Ok((data, url))
     }
     fn image(&mut self, name: &str, base: Option<&Url>, key: &str) -> Result<(), Failure> {
-        if !self.seen.insert(key.into()) {
+        if self.supplied.contains(key) || !self.seen.insert(key.into()) {
             return Ok(());
         }
         if name.len() > 4096 || self.count >= 64 || Instant::now() >= self.deadline {
@@ -500,22 +504,14 @@ impl Loader<'_> {
             Err(e) if self.tolerant && e.status == 422 => return Ok(()),
             result => result?.0,
         };
-        self.remaining = self.remaining.checked_sub(data.len()).ok_or(LARGE)?;
+        self.charge(data.len())?;
         self.attach(key, data);
         Ok(())
     }
-    /// Count the complete base64 representation against the original limit.
-    /// Pass font bytes by reference up to the worker pipe. The empty string
-    /// reserves the exact JSON key, quotes and separator in the budget.
+    /// Pass native attachments as compressed bytes outside the JSON. The worker
+    /// assigns content-digest references before compiling the HTML.
     fn attach(&mut self, key: &str, data: Bytes) {
-        let value = if self.binary && crate::worker::font_attachment(&data) {
-            self.encoded_bytes += data.len().div_ceil(3) * 4;
-            self.fonts.insert(key.into(), data);
-            String::new()
-        } else {
-            STANDARD.encode(data)
-        };
-        self.images.insert(key.into(), Value::String(value));
+        self.attachments.insert(key.into(), data);
     }
     // Keep imports ordered. Only independent cold resources need extra threads.
     fn flush(&mut self) -> Result<(), Failure> {
@@ -571,7 +567,7 @@ impl Loader<'_> {
                 if key.contains(['"', '\\', '\n', '\r']) || key.len() > 4096 {
                     return Err(INVALID);
                 }
-                self.remaining = self.remaining.checked_sub(key.len()).ok_or(LARGE)?;
+                self.charge(key.len())?;
                 if self.assets.contains_key(&r.name) {
                     self.aliases.insert(key.clone(), r.name);
                 }
@@ -637,15 +633,41 @@ mod tests {
         let image = store(b"texture");
         let data = json!({"html":"<link rel=stylesheet href='https://example.org/main.css'><div class=card></div>",
             "assets":{"https://example.org/main.css":sheet,"sub/theme.css":theme,"pattern.png":image}});
-        let (body, _, _) = registry
-            .prepare(Bytes::from(data.to_string()), scope, true, 65536, true)
+        let (body, _, attachments) = registry
+            .prepare(Bytes::from(data.to_string()), scope, true, 65536, HashSet::new())
             .await
             .unwrap();
         let resolved: Value = serde_json::from_slice(&body).unwrap();
         assert_eq!(
-            resolved["images"]["https://example.org/sub/pattern.png"],
-            STANDARD.encode(b"texture")
+            attachments["https://example.org/sub/pattern.png"],
+            Bytes::from_static(b"texture")
         );
+        assert!(resolved.get("images").is_none());
+    }
+
+    #[tokio::test]
+    async fn linked_styles_do_not_refetch_explicit_images() {
+        let registry = Arc::new(Registry::default());
+        let scope = [1; 32];
+        let sheet = registry
+            .registered
+            .lock()
+            .unwrap()
+            .store(
+                scope,
+                Bytes::from_static(b".card{background:url(https://example.org/pattern.png)}"),
+            )
+            .unwrap();
+        let data = json!({
+            "html":"<link rel=stylesheet href='theme.css'><div class=card></div>",
+            "assets":{"theme.css":sheet},
+            "images":{"https://example.org/pattern.png":"aW1hZ2U="}
+        });
+        let (_, _, attachments) = registry
+            .prepare(Bytes::from(data.to_string()), scope, true, 65536, HashSet::new())
+            .await
+            .unwrap();
+        assert!(attachments.is_empty());
     }
 
     #[test]
@@ -688,21 +710,23 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn binary_fonts_preserve_the_expanded_budget() {
+    async fn binary_fonts_have_a_separate_resource_budget() {
         let registry = Arc::new(Registry::default());
         let scope = [1; 32];
-        let font = Bytes::from_static(b"wOF2xxxxxxxxxxxxxxxxxxxxxxx");
+        let font = Bytes::from_static(b"wOF2test-font");
         let id = registry.registered.lock().unwrap().store(scope, font.clone()).unwrap();
         let data = json!({"html":"<style>@font-face{font-family:F;src:url(f.woff2)}</style>","assets":{"f.woff2":id}});
         let body = Bytes::from(data.to_string());
-        let (plain, _, _) =
-            registry.prepare(body.clone(), scope, true, 65536, false).await.unwrap();
         let (compact, _, fonts) =
-            registry.prepare(body.clone(), scope, true, plain.len(), true).await.unwrap();
+            registry.prepare(body.clone(), scope, true, body.len(), HashSet::new()).await.unwrap();
         assert_eq!(fonts["f.woff2"], font);
-        assert_eq!(compact.len() + STANDARD.encode(&font).len(), plain.len());
+        assert!(compact.len() < body.len());
         assert_eq!(
-            registry.prepare(body, scope, true, plain.len() - 1, true).await.unwrap_err().status,
+            registry
+                .prepare(body.clone(), scope, true, body.len() - 1, HashSet::new())
+                .await
+                .unwrap_err()
+                .status,
             413
         );
     }

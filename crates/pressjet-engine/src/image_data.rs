@@ -139,6 +139,25 @@ impl ImageData {
         }
     }
 
+    /// Digest the decoded file without retaining a full base64 decode.
+    pub(crate) fn digest(&self) -> Result<[u8; 32], String> {
+        use sha2::{Digest, Sha256};
+        let mut digest = Sha256::new();
+        match self {
+            ImageData::Bytes(bytes) => digest.update(bytes.as_slice()),
+            ImageData::Base64(text) => {
+                let mut buffer = Vec::with_capacity(CHUNK_TEXT / 4 * 3);
+                for chunk in text.text().chunks(CHUNK_TEXT) {
+                    buffer.clear();
+                    Base64Text::decode_onto(chunk, &mut buffer)
+                        .map_err(|_| "Invalid binary content".to_owned())?;
+                    digest.update(&buffer);
+                }
+            }
+        }
+        Ok(digest.finalize().into())
+    }
+
     /// Hashes what identifies the file without decoding it: its bytes, or its text.
     pub(crate) fn hash_identity(&self, state: &mut impl Hasher) {
         match self {

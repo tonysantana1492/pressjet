@@ -70,9 +70,9 @@ pub use job::{
     run, run_owned, run_value, run_value_with_images,
 };
 pub use layout::{
-    PrintSettings, check_layout, check_print_layout, generate, generate_checked_html,
-    generate_checked_html_output, generate_owned_output, generate_with_images,
-    generate_with_images_owned, generate_with_resources,
+    PrintSettings, check_layout, check_print_layout, check_print_layout_with_images, generate,
+    generate_checked_html, generate_checked_html_output, generate_owned_output,
+    generate_with_images, generate_with_images_owned, generate_with_resources,
 };
 pub use limits::Limits;
 pub use merge::{

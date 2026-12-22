@@ -720,6 +720,7 @@ fn compile_within(
             &declared,
             default_font_family,
             &images,
+            image_references,
             &mut diagnostics,
             &mut budget,
         );
@@ -749,6 +750,7 @@ fn compile_within(
             &all_declared,
             default_font_family,
             &images,
+            image_references,
             &mut diagnostics,
             &mut budget,
         );
@@ -5444,6 +5446,55 @@ mod tests {
         <rect width='80' height='40' fill='#eef'/><text x='4' y='24' font-size='12'>Total 42</text></svg>";
 
     #[test]
+    fn legacy_percent_dimensions_apply_to_rules_tables_and_columns() {
+        let (body, _) = compiled(
+            "<hr width='80%'><hr width='80%' style='width:60%'><table width='90%' style='table-layout:fixed'><col width='30%'><col width='70%'><tr><td>a</td><th>b</th></tr></table>",
+        );
+        let widths = |expected: &str| {
+            all(&body, &|node| node["properties"]["style"]["width"] == expected).len()
+        };
+        assert!(widths("80%") >= 1);
+        assert!(widths("60%") >= 1);
+        let tables = all(&body, &|node| node["properties"]["role"] == "table");
+        assert_eq!(tables[0]["properties"]["style"]["width"], "90%");
+        let cells = all(&body, &|node| {
+            matches!(node["properties"]["role"].as_str(), Some("cell" | "headerCell"))
+        });
+        assert_eq!(cells[0]["properties"]["style"]["width"], "30%");
+        assert_eq!(cells[1]["properties"]["style"]["width"], "70%");
+    }
+
+    #[test]
+    fn image_percentage_attributes_are_presentational_hints() {
+        let body = compiled_or_errors("<div><img src='data:image/png;base64,AA==' width='80%' height='25%'><img src='data:image/png;base64,AA==' width='80%' style='width:40%'></div>").unwrap();
+        let images = all(&body, &|node| node["type"] == "image");
+        assert_eq!(images[0]["properties"]["style"]["width"], "80%");
+        assert_eq!(images[0]["properties"]["style"]["height"], "25%");
+        assert_eq!(images[1]["properties"]["style"]["width"], "40%");
+    }
+
+    #[test]
+    fn svg_attachment_dimensions_are_intrinsic_not_author_constraints() {
+        use base64::Engine;
+        let svg = "<svg xmlns='http://www.w3.org/2000/svg' width='58' height='58' viewBox='0 0 58 58'><rect width='58' height='58'/></svg>";
+        let data = base64::engine::general_purpose::STANDARD.encode(svg);
+        for (attrs, present, absent) in
+            [("height='70'", "height", "width"), ("style='width:70px'", "width", "height")]
+        {
+            let body = compiled_or_errors(&format!(
+                "<img src='data:image/svg+xml;base64,{data}' {attrs}>"
+            ))
+            .unwrap();
+            let images = all(&body, &|node| node["type"] == "image");
+            let style = &images[0]["properties"]["style"];
+            assert_eq!(style[present], json!(52.5), "{style}");
+            assert!(style.get(absent).is_none(), "{style}");
+            assert_eq!(style["aspectRatio"], json!(1.0));
+            assert_eq!(style["objectFit"], "contain");
+        }
+    }
+
+    #[test]
     fn inline_svg_with_text_becomes_a_native_svg_node() {
         for html in [format!("<div>{TEXT_SVG}</div>"), format!("<p>Sales {TEXT_SVG} this year</p>")]
         {
@@ -6083,6 +6134,42 @@ mod tests {
         let square =
             all(&body, &|node| node["properties"]["style"]["backgroundColor"] == "#dddddd");
         assert_eq!(square[0]["properties"]["style"]["aspectRatio"], json!(1.0), "{body}");
+    }
+
+    #[test]
+    fn editable_hosts_supply_a_cascading_break_word_hint() {
+        let wraps = |html: &str| {
+            let (body, _) = compiled(html);
+            !all(&body, &|node| node["properties"]["style"]["overflowWrap"] == "break-word")
+                .is_empty()
+        };
+        for attr in ["contenteditable", "contenteditable=TRUE", "contenteditable=plaintext-only"] {
+            assert!(wraps(&format!("<div {attr}>Longidentifier</div>")), "{attr}");
+        }
+        for attr in ["contenteditable=false", "contenteditable=yes"] {
+            assert!(!wraps(&format!("<div {attr}>Longidentifier</div>")), "{attr}");
+        }
+        assert!(wraps(
+            "<div contenteditable><div contenteditable=false>Longidentifier</div></div>"
+        ));
+        assert!(!wraps(
+            "<style>*{overflow-wrap:normal}</style><div contenteditable>Longidentifier</div>"
+        ));
+        assert!(!wraps("<div contenteditable style='overflow-wrap:normal'>Longidentifier</div>"));
+        assert!(!wraps("<div contenteditable style='word-wrap:normal'>Longidentifier</div>"));
+    }
+
+    #[test]
+    fn printed_textarea_uses_its_own_wrapping_and_font_defaults() {
+        let request = json!({"version": 1, "forms":"static",
+            "html":"<body style='font:12px sans-serif'><textarea style='width:110px;height:50px'>Longidentifier</textarea>
+            <textarea style='font-family:serif;overflow-wrap:normal'>Other</textarea>"});
+        let result = compile(request.as_object().unwrap(), &[]).unwrap();
+        let style = &text_with(&result.body, "Longidentifier")["properties"]["style"];
+        assert_eq!(style["overflowWrap"], "break-word", "{style}");
+        assert_eq!(style["fontFamily"], "monospace", "{style}");
+        let other = &text_with(&result.body, "Other")["properties"]["style"];
+        assert_ne!(other["overflowWrap"], "break-word", "{other}");
     }
 
     #[test]

@@ -13,7 +13,7 @@
 //! repeats document text: they carry key names the caller wrote, shortened, code points and
 //! measurements.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use serde_json::{Map, Value, json};
 
@@ -899,6 +899,8 @@ struct LeftOut {
     first: Option<(String, usize)>,
 }
 
+type RowColumns = Vec<(u32, f32, f32)>;
+
 struct Inspector<'a> {
     report: &'a mut Report,
     pointers: &'a tree::NodePaths,
@@ -918,6 +920,10 @@ struct Inspector<'a> {
     grid_row_holds: bool,
     /// The scale a shrunk page draws its content at, taken by its page node.
     page_content: Option<[f32; 6]>,
+    // Keep only adjacent pages' row geometries. A fragmented row must retain
+    // its source cells in their original horizontal tracks.
+    previous_rows: HashMap<u32, RowColumns>,
+    current_rows: HashMap<u32, RowColumns>,
 }
 
 const IDENTITY: [f32; 6] = [1.0, 0.0, 0.0, 1.0, 0.0, 0.0];
@@ -1312,6 +1318,42 @@ impl Inspector<'_> {
         }
     }
 
+    fn table_row_columns(&mut self, row: &Node) {
+        if row.role != Some(tree::Role::Row) || row.is_fixed() {
+            return;
+        }
+        let columns: RowColumns = row
+            .children
+            .iter()
+            .filter(|cell| matches!(cell.role, Some(tree::Role::Cell | tree::Role::HeaderCell)))
+            .map(|cell| (cell.id, cell.frame.left, cell.frame.width))
+            .collect();
+        if columns.is_empty() {
+            return;
+        }
+        let changed = self.previous_rows.get(&row.id).is_some_and(|previous| {
+            previous.len() != columns.len()
+                || previous.iter().zip(&columns).any(
+                    |((id, left, width), (next_id, next_left, next_width))| {
+                        id != next_id
+                            || (left - next_left).abs() > TOLERANCE
+                            || (width - next_width).abs() > TOLERANCE
+                    },
+                )
+        });
+        if changed {
+            self.find(
+                "table_column_shift",
+                Severity::Error,
+                row,
+                "a table row changes its cell columns across a page break".to_owned(),
+                "Do not use this output; the renderer changed the table's column positions during pagination.",
+                Vec::new(),
+            );
+        }
+        self.current_rows.insert(row.id, columns);
+    }
+
     /// Checks one node at its place on the page, then its children. `inherited` marks the page
     /// edges an ancestor already passes, so one oversized box reports once and not per child.
     /// `whole` is set inside a block that may not be split across pages.
@@ -1335,6 +1377,7 @@ impl Inspector<'_> {
             self.matrix = compose(outer, own);
         }
 
+        self.table_row_columns(node);
         self.has_fills |= opaque(node);
         let rect = ink(node, x, y).mapped(self.matrix);
         let pointer = self.source.filter(|_| node.kind != Kind::Page).and_then(|source| {
@@ -1731,6 +1774,8 @@ fn inspect(
         in_grid: false,
         grid_row_holds: false,
         page_content: None,
+        previous_rows: HashMap::new(),
+        current_rows: HashMap::new(),
     };
     let mut summaries = Vec::new();
     // The shadow masks of the pages so far, as the painter counts them, and the shadows it leaves
@@ -1749,6 +1794,8 @@ fn inspect(
         inspector.sheet = Rect { left: 0.0, top: 0.0, right: page.width, bottom: page.height };
         inspector.page_content = page.content_matrix();
         inspector.visit(&page.node, (0.0, 0.0), None, [false; 4], false);
+        std::mem::swap(&mut inspector.previous_rows, &mut inspector.current_rows);
+        inspector.current_rows.clear();
         if inspector.has_fills {
             let mut fills = Vec::new();
             inspector.visibility(&page.node, (0., 0.), page.content_matrix(), None, &mut fills);
@@ -1818,7 +1865,18 @@ pub fn check_print_layout(
     limits: &Limits,
     settings: &super::PrintSettings,
 ) -> Value {
-    check_then(layout, fonts, limits, false, settings, |_, _| ()).0
+    check_print_layout_with_images(layout, fonts, limits, settings, None)
+}
+
+/// Check native layout using the same binary image attachments as rendering.
+pub fn check_print_layout_with_images(
+    layout: Option<&Value>,
+    fonts: Option<&Value>,
+    limits: &Limits,
+    settings: &super::PrintSettings,
+    assets: Option<&crate::ImageAssets>,
+) -> Value {
+    check_then(layout, fonts, limits, false, settings, assets, |_, _| ()).0
 }
 
 pub(crate) fn checked_pdf(
@@ -1833,6 +1891,7 @@ pub(crate) fn checked_pdf(
         limits,
         trace,
         &super::PrintSettings::default(),
+        None,
         |document, laid| super::paint_document(document, laid, limits),
     );
     Ok((report, pdf.transpose()?))
@@ -1849,6 +1908,7 @@ pub(crate) fn checked_signing_pdf(
         limits,
         false,
         &super::PrintSettings::default(),
+        None,
         |document, laid| {
             if document.has_fields {
                 return Err("Signing templates must use static PDF content".into());
@@ -1871,10 +1931,11 @@ fn check_then<T>(
     limits: &Limits,
     trace: bool,
     settings: &super::PrintSettings,
+    assets: Option<&crate::ImageAssets>,
     when_valid: impl FnOnce(tree::Document, &Laid) -> T,
 ) -> (Value, Option<T>) {
     crate::fonts::with_request_fonts(fonts, || {
-        Ok(check_with_fonts(layout, limits, trace, settings, when_valid))
+        Ok(check_with_fonts(layout, limits, trace, settings, assets, when_valid))
     }).unwrap_or_else(|reason| {
         let mut report = Report::default();
 
@@ -1930,6 +1991,7 @@ fn check_with_fonts<T>(
     limits: &Limits,
     trace: bool,
     settings: &super::PrintSettings,
+    assets: Option<&crate::ImageAssets>,
     when_valid: impl FnOnce(tree::Document, &Laid) -> T,
 ) -> (Value, Option<T>) {
     let mut report = Report::default();
@@ -1950,7 +2012,7 @@ fn check_with_fonts<T>(
     }
 
     let laid = crate::inspect::span(crate::inspect::Phase::Build, || {
-        tree::build_with_pointers(layout, limits)
+        tree::build_with(layout.map(std::borrow::Cow::Borrowed), limits, true, assets)
     })
     .and_then(|(mut document, pointers)| {
         let laid =
@@ -2114,6 +2176,49 @@ mod tests {
 
     fn report(layout: &Value) -> Value {
         serde_json::from_slice(&check(Some(layout), None, &LIMITS)).expect("a JSON report")
+    }
+
+    #[test]
+    fn a_fragmented_table_column_shift_is_an_error() {
+        use super::{Kind, Node, Report, inspect, lay_out, tree};
+        fn body_row(node: &mut Node) -> Option<&mut Node> {
+            if node.role == Some(tree::Role::Row) && !node.is_fixed() {
+                return Some(node);
+            }
+            node.children.iter_mut().find_map(body_row)
+        }
+        let content = (0..30).map(|n| format!("<div>Line {n}</div>")).collect::<String>();
+        let html = format!(
+            "<!doctype html><style>@page{{size:300pt 200pt;margin:20pt}}
+             body{{margin:0;font:10pt/20pt sans-serif}}table{{width:100%;table-layout:fixed}}
+             </style><table><tr><td>Name</td><td>{content}</td></tr></table>"
+        );
+        let request = json!({"version":1,"html":html});
+        let compiled =
+            pressjet_html::compile(request.as_object().unwrap(), &crate::font_families()).unwrap();
+        crate::fonts::with_request_fonts(None, || {
+            let (document, pointers) =
+                tree::build_with_pointers(Some(&compiled.body["layout"]), &LIMITS)?;
+            let mut laid = lay_out(document.pages, &LIMITS)?;
+            assert!(laid.pages.len() > 1);
+            let mut clean = Report::default();
+            inspect(&laid, &pointers, None, false, &mut clean);
+            assert!(!clean.diagnostics.iter().any(|d| d["code"] == "table_column_shift"));
+            let row = body_row(&mut laid.pages[1].node).expect("continued row");
+            let cell = &mut row.children[1];
+            assert_eq!(cell.kind, Kind::View);
+            cell.frame.left += 20.0;
+            let mut broken = Report::default();
+            inspect(&laid, &pointers, None, false, &mut broken);
+            assert!(
+                broken
+                    .diagnostics
+                    .iter()
+                    .any(|d| d["code"] == "table_column_shift" && d["severity"] == "error")
+            );
+            Ok(())
+        })
+        .unwrap();
     }
 
     #[test]

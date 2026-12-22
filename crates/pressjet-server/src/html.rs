@@ -13,7 +13,7 @@ use crate::{
     pool::{Failure, Payload},
 };
 
-pub const MAX_REQUEST_BYTES: usize = 4 * 1024 * 1024;
+const REFERENCE_MAX_REQUEST_BYTES: usize = 4 * 1024 * 1024;
 pub const MAX_ATTACHMENTS: usize = 64;
 
 fn form_error(error: multer::Error) -> Failure {
@@ -35,7 +35,7 @@ pub async fn binary_request(
     let constraints = multer::Constraints::new().size_limit(
         multer::SizeLimit::new()
             .whole_stream(maximum_bytes as u64)
-            .for_field("request", MAX_REQUEST_BYTES as u64),
+            .for_field("request", maximum_bytes as u64),
     );
     let mut form =
         multer::Multipart::with_constraints(BodyExt::into_data_stream(body), boundary, constraints);
@@ -108,8 +108,10 @@ pub enum Output {
 pub async fn layout(config: &Config, body: &[u8], deadline: Instant) -> Result<Output, Failure> {
     let failed = Failure::new(502, "render_failed");
     let path = config.html_socket.as_ref().ok_or(Failure::new(501, "html_not_configured"))?;
-    if body.len() > MAX_REQUEST_BYTES {
-        return Err(Failure::new(413, "payload_too_large"));
+    if body.len() > REFERENCE_MAX_REQUEST_BYTES {
+        let mut failure = Failure::new(413, "payload_too_large");
+        failure.detail = Some(format!("Reference renderer envelope: measured {} bytes, fixed limit {} bytes (no configuration variable)", body.len(), REFERENCE_MAX_REQUEST_BYTES).into());
+        return Err(failure);
     }
     let exchange = async {
         let mut socket = UnixStream::connect(path).await.map_err(|_| failed.clone())?;

@@ -22,6 +22,8 @@ enum DiagnosticCode: string
     case MissingGlyph = 'missing_glyph';
     /** A later opaque background covers glyphs. */
     case CoveredGlyph = 'covered_glyph';
+    /** A fragmented table row changes its cell columns. */
+    case TableColumnShift = 'table_column_shift';
     /** A font requires a complete embedded program. */
     case FullFontEmbedding = 'full_font_embedding';
     /** Right-to-left text, which is not supported yet. */

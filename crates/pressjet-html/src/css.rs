@@ -54,6 +54,7 @@ sup { vertical-align: super }
 hr { border-top: 1px solid #808080; margin-top: 0.5em; margin-bottom: 0.5em }
 fieldset { margin-left: 2px; margin-right: 2px; padding: 0.35em 0.75em 0.625em; border: 2px groove #c5c5c5 }
 legend { padding-left: 2px; padding-right: 2px }
+textarea { font-family: monospace; font-size: 13.3333px; white-space: pre-wrap; overflow-wrap: break-word }
 input[type=checkbox] { margin: 3px 3px 3px 4px }
 input[type=radio] { margin: 3px 3px 0 5px }
 center { text-align: center }
@@ -766,6 +767,7 @@ pub fn expand(name: &str, value: &str) -> Vec<(String, String)> {
     };
 
     match name {
+        "word-wrap" => vec![("overflow-wrap".to_owned(), value.to_owned())],
         "margin" | "padding" => four(&tokens(value), name, ""),
         "border-radius" if !value.contains('/') => {
             let parts = tokens(value);
@@ -1402,20 +1404,38 @@ pub fn length(value: &str, font_size: f32, root_font_size: f32) -> Option<Length
     })
 }
 
-/// A legacy table-cell width is a non-negative pixel count or percentage.
+/// HTML's dimension-value parser: a leading nonnegative decimal, followed
+/// immediately by an optional percent sign. Other suffixes are ignored.
 pub fn cell_width_hint(value: &str) -> Option<Length> {
-    let value = value.trim();
-    let percent = value.strip_suffix('%');
-    let amount = percent.unwrap_or(value);
-    let amount = amount.trim();
-    if !amount.bytes().all(|byte| byte.is_ascii_digit() || byte == b'.') {
+    let value = value.trim_start_matches([' ', '\t', '\n', '\r', '\u{000c}']);
+    let bytes = value.as_bytes();
+    let mut end = bytes.iter().take_while(|byte| byte.is_ascii_digit()).count();
+    if end == 0 {
         return None;
     }
-    let amount = amount.parse::<f32>().ok()?;
+    if bytes.get(end) == Some(&b'.') {
+        end += 1;
+        end += bytes[end..].iter().take_while(|byte| byte.is_ascii_digit()).count();
+    }
+    let amount = value[..end].parse::<f32>().ok()?;
     if !amount.is_finite() {
         return None;
     }
-    Some(if percent.is_some() { Length::Percent(amount) } else { Length::Points(amount * 0.75) })
+    Some(if bytes.get(end) == Some(&b'%') {
+        Length::Percent(amount)
+    } else {
+        Length::Points(amount * 0.75)
+    })
+}
+
+#[cfg(test)]
+#[test]
+fn legacy_dimension_values_follow_html_prefix_rules() {
+    assert!(matches!(cell_width_hint(" 80.5%tail"), Some(Length::Percent(n)) if n == 80.5));
+    assert!(matches!(cell_width_hint("80 %"), Some(Length::Points(n)) if n == 60.0));
+    assert!(matches!(cell_width_hint("0"), Some(Length::Points(n)) if n == 0.0));
+    assert!(cell_width_hint("-1%").is_none());
+    assert!(cell_width_hint(".5%").is_none());
 }
 
 /// The element interface simplecss matches selectors against.

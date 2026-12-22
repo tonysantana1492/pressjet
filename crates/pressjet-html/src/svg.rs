@@ -86,6 +86,47 @@ impl<'a> Rasters<'a> {
     }
 }
 
+/// Root viewport metadata for the replaced element. The SVG parser already
+/// validates the artwork; the root's aspect-ratio alignment determines how its
+/// viewport is placed in a differently shaped CSS box.
+pub(crate) struct Viewport {
+    pub relative: bool,
+    pub fit: Option<&'static str>,
+    pub position: &'static str,
+}
+
+pub(crate) fn viewport(markup: &str) -> Option<Viewport> {
+    let document = usvg::roxmltree::Document::parse(markup).ok()?;
+    let root = document.root_element();
+    root.attribute("viewBox")?;
+    let relative = ["width", "height"]
+        .into_iter()
+        .all(|key| root.attribute(key).is_none_or(|value| value.ends_with('%') || value == "auto"));
+    let mut tokens =
+        root.attribute("preserveAspectRatio").unwrap_or("xMidYMid meet").split_ascii_whitespace();
+    let first = tokens.next().unwrap_or("xMidYMid");
+    let align = if first == "defer" { tokens.next().unwrap_or("xMidYMid") } else { first };
+    let position = match align {
+        "xMinYMin" => "left top",
+        "xMidYMin" => "center top",
+        "xMaxYMin" => "right top",
+        "xMinYMid" => "left center",
+        "xMaxYMid" => "right center",
+        "xMinYMax" => "left bottom",
+        "xMidYMax" => "center bottom",
+        "xMaxYMax" => "right bottom",
+        _ => "center center",
+    };
+    let fit = if align == "none" {
+        None
+    } else if tokens.next() == Some("slice") {
+        Some("cover")
+    } else {
+        Some("contain")
+    };
+    Some(Viewport { relative, fit, position })
+}
+
 /// Reads the markup of both drawings.
 fn parse(markup: &str) -> Result<usvg::Tree, usvg::Error> {
     usvg::Tree::from_str(markup, &usvg::Options::default(), &resolvers())

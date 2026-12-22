@@ -1212,7 +1212,9 @@ fn measure_width(
     let measured = pass.compute(id, space, |node, id, known, available| match node.kind {
         Kind::Image | Kind::Barcode => measure_image(node, known, available, None, 0.0),
         Kind::View => measure_columns(node, known, available, (None, 0.0), None, id, &laid),
-        _ => measure_text(node, known, available, &none),
+        // Automatic table sizing distributes fractional track contributions before
+        // the final content boxes are resolved. Preserve their raw widths here.
+        _ => measure_text(node, known, available, &none, !table_content),
     });
 
     let Ok(layout) = measured.and_then(|()| pass.tree.layout(id).map_err(|_| String::new())) else {
@@ -1289,13 +1291,24 @@ fn resumed_lines(node: &Node, width: f32, around: &[Band]) -> Option<Vec<Line>> 
     node.text.as_ref().map(|text| text.lines_from(width, node.text_align(), from, around))
 }
 
+/// Blink stores intrinsic sizes on a 1/64 CSS pixel grid (3/256 pt).
+/// Round the measured width to a layout unit once, so nested boxes do not lose a
+/// fraction of a layout unit when a parent adds and subtracts its edges.
+/// Retain the original fractional advances for painting the glyphs.
+fn intrinsic_text_width(width: f32) -> f32 {
+    const UNIT: f64 = 3.0 / 256.0;
+    ((f64::from(width) / UNIT).round() * UNIT) as f32
+}
+
 /// The size of a text node, its lines beside the floats `around` describes.
 fn measure_text(
     node: &Node,
     known: Size<Option<f32>>,
     available: Size<AvailableSpace>,
     around: &Rc<[Band]>,
+    round_intrinsic: bool,
 ) -> Size<f32> {
+    let measure_width = |width| if round_intrinsic { intrinsic_text_width(width) } else { width };
     // Taffy passes the known size of the border box but the space available to the content
     // box, already less padding and border: the text breaks at the latter, as break_lines
     // breaks it once the frame is known. The min-content width is the widest piece between two
@@ -1304,7 +1317,7 @@ fn measure_text(
         AvailableSpace::Definite(width) => width,
         AvailableSpace::MaxContent => f32::INFINITY,
         AvailableSpace::MinContent if !node.lines_kept || node.resume.is_some() => {
-            node.text.as_ref().map_or(0.0, |text| text.min_content_width())
+            node.text.as_ref().map_or(0.0, |text| measure_width(text.min_content_width()))
         }
         AvailableSpace::MinContent => 0.0,
     };
@@ -1331,7 +1344,7 @@ fn measure_text(
     };
 
     Size {
-        width: if known.width.is_some() { width } else { natural_width.min(width) },
+        width: if known.width.is_some() { width } else { measure_width(natural_width).min(width) },
         height: known.height.unwrap_or(natural_height),
     }
 }
@@ -1781,7 +1794,7 @@ fn flow_pass(
             Kind::Image | Kind::Barcode => measure_image(node, known, available, height, padding),
             // Columns do not nest: no view is measured in columns.
             Kind::View => Size::ZERO,
-            _ => measure_text(node, known, available, &node.bands),
+            _ => measure_text(node, known, available, &node.bands, true),
         })?;
 
         (pass.tree, pass.order, pass.floats)
@@ -2092,7 +2105,7 @@ fn one_pass(
                 id,
                 &measured_columns,
             ),
-            _ => measure_text(node, known, available, &node.bands),
+            _ => measure_text(node, known, available, &node.bands, true),
         })?;
 
         (pass.tree, pass.order, pass.floats)
@@ -2188,6 +2201,21 @@ mod tests {
         maximum_nodes: 5_000,
         maximum_response_bytes: 1 << 24,
     };
+
+    #[test]
+    fn automatic_tracks_keep_fractional_text_contributions() {
+        let page = json!({"type":"page","properties":{},"children":[{
+            "type":"text","properties":{"style":{"fontSize":10.17}},"children":["Fractional width"]
+        }]});
+        let document = json!({"type":"document","properties":{},"children":[page]});
+        let page = build(Some(&document), &LIMITS, None).unwrap().pages.remove(0).node;
+        let text = &page.children[0];
+        let space = taffy::AvailableSpace::MaxContent;
+        let raw = super::cell_width(text, space);
+        let rounded = super::content_width(text, space);
+        assert_eq!(rounded, super::intrinsic_text_width(raw));
+        assert_ne!(raw, rounded, "the test must exercise a fractional track contribution");
+    }
 
     /// A LETTER page holding a table of 400 short rows, about seven pages long.
     fn long_table() -> crate::layout::tree::Node {

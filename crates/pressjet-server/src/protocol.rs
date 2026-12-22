@@ -401,7 +401,9 @@ pub fn read_job(source: &mut impl Read) -> io::Result<Option<Job>> {
         (read_length(source, length)?, None, None)
     };
     let count = read_u32(source)? as usize;
-    if count > crate::html::MAX_ATTACHMENTS || (count > 0 && !mcp && operation != Operation::Html) {
+    if count > crate::html::MAX_ATTACHMENTS
+        || (count > 0 && !mcp && !matches!(operation, Operation::Html | Operation::Check))
+    {
         return Err(io::ErrorKind::InvalidData.into());
     }
     let mut images = BTreeMap::new();
