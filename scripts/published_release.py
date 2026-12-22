@@ -27,6 +27,7 @@ INSTALL_FILES = (
     "deploy/vercel-signing-demo/Dockerfile",
     "docs/beta.md",
     "docs/faq.json",
+    "docs/guides/browser.md",
     "docs/guides/rust.md",
     "docs/guides/template-registry.md",
     "docs/http-api.md",

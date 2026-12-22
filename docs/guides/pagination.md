@@ -6,7 +6,7 @@ Start with the page dimensions your users need to print. Set page margins before
 
 ## Compare HTML page breaks
 
-PressJet 0.2.3 uses `smart` by default for HTML. It tries to move a heading
+PressJet uses `smart` by default for HTML. It tries to move a heading
 or standalone label with the first lines that follow it. A paragraph of up
 to four lines usually moves as a unit. Longer paragraphs can split, normally
 with at least two lines on each side. Explicit page breaks take priority.

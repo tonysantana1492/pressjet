@@ -6,13 +6,63 @@ Use `@pressjet/wasm` when the caller already has the document HTML or native tre
 
 ## One install for React and Vite
 
-The [local browser package](../../sdks/wasm/browser/README.md) includes the
-engine, fonts and dictionaries in one npm tarball. Vite emits the assets
-when building the app. The browser fetches the engine on first export and
-loads fonts and automatic hyphenation data as needed. No separate ZIP or
-PDF service is required. Enable Brotli or gzip for the engine on your static
-host. Serve the individually compressed font and dictionary files (.pjz)
-as binary assets. See the [optimized build and install tests](../../sdks/wasm/COMPACT.md#optimized-browser-package).
+Install the modular SDK directly from GitHub Releases. This command
+installs `@pressjet/wasm-browser` with its editor, 19 fonts and hyphenation
+dictionaries. You can use it independently of the full SDK.
+
+```sh
+npm install https://github.com/tonysantana1492/pressjet/releases/download/v0.2.4/pressjet-wasm-browser-0.2.4.tgz
+```
+
+Print an invoice from HTML and download it in the browser.
+
+```js
+import { PressJet } from "@pressjet/wasm-browser";
+
+const pdf = await PressJet.html("<h1>Invoice 42</h1><p>Paid</p>");
+const link = document.createElement("a");
+link.href = URL.createObjectURL(new Blob([pdf], { type: "application/pdf" }));
+link.download = "invoice.pdf";
+link.click();
+setTimeout(() => URL.revokeObjectURL(link.href), 60000);
+```
+
+In a React app with React and React DOM installed, pass a JSX element to
+`await PressJet.react(<Invoice />)`. Both methods return a `Uint8Array`.
+Use `renderHtml` from the same package for PDF bytes and diagnostics.
+
+### Fill an existing PDF
+
+Use the form's actual field names. In this example, `file` comes from a
+file input and the PDF has a text field named `person`.
+
+```js
+import { PressJet } from "@pressjet/wasm-browser";
+
+async function fill(file, name) {
+  const input = new Uint8Array(await file.arrayBuffer());
+  const document = await PressJet.open(input);
+  const fields = await document.readForm();
+  if (!Object.hasOwn(fields, "person")) throw new Error("Missing person field");
+  return document.fillForm({ person: name }).optimize().save();
+}
+```
+
+The editor returns new bytes. Keep the original if you need to preserve
+an existing digital signature. See the [editing API](../../sdks/wasm/README.md)
+for stamps, attachments, page operations and other supported edits.
+
+### Deploy the browser assets
+
+Vite emits the files when it builds your app. Deploy the entire output
+directory and serve `.pjz` files as binary data without a preset
+`Content-Encoding` header. The SDK decompresses these assets. The first
+export loads the printer and the fonts it uses. Some layouts also load
+the extension. Editing loads its own module on first use. Cache the
+complete build for offline use and run large batches in a Web Worker.
+
+The [browser package guide](../../sdks/wasm/browser/README.md) covers the
+optional Vite plugin for hosts that compress WebAssembly over HTTP.
 
 ## Smaller client-side print build
 
