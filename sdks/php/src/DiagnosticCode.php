@@ -18,12 +18,12 @@ enum DiagnosticCode: string
     case LimitExceeded = 'limit_exceeded';
     /** A keyword style or a color whose value the format does not have; rendering ignores it. */
     case IgnoredValue = 'ignored_value';
+    /** Characters no embedded font can draw; they would print as boxes. */
+    case MissingGlyph = 'missing_glyph';
     /** A later opaque background covers glyphs. */
     case CoveredGlyph = 'covered_glyph';
     /** A font requires a complete embedded program. */
     case FullFontEmbedding = 'full_font_embedding';
-    /** Characters no embedded font can draw; they would print as boxes. */
-    case MissingGlyph = 'missing_glyph';
     /** Right-to-left text, which is not supported yet. */
     case UnsupportedScript = 'unsupported_script';
     /** A node reaches past the page edge and is cut off. */
