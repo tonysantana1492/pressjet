@@ -473,9 +473,9 @@ fn attachments(doc: &Document) -> Result<BTreeMap<String, Object>> {
                 return Err("Invalid attachment list".into());
             }
             *budget -= list.len() / 2;
-            for pair in list.chunks_exact(2) {
-                let key = decode_text_string(doc.dereference(&pair[0])?.1)?;
-                if out.insert(key, pair[1].clone()).is_some() {
+            for [name, file] in list.as_chunks::<2>().0 {
+                let key = decode_text_string(doc.dereference(name)?.1)?;
+                if out.insert(key, file.clone()).is_some() {
                     return Err("Duplicate attachment key".into());
                 }
             }
