@@ -97,7 +97,8 @@ curl --fail-with-body http://localhost:8080/v1/html \
   -o report.pdf
 ```
 
-Multipart uses the native engine and accepts up to 64 files. The full body follows
+Multipart uses the native engine and accepts up to 64 binary attachments in total,
+including resources resolved through `assets` or `fetch`. The full body follows
 `PRESSJET_MAX_REQUEST_BYTES` (20 MiB by default). Native JSON and multipart
 manifests use the configured limit, with tenant plans able to lower it.
 Binary photos count toward `PRESSJET_MAX_PIXELS` just like inline images;

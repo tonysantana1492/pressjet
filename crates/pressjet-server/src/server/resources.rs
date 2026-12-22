@@ -5,7 +5,7 @@ use base64::{Engine, engine::general_purpose::STANDARD};
 use pressjet_html::resources::{css, discover_usage};
 use serde_json::{Map, json};
 use sha2::{Digest, Sha256};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 use std::net::IpAddr;
 use ureq::unversioned::{
     resolver::{DefaultResolver, ResolvedSocketAddrs, Resolver},
@@ -249,6 +249,7 @@ impl Registry {
         scope: Scope,
         permitted: bool,
         limit: usize,
+        mut supplied: HashSet<String>,
     ) -> Result<(Bytes, usize, BTreeMap<String, Bytes>), Failure> {
         let registry = self.clone();
         tokio::task::spawn_blocking(move || {
@@ -281,7 +282,11 @@ impl Registry {
             } else {
                 String::new()
             };
+            if let Some(inline) = fields.get("images").and_then(Value::as_object) {
+                supplied.extend(inline.keys().cloned());
+            }
             let mut loader = Loader {
+                supplied,
                 tolerant: matches!(
                     fields.get("onMissingResource").and_then(Value::as_str),
                     Some("browser" | "omit")
@@ -347,9 +352,7 @@ impl Registry {
                 }
             }
             for r in refs.into_iter().filter(|r| !r.stylesheet) {
-                if fields.get("images").and_then(|v| v.get(&r.name)).is_none() {
-                    loader.image(&r.name, base.as_ref(), &r.name)?;
-                }
+                loader.image(&r.name, base.as_ref(), &r.name)?;
             }
             loader.flush()?;
             if !sheets.is_empty() {
@@ -407,6 +410,7 @@ struct Loader<'a> {
     hosts: String,
     assets: Map<String, Value>,
     attachments: BTreeMap<String, Bytes>,
+    supplied: HashSet<String>,
     aliases: HashMap<String, String>,
     client: Option<ureq::Agent>,
     hits: usize,
@@ -465,7 +469,7 @@ impl Loader<'_> {
         Ok((data, url))
     }
     fn image(&mut self, name: &str, base: Option<&Url>, key: &str) -> Result<(), Failure> {
-        if !self.seen.insert(key.into()) {
+        if self.supplied.contains(key) || !self.seen.insert(key.into()) {
             return Ok(());
         }
         if name.len() > 4096 || self.count >= 64 || Instant::now() >= self.deadline {
@@ -629,14 +633,41 @@ mod tests {
         let image = store(b"texture");
         let data = json!({"html":"<link rel=stylesheet href='https://example.org/main.css'><div class=card></div>",
             "assets":{"https://example.org/main.css":sheet,"sub/theme.css":theme,"pattern.png":image}});
-        let (body, _, attachments) =
-            registry.prepare(Bytes::from(data.to_string()), scope, true, 65536).await.unwrap();
+        let (body, _, attachments) = registry
+            .prepare(Bytes::from(data.to_string()), scope, true, 65536, HashSet::new())
+            .await
+            .unwrap();
         let resolved: Value = serde_json::from_slice(&body).unwrap();
         assert_eq!(
             attachments["https://example.org/sub/pattern.png"],
             Bytes::from_static(b"texture")
         );
         assert!(resolved.get("images").is_none());
+    }
+
+    #[tokio::test]
+    async fn linked_styles_do_not_refetch_explicit_images() {
+        let registry = Arc::new(Registry::default());
+        let scope = [1; 32];
+        let sheet = registry
+            .registered
+            .lock()
+            .unwrap()
+            .store(
+                scope,
+                Bytes::from_static(b".card{background:url(https://example.org/pattern.png)}"),
+            )
+            .unwrap();
+        let data = json!({
+            "html":"<link rel=stylesheet href='theme.css'><div class=card></div>",
+            "assets":{"theme.css":sheet},
+            "images":{"https://example.org/pattern.png":"aW1hZ2U="}
+        });
+        let (_, _, attachments) = registry
+            .prepare(Bytes::from(data.to_string()), scope, true, 65536, HashSet::new())
+            .await
+            .unwrap();
+        assert!(attachments.is_empty());
     }
 
     #[test]
@@ -687,11 +718,15 @@ mod tests {
         let data = json!({"html":"<style>@font-face{font-family:F;src:url(f.woff2)}</style>","assets":{"f.woff2":id}});
         let body = Bytes::from(data.to_string());
         let (compact, _, fonts) =
-            registry.prepare(body.clone(), scope, true, body.len()).await.unwrap();
+            registry.prepare(body.clone(), scope, true, body.len(), HashSet::new()).await.unwrap();
         assert_eq!(fonts["f.woff2"], font);
         assert!(compact.len() < body.len());
         assert_eq!(
-            registry.prepare(body.clone(), scope, true, body.len() - 1).await.unwrap_err().status,
+            registry
+                .prepare(body.clone(), scope, true, body.len() - 1, HashSet::new())
+                .await
+                .unwrap_err()
+                .status,
             413
         );
     }

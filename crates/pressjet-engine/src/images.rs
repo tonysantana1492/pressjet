@@ -1,6 +1,6 @@
 //! Embedded images: PNG, JPEG, GIF and WebP, measured before they are decoded, within a pixel budget.
 
-use std::collections::{HashMap, HashSet, VecDeque};
+use std::collections::{HashMap, VecDeque};
 use std::hash::BuildHasher;
 use std::io::Cursor;
 use std::sync::{Arc, Mutex};
@@ -175,14 +175,14 @@ impl Picture {
 /// Counts the pixels of each distinct compressed image a document embeds.
 pub struct PixelBudget {
     used: u64,
-    seen: HashSet<[u8; 32]>,
+    pictures: HashMap<[u8; 32], Arc<Picture>>,
     maximum: u64,
     interpolate: bool,
 }
 
 impl PixelBudget {
     pub fn new(maximum: u64) -> Self {
-        PixelBudget { used: 0, seen: HashSet::new(), maximum, interpolate: true }
+        PixelBudget { used: 0, pictures: HashMap::new(), maximum, interpolate: true }
     }
 
     /// For archival documents: images are not interpolated, and keep krilla's own objects.
@@ -223,9 +223,14 @@ impl PixelBudget {
         };
         let pixels = u64::from(stored_width) * u64::from(stored_height);
         // Stream the digest so passthrough JPEGs still do not allocate a decoded file.
-        self.charge(data.digest()?, pixels)?;
-
-        Ok(Some(Arc::new(Picture::new(image, stored_width, stored_height, orientation))))
+        let digest = data.digest()?;
+        if let Some(picture) = self.pictures.get(&digest) {
+            return Ok(Some(picture.clone()));
+        }
+        self.charge(pixels)?;
+        let picture = Arc::new(Picture::new(image, stored_width, stored_height, orientation));
+        self.pictures.insert(digest, picture.clone());
+        Ok(Some(picture))
     }
 
     fn admit_untimed(&mut self, data: ImageData) -> Result<Arc<Picture>, String> {
@@ -238,6 +243,10 @@ impl PixelBudget {
 
         let bytes = data.bytes()?;
         drop(data);
+        let digest: [u8; 32] = Sha256::digest(bytes.as_slice()).into();
+        if let Some(picture) = self.pictures.get(&digest) {
+            return Ok(picture.clone());
+        }
         let unreadable = || "Unreadable image".to_string();
         let reader = ImageReader::new(Cursor::new(bytes.as_slice()))
             .with_guessed_format()
@@ -267,15 +276,16 @@ impl PixelBudget {
 
         drop(decoder);
 
-        let digest: [u8; 32] = Sha256::digest(bytes.as_slice()).into();
-        self.charge(digest, pixels)?;
+        self.charge(pixels)?;
 
         // A JPEG the PDF can carry unchanged is written into it at the end, not held by krilla.
         if format == ImageFormat::Jpeg
             && let Some(image) =
                 crate::passthrough::placeholder(&ImageData::Bytes(bytes.clone()), self.interpolate)
         {
-            return Ok(Arc::new(Picture::new(image, stored_width, stored_height, orientation)));
+            let picture = Arc::new(Picture::new(image, stored_width, stored_height, orientation));
+            self.pictures.insert(digest, picture.clone());
+            return Ok(picture);
         }
 
         let key = cost.map(|_| (crate::cache_scope::current(), digest, self.interpolate));
@@ -283,6 +293,7 @@ impl PixelBudget {
         if let Some(key) = &key
             && let Some(picture) = IMAGES.lock().ok().and_then(|mut cache| cache.get(key))
         {
+            self.pictures.insert(digest, picture.clone());
             return Ok(picture);
         }
 
@@ -321,13 +332,11 @@ impl PixelBudget {
             cache.insert(key, cost, picture.clone());
         }
 
+        self.pictures.insert(digest, picture.clone());
         Ok(picture)
     }
 
-    fn charge(&mut self, digest: [u8; 32], pixels: u64) -> Result<(), String> {
-        if self.seen.contains(&digest) {
-            return Ok(());
-        }
+    fn charge(&mut self, pixels: u64) -> Result<(), String> {
         let measured = self.used.saturating_add(pixels);
         if measured > self.maximum {
             return Err(format!(
@@ -336,7 +345,6 @@ impl PixelBudget {
             ));
         }
         self.used = measured;
-        self.seen.insert(digest);
         Ok(())
     }
 }
@@ -621,6 +629,21 @@ mod tests {
             PixelBudget::new(u64::MAX).admit(bytes.clone()).unwrap();
             PixelBudget::new(u64::MAX).admit(bytes.clone()).unwrap();
             assert_eq!(decodes() - before, 2);
+        });
+    }
+
+    #[test]
+    fn repeated_large_picture_is_shared_within_one_document() {
+        let _serial = CACHE_TESTS.lock().unwrap_or_else(|e| e.into_inner());
+        let bytes = png(1200, 1200, 1);
+        assert!(charged(&bytes) > LARGEST_CACHED_IMAGE);
+        with_cache_scope(*b"largeone", || {
+            let before = decodes();
+            let mut budget = PixelBudget::new(1200 * 1200);
+            let first = budget.admit(bytes.clone()).unwrap();
+            let second = budget.admit(bytes.clone()).unwrap();
+            assert!(std::sync::Arc::ptr_eq(&first, &second));
+            assert_eq!(decodes() - before, 1);
         });
     }
 

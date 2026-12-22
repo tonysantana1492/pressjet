@@ -1122,10 +1122,20 @@ impl App {
             let attachments;
             (payload.body, hits, attachments) = self
                 .resources
-                .prepare(payload.body, key.cache_scope, permitted, body_limit)
+                .prepare(
+                    payload.body,
+                    key.cache_scope,
+                    permitted,
+                    body_limit,
+                    payload.images.keys().cloned().collect(),
+                )
                 .await?;
             if attachments.keys().any(|name| payload.images.contains_key(name)) {
                 return Err(Failure::new(400, "invalid_request"));
+            }
+            if payload.images.len().saturating_add(attachments.len()) > crate::html::MAX_ATTACHMENTS
+            {
+                return Err(Failure::new(422, "limit_exceeded"));
             }
             payload.images.extend(attachments);
         }

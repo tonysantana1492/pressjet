@@ -24,6 +24,11 @@ All notable changes are listed here. The format follows
   data to the worker outside the request JSON.
 - Count repeated image pixels once per file digest and include budget values
   in image and native request-size refusals.
+- Reuse prepared images within a document even when they exceed the global
+  image cache's entry limit.
+- Accept explicitly attached images alongside registered or fetched resources.
+  Reject combined binary attachment counts beyond the worker limit before
+  dispatch instead of stopping the renderer.
 
 ## 0.2.4
 

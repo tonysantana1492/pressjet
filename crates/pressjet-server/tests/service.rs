@@ -525,6 +525,45 @@ fn html_repeated_registered_images_count_once() {
 }
 
 #[test]
+fn html_binary_parts_can_be_combined_with_registered_assets() {
+    let server = Server::start(&[]);
+    let image = png(8, 8);
+    assert_eq!(
+        server
+            .post("/v1/assets", &json!({"name":"registered.png", "data":STANDARD.encode(&image)}))
+            .status,
+        201
+    );
+    let manifest = json!({"version":1,"html":"<img src='local.png'><img src='registered.png'>","assets":{"registered.png":"registered.png"}});
+    let reply = server.post_html_files("mixed", &manifest, &[("local.png", &image)]);
+    assert_eq!(reply.status, 200, "{}", String::from_utf8_lossy(&reply.body));
+}
+
+#[test]
+fn html_combined_attachment_count_is_rejected_before_worker_dispatch() {
+    let server = Server::start(&[]);
+    let image = png(8, 8);
+    assert_eq!(
+        server
+            .post("/v1/assets", &json!({"name":"registered.png", "data":STANDARD.encode(&image)}))
+            .status,
+        201
+    );
+    let names: Vec<String> = (0..64).map(|i| format!("part-{i}.png")).collect();
+    let files: Vec<(&str, &[u8])> = names.iter().map(|n| (n.as_str(), image.as_slice())).collect();
+    let manifest = json!({"version":1,"html":"<img src='registered.png'>","assets":{"registered.png":"registered.png"}});
+    let accepted = server.post_html_files("mixed", &manifest, &files[..63]);
+    assert_eq!(accepted.status, 200, "{}", String::from_utf8_lossy(&accepted.body));
+    let reply = server.post_html_files("mixed", &manifest, &files);
+    assert_eq!(reply.status, 422, "{}", String::from_utf8_lossy(&reply.body));
+    assert_eq!(reply.json()["code"], "limit_exceeded");
+    assert_eq!(
+        server.post("/v1/html", &json!({"version":1, "html":"<p>Still working</p>"})).status,
+        200
+    );
+}
+
+#[test]
 fn html_binary_parts_share_request_and_pixel_budgets() {
     let server = Server::start(&[("PRESSJET_MAX_PIXELS", "300000")]);
     let jpeg = include_bytes!("../../../web/assets/samples/invoice-batch-first.jpg");
