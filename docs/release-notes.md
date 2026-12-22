@@ -9,15 +9,33 @@ updates ship separately. Pin deployments and SDKs to an artifact version.
 
 | Channel | Availability | Installation or evidence |
 | --- | --- | --- |
-| GitHub binary and SDK archives, skill ZIP and release OCI image | 0.2.3 | [Release assets](https://github.com/tonysantana1492/pressjet/releases/tag/v0.2.3) · [Install](beta.md) |
-| npm `pressjet` | `0.2.3` (`latest` tag), with native packages for Linux glibc, Linux musl and macOS | `npm install pressjet@0.2.3`. [Registry metadata](https://registry.npmjs.org/pressjet) |
-| npm `@pressjet/wasm` | `0.2.3` (`latest` tag) | `npm install @pressjet/wasm@0.2.3`. [Registry metadata](https://registry.npmjs.org/@pressjet%2fwasm) |
-| PyPI | `0.2.3` | `python -m pip install pressjet==0.2.3`. [Files and provenance](https://pypi.org/project/pressjet/0.2.3/) |
-| Go | `sdks/go/v0.2.3` | [Module proxy metadata](https://proxy.golang.org/github.com/tonysantana1492/pressjet/sdks/go/@v/v0.2.3.info) · [Install](beta.md#choose-an-sdk) |
-| PHP | 0.2.3 ZIP through GitHub Releases | Use the Composer path repository in the [install guide](beta.md#choose-an-sdk). |
-| crates.io | `pressjet`, `pressjet-engine`, `pressjet-html` and `pressjet-pades` at `0.2.3` | [Rust facade](https://docs.rs/pressjet/0.2.3/pressjet/) · [Engine](https://docs.rs/pressjet-engine/0.2.3/pressjet_engine/) · [HTML](https://docs.rs/pressjet-html/0.2.3/pressjet_html/) · [PAdES](https://docs.rs/pressjet-pades/0.2.3/pressjet_pades/) · [Rust guide](guides/rust.md) |
+| GitHub binary and SDK archives, skill ZIP and release OCI image | 0.2.4 | [Release assets](https://github.com/tonysantana1492/pressjet/releases/tag/v0.2.4) · [Install](beta.md) |
+| npm `pressjet` | `0.2.4` (`latest` tag), with native packages for Linux glibc, Linux musl and macOS | `npm install pressjet@0.2.4`. [Registry metadata](https://registry.npmjs.org/pressjet) |
+| npm `@pressjet/wasm` | `0.2.4` (`latest` tag) | `npm install @pressjet/wasm@0.2.4`. [Registry metadata](https://registry.npmjs.org/@pressjet%2fwasm) |
+| Browser and editor `@pressjet/wasm-browser` | 0.2.4 npm archive on GitHub Releases | [Install with npm](guides/browser.md#one-install-for-react-and-vite) · [Download the archive](https://github.com/tonysantana1492/pressjet/releases/download/v0.2.4/pressjet-wasm-browser-0.2.4.tgz) |
+| PyPI | `0.2.4` | `python -m pip install pressjet==0.2.4`. [Files and provenance](https://pypi.org/project/pressjet/0.2.4/) |
+| Go | `sdks/go/v0.2.4` | [Module proxy metadata](https://proxy.golang.org/github.com/tonysantana1492/pressjet/sdks/go/@v/v0.2.4.info) · [Install](beta.md#choose-an-sdk) |
+| PHP | 0.2.4 ZIP through GitHub Releases | Use the Composer path repository in the [install guide](beta.md#choose-an-sdk). |
+| crates.io | `pressjet`, `pressjet-engine`, `pressjet-html` and `pressjet-pades` at `0.2.4` | [Rust facade](https://docs.rs/pressjet/0.2.4/pressjet/) · [Engine](https://docs.rs/pressjet-engine/0.2.4/pressjet_engine/) · [HTML](https://docs.rs/pressjet-html/0.2.4/pressjet_html/) · [PAdES](https://docs.rs/pressjet-pades/0.2.4/pressjet_pades/) · [Rust guide](guides/rust.md) |
 | MCP Registry | `dev.pressjet/pressjet` | [Registry record](https://registry.modelcontextprotocol.io/v0.1/servers?search=dev.pressjet%2Fpressjet) |
 | `main` | Source build | [Rust build](guides/rust.md) · [Deployment](self-hosting.md) · [Capability catalog](capabilities.md) |
+
+## 0.2.4
+
+[Install the browser printer and editor](guides/browser.md#one-install-for-react-and-vite)
+with one npm command. The release archive includes the assets needed to
+generate PDFs from HTML or React and to edit existing documents.
+The modular archive is 8,853,799 bytes. The full `@pressjet/wasm` archive
+is 8,351,054 bytes. These are npm installation downloads. The browser
+requests individual assets as features are used in the modular build.
+Applications that already use `@pressjet/wasm` can keep their imports.
+
+The HTML renderer improves automatic table widths, cell painting, preserved
+tabs and text extraction when several character sequences share a glyph.
+It respects embedding restrictions on fonts that require the full program.
+The server bounds concurrent asset downloads and releases idle workers
+on Linux. See [HTML printing](html.md), [font handling](typography.md)
+and [server configuration](self-hosting.md).
 
 ## 0.2.3
 

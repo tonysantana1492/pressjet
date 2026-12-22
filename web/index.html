@@ -126,7 +126,7 @@
               "Local console",
               "VS Code live preview"
             ],
-            "softwareVersion": "0.2.3",
+            "softwareVersion": "0.2.4",
             "publisher": { "@id": "https://pressjet.dev/#publisher" }
           }
         ]
@@ -154,14 +154,14 @@
       <section class="home-sec home-paper" id="top" aria-labelledby="hero-title">
         <div class="home-wrap">
           <div class="masthead">
-            <a id="current-release" class="log" href="docs/release-notes/">0.2.3</a>
+            <a id="current-release" class="log" href="docs/release-notes/">0.2.4</a>
             <span aria-hidden="true" style="width: 1px; height: 16px; background: var(--ink)"></span>
             <span class="news"><a href="docs/guides/pagination/#compare-html-page-breaks">Smart page breaks</a><span class="star" aria-hidden="true">✦</span><a href="docs/pdf-signatures/">PAdES B-LTA</a><span class="star" aria-hidden="true">✦</span><a href="docs/layout-report/">Inspection report</a><span class="star" aria-hidden="true">✦</span><a href="docs/api/operations/#paint-marks-over-pdf-pages">Overlay API</a><span class="star" aria-hidden="true">✦</span><a href="playground/">react-pdf in the browser</a><span class="star" aria-hidden="true">✦</span><a href="templates/">Versioned templates</a></span>
             <a class="log" href="docs/changelog/">Changelog →</a>
           </div>
           <div class="home-hero">
             <div class="home-hero-copy">
-              <span class="pj-eyebrow">Self-hosted PDF engine · stable 0.2.3</span>
+              <span class="pj-eyebrow">Self-hosted PDF engine · stable 0.2.4</span>
               <h1 class="pj-h1" id="hero-title">Generate PDFs from <em>JSON and HTML</em>, <span class="pj-underline">fast</span><span class="pj-dot">.</span></h1>
               <p class="pj-lede">Generate invoices, contracts, labels and reports without running a headless browser. Fill reusable <a href="templates/">templates</a>, edit and sign PDFs, and send agreements for <a href="signing/">e-signature</a>, all on your infrastructure.</p>
               <div class="home-hero-cta">
@@ -247,11 +247,11 @@
                 </div>
               </details>
             </div>
-            <div class="agent-term" role="img" aria-label="Example setup output: it checks the download, installs pressjet 0.2.3, adds the MCP server and the skill to Claude Code and Codex, and reports that PressJet is ready.">
+            <div class="agent-term" role="img" aria-label="Example setup output: it checks the download, installs pressjet 0.2.4, adds the MCP server and the skill to Claude Code and Codex, and reports that PressJet is ready.">
               <div class="agent-term-bar" aria-hidden="true"><i></i><i></i><i></i><span>~ · zsh</span></div>
               <div class="agent-term-body" aria-hidden="true">
                 <div class="dim">Checked SHA-256 8d03a3a5…c8c16f</div>
-                <div>Installed pressjet 0.2.3</div>
+                <div>Installed pressjet 0.2.4</div>
                 <div>Claude Code</div>
                 <div class="dim">  <span class="ok">✓</span> mcp: added pressjet for every project</div>
                 <div class="dim">  <span class="ok">✓</span> skill: ~/.claude/skills/pressjet-pdf</div>
@@ -671,19 +671,19 @@
 </div>
 </a>
 
-<a href="playground/" class="ticket" style="position: relative; display: flex; flex-direction: column; background: #fffefa; border: 1.5px solid #152722; box-shadow: 7px 8px 0 rgba(21,39,34,0.22); text-decoration: none; transform: rotate(1.3deg)">
+<a href="docs/guides/browser/#one-install-for-react-and-vite" class="ticket" style="position: relative; display: flex; flex-direction: column; background: #fffefa; border: 1.5px solid #152722; box-shadow: 7px 8px 0 rgba(21,39,34,0.22); text-decoration: none; transform: rotate(1.3deg)">
 <div style="display: flex; justify-content: space-between; align-items: center; padding: 14px 18px; border-bottom: 1.5px dashed #152722; font-family: 'Geist Mono', monospace; font-size: 13px; letter-spacing: 0.1em"><b style="color: #a83214">JOB 06</b><span>OFFLINE</span></div>
 <div aria-hidden="true" style="height: 170px; background: #f1eee6; display: flex; align-items: center; justify-content: center">
 <span style="width: 240px; background: #152722; border: 1.5px solid #0b0b0b; padding: 10px; box-sizing: border-box; display: flex; flex-direction: column; gap: 8px; box-shadow: 5px 5px 0 #ff6038">
 <span style="display: flex; gap: 5px"><i style="width: 8px; height: 8px; border-radius: 50%; background: #ff6038"></i><i style="width: 8px; height: 8px; border-radius: 50%; background: #ffdfaa"></i><i style="width: 8px; height: 8px; border-radius: 50%; background: #a9b9a0"></i></span>
 <span style="display: flex; gap: 8px"><span style="flex: 1; height: 70px; background: #2b4a40"></span><span style="flex: 1; height: 70px; background: #fffefa"></span></span>
-<span style="font-family: 'Geist Mono', monospace; font-size: 10px; color: #ffb199">@pressjet/wasm · offline</span>
+<span style="font-family: 'Geist Mono', monospace; font-size: 10px; color: #ffb199">@pressjet/wasm-browser</span>
 </span>
 </div>
 <div style="padding: 20px 20px 22px; display: flex; flex-direction: column; gap: 8px">
 <b style="font-family: Arial, Helvetica, sans-serif; font-size: 26px; letter-spacing: -0.04em; line-height: 1.05">PDFs in the browser</b>
-<span style="font-size: 16px; line-height: 1.5; color: #4a5a54">The same engine in WebAssembly for live previews and offline exports.</span>
-<span style="font-size: 15px; font-weight: 700; color: #a83214; padding-top: 4px">Try it in the playground →</span>
+<span style="font-size: 16px; line-height: 1.5; color: #4a5a54">Print HTML or React, fill forms and stamp existing PDFs. One npm install, no PDF server.</span>
+<span style="font-size: 15px; font-weight: 700; color: #a83214; padding-top: 4px">Get the browser SDK →</span>
 </div>
 </a>
 </div>
@@ -1169,7 +1169,7 @@
 <div class="pj-console-body">
 <div><span class="c-prompt">$</span> export PRESSJET_API_KEY=$(openssl rand -hex 32)</div>
 <div><span class="c-prompt">$</span> docker run --rm -p 127.0.0.1:8080:8080 -e PRESSJET_API_KEY \</div>
-<div>    ghcr.io/tonysantana1492/pressjet:0.2.3</div>
+<div>    ghcr.io/tonysantana1492/pressjet:0.2.4</div>
 <div><span class="c-ok">listening on 127.0.0.1:8080</span> <span class="pj-cursor"></span></div>
 </div>
 </div>

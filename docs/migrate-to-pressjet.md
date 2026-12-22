@@ -60,7 +60,7 @@ Use a shell with Node.js and Poppler. Install the WASM SDK alongside the rendere
 directory.
 
 ```sh
-npm install react react-dom puppeteer-core @react-pdf/renderer @pressjet/wasm@0.2.3
+npm install react react-dom puppeteer-core @react-pdf/renderer @pressjet/wasm@0.2.4
 cp /path/to/pressjet/examples/migration/render.mjs .
 mkdir -p puppeteer react-pdf
 CHROME_PATH=/path/to/chrome node render.mjs puppeteer puppeteer

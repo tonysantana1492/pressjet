@@ -31,7 +31,7 @@ python examples/signing/own-database/app.py serve --port 8000
 ```
 
 Step 1 uses the SDK in this repository. The same signing calls are in the `pressjet` package
-from 0.2.3 (`pip install pressjet==0.2.3`), which can replace it.
+from 0.2.4 (`pip install pressjet==0.2.4`), which can replace it.
 
 The server's test key ring and certificate for local tries are `spec/fixtures/envelope/keys.json`
 (`PRESSJET_SIGNING_KEYS_FILE`) and `spec/fixtures/test-signer.p12` with the passphrase
