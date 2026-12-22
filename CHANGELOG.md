@@ -6,6 +6,8 @@ All notable changes are listed here. The format follows
 
 ## Unreleased
 
+## 0.2.5
+
 ### Fixed
 
 - Preserve cell columns across table row fragments and keep an avoided row
