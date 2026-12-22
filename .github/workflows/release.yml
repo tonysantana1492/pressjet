@@ -416,10 +416,12 @@ jobs:
           INCLUDE_RUST_SDK: ${{ needs.rust-sdk.outputs.available }}
         run: |
           wasm="pressjet-wasm-${RELEASE_TAG#v}.tgz"
-          cp "wasm-asset/$wasm" assets/
+          browser="pressjet-wasm-browser-${RELEASE_TAG#v}.tgz"
+          cp "wasm-asset/$wasm" "wasm-asset/$browser" assets/
           (
             cd assets
             sha256sum -- "$wasm" > "$wasm.sha256"
+            sha256sum -- "$browser" > "$browser.sha256"
             files=(*.tar.gz *.tgz *.whl *.zip)
             if [[ "$INCLUDE_RUST_SDK" == true ]]; then files+=(*.crate); fi
             sha256sum -- "${files[@]}" > SHA256SUMS

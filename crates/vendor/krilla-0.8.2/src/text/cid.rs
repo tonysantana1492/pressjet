@@ -97,6 +97,44 @@ pub(crate) fn write_cmap_entry<G>(
     }
 }
 
+impl Font {
+    /// Whether this writer preserves static TrueType programs without subsetting.
+    pub const FULL_TRUETYPE: bool = true;
+
+    /// The complete deflated program, shared independently of document glyph order.
+    #[doc(hidden)]
+    pub fn full_program(&self) -> Option<Arc<[u8]>> {
+        use sha2::{Digest, Sha256};
+        use std::sync::Mutex;
+
+        let table = self.font_ref().os2().ok()?;
+        if table.version() < 2 || table.fs_type() & 0x0100 == 0 {
+            return None;
+        }
+        type Entry = ([u8; 32], Arc<[u8]>);
+        static PROGRAMS: Mutex<Vec<Entry>> = Mutex::new(Vec::new());
+        const LIMIT: usize = 2 * 1024 * 1024;
+        let data = self.font_data();
+        let digest: [u8; 32] = Sha256::digest(data.as_ref()).into();
+        let mut cache = PROGRAMS.lock().unwrap_or_else(|err| err.into_inner());
+        if let Some(index) = cache.iter().position(|(key, _)| key == &digest) {
+            let entry = cache.remove(index);
+            let bytes = entry.1.clone();
+            cache.push(entry);
+            return Some(bytes);
+        }
+        let bytes: Arc<[u8]> = crate::stream::deflate_encode(data.as_ref()).into();
+        if bytes.len() <= LIMIT {
+            let mut total = cache.iter().map(|e| e.1.len()).sum::<usize>() + bytes.len();
+            while total > LIMIT || cache.len() >= 32 {
+                total -= cache.remove(0).1.len();
+            }
+            cache.push((digest, bytes.clone()));
+        }
+        Some(bytes)
+    }
+}
+
 /// A CID-keyed font.
 #[derive(Debug)]
 pub(crate) struct CIDFont {
@@ -109,11 +147,20 @@ pub(crate) struct CIDFont {
     /// instead of having to distinguish according to the underlying font. See section
     /// 9.7.4.2 for more information on how glyphs are indexed in a CID-keyed font.
     glyph_remapper: GlyphRemapper,
+    // Allocated only when different source strings share a TrueType outline.
+    aliases: Option<Box<Aliases>>,
     /// A mapping from CIDs to their string in the original text.
     cmap_entries: FxHashMap<u16, (String, Option<Location>)>,
     /// The widths of the glyphs, _indexed by their CID_.
     widths: Vec<f32>,
     is_empty: bool,
+}
+
+#[derive(Debug)]
+struct Aliases {
+    primary: Vec<Cid>,
+    subset_gid: Vec<u16>,
+    sources: FxHashMap<Cid, FxHashMap<String, Cid>>,
 }
 
 impl CIDFont {
@@ -125,6 +172,7 @@ impl CIDFont {
 
         Self {
             glyph_remapper: GlyphRemapper::new(),
+            aliases: None,
             cmap_entries: FxHashMap::default(),
             widths,
             font,
@@ -148,7 +196,37 @@ impl CIDFont {
 
     #[inline]
     pub(crate) fn get_cid(&self, glyph_id: GlyphId) -> Option<u16> {
-        self.glyph_remapper.get(glyph_id.to_u32() as u16)
+        let gid = self.glyph_remapper.get(glyph_id.to_u32() as u16)?;
+        Some(self.aliases.as_ref().map_or(gid, |a| a.primary[gid as usize]))
+    }
+
+    pub(crate) fn source_cid(&self, primary: Cid, source: &str) -> Option<Cid> {
+        self.aliases.as_ref()?.sources.get(&primary)?.get(source).copied()
+    }
+
+    pub(crate) fn assign_source(&mut self, primary: Cid, source: &str) -> Cid {
+        if self.get_codepoints(primary).is_none_or(|s| s == source) {
+            return primary;
+        }
+        if let Some(cid) = self.source_cid(primary, source) {
+            return cid;
+        }
+        // Keep ActualText for non-TrueType programs, controls and exhausted
+        // CID space. Reserve a primary ID for every remaining outline.
+        if self.font.font_ref().glyf().is_err() || source.chars().any(char::is_control)
+            || self.widths.len() + self.font.num_glyphs() as usize
+                - self.glyph_remapper.num_gids() as usize >= u16::MAX as usize {
+            return primary;
+        }
+        let aliases = self.aliases.get_or_insert_with(|| {
+            let primary: Vec<_> = (0..self.glyph_remapper.num_gids()).collect();
+            Box::new(Aliases { subset_gid: primary.clone(), primary, sources: FxHashMap::default() })
+        });
+        let cid = self.widths.len() as Cid;
+        self.widths.push(self.widths[primary as usize]);
+        aliases.subset_gid.push(aliases.subset_gid[primary as usize]);
+        aliases.sources.entry(primary).or_default().insert(source.to_owned(), cid);
+        cid
     }
 
     /// Add a new glyph (if it has not already been added) and return its CID.
@@ -160,6 +238,16 @@ impl CIDFont {
             .glyph_remapper
             .remap(u16::try_from(glyph_id.to_u32()).unwrap());
 
+        if let Some(a) = &mut self.aliases {
+            if let Some(cid) = a.primary.get(new_id as usize) {
+                return *cid;
+            }
+            let cid = self.widths.len() as Cid;
+            a.primary.push(cid);
+            a.subset_gid.push(new_id);
+            self.widths.push(self.font.advance_width(glyph_id).unwrap_or(0.0));
+            return cid;
+        }
         // This means that the glyph ID has been newly assigned, and thus we need to add its width.
         if new_id as usize >= self.widths.len() {
             self.widths
@@ -237,12 +325,19 @@ impl CIDFont {
         let settings = sc.serialize_settings();
         let subsetted_data;
         let compressed;
-        let cached = if settings.ascii_compatible {
+        let full = self.font.full_program();
+        let cached = if settings.ascii_compatible || full.is_some() {
             None
         } else {
             crate::reuse::font(&self.font, glyph_remapper)
         };
-        let (num_glyphs, global_bbox, font_stream) = if let Some((count, bbox, bytes)) = cached {
+        let (num_glyphs, global_bbox, font_stream) = if let Some(bytes) = &full {
+            if !is_glyf || is_cff || is_cff2 || self.font.font_ref().fvar().is_ok() {
+                return Err(KrillaError::Font(self.font.clone(), "full embedding requires static TrueType outlines".into()));
+            }
+            (glyph_remapper.num_gids().into(), self.font.bbox(),
+             FilterStreamBuilder::new_from_deflated(bytes).finish(&settings))
+        } else if let Some((count, bbox, bytes)) = cached {
             compressed = bytes;
             (count, bbox, FilterStreamBuilder::new_from_deflated(&compressed).finish(&settings))
         } else {
@@ -271,7 +366,11 @@ impl CIDFont {
             (num_glyphs, global_bbox, font_stream)
         };
 
-        let base_font = base_font_name(&self.font, &self.glyph_remapper);
+        let base_font = if full.is_some() {
+            self.font.postscript_name().unwrap_or("unknown").to_owned()
+        } else {
+            base_font_name(&self.font, &self.glyph_remapper)
+        };
         let base_font_type0 = if is_cff {
             format!("{base_font}-{IDENTITY_H}")
         } else {
@@ -296,7 +395,18 @@ impl CIDFont {
         cid.font_descriptor(descriptor_ref);
         cid.default_width(0.0);
 
-        if !is_cff {
+        if full.is_some() || self.aliases.is_some() {
+            // Keep compact document CIDs for widths and ToUnicode, but index
+            // the original program with its unchanged glyph IDs.
+            let map_ref = sc.new_ref();
+            let originals = full.as_ref().map(|_| glyph_remapper.remapped_gids().collect::<Vec<_>>());
+            let gids: Vec<u8> = (0..self.widths.len()).flat_map(|i| {
+                let gid = self.aliases.as_ref().map_or(i as u16, |a| a.subset_gid[i]);
+                originals.as_ref().map_or(gid, |v| v[gid as usize]).to_be_bytes()
+            }).collect();
+            stream_chunk.stream(map_ref, &gids).finish();
+            cid.cid_to_gid_map_stream(map_ref);
+        } else if !is_cff {
             cid.cid_to_gid_map_predefined(Name(b"Identity"));
         }
 
@@ -323,6 +433,7 @@ impl CIDFont {
             let cid_stream_data = {
                 // It's always guaranteed by the subsetter that CIDs start from 0 and are
                 // consecutive, so this encoding is very straight-forward.
+                let num_glyphs = num_glyphs.max(self.widths.len() as u32);
                 let mut bytes = vec![];
                 bytes.extend([0xFFu8].repeat((num_glyphs / 8) as usize));
                 let padding = num_glyphs % 8;
@@ -398,7 +509,7 @@ impl CIDFont {
 
             // For the .notdef glyph, it's fine if no mapping exists, since it is included
             // even if it was not referenced in the text.
-            for g in 1..self.glyph_remapper.num_gids() {
+            for g in 1..self.widths.len() as u16 {
                 let entry = self.cmap_entries.get(&g);
                 write_cmap_entry(&self.font, entry, sc, &mut cmap, g);
             }
@@ -417,6 +528,9 @@ impl CIDFont {
 
         let mut stream = stream_chunk.stream(data_ref, font_stream.encoded_data());
         font_stream.write_filters(stream.deref_mut());
+        if full.is_some() {
+            stream.pair(Name(b"Length1"), self.font.font_data().as_ref().len() as i32);
+        }
         if is_cff {
             stream.pair(Name(b"Subtype"), Name(b"CIDFontType0C"));
         }

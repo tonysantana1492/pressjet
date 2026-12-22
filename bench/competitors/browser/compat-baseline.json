@@ -1,0 +1,90 @@
+{
+  "all": {
+    "count": 1000,
+    "text_ok": 1000,
+    "exact_pages": 1000,
+    "within_one": 1000,
+    "both": 1000,
+    "mean_ssim": 0.93903
+  },
+  "contract": {
+    "count": 100,
+    "text_ok": 100,
+    "exact_pages": 100,
+    "within_one": 100,
+    "both": 100,
+    "mean_ssim": 0.99364
+  },
+  "flex": {
+    "count": 100,
+    "text_ok": 100,
+    "exact_pages": 100,
+    "within_one": 100,
+    "both": 100,
+    "mean_ssim": 0.99776
+  },
+  "form": {
+    "count": 100,
+    "text_ok": 100,
+    "exact_pages": 100,
+    "within_one": 100,
+    "both": 100,
+    "mean_ssim": 0.94607
+  },
+  "grid": {
+    "count": 100,
+    "text_ok": 100,
+    "exact_pages": 100,
+    "within_one": 100,
+    "both": 100,
+    "mean_ssim": 0.99186
+  },
+  "invoice": {
+    "count": 100,
+    "text_ok": 100,
+    "exact_pages": 100,
+    "within_one": 100,
+    "both": 100,
+    "mean_ssim": 0.78985
+  },
+  "labels": {
+    "count": 100,
+    "text_ok": 100,
+    "exact_pages": 100,
+    "within_one": 100,
+    "both": 100,
+    "mean_ssim": 0.93162
+  },
+  "ledger": {
+    "count": 100,
+    "text_ok": 100,
+    "exact_pages": 100,
+    "within_one": 100,
+    "both": 100,
+    "mean_ssim": 0.84131
+  },
+  "longrow": {
+    "count": 100,
+    "text_ok": 100,
+    "exact_pages": 100,
+    "within_one": 100,
+    "both": 100,
+    "mean_ssim": 0.94816
+  },
+  "report": {
+    "count": 100,
+    "text_ok": 100,
+    "exact_pages": 100,
+    "within_one": 100,
+    "both": 100,
+    "mean_ssim": 0.9598
+  },
+  "sections": {
+    "count": 100,
+    "text_ok": 100,
+    "exact_pages": 100,
+    "within_one": 100,
+    "both": 100,
+    "mean_ssim": 0.9902
+  }
+}

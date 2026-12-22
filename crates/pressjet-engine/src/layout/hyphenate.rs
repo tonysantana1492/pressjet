@@ -111,7 +111,46 @@ pub fn points(word: &str, lang: &str, exceptions: &Exceptions) -> Vec<usize> {
     patterns(word, lang)
 }
 
-#[cfg(feature = "hyphenation")]
+#[cfg(all(feature = "hyphenation", target_arch = "wasm32", feature = "wasm-font-assets"))]
+fn patterns(word: &str, lang: &str) -> Vec<usize> {
+    let Ok(mut iso) = <[u8; 2]>::try_from(lang.split('-').next().unwrap_or_default().as_bytes())
+    else {
+        return Vec::new();
+    };
+    iso.make_ascii_lowercase();
+    #[allow(unsafe_code)]
+    #[link(wasm_import_module = "pressjet")]
+    unsafe extern "C" {
+        fn hyphenate(
+            word: *const u8,
+            size: usize,
+            iso: u16,
+            before: usize,
+            after: usize,
+            flags: *mut u8,
+        );
+    }
+    let mut flags = vec![0; word.len()];
+    // SAFETY: the SDK copies only the given slice and writes one byte per
+    // input byte before returning. These slices stay live across suspension.
+    #[allow(unsafe_code)]
+    unsafe {
+        hyphenate(
+            word.as_ptr(),
+            word.len(),
+            u16::from_le_bytes(iso),
+            MINIMUM_BEFORE,
+            MINIMUM_AFTER,
+            flags.as_mut_ptr(),
+        )
+    };
+    word.char_indices().skip(1).filter_map(|(i, _)| (flags[i] != 0).then_some(i)).collect()
+}
+
+#[cfg(all(
+    feature = "hyphenation",
+    not(all(target_arch = "wasm32", feature = "wasm-font-assets"))
+))]
 fn patterns(word: &str, lang: &str) -> Vec<usize> {
     let primary = lang.split('-').next().unwrap_or_default().to_ascii_lowercase();
     let Some(language) =

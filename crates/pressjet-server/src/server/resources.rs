@@ -5,6 +5,7 @@ use base64::{Engine, engine::general_purpose::STANDARD};
 use pressjet_html::resources::{css, discover_usage};
 use serde_json::{Map, json};
 use sha2::{Digest, Sha256};
+use std::collections::BTreeMap;
 use std::net::IpAddr;
 use ureq::unversioned::{
     resolver::{DefaultResolver, ResolvedSocketAddrs, Resolver},
@@ -52,6 +53,10 @@ impl Cache {
 pub(super) struct Registry {
     registered: Mutex<Cache>,
     remote: Mutex<Cache>,
+}
+
+pub(super) fn needs_resolution(body: &[u8]) -> bool {
+    std::str::from_utf8(body).is_ok_and(|s| s.contains("\"fetch\"") || s.contains("\"assets\""))
 }
 
 fn public(ip: IpAddr) -> bool {
@@ -137,62 +142,72 @@ impl Registry {
         Ok(json!({"sha256":hash}).to_string())
     }
 
+    fn cached(
+        &self,
+        scope: Scope,
+        url: &Url,
+        hosts: &str,
+    ) -> Option<Result<(Bytes, Url), Failure>> {
+        if !allowed(url, hosts) {
+            return None;
+        }
+        let key = (scope, url.to_string());
+        let cache = self.remote.lock().unwrap();
+        if cache.misses.get(&key).is_some_and(|until| *until > Instant::now()) {
+            return Some(Err(MISSING));
+        }
+        let (at, id, last) = cache.urls.get(&key)?;
+        if at.elapsed() >= Duration::from_secs(60) || !allowed(last, hosts) {
+            return None;
+        }
+        Some(Ok((cache.lookup(scope, id)?, last.clone())))
+    }
+
+    fn remember(&self, key: &(Scope, String), seconds: u64) {
+        if seconds == 0 {
+            return;
+        }
+        let mut cache = self.remote.lock().unwrap();
+        if cache.misses.len() >= 512 {
+            cache.misses.clear()
+        }
+        cache.misses.insert(key.clone(), Instant::now() + Duration::from_secs(seconds));
+    }
+
     fn fetch(
         &self,
         scope: Scope,
         mut url: Url,
         hosts: &str,
         deadline: Instant,
-        client: &mut Option<ureq::Agent>,
+        agent: &ureq::Agent,
     ) -> Result<(Bytes, Url), Failure> {
         let key = (scope, url.to_string());
         let end = deadline.min(Instant::now() + Duration::from_secs(3));
-        for hop in 0..=4 {
+        for _ in 0..=4 {
             if !allowed(&url, hosts) {
                 return Err(MISSING);
             }
-            if hop == 0 {
-                let cache = self.remote.lock().unwrap();
-                if cache.misses.get(&key).is_some_and(|at| at.elapsed() < Duration::from_secs(60)) {
-                    return Err(MISSING);
+            let on_error = |err| {
+                if matches!(err, ureq::Error::Timeout(_)) && end < deadline {
+                    self.remember(&key, 30);
                 }
-                if let Some((at, id, last)) = cache.urls.get(&key)
-                    && at.elapsed() < Duration::from_secs(60)
-                    && allowed(last, hosts)
-                    && let Some(data) = cache.lookup(scope, id)
-                {
-                    return Ok((data, last.clone()));
-                }
-            }
+                MISSING
+            };
             let timeout = end.checked_duration_since(Instant::now()).ok_or(MISSING)?;
             // Reuse TLS connections only within one document. The global
             // deadline is recalculated on every hop, including redirects.
-            let agent = client.get_or_insert_with(|| {
-                let config = ureq::Agent::config_builder()
-                    .proxy(None)
-                    .max_redirects(0)
-                    .max_redirects_will_error(false)
-                    .build();
-                ureq::Agent::with_parts(config, DefaultConnector::default(), Public)
-            });
             let mut response = agent
                 .get(url.as_str())
                 .config()
                 .timeout_global(Some(timeout))
                 .build()
                 .call()
-                .map_err(|err| {
-                    // Never retain transient network errors or a depleted deadline.
-                    if !matches!(err, ureq::Error::StatusCode(404 | 410)) {
-                        return MISSING;
-                    }
-                    let mut cache = self.remote.lock().unwrap();
-                    if cache.misses.len() >= 512 {
-                        cache.misses.clear();
-                    }
-                    cache.misses.insert(key.clone(), Instant::now());
-                    MISSING
-                })?;
+                .map_err(on_error)?;
+            if matches!(response.status().as_u16(), 403 | 404 | 410) {
+                self.remember(&key, error_ttl(response.headers()));
+                return Err(MISSING);
+            }
             if matches!(response.status().as_u16(), 301 | 302 | 303 | 307 | 308) {
                 let location = response
                     .headers()
@@ -210,7 +225,7 @@ impl Registry {
                 .with_config()
                 .limit(LIMIT as u64)
                 .read_to_vec()
-                .map_err(|_| MISSING)?
+                .map_err(on_error)?
                 .into();
             let mut cache = self.remote.lock().unwrap();
             if cache.bytes + data.len() > 64 * 1024 * 1024
@@ -233,22 +248,17 @@ impl Registry {
         scope: Scope,
         permitted: bool,
         limit: usize,
-    ) -> Result<Bytes, Failure> {
-        // SIMD substring search on the common path without resource resolution.
-        if std::str::from_utf8(&body)
-            .is_ok_and(|s| !s.contains("\"fetch\"") && !s.contains("\"assets\""))
-        {
-            return Ok(body);
-        }
+        binary: bool,
+    ) -> Result<(Bytes, usize, BTreeMap<String, Bytes>), Failure> {
         let registry = self.clone();
         tokio::task::spawn_blocking(move || {
             let Ok(Value::Object(mut fields)) = serde_json::from_slice(&body) else {
-                return Ok(body);
+                return Ok((body, 0, BTreeMap::new()));
             };
             if !fields.contains_key("html")
                 || (!fields.contains_key("fetch") && !fields.contains_key("assets"))
             {
-                return Ok(body);
+                return Ok((body, 0, BTreeMap::new()));
             }
             if !permitted {
                 return Err(Failure::new(403, "forbidden"));
@@ -280,6 +290,12 @@ impl Registry {
                 images: Map::new(),
                 aliases: HashMap::new(),
                 client: None,
+                binary,
+                fonts: BTreeMap::new(),
+                encoded_bytes: 0,
+                hits: 0,
+                pending: Vec::new(),
+                seen: Default::default(),
                 remaining: limit.min(8 * 1024 * 1024),
                 count: 0,
                 deadline: Instant::now() + Duration::from_secs(8),
@@ -335,6 +351,7 @@ impl Registry {
                     loader.image(&r.name, base.as_ref(), &r.name)?;
                 }
             }
+            loader.flush()?;
             if !loader.images.is_empty() {
                 fields
                     .entry("images")
@@ -349,16 +366,45 @@ impl Registry {
             drop(usage);
             let capacity = body.len().saturating_add(limit.min(8 * 1024 * 1024) - loader.remaining);
             drop(body);
-            let mut encoded = Vec::with_capacity(limit.min(capacity));
+            let mut encoded =
+                Vec::with_capacity(limit.min(capacity.saturating_sub(loader.encoded_bytes)));
             serde_json::to_writer(&mut encoded, &fields).map_err(|_| INVALID)?;
-            if encoded.len() > limit {
+            if encoded.len().saturating_add(loader.encoded_bytes) > limit {
                 return Err(LARGE);
             }
-            Ok(encoded.into())
+            Ok((encoded.into(), loader.hits, loader.fonts))
         })
         .await
         .map_err(|_| Failure::new(503, "server_busy"))?
     }
+}
+
+fn agent() -> ureq::Agent {
+    let config = ureq::Agent::config_builder()
+        .proxy(None)
+        .http_status_as_error(false)
+        .max_redirects(0)
+        .max_redirects_will_error(false)
+        .build();
+    ureq::Agent::with_parts(config, DefaultConnector::default(), Public)
+}
+
+fn error_ttl(headers: &ureq::http::HeaderMap) -> u64 {
+    let mut ttl = 60;
+    for value in headers.get_all("cache-control") {
+        let Ok(value) = value.to_str() else { return 0 };
+        for directive in value.split(',') {
+            let (key, value) = directive.trim().split_once('=').unwrap_or((directive.trim(), ""));
+            match key.trim().to_ascii_lowercase().as_str() {
+                "no-store" | "no-cache" | "private" => return 0,
+                "max-age" | "s-maxage" => {
+                    ttl = ttl.min(value.trim().trim_matches('"').parse::<u64>().unwrap_or(0))
+                }
+                _ => {}
+            }
+        }
+    }
+    ttl.saturating_sub(headers.get("age").and_then(|v| v.to_str().ok()?.parse().ok()).unwrap_or(0))
 }
 
 struct Loader<'a> {
@@ -368,8 +414,14 @@ struct Loader<'a> {
     hosts: String,
     assets: Map<String, Value>,
     images: Map<String, Value>,
+    binary: bool,
+    fonts: BTreeMap<String, Bytes>,
+    encoded_bytes: usize,
     aliases: HashMap<String, String>,
     client: Option<ureq::Agent>,
+    hits: usize,
+    pending: Vec<(String, Url)>,
+    seen: std::collections::HashSet<String>,
     remaining: usize,
     count: usize,
     deadline: Instant,
@@ -393,25 +445,106 @@ impl Loader<'_> {
                 .ok_or(MISSING)?;
             (data, url)
         } else {
-            let (data, url) = self.registry.fetch(
-                self.scope,
-                url.ok_or(MISSING)?,
-                &self.hosts,
-                self.deadline,
-                &mut self.client,
-            )?;
+            let url = url.ok_or(MISSING)?;
+            let (data, url) =
+                if let Some(result) = self.registry.cached(self.scope, &url, &self.hosts) {
+                    self.hits += 1;
+                    result?
+                } else {
+                    self.registry.fetch(
+                        self.scope,
+                        url,
+                        &self.hosts,
+                        self.deadline,
+                        self.client.get_or_insert_with(agent),
+                    )?
+                };
             (data, Some(url))
         };
         self.remaining = self.remaining.checked_sub(data.len()).ok_or(LARGE)?;
         Ok((data, url))
     }
     fn image(&mut self, name: &str, base: Option<&Url>, key: &str) -> Result<(), Failure> {
-        if !self.images.contains_key(key) {
-            let (data, _) = match self.load(name, base) {
-                Err(e) if self.tolerant && e.status == 422 => return Ok(()),
-                result => result?,
-            };
-            self.images.insert(key.into(), Value::String(STANDARD.encode(data)));
+        if !self.seen.insert(key.into()) {
+            return Ok(());
+        }
+        if name.len() > 4096 || self.count >= 64 || Instant::now() >= self.deadline {
+            return Err(LARGE);
+        }
+        if let Ok(url) = Url::options().base_url(base).parse(name)
+            && !self.assets.contains_key(name)
+            && !self.assets.contains_key(url.as_str())
+            && allowed(&url, &self.hosts)
+        {
+            self.count += 1;
+            if let Some(result) = self.registry.cached(self.scope, &url, &self.hosts) {
+                self.hits += 1;
+                return self.add(key, result);
+            }
+            self.pending.push((key.into(), url));
+            if self.pending.len() == 3 {
+                self.flush()?
+            }
+            return Ok(());
+        }
+        match self.load(name, base) {
+            Err(e) if self.tolerant && e.status == 422 => Ok(()),
+            result => {
+                self.attach(key, result?.0);
+                Ok(())
+            }
+        }
+    }
+    fn add(&mut self, key: &str, result: Result<(Bytes, Url), Failure>) -> Result<(), Failure> {
+        let data = match result {
+            Err(e) if self.tolerant && e.status == 422 => return Ok(()),
+            result => result?.0,
+        };
+        self.remaining = self.remaining.checked_sub(data.len()).ok_or(LARGE)?;
+        self.attach(key, data);
+        Ok(())
+    }
+    /// Count the complete base64 representation against the original limit.
+    /// Pass font bytes by reference up to the worker pipe. The empty string
+    /// reserves the exact JSON key, quotes and separator in the budget.
+    fn attach(&mut self, key: &str, data: Bytes) {
+        let value = if self.binary && crate::worker::font_attachment(&data) {
+            self.encoded_bytes += data.len().div_ceil(3) * 4;
+            self.fonts.insert(key.into(), data);
+            String::new()
+        } else {
+            STANDARD.encode(data)
+        };
+        self.images.insert(key.into(), Value::String(value));
+    }
+    // Keep imports ordered. Only independent cold resources need extra threads.
+    fn flush(&mut self) -> Result<(), Failure> {
+        let mut jobs = std::mem::take(&mut self.pending).into_iter();
+        let Some((key, url)) = jobs.next() else { return Ok(()) };
+        let client = self.client.get_or_insert_with(agent).clone();
+        let (registry, scope, hosts, deadline) =
+            (self.registry, self.scope, &self.hosts, self.deadline);
+        let fetch = |url| registry.fetch(scope, url, hosts, deadline, &client);
+        let busy = || Failure::new(503, "server_busy");
+        let results = std::thread::scope(|threads| {
+            let mut handles = Vec::new();
+            for (key, url) in jobs {
+                let f = &fetch;
+                handles.push((
+                    key,
+                    std::thread::Builder::new()
+                        .spawn_scoped(threads, move || f(url))
+                        .map_err(|_| busy())?,
+                ));
+            }
+            let mut results = vec![(key, fetch(url))];
+            for (key, handle) in handles {
+                results.push((key, handle.join().map_err(|_| busy())?));
+            }
+            Ok::<_, Failure>(results)
+        })?;
+        for (key, result) in results {
+            self.add(&key, result)?
         }
         Ok(())
     }
@@ -504,8 +637,10 @@ mod tests {
         let image = store(b"texture");
         let data = json!({"html":"<link rel=stylesheet href='https://example.org/main.css'><div class=card></div>",
             "assets":{"https://example.org/main.css":sheet,"sub/theme.css":theme,"pattern.png":image}});
-        let body =
-            registry.prepare(Bytes::from(data.to_string()), scope, true, 65536).await.unwrap();
+        let (body, _, _) = registry
+            .prepare(Bytes::from(data.to_string()), scope, true, 65536, true)
+            .await
+            .unwrap();
         let resolved: Value = serde_json::from_slice(&body).unwrap();
         assert_eq!(
             resolved["images"]["https://example.org/sub/pattern.png"],
@@ -530,5 +665,45 @@ mod tests {
         cache.store(scope, Bytes::from_static(b"data")).unwrap();
         assert_eq!(cache.bytes, 4);
         assert!(cache.lookup([2; 32], &hash).is_none());
+    }
+
+    #[test]
+    fn failed_assets_obey_origin_and_scope() {
+        let mut h = ureq::http::HeaderMap::new();
+        assert_eq!(error_ttl(&h), 60);
+        h.insert("cache-control", "public, max-age=12".parse().unwrap());
+        h.insert("age", "4".parse().unwrap());
+        assert_eq!(error_ttl(&h), 8);
+        h.append("cache-control", "No-Store".parse().unwrap());
+        assert_eq!(error_ttl(&h), 0);
+        let registry = Registry::default();
+        let url = Url::parse("https://cdn.example/a").unwrap();
+        let key = ([1; 32], url.to_string());
+        registry.remember(&key, 30);
+        assert!(registry.cached(key.0, &url, "cdn.example").unwrap().is_err());
+        assert!(registry.cached([2; 32], &url, "cdn.example").is_none());
+        assert!(registry.cached(key.0, &url, "").is_none());
+        registry.remote.lock().unwrap().misses.insert(key.clone(), Instant::now());
+        assert!(registry.cached(key.0, &url, "cdn.example").is_none());
+    }
+
+    #[tokio::test]
+    async fn binary_fonts_preserve_the_expanded_budget() {
+        let registry = Arc::new(Registry::default());
+        let scope = [1; 32];
+        let font = Bytes::from_static(b"wOF2xxxxxxxxxxxxxxxxxxxxxxx");
+        let id = registry.registered.lock().unwrap().store(scope, font.clone()).unwrap();
+        let data = json!({"html":"<style>@font-face{font-family:F;src:url(f.woff2)}</style>","assets":{"f.woff2":id}});
+        let body = Bytes::from(data.to_string());
+        let (plain, _, _) =
+            registry.prepare(body.clone(), scope, true, 65536, false).await.unwrap();
+        let (compact, _, fonts) =
+            registry.prepare(body.clone(), scope, true, plain.len(), true).await.unwrap();
+        assert_eq!(fonts["f.woff2"], font);
+        assert_eq!(compact.len() + STANDARD.encode(&font).len(), plain.len());
+        assert_eq!(
+            registry.prepare(body, scope, true, plain.len() - 1, true).await.unwrap_err().status,
+            413
+        );
     }
 }

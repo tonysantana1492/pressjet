@@ -6,6 +6,35 @@ All notable changes are listed here. The format follows
 
 ## Unreleased
 
+## 0.2.4
+
+### Added
+
+- Print HTML or React components and edit existing PDFs with a single
+  browser package. Install the `pressjet-wasm-browser-0.2.4.tgz` release
+  asset with npm. The printer loads extra code, fonts and hyphenation
+  dictionaries on demand. The editor loads on first use.
+- Inspect existing PDFs, fill forms, apply stamps, assemble pages and
+  optimize output in WebAssembly.
+
+### Fixed
+
+- Preserve complete static TrueType programs when embedding is permitted and
+  subsetting is prohibited. Report the face and compressed size during checks.
+- Honor tab stops in preserved whitespace and distinguish source sequences
+  that share a TrueType glyph in PDF text extraction.
+- Paint table backgrounds before cell text, report glyphs hidden by later
+  opaque rectangles and size nested tables with automatic widths by content.
+- Match print fallback sizing for missing images and avoid breaks inside
+  wrapped tables where Chromium moves the group to the next page.
+
+### Performance
+
+- Cache failed downloads within a key scope, fetch independent assets in
+  bounded groups and include resource hits in optional server timings.
+- Share repeated styles and decoded web fonts within workers, bound expanded
+  requests and release idle Linux workers after a quiet interval.
+
 ## 0.2.3
 
 ### Added

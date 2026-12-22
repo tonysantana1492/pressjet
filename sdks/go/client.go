@@ -205,6 +205,10 @@ const (
 	DiagnosticLimitExceeded = "limit_exceeded"
 	// DiagnosticIgnoredValue is a keyword style or color the format does not have.
 	DiagnosticIgnoredValue = "ignored_value"
+	// DiagnosticCoveredGlyph reports text obscured by a later background.
+	DiagnosticCoveredGlyph = "covered_glyph"
+	// DiagnosticFullFontEmbedding reports complete embedded font programs.
+	DiagnosticFullFontEmbedding = "full_font_embedding"
 	// DiagnosticMissingGlyph is characters no embedded font can draw.
 	DiagnosticMissingGlyph = "missing_glyph"
 	// DiagnosticUnsupportedScript is right-to-left text, not supported yet.
@@ -316,6 +320,9 @@ type Diagnostic struct {
 	Page    int    `json:"page,omitempty"`
 	Message string `json:"message"`
 	Fix     string `json:"fix"`
+	Glyphs  int    `json:"glyphs,omitempty"`
+	Face    string `json:"face,omitempty"`
+	Bytes   int    `json:"bytes,omitempty"`
 	// Characters are, for missing_glyph, the first distinct code points without a glyph (U+XXXX).
 	Characters []string `json:"characters,omitempty"`
 	// Count is, for missing_glyph and unsupported_script, how many characters; for

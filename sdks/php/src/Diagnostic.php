@@ -53,6 +53,9 @@ final class Diagnostic
         public readonly ?string $source = null,
         public readonly ?int $line = null,
         public readonly ?string $element = null,
+        public readonly ?int $glyphs = null,
+        public readonly ?string $face = null,
+        public readonly ?int $bytes = null,
     ) {
     }
 

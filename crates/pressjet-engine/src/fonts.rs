@@ -30,17 +30,55 @@ use skrifa::{MetadataProvider, charmap::Charmap, raw::TableProvider, string::Str
 /// shared by the faces and PDF fonts made from it. Neither kind is copied when a face loads.
 #[derive(Clone)]
 enum FontBytes {
+    #[cfg(not(all(target_arch = "wasm32", feature = "wasm-font-assets")))]
     Static(&'static [u8]),
     Shared(Arc<[u8]>),
+    Program(WebFontProgram),
 }
 
 impl AsRef<[u8]> for FontBytes {
     fn as_ref(&self) -> &[u8] {
         match self {
+            #[cfg(not(all(target_arch = "wasm32", feature = "wasm-font-assets")))]
             FontBytes::Static(data) => data,
             FontBytes::Shared(data) => data,
+            FontBytes::Program(data) => data.as_ref().as_ref(),
         }
     }
+}
+
+impl std::ops::Deref for FontBytes {
+    type Target = [u8];
+    fn deref(&self) -> &[u8] {
+        self.as_ref()
+    }
+}
+impl From<Vec<u8>> for FontBytes {
+    fn from(data: Vec<u8>) -> Self {
+        Self::Program(Arc::new(data))
+    }
+}
+impl From<Arc<[u8]>> for FontBytes {
+    fn from(data: Arc<[u8]>) -> Self {
+        Self::Shared(data)
+    }
+}
+
+/// Immutable SFNT storage retained by the shaping and PDF faces.
+pub type WebFontProgram = Arc<dyn AsRef<[u8]> + Send + Sync>;
+/// Process host hook. Keys include the tenant scope and the entire compressed file.
+/// Programs are still checked for licensing, layout limits and document budgets.
+pub trait WebFontStore: Sync + Send {
+    fn load(
+        &self,
+        key: [u8; 32],
+        decode: &mut dyn FnMut() -> Result<Vec<u8>, String>,
+    ) -> Result<WebFontProgram, String>;
+}
+static STORE: OnceLock<Box<dyn WebFontStore>> = OnceLock::new();
+/// Install once at worker startup, before accepting jobs.
+pub fn install_web_font_store(store: Box<dyn WebFontStore>) {
+    let _ = STORE.set(store);
 }
 
 self_cell::self_cell!(
@@ -231,6 +269,32 @@ impl Face {
 
     fn charmap(&self) -> &Charmap<'_> {
         &self.faces.borrow_dependent().charmap
+    }
+
+    pub(crate) fn ink_bounds(&self, id: u16, size: f32) -> Option<[f32; 4]> {
+        use skrifa::prelude::{LocationRef, Size};
+        let b = self
+            .faces
+            .borrow_dependent()
+            .metrics
+            .glyph_metrics(Size::new(size), LocationRef::default())
+            .bounds(skrifa::GlyphId::new(id.into()))?;
+        Some([b.x_min, -b.y_max, b.x_max, -b.y_min])
+    }
+
+    pub(crate) fn character_width(&self, character: char, size: f32) -> f32 {
+        use skrifa::prelude::{LocationRef, Size};
+        let metrics = self.faces.borrow_dependent();
+        metrics
+            .charmap
+            .map(character)
+            .and_then(|id| {
+                metrics
+                    .metrics
+                    .glyph_metrics(Size::new(size), LocationRef::default())
+                    .advance_width(id)
+            })
+            .unwrap_or(size * 0.5)
     }
 
     pub fn space_glyph(&self) -> u32 {
@@ -482,7 +546,10 @@ struct Source {
     family: Family,
     weight: f32,
     italic: bool,
+    #[cfg(not(all(target_arch = "wasm32", feature = "wasm-font-assets")))]
     data: &'static [u8],
+    #[cfg(all(target_arch = "wasm32", feature = "wasm-font-assets"))]
+    asset: (&'static str, usize),
     /// Standard font ascent and descent, in thousandths of an em.
     standard_metrics: Option<(f32, f32)>,
 }
@@ -500,7 +567,10 @@ macro_rules! source {
             family: $family,
             weight: $weight,
             italic: $italic,
+            #[cfg(not(all(target_arch = "wasm32", feature = "wasm-font-assets")))]
             data: include_bytes!(concat!("../fonts/", $file)),
+            #[cfg(all(target_arch = "wasm32", feature = "wasm-font-assets"))]
+            asset: ($file, include_bytes!(concat!("../fonts/", $file)).len()),
             standard_metrics: $metrics,
         }
     };
@@ -558,6 +628,22 @@ pub struct Fonts {
 /// it, so a document set in one face does not pay for the other files' shaping data.
 struct BuiltIn([OnceLock<Arc<Face>>; BUILT_IN_FACES]);
 
+/// The SDK checks the file against its packaged digest before copying it.
+/// A missing asset interrupts the call. Never substitute a different face.
+#[cfg(all(target_arch = "wasm32", feature = "wasm-font-assets"))]
+#[allow(unsafe_code)]
+fn load_asset((name, size): (&str, usize)) -> FontBytes {
+    #[link(wasm_import_module = "pressjet")]
+    unsafe extern "C" {
+        fn font(name: *const u8, len: usize, dst: *mut u8, size: usize);
+    }
+    let mut bytes = vec![0; size];
+    // SAFETY: the import reads the static name and fills exactly this owned
+    // slice before returning. Neither pointer escapes the call.
+    unsafe { font(name.as_ptr(), name.len(), bytes.as_mut_ptr(), size) };
+    bytes.into()
+}
+
 impl BuiltIn {
     const fn new() -> BuiltIn {
         BuiltIn([const { OnceLock::new() }; BUILT_IN_FACES])
@@ -566,8 +652,12 @@ impl BuiltIn {
     fn face(&self, index: usize) -> &Arc<Face> {
         self.0[index].get_or_init(|| {
             let source = &SOURCES[index];
+            #[cfg(not(all(target_arch = "wasm32", feature = "wasm-font-assets")))]
+            let bytes = FontBytes::Static(source.data);
+            #[cfg(all(target_arch = "wasm32", feature = "wasm-font-assets"))]
+            let bytes = load_asset(source.asset);
             let face = Face::load(
-                FontBytes::Static(source.data),
+                bytes,
                 source.family,
                 source.weight,
                 source.italic,
@@ -589,7 +679,7 @@ struct Added {
     family: String,
     weight: f32,
     italic: bool,
-    data: Arc<[u8]>,
+    data: FontBytes,
 }
 
 /// Faces the deployment installed. Set once, before any rendering, and read once: like the
@@ -639,7 +729,7 @@ impl Installed {
 
 impl Added {
     fn load(&self, family: Family) -> Option<Face> {
-        Face::load(FontBytes::Shared(self.data.clone()), family, self.weight, self.italic, None)
+        Face::load(self.data.clone(), family, self.weight, self.italic, None)
     }
 }
 
@@ -1588,7 +1678,7 @@ static CACHE: Mutex<FaceCache> = Mutex::new(FaceCache::new());
 /// bytes, so a font sent with every request is read once. Entries are kept apart per cache scope:
 /// a caller never finds a face another caller loaded. Installed faces do not pass through here.
 fn cached_face(
-    data: &Arc<[u8]>,
+    data: &(impl AsRef<[u8]> + Clone + Into<FontBytes>),
     layout_bytes: usize,
     family: Family,
     weight: f32,
@@ -1603,13 +1693,33 @@ fn cached_face(
     }
 
     let face = Arc::new(
-        Face::load(FontBytes::Shared(data.clone()), family, weight, italic, None)
+        Face::load(data.clone().into(), family, weight, italic, None)
             .ok_or("a font could not be read")?,
     );
 
-    cache.insert(key, face_cost(data, layout_bytes), face.clone());
+    cache.insert(key, face_cost(data.as_ref(), layout_bytes), face.clone());
 
     Ok(face)
+}
+
+// Registry builds may use upstream krilla without the workspace patch.
+// Fail closed when the writer cannot preserve the complete program.
+#[allow(dead_code)]
+trait WriterCapabilities {
+    const FULL_TRUETYPE: bool = false;
+    fn full_program(&self) -> Option<Arc<[u8]>> {
+        None
+    }
+}
+impl WriterCapabilities for Font {}
+
+impl Face {
+    pub(crate) fn full_embedding(&self) -> Option<(String, usize)> {
+        let bytes = self.font.full_program()?;
+        let face = &self.faces.borrow_dependent().metrics;
+        let name = face.localized_strings(StringId::FULL_NAME).next()?.to_string();
+        Some((name.chars().filter(|c| !c.is_control()).take(128).collect(), bytes.len()))
+    }
 }
 
 /// What a font file says about itself: its family name, weight, whether it is italic, and the
@@ -1622,15 +1732,21 @@ fn describe(data: &[u8]) -> Result<(String, f32, bool, usize), String> {
     let name = |id| face.localized_strings(id).next().map(|value| value.to_string());
     if let Some(table) = &os2 {
         // OpenType OS/2 fsType: bit zero is reserved. Use the least restrictive
-        // declared permission for legacy combinations. Our PDF writer embeds
-        // subset outlines, so both independent restrictions matter from v2 on.
+        // declared permission for legacy combinations. Independent restrictions apply from v2.
         let flags = table.fs_type();
         let reason = if flags & 0x000e == 0x0002 {
             Some("restricted license does not allow embedding")
         } else if table.version() >= 2 && flags & 0x0200 != 0 {
             Some("only bitmap embedding is permitted")
-        } else if table.version() >= 2 && flags & 0x0100 != 0 {
-            Some("font subsetting is prohibited")
+        } else if table.version() >= 2
+            && flags & 0x0100 != 0
+            && (!Font::FULL_TRUETYPE
+                || face.glyf().is_err()
+                || face.fvar().is_ok()
+                || face.cff().is_ok()
+                || face.cff2().is_ok())
+        {
+            Some("font requires full embedding with a static TrueType writer")
         } else {
             None
         };
@@ -1653,6 +1769,46 @@ fn describe(data: &[u8]) -> Result<(String, f32, bool, usize), String> {
         table.fs_selection().contains(skrifa::raw::tables::os2::SelectionFlags::ITALIC)
     }) || face.post().is_ok_and(|post| post.italic_angle().to_bits() != 0);
     Ok((family, f32::from(weight), italic, layout_bytes))
+}
+
+/// Share decoded programs with the face cache. Capacity is independent of the
+/// caller's document budget, which still counts every decoded byte.
+fn web_program(data: Vec<u8>) -> Result<FontBytes, String> {
+    if !data.starts_with(b"wOFF") && !data.starts_with(b"wOF2") {
+        return Ok(data.into());
+    }
+    type Programs = std::collections::VecDeque<([u8; 32], FontBytes)>;
+    static PROGRAMS: std::sync::Mutex<Programs> = std::sync::Mutex::new(Programs::new());
+    let digest = Sha256::new()
+        .chain_update(crate::cache_scope::current())
+        .chain_update(&data)
+        .finalize()
+        .into();
+    let mut cache = PROGRAMS.lock().map_err(|_| "font cache unavailable")?;
+    if let Some(i) = cache.iter().position(|(key, _)| *key == digest) {
+        let entry = cache.remove(i).unwrap();
+        let data = entry.1.clone();
+        cache.push_back(entry);
+        return Ok(data);
+    }
+    let decoded: FontBytes =
+        if let Some(store) = STORE.get() {
+            let mut source = Some(data);
+            FontBytes::Program(store.load(digest, &mut || {
+                decode_web_font(source.take().ok_or("font already decoded")?)
+            })?)
+        } else {
+            decode_web_font(data)?.into()
+        };
+    if decoded.len() > MAXIMUM_FACE_BYTES {
+        return Err("a font exceeds 8 MiB".into());
+    }
+    let mut total = decoded.len() + cache.iter().map(|(_, d)| d.len()).sum::<usize>();
+    while total > MAXIMUM_FACE_BYTES || cache.len() >= 32 {
+        total -= cache.pop_front().unwrap().1.len();
+    }
+    cache.push_back((digest, decoded.clone()));
+    Ok(decoded)
 }
 
 fn decode_web_font(data: Vec<u8>) -> Result<Vec<u8>, String> {
@@ -1694,11 +1850,12 @@ fn decode_web_font(data: Vec<u8>) -> Result<Vec<u8>, String> {
 }
 
 fn read_added(
-    data: Vec<u8>,
+    data: impl Into<FontBytes>,
     family: Option<&str>,
     weight: Option<f32>,
     italic: Option<bool>,
 ) -> Result<Added, String> {
+    let data = data.into();
     if data.len() > MAXIMUM_FACE_BYTES {
         return Err("a font exceeds 8 MiB".into());
     }
@@ -1719,7 +1876,7 @@ fn read_added(
         family,
         weight: weight.unwrap_or(own_weight),
         italic: italic.unwrap_or(own_italic),
-        data: Arc::from(data),
+        data,
     })
 }
 
@@ -1775,7 +1932,7 @@ fn read_request_fonts(value: Option<&Value>) -> Result<Vec<Added>, String> {
                 Some(_) => return Err("font style is normal or italic".into()),
             };
 
-            let data = decode_web_font(data)?;
+            let data = web_program(data)?;
             total += data.len();
 
             if total > MAXIMUM_REQUEST_FONT_BYTES {
@@ -1802,7 +1959,7 @@ fn read_request_fonts(value: Option<&Value>) -> Result<Vec<Added>, String> {
 pub fn install_fonts(files: Vec<Vec<u8>>) -> Result<Vec<String>, String> {
     let added = files
         .into_iter()
-        .map(|data| read_added(decode_web_font(data)?, None, None, None))
+        .map(|data| read_added(web_program(data)?, None, None, None))
         .collect::<Result<Vec<_>, _>>()?;
     let mut names: Vec<String> = added.iter().map(|added| added.family.clone()).collect();
 
@@ -2254,6 +2411,12 @@ mod tests {
         let len = bytes.len() as u32;
         bytes[8..12].copy_from_slice(&len.to_be_bytes());
         bytes[16..20].copy_from_slice(&(len - 32 - 4 * n as u32).to_be_bytes());
+        let a = super::web_program(bytes.clone()).unwrap();
+        let b = super::web_program(bytes.clone()).unwrap();
+        assert_eq!(a.as_ptr(), b.as_ptr());
+        let c =
+            crate::with_cache_scope(*b"tenant-b", || super::web_program(bytes.clone()).unwrap());
+        assert_ne!(a.as_ptr(), c.as_ptr());
         assert_eq!(refusal(super::decode_web_font(bytes.clone()).unwrap()), None);
         bytes[os2 + 8..os2 + 10].copy_from_slice(&2_u16.to_be_bytes());
         assert!(refusal(super::decode_web_font(bytes).unwrap()).unwrap().contains("0x0002"));
@@ -2284,7 +2447,10 @@ mod tests {
                 let reason = embedding_refusal(version, flags).expect("restricted");
                 assert!(reason.contains("Archivo") && reason.contains("Regular"), "{reason}");
             }
-            for flags in [0x0100, 0x0200, 0x0104, 0x0208] {
+            for flags in [0x0100, 0x0104, 0x0108] {
+                assert_eq!(embedding_refusal(version, flags), None);
+            }
+            for flags in [0x0200, 0x0208, 0x0304] {
                 assert_eq!(embedding_refusal(version, flags).is_some(), version >= 2);
             }
         }

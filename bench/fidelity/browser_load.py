@@ -61,18 +61,18 @@ def sample_peak(pid, done):
     peak = 0
     while True:
         peak = max(peak, rss_mib(pid))
-        if done.wait(.05):
+        if done.wait(.01):
             return peak
 
 
-def measure(binary, jobs, wait, memory=False):
+def measure(binary, jobs, wait, memory=False, clients=8, idle=1):
     key = secrets.token_hex(32)
     with socket.socket() as listener:
         listener.bind(("127.0.0.1", 0))
         port = listener.getsockname()[1]
     env = dict(os.environ, PRESSJET_HOST="127.0.0.1", PRESSJET_PORT=str(port),
                PRESSJET_WORKERS="2", PRESSJET_API_KEY=key, PRESSJET_SHORT_JOB_WAIT_MS=str(wait),
-               PRESSJET_MAX_QUEUE="16", PRESSJET_CACHE_BYTES="0")
+               PRESSJET_MAX_QUEUE="32", PRESSJET_MAX_CONCURRENT_PER_KEY="32", PRESSJET_CACHE_BYTES="0")
     cpus = sorted(os.sched_getaffinity(0))[:2]
     if len(cpus) != 2:
         raise RuntimeError("This comparison needs two CPUs")
@@ -89,7 +89,9 @@ def measure(binary, jobs, wait, memory=False):
             reply = client.getresponse()
             data = reply.read()
             if reply.status != 200 or not data.startswith(b"%PDF"):
-                raise RuntimeError((reply.status, data[:200]))
+                raise RuntimeError(f"Rendering failed with HTTP {reply.status}")
+            if reply.getheader("X-PressJet-Served") != "rendered":
+                raise RuntimeError("A shared response would skew the throughput measurement")
             return long, 1000 * (time.perf_counter() - start)
         finally:
             client.close()
@@ -109,14 +111,15 @@ def measure(binary, jobs, wait, memory=False):
                 peak = monitor.submit(sample_peak, service.pid, done)
             start = time.perf_counter()
             try:
-                with concurrent.futures.ThreadPoolExecutor(8) as pool:
+                with concurrent.futures.ThreadPoolExecutor(clients) as pool:
                     result = list(pool.map(send, jobs[40:]))
                 elapsed = time.perf_counter() - start
             finally:
                 done.set()
             if memory:
                 readings["peak_rss_mib"] = peak.result()
-                time.sleep(1)
+                readings["after_rss_mib"] = rss_mib(service.pid)
+                time.sleep(idle)
                 readings["idle_rss_mib"] = rss_mib(service.pid)
         short = [ms for long, ms in result if not long]
         mixed = [ms for _, ms in result]

@@ -527,3 +527,42 @@ The reserved worker offered no benefit here and remains opt-in.
 These synthetic jobs do not reproduce the original 21-document workload
 or its long queue delays. Measure with representative jobs before enabling
 the reservation.
+
+The HTTP gate also reads `compat/*.html` with the browser missing-resource
+policy. To require exact extracted text, place an adjacent UTF-8 `.txt` file
+with the expected visible characters. This check preserves Unicode spelling
+and internal whitespace, removes final newlines and uses form feeds between
+pages. The word score alone cannot distinguish ™ from TM.
+
+In Chromium mode the gate also compares the full UTF-8 output of
+`pdftotext -raw` for each pair, including punctuation, whitespace and page
+breaks. Raw mode avoids column detection on tabbed lines. A source oracle
+is useful when both engines might substitute the same characters.
+
+### Linux memory gate
+
+Run `python3 bench/fidelity/memory_gate.py ./pressjet` with a release
+binary. The gate repeats the uncached synthetic invoice and long-table
+workload in `browser_load.py` with three attached fonts. It starts two
+workers on two CPUs for each of 1, 2, 4, 8 and 16 clients, samples summed
+RSS every 10 ms and records RSS immediately after load and after 30 seconds
+of idle. Shared resident pages count once per process. At eight clients
+the limits are 80 MiB peak, 40 MiB idle, 23 ms sequential median and 70
+PDFs/s minimum. This local workload excludes network variability. Run a
+separate workload with representative remote resources before sizing a
+deployment.
+
+To replay local documents, add `--requests /path/to/requests`. Use a
+directory of distinct JSON bodies for `/v1/html` with the same options as
+the application. The harness replays the files in sorted order, rejects
+shared responses and inherits `PRESSJET_FETCH_ALLOW`. Keep private input
+outside the repository. Use `browser_gate.py --compare-modes` to print the
+page numbers with different extracted content between the two pagination
+modes.
+
+The Chromium 156.0.8078.108 run of the 21 public cases (Poppler 26.05.0)
+matched all page counts and raw text streams. The lowest per-page SSIM
+was 0.9543 on `print-grid`. The two pagination modes produced different
+text on pages 2 and 3 of `avoid-section-tail` and `avoid-sibling-chain`.
+These numbers describe the checked-in corpus only. The feature examples
+are synthetic and the upstream print tests retain their original sources.

@@ -74,6 +74,7 @@ enum Severity {
 struct Report {
     diagnostics: Vec<Value>,
     seen: HashSet<(&'static str, String)>,
+    checked_faces: HashSet<crate::fonts::FaceId>,
     errors: usize,
     dropped: usize,
     /// Where each named node was placed.
@@ -836,6 +837,13 @@ impl Rect {
     }
 }
 
+fn opaque(node: &Node) -> bool {
+    node.style.background.is_some_and(|color| color.alpha >= 1.)
+        && node.style.opacity.unwrap_or(1.) >= 1.
+        && node.frame.width > 0.
+        && node.frame.height > 0.
+}
+
 /// The box of a node on its page, and for text the reach of its lines when they pass that box.
 fn ink(node: &Node, x: f32, y: f32) -> Rect {
     let frame = &node.frame;
@@ -904,6 +912,7 @@ struct Inspector<'a> {
     /// Barcodes and everything else that puts ink on the page being visited, by node id.
     barcodes: Vec<(Rect, u32)>,
     marks: Vec<(Rect, u32)>,
+    has_fills: bool,
     /// Set while visiting the rows of a table grid, and then the cells of one such row.
     in_grid: bool,
     grid_row_holds: bool,
@@ -1077,6 +1086,18 @@ impl Inspector<'_> {
         }
 
         let fonts = fonts();
+        for run in &text.shaped().runs {
+            if self.report.checked_faces.insert(run.face)
+                && let Some((name, bytes)) = fonts.face(run.face).full_embedding()
+            {
+                self.report.diagnostics.push(json!({
+                    "severity": "info", "code": "full_font_embedding",
+                    "message": format!("{name} requires full embedding ({bytes} compressed bytes)"),
+                    "face": name, "bytes": bytes, "page": self.page, "pointer": self.pointer(node),
+                    "fix": "No change needed."
+                }));
+            }
+        }
         let mut missing: Vec<char> = Vec::new();
         let mut missing_count = 0usize;
 
@@ -1314,6 +1335,7 @@ impl Inspector<'_> {
             self.matrix = compose(outer, own);
         }
 
+        self.has_fills |= opaque(node);
         let rect = ink(node, x, y).mapped(self.matrix);
         let pointer = self.source.filter(|_| node.kind != Kind::Page).and_then(|source| {
             let pointer = self.pointers.pointer(node.id);
@@ -1475,6 +1497,122 @@ impl Inspector<'_> {
         self.matrix = outer;
     }
 
+    // Walk the display order backwards. Only resolve glyph outlines for
+    // lines intersecting a later opaque fill. Text is never clipped to a cell.
+    fn visibility(
+        &mut self,
+        node: &Node,
+        origin: (f32, f32),
+        content: Option<[f32; 6]>,
+        mut table: Option<&mut Vec<Rect>>,
+        fills: &mut Vec<Rect>,
+    ) {
+        if node.is_place_holder() || self.pointers.hidden(node.id) {
+            return;
+        }
+        let x = origin.0 + node.frame.left;
+        let y = origin.1 + node.frame.top;
+        let saved = self.matrix;
+        if let Some(m) = node.style.transform_matrix(x, y, node.frame.width, node.frame.height) {
+            self.matrix = compose(saved, m);
+        }
+        let base = self.matrix;
+        let mut children: Vec<_> = node.children.iter().collect();
+        children.sort_by_key(|child| super::paint::paint_key(child));
+        let mut backgrounds = Vec::new();
+        for child in children.into_iter().rev() {
+            self.matrix = match content {
+                Some(m) if !child.page_margin => compose(base, m),
+                _ => base,
+            };
+            let parts = if super::paint::table_part(node, child) {
+                Some(table.as_deref_mut().unwrap_or(&mut backgrounds))
+            } else {
+                None
+            };
+            self.visibility(child, (x, y), None, parts, fills);
+        }
+        fills.extend(backgrounds);
+        self.matrix = base;
+        if !fills.is_empty() && node.kind == Kind::Text && !node.lines.is_empty() {
+            let left = x + node.frame.padding[LEFT] + node.frame.border[LEFT];
+            let top = y + node.frame.padding[TOP] + node.frame.border[TOP];
+            let shaped = node.text.as_ref().unwrap().shaped();
+            let mut covered = 0;
+            for line in node.lines.iter() {
+                let mut pen = left + line.x;
+                let rect = Rect {
+                    left: pen,
+                    top: top + line.y,
+                    right: pen + line.width,
+                    bottom: top + line.y + line.height,
+                }
+                .mapped(base);
+                if !fills.iter().any(|f| rect.overlaps(f)) {
+                    continue;
+                }
+                let (glyphs, runs, range) = line.content(shaped);
+                let order = shaped.reorder_runs(glyphs, runs, &range);
+                let start = runs.partition_point(|r| r.glyphs.end <= range.start);
+                let end = runs.partition_point(|r| r.glyphs.start < range.end);
+                for slot in start..end {
+                    let run = &runs[order.as_ref().map_or(slot, |order| order[slot - start])];
+                    let span = &line.spans(shaped)[run.span];
+                    let face = fonts().face(run.face);
+                    let slice =
+                        &glyphs[run.glyphs.start.max(range.start)..run.glyphs.end.min(range.end)];
+                    for i in 0..slice.len() {
+                        let g = &slice[if run.level.is_rtl() { slice.len() - 1 - i } else { i }];
+                        if g.discretionary && !line.hyphen {
+                            continue;
+                        }
+                        if !span.hidden
+                            && !g.whitespace
+                            && !g.control
+                            && let Some([l, t, r, b]) = face.ink_bounds(g.id, span.size)
+                        {
+                            let gx = pen + g.x_offset;
+                            let gy = top + line.y + line.ascent - span.baseline_shift - g.y_offset;
+                            let ink =
+                                Rect { left: gx + l, top: gy + t, right: gx + r, bottom: gy + b }
+                                    .mapped(base);
+                            if r > l
+                                && b > t
+                                && fills.iter().any(|f| ink.beyond(f).iter().all(|&v| v <= 0.))
+                            {
+                                covered += 1;
+                            }
+                        }
+                        pen += g.advance_at(pen - (left + line.x))
+                            + if g.whitespace { line.space_stretch } else { 0. };
+                    }
+                }
+            }
+            if covered > 0 {
+                self.find(
+                    "covered_glyph",
+                    Severity::Error,
+                    node,
+                    format!("{covered} glyph(s) hidden by a later opaque background"),
+                    "Move the covering box or place its background below the text.",
+                    vec![("glyphs", json!(covered))],
+                );
+            }
+        }
+        if opaque(node) && base[1] == 0. && base[2] == 0. {
+            table.unwrap_or(fills).push(
+                Rect {
+                    left: x,
+                    top: y,
+                    right: x + node.frame.width,
+                    bottom: y + node.frame.height,
+                }
+                .mapped(base),
+            );
+        }
+        self.matrix = saved;
+    }
+
     /// A barcode that text or an image covers cannot be scanned, and what covers it cannot be
     /// read: reported once per barcode, on the page being visited.
     fn covered_barcodes(&mut self) {
@@ -1589,6 +1727,7 @@ fn inspect(
         matrix: IDENTITY,
         barcodes: Vec::new(),
         marks: Vec::new(),
+        has_fills: false,
         in_grid: false,
         grid_row_holds: false,
         page_content: None,
@@ -1610,6 +1749,11 @@ fn inspect(
         inspector.sheet = Rect { left: 0.0, top: 0.0, right: page.width, bottom: page.height };
         inspector.page_content = page.content_matrix();
         inspector.visit(&page.node, (0.0, 0.0), None, [false; 4], false);
+        if inspector.has_fills {
+            let mut fills = Vec::new();
+            inspector.visibility(&page.node, (0., 0.), page.content_matrix(), None, &mut fills);
+            inspector.has_fills = false;
+        }
         inspector.covered_barcodes();
         inspector.unsettled_floats(&page.node);
         if blurred_shadows {

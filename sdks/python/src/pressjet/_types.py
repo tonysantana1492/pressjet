@@ -170,6 +170,7 @@ class Style(TypedDict, total=False):
     fontWeight: float | FontWeightName
     fontStyle: FontStyle
     """``italic`` selects the family's italic face, or slants the upright one when it has none."""
+    tabSize: Length
     letterSpacing: Length
     lineHeight: float | str
     """A factor, an absolute length, or ``normal`` for the font's natural line height."""

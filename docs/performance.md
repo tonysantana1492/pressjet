@@ -142,3 +142,58 @@ and recycles processes above the configured RSS threshold. Result caching and in
 sharing can change observed latency. Disable them or classify cache and shared responses when
 measuring rendering itself. [Worker configuration](guides/server-configuration.md) ·
 [Allocator experiments](../bench/perf/ALLOCATOR.md)
+
+### Compact Linux build for HTML services
+
+On x86-64 Linux with glibc 2.36 or newer, run the following from the
+repository root with the pinned Rust toolchain, its default LLD linker,
+Python 3.12+ and Valgrind installed.
+
+```sh
+python3 scripts/compact-linux.py
+python3 bench/fidelity/browser_gate.py target/pressjet-compact --compare-modes
+python3 bench/fidelity/memory_gate.py target/pressjet-compact
+```
+
+The script links twice from the same release objects. Callgrind records
+which functions run in the HTTP process and in a worker when printing a
+local invoice. LLD places those functions together, so starting a worker
+and printing HTML touches fewer executable pages. The final link also
+packs relative relocations. The shipped binary has no profiler dependency.
+The regular release remains available for older Linux installations.
+The compact build needs loopback access during training and extra temporary
+disk space for the linker inputs. Its code layout can vary across builds.
+
+A local comparison alternated two development builds with two workers,
+two logical CPUs and the PDF response cache disabled. Each trial warmed
+the remote resource cache and printed 84 unique requests, using 20
+simulated bodies plus a long report with the same remote styles and fonts.
+The table shows the **largest** sampled RSS and the **median** throughput
+over three CPU placements (0+1, 0+2, 4+5). CPU frequency and background
+load varied. The previous build already included the print compatibility
+changes. These figures do not compare against a published release.
+
+| Clients | Trials | Prior peak MiB | Compact peak MiB | Compact idle 30s MiB | Prior PDF/s | Compact PDF/s |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 | 5 | 93.41 | 60.23 | 17.23 | 47.03 | 58.47 |
+| 2 | 3 | 130.36 | 75.11 | 17.52 | 36.20 | 65.40 |
+| 8 | 9 | 137.84 | 76.47 | 17.76 | 37.96 | 63.74 |
+| 16 | 3 | 135.62 | 76.58 | 17.76 | 50.50 | 49.96 |
+
+The sequential median fell from 13.91 to 11.98 ms. Eight-client
+throughput ranged from 30.07 to 101.49 PDF/s and missed the 70 PDF/s
+target at the median. The separate local invoice and table gate recorded
+42.35 MiB peak, 8.00 MiB at idle and 144.56 PDF/s with eight clients.
+
+The compact
+binary measured 39.94 MiB on disk. A regular release built from the same
+sources measured 41.05 MiB and peaked at 89.32 MiB in a separate run.
+These are measurements of this mix. The server does not enforce a hard
+80 MiB process limit. Concurrent large documents, different CPU placement
+and other workloads can change both memory and throughput.
+
+The RSS measurement sums the server and both worker processes, including
+shared file pages in each. For private workloads, use the
+[request replay option](../bench/fidelity/README.md#linux-memory-gate).
+Check CPU topology when selecting the two CPUs. Two hardware threads of
+one core can give substantially different rates from two physical cores.

@@ -565,7 +565,7 @@ impl ContentBuilder {
         // only if `TJ` is used. With `Tj`, it's fine.
         if let [glyph] = glyphs {
             if approx_eq!(f32, glyph.x_offset(1.0), 0.0, epsilon = 0.001) {
-                self.encode_single_glyph(cur_x, pdf_font, size, context_color, glyph);
+                self.encode_single_glyph(cur_x, pdf_font, size, context_color, glyph, text);
                 return;
             }
         }
@@ -576,6 +576,7 @@ impl ContentBuilder {
             size,
             context_color,
             glyphs,
+            text,
         );
     }
 
@@ -586,9 +587,10 @@ impl ContentBuilder {
         size: f32,
         context_color: rgb::Color,
         glyph: &impl Glyph,
+        text: &str,
     ) {
         let pdf_glyph = pdf_font
-            .get_gid(ColoredGlyph::new(glyph.glyph_id(), context_color))
+            .get_gid(ColoredGlyph::new(glyph.glyph_id(), context_color), &text[glyph.text_range()])
             .unwrap();
         self.scratch.clear();
         let encoded = &mut self.scratch;
@@ -604,6 +606,7 @@ impl ContentBuilder {
         size: f32,
         context_color: rgb::Color,
         glyphs: &[impl Glyph],
+        text: &str,
     ) {
         self.scratch.clear();
         let encoded = &mut self.scratch;
@@ -614,7 +617,7 @@ impl ContentBuilder {
 
         for glyph in glyphs {
             let pdf_glyph = pdf_font
-                .get_gid(ColoredGlyph::new(glyph.glyph_id(), context_color))
+                .get_gid(ColoredGlyph::new(glyph.glyph_id(), context_color), &text[glyph.text_range()])
                 .unwrap();
 
             let scale = |val| val * pdf_font.units_per_em();

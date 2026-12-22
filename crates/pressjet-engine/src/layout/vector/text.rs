@@ -444,6 +444,7 @@ fn span(text: String, properties: &Properties) -> Span {
         word_spacing: 0.0,
         baseline_shift: 0.0,
         word_break: crate::layout::style::WordBreak::Normal,
+        tab_size: Default::default(),
         letter_spacing: 0.0,
         line_height: None,
         background: None,

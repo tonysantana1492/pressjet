@@ -829,7 +829,6 @@ final class ClientTest extends TestCase
             '{"version":1,"operation":"generate","body":{"version":1,"layout":{"type":"document"}},"link":true,"singleUse":true,"filename":"invoice.pdf"}',
             $transport->requests[0]->body,
         );
-        self::assertSame('ticket_used', ErrorCode::TicketUsed->value);
     }
 
     public function testCreateTicketRefusesWhatNoTicketCarries(): void
@@ -843,7 +842,15 @@ final class ClientTest extends TestCase
             }
         }
         self::assertSame([], $transport->requests);
-        self::assertSame('tickets_not_configured', ErrorCode::TicketsNotConfigured->value);
+    }
+
+    public function testTicketErrorsDecodeFromServerProblems(): void
+    {
+        $spent = ApiException::fromResponse(self::problem(409, 'ticket_used', 'Ticket already used'));
+        $disabled = ApiException::fromResponse(self::problem(501, 'tickets_not_configured', 'No ticket keys'));
+
+        self::assertSame(ErrorCode::TicketUsed, $spent->errorCodeEnum());
+        self::assertSame(ErrorCode::TicketsNotConfigured, $disabled->errorCodeEnum());
     }
 
     /**

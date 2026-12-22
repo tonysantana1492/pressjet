@@ -3,7 +3,7 @@
   "root": ["document", {"title": "Resume", "lang": "en"},
     ["page", {"size": "A4", "style": {"padding": 0, "fontFamily": "Helvetica", "fontSize": 9, "lineHeight": 1.45, "color": "#262626"}},
 
-      ["view", {"fixed": true, "role": "artifact", "style": {"position": "absolute", "left": 0, "top": 0, "bottom": 0, "width": 188, "backgroundColor": "#f5f5f5"}}],
+      ["view", {"fixed": true, "role": "artifact", "style": {"position": "absolute", "left": 0, "top": 0, "bottom": 0, "width": 188, "zIndex": -1, "backgroundColor": "#f5f5f5"}}],
 
       ["view", {"style": {"flexDirection": "row"}},
 

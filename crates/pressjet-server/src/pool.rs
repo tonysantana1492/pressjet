@@ -757,7 +757,11 @@ fn page_size() -> u64 {
 }
 
 impl Worker {
-    fn start(executable: &PathBuf, heap_mb: usize) -> std::io::Result<Worker> {
+    fn start(
+        executable: &PathBuf,
+        heap_mb: usize,
+        programs: Option<&crate::spool::Spool>,
+    ) -> std::io::Result<Worker> {
         let mut command = Command::new(executable);
 
         command.arg("worker").arg(heap_mb.to_string()).env_clear();
@@ -765,6 +769,9 @@ impl Worker {
         // explicitly so a restarted legacy worker cannot revert to the default.
         let mode = if crate::REUSE_ENABLED.get() == Some(&false) { "legacy" } else { "adaptive" };
         command.env(crate::RENDER_MODE, mode);
+        if let Some(dir) = programs {
+            command.env(crate::programs::DIRECTORY, dir.directory());
+        }
         // Keep free chunks available for coalescing in the single-job worker.
         // The HTTP process keeps its own allocator settings.
         #[cfg(all(target_os = "linux", target_env = "gnu", target_feature = "crt-static"))]
@@ -956,6 +963,7 @@ struct Shared {
     cache_hits: AtomicU64,
     /// Where large answers are read into files instead of memory (see `read_answer`).
     answers: Option<crate::spool::Spool>,
+    programs: Option<crate::spool::Spool>,
     /// Makes the in-flight key of every uncached job unique.
     uncached: AtomicU64,
     /// Resident bytes above which a worker is replaced after its job; zero keeps every worker.
@@ -1026,7 +1034,11 @@ impl Shared {
                     return;
                 }
 
-                match Worker::start(&self.executable, self.config.worker_heap_mb) {
+                match Worker::start(
+                    &self.executable,
+                    self.config.worker_heap_mb,
+                    self.programs.as_ref(),
+                ) {
                     Ok(fresh) => fresh,
                     Err(_) => return,
                 }
@@ -1054,7 +1066,7 @@ impl Shared {
 
         drop(idle);
         drop(ended);
-        Worker::start(&self.executable, self.config.worker_heap_mb)
+        Worker::start(&self.executable, self.config.worker_heap_mb, self.programs.as_ref())
     }
 
     /// Renders [`WARM_UP`] on a fresh worker and hands the worker back as after any job. The job
@@ -1104,6 +1116,21 @@ impl Shared {
     }
 }
 
+#[cfg(target_os = "linux")]
+impl Shared {
+    fn release_idle(&self) -> bool {
+        let mut idle = self.idle.lock().expect("idle workers");
+        if self.active.load(Ordering::Relaxed) != 0
+            || self.queued.load(Ordering::Relaxed) != 0
+            || (idle.workers.is_empty() && idle.key_ring.is_none())
+        {
+            return false;
+        }
+        *idle = Idle::default();
+        true
+    }
+}
+
 impl Pool {
     /// The most bytes a job's answer may have.
     pub fn maximum_response_bytes(&self) -> usize {
@@ -1128,6 +1155,7 @@ impl Pool {
 
         Pool {
             shared: Arc::new(Shared {
+                programs: crate::programs::directory(config.workers, config.spool_dir.is_some()),
                 recycle_rss_bytes: config.worker_recycle_rss_mib as u64 * 1024 * 1024,
                 slots: Semaphore::new(config.workers - usize::from(!config.short_wait.is_zero())),
                 short_slot: (!config.short_wait.is_zero()).then(|| Semaphore::new(1)),
@@ -1173,7 +1201,11 @@ impl Pool {
         let mut warming = tokio::task::JoinSet::new();
 
         for _ in 0..missing {
-            let Ok(worker) = Worker::start(&shared.executable, shared.config.worker_heap_mb) else {
+            let Ok(worker) = Worker::start(
+                &shared.executable,
+                shared.config.worker_heap_mb,
+                shared.programs.as_ref(),
+            ) else {
                 break;
             };
             let shared = shared.clone();
@@ -1182,6 +1214,30 @@ impl Pool {
         }
 
         while warming.join_next().await.is_some() {}
+    }
+
+    /// A quiet interval releases the private allocator and font state of
+    /// idle workers. The next miss starts a worker through the normal path.
+    #[cfg(target_os = "linux")]
+    pub fn release_when_idle(&self) {
+        let pool = Arc::downgrade(&self.shared);
+        tokio::spawn(async move {
+            let mut previous = 0;
+            loop {
+                tokio::time::sleep(Duration::from_secs(12)).await;
+                let Some(shared) = pool.upgrade() else { break };
+                let completed = shared.completed.load(Ordering::Relaxed);
+                if completed == previous && completed != 0 && shared.release_idle() {
+                    #[cfg(target_env = "gnu")]
+                    // SAFETY: glibc synchronizes its own free lists.
+                    #[allow(unsafe_code)]
+                    unsafe {
+                        libc::malloc_trim(0);
+                    }
+                }
+                previous = completed;
+            }
+        });
     }
 
     /// Refuses new work and stops every worker.
@@ -1820,6 +1876,19 @@ mod frame_tests {
         (workers, idle.key_ring.as_ref().map(|worker| worker.child.id()))
     }
 
+    #[cfg(target_os = "linux")]
+    #[tokio::test]
+    async fn a_quiet_pool_restarts_on_demand() {
+        let (pool, directory) = answering_pool_with("quiet", |_| {});
+        pool.warm().await;
+        assert!(pool.shared.release_idle());
+        assert_eq!(idle_workers(&pool), (Vec::new(), None));
+        served_body(&pool, Operation::Generate, b"{}").await;
+        assert!(!idle_workers(&pool).0.is_empty());
+        pool.close();
+        let _ = std::fs::remove_dir_all(directory);
+    }
+
     /// The live and the largest number of workers the pool has run so far.
     fn worker_counts(pool: &Pool) -> (usize, usize) {
         let counts = LIVE_WORKERS.lock().expect("live workers");
@@ -2012,13 +2081,15 @@ mod frame_tests {
         let limits = test_config(1, 1).limits;
         let pdf = crate::worker::run_job(
             Operation::Generate,
-            WARM_UP,
+            WARM_UP.to_vec(),
             &limits,
             None,
             BTreeMap::new(),
             &mut false,
         )
-        .expect("the warm-up document renders");
+        .expect("the warm-up document renders")
+        .into_bytes()
+        .unwrap();
 
         assert!(pdf.starts_with(b"%PDF-"));
     }

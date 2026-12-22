@@ -723,6 +723,7 @@ fn paint_square_borders(surface: &mut Surface, node: &Node, bounds: Bounds, widt
 /// Paints the rules of a columns view (its border box at `bounds`) over its background and
 /// under its content, as one layout artifact when marking: down the middle of each gap between
 /// two columns that hold content, as tall as the columns, in the rule's width, style and color.
+#[cfg_attr(target_family = "wasm", inline(never))]
 fn paint_column_rules(
     surface: &mut Surface,
     node: &Node,
@@ -791,12 +792,9 @@ fn paint_column_rules(
     }
 }
 
+#[cfg_attr(target_family = "wasm", inline(never))]
 fn paint_borders(surface: &mut Surface, node: &Node, bounds: Bounds) {
     let widths = node.frame.border;
-
-    if widths.iter().all(|width| *width <= 0.0) {
-        return;
-    }
 
     let style = &node.style;
     let radii = corner_radii(node, bounds);
@@ -998,7 +996,7 @@ fn paint_text(surface: &mut Surface, node: &Node, bounds: Bounds, tags: &mut Tag
                     return;
                 }
                 let stretch = if glyph.whitespace { line.space_stretch } else { 0.0 };
-                let advance = glyph.advance + stretch;
+                let advance = glyph.advance_at(pen - (origin_x + line.x)) + stretch;
                 pen += advance;
 
                 // A line break has no shape of its own; drawing it would show the missing-glyph box.
@@ -1007,7 +1005,7 @@ fn paint_text(surface: &mut Surface, node: &Node, bounds: Bounds, tags: &mut Tag
                 drawn.push(KrillaGlyph::new(
                     GlyphId::new(id),
                     advance / span.size,
-                    glyph.x_offset / span.size,
+                    if glyph.control { 0. } else { glyph.x_offset / span.size },
                     glyph.y_offset / span.size,
                     0.0,
                     glyph.start as usize..glyph.end as usize,
@@ -1039,7 +1037,7 @@ fn paint_text(surface: &mut Surface, node: &Node, bounds: Bounds, tags: &mut Tag
                     drawn.push(KrillaGlyph::new(
                         GlyphId::new(u32::from(glyph.id)),
                         advance / span.size,
-                        glyph.x_offset / span.size,
+                        if glyph.control { 0. } else { glyph.x_offset / span.size },
                         glyph.y_offset / span.size,
                         0.0,
                         glyph.start as usize..glyph.end as usize,
@@ -1288,6 +1286,7 @@ fn object_fit(node: &Node, container: (f32, f32), image: (f32, f32)) -> (f32, f3
 }
 
 /// A barcode as filled rectangles, one per run of dark modules, in the node's color.
+#[cfg_attr(target_family = "wasm", inline(never))]
 fn paint_barcode(surface: &mut Surface, node: &Node, bounds: Bounds) {
     let Some(barcode) = node.barcode.as_ref() else { return };
     let frame = &node.frame;
@@ -1333,6 +1332,7 @@ fn paint_barcode(surface: &mut Surface, node: &Node, bounds: Bounds) {
     surface.draw_path(&path);
 }
 
+#[cfg_attr(target_family = "wasm", inline(never))]
 fn paint_image(
     surface: &mut Surface,
     node: &Node,
@@ -1522,7 +1522,7 @@ fn artifact_kind(node: &Node, tags: &mut Tags, bounds: Bounds) -> Option<Artifac
 /// Where a child is painted among its siblings: in CSS's order of layers (boxes with a negative
 /// z-index under the flow, then the flow, then positioned boxes, then those with a positive
 /// z-index), and in each in the order the children were written.
-fn paint_key(child: &Node) -> (u8, i32, usize) {
+pub(super) fn paint_key(child: &Node) -> (u8, i32, usize) {
     let positioned = child.style.absolute || child.style.z_index.is_some();
     let z = child.style.z_index.unwrap_or(0);
     let layer = match (positioned, z) {
@@ -1557,7 +1557,9 @@ fn paint_decorations(
             paint_shadows(surface, node, bounds, box_shadow, tags);
         }
         paint_background(surface, node, bounds);
-        paint_borders(surface, node, bounds);
+        if !node.frame.border.iter().all(|width| *width <= 0.0) {
+            paint_borders(surface, node, bounds);
+        }
 
         if marking {
             surface.end_tagged();
@@ -1606,6 +1608,46 @@ fn hoist(surface: &mut Surface, node: &Node, bounds: Bounds, tags: &mut Tags, ma
 
         paint_decorations(surface, child, bounds, tags, marking);
         hoist(surface, child, bounds, tags, marking);
+    }
+}
+
+/// CSS 2 Appendix E, step 4. Row groups, rows and cells are layers of
+/// the same table. Nested tables start their own painting pass.
+pub(super) fn table_part(parent: &Node, child: &Node) -> bool {
+    matches!(parent.role, Some(Role::Table | Role::TableHead | Role::TableBody | Role::Row))
+        && matches!(
+            child.role,
+            Some(Role::TableHead | Role::TableBody | Role::Row | Role::Cell | Role::HeaderCell)
+        )
+        && child.style.transform.is_empty()
+        && paint_key(child).0 == 1
+}
+
+fn table_layer(
+    surface: &mut Surface,
+    node: &Node,
+    bounds: Bounds,
+    tags: &mut Tags,
+    marking: bool,
+    layer: u8,
+) {
+    for child in node.children.iter().filter(|c| table_part(node, c)) {
+        let rect = Bounds {
+            x: bounds.x + child.frame.left,
+            y: bounds.y + child.frame.top,
+            width: child.frame.width,
+            height: child.frame.height,
+        };
+        let depth = match child.role {
+            Some(Role::TableHead | Role::TableBody) => 0,
+            Some(Role::Row) => 1,
+            _ => 2,
+        };
+        if depth == layer {
+            paint_decorations(surface, child, rect, tags, marking);
+        } else if depth < layer {
+            table_layer(surface, child, rect, tags, marking, layer);
+        }
     }
 }
 
@@ -1711,8 +1753,25 @@ fn paint_node(
             // taking part in it are painted first, under the floats, as CSS 2 Appendix E paints
             // them (step 4 before step 5): by the node that starts the BFC, after the layer
             // below the flow. Their text and images keep their place.
-            let hoisting = node.holds_float && !decorated;
-            let carried = decorated || node.holds_float;
+            let table = node.role == Some(Role::Table);
+            let table_decorated = decorated
+                && matches!(
+                    node.role,
+                    Some(
+                        Role::TableHead
+                            | Role::TableBody
+                            | Role::Row
+                            | Role::Cell
+                            | Role::HeaderCell
+                    )
+                );
+            if table {
+                for layer in 0..=2 {
+                    table_layer(surface, node, bounds, tags, marking, layer);
+                }
+            }
+            let hoisting = node.holds_float && (!decorated || table_decorated);
+            let carried = (decorated && !table_decorated) || node.holds_float;
             let mut hoisted = !hoisting;
             for child in children {
                 if !hoisted && paint_key(child).0 > 0 {
@@ -1723,7 +1782,8 @@ fn paint_node(
                 if let Some(content) = scaled {
                     surface.push_transform(content);
                 }
-                let decorated = carried && super::float::takes_part(child, node.style.display);
+                let decorated = ((table || table_decorated) && table_part(node, child))
+                    || (carried && super::float::takes_part(child, node.style.display));
                 paint_node(surface, child, bounds.x, bounds.y, tags, marking, decorated);
                 if scaled.is_some() {
                     surface.pop();
@@ -1900,6 +1960,7 @@ fn wrap_runs(
 }
 
 /// Bookmarks from the headings, nested by level, in the order they appear.
+#[cfg_attr(target_family = "wasm", inline(never))]
 fn outline(headings: &HashMap<u32, Heading>, ua2: bool) -> Outline {
     let mut ordered: Vec<_> = headings.iter().collect();
 

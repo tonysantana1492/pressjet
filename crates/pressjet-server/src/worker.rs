@@ -10,7 +10,7 @@ use std::time::{Duration, SystemTime};
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use pressjet_engine::envelope::{EnvelopeError, KeyRing};
 use pressjet_engine::{
-    Error, ErrorKind, ImageAssets, Limits, Operation, Output, Signer, generate_checked_html,
+    Error, ErrorKind, ImageAssets, Limits, Operation, Output, Signer, generate_checked_html_output,
     run as render,
 };
 use serde_json::Value;
@@ -229,28 +229,33 @@ fn compatibility(report: &Value) -> Value {
     serde_json::json!({"reference":"Chromium","method":"static","differences":differences})
 }
 
+pub(crate) fn font_attachment(data: &[u8]) -> bool {
+    matches!(data.get(..4), Some(b"wOFF" | b"wOF2" | b"OTTO" | b"\0\x01\0\0"))
+}
+
 /// Runs one job. HTML is compiled into a native document first, and a check of HTML reports
 /// what the compiler noticed with the layout report.
 pub fn run_job(
     operation: Operation,
-    body: &[u8],
+    body: Vec<u8>,
     limits: &Limits,
     signer: Option<&Signer>,
     images: BTreeMap<String, Vec<u8>>,
     layout_error: &mut bool,
-) -> Result<Vec<u8>, Error> {
+) -> Result<Output, Error> {
     if operation == Operation::Sign {
-        let stamped = stamped_sign_request(body)?;
+        let stamped = stamped_sign_request(&body)?;
 
-        return render(operation, stamped.as_deref().unwrap_or(body), limits, signer);
+        return render(operation, stamped.as_deref().unwrap_or(&body), limits, signer)
+            .map(Output::Bytes);
     }
 
     if operation == Operation::TemplateRender {
-        return render_template_job(body, limits);
+        return render_template_job(&body, limits).map(Output::Bytes);
     }
 
     if !matches!(operation, Operation::Html | Operation::Check) {
-        return render(operation, body, limits, signer);
+        return render(operation, &body, limits, signer).map(Output::Bytes);
     }
 
     let mut assets = ImageAssets::with_capacity(images.len());
@@ -259,13 +264,14 @@ pub fn run_job(
     let compat;
     let mut settings = pressjet_engine::PrintSettings::default();
     let compiled = {
-        let mut request: Value = match serde_json::from_slice(body) {
+        let mut request: Value = match serde_json::from_slice(&body) {
             Ok(request) => request,
-            Err(_) => return render(operation, body, limits, signer),
+            Err(_) => return render(operation, &body, limits, signer).map(Output::Bytes),
         };
         if request.get("html").is_none() {
-            return render(operation, body, limits, signer);
+            return render(operation, &body, limits, signer).map(Output::Bytes);
         }
+        drop(body);
         let fields = request
             .as_object_mut()
             .ok_or_else(|| refusal(ErrorKind::Request, "The request body must be an object"))?;
@@ -303,7 +309,22 @@ pub fn run_job(
         }
 
         let mut references = HashMap::with_capacity(images.len());
+        let mut programs = HashMap::new();
         for (name, bytes) in images {
+            // Only the faces selected by the cascade need a base64 string.
+            // References are local to this frame and never resolved as paths.
+            if font_attachment(&bytes) {
+                let key =
+                    format!("pressjet-font:{}", URL_SAFE_NO_PAD.encode(Sha256::digest(&bytes)));
+                let map = fields
+                    .entry("images")
+                    .or_insert_with(|| serde_json::json!({}))
+                    .as_object_mut()
+                    .ok_or_else(|| refusal(ErrorKind::Request, "images must be an object"))?;
+                map.insert(name, Value::String(key.clone()));
+                programs.insert(key, bytes);
+                continue;
+            }
             // SVG markup uses the HTML compiler's self-contained SVG profile.
             if bytes.len() <= 180_000
                 && bytes.windows(4).any(|w| w == b"<svg")
@@ -327,14 +348,28 @@ pub fn run_job(
             assets.entry(reference).or_insert_with(|| bytes.into());
         }
         // The parser stops at the elements a document within the node budget can hold.
-        pressjet_html::compile_for_print(
+        let mut compiled = pressjet_html::compile_for_print(
             fields,
             &pressjet_engine::font_families(),
             &references,
             limits.maximum_nodes,
             print.as_ref(),
             (operation == Operation::Check).then_some(&mut sources),
-        )
+        );
+        if !programs.is_empty()
+            && let Ok(result) = &mut compiled
+            && let Some(fonts) = result.body.get_mut("fonts").and_then(Value::as_array_mut)
+        {
+            for font in fonts {
+                if let Some(bytes) =
+                    font.get("src").and_then(Value::as_str).and_then(|id| programs.get(id))
+                {
+                    font["src"] =
+                        Value::String(base64::engine::general_purpose::STANDARD.encode(bytes));
+                }
+            }
+        }
+        compiled
     };
 
     match (operation, compiled) {
@@ -393,7 +428,7 @@ pub fn run_job(
             if compat {
                 report["compatibility"] = compatibility(&report);
             }
-            Ok(report.to_string().into_bytes())
+            Ok(Output::Bytes(report.to_string().into_bytes()))
         }
         // The compiled layout is handed over and released once its tree is built.
         (_, Ok(compiled)) => {
@@ -402,8 +437,9 @@ pub fn run_job(
                 _ => (None, None),
             };
 
-            let (pdf, errors) = generate_checked_html(layout, fonts, limits, &assets, &settings)
-                .map_err(Error::from_reason)?;
+            let (pdf, errors) =
+                generate_checked_html_output(layout, fonts, limits, &assets, &settings)
+                    .map_err(Error::from_reason)?;
             *layout_error = errors;
             Ok(pdf)
         }
@@ -507,11 +543,24 @@ fn worker_idle() -> bool {
     }
 }
 
+/// Release a large high-water mark even when the next job is already waiting.
+/// Workers are single threaded. Use the main arena counter available on older
+/// glibc too. A wrapped counter only defers trimming until the next idle period.
+#[cfg(all(target_os = "linux", target_env = "gnu"))]
+fn excess_free_heap() -> bool {
+    // SAFETY: glibc takes the arena lock and returns a snapshot by value.
+    #[allow(unsafe_code, deprecated)]
+    unsafe {
+        libc::mallinfo().fordblks >= 4 * 1024 * 1024
+    }
+}
+
 pub fn run(heap_mb: Option<usize>) -> io::Result<()> {
     if let Some(megabytes) = heap_mb {
         limit(Limit::Memory(megabytes))?;
     }
 
+    crate::programs::install();
     let mut input = BufReader::with_capacity(1 << 16, io::stdin().lock());
     // Unbuffered: a result frame leaves in one vectored write, so a buffer would only copy it.
     let mut output = io::stdout().lock();
@@ -581,20 +630,22 @@ pub fn run(heap_mb: Option<usize>) -> io::Result<()> {
                     job.signer.as_deref(),
                 )
             } else {
-                run_job(
+                return run_job(
                     job.operation,
-                    &job.body,
+                    job.body,
                     &job.limits,
                     job.signer.as_deref(),
                     job.images,
                     &mut layout_error,
-                )
+                );
             }
             .map(Output::Bytes)
         };
         let render = || krilla::reuse::render(render);
         let result = pressjet_engine::with_cache_scope(cache_scope, || {
-            pressjet_engine::with_verification_scope(verification, render)
+            pressjet_html::with_stylesheet_cache(cache_scope, || {
+                pressjet_engine::with_verification_scope(verification, render)
+            })
         })
         .and_then(|pdf| {
             if pdf.len() > limit {
@@ -610,7 +661,9 @@ pub fn run(heap_mb: Option<usize>) -> io::Result<()> {
         write_output(&mut output, result, layout_error)?;
         #[cfg(all(target_os = "linux", target_env = "gnu"))]
         if trim
-            && (cfg!(target_feature = "crt-static") || (input.buffer().is_empty() && worker_idle()))
+            && (cfg!(target_feature = "crt-static")
+                || excess_free_heap()
+                || (input.buffer().is_empty() && worker_idle()))
         {
             trim = false;
             // Give the next small job room to reuse the heap without frequent mappings.
@@ -633,6 +686,31 @@ pub fn run(heap_mb: Option<usize>) -> io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn binary_and_inline_faces_produce_the_same_document() {
+        let bytes = include_bytes!("../../pressjet-engine/fonts/Archivo_400Regular.ttf");
+        let render = |src: String, images| {
+            let body = serde_json::json!({"version":1,"html":"<style>@font-face{font-family:Report;src:url(text.ttf)}p{font-family:Report}</style><p>Heading</p>", "images":{"text.ttf":src}});
+            run_job(
+                Operation::Html,
+                serde_json::to_vec(&body).unwrap(),
+                &Limits::default(),
+                None,
+                images,
+                &mut false,
+            )
+            .unwrap()
+            .into_bytes()
+            .unwrap()
+        };
+        let inline =
+            render(base64::engine::general_purpose::STANDARD.encode(bytes), BTreeMap::new());
+        let binary =
+            render(String::new(), BTreeMap::from([("text.ttf".to_string(), bytes.to_vec())]));
+        assert!(inline.starts_with(b"%PDF"));
+        assert!(inline == binary);
+    }
 
     fn template(text: &str) -> Value {
         serde_json::json!({"v": 1, "root": ["document", ["page", ["text", text]]]})

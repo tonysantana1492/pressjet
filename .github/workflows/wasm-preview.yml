@@ -8,6 +8,8 @@ on:
       - 'spec/fixtures/invoice.document.json'
       - 'spec/fixtures/inspection/**'
       - 'scripts/install-apt.sh'
+      - 'scripts/package-browser.sh'
+      - 'bench/fidelity/browser/**'
       - '.github/workflows/wasm-preview.yml'
   workflow_dispatch:
   workflow_call:
@@ -28,6 +30,7 @@ jobs:
           cargo +1.100 build --release --locked --target wasm32-wasip1 -p pressjet-wasm --lib
           scripts/install-apt.sh --no-install-recommends poppler-utils
           npm ci --prefix sdks/wasm
+          node sdks/wasm/tests/edit.mjs target/wasm32-wasip1/release/pressjet_wasm.wasm
       - name: Pack and verify the installed package
         shell: bash
         run: |
@@ -50,6 +53,13 @@ jobs:
           npx playwright install --with-deps --only-shell chromium
           npx playwright install msedge
           node browser.mjs
+      - name: Build and test the single-install browser package
+        run: |
+          scripts/install-apt.sh --no-install-recommends zopfli
+          curl -fsSL --retry 3 https://github.com/WebAssembly/binaryen/releases/download/version_120/binaryen-version_120-x86_64-linux.tar.gz -o "$RUNNER_TEMP/binaryen.tar.gz"
+          echo "ddb097af51d1bdb17300d986b0de7d97422f1933dedb4c9eda3510e0bf4076cc  $RUNNER_TEMP/binaryen.tar.gz" | sha256sum --check
+          tar -xzf "$RUNNER_TEMP/binaryen.tar.gz" -C "$RUNNER_TEMP"
+          PATH="$RUNNER_TEMP/binaryen-version_120/bin:$PATH" scripts/package-browser.sh
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: pressjet-wasm-preview

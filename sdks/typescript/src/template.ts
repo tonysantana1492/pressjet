@@ -205,6 +205,7 @@ const STYLE_KEYS: ReadonlySet<string> = new Set<keyof Style>([
   "fontSize",
   "fontWeight",
   "fontStyle",
+  "tabSize",
   "letterSpacing",
   "lineHeight",
   "textAlign",

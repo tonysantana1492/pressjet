@@ -480,6 +480,7 @@ type Style struct {
 	FontSize      *Length    `json:"fontSize,omitempty"`
 	FontWeight    FontWeight `json:"fontWeight,omitempty"`
 	FontStyle     FontStyle  `json:"fontStyle,omitempty"`
+	TabSize       *Length    `json:"tabSize,omitempty"`
 	LetterSpacing *Length    `json:"letterSpacing,omitempty"`
 	// LineHeight as a bare number ([Num]) multiplies the font size. A length is absolute.
 	// Use Len("normal") to reset inherited line height to the font's natural metrics.

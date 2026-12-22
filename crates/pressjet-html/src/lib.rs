@@ -15,6 +15,8 @@ mod columns;
 mod controls;
 mod counters;
 mod css;
+mod sheets;
+pub use sheets::with_stylesheet_cache;
 mod diagnostics;
 mod dom;
 mod float;
@@ -582,16 +584,19 @@ fn compile_within(
     if print.is_some() {
         origins.insert(0, ("options".into(), 1))
     }
+    if recording.is_none() {
+        author_text.clear();
+    }
     let mut nths = Vec::new();
     let mut excluded_classes = Vec::new();
     let mut has = Vec::new();
     let rewritten: Vec<selectors::Rewritten> = splits
-        .iter()
+        .iter_mut()
         .zip(&origins)
         .map(|(split, (name, line))| {
             diagnostics.location(name, *line, "");
             selectors::rewrite(
-                &split.rules,
+                &std::mem::take(&mut split.rules),
                 &mut nths,
                 &mut excluded_classes,
                 &mut has,
@@ -628,16 +633,18 @@ fn compile_within(
     {
         selectors::mark_empty(&mut elements, &mut budget);
     }
-    selectors::mark_has(&mut elements, &has, &mut budget);
+    if !has.is_empty() {
+        selectors::mark_has(&mut elements, &has, &mut budget);
+    }
 
     if budget.spent() {
         too_many_styles(&mut diagnostics);
         return Err(diagnostics);
     }
 
-    let mut declared: Vec<HashMap<String, Declared>> = vec![HashMap::new(); elements.len()];
+    let mut declared: Vec<css::Shared<Declared>> = vec![css::Shared::default(); elements.len()];
     let pseudo = |has_rules| {
-        if has_rules { vec![HashMap::new(); elements.len()] } else { Vec::new() }
+        if has_rules { vec![css::Shared::default(); elements.len()] } else { Vec::new() }
     };
     let mut before = pseudo(rewritten.iter().any(|sheet| !sheet.before.is_empty()));
     let mut after = pseudo(rewritten.iter().any(|sheet| !sheet.after.is_empty()));
@@ -666,14 +673,9 @@ fn compile_within(
 
     let mut sheet_ends = Vec::new();
     for sheet in &rewritten {
-        css::cascade(
-            &css::author_stylesheet(&sheet.element),
-            1,
-            &element_index,
-            &mut declared,
-            &mut order,
-            &mut budget,
-        );
+        sheets::apply(&sheet.element, |sheet| {
+            css::cascade(sheet, 1, &element_index, &mut declared, &mut order, &mut budget)
+        });
         sheet_ends.push(order);
         for (rules, declared) in [
             (&sheet.before, &mut before),
@@ -684,26 +686,14 @@ fn compile_within(
             (&sheet.placeholder, &mut placeholders),
         ] {
             if !rules.is_empty() {
-                css::cascade(
-                    &css::author_stylesheet(rules),
-                    1,
-                    &element_index,
-                    declared,
-                    &mut order,
-                    &mut budget,
-                );
+                sheets::apply(rules, |sheet| {
+                    css::cascade(sheet, 1, &element_index, declared, &mut order, &mut budget)
+                });
             }
         }
     }
 
-    for (index, element) in elements.iter().enumerate() {
-        if budget.spent() {
-            break;
-        }
-        if let Some(style) = element.attribute("style") {
-            css::inline(style, &mut declared[index], &mut order, &mut budget);
-        }
-    }
+    css::inline_styles(&elements, &mut declared, &mut order, &mut budget);
 
     if budget.spent() {
         too_many_styles(&mut diagnostics);
@@ -739,6 +729,10 @@ fn compile_within(
         let mut all_declared = declared.clone();
         for &(kind, index) in &virtual_children {
             all_elements.push(dom::Element {
+                predicates: 0,
+                excluded: 0,
+                nth: 0,
+                structure: 0,
                 name: String::new(),
                 attributes: Vec::new(),
                 parent: Some(index),
@@ -763,7 +757,7 @@ fn compile_within(
     };
     for (style, rules) in computed.iter_mut().zip(placeholders) {
         if rules.get("visibility").is_some_and(|d| d.value.eq_ignore_ascii_case("hidden")) {
-            style.values.insert("-pressjet-placeholder-hidden".into(), "1".into());
+            style.placeholder_hidden = true;
         }
     }
     // Locate the winning declaration rather than a rule that lost the cascade.
@@ -826,16 +820,20 @@ fn compile_within(
     }
     // Generated text is kept as it is generated and again in the native text it becomes, so it
     // is charged twice; past the budget nothing more is generated.
-    let counters = counters::Counters::collect(
-        &elements,
-        &computed,
-        &before,
-        &after,
-        &mut budget,
-        &mut diagnostics,
-    );
+    let counters = if before.is_empty() && after.is_empty() {
+        counters::Counters::default()
+    } else {
+        counters::Counters::collect(
+            &elements,
+            &computed,
+            &before,
+            &after,
+            &mut budget,
+            &mut diagnostics,
+        )
+    };
     let generated = |after: bool,
-                     declared: Vec<HashMap<String, Declared>>,
+                     declared: Vec<css::Shared<Declared>>,
                      budget: &mut css::StyleBudget,
                      diagnostics: &mut Diagnostics|
      -> Vec<Option<build::Generated>> {
@@ -915,9 +913,11 @@ fn compile_within(
     );
     if print.is_some_and(|opts| !opts.backgrounds) {
         for style in &mut computed {
-            style.values.remove("background-color");
-            style.values.remove("background-image");
-            style.values.remove("-pressjet-attached-background");
+            for key in ["background-color", "background-image", "-pressjet-attached-background"] {
+                if style.values.contains_key(key) {
+                    style.values.remove(key);
+                }
+            }
         }
     }
     let styles = computed.iter_mut().chain(
@@ -926,10 +926,16 @@ fn compile_within(
             .flat_map(|styles| styles.values_mut().map(|(style, _)| style)),
     );
     for style in styles {
-        for value in style.values.values_mut() {
-            if let Some(resolved) = css::resolve_viewport(value, area.0, area.1) {
-                *value = resolved;
-            }
+        // Looking up viewport units must not detach a shared style.
+        let changes: Vec<_> = style
+            .values
+            .iter()
+            .filter_map(|(key, value)| {
+                css::resolve_viewport(value, area.0, area.1).map(|v| (key.clone(), v))
+            })
+            .collect();
+        if !changes.is_empty() {
+            style.values.extend(changes);
         }
     }
     let body = elements.iter().position(|element| element.name == "body");
@@ -1030,7 +1036,7 @@ fn compile_within(
         if (endnote && endnote_count == 0) || (!endnote && footnote_count == 0) {
             return Vec::new();
         }
-        let mut declarations = vec![HashMap::new(); elements.len()];
+        let mut declarations = vec![css::Shared::default(); elements.len()];
         let mut order = 0;
         for sheet in &rewritten {
             let rules = match (endnote, marker) {
@@ -1040,14 +1046,9 @@ fn compile_within(
                 (true, true) => &sheet.endnote_marker,
             };
             if !rules.is_empty() {
-                css::cascade(
-                    &css::author_stylesheet(rules),
-                    1,
-                    &element_index,
-                    &mut declarations,
-                    &mut order,
-                    budget,
-                );
+                sheets::apply(rules, |sheet| {
+                    css::cascade(sheet, 1, &element_index, &mut declarations, &mut order, budget)
+                });
             }
         }
         declarations
@@ -1155,6 +1156,9 @@ fn compile_within(
                     }))
         })
         .collect();
+    drop(declared);
+    drop(rewritten);
+    drop(element_index);
     let mut context = Context {
         elements: &elements,
         computed: &computed,
@@ -1194,6 +1198,7 @@ fn compile_within(
         svg_rasters: svg::Rasters::new(&elements),
         list_items_before: Default::default(),
         grid_areas: Default::default(),
+        box_styles: Default::default(),
         sources: recording.is_some(),
         pseudo: &pseudo,
     };
@@ -1850,6 +1855,22 @@ fn selected_margin_boxes(
 
 /// The page's margin boxes (`@bottom-left` and the others) as repeated, absolutely placed text.
 fn margin_boxes(
+    pages: &[&css::PageRule],
+    page: &PageBox,
+    root_size: f32,
+    computed: &[Computed],
+    root: Option<usize>,
+    context: &mut Context<'_>,
+) -> Vec<Value> {
+    // Keep the margin layout code out of a first print with no margin rules.
+    if pages.iter().all(|rule| rule.boxes.is_empty()) {
+        return Vec::new();
+    }
+    build_margin_boxes(pages, page, root_size, computed, root, context)
+}
+
+#[cfg_attr(target_family = "wasm", inline(never))]
+fn build_margin_boxes(
     pages: &[&css::PageRule],
     page: &PageBox,
     root_size: f32,
@@ -3593,6 +3614,30 @@ mod tests {
     }
 
     #[test]
+    fn vertically_aligned_cells_preserve_block_flow_between_paragraphs() {
+        for align in ["middle", "bottom"] {
+            let (body, _) = compiled(&format!(
+                "<style>p {{ margin: 4px 0 }}</style><table><tr>
+                 <td style='vertical-align:{align}'><p>First</p><p>Second</p></td>
+                 <td>Other</td></tr></table>"
+            ));
+            let cells = all(&body, &|node| node["properties"]["role"] == "cell");
+            let group = &cells[0]["children"][0];
+            assert_eq!(group["properties"]["style"]["display"], "block");
+            assert_eq!(group["children"].as_array().unwrap().len(), 2);
+            let justify = if align == "middle" { "center" } else { "flex-end" };
+            assert_eq!(cells[0]["properties"]["style"]["justifyContent"], justify);
+        }
+    }
+
+    #[test]
+    fn a_cell_without_adjoining_margins_needs_no_extra_box() {
+        let (body, _) = compiled("<table><tr><td><div>A</div><div>B</div></td></tr></table>");
+        let cells = all(&body, &|node| node["properties"]["role"] == "cell");
+        assert_eq!(cells[0]["children"].as_array().unwrap().len(), 2);
+    }
+
+    #[test]
     fn empty_table_cells_keep_their_box_without_an_invalid_style() {
         for collapse in ["collapse", "separate"] {
             let (body, _) = compiled(&format!(
@@ -3761,6 +3806,19 @@ mod tests {
         assert!(body.to_string().contains("1 010,00 EUR"), "{body}");
         let kept = all(&body, &|node| node["properties"]["style"]["whiteSpace"] == "nowrap");
         assert_eq!(kept.len(), 1, "{body}");
+    }
+
+    #[test]
+    fn fixed_without_a_width_uses_intrinsic_columns_even_when_nested() {
+        let (body, _) =
+            compiled(include_str!("../../../bench/fidelity/browser/auto-seven-columns.html"));
+        let tables = all(&body, &|n| n["properties"]["role"] == "table");
+        assert_eq!(tables.len(), 3);
+        for i in [0, 2] {
+            assert!(tables[i]["properties"]["style"]["width"].is_null());
+            assert_eq!(tables[i]["properties"]["autoTableColumns"], true);
+        }
+        assert_eq!(tables[1]["properties"]["style"]["width"], "100%");
     }
 
     #[test]
@@ -4225,6 +4283,44 @@ mod tests {
         assert_eq!(rows.len(), 2);
         assert_eq!(rows[0]["children"][1]["properties"]["style"]["flex"], json!("2 1 0"));
         assert_eq!(rows[0]["properties"]["style"]["gap"], json!("0 14"));
+    }
+
+    #[test]
+    fn missing_image_fallback_respects_src_alt_title_and_size() {
+        for source in ["", " src=''", " src='gone.png'"] {
+            for alt in ["", " alt=''", " alt='Photo'"] {
+                for title in ["", " title='Chart'"] {
+                    for size in ["", " width='80'", " height='120'", " width='80' height='120'"] {
+                        let html =
+                            format!("<!doctype html><div><img{source}{alt}{title}{size}></div>");
+                        for policy in ["browser", "omit"] {
+                            let request =
+                                json!({"version":1,"html":html,"onMissingResource":policy});
+                            let result = compile(request.as_object().unwrap(), &[]).unwrap();
+                            let layout = result.body["layout"].to_string();
+                            let browser = policy == "browser";
+                            let both = size.contains("width") && size.contains("height");
+                            let fallback = alt.is_empty() && !title.is_empty();
+                            assert_eq!(
+                                layout.contains("Chart"),
+                                browser && fallback,
+                                "{html} {layout}"
+                            );
+                            assert_eq!(
+                                layout.contains("Photo"),
+                                browser && alt.contains("Photo"),
+                                "{html}"
+                            );
+                            let tall = browser
+                                && size.contains("height")
+                                && !alt.contains("Photo")
+                                && (both || (source.is_empty() && !fallback));
+                            assert_eq!(layout.contains("\"height\":90"), tall, "{html} {layout}");
+                        }
+                    }
+                }
+            }
+        }
     }
 
     #[test]
@@ -6482,9 +6578,14 @@ mod tests {
         assert_eq!(automatic["properties"]["autoTableColumns"], json!(true));
         assert_eq!(automatic["properties"]["style"]["maxWidth"], json!("100%"));
 
-        // With a stated column width or a fixed layout it fills its room, as it did.
+        // A fixed algorithm needs a definite table width, including with row spans.
+        let indefinite = table(&format!("<table style='table-layout: fixed'>{rows}</table>"));
+        assert_eq!(indefinite["properties"]["autoTableColumns"], json!(true));
+        assert_eq!(indefinite["properties"]["style"]["maxWidth"], json!("100%"));
+        assert!(indefinite["properties"]["style"]["width"].is_null());
+
         for html in [
-            format!("<table style='table-layout: fixed'>{rows}</table>"),
+            format!("<table style='table-layout: fixed; width:100%'>{rows}</table>"),
             format!("<table>{}</table>", rows.replace("<td>b", "<td width='40'>b")),
         ] {
             let stated = table(&html);

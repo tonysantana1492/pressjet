@@ -727,47 +727,12 @@ fn widest_content(page: &LaidPage) -> f32 {
     if content <= 0.0 { 1.0 } else { (right - start) / content }
 }
 
-fn lay_out_unscaled(mut sources: Vec<PageSource>, limits: &Limits) -> Result<Laid, String> {
+fn lay_out_unscaled(sources: Vec<PageSource>, limits: &Limits) -> Result<Laid, String> {
     let flags = sources.iter().fold(0, |flags, source| flags | source.node.paged_flags);
     let mut laid = if flags & (TARGET | TARGET_TEXT) == 0 {
         lay_out_once(sources, limits)?
     } else {
-        let mut texts = HashMap::new();
-        if flags & TARGET_TEXT != 0 {
-            let mut names = HashSet::new();
-            for source in &sources {
-                target_names(&source.node, &mut names);
-            }
-            for source in &sources {
-                target_text(&source.node, &names, &mut texts)?;
-            }
-        }
-        let mut result = None;
-        let mut layouts = HashSet::new();
-        for _ in 0..MAX_PASSES {
-            let laid = lay_out_once(sources.clone(), limits)?;
-            let mut fingerprint = DefaultHasher::new();
-            let targets = anchors(&laid.pages)
-                .into_iter()
-                .map(|anchor| {
-                    let label = laid.page_label(anchor.page);
-                    (&anchor.name, label).hash(&mut fingerprint);
-                    (anchor.name, label.to_string())
-                })
-                .collect();
-            let mut changed = false;
-            for source in &mut sources {
-                changed |= source.node.resolve_targets(&targets, &texts)?;
-            }
-            if !changed {
-                result = Some(laid);
-                break;
-            }
-            if !layouts.insert(fingerprint.finish()) {
-                return Err("Generated page references caused a pagination cycle".into());
-            }
-        }
-        result.ok_or("Generated page references did not stabilize within eight layout passes")?
+        lay_out_targets(sources, limits, flags & TARGET_TEXT != 0)?
     };
 
     if flags & (MARGIN | RUNNING) != 0 {
@@ -775,6 +740,52 @@ fn lay_out_unscaled(mut sources: Vec<PageSource>, limits: &Limits) -> Result<Lai
     }
 
     Ok(laid)
+}
+
+#[cfg_attr(target_family = "wasm", inline(never))]
+fn lay_out_targets(
+    mut sources: Vec<PageSource>,
+    limits: &Limits,
+    needs_text: bool,
+) -> Result<Laid, String> {
+    let mut texts = HashMap::new();
+    if needs_text {
+        let mut names = HashSet::new();
+        for source in &sources {
+            target_names(&source.node, &mut names);
+        }
+        for source in &sources {
+            target_text(&source.node, &names, &mut texts)?;
+        }
+    }
+    let mut result = None;
+    let mut layouts = HashSet::new();
+    for _ in 0..MAX_PASSES {
+        let laid = lay_out_once(sources.clone(), limits)?;
+        let mut fingerprint = DefaultHasher::new();
+        let targets = anchors(&laid.pages)
+            .into_iter()
+            .map(|anchor| {
+                let label = laid.page_label(anchor.page);
+                (&anchor.name, label).hash(&mut fingerprint);
+                (anchor.name, label.to_string())
+            })
+            .collect();
+        let mut changed = false;
+        for source in &mut sources {
+            changed |= source.node.resolve_targets(&targets, &texts)?;
+        }
+        if !changed {
+            result = Some(laid);
+            break;
+        }
+        if !layouts.insert(fingerprint.finish()) {
+            return Err("Generated page references caused a pagination cycle".into());
+        }
+    }
+    result.ok_or_else(|| {
+        "Generated page references did not stabilize within eight layout passes".into()
+    })
 }
 
 struct Assignments<T> {
@@ -849,6 +860,7 @@ impl Margins {
     }
 }
 
+#[cfg_attr(target_family = "wasm", inline(never))]
 fn fill_margins(pages: &mut [LaidPage], labels: &[usize]) -> Result<(), String> {
     let mut margins = Margins::default();
     let total = pages.len();

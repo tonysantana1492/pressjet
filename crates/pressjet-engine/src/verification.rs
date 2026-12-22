@@ -256,13 +256,16 @@ fn node(kind: &str, properties: Value, children: Vec<Value>) -> Value {
 pub(crate) fn stamp(layout: Option<&Value>) -> Option<Value> {
     IDENTITY.with(|identity| identity.replace(None));
 
-    let settings = settings(layout).filter(|_| {
-        layout
-            .and_then(|layout| layout.pointer("/properties/verification"))
-            .and_then(problem)
-            .is_none()
-    })?;
-    let layout = layout?;
+    let settings = settings(layout)?;
+    stamp_requested(layout?, settings)
+}
+
+// Reset the per-document identity above even when this document has no stamp.
+#[cfg_attr(target_family = "wasm", inline(never))]
+fn stamp_requested(layout: &Value, settings: &Map<String, Value>) -> Option<Value> {
+    if layout.pointer("/properties/verification").and_then(problem).is_some() {
+        return None;
+    }
     let id = settings.get("id")?.as_str()?;
     let format = settings.get("format").and_then(Value::as_str).unwrap_or("qr");
     let position = settings.get("position").and_then(Value::as_str).unwrap_or("bottom-right");

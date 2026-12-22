@@ -253,6 +253,8 @@ export interface Style {
   fontWeight?: FontWeight;
   /** `italic` selects the family's italic face, or slants the upright one when it has none. */
   fontStyle?: "normal" | "italic" | "oblique";
+  /** Tab stops in spaces or an explicit length. */
+  tabSize?: Length;
   /** Extra space between letters. */
   letterSpacing?: Length;
   /** A number multiplies the font size. A length is absolute. `"normal"` restores the font's natural line height. */
@@ -1063,6 +1065,10 @@ export const DiagnosticCode = {
   LimitExceeded: "limit_exceeded",
   /** A keyword style or a color whose value the format does not have; rendering ignores it. */
   IgnoredValue: "ignored_value",
+  /** A later opaque background covers glyphs. */
+  CoveredGlyph: "covered_glyph",
+  /** A font requires a complete embedded program. */
+  FullFontEmbedding: "full_font_embedding",
   /** Characters no embedded font can draw; they would print as boxes. */
   MissingGlyph: "missing_glyph",
   /** Right-to-left text, which is not supported yet. */
@@ -1171,6 +1177,9 @@ export interface Diagnostic {
   message: string;
   /** What to change. */
   fix: string;
+  glyphs?: number;
+  face?: string;
+  bytes?: number;
   /** `missing_glyph`: the first distinct code points without a glyph, as `U+XXXX`. */
   characters?: string[];
   /**

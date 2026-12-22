@@ -128,6 +128,8 @@ impl Type3Font {
         FontIdentifier::Type3(Type3Identifier(self.font.clone(), self.index))
     }
 
+    // Keep the Type 3 writer out of first-use compilation for CID-only documents.
+    #[cfg_attr(target_family = "wasm", inline(never))]
     pub(crate) fn serialize(
         &self,
         sc: &mut SerializeContext,

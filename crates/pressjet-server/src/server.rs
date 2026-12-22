@@ -82,6 +82,7 @@ pub struct App {
     admitted: Arc<AtomicUsize>,
     /// Bytes of rendered answers waiting for their clients.
     response_bytes: ByteBudget,
+    resource_slots: tokio::sync::Semaphore,
     multipart_slots: Arc<tokio::sync::Semaphore>,
     /// Requests admitted per key id, so one key cannot take every slot.
     admitted_per_key: Arc<Mutex<HashMap<String, usize>>>,
@@ -434,6 +435,7 @@ impl App {
         App {
             resources: Arc::default(),
             spool,
+            resource_slots: tokio::sync::Semaphore::new(config.workers.saturating_add(1)),
             multipart_slots: Arc::new(tokio::sync::Semaphore::new(config.workers)),
             response_bytes: ByteBudget::new(config.maximum_inflight_response_bytes),
             config,
@@ -1095,11 +1097,35 @@ impl App {
             return Err(Failure::new(501, "html_not_configured"));
         }
 
-        if !reference && matches!(operation, Operation::Html | Operation::Check) {
-            payload.body = self
+        // Queue compact requests. Only expand resources for active workers
+        // and one waiting job. Retain the permit until dispatch completes.
+        let resource_slot = if !reference
+            && matches!(operation, Operation::Html | Operation::Check)
+            && resources::needs_resolution(&payload.body)
+        {
+            Some(
+                tokio::time::timeout(config.body_timeout, self.resource_slots.acquire())
+                    .await
+                    .map_err(|_| Failure::new(503, "server_busy"))?
+                    .map_err(|_| Failure::new(503, "server_busy"))?,
+            )
+        } else {
+            None
+        };
+        let mut hits = 0;
+        if resource_slot.is_some() {
+            let fonts;
+            (payload.body, hits, fonts) = self
                 .resources
-                .prepare(payload.body, key.cache_scope, permitted, body_limit)
+                .prepare(
+                    payload.body,
+                    key.cache_scope,
+                    permitted,
+                    body_limit,
+                    operation == Operation::Html && !multipart,
+                )
                 .await?;
+            payload.images.extend(fonts);
         }
         let engine = (operation == Operation::Html).then_some(if reference {
             "reference"
@@ -1127,6 +1153,7 @@ impl App {
                 (admission.clone(), multipart_slot),
             )
             .await;
+        drop(resource_slot);
         if submitted.is_err() {
             self.give_back_ticket(spent.as_deref()).await;
         }
@@ -1196,11 +1223,14 @@ impl App {
 
         // Queue wait reflects the whole server's load, so the header is opt-in.
         if let (true, crate::pool::Served::Rendered(timing)) = (config.server_timing, served) {
-            let header = format!(
+            let mut header = format!(
                 "queue;dur={:.3}, render;dur={:.3}",
                 timing.queue.as_secs_f64() * 1000.0,
                 timing.render.as_secs_f64() * 1000.0,
             );
+            if hits > 0 {
+                header.push_str(&format!(", resource-cache;desc=\"{hits} hits\""));
+            }
             response
                 .headers_mut()
                 .insert("server-timing", header.parse().expect("numeric timings"));

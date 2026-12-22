@@ -72,6 +72,44 @@ table { white-space: normal; line-height: normal; font-weight: normal; font-size
   font-style: normal; text-align: start }
 ";
 
+/// Siblings with the same matching rules share their map until a local override.
+#[derive(Clone, Debug)]
+pub(crate) struct Shared<T>(Rc<HashMap<String, T>>);
+impl<T> Default for Shared<T> {
+    fn default() -> Self {
+        Self(Rc::new(HashMap::new()))
+    }
+}
+impl<T> std::ops::Deref for Shared<T> {
+    type Target = HashMap<String, T>;
+    fn deref(&self) -> &Self::Target {
+        &self.0
+    }
+}
+impl<T: Clone> std::ops::DerefMut for Shared<T> {
+    fn deref_mut(&mut self) -> &mut Self::Target {
+        Rc::make_mut(&mut self.0)
+    }
+}
+impl<T> Shared<T> {
+    pub fn is_shared(&self) -> bool {
+        Rc::strong_count(&self.0) > 1
+    }
+
+    pub fn identity(&self) -> usize {
+        Rc::as_ptr(&self.0) as usize
+    }
+}
+impl<T: PartialEq> Shared<T> {
+    pub fn reuse(map: HashMap<String, T>, previous: Option<&Self>) -> Self {
+        if let Some(other) = previous
+            && *other.0 == map
+        {
+            return Self(other.0.clone());
+        }
+        Self(Rc::new(map))
+    }
+}
 /// One author or user-agent declaration with where it stands in the cascade.
 #[derive(Clone, Debug)]
 pub struct Declared {
@@ -91,6 +129,10 @@ struct Pending {
 }
 
 impl Declared {
+    pub(super) fn uses_variables(&self) -> bool {
+        self.pending.is_some() || self.value.contains("var(")
+    }
+
     pub fn new(value: String, rank: Rank) -> Self {
         Self { value, pending: None, user_agent: None, rank }
     }
@@ -340,7 +382,14 @@ pub fn style_budget(maximum_nodes: usize) -> usize {
     maximum_nodes.saturating_mul(STYLE_BYTES_PER_NODE).min(MAXIMUM_STYLE_BYTES)
 }
 
+// Pin the input while its address is a cache key. Charge logical work on every hit.
+type Application = (Shared<Declared>, Shared<Declared>, usize);
+
 impl StyleBudget {
+    pub(super) fn remaining(&self) -> usize {
+        self.remaining
+    }
+
     pub fn new(bytes: usize) -> Self {
         Self { remaining: bytes, spent: false }
     }
@@ -690,11 +739,14 @@ pub(crate) fn page_rule(text: &str) -> PageRule {
 
 /// The longhand properties a declaration sets, with their values.
 pub fn expand(name: &str, value: &str) -> Vec<(String, String)> {
-    if let Some(longhands) = columns::expand(name, value) {
+    // Longhands need neither a shorthand token list nor the lowercased
+    // copy used by the multicolumn grammar.
+    if (name.starts_with("column") || name.starts_with("-webkit-column"))
+        && let Some(longhands) = columns::expand(name, value)
+    {
         return longhands;
     }
-    let parts = tokens(value);
-    let four = |prefix: &str, suffix: &str| -> Vec<(String, String)> {
+    let four = |parts: &[String], prefix: &str, suffix: &str| -> Vec<(String, String)> {
         let pick = |index: usize| -> String {
             match (parts.len(), index) {
                 (0, _) => String::new(),
@@ -714,10 +766,14 @@ pub fn expand(name: &str, value: &str) -> Vec<(String, String)> {
     };
 
     match name {
-        "margin" | "padding" => four(name, ""),
-        "border-radius" if !value.contains('/') && parts.len() <= 4 => {
+        "margin" | "padding" => four(&tokens(value), name, ""),
+        "border-radius" if !value.contains('/') => {
+            let parts = tokens(value);
+            if parts.len() > 4 {
+                return vec![(name.to_owned(), value.to_owned())];
+            }
             let corners = ["top-left", "top-right", "bottom-right", "bottom-left"];
-            four("border", "-radius")
+            four(&parts, "border", "-radius")
                 .into_iter()
                 .zip(corners)
                 .map(|((_, value), corner)| (format!("border-{corner}-radius"), value))
@@ -727,7 +783,7 @@ pub fn expand(name: &str, value: &str) -> Vec<(String, String)> {
         "border-width" | "border-style" | "border-color" => {
             let kind = &name["border".len()..];
 
-            four("border", kind)
+            four(&tokens(value), "border", kind)
         }
         "border" => ["top", "right", "bottom", "left"]
             .iter()
@@ -738,7 +794,7 @@ pub fn expand(name: &str, value: &str) -> Vec<(String, String)> {
             let mut style = "none".to_owned();
             let mut color = "currentcolor".to_owned();
 
-            for part in &parts {
+            for part in &tokens(value) {
                 if is_border_style(part) {
                     style = part.clone();
                 } else if is_length(part) || matches!(part.as_str(), "thin" | "medium" | "thick") {
@@ -755,6 +811,7 @@ pub fn expand(name: &str, value: &str) -> Vec<(String, String)> {
             ]
         }
         "background" => {
+            let parts = tokens(value);
             let images: Vec<&str> =
                 parts.iter().filter(|part| paint::is_image(part)).map(String::as_str).collect();
             let gradient = images.iter().any(|image| paint::is_gradient(image));
@@ -816,6 +873,7 @@ pub fn expand(name: &str, value: &str) -> Vec<(String, String)> {
         }
         "font" => font_shorthand(value),
         "flex" => {
+            let parts = tokens(value);
             let (grow, shrink, basis) =
                 match parts.iter().map(String::as_str).collect::<Vec<_>>().as_slice() {
                     ["none"] => ("0", "0", "auto"),
@@ -846,6 +904,7 @@ pub fn expand(name: &str, value: &str) -> Vec<(String, String)> {
             ]
         }
         "gap" | "grid-gap" => {
+            let parts = tokens(value);
             let row = parts.first().cloned().unwrap_or_default();
             let column = parts.get(1).cloned().unwrap_or_else(|| row.clone());
 
@@ -855,7 +914,7 @@ pub fn expand(name: &str, value: &str) -> Vec<(String, String)> {
             }
             vec![("row-gap".into(), row), ("column-gap".into(), column)]
         }
-        "list-style" => parts
+        "list-style" => tokens(value)
             .iter()
             .find(|part| list_marker(part).is_some() || *part == "none")
             .map(|kind| vec![("list-style-type".to_owned(), kind.clone())])
@@ -913,7 +972,9 @@ pub fn expand(name: &str, value: &str) -> Vec<(String, String)> {
         }
         "grid-column-gap" => expand("column-gap", value),
         "grid-row-gap" => vec![("row-gap".into(), value.into())],
-        "place-items" => vec![("align-items".into(), parts.first().cloned().unwrap_or_default())],
+        "place-items" => {
+            vec![("align-items".into(), tokens(value).into_iter().next().unwrap_or_default())]
+        }
         _ => vec![(name.to_owned(), value.to_owned())],
     }
 }
@@ -1391,7 +1452,11 @@ impl Element for Matched<'_> {
     }
 
     fn attribute_matches(&self, name: &str, operator: simplecss::AttributeOperator<'_>) -> bool {
-        self.elements[self.index].attribute(name).is_some_and(|value| operator.matches(value))
+        let element = &self.elements[self.index];
+        if let Some(value) = element.attribute(name) {
+            return operator.matches(value);
+        }
+        crate::selectors::marked(element, name) && operator.matches("")
     }
 
     fn pseudo_class_matches(&self, class: simplecss::PseudoClass<'_>) -> bool {
@@ -1501,28 +1566,83 @@ pub fn cascade(
     sheet: &StyleSheet<'_>,
     origin: u8,
     index: &ElementIndex<'_>,
-    declared: &mut [HashMap<String, Declared>],
+    declared: &mut [crate::css::Shared<Declared>],
     order: &mut usize,
     budget: &mut StyleBudget,
 ) {
+    // Key by identity only while holding the input alive. A rule transforms
+    // each shared declaration map once, even for alternating rows and cells.
+    let mut applied: HashMap<usize, Application> = HashMap::new();
     for rule in &sheet.rules {
+        applied.clear();
         let specificity = rule.selector.specificity();
+
+        // One declaration has one source position regardless of match count.
+        // Even on a hit charge the full logical
+        // expansion to the document's style budget.
+        let start = *order;
+        *order += rule.declarations.len();
 
         for &i in index.candidates(&rule.selector) {
             if !rule.selector.matches(&Matched { index: i, elements: index.elements }) {
                 continue;
             }
-
-            for declaration in &rule.declarations {
-                *order += 1;
-
-                let rank = (declaration.important, origin, specificity, *order);
-                declare(&mut declared[i], declaration.name, declaration.value.trim(), rank, budget);
+            if let Some((_, result, cost)) = applied.get(&declared[i].identity()) {
+                declared[i] = result.clone();
+                budget.charge(*cost);
+            } else {
+                let input = (applied.len() < 256 && Rc::strong_count(&declared[i].0) > 1)
+                    .then(|| declared[i].clone());
+                let remaining = budget.remaining;
+                for (offset, declaration) in rule.declarations.iter().enumerate() {
+                    let rank = (declaration.important, origin, specificity, start + 1 + offset);
+                    declare(
+                        &mut declared[i],
+                        declaration.name,
+                        declaration.value.trim(),
+                        rank,
+                        budget,
+                    );
+                }
+                if let Some(input) = input {
+                    applied.insert(
+                        input.identity(),
+                        (input, declared[i].clone(), remaining - budget.remaining),
+                    );
+                }
             }
-
             if budget.spent() {
                 return;
             }
+        }
+    }
+}
+
+/// Inline declarations on different nodes never compete with each other.
+/// Reuse the result only when both the exact style and its input agree.
+pub fn inline_styles(
+    elements: &[crate::dom::Element],
+    declared: &mut [Shared<Declared>],
+    order: &mut usize,
+    budget: &mut StyleBudget,
+) {
+    let mut seen: HashMap<(usize, &str), Application> = HashMap::new();
+    for (element, map) in elements.iter().zip(declared) {
+        if budget.spent() {
+            break;
+        }
+        let Some(style) = element.attribute("style") else { continue };
+        let key = (map.identity(), style);
+        if let Some((_, result, cost)) = seen.get(&key) {
+            *map = result.clone();
+            budget.charge(*cost);
+            continue;
+        }
+        let input = (seen.len() < 512 && Rc::strong_count(&map.0) > 1).then(|| map.clone());
+        let remaining = budget.remaining;
+        inline(style, map, order, budget);
+        if let Some(input) = input {
+            seen.insert(key, (input, map.clone(), remaining - budget.remaining));
         }
     }
 }
@@ -1547,6 +1667,28 @@ pub fn inline(
 #[cfg(test)]
 mod tests {
     use super::resolve_viewport;
+
+    #[test]
+    fn repeated_inline_styles_share_storage_but_pay_each_charge() {
+        let (elements, _) =
+            crate::dom::parse("<p style='color:red'>a<p style='color:red'>b", 100, false).unwrap();
+        let mut maps = vec![super::Shared::default(); elements.len()];
+        let mut budget = super::StyleBudget::new(10000);
+        let mut single = budget.remaining;
+        super::inline_styles(&elements, &mut maps, &mut 0, &mut budget);
+        let indices: Vec<_> = elements
+            .iter()
+            .enumerate()
+            .filter(|(_, el)| el.attribute("style").is_some())
+            .map(|(i, _)| i)
+            .collect();
+        assert!(std::rc::Rc::ptr_eq(&maps[indices[0]].0, &maps[indices[1]].0));
+        let mut one = super::StyleBudget::new(single);
+        super::inline("color:red", &mut super::Shared::default(), &mut 0, &mut one);
+        single -= one.remaining;
+        assert!(single > 0);
+        assert_eq!(10000 - budget.remaining, 2 * single);
+    }
 
     #[test]
     fn viewport_lengths_are_written_in_points() {

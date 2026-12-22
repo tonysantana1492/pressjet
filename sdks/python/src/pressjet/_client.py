@@ -171,6 +171,8 @@ class DiagnosticCode(StrEnum):
     """The document passes a budget: pages, nodes or image pixels."""
     IGNORED_VALUE = "ignored_value"
     """A keyword style or a color whose value the format does not have; rendering ignores it."""
+    COVERED_GLYPH = "covered_glyph"
+    FULL_FONT_EMBEDDING = "full_font_embedding"
     MISSING_GLYPH = "missing_glyph"
     """Characters no embedded font can draw; they would print as boxes."""
     UNSUPPORTED_SCRIPT = "unsupported_script"
@@ -290,6 +292,9 @@ class Diagnostic:
     """``cramped_lines``: the size of the text, in points."""
     module: float | None = None
     """``barcode_too_small``: the module width as drawn, in millimetres."""
+    glyphs: int | None = None
+    face: str | None = None
+    bytes: int | None = None
 
 
 @dataclass(frozen=True)
@@ -1466,6 +1471,9 @@ def _diagnostic(item: Any) -> Diagnostic:
         characters=[c for c in characters if isinstance(c, str)]
         if isinstance(characters, list)
         else None,
+        glyphs=_optional_int(item.get("glyphs")),
+        face=item.get("face"),
+        bytes=_optional_int(item.get("bytes")),
         count=_optional_int(item.get("count")),
         overflow=(
             {side: float(amount) for side, amount in overflow.items() if _is_number(amount)}

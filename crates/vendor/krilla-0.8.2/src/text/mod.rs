@@ -117,7 +117,15 @@ impl FontContainer {
     }
 
     #[inline]
-    pub(crate) fn add_glyph(&mut self, glyph: ColoredGlyph) -> (FontIdentifier, PDFGlyph) {
+    pub(crate) fn add_glyph(&mut self, glyph: ColoredGlyph, source: &str) -> (FontIdentifier, PDFGlyph) {
+        let (font, code) = self.add_outline(glyph);
+        match code {
+            PDFGlyph::Cid(primary) => (font, PDFGlyph::Cid(self.cid_font.assign_source(primary, source))),
+            _ => (font, code),
+        }
+    }
+
+    fn add_outline(&mut self, glyph: ColoredGlyph) -> (FontIdentifier, PDFGlyph) {
         if let Some(e) = self
             .cid_cache
             .get(&glyph.glyph_id.to_u32())
@@ -149,7 +157,7 @@ pub(crate) trait PdfFont {
         text: String,
         location: Option<crate::surface::Location>,
     );
-    fn get_gid(&self, glyph: ColoredGlyph) -> Option<PDFGlyph>;
+    fn get_gid(&self, glyph: ColoredGlyph, _source: &str) -> Option<PDFGlyph>;
     fn force_fill(&self) -> bool;
 }
 
@@ -183,7 +191,7 @@ impl PdfFont for Type3Font {
         }
     }
 
-    fn get_gid(&self, glyph: ColoredGlyph) -> Option<PDFGlyph> {
+    fn get_gid(&self, glyph: ColoredGlyph, _source: &str) -> Option<PDFGlyph> {
         self.get_gid(&glyph.to_owned()).map(PDFGlyph::Type3)
     }
 
@@ -222,8 +230,9 @@ impl PdfFont for CIDFont {
         }
     }
 
-    fn get_gid(&self, glyph: ColoredGlyph) -> Option<PDFGlyph> {
-        self.get_cid(glyph.glyph_id).map(PDFGlyph::Cid)
+    fn get_gid(&self, glyph: ColoredGlyph, _source: &str) -> Option<PDFGlyph> {
+        let primary = self.get_cid(glyph.glyph_id)?;
+        Some(PDFGlyph::Cid(self.source_cid(primary, _source).unwrap_or(primary)))
     }
 
     fn force_fill(&self) -> bool {

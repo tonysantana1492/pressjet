@@ -1,0 +1,45 @@
+import assert from "node:assert/strict";
+import { ReactorIO } from "../reactor-io.js";
+
+const host = new ReactorIO();
+const memory = new WebAssembly.Memory({initial:2});
+host.initialize({exports:{memory,_initialize(){}}});
+const io = host.wasiImport;
+const view = new DataView(memory.buffer);
+function vector(at, offset, size) {
+  view.setUint32(at,offset,true);
+  view.setUint32(at+4,size,true);
+}
+host.attach([Uint8Array.of(1,2), new Uint8Array(0), Uint8Array.of(3,4,5)]);
+vector(0,32,3);
+vector(8,48,5);
+assert.equal(io.fd_read(0,0,2,16),0);
+assert.equal(view.getUint32(16,true),5);
+assert.deepEqual([...new Uint8Array(memory.buffer,32,3)],[1,2,3]);
+assert.deepEqual([...new Uint8Array(memory.buffer,48,2)],[4,5]);
+assert.equal(io.fd_read(0,0,2,16),0);
+assert.equal(view.getUint32(16,true),0);
+assert.equal(io.fd_read(1,0,2,16),8);
+assert.equal(io.fd_write(0,0,2,16),8);
+vector(8,48,2);
+assert.equal(io.fd_write(1,0,2,16),0);
+assert.equal(view.getUint32(16,true),5);
+assert.equal(io.fd_write(2,8,1,16),0);
+memory.grow(1);
+new Uint8Array(memory.buffer,32,3).fill(9);
+assert.equal(io.fd_write(1,0,1,16),0);
+assert.deepEqual([...host.stdout],[1,2,3,4,5,9,9,9]);
+assert.deepEqual([...host.stderr],[4,5]);
+host.detach();
+host.attach(Uint8Array.of(7));
+assert.equal(host.stdout.length,0);
+assert.equal(host.stderr.length,0);
+assert.equal(io.fd_read(0,0,1,16),0);
+assert.equal(new Uint8Array(memory.buffer)[32],7);
+assert.equal(io.random_get(64,70000),0);
+assert.ok(new Uint8Array(memory.buffer,65600,4464).some(x=>x));
+assert.equal(io.clock_time_get(0,0n,32),0);
+assert.ok(new DataView(memory.buffer).getBigUint64(32,true)>0n);
+assert.throws(()=>io.proc_exit(1));
+host.detach();
+console.log("Reactor input, output, errors, memory growth and reuse OK");

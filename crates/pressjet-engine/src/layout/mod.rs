@@ -431,6 +431,18 @@ pub fn generate_checked_html(
     assets: &ImageAssets,
     settings: &PrintSettings,
 ) -> Result<(Vec<u8>, bool), String> {
+    let (pdf, errors) = generate_checked_html_output(layout, fonts, limits, assets, settings)?;
+    Ok((pdf.into_bytes()?, errors))
+}
+
+/// Preserve deferred image segments for workers that can write the PDF directly.
+pub fn generate_checked_html_output(
+    layout: Option<Value>,
+    fonts: Option<Value>,
+    limits: &Limits,
+    assets: &ImageAssets,
+    settings: &PrintSettings,
+) -> Result<(crate::Output, bool), String> {
     crate::fonts::with_owned_request_fonts(fonts, move || {
         let mut errors = false;
         let pdf = generate_output(
@@ -439,7 +451,7 @@ pub fn generate_checked_html(
             Some(assets),
             Some((settings, &mut errors)),
         )?;
-        Ok((pdf.into_bytes()?, errors))
+        Ok((pdf, errors))
     })
 }
 
@@ -556,6 +568,7 @@ fn generate_output(
         } else {
             lay_out(pages, limits)?
         };
+        drop(pointers);
         paint_document(document, &laid, limits)
     })?;
 
@@ -1199,6 +1212,49 @@ mod tests {
     /// Like a browser's automatic table layout, a column is never narrower than its longest
     /// word, however long the text in the next column is.
     #[test]
+    fn table_backgrounds_are_below_overflowing_text() {
+        let source = include_str!("../../../../bench/fidelity/browser/table-visible-overflow.html");
+        let request = json!({"version":1,"html":source});
+        let compiled =
+            pressjet_html::compile(request.as_object().unwrap(), &crate::font_families()).unwrap();
+        let layout = &compiled.body["layout"];
+        let pdf = generate(Some(layout), None, &LIMITS).unwrap();
+        let preview = crate::preview_pdf_pages(&pdf, 1, 1, 1.0, &LIMITS).unwrap();
+        let image = image::load_from_memory(&preview.pages[0].png).unwrap().to_rgb8();
+        assert!(
+            (80..120).any(|x| (16..44).any(|y| image.get_pixel(x, y).0[0] < 100)),
+            "ink in adjacent cell"
+        );
+        let report = super::check::check_layout(Some(layout), None, &LIMITS);
+        assert!(report["ok"] == true, "{report}");
+    }
+
+    #[test]
+    fn opaque_fill_over_text_is_a_layout_error() {
+        for (opacity, ok) in [(1., false), (0.4, true)] {
+            let layout = document(vec![
+                node("text", json!({}), vec![json!("Covered")]),
+                node(
+                    "view",
+                    json!({"style":{"position":"absolute","left":0,"top":0,"width":200,"height":90,"backgroundColor":"white","opacity":opacity}}),
+                    vec![],
+                ),
+            ]);
+            let report = super::check::check_layout(Some(&layout), None, &LIMITS);
+            assert_eq!(report["ok"], ok, "{report}");
+            assert_eq!(
+                report["diagnostics"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .any(|d| d["code"] == "covered_glyph"),
+                !ok,
+                "{report}"
+            );
+        }
+    }
+
+    #[test]
     fn html_table_columns_keep_their_longest_word_whole() {
         let long = "Consulting services for the migration of the billing platform, including \
                     data review and the final acceptance tests agreed with the customer";
@@ -1356,6 +1412,39 @@ mod tests {
             );
             assert!(!points.is_empty() && points.into_iter().all(inside), "{key}");
         }
+    }
+
+    #[test]
+    fn full_font_embedding_keeps_program_and_maps_original_glyphs() {
+        use base64::Engine;
+        let mut bytes = include_bytes!("../../fonts/Archivo_400Regular.ttf").to_vec();
+        let record = bytes[12..].as_chunks::<16>().0.iter().find(|r| &r[..4] == b"OS/2").unwrap();
+        let at = u32::from_be_bytes(record[8..12].try_into().unwrap()) as usize;
+        bytes[at + 8..at + 10].copy_from_slice(&0x104u16.to_be_bytes());
+        let fonts = json!([{"family":"Brand","src":base64::engine::general_purpose::STANDARD.encode(&bytes)}]);
+        let layout = document(vec![node(
+            "text",
+            json!({"style":{"fontFamily":"Brand"}}),
+            vec![json!("Zebra")],
+        )]);
+        let report = super::check::check_layout(Some(&layout), Some(&fonts), &LIMITS);
+        assert_eq!(report["diagnostics"][0]["code"], "full_font_embedding", "{report}");
+        let pdf = generate(Some(&layout), Some(&fonts), &LIMITS).unwrap();
+        let doc = lopdf::Document::load_mem(&pdf).unwrap();
+        assert!(
+            doc.objects.values().filter_map(|o| o.as_stream().ok()).any(|s| s
+                .decompressed_content()
+                .ok()
+                .as_ref()
+                == Some(&bytes))
+        );
+        assert!(
+            doc.objects
+                .values()
+                .filter_map(|o| o.as_dict().ok())
+                .any(|d| d.get(b"CIDToGIDMap").is_ok_and(|m| m.as_reference().is_ok()))
+        );
+        assert!(doc.extract_text(&[1]).unwrap().contains("Zebra"));
     }
 
     #[test]
@@ -1617,6 +1706,14 @@ mod tests {
     /// The text lopdf extracts from page 1.
     fn page_text(pdf: &[u8]) -> String {
         lopdf::Document::load_mem(pdf).expect("a readable PDF").extract_text(&[1]).expect("text")
+    }
+
+    #[test]
+    fn to_unicode_distinguishes_same_outline_different_source() {
+        let source = "BASC™-3 TM © office fi ﬁ é e\u{301} é";
+        let layout = document(vec![node("text", json!({}), vec![json!(source)])]);
+        let pdf = generate(Some(&layout), None, &LIMITS).unwrap();
+        assert_eq!(page_text(&pdf).trim(), source);
     }
 
     #[test]

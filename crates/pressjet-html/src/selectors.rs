@@ -620,6 +620,7 @@ pub fn mark_has(elements: &mut [Element], has: &[Has], budget: &mut StyleBudget)
                 }
             }
         }
+        const { assert!(MAXIMUM_MARKERS <= u64::BITS as usize) };
         let name = format!("data-pj-has{index}");
         for (element, matched) in elements.iter_mut().zip(found) {
             if matched {
@@ -627,7 +628,7 @@ pub fn mark_has(elements: &mut [Element], has: &[Has], budget: &mut StyleBudget)
                     return;
                 }
                 budget.charge(PROPERTY_COST + name.len());
-                element.attributes.push((name.clone(), String::new()));
+                element.predicates |= 1u64 << index;
             }
         }
     }
@@ -636,6 +637,34 @@ pub fn mark_has(elements: &mut [Element], has: &[Has], budget: &mut StyleBudget)
 /// The markers `:empty` and `:not(:empty)` are rewritten to.
 pub const EMPTY: &str = "data-pj-empty";
 pub const FILLED: &str = "data-pj-filled";
+
+const STRUCTURE: [&str; 6] = [
+    "data-pj-last",
+    "data-pj-only",
+    "data-pj-first-of-type",
+    "data-pj-last-of-type",
+    EMPTY,
+    FILLED,
+];
+
+/// Structural rules can match every node. Keep their synthetic attributes in
+/// fixed bitsets so a new selector does not allocate strings on each element.
+pub fn marked(element: &Element, name: &str) -> bool {
+    let Some(suffix) = name.strip_prefix("data-pj-") else { return false };
+    if let Some(i) = STRUCTURE.iter().position(|key| *key == name) {
+        return element.structure & (1 << i) != 0;
+    }
+    let (bits, index) = if let Some(i) = suffix.strip_prefix("has") {
+        (element.predicates, i)
+    } else if let Some(i) = suffix.strip_prefix("not-class-") {
+        (element.excluded, i)
+    } else if let Some(i) = suffix.strip_prefix('n') {
+        (element.nth, i)
+    } else {
+        return false;
+    };
+    index.parse::<u32>().ok().and_then(|i| 1u64.checked_shl(i)).is_some_and(|mask| bits & mask != 0)
+}
 
 /// Marks each element as empty, with no element or text in it, not even a space, or as filled.
 /// Called only when a rule asks, since every element takes a marker.
@@ -646,7 +675,7 @@ pub fn mark_empty(elements: &mut [Element], budget: &mut StyleBudget) {
         }
         let name = if element.children.is_empty() { EMPTY } else { FILLED };
         budget.charge(PROPERTY_COST + name.len());
-        element.attributes.push((name.to_owned(), String::new()));
+        element.structure |= if name == EMPTY { 16 } else { 32 };
     }
 }
 
@@ -657,6 +686,7 @@ pub fn mark(
     budget: &mut StyleBudget,
 ) {
     for (index, class) in excluded_classes.iter().enumerate() {
+        let name = format!("data-pj-not-class-{index}");
         for element in elements.iter_mut().filter(|element| !element.name.is_empty()) {
             if budget.spent() {
                 return;
@@ -665,10 +695,8 @@ pub fn mark(
                 .attribute("class")
                 .is_some_and(|classes| classes.split(' ').any(|known| known == class));
             if !has_class {
-                let name = format!("data-pj-not-class-{index}");
-
                 budget.charge(PROPERTY_COST + name.len());
-                element.attributes.push((name, String::new()));
+                element.excluded |= 1u64 << index;
             }
         }
     }
@@ -721,22 +749,16 @@ pub fn mark(
 
             let type_position = seen[number];
             let type_count = totals[number];
-            let mut added = Vec::new();
-
-            if position == count {
-                added.push("data-pj-last".to_owned());
-            }
-
-            if count == 1 {
-                added.push("data-pj-only".to_owned());
-            }
-
-            if type_position == 1 {
-                added.push("data-pj-first-of-type".to_owned());
-            }
-
-            if type_position == type_count {
-                added.push("data-pj-last-of-type".to_owned());
+            let mut cost = 0;
+            for (i, matched) in
+                [position == count, count == 1, type_position == 1, type_position == type_count]
+                    .into_iter()
+                    .enumerate()
+            {
+                if matched {
+                    elements[child].structure |= 1 << i;
+                    cost += PROPERTY_COST + STRUCTURE[i].len();
+                }
             }
 
             for (index, nth) in nths.iter().enumerate() {
@@ -748,15 +770,15 @@ pub fn mark(
                 };
 
                 if matches(nth.a, nth.b, place) != nth.negated {
-                    added.push(format!("data-pj-n{index}"));
+                    elements[child].nth |= 1u64 << index;
+                    cost += PROPERTY_COST + "data-pj-n".len() + 1 + usize::from(index >= 10);
                 }
             }
 
-            budget.charge(added.iter().map(|name| PROPERTY_COST + name.len()).sum());
+            budget.charge(cost);
             if budget.spent() {
                 return;
             }
-            elements[child].attributes.extend(added.into_iter().map(|name| (name, String::new())));
         }
     }
 }
@@ -837,6 +859,19 @@ mod tests {
     use crate::dom::{MAXIMUM_ELEMENTS, parse};
 
     #[test]
+    fn all_predicates_fit_without_adding_dom_attributes() {
+        let (mut elements, _) = parse("<p title='alpha'>text</p>", 100, false).unwrap();
+        let i = elements.iter().position(|e| e.attribute("title").is_some()).unwrap();
+        let rules: Vec<_> =
+            (0..64).map(|_| super::Has::Attribute("title".into(), '^', "a".into())).collect();
+        super::mark_has(&mut elements, &rules, &mut super::StyleBudget::new(1000000));
+        assert_eq!(elements[i].predicates, u64::MAX);
+        assert!(elements[i].attribute("data-pj-has63").is_none());
+        assert!(crate::css::matching("[data-pj-has63]", &elements).unwrap()[i]);
+        assert!(!crate::css::matching("[data-pj-has64]", &elements).unwrap()[i]);
+    }
+
+    #[test]
     fn marking_matches_the_quadratic_implementation() {
         let tags = ["p", "span", "b", "div", "p", "li", "span", "p"];
         let siblings: String = (0..2_000)
@@ -868,7 +903,18 @@ mod tests {
 
         assert!(linear.len() > 6_000);
         for (linear, quadratic) in linear.iter().zip(&quadratic) {
-            assert_eq!(linear.attributes, quadratic.attributes, "<{}>", linear.name);
+            let attrs = &quadratic.attributes;
+            assert_eq!(linear.attributes, attrs[..linear.attributes.len()]);
+            let extra = &attrs[linear.attributes.len()..];
+            assert_eq!(
+                extra.len(),
+                (linear.nth.count_ones()
+                    + linear.structure.count_ones()
+                    + linear.excluded.count_ones()) as usize
+            );
+            for (key, _) in extra {
+                assert!(super::marked(linear, key), "{key} on {}", linear.name);
+            }
         }
     }
 }
