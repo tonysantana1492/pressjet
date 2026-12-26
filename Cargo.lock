@@ -2596,6 +2596,7 @@ dependencies = [
  "sha2",
  "simplecss",
  "skrifa 0.50.0",
+ "subsetter",
  "taffy",
  "time",
  "unicode-bidi",

@@ -825,6 +825,42 @@ func TestSignSendsPAdESOptions(t *testing.T) {
 	}
 }
 
+func TestEditAndReadText(t *testing.T) {
+	var paths []string
+	var bodies []map[string]any
+	client := testClient(t, func(w http.ResponseWriter, r *http.Request) {
+		paths = append(paths, r.URL.Path)
+		var body map[string]any
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		bodies = append(bodies, body)
+		if r.URL.Path == "/v1/read-text" {
+			w.Header().Set("content-type", "application/json")
+			_, _ = w.Write([]byte(`{"version":1,"pages":[{"page":2,"width":612,"height":792,"unreadableText":false,"blocks":[{"index":0,"text":"Draft","align":"left","editable":true,"font":{"name":"Helvetica","size":12,"bold":false,"italic":false},"lines":[{"text":"Draft","x":72,"y":80,"width":27,"height":12}],"x":72,"y":80,"width":27,"height":12}]}]}`))
+			return
+		}
+		_, _ = w.Write([]byte("%PDF"))
+	})
+	block := 0
+	edits := []TextEdit{{Page: 2, Find: "Draft", Replace: "", Block: &block}}
+	if _, err := client.EditText(context.Background(), []byte("%PDF"), edits,
+		&EditTextOptions{SubstituteMissingGlyphs: true}); err != nil {
+		t.Fatal(err)
+	}
+	edit := bodies[0]["edits"].([]any)[0].(map[string]any)
+	if paths[0] != "/v1/edit-text" || bodies[0]["onMissingGlyph"] != "substitute" ||
+		edit["replace"] != "" || edit["block"] != 0.0 || len(edit) != 4 {
+		t.Fatalf("unexpected edit request %s %+v", paths[0], bodies[0])
+	}
+	pages, err := client.ReadText(context.Background(), []byte("%PDF"), 2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(pages) != 1 || pages[0].Blocks[0].X != 72 || pages[0].Blocks[0].Lines[0].Text != "Draft" ||
+		bodies[1]["options"].(map[string]any)["pages"].([]any)[0] != 2.0 {
+		t.Fatalf("unexpected text %+v", pages)
+	}
+}
+
 func TestValidateSignaturesAndEncrypt(t *testing.T) {
 	var paths []string
 	var bodies []map[string]any

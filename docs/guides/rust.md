@@ -43,7 +43,7 @@ same `RedactionOptions` set the time budget (`with_maximum_millis`, default 30 0
 process, where its static bounds are best effort and do not model every rendering cost: redact
 untrusted PDFs with `pressjet redact`, which isolates each one in a limited child process, or in a
 subprocess you limit yourself.
-`overlay` draws layout nodes such as images and text on an unsigned PDF. `sign` uses a caller-supplied identity and ISO 8601 time. Use typed errors to distinguish invalid
+`overlay` draws layout nodes such as images and text on an unsigned PDF. `edit_text` changes text the PDF already shows and `read_text` lists its text blocks: see [Edit text](../edit-text.md). `sign` uses a caller-supplied identity and ISO 8601 time. Use typed errors to distinguish invalid
 documents, operation failures, and budget limits. See the runnable [in-memory example](../../crates/pressjet/examples/in-memory.rs)
 and the [redaction guide](redaction.md).
 

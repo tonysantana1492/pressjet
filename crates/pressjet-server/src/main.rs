@@ -99,7 +99,8 @@ Usage:
   pressjet render <file> [options]  Render a document on this machine and report layout problems
       -o, --output <file>           Where to write the result (default: standard output)
       --operation <name>            generate (default), preview, draw, merge, overlay, rasterize,
-                                    check, encrypt or validate-signatures
+                                    check, encrypt, validate-signatures,
+                                    edit-text or read-text
       --png <prefix>                Also write the pages as <prefix>-<page>.png, to look at them
       --scale <number>              Size of those images; 1 is 72 pixels per inch (default 1)
       --pages <list>                The pages to write as images, such as 1,3-5 (default: all)

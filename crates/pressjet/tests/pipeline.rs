@@ -174,6 +174,23 @@ fn an_overlaid_pdf_can_be_signed_and_then_refuses_more_overlays() {
 }
 
 #[test]
+fn text_of_a_pdf_is_read_and_changed() {
+    let renderer = Renderer::default();
+    let html = r#"<!doctype html><html lang="en"><title>Memo</title><p>Draft 12</p></html>"#;
+    let pdf = renderer.render_html(Html { html, ..Html::default() }).unwrap().pdf;
+    let text = |pdf: &[u8]| {
+        renderer.read_text(pdf, &[1]).unwrap()["pages"][0]["blocks"][0]["text"].clone()
+    };
+    let edits = json!([{ "page": 1, "find": "12", "replace": "34" }]);
+    assert_eq!(text(&pdf), "Draft 12");
+    assert!(matches!(
+        renderer.edit_text(&pdf, &edits, false),
+        Err(Error::Engine { operation: Operation::Text, .. })
+    ));
+    assert_eq!(text(&renderer.edit_text(&pdf, &edits, true).unwrap()), "Draft 34");
+}
+
+#[test]
 fn a_whole_agreement_runs_in_process() {
     use pressjet::signing::{
         self, Action, ClientFacts, DecisionImages, DecisionInput, EffectKind, FieldInput, Instant,

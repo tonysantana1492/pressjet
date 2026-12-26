@@ -198,7 +198,7 @@ raw samples for its tested workloads. The agent studies cover tokens, wall time 
 
 <!-- BEGIN GENERATED FEATURES -->
 
-PressJet has 58 capabilities in 9 areas. [Everything PressJet does](docs/features.md) describes each one.
+PressJet has 59 capabilities in 9 areas. [Everything PressJet does](docs/features.md) describes each one.
 
 - **Generate documents**
   - [Native JSON documents, Flexbox and pagination](docs/document-format.md)
@@ -221,6 +221,7 @@ PressJet has 58 capabilities in 9 areas. [Everything PressJet does](docs/feature
 - **PDF operations**
   - [Merge PDFs](docs/api/operations.md#merge-pdfs)
   - [Stamps, watermarks and overlays on existing PDFs](docs/api/operations.md#paint-marks-over-pdf-pages)
+  - [Text editing in existing PDFs](docs/edit-text.md)
   - [Rasterize PDFs and preview pages](docs/api/operations.md#rasterize-an-existing-pdf)
   - [Fillable PDF forms (AcroForm)](docs/guides/forms.md)
   - [Permanent redaction](docs/guides/redaction.md)

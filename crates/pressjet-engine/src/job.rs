@@ -8,6 +8,7 @@ use serde_json::Value;
 
 use crate::error::Error;
 use crate::flow::draw_flow;
+use crate::fonts::with_request_fonts;
 use crate::images::ImageAssets;
 use crate::images::decode_base64;
 use crate::inspect::{InspectOptions, Inspected};
@@ -18,8 +19,9 @@ use crate::operation::Operation;
 use crate::overlay::overlay_pdf;
 use crate::raster::rasterize;
 use crate::sign::{Signer, sign_pdf};
+use crate::text_edit::{edit_text, read_text};
 
-const REQUEST_KEYS: [&str; 18] = [
+const REQUEST_KEYS: [&str; 20] = [
     "version",
     "layout",
     "fonts",
@@ -38,6 +40,8 @@ const REQUEST_KEYS: [&str; 18] = [
     "trustAnchors",
     "validationTime",
     "revocation",
+    "edits",
+    "onMissingGlyph",
 ];
 
 const PROTOCOL_VERSION: f64 = 1.0;
@@ -250,6 +254,17 @@ fn render(
             overlay_pdf(&pdf, fields.get("marks"), limits, |layout| {
                 generate(Some(layout), fields.get("fonts"), limits)
             })
+        }
+        Operation::EditText => {
+            let pdf = decode_base64(fields.get("pdf"))?;
+            with_request_fonts(fields.get("fonts"), || {
+                edit_text(&pdf, fields.get("edits"), fields.get("onMissingGlyph"), limits)
+            })
+        }
+        Operation::ReadText => {
+            let pdf = decode_base64(fields.get("pdf"))?;
+            let text = read_text(&pdf, fields.get("options"), limits)?;
+            Ok(text.to_string().into_bytes())
         }
         Operation::Sign => {
             let signing = signer.ok_or("No signing certificate")?;

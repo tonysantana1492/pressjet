@@ -649,6 +649,34 @@
       "docs": "api/operations.md#paint-marks-over-pdf-pages"
     },
     {
+      "id": "edit-text",
+      "name": "Text editing in existing PDFs",
+      "surfaces": [
+        "HTTP",
+        "HTTP SDKs",
+        "CLI",
+        "Rust"
+      ],
+      "published": {},
+      "source": [
+        "crates/pressjet-engine/src/text_edit.rs",
+        "crates/pressjet-engine/src/text_edit/flow.rs",
+        "crates/pressjet/src/lib.rs"
+      ],
+      "checks": [
+        "crates/pressjet-engine/src/text_edit/tests.rs",
+        "crates/pressjet-server/tests/service.rs"
+      ],
+      "notes": "Unsigned, unencrypted PDFs. Not a redaction. No scripts that need shaping in the new text.",
+      "openapi": [
+        "/v1/edit-text",
+        "/v1/read-text"
+      ],
+      "group": "PDF operations",
+      "description": "Change words, names and amounts in a PDF you already have: the new text keeps the font and color, and the line and paragraph around it move to fit.",
+      "docs": "edit-text.md"
+    },
+    {
       "id": "rasterize",
       "name": "Rasterize PDFs and preview pages",
       "surfaces": [

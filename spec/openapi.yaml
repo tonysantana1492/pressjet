@@ -436,6 +436,92 @@ paths:
             application/pdf:
               schema: { type: string, format: binary }
         default: { $ref: "#/components/responses/Problem" }
+  /v1/edit-text:
+    post:
+      operationId: editText
+      summary: Change text that an unsigned PDF already shows
+      description: |
+        Finds each `find` text on its page and puts `replace` in its place, in the font, size and
+        color of the text it replaces. What follows it on the line moves; in a paragraph, words
+        move to other lines. Right-aligned and centered text stays aligned. The rest of the page
+        keeps its content, and the replaced text is no longer in its content streams.
+
+        The request fails with 422 `invalid_document` instead of guessing: when the text is not on
+        the page, when it is there more than once and the edit does not choose, when the new text
+        does not fit, when the PDF's font lacks a character and `onMissingGlyph` is `error`, when
+        the text is the invisible layer of a scan, and for signed and encrypted PDFs. The reason
+        ends with a pointer such as `/edits/0`. Use `/v1/read-text` to see the text first.
+
+        This is not a redaction: images, annotations, form values, bookmarks and metadata that
+        repeat the text are kept.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [version, pdf, edits]
+              properties:
+                version: { $ref: "#/components/schemas/Version" }
+                pdf: { $ref: "#/components/schemas/Base64" }
+                edits:
+                  type: array
+                  minItems: 1
+                  maxItems: 256
+                  description: Applied in order, each to the result of the ones before it.
+                  items: { $ref: "#/components/schemas/TextEdit" }
+                onMissingGlyph:
+                  type: string
+                  enum: [error, substitute]
+                  default: error
+                  description: >-
+                    What to do when the PDF's own font lacks a character of the new text, as subset
+                    fonts often do: fail, or set the whole word in the same family from `fonts` or
+                    the server's fonts, or else in a similar built-in one.
+                fonts: { $ref: "#/components/schemas/Fonts" }
+      responses:
+        "200":
+          description: The PDF with its text changed.
+          content:
+            application/pdf:
+              schema: { type: string, format: binary }
+        default: { $ref: "#/components/responses/Problem" }
+  /v1/read-text:
+    post:
+      operationId: readText
+      summary: Read the text blocks of a PDF with their place and font
+      description: >-
+        Lists the lines and paragraphs of each page as `/v1/edit-text` finds them. A PDF stores
+        drawn glyphs, so blocks are worked out from where the glyphs stand. Text that exists only
+        as pixels in an image is not read.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [version, pdf]
+              properties:
+                version: { $ref: "#/components/schemas/Version" }
+                pdf: { $ref: "#/components/schemas/Base64" }
+                options:
+                  type: object
+                  additionalProperties: false
+                  properties:
+                    pages:
+                      type: array
+                      minItems: 1
+                      description: Page numbers from 1. Every page when absent.
+                      items: { type: integer, minimum: 1 }
+      responses:
+        "200":
+          description: The text of the pages.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/PdfText" }
+        default: { $ref: "#/components/responses/Problem" }
   /v1/rasterize:
     post:
       operationId: rasterize
@@ -1796,6 +1882,79 @@ components:
       description: Echoes a safe caller-provided id, or a new one. Present on every answer.
       schema: { type: string }
   schemas:
+    TextEdit:
+      type: object
+      additionalProperties: false
+      required: [page, find, replace]
+      properties:
+        page: { type: integer, minimum: 1, description: The page number. }
+        find:
+          type: string
+          minLength: 1
+          description: >-
+            The text to replace, as `/v1/read-text` returns it. Case matters, and any run of spaces
+            or a line end inside a paragraph is one space. At most 2,000 bytes.
+        replace: { type: string, description: "The new text, without line breaks. Empty removes the old text. At most 10,000 bytes." }
+        occurrence: { type: integer, minimum: 1, description: "Which of several matches to replace, from the top of the page. Not with `all`." }
+        all: { type: boolean, default: false, description: Replace every match on the page. }
+        block: { type: integer, minimum: 0, description: "Look only in this block, by the `index` that `/v1/read-text` gives it." }
+        align:
+          type: string
+          enum: [auto, left, right, center]
+          default: auto
+          description: Which side of the text stays in place. `auto` follows the lines around it.
+    PdfText:
+      type: object
+      required: [version, pages]
+      properties:
+        version: { const: 1 }
+        pages:
+          type: array
+          items:
+            type: object
+            required: [page, width, height, unreadableText, blocks]
+            properties:
+              page: { type: integer }
+              width: { type: number, description: "Points, of the page as shown." }
+              height: { type: number }
+              unreadableText: { type: boolean, description: Some text uses a font whose codes or widths cannot be read. It is missing here and cannot be edited. }
+              blocks:
+                type: array
+                items: { $ref: "#/components/schemas/PdfTextBlock" }
+    PdfTextBlock:
+      type: object
+      description: A line or paragraph. Boxes are in points from the top left corner of the page as shown.
+      required: [index, text, align, editable, font, lines, x, y, width, height]
+      properties:
+        index: { type: integer, description: "Its number on the page, for `block`." }
+        text: { type: string }
+        align: { type: string, enum: [left, right, center, justify] }
+        editable: { type: boolean }
+        reason: { type: string, enum: [hidden, clipped, font], description: "Why it cannot be edited: invisible text, text outside the visible area, or a line that depends on a font that cannot be measured." }
+        font:
+          type: object
+          description: The font of the block's longest line.
+          required: [name, size, bold, italic]
+          properties:
+            name: { type: string }
+            size: { type: number }
+            bold: { type: boolean }
+            italic: { type: boolean }
+        lines:
+          type: array
+          items:
+            type: object
+            required: [text, x, y, width, height]
+            properties:
+              text: { type: string }
+              x: { type: number }
+              y: { type: number }
+              width: { type: number }
+              height: { type: number }
+        x: { type: number }
+        y: { type: number }
+        width: { type: number }
+        height: { type: number }
     PrintLength:
       oneOf:
         - { type: number, minimum: 0 }
@@ -2050,7 +2209,7 @@ components:
         protocolVersion: { type: integer }
         operations:
           type: array
-          items: { type: string, enum: [generate, draw, merge, overlay, preview, rasterize, sign, signing, html, check, verify, template-render, validate-signatures, encrypt] }
+          items: { type: string, enum: [generate, draw, merge, overlay, preview, rasterize, sign, signing, html, check, verify, template-render, validate-signatures, encrypt, edit-text, read-text] }
         fonts: { type: array, items: { type: string } }
         verificationKey:
           type: [string, "null"]

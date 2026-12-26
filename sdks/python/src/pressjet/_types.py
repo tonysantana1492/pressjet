@@ -733,6 +733,27 @@ class OverlayMark(_OverlayBox, total=False):
     y: float
 
 
+class _TextEdit(TypedDict):
+    page: int
+    find: str
+    replace: str
+
+
+class TextEdit(_TextEdit, total=False):
+    """One change of ``edit_text``: ``find`` becomes ``replace`` on a page, numbered from 1.
+
+    ``find`` is text as ``read_text`` returns it, and case matters. When it is on the page more
+    than once, choose with ``occurrence`` (from 1 at the top), ``all`` or ``block``, the ``index``
+    of a block. ``align`` is the side of the text that stays in place; ``"auto"`` follows the
+    lines around it.
+    """
+
+    occurrence: int
+    all: bool
+    block: int
+    align: Literal["auto", "left", "right", "center"]
+
+
 SignatureLevel = Literal["B-B", "B-T", "B-LT", "B-LTA"]
 """A PAdES baseline level (ETSI EN 319 142-1). Above ``B-B`` the server needs a time-stamp
 authority (``PRESSJET_TSA_URL``)."""

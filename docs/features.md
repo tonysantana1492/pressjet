@@ -7,7 +7,7 @@ multi-signer electronic signature workflows. It runs as a CLI, an HTTP server yo
 a Rust library, or WebAssembly in the browser and at the edge, with SDKs for TypeScript,
 Python, Go, PHP and Rust and an MCP server for AI agents. It is free to self-host.
 
-This page lists all 58 capabilities, each with the guide that explains it. The
+This page lists all 59 capabilities, each with the guide that explains it. The
 [capability matrix](capabilities.md) shows the interfaces that expose each one, and the
 [machine-readable catalog](capabilities.json) has the same list for programs.
 
@@ -37,6 +37,7 @@ This page lists all 58 capabilities, each with the guide that explains it. The
 
 - **[Merge PDFs](api/operations.md#merge-pdfs)**. Combine PDFs in order into one document, keeping tagged structure for accessible inputs and adding one bookmark per input.
 - **[Stamps, watermarks and overlays on existing PDFs](api/operations.md#paint-marks-over-pdf-pages)**. Paint text, images, vector marks and barcodes over selected pages of an existing PDF (paid stamps, signature images, watermarks) without re-rendering it.
+- **[Text editing in existing PDFs](edit-text.md)**. Change words, names and amounts in a PDF you already have: the new text keeps the font and color, and the line and paragraph around it move to fit.
 - **[Rasterize PDFs and preview pages](api/operations.md#rasterize-an-existing-pdf)**. Render pages of any PDF, or of a document before it is written, to PNG images at a chosen scale.
 - **[Fillable PDF forms (AcroForm)](guides/forms.md)**. Create text fields, checkboxes, radio buttons, dropdowns and signature fields from JSON or HTML; in Rust, fill, export and flatten an existing form's values.
 - **[Permanent redaction](guides/redaction.md)**. Plan, preview and apply redaction of selected regions or text so the removed content is gone from the file, with batch runs and review reasons.

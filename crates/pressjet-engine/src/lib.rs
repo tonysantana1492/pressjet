@@ -51,6 +51,7 @@ mod sign;
 mod signing_flow;
 mod stamp;
 mod template;
+mod text_edit;
 mod verification;
 
 pub use acroform::{FormError, export_form_values, fill_and_flatten_form, import_form_values};
@@ -93,6 +94,7 @@ pub use sign::{ApprovalChain, Identity, Signer, requested_level, sign_pdf, stamp
 pub use signing_flow::MAX_CLOUD_PDF_BYTES;
 pub use stamp::StampError;
 pub use template::{expand_template, template_text_fields, validate_template};
+pub use text_edit::{edit_text, edit_text_with_fonts, read_text};
 
 /// Checks a small uploaded PNG before it can be served as signing artwork.
 pub fn validate_signing_png(bytes: &[u8]) -> Result<(), StampError> {

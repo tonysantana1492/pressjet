@@ -55,6 +55,8 @@ Every method takes a `context.Context` first.
 | `Draw(ctx, flow, appendPDFs...)` | PDF bytes |
 | `Merge(ctx, pdfs...)` | PDF bytes |
 | `Overlay(ctx, pdf, marks, ...CallOption)` | PDF bytes with each `OverlayMark` painted over its pages |
+| `EditText(ctx, pdf, edits, *EditTextOptions, ...CallOption)` | PDF bytes with text it shows changed, in the font and color it had. See [Edit text](https://pressjet.dev/docs/edit-text/) |
+| `ReadText(ctx, pdf, pages...)` | `[]TextPage`, each page's text blocks with their place and font |
 | `Rasterize(ctx, data, *RasterOptions)` | `*RasterResult{TotalPages, Pages}` |
 | `Sign(ctx, pdf, SignatureDetails{Name, Reason, SigningTime, Level, ...})` | signed PDF bytes |
 | `ValidateSignatures(ctx, pdf, *ValidationOptions)` | `*SignatureValidationReport` |
