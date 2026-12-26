@@ -13,7 +13,6 @@ import re
 from pathlib import Path
 import runpy
 import secrets
-import socket
 import subprocess
 import tempfile
 import threading
@@ -148,9 +147,7 @@ def provider(out):
 
 
 def configuration(out, idp, database, host="127.0.0.1"):
-    with socket.socket() as port:
-        port.bind(("127.0.0.1", 0))
-        port_number = port.getsockname()[1]
+    port_number = TEAM["CLOUD"]["FIXTURES"]["reserve_port"]()
     env, owner, other, _, grants = TEAM["fixture"](out, database)
     settings = out / "oidc.json"
     definitions = {

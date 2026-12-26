@@ -7,7 +7,6 @@ from pathlib import Path
 import re
 import runpy
 import secrets
-import socket
 import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -49,9 +48,7 @@ def run(binary, database, container, out):
     sql = PILOT["make_sql"](database, container)
     env, _, _, _, _ = TEAM["fixture"](out, database)
     env.pop("PRESSJET_SIGNING_OIDC_FILE", None)
-    with socket.socket() as reserved:
-        reserved.bind(("127.0.0.1", 0))
-        port = reserved.getsockname()[1]
+    port = NATIVE["reserve_port"]()
     origin = f"http://127.0.0.1:{port}"
     env.update(PRESSJET_PORT=str(port), PRESSJET_SIGNING_PANEL_ORIGIN=origin,
                PRESSJET_SIGNING_ORIGIN=origin, PRESSJET_SIGNING_EMAIL="local",
