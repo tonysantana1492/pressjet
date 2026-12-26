@@ -41,6 +41,8 @@ All notable changes are listed here. The format follows
   of its pixels. It was a third larger in a line and as wide as its container as
   a block. One wider than the page now shrinks the page or passes its edge, as
   in Chromium; one taller than the page is still shrunk to fit on it.
+- Cut a form field at the right edge of a shrunk page, like the content around
+  it, instead of refusing the document. A signature field there still does.
 - Keep a line of text and controls that fits its table cell on one line.
 - Line up the columns of a table whose cells state widths and have different
   padding or borders. The width of a `<col>` is the whole column's.

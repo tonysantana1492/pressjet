@@ -663,6 +663,44 @@ mod tests {
     }
 
     #[test]
+    fn a_shrunk_page_cuts_the_fields_past_its_edge() {
+        let form = |kind: &str, shrink: bool, profile: Option<&str>| {
+            let wide = node("view", json!({"style": {"width": 1200, "height": 20}}), vec![]);
+            let mut field = json!({
+                "name": "Accept", "label": "Accept", "kind": kind,
+                "style": {"width": 40, "height": 20}
+            });
+            if kind == "checkbox" {
+                field["value"] = json!(true);
+            }
+            let row = node(
+                "view",
+                json!({"style": {"flexDirection": "row", "width": 1240}}),
+                vec![wide, node("field", field, vec![])],
+            );
+            let heading =
+                node("text", json!({"role": "heading", "level": 1}), vec![json!("Intake")]);
+            let mut layout = document(vec![heading, row]);
+            layout["properties"]["shrinkToFit"] = json!(shrink);
+            if let Some(profile) = profile {
+                layout["properties"]["lang"] = json!("en");
+                layout["properties"]["conformance"] = json!(profile);
+            }
+            generate(Some(&layout), None, &LIMITS)
+        };
+
+        for profile in [None, Some("pdf-ua-1"), Some("pdf-ua-2")] {
+            let pdf = form("checkbox", true, profile).unwrap();
+            let values = crate::export_form_values(&pdf, &LIMITS).unwrap();
+            assert_eq!(values["values"]["Accept"], json!(true), "{values}");
+            crate::flatten_form(&pdf, &LIMITS).unwrap();
+        }
+        let refused = "A PDF field falls outside its page";
+        assert_eq!(form("signature", true, None).unwrap_err(), refused);
+        assert_eq!(form("checkbox", false, None).unwrap_err(), refused);
+    }
+
+    #[test]
     fn accessible_forms_keep_their_tags_and_values_after_editing() {
         use lopdf::Object;
 

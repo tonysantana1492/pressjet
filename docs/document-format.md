@@ -43,7 +43,8 @@ the widest content passes a page's content box, every page's content is drawn sm
 same scale, to fit, though never below two thirds of its size. The content is laid out again
 on a content box wider by that scale, so text wraps and pages break as they do in Chromium; the
 page size and margins stay. Fields, links and signing boxes are placed where their nodes are
-drawn. A fixed view with `pageMargin: true`, as the HTML compiler writes each `@page` margin
+drawn. Content still too wide at two thirds is cut at the right edge of the page, and so are its
+fields, except a signature field, which refuses the document there. A fixed view with `pageMargin: true`, as the HTML compiler writes each `@page` margin
 box, keeps the page's own geometry and size, as Chromium keeps margin boxes. The HTML compiler
 sets `shrinkToFit`.
 
