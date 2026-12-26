@@ -34,6 +34,7 @@ pub enum Operation {
     Template,
     Merge,
     Overlay,
+    Text,
     Sign,
     Font,
 }
@@ -270,6 +271,26 @@ impl Renderer {
             )
         })
         .map_err(|reason| Error::engine(Operation::Overlay, reason))
+    }
+
+    /// Replaces text an unsigned PDF already shows. `edits` is a list of `{ page, find, replace }`
+    /// applied in order. With `substitute`, characters the PDF's own font lacks come from this
+    /// renderer's fonts or a similar built-in one; without it they are an error.
+    pub fn edit_text(&self, pdf: &[u8], edits: &Value, substitute: bool) -> Result<Vec<u8>, Error> {
+        let used =
+            self.resource_bytes()?.checked_add(pdf.len()).ok_or(Error::InputBudgetExceeded)?;
+        self.check_values([edits], used)?;
+        pressjet_engine::edit_text_with_fonts(pdf, edits, substitute, &self.fonts, &self.limits)
+            .map_err(|reason| Error::engine(Operation::Text, reason))
+    }
+
+    /// The text blocks of each page of a PDF, with their place and font. `pages` are numbers
+    /// from 1; none reads every page.
+    pub fn read_text(&self, pdf: &[u8], pages: &[u32]) -> Result<Value, Error> {
+        self.check_bytes([pdf.len()])?;
+        let options = (!pages.is_empty()).then(|| serde_json::json!({ "pages": pages }));
+        pressjet_engine::read_text(pdf, options.as_ref(), &self.limits)
+            .map_err(|reason| Error::engine(Operation::Text, reason))
     }
 
     pub fn form_values(&self, pdf: &[u8]) -> Result<Value, Error> {

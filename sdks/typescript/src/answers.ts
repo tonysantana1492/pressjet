@@ -13,6 +13,7 @@ import type {
   HealthResult,
   Overflow,
   PageImage,
+  PdfTextPage,
   PreviewResult,
   RasterResult,
   ServerInfo,
@@ -65,6 +66,17 @@ export function parseJson(body: Uint8Array, requestId: string): unknown {
   } catch (cause) {
     throw new TypeError(`Unexpected answer from Pressjet: not JSON (request ${requestId})`, { cause });
   }
+}
+
+/** Reads a read-text answer: its pages, each with a list of blocks. */
+export function readPdfText(value: unknown, requestId: string): PdfTextPage[] {
+  if (!isRecord(value) || !Array.isArray(value.pages)) {
+    throw unexpected("no pages", requestId);
+  }
+  if (!value.pages.every((page: unknown) => isRecord(page) && Array.isArray(page.blocks))) {
+    throw unexpected("a page has no text blocks", requestId);
+  }
+  return value.pages as PdfTextPage[];
 }
 
 /** Reads a rasterize answer, decoding each page's PNG data URL into bytes. */

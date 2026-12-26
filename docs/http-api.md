@@ -36,6 +36,8 @@ Pass `Authorization: Bearer <key>` with requests to protected routes. Use `Conte
 | `POST /v1/draw` | Render text that flows across pages |
 | `POST /v1/merge` | Combine PDFs |
 | `POST /v1/overlay` | Paint stamps, signature images or watermarks over PDF pages |
+| `POST /v1/edit-text` | [Change text](edit-text.md) an unsigned PDF already shows |
+| `POST /v1/read-text` | Read a PDF's text blocks with their place and font |
 | `POST /v1/rasterize` | Render existing PDF pages as images |
 | `POST /v1/sign` | Sign a PDF with a deployment certificate |
 | `POST /v1/validate-signatures` | Validate supported PDF signatures with explicit trust anchors |

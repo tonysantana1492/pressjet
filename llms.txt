@@ -34,6 +34,7 @@ act on the report it prints.
 - [Visual template builder](https://pressjet.dev/docs/guides/visual-templates/): Compose a template from pages and blocks in the browser, bind blocks to sample data, add tables and conditional blocks, and download the PDF or save the template.
 - [Merge PDFs](https://pressjet.dev/docs/api/operations/#merge-pdfs): Combine PDFs in order into one document, keeping tagged structure for accessible inputs and adding one bookmark per input.
 - [Stamps, watermarks and overlays on existing PDFs](https://pressjet.dev/docs/api/operations/#paint-marks-over-pdf-pages): Paint text, images, vector marks and barcodes over selected pages of an existing PDF (paid stamps, signature images, watermarks) without re-rendering it.
+- [Text editing in existing PDFs](https://pressjet.dev/docs/edit-text/): Change words, names and amounts in a PDF you already have: the new text keeps the font and color, and the line and paragraph around it move to fit.
 - [Rasterize PDFs and preview pages](https://pressjet.dev/docs/api/operations/#rasterize-an-existing-pdf): Render pages of any PDF, or of a document before it is written, to PNG images at a chosen scale.
 - [Fillable PDF forms (AcroForm)](https://pressjet.dev/docs/guides/forms/): Create text fields, checkboxes, radio buttons, dropdowns and signature fields from JSON or HTML; in Rust, fill, export and flatten an existing form's values.
 - [Permanent redaction](https://pressjet.dev/docs/guides/redaction/): Plan, preview and apply redaction of selected regions or text so the removed content is gone from the file, with batch runs and review reasons.
@@ -173,6 +174,7 @@ act on the report it prints.
 - [Render and preview](https://pressjet.dev/docs/api/render/)
 - [Check a document](https://pressjet.dev/docs/api/check/)
 - [Merge, rasterize and sign](https://pressjet.dev/docs/api/operations/)
+- [Edit text in an existing PDF](https://pressjet.dev/docs/edit-text/)
 - [Permanently redact a PDF](https://pressjet.dev/docs/guides/redaction/)
 - [Native Rust SDK](https://pressjet.dev/docs/guides/rust/)
 - [Browser and edge](https://pressjet.dev/docs/guides/browser/)

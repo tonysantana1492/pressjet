@@ -9,6 +9,7 @@ import {
   readHealth,
   readInfo,
   parseJson,
+  readPdfText,
   readPreview,
   readRaster,
   readSignatureValidation,
@@ -32,6 +33,7 @@ import type {
   HtmlCheckOptions,
   HtmlOptions,
   OverlayMark,
+  PdfTextPage,
   PreviewResult,
   RasterOptions,
   RasterResult,
@@ -40,6 +42,7 @@ import type {
   SignatureOptions,
   SignatureValidationOptions,
   SignatureValidationReport,
+  TextEdit,
   VerificationResult,
 } from "./types.js";
 import { VERSION } from "./version.js";
@@ -335,6 +338,46 @@ export class Pressjet {
     const body: Record<string, unknown> = { version: PROTOCOL_VERSION, pdf: toBase64Input(pdf), marks };
     if (fonts !== undefined) body.fonts = encodeFonts(fonts);
     return this.#bytes("/v1/overlay", body, request);
+  }
+
+  /**
+   * Changes text an unsigned PDF already shows (`POST /v1/edit-text`), in order. The new text takes
+   * the font, size and color of the old, and what follows it moves. `onMissingGlyph: "substitute"`
+   * uses a similar font for characters the PDF's own font lacks; by default they are refused.
+   */
+  editText(
+    pdf: BinaryInput,
+    edits: readonly TextEdit[],
+    options: RenderOptions & { onMissingGlyph?: "error" | "substitute" | undefined } = {},
+  ): Promise<Uint8Array> {
+    const { fonts, onMissingGlyph, ...request } = options;
+    const body = dropUndefined({
+      version: PROTOCOL_VERSION,
+      pdf: toBase64Input(pdf),
+      edits: edits.map((edit) => dropUndefined({ ...edit })),
+      onMissingGlyph,
+      fonts: fonts === undefined ? undefined : encodeFonts(fonts),
+    });
+    return this.#bytes("/v1/edit-text", body, request);
+  }
+
+  /** Reads the text blocks of a PDF's pages, all or those of `pages` (`POST /v1/read-text`). */
+  async readText(
+    pdf: BinaryInput,
+    textOptions: { pages?: readonly number[] | undefined } = {},
+    options?: RequestOptions,
+  ): Promise<PdfTextPage[]> {
+    const { pages } = textOptions;
+    const body = dropUndefined({
+      version: PROTOCOL_VERSION,
+      pdf: toBase64Input(pdf),
+      options: pages === undefined ? undefined : { pages: [...pages] },
+    });
+    const { value, requestId } = await this.#json(
+      { method: "POST", path: "/v1/read-text", accept: JSON_TYPE, body },
+      options,
+    );
+    return readPdfText(value, requestId);
   }
 
   /** Turns a PDF's pages, or an image, into PNG images (`POST /v1/rasterize`). */

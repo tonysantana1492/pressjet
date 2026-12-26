@@ -6,6 +6,19 @@ All notable changes are listed here. The format follows
 
 ## Unreleased
 
+### Added
+
+- `POST /v1/edit-text` changes text an unsigned PDF already shows. The new text
+  keeps the font, size and color of the old; the rest of the line and paragraph
+  moves, and right-aligned, centered and justified text stays aligned. Text
+  that does not fit, is ambiguous or needs a character the PDF's font lacks is
+  refused; `onMissingGlyph: "substitute"` uses a similar font instead.
+- `POST /v1/read-text` returns a PDF's text blocks with their place, font and
+  alignment.
+- Both are in `pressjet render --operation`, the TypeScript, Python, Go and PHP
+  SDKs (`editText`, `readText`) and the Rust SDK. See
+  [Edit text in an existing PDF](docs/edit-text.md).
+
 ## 0.2.5
 
 ### Fixed

@@ -718,6 +718,25 @@ final class ClientTest extends TestCase
         self::client($transport)->sign(self::PDF, 'A', 'B', $time, certify: 4);
     }
 
+    public function testEditAndReadText(): void
+    {
+        $pages = [['page' => 1, 'width' => 612, 'height' => 792, 'unreadableText' => false, 'blocks' => []]];
+        $transport = new FakeTransport(self::pdf(), self::json(['version' => 1, 'pages' => $pages]), self::json(['pages' => [[]]]));
+        $client = self::client($transport);
+        $edits = [['page' => 1, 'find' => 'Draft', 'replace' => 'Final', 'all' => true]];
+
+        self::assertSame(self::PDF, $client->editText(self::PDF, $edits, 'substitute'));
+        self::assertSame($pages, $client->readText(self::PDF, [1]));
+        self::assertSame('http://pressjet.test/v1/edit-text', $transport->requests[0]->url);
+        self::assertSame($edits, $transport->body()['edits']);
+        self::assertSame('substitute', $transport->body()['onMissingGlyph']);
+        self::assertSame('http://pressjet.test/v1/read-text', $transport->requests[1]->url);
+        self::assertSame(['pages' => [1]], $transport->body(1)['options']);
+
+        $this->expectException(UnexpectedResponseException::class);
+        $client->readText(self::PDF);
+    }
+
     public function testValidateSignaturesAndEncrypt(): void
     {
         $report = [

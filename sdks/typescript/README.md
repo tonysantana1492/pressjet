@@ -219,21 +219,23 @@ or `oblique`) say which face the file is.
 
 ## Operations
 
-| Method                                          | Returns                                                                                                                                   |
-| ----------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
-| `generate(document, { fonts }?)`                | PDF bytes (`Uint8Array`)                                                                                                                  |
-| `html(html, settings?)`                         | PDF bytes of populated HTML and its print CSS                                                                                             |
-| `preview(document, rasterOptions?, { fonts }?)` | `{ pdf, totalPages, pages: [{ pageNumber, width, height, png }] }`                                                                        |
-| `check(document, { fonts }?)`                   | The layout report: `{ ok, pageCount, pages, diagnostics: [{ code, severity, pointer, page?, message, fix, … }], dropped, anchors? }`      |
-| `checkHtml(html, settings?)`                    | The layout report of HTML printed as by `html`                                                                                            |
-| `verify(code, { publicKey, layout }?)`          | What a scanned verification code says: `{ valid, reason?, id?, digest?, page?, totalPages?, signature?, documentMatches? }`               |
-| `draw(flow, appendPdfs?)`                       | PDF bytes of a [flow](https://github.com/tonysantana1492/pressjet/blob/main/spec/flow.schema.json), followed by the pages of `appendPdfs` |
-| `merge(pdfs)`                                   | One PDF with the pages of every input, in order                                                                                           |
-| `overlay(pdf, marks, { fonts }?)`               | The PDF with each mark painted over its pages, upright as a reader shows them                                                             |
-| `rasterize(bytes, rasterOptions?)`              | `{ totalPages, pages }` as in `preview`                                                                                                   |
-| `sign(pdf, { name, reason, signingTime? })`     | The signed PDF (PAdES B-B by default; B-T, B-LT and B-LTA with `level`). `signingTime` is an optional `Date` or RFC 3339 string           |
-| `info()`                                        | The server's operations, fonts, page sizes, limits and `verificationKey`                                                                  |
-| `health()`                                      | `{ status, version }`                                                                                                                     |
+| Method                                              | Returns                                                                                                                                   |
+| --------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
+| `generate(document, { fonts }?)`                    | PDF bytes (`Uint8Array`)                                                                                                                  |
+| `html(html, settings?)`                             | PDF bytes of populated HTML and its print CSS                                                                                             |
+| `preview(document, rasterOptions?, { fonts }?)`     | `{ pdf, totalPages, pages: [{ pageNumber, width, height, png }] }`                                                                        |
+| `check(document, { fonts }?)`                       | The layout report: `{ ok, pageCount, pages, diagnostics: [{ code, severity, pointer, page?, message, fix, … }], dropped, anchors? }`      |
+| `checkHtml(html, settings?)`                        | The layout report of HTML printed as by `html`                                                                                            |
+| `verify(code, { publicKey, layout }?)`              | What a scanned verification code says: `{ valid, reason?, id?, digest?, page?, totalPages?, signature?, documentMatches? }`               |
+| `draw(flow, appendPdfs?)`                           | PDF bytes of a [flow](https://github.com/tonysantana1492/pressjet/blob/main/spec/flow.schema.json), followed by the pages of `appendPdfs` |
+| `merge(pdfs)`                                       | One PDF with the pages of every input, in order                                                                                           |
+| `overlay(pdf, marks, { fonts }?)`                   | The PDF with each mark painted over its pages, upright as a reader shows them                                                             |
+| `editText(pdf, edits, { onMissingGlyph?, fonts }?)` | The PDF with text it shows changed, in the font and color it had. See [Edit text](https://pressjet.dev/docs/edit-text/)                   |
+| `readText(pdf, { pages }?)`                         | Each page's text blocks, with their place and font                                                                                        |
+| `rasterize(bytes, rasterOptions?)`                  | `{ totalPages, pages }` as in `preview`                                                                                                   |
+| `sign(pdf, { name, reason, signingTime? })`         | The signed PDF (PAdES B-B by default; B-T, B-LT and B-LTA with `level`). `signingTime` is an optional `Date` or RFC 3339 string           |
+| `info()`                                            | The server's operations, fonts, page sizes, limits and `verificationKey`                                                                  |
+| `health()`                                          | `{ status, version }`                                                                                                                     |
 
 `signingTime` may be left out: the server records its own clock and refuses a time more than 300 s from it.
 

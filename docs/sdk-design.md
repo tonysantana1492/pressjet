@@ -70,6 +70,8 @@ Methods (each takes per-call options to override the timeout and add headers, wh
 | `draw(flow, appendPdfs?)` | `POST /v1/draw` `{version, flow, appendPdfs?}` | PDF bytes |
 | `merge(pdfs)` | `POST /v1/merge` `{version, pdfs}` | PDF bytes |
 | `overlay(pdf, marks, fonts?)` | `POST /v1/overlay` `{version, pdf, marks, fonts?}` | PDF bytes |
+| `editText(pdf, edits, { onMissingGlyph?, fonts? })` | `POST /v1/edit-text` `{version, pdf, edits, onMissingGlyph?, fonts?}` | PDF bytes |
+| `readText(pdf, pages?)` | `POST /v1/read-text` `{version, pdf, options?}` | the pages with their text blocks |
 | `rasterize(bytes, options?)` | `POST /v1/rasterize` `{version, bytes, options}` | `{ totalPages, pages }` as in preview |
 | `sign(pdf, { name, reason, signingTime? })` | `POST /v1/sign` | PDF bytes |
 | `signing` group | `POST /v1/signing/*` (no `version` member) | see [Signing](#signing) |

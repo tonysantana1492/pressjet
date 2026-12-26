@@ -19,6 +19,8 @@ pub enum Operation {
     Overlay = 15,
     ValidateSignatures = 16,
     Encrypt = 17,
+    EditText = 18,
+    ReadText = 19,
 }
 
 /// The ten stateless envelope routes served under `/v1/signing/`.
@@ -36,7 +38,7 @@ pub const SIGNING_OPERATIONS: [&str; 10] = [
 ];
 
 impl Operation {
-    pub const ALL: [Operation; 14] = [
+    pub const ALL: [Operation; 16] = [
         Operation::Generate,
         Operation::Draw,
         Operation::Merge,
@@ -51,6 +53,8 @@ impl Operation {
         Operation::Signing,
         Operation::ValidateSignatures,
         Operation::Encrypt,
+        Operation::EditText,
+        Operation::ReadText,
     ];
 
     pub fn path(self) -> &'static str {
@@ -61,6 +65,8 @@ impl Operation {
             Operation::Overlay => "/v1/overlay",
             Operation::ValidateSignatures => "/v1/validate-signatures",
             Operation::Encrypt => "/v1/encrypt",
+            Operation::EditText => "/v1/edit-text",
+            Operation::ReadText => "/v1/read-text",
             Operation::Preview => "/v1/preview",
             Operation::Rasterize => "/v1/rasterize",
             Operation::Html => "/v1/html",
@@ -97,13 +103,14 @@ impl Operation {
             .find(|operation| *operation as u8 == code)
     }
 
-    /// Previews, rasterized pages and layout reports travel as JSON; everything else is a PDF.
+    /// Previews, rasterized pages, reports and the text of a PDF travel as JSON; everything else is a PDF.
     pub fn content_type(self) -> &'static str {
         match self {
             Operation::Preview
             | Operation::Rasterize
             | Operation::Check
             | Operation::Verify
+            | Operation::ReadText
             | Operation::ValidateSignatures
             | Operation::Signing => "application/json",
             _ => "application/pdf",

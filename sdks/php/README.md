@@ -138,7 +138,7 @@ PHP has one string type for text and bytes, so the SDK makes the difference expl
   base64-encodes them.
 - `image(src: 'data:image/png;base64,...')` takes base64 or a `data:` URL and sends it unchanged.
 
-Client methods that take files (`merge`, `overlay`, `draw`'s appended PDFs, `rasterize`, `sign`) treat a
+Client methods that take files (`merge`, `overlay`, `editText`, `draw`'s appended PDFs, `rasterize`, `sign`) treat a
 plain string as raw bytes and base64-encode it. Wrap an already encoded value in `Pressjet\Base64`
 to send it unchanged:
 
@@ -232,6 +232,8 @@ $overlaid = $pressjet->overlay($pdf, [[
     'height' => 80,
     'content' => ['type' => 'text', 'properties' => ['style' => ['opacity' => 0.25]], 'children' => ['DRAFT']],
 ]]);
+$edited = $pressjet->editText($pdf, [['page' => 1, 'find' => 'Acme Corp', 'replace' => 'Wonderful Widgets']]);
+$pages = $pressjet->readText($pdf, [1]);                      // text blocks with their place and font
 $signed = $pressjet->sign($overlaid, name: 'Ada Lovelace', reason: 'Approved', signingTime: new DateTimeImmutable());
 
 $pressjet->info();    // ['name' => 'pressjet', 'version' => ..., 'operations' => [...], 'verificationKey' => ..., 'limits' => [...]]

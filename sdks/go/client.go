@@ -467,7 +467,7 @@ type Font struct {
 }
 
 // CallOption adds an optional field to the request of [Client.Generate], [Client.Preview],
-// [Client.Check] or [Client.Overlay].
+// [Client.Check], [Client.Overlay] or [Client.EditText].
 type CallOption func(*callOptions)
 
 type callOptions struct {
@@ -810,6 +810,108 @@ func (m OverlayMark) MarshalJSON() ([]byte, error) {
 func (c *Client) Overlay(ctx context.Context, pdf []byte, marks []OverlayMark, opts ...CallOption) ([]byte, error) {
 	body := map[string]any{"version": protocolVersion, "pdf": encodeSource(pdf), "marks": marks}
 	return c.send(ctx, http.MethodPost, "/v1/overlay", withCallOptions(body, opts))
+}
+
+// TextEdit is one change of [Client.EditText]: Find becomes Replace on a page.
+type TextEdit struct {
+	// Page is the page number, from 1.
+	Page int `json:"page"`
+	// Find is text as [Client.ReadText] returns it. Case matters.
+	Find string `json:"find"`
+	// Replace is the new text, without line breaks. Empty removes the old text.
+	Replace string `json:"replace"`
+	// Occurrence chooses one of several matches, from 1 at the top of the page. Not with All.
+	Occurrence int `json:"occurrence,omitempty"`
+	// All replaces every match on the page.
+	All bool `json:"all,omitempty"`
+	// Block looks only in the block with this index.
+	Block *int `json:"block,omitempty"`
+	// Align is the side of the text that stays in place: auto (the default), left, right or
+	// center.
+	Align string `json:"align,omitempty"`
+}
+
+// EditTextOptions are the options of [Client.EditText].
+type EditTextOptions struct {
+	// SubstituteMissingGlyphs uses a similar font for characters the PDF's own font lacks.
+	// Otherwise they are refused.
+	SubstituteMissingGlyphs bool
+}
+
+// EditText changes text an unsigned PDF already shows, in order. The new text takes the font, size
+// and color of the old, and what follows it moves. [WithFonts] adds faces to substitute from.
+// options may be nil.
+func (c *Client) EditText(ctx context.Context, pdf []byte, edits []TextEdit, options *EditTextOptions, opts ...CallOption) ([]byte, error) {
+	body := map[string]any{"version": protocolVersion, "pdf": encodeSource(pdf), "edits": edits}
+	if options != nil && options.SubstituteMissingGlyphs {
+		body["onMissingGlyph"] = "substitute"
+	}
+	return c.send(ctx, http.MethodPost, "/v1/edit-text", withCallOptions(body, opts))
+}
+
+// TextBox is a box in points from the top left corner of a page as shown.
+type TextBox struct {
+	X      float64 `json:"x"`
+	Y      float64 `json:"y"`
+	Width  float64 `json:"width"`
+	Height float64 `json:"height"`
+}
+
+// TextLine is one line of a [TextBlock].
+type TextLine struct {
+	TextBox
+	Text string `json:"text"`
+}
+
+// TextFont is the font of a [TextBlock].
+type TextFont struct {
+	Name   string  `json:"name"`
+	Size   float64 `json:"size"`
+	Bold   bool    `json:"bold"`
+	Italic bool    `json:"italic"`
+}
+
+// TextBlock is a line or paragraph of a PDF page.
+type TextBlock struct {
+	TextBox
+	// Index is its number on the page, for [TextEdit].
+	Index int    `json:"index"`
+	Text  string `json:"text"`
+	// Align is left, right, center or justify.
+	Align    string `json:"align"`
+	Editable bool   `json:"editable"`
+	// Reason says why it cannot be edited: hidden, clipped or font.
+	Reason string     `json:"reason,omitempty"`
+	Font   TextFont   `json:"font"`
+	Lines  []TextLine `json:"lines"`
+}
+
+// TextPage is the text of one page of a PDF.
+type TextPage struct {
+	Page   int     `json:"page"`
+	Width  float64 `json:"width"`
+	Height float64 `json:"height"`
+	// UnreadableText says some text uses a font that cannot be read; it is missing from Blocks.
+	UnreadableText bool        `json:"unreadableText"`
+	Blocks         []TextBlock `json:"blocks"`
+}
+
+// ReadText reads the text blocks of a PDF. pages are numbers from 1; none reads every page.
+func (c *Client) ReadText(ctx context.Context, pdf []byte, pages ...int) ([]TextPage, error) {
+	body := map[string]any{"version": protocolVersion, "pdf": encodeSource(pdf)}
+	if len(pages) > 0 {
+		body["options"] = map[string]any{"pages": pages}
+	}
+	var answer struct {
+		Pages []TextPage `json:"pages"`
+	}
+	if err := c.sendJSON(ctx, http.MethodPost, "/v1/read-text", body, &answer); err != nil {
+		return nil, err
+	}
+	if answer.Pages == nil {
+		return nil, errors.New("pressjet: the answer of /v1/read-text has no pages")
+	}
+	return answer.Pages, nil
 }
 
 // Rasterize turns a PDF's pages, or an image, into PNG images. Set opts.MimeType for an image

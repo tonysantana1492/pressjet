@@ -365,7 +365,7 @@ its entry lists `sign` in `operations`; otherwise `/v1/sign` and the MCP `sign_p
 { "id": "billing-service", "hash": "sha256:…",
   "operations": ["generate", "draw", "merge", "overlay", "preview", "rasterize", "sign", "html",
                  "check", "verify", "template-render", "signing", "validate-signatures",
-                 "encrypt"] }
+                 "encrypt", "edit-text", "read-text"] }
 ```
 
 The signature records the server's clock. `signingTime` may be left out; a value more than 300

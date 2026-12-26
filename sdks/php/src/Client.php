@@ -52,6 +52,15 @@ use Pressjet\Internal\Time;
  *     height: int|float,
  *     content: Node,
  * }
+ * @phpstan-type TextEdit array{
+ *     page: int,
+ *     find: string,
+ *     replace: string,
+ *     occurrence?: int,
+ *     all?: bool,
+ *     block?: int,
+ *     align?: 'auto'|'left'|'right'|'center',
+ * }
  * @phpstan-type HtmlSettings array{
  *     stylesheets?: list<string>,
  *     images?: array<string, string|Base64>,
@@ -400,6 +409,82 @@ class Client
         $payload = ['pdf' => Base64::of($pdf), 'marks' => $marks] + self::fonts($fonts);
 
         return $this->post('/v1/overlay', $payload, $options)->body;
+    }
+
+    /**
+     * Changes text an unsigned PDF already shows, in order: `find` becomes `replace` on `page`,
+     * numbered from 1. The new text takes the font, size and color of the old, and what follows it
+     * moves. When `find` is on the page more than once, choose with `occurrence`, `all` or `block`.
+     *
+     * @param string|Base64 $pdf Raw bytes, or a {@see Base64} value.
+     * @param list<TextEdit> $edits
+     * @param 'error'|'substitute'|null $onMissingGlyph `substitute` uses a similar font, or one of
+     *                                                  `$fonts`, for characters the PDF's own font
+     *                                                  lacks; by default they are refused.
+     * @param list<Font> $fonts As for {@see generate()}.
+     *
+     * @return string The PDF file contents.
+     *
+     * @throws PressjetException
+     */
+    public function editText(
+        string|Base64 $pdf,
+        array $edits,
+        ?string $onMissingGlyph = null,
+        ?RequestOptions $options = null,
+        array $fonts = [],
+    ): string {
+        $payload = ['pdf' => Base64::of($pdf), 'edits' => $edits] + self::fonts($fonts);
+
+        if ($onMissingGlyph !== null) {
+            $payload['onMissingGlyph'] = $onMissingGlyph;
+        }
+
+        return $this->post('/v1/edit-text', $payload, $options)->body;
+    }
+
+    /**
+     * Reads the text blocks of a PDF, with their place and font.
+     *
+     * @param string|Base64 $pdf Raw bytes, or a {@see Base64} value.
+     * @param list<int>|null $pages Page numbers from 1; every page when null.
+     *
+     * @return list<array<string, mixed>> One item per page, as the server writes it: `page`,
+     *                                    `width`, `height`, `unreadableText` and `blocks`.
+     *
+     * @throws PressjetException
+     */
+    public function readText(string|Base64 $pdf, ?array $pages = null, ?RequestOptions $options = null): array
+    {
+        $payload = ['pdf' => Base64::of($pdf)];
+
+        if ($pages !== null) {
+            $payload['options'] = ['pages' => $pages];
+        }
+
+        $entries = $this->json($this->post('/v1/read-text', $payload, $options))['pages'] ?? null;
+
+        if (!is_array($entries)) {
+            throw new UnexpectedResponseException('The answer has no pages');
+        }
+
+        $result = [];
+
+        foreach ($entries as $entry) {
+            if (!is_array($entry) || !is_array($entry['blocks'] ?? null)) {
+                throw new UnexpectedResponseException('A page of the answer has no text blocks');
+            }
+
+            $page = [];
+
+            foreach ($entry as $key => $value) {
+                $page[(string) $key] = $value;
+            }
+
+            $result[] = $page;
+        }
+
+        return $result;
     }
 
     /**
