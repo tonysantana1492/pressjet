@@ -895,6 +895,60 @@ export interface OverlayMark {
   content: BlockNode;
 }
 
+/** One change of `editText`: `find` becomes `replace` on a page of an existing PDF. */
+export interface TextEdit {
+  /** The page number, from 1. */
+  page: number;
+  /** The text to replace, as `readText` returns it. Case matters. */
+  find: string;
+  /** The new text, without line breaks. Empty removes the old text. */
+  replace: string;
+  /** Which of several matches to replace, from 1 at the top of the page. Not with `all`. */
+  occurrence?: number | undefined;
+  /** Replaces every match on the page. */
+  all?: boolean | undefined;
+  /** Looks only in this block, by the `index` that `readText` gives it. */
+  block?: number | undefined;
+  /** Which side of the text stays in place. `auto`, the default, follows the lines around it. */
+  align?: "auto" | "left" | "right" | "center" | undefined;
+}
+
+/** A box in points from the top left corner of a page as shown. */
+export interface PdfTextBox {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+/** One line of a text block. */
+export interface PdfTextLine extends PdfTextBox {
+  text: string;
+}
+
+/** A line or paragraph that `readText` finds in a PDF. */
+export interface PdfTextBlock extends PdfTextBox {
+  /** Its number on the page, for `TextEdit.block`. */
+  index: number;
+  text: string;
+  align: "left" | "right" | "center" | "justify";
+  editable: boolean;
+  /** Why it cannot be edited. */
+  reason?: "hidden" | "clipped" | "font" | undefined;
+  font: { name: string; size: number; bold: boolean; italic: boolean };
+  lines: PdfTextLine[];
+}
+
+/** The text of one page of a PDF. */
+export interface PdfTextPage {
+  page: number;
+  width: number;
+  height: number;
+  /** Some text uses a font that cannot be read; it is missing from `blocks`. */
+  unreadableText: boolean;
+  blocks: PdfTextBlock[];
+}
+
 /** A child of a text node. */
 export type InlineNode = string | TextNode | ImageNode;
 

@@ -430,6 +430,33 @@ describe("requests", () => {
     );
   });
 
+  it("edits and reads the text of a PDF", async () => {
+    const pages = [{ page: 1, width: 612, height: 792, unreadableText: false, blocks: [] }];
+    const fake = await serve(ok(PDF_BYTES), ok({ version: 1, pages }), ok({ version: 1, pages: [{}] }));
+    const pressjet = client(fake.url);
+    const edited = await pressjet.editText(
+      new Uint8Array([1]),
+      [{ page: 1, find: "Draft", replace: "Final", all: true, block: undefined }],
+      { onMissingGlyph: "substitute" },
+    );
+    expect(edited).toEqual(PDF_BYTES);
+    expect(await pressjet.readText(new Uint8Array([1]), { pages: [1] })).toEqual(pages);
+    expect(fake.requests[0]?.url).toBe("/v1/edit-text");
+    expect(parseBody(fake.requests[0]?.body ?? "{}")).toEqual({
+      version: 1,
+      pdf: "AQ==",
+      edits: [{ page: 1, find: "Draft", replace: "Final", all: true }],
+      onMissingGlyph: "substitute",
+    });
+    expect(fake.requests[1]?.url).toBe("/v1/read-text");
+    expect(parseBody(fake.requests[1]?.body ?? "{}")).toEqual({
+      version: 1,
+      pdf: "AQ==",
+      options: { pages: [1] },
+    });
+    await expect(pressjet.readText(new Uint8Array([1]))).rejects.toThrow(/no text blocks/);
+  });
+
   it("sends overlay marks with the PDF and the request fonts", async () => {
     const fake = await serve(ok(PDF_BYTES));
     const mark: OverlayMark = {

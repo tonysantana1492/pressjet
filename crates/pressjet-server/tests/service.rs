@@ -4992,6 +4992,35 @@ fn signs_again_validates_offline_and_encrypts() {
     assert_eq!(encrypt(&second.body).status, 422, "a signed PDF is refused");
 }
 
+#[test]
+fn text_of_a_pdf_is_read_and_changed() {
+    let server = Server::start(&[]);
+    let pdf = server.post("/v1/generate", &generate_body("Draft 12"));
+    assert_eq!(pdf.status, 200, "{}", String::from_utf8_lossy(&pdf.body));
+    let read = |pdf: &[u8]| {
+        let reply =
+            server.post("/v1/read-text", &json!({ "version": 1, "pdf": STANDARD.encode(pdf) }));
+        assert_eq!(reply.status, 200, "{}", String::from_utf8_lossy(&reply.body));
+        reply.json()["pages"][0]["blocks"][0]["text"].clone()
+    };
+    let edit = |more: Value| {
+        let mut body = json!({
+            "version": 1,
+            "pdf": STANDARD.encode(&pdf.body),
+            "edits": [{ "page": 1, "find": "12", "replace": "34" }],
+        });
+        body.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
+        server.post("/v1/edit-text", &body)
+    };
+    assert_eq!(read(&pdf.body), "Draft 12");
+    let missing = edit(json!({}));
+    assert_eq!(missing.status, 422);
+    assert_eq!(missing.json()["code"], "invalid_document");
+    let edited = edit(json!({ "onMissingGlyph": "substitute" }));
+    assert_eq!(edited.status, 200, "{}", String::from_utf8_lossy(&edited.body));
+    assert_eq!(read(&edited.body), "Draft 34");
+}
+
 /// A one-thread RFC 3161 authority over HTTP, answering from the test PKI.
 fn time_stamp_authority(pki: std::sync::Arc<pressjet_pades::testkit::TestPki>) -> String {
     use pressjet_pades::tsp::TimestampAuthority;

@@ -43,6 +43,7 @@ from ._types import (
     SignatureDigest,
     SignatureLevel,
     SignatureValidationReport,
+    TextEdit,
     VerificationSettings,
     VisibleSignature,
 )
@@ -509,6 +510,31 @@ class _Operations:
         return Call("POST", "/v1/overlay", body, _bytes)
 
     @staticmethod
+    def edit_text(
+        pdf: Binary,
+        edits: Sequence[TextEdit],
+        on_missing_glyph: Literal["error", "substitute"] | None,
+        fonts: Sequence[FontFace] | None,
+    ) -> Call[bytes]:
+        body: dict[str, Any] = {
+            "version": API_VERSION,
+            "pdf": encode_binary(pdf),
+            "edits": list(edits),
+        }
+        if on_missing_glyph is not None:
+            body["onMissingGlyph"] = on_missing_glyph
+        if fonts is not None:
+            body["fonts"] = _encode_fonts(fonts)
+        return Call("POST", "/v1/edit-text", body, _bytes)
+
+    @staticmethod
+    def read_text(pdf: Binary, pages: Sequence[int] | None) -> Call[list[dict[str, Any]]]:
+        body: dict[str, Any] = {"version": API_VERSION, "pdf": encode_binary(pdf)}
+        if pages is not None:
+            body["options"] = {"pages": list(pages)}
+        return Call("POST", "/v1/read-text", body, _text_pages)
+
+    @staticmethod
     def rasterize(data: Binary, options: Options | None) -> Call[Raster]:
         body = {
             "version": API_VERSION,
@@ -829,6 +855,39 @@ class Client:
         reader shows it. ``fonts`` are faces the marks may name in ``fontFamily``.
         """
         return self._run(_Operations.overlay(pdf, marks, fonts), timeout, headers)
+
+    def edit_text(
+        self,
+        pdf: Binary,
+        edits: Sequence[TextEdit],
+        *,
+        on_missing_glyph: Literal["error", "substitute"] | None = None,
+        fonts: Sequence[FontFace] | None = None,
+        timeout: float | None = None,
+        headers: Mapping[str, str] | None = None,
+    ) -> bytes:
+        """Changes text an unsigned PDF already shows, in order.
+
+        The new text takes the font, size and color of the old, and what follows it moves.
+        ``on_missing_glyph="substitute"`` uses a similar font, or one of ``fonts``, for characters
+        the PDF's own font lacks; by default they are refused.
+        """
+        call = _Operations.edit_text(pdf, edits, on_missing_glyph, fonts)
+        return self._run(call, timeout, headers)
+
+    def read_text(
+        self,
+        pdf: Binary,
+        *,
+        pages: Sequence[int] | None = None,
+        timeout: float | None = None,
+        headers: Mapping[str, str] | None = None,
+    ) -> list[dict[str, Any]]:
+        """Reads the text blocks of a PDF, one item per page as ``spec/openapi.yaml`` describes.
+
+        ``pages`` are numbers from 1; every page when absent.
+        """
+        return self._run(_Operations.read_text(pdf, pages), timeout, headers)
 
     def rasterize(
         self,
@@ -1186,6 +1245,39 @@ class AsyncClient:
         """
         return await self._run(_Operations.overlay(pdf, marks, fonts), timeout, headers)
 
+    async def edit_text(
+        self,
+        pdf: Binary,
+        edits: Sequence[TextEdit],
+        *,
+        on_missing_glyph: Literal["error", "substitute"] | None = None,
+        fonts: Sequence[FontFace] | None = None,
+        timeout: float | None = None,
+        headers: Mapping[str, str] | None = None,
+    ) -> bytes:
+        """Changes text an unsigned PDF already shows, in order.
+
+        The new text takes the font, size and color of the old, and what follows it moves.
+        ``on_missing_glyph="substitute"`` uses a similar font, or one of ``fonts``, for characters
+        the PDF's own font lacks; by default they are refused.
+        """
+        call = _Operations.edit_text(pdf, edits, on_missing_glyph, fonts)
+        return await self._run(call, timeout, headers)
+
+    async def read_text(
+        self,
+        pdf: Binary,
+        *,
+        pages: Sequence[int] | None = None,
+        timeout: float | None = None,
+        headers: Mapping[str, str] | None = None,
+    ) -> list[dict[str, Any]]:
+        """Reads the text blocks of a PDF, one item per page as ``spec/openapi.yaml`` describes.
+
+        ``pages`` are numbers from 1; every page when absent.
+        """
+        return await self._run(_Operations.read_text(pdf, pages), timeout, headers)
+
     async def rasterize(
         self,
         data: Binary,
@@ -1385,6 +1477,15 @@ def _object(response: Response) -> dict[str, Any]:
     if not isinstance(value, dict):
         raise PressjetError("the server answered with JSON that is not an object")
     return value
+
+
+def _text_pages(response: Response) -> list[dict[str, Any]]:
+    pages = _object(response).get("pages")
+    if not isinstance(pages, list) or not all(
+        isinstance(page, dict) and isinstance(page.get("blocks"), list) for page in pages
+    ):
+        raise PressjetError("the server answered without the text of its pages")
+    return cast("list[dict[str, Any]]", pages)
 
 
 def _raster(response: Response) -> Raster:

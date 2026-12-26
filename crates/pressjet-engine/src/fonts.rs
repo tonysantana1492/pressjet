@@ -271,6 +271,19 @@ impl Face {
         &self.faces.borrow_dependent().charmap
     }
 
+    /// The font file the face was read from.
+    pub(crate) fn file(&self) -> &[u8] {
+        self.faces.borrow_owner().as_ref()
+    }
+
+    /// The glyph of a character, if the face has one.
+    pub(crate) fn glyph(&self, character: char) -> Option<u16> {
+        self.charmap()
+            .map(character)
+            .and_then(|id| u16::try_from(id.to_u32()).ok())
+            .filter(|id| *id != 0)
+    }
+
     pub(crate) fn ink_bounds(&self, id: u16, size: f32) -> Option<[f32; 4]> {
         use skrifa::prelude::{LocationRef, Size};
         let b = self

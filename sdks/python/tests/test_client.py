@@ -25,6 +25,7 @@ from pressjet import (
     PressjetError,
     PressjetTimeoutError,
     ResponseTooLargeError,
+    TextEdit,
     document,
     page,
     text,
@@ -313,6 +314,28 @@ def test_validate_signatures_and_encrypt(server: FakeServer) -> None:
         "pdf": "cGRm",
         "encryption": {"ownerPassword": "owner", "permissions": ["print"]},
     }
+
+
+def test_edit_and_read_text(server: FakeServer) -> None:
+    pages = [{"page": 1, "width": 612, "height": 792, "unreadableText": False, "blocks": []}]
+    server.reply(Reply(200, PDF))
+    server.reply(Reply(200, json.dumps({"version": 1, "pages": pages}).encode()))
+    server.reply(Reply(200, json.dumps({"version": 1, "pages": [{}]}).encode()))
+    client = client_for(server)
+    edits: list[TextEdit] = [{"page": 1, "find": "Draft", "replace": "Final", "all": True}]
+    assert client.edit_text(b"pdf", edits, on_missing_glyph="substitute") == PDF
+    assert client.read_text(b"pdf", pages=[1]) == pages
+    assert server.received[0].path == "/v1/edit-text"
+    assert server.received[0].json() == {
+        "version": 1,
+        "pdf": "cGRm",
+        "edits": edits,
+        "onMissingGlyph": "substitute",
+    }
+    assert server.received[1].path == "/v1/read-text"
+    assert server.received[1].json() == {"version": 1, "pdf": "cGRm", "options": {"pages": [1]}}
+    with pytest.raises(PressjetError, match="without the text"):
+        client.read_text(b"pdf")
 
 
 def test_async_validate_signatures_refuses_a_malformed_report(server: FakeServer) -> None:

@@ -47,12 +47,12 @@ impl Mark<'_> {
 /// A page as a reader shows it: its visible box in default user space and how many quarter
 /// turns clockwise it is rotated.
 #[derive(Clone, Copy, Debug, PartialEq)]
-struct Shown {
-    left: f64,
-    bottom: f64,
-    right: f64,
-    top: f64,
-    turns: i64,
+pub(crate) struct Shown {
+    pub left: f64,
+    pub bottom: f64,
+    pub right: f64,
+    pub top: f64,
+    pub turns: i64,
 }
 
 /// Prepare the same mark layout for a separately loaded print reactor.
@@ -583,7 +583,7 @@ pub(crate) fn carry_forms(
 }
 
 /// The visible box of a page (its crop box within its media box) and its rotation.
-fn shown(document: &Document, page: ObjectId) -> Shown {
+pub(crate) fn shown(document: &Document, page: ObjectId) -> Shown {
     let rectangle = |key: &[u8]| -> Option<[f64; 4]> {
         let value = inherited(document, page, key)?;
         let array = document.dereference(&value).ok()?.1.as_array().ok()?;

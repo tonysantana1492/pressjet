@@ -97,6 +97,7 @@ nav:
       - Render and preview: api/render.md
       - Check a document: api/check.md
       - Merge, rasterize and sign: api/operations.md
+      - Edit text in an existing PDF: edit-text.md
       - Permanently redact a PDF: guides/redaction.md
       - Native Rust SDK: guides/rust.md
       - Browser and edge: guides/browser.md

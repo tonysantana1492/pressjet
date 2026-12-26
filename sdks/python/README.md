@@ -155,6 +155,8 @@ from pressjet import document, page, view, text, image, barcode, svg, table, cha
 | `draw(flow, append_pdfs=None)` | PDF `bytes` |
 | `merge(pdfs)` | PDF `bytes` |
 | `overlay(pdf, marks, fonts=)` | PDF `bytes` |
+| `edit_text(pdf, edits, *, on_missing_glyph=None, fonts=None)` | PDF `bytes` with text it shows changed, in the font and color it had. See [Edit text](https://pressjet.dev/docs/edit-text/) |
+| `read_text(pdf, *, pages=None)` | a `list` with each page's text blocks, their place and font |
 | `rasterize(data, options=None)` | `Raster(total_pages, pages)` |
 | `sign(pdf, *, name, reason, signing_time=None)` | PDF `bytes` |
 | `info()` | the server's capabilities as a `dict`, with `verificationKey` (base64url, or `None`) |
