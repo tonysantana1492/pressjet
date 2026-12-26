@@ -191,7 +191,10 @@ paths:
                   maxProperties: 16
                   description: Resource names mapped to PNG or JPEG bytes. No URL is fetched.
                   additionalProperties: { $ref: "#/components/schemas/Base64" }
-                onMissingResource: { type: string, enum: [error, browser, omit] }
+                onMissingResource:
+                  type: string
+                  enum: [error, browser, omit]
+                  description: What an image that is missing or cannot be read does. error refuses the document, browser prints a browser's placeholder and also sets text whose font is missing in serif, omit leaves the image out.
                 fetch: { type: boolean, default: false }
                 assets: { type: object, maxProperties: 64, additionalProperties: { type: string } }
                 options: { $ref: "#/components/schemas/PrintOptions" }
@@ -309,7 +312,10 @@ paths:
                 html: { type: string, description: Instead of layout, HTML as for /v1/html; the compiler's findings come first in the report. }
                 stylesheets: { type: array, maxItems: 8, items: { type: string } }
                 images: { type: object, additionalProperties: { $ref: "#/components/schemas/Base64" } }
-                onMissingResource: { type: string, enum: [error, browser, omit] }
+                onMissingResource:
+                  type: string
+                  enum: [error, browser, omit]
+                  description: What an image that is missing or cannot be read does. error refuses the document, browser prints a browser's placeholder and also sets text whose font is missing in serif, omit leaves the image out.
                 compat: { type: boolean, default: false, description: Include static Chromium compatibility findings for HTML. }
                 fetch: { type: boolean, default: false }
                 assets: { type: object, maxProperties: 64, additionalProperties: { type: string } }

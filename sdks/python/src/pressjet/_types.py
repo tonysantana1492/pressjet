@@ -463,6 +463,9 @@ class ViewProperties(BlockProperties, total=False):
     """The width in points this cell over one column states for its column in an
     ``autoTableColumns`` view, as an HTML cell's width: the column's widest, never less than its
     content's narrowest. Other columns take the room left and give it up first."""
+    columnShare: float
+    """The part of the table, in percent, such a cell asks for its column instead, as an HTML
+    cell's percentage width: above 0 and at most 100."""
     columnSpan: int | Literal["all"]
     """How many columns this table cell (role ``cell`` or ``headerCell``) spans, 1 to 64; on any
     other block, ``"all"`` spans the columns of the ``columns`` view it is in."""
@@ -502,6 +505,9 @@ class TextProperties(BlockProperties, total=False):
     """The width in points this cell over one column states for its column in an
     ``autoTableColumns`` view, as an HTML cell's width: the column's widest, never less than its
     content's narrowest. Other columns take the room left and give it up first."""
+    columnShare: float
+    """The part of the table, in percent, such a cell asks for its column instead, as an HTML
+    cell's percentage width: above 0 and at most 100."""
     columnSpan: int | Literal["all"]
     """How many columns this table cell (role ``cell`` or ``headerCell``) spans, 1 to 64; on any
     other block, ``"all"`` spans the columns of the ``columns`` view it is in."""
@@ -522,6 +528,9 @@ class _ImageSource(TypedDict):
 class ImageProperties(_ImageSource, BlockProperties, total=False):
     href: str
     inlineBaseline: bool
+    pixelSize: bool
+    """Without a width, take the size of the file, a CSS pixel for each of its pixels, instead of
+    filling the room."""
     inlineMiddle: bool
     """On the baseline, sit with its middle half the parent font's x-height above the parent's
     baseline, as CSS ``vertical-align: middle`` places an inline box."""

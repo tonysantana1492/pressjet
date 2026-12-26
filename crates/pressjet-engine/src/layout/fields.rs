@@ -552,11 +552,14 @@ pub(super) fn add_widgets(
             if !seen.insert(node) {
                 return Err("A PDF field appears on more than one page".into());
             }
+            // Content too wide even for a shrunk page is cut at its edge, as a browser prints it,
+            // and its fields with it. A signature is never put where nobody sees it.
+            let cut = page.scale < 1.0 && !matches!(field.kind, Kind::Signature);
             if x < 0.0
                 || top < 0.0
                 || width <= 1.0
                 || height <= 1.0
-                || x + width > page.width + 0.01
+                || (x + width > page.width + 0.01 && !cut)
                 || top + height > page.height + 0.01
             {
                 return Err("A PDF field falls outside its page".into());

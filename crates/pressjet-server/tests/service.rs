@@ -6320,6 +6320,39 @@ fn html_missing_image_policy_preserves_alternative_text_only_in_browser_mode() {
 }
 
 #[test]
+fn html_unreadable_image_and_missing_font_print_in_browser_mode() {
+    let server = Server::start(&[]);
+    // A PNG cut short: its header reads, its pixels do not.
+    let cut = "iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAFklEQVR42mP8z8DwnwEEGBlh9BgPAAZsCf/8a1zRAAAAAElFTkSuQmCC";
+    let garbage = STANDARD.encode("this is no image");
+    for data in [cut, garbage.as_str()] {
+        for (html, images) in [
+            (format!("<p>A<img alt=Logo src='data:image/png;base64,{data}'>B</p>"), json!({})),
+            ("<p>A<img alt=Logo src=logo.png>B</p>".to_owned(), json!({"logo.png": data})),
+        ] {
+            let mut request = json!({"version":1,"html":html,"images":images});
+            assert_eq!(server.post("/v1/html", &request).status, 422);
+            for mode in ["browser", "omit"] {
+                request["onMissingResource"] = json!(mode);
+                let reply = server.post("/v1/html", &request);
+                assert_eq!(reply.status, 200, "{}", String::from_utf8_lossy(&reply.body));
+                let text =
+                    lopdf::Document::load_mem(&reply.body).unwrap().extract_text(&[1]).unwrap();
+                assert_eq!(text.contains("Logo"), mode == "browser", "{text}");
+            }
+        }
+    }
+
+    let mut request = json!({"version":1,"html":"<p style='font-family:Missing'>Text</p>"});
+    assert_eq!(server.post("/v1/html", &request).status, 422);
+    request["onMissingResource"] = json!("browser");
+    let report = server.post("/v1/check", &request).json();
+    assert_eq!(report["ok"], true, "{report}");
+    assert_eq!(report["diagnostics"][0]["code"], "font_substituted", "{report}");
+    assert_eq!(server.post("/v1/html", &request).status, 200);
+}
+
+#[test]
 fn html_check_keeps_all_errors_and_groups_non_print_rules() {
     let server = Server::start(&[]);
     let html = format!(

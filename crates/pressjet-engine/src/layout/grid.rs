@@ -498,6 +498,8 @@ pub(super) fn place_holder(item: &Node) -> Node {
         shared_columns: None,
         shared_column: None,
         column_width: None,
+        column_share: None,
+        shrinks_to_fit: false,
         auto_table: None,
         has_auto_table: false,
         flex_floor: None,

@@ -294,6 +294,9 @@ type Properties struct {
 	Src string `json:"src,omitempty"`
 	// InlineBaseline reserves the parent font's descent after an inline image.
 	InlineBaseline *bool `json:"inlineBaseline,omitempty"`
+	// PixelSize gives an image without a width the size of its file, a CSS pixel for each of its
+	// pixels, instead of filling the room.
+	PixelSize *bool `json:"pixelSize,omitempty"`
 	// InlineMiddle sits a text, image or svg on the baseline with its middle half the parent
 	// font's x-height above the parent's baseline, as CSS vertical-align: middle does.
 	InlineMiddle *bool `json:"inlineMiddle,omitempty"`
@@ -322,6 +325,9 @@ type Properties struct {
 	// AutoTableColumns view, as an HTML cell's width: the column's widest, never less than its
 	// content's narrowest. Other columns take the room left and give it up first.
 	ColumnWidth float64 `json:"columnWidth,omitempty"`
+	// ColumnShare is the part of the table, in percent, such a cell asks for its column instead,
+	// as an HTML cell's percentage width: above 0 and at most 100.
+	ColumnShare float64 `json:"columnShare,omitempty"`
 	// ColumnSpan is how many columns a cell or headerCell spans, 1 to 64.
 	ColumnSpan int `json:"columnSpan,omitempty"`
 	// ColumnLayout sets a view's content in columns, sent as its "columns" property.
@@ -646,10 +652,12 @@ type ViewProps struct {
 	// row), under the part of the parent on every page, leaving room for it at each page break.
 	RepeatAtFoot *bool
 	// SharedColumn and ColumnSpan place the view in a column of such a table, as a cell;
-	// ColumnWidth states the width in points of its column.
+	// ColumnWidth states the width in points of its
+	// column and ColumnShare its part of the table in percent.
 	SharedColumn *int
 	ColumnSpan   int
 	ColumnWidth  float64
+	ColumnShare  float64
 	// Columns sets the view's content in columns, as CSS multi-column layout does.
 	Columns *Columns
 	// SpanColumns makes the view take the whole width of the columns it is in (CSS
@@ -683,10 +691,12 @@ type TextProps struct {
 	ID   string
 	Href string
 	// SharedColumn and ColumnSpan place the text in a column of an AutoTableColumns view's
-	// rows, as a cell; ColumnWidth states the width in points of its column.
+	// rows, as a cell; ColumnWidth states the width in points of its
+	// column and ColumnShare its part of the table in percent.
 	SharedColumn *int
 	ColumnSpan   int
 	ColumnWidth  float64
+	ColumnShare  float64
 	// SpanColumns makes the text take the whole width of the columns it is in (CSS
 	// column-span: all).
 	SpanColumns bool
@@ -872,7 +882,7 @@ func View(props ViewProps, nodes ...any) *Node {
 			KeepTogether: props.KeepTogether, KeepWithNext: props.KeepWithNext,
 			AutoTableColumns: props.AutoTableColumns, RepeatAtFoot: props.RepeatAtFoot,
 			SharedColumn: props.SharedColumn, ColumnSpan: props.ColumnSpan,
-			ColumnWidth: props.ColumnWidth, ColumnLayout: props.Columns, SpanColumns: props.SpanColumns,
+			ColumnWidth: props.ColumnWidth, ColumnShare: props.ColumnShare, ColumnLayout: props.Columns, SpanColumns: props.SpanColumns,
 			Role: props.Role, Level: props.Level, Lang: props.Lang, Alt: props.Alt, ID: props.ID,
 		},
 		Children: children(nodes),
@@ -890,7 +900,7 @@ func Text(props TextProps, content ...any) *Node {
 			KeepTogether: props.KeepTogether, KeepWithNext: props.KeepWithNext,
 			Role: props.Role, Level: props.Level, Lang: props.Lang, Alt: props.Alt, ID: props.ID,
 			Href: props.Href, SharedColumn: props.SharedColumn, ColumnSpan: props.ColumnSpan,
-			ColumnWidth: props.ColumnWidth, SpanColumns: props.SpanColumns,
+			ColumnWidth: props.ColumnWidth, ColumnShare: props.ColumnShare, SpanColumns: props.SpanColumns,
 			InlineMiddle: props.InlineMiddle,
 		},
 		Children: children(content),

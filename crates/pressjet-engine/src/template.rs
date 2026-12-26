@@ -195,9 +195,8 @@ fn property_units(key: &str, value: &Value, path: &str) -> Result<usize, String>
         // A break may also be "page": the page's, also inside columns.
         "break" if value == "page" => Ok(4),
         "fixed" | "hideOnFirstPage" | "wrap" | "break" | "keepTogether" | "keepWithNext"
-        | "inlineBaseline" | "stacked" | "horizontal" | "valueLabels" | "grid" | "dataTable" => {
-            value.is_boolean().then_some(0).ok_or_else(invalid)
-        }
+        | "inlineBaseline" | "pixelSize" | "stacked" | "horizontal" | "valueLabels" | "grid"
+        | "dataTable" => value.is_boolean().then_some(0).ok_or_else(invalid),
         "level" => integer_in(value, 1.0, 6.0).then_some(1).ok_or_else(invalid),
         // A block's `columnSpan` may also be "all": it spans the columns it is in.
         "columnSpan" if value == "all" => Ok(3),

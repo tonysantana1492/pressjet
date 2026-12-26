@@ -20,6 +20,7 @@ final class Text extends Node
         'firstLine',
         'sharedColumn',
         'columnWidth',
+        'columnShare',
         'keepWithNext',
         'keepTogether',
         'role',

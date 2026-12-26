@@ -191,11 +191,11 @@
       "tree": "cc0ef1987fafc5cd9a170bd4a72d151550dd9bb88e4461e6f1e6167af54a2c9c"
     },
     "borders-radius-backgrounds": {
-      "baseline": "f3cd20d",
-      "pdf": "94cc18aec73f9653c6c5415e3518d7758146fb155f83c35704acf650acc414e5",
-      "baseline_pdf": "94cc18aec73f9653c6c5415e3518d7758146fb155f83c35704acf650acc414e5",
-      "reason": "Double, groove, ridge, inset and outset borders drawn as in Chromium; tolerant distance 1.88% to 1.61%",
-      "tree": "d3c36c9e93e5aa29a522188087637cc361b076ad4ddbffc26eccbb84f791ea64"
+      "baseline": "a2e1d41",
+      "pdf": "bedaa98070b09634b4a9f158a354b65818eb64c52652e6e72a715eae9e15011b",
+      "baseline_pdf": "bedaa98070b09634b4a9f158a354b65818eb64c52652e6e72a715eae9e15011b",
+      "reason": "Lines and tables laid out closer to Chromium; tolerant distance 1.61% to 1.16%, mean word offset 1.98 pt to 0.18 pt",
+      "tree": "e2286c590d5ba75ffd41fd78d8bb05b6cd2154afad082c8365fc61428f35db69"
     },
     "gradient-card": {
       "baseline": "da69296",

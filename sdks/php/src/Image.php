@@ -9,7 +9,7 @@ namespace Pressjet;
  */
 final class Image extends Node
 {
-    public const PROPERTIES = ['src', 'style', 'fixed', 'hideOnFirstPage', 'wrap', 'break', 'keepWithNext', 'role', 'alt', 'id', 'inlineBaseline', 'href', 'breakSide', 'inlineMiddle'];
+    public const PROPERTIES = ['src', 'style', 'fixed', 'hideOnFirstPage', 'wrap', 'break', 'keepWithNext', 'role', 'alt', 'id', 'inlineBaseline', 'href', 'breakSide', 'inlineMiddle', 'pixelSize'];
 
     /**
      * Give exactly one source.
@@ -26,6 +26,8 @@ final class Image extends Node
      *                        lists where the image was placed.
      * @param bool|null $hideOnFirstPage With `fixed`, leave it off the first page it would
      *                                     repeat on.
+     * @param bool|null $pixelSize Without a width, take the size of the file, a CSS pixel for each
+     *                             of its pixels, instead of filling the room.
      */
     public function __construct(
         ?string $src = null,
@@ -43,6 +45,7 @@ final class Image extends Node
         ?string $href = null,
         ?string $breakSide = null,
         ?bool $inlineMiddle = null,
+        ?bool $pixelSize = null,
     ) {
         if (($src === null) === ($bytes === null)) {
             throw new \InvalidArgumentException(
@@ -66,6 +69,7 @@ final class Image extends Node
                 'id' => $id,
                 'inlineBaseline' => $inlineBaseline,
                 'inlineMiddle' => $inlineMiddle,
+                'pixelSize' => $pixelSize,
                 'href' => $href,
             ], self::PROPERTIES),
             [],

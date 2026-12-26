@@ -562,15 +562,15 @@
         1
       ],
       "text": false,
-      "strict": 0.03949754,
-      "tolerant": 0.01606018,
+      "strict": 0.03519518,
+      "tolerant": 0.0115883,
       "tolerant_pages": [
-        0.01606018
+        0.0115883
       ],
       "word_delta_pt": "inf",
-      "words_close": 15,
+      "words_close": 14,
       "word_mean_pages": [
-        1.9769
+        0.1813
       ]
     },
     "gradient-card": {

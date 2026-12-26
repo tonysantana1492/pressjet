@@ -163,8 +163,14 @@ The server admits up to one in-flight binary upload or render per worker.
   PressJet does not, and reports it as `ignored_css`. See [columns](#columns) for breaks and
   limits.
 - **Wide content.** As in Chromium, content wider than the page, such as a table that a long
-  URL widens, shrinks the whole document to fit, by one scale no smaller than two thirds; the
-  page size, margins and `@page` margin boxes stay as they are.
+  URL widens or a `body` with a `width` past the page's, shrinks the whole document to fit, by
+  one scale no smaller than two thirds; the page size, margins and `@page` margin boxes stay as they are.
+- **`calc()`.** `calc()` is worked out in widths, heights and their limits, margins, padding and
+  the offsets of positioned boxes: numbers, lengths and percentages with `+`, `-`, `*`, `/` and
+  parentheses. One that mixes a length with a percentage needs the width the percentage is of,
+  known for blocks in the flow of blocks and for the tables in them, within their `min-width` and
+  `max-width`. One that cannot be worked out, or is longer than 1024 bytes, is ignored and
+  reported (`ignored_css`).
 - **Line spacing.** As in Chromium, each font's ascent, descent and line gap are rounded to whole
   pixels before they set a line's height (`line-height: normal`) and where its text sits in a
   taller line; the compiled document asks for this with `lineMetrics: "pixel"`.
@@ -268,8 +274,9 @@ The server admits up to one in-flight binary upload or render per worker.
 What it cannot honour (`filter`, unsupported selectors such as `:has(+ p)`, scripts) is
 reported as `ignored_css` or `ignored_html` and left out, as a browser ignores what it does not
 know. Two things stop a document: an image that is not attached (`missing_resource`) and a font
-family that is not available with no generic family after it (`font_substituted`). A family that
-is not available but has a fallback is reported and the fallback is used.
+family that is not available with no generic family after it (`font_substituted`);
+`onMissingResource` can let both through (see [missing resources](#missing-resources)). A family
+that is not available but has a fallback is reported and the fallback is used.
 
 Markup may nest elements at most 512 levels deep, counting `<html>` as the first level (so `<body>`
 is the second and 510 nested elements fit inside it). Deeper markup stops the document with
@@ -442,8 +449,9 @@ Use `footnote-policy: block` to move the citing text block as a unit when possib
 A text note taller than a page goes on, on pages of its own, when it is the only note called on
 its page. Notes that cannot share a page with their calls refuse the document
 (`invalid_document`), in columns too: [when](document-format.md#generated-page-content). Shorten
-them, or use endnotes. Keep note bodies to inline text and links. The footnote area supports a top
-border and vertical padding.
+them, or use endnotes. Keep note bodies to inline text and links. A form control in a note is not
+drawn: any text inside it is set, with a warning (`unsupported_footnote`). The footnote area
+supports a top border and vertical padding.
 
 Use `position: running(name)` with `element(name, first)`, `start`, `last`, or
 `first-except` to update styled artwork and text in a margin. The renderer selects
@@ -483,10 +491,14 @@ A `table-layout: auto` table whose columns have no stated width (no `width` on a
 `width` attribute), or widths in points or pixels, is sized as Chromium sizes it: the compiled
 table sets `autoTableColumns`, and each column takes its widest content when it fits, or gives
 up room by how much wider than its longest word it is when it does not. A stated width becomes
-the cell's `columnWidth`, its padding and border added unless `box-sizing: border-box`: the
+the cell's `columnWidth`, its padding and border added unless `box-sizing: border-box` (a
+`col`'s width is the whole column's): the
 column keeps it while columns without one take the room left over or give up room first, and
 content that cannot be narrower, such as a nested table with a set width, widens it. Without a width, the table is as wide as its content
-up to the room it has. This also applies to nested tables and to `table-layout: fixed`
+up to the room it has. Percentage widths in such a table become the cells' `columnShare`: as in
+Chromium, the table is as wide as its content needs for the percentages to hold, not as wide as
+the page. A cell over a column with a percentage and one without, but not over the whole table as
+a title is, leaves the table to the estimate below. This also applies to nested tables and to `table-layout: fixed`
 when the table width is automatic. A table with `width: 100%` fills the available width.
 A word wider than the table overflows it, and the page shrinks to fit.
 A table with `rowspan` is sized so too, and its columns line up in every row, also when some
@@ -495,7 +507,7 @@ below it, has other columns than the part under the float. Rows joined by a `row
 together, so a group of them taller than the page is refused. A `table-layout: fixed` table with a
 width takes its column widths from its `col` elements and its first row, and shares what they
 leave equally among the other columns, as Chromium does; a word wider than its column passes it.
-Other tables (a stated percentage width without `rowspan`) estimate a shared width from text
+Other tables (percentage columns in a table that has a width or a `rowspan`) estimate a shared width from text
 and declared inline image widths or width limits, so their column widths and page breaks can
 differ from Chromium's. A stated width is a column's least, as in Chromium: content that cannot
 be narrower widens the column. Chromium also narrows stated widths that do not fit, down to
@@ -504,7 +516,8 @@ their content, where PressJet keeps them.
 The old table attributes are read as Chromium reads them, below any author style: `border` (an
 outset border on the table and a one-pixel inset border on each cell), `cellpadding`,
 `cellspacing`, `width` and `height` (pixels or percent), `bgcolor`, and `align` and `valign` on
-rows and cells. With `border-collapse: collapse`, the table, rows and cells compete for
+rows and cells. Padding and margins on a row do nothing, as in CSS, and neither do its borders
+unless they are collapsed. With `border-collapse: collapse`, the table, rows and cells compete for
 each edge. A hidden edge suppresses the line. Wider borders win, followed by
 line style and then cell, row and table priority. A cell paints the winning
 edge once. Spanning cells currently use one style along each whole side.
@@ -695,7 +708,10 @@ for a blank signature field. Write a `label` with a matching `for` and `id`, or 
 `aria-label` to name a control. Radio widgets use their shared `name` as the group label
 unless they share an explicit `aria-label`. Set `required`, `readonly`, `checked`,
 `selected`, `multiple` and positive `tabindex` as needed. CSS can set widget dimensions
-in points, or as a percentage of the containing block. Without them a control has Chromium's
+in points, or as a percentage of the containing block. A control with `position: absolute` is left
+out when `opacity: 0`, an offset off the page or a size of a pixel hides it. A checkbox or radio button
+hidden so for a mark that an empty `::before` or `::after` of the next element draws is printed in the
+mark's place, as generated content is set as text. Without them a control has Chromium's
 default size: a text input as wide as its `size` (20 by default) at 8 px a character plus 24 px,
 a textarea as its `cols` and `rows` with room for a scroll bar, a dropdown as its widest
 option, a list box as its widest option and four options (or `size`) of 17 px, a checkbox or
@@ -817,7 +833,10 @@ only 400 and 700 are used. Selecting 500 still requires permission to
 embed and subset that face. Explicit entries in `fonts` are always checked.
 
 The native engine accepts PNG, JPEG, GIF and WebP images within the pixel
-budget. Animated images print as a still. For an SVG in `<img>`, attach
+budget. Animated images print as a still. An image without a width or a height
+takes its natural size, a CSS pixel for each of its pixels. One wider than the
+page shrinks the page as other wide content does; one taller than the page is
+shrunk to fit on it, where Chromium cuts it across pages. For an SVG in `<img>`, attach
 UTF-8 source or use a base64 data URL. The inline SVG profile applies,
 including its 128 KiB limit and self-contained references.
 
@@ -829,8 +848,18 @@ while `alt=""` suppresses the fallback. A single declared height may still
 apply to an image with no `src` and no label. An empty `src` with only a
 height collapses to its fallback content. The 16 px icon is a vector
 approximation. Use `"omit"` to remove the missing image and its box.
-Both modes skip unavailable downloads and registry misses. They preserve
-size limits and font embedding checks. Use `"error"` to refuse missing
+Both modes skip unavailable downloads and registry misses. They also treat
+an image that cannot be read as missing, such as a truncated or corrupt file or
+a format other than PNG, JPEG, GIF, WebP or SVG, and report it as a
+`missing_resource` warning. To find one, they decode each image once more.
+They preserve size limits and font embedding checks.
+
+`"browser"` also lets a font family pass that is not available and has no
+generic family after it: the text is set in `serif`, a browser's standard font,
+and the family is reported as a `font_substituted` warning. The other modes
+refuse the document.
+
+Use `"error"` to refuse missing
 resources. Without this option missing images fail and unattached
 stylesheet links produce warnings as in earlier releases.
 

@@ -562,6 +562,8 @@ export interface ViewProperties extends TaggedBlockProperties {
   sharedColumn?: number;
   /** The width in points this cell over one column states for its column in an `autoTableColumns` view, as an HTML cell's width: the column's widest, never less than its content's narrowest. */
   columnWidth?: number;
+  /** The part of the table, in percent, such a cell asks for its column instead, as an HTML cell's percentage width: above 0 and at most 100. */
+  columnShare?: number;
   /** Sizes the columns of this view's rows by their narrowest and widest content, as Chromium's automatic table layout does. */
   autoTableColumns?: boolean;
   /** Repeats this view, written after its parent's content (a table's footer row), under the part of the parent on every page, leaving room for it at each page break. Implies `fixed`. */
@@ -588,6 +590,8 @@ export interface TextProperties extends TaggedBlockProperties {
   sharedColumn?: number;
   /** The width in points this cell over one column states for its column in an `autoTableColumns` view, as an HTML cell's width: the column's widest, never less than its content's narrowest. */
   columnWidth?: number;
+  /** The part of the table, in percent, such a cell asks for its column instead, as an HTML cell's percentage width: above 0 and at most 100. */
+  columnShare?: number;
   /** Space reserved beside the first lines of the text, in points. */
   floatExclusion?: { side: "left" | "right"; width: number; height: number };
   /** An HTTP(S) URL or a named destination starting with #. */
@@ -606,6 +610,8 @@ export interface ImageProperties extends BoxProperties {
   inlineBaseline?: boolean;
   /** On the baseline, sit with its middle half the parent font's x-height above the parent's baseline, as CSS `vertical-align: middle` places an inline box. */
   inlineMiddle?: boolean;
+  /** Without a width, take the size of the file, a CSS pixel for each of its pixels, instead of filling the room. */
+  pixelSize?: boolean;
   /** PNG or JPEG bytes as base64, or a `data:` URL. Never fetched from a network. */
   src: string;
 }

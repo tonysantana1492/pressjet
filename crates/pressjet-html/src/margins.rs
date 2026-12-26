@@ -224,8 +224,25 @@ pub fn resolve_percentages(
     }
 }
 
-/// The width of the content box of a block `basis` points wide inside, if its lengths say it.
-fn content_width(style: &Computed, basis: f32, root_size: f32) -> Option<f32> {
+/// The width of the content box of a block `basis` points wide inside, within its `min-width`
+/// and `max-width`, if its lengths say it.
+pub(crate) fn content_width(style: &Computed, basis: f32, root_size: f32) -> Option<f32> {
+    let (width, inside) = unlimited_width(style, basis, root_size)?;
+    let edges = if style.get("box-sizing") == Some("border-box") { inside } else { 0.0 };
+    let limit = |name: &str| match style.get(name) {
+        None | Some("none" | "auto") => Some(None),
+        Some(value) => match css::length(value, style.font_size, root_size)? {
+            Length::Points(points) => Some(Some((points - edges).max(0.0))),
+            Length::Percent(percent) => Some(Some((basis * percent / 100.0 - edges).max(0.0))),
+            Length::Auto => Some(None),
+        },
+    };
+    let width = limit("max-width")?.map_or(width, |most| width.min(most));
+    Some(limit("min-width")?.map_or(width, |least| width.max(least)))
+}
+
+/// The width of a block's content but for its limits, and that of its padding and borders.
+fn unlimited_width(style: &Computed, basis: f32, root_size: f32) -> Option<(f32, f32)> {
     let points = |name: &str| match style.get(name) {
         None | Some("auto") => Some(0.0),
         Some(value) => match css::length(value, style.font_size, root_size) {
@@ -259,7 +276,7 @@ fn content_width(style: &Computed, basis: f32, root_size: f32) -> Option<f32> {
             if border_box { width - inside } else { width }
         }
     };
-    (width >= 0.0).then_some(width)
+    (width >= 0.0).then_some((width, inside))
 }
 
 impl Styles<'_> {

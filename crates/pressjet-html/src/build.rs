@@ -990,6 +990,87 @@ fn visibility_opacity(
         .map(|_| (opacity(computed), "visible"))
 }
 
+/// Whether a box out of the flow is one a page hides without `display: none`: transparent, a
+/// pixel large or off the page.
+fn is_unseen(style: &Computed, root_size: f32) -> bool {
+    /// Points past which an offset puts a box off any page, as in `left: -9999px`.
+    const OFF_PAGE: f32 = -700.0;
+
+    let points = |name: &str| match css::length(style.get(name)?, style.font_size, root_size)? {
+        Length::Points(points) => Some(points),
+        _ => None,
+    };
+    let least = |name: &str| points(name).is_some_and(|size| size <= 0.75);
+    opacity(style) == 0.0
+        || (least("width") && least("height"))
+        || ["left", "right", "top", "bottom"]
+            .iter()
+            .any(|side| points(side).is_some_and(|offset| offset < OFF_PAGE))
+}
+
+/// Shows the checkboxes and radio buttons a page hides to draw its own with an empty `::before`
+/// or `::after` of the next element. Generated content is set as text here, so such a mark is
+/// not drawn: the control itself goes in its place, and still tells whether it is checked.
+pub fn show_marked_controls(
+    elements: &[Element],
+    computed: &mut [Computed],
+    generated: [&[css::Shared<css::Declared>]; 2],
+    root_size: f32,
+) {
+    if generated.iter().all(|rules| rules.is_empty()) {
+        return;
+    }
+    // The control waiting for the element after it, for each parent.
+    let mut waiting: HashMap<usize, usize> = HashMap::new();
+    for index in 0..elements.len() {
+        let Some(parent) = elements[index].parent else { continue };
+        let control = waiting.remove(&parent);
+        if matches!(field_kind(&elements[index]), Some("checkbox" | "radio"))
+            && !is_in_flow(&computed[index])
+            && computed[index].display() != "none"
+            && is_unseen(&computed[index], root_size)
+        {
+            waiting.insert(parent, index);
+            continue;
+        }
+        let Some(control) = control else { continue };
+        let mark = generated.iter().filter_map(|rules| rules.get(index)).find(|rules| {
+            let empty = rules
+                .get("content")
+                .is_some_and(|content| matches!(content.value.trim(), "''" | "\"\""));
+            empty && ["width", "height"].iter().all(|side| rules.contains_key(*side))
+        });
+        let Some(mark) = mark else { continue };
+
+        // The element after it is what the mark is placed from: one in the line, a label, is set
+        // as text, with no room for the mark at its start.
+        let own = computed[index].get("position").is_some_and(|position| position != "static");
+        let beside = own && computed[index].display() == "inline";
+        let absolute = mark.get("position").is_some_and(|position| position.value == "absolute");
+        let values = &mut computed[control].values;
+        for name in ["opacity", "width", "height", "left", "right", "top", "bottom"] {
+            values.remove(name);
+        }
+        for side in ["margin-top", "margin-right", "margin-bottom", "margin-left"] {
+            values.insert(side.to_owned(), "0".to_owned());
+        }
+        let mut copied = vec!["width", "height"];
+        if !absolute || beside {
+            // It sits in the line, before the text.
+            values.insert("position".to_owned(), "static".to_owned());
+            let after = mark.get("margin-right").map_or("4px", |margin| margin.value.as_str());
+            values.insert("margin-right".to_owned(), after.to_owned());
+        } else if !own {
+            copied.extend(["left", "right", "top", "bottom"]);
+        }
+        for name in copied {
+            if let Some(length) = mark.get(name) {
+                values.insert(name.to_owned(), length.value.clone());
+            }
+        }
+    }
+}
+
 fn opacity(computed: &Computed) -> f32 {
     computed.get("opacity").and_then(|value| value.parse().ok()).unwrap_or(1.0)
 }
@@ -1579,6 +1660,33 @@ fn with_style(style: Map<String, Value>) -> Map<String, Value> {
     properties
 }
 
+/// Reports that the first font of `list` is missing and `fallback` is used.
+pub fn warn_substituted(diagnostics: &mut Diagnostics, list: &str, fallback: &str) {
+    let first = list.split(',').next().unwrap_or_default();
+    let first = first.trim().trim_matches(['"', '\'']).to_ascii_lowercase();
+
+    diagnostics.warn(
+        "font_substituted",
+        format!("the font {first} is not available; {fallback} is used"),
+        "Install the font on the server (PRESSJET_FONTS_DIR), send it in the request's fonts, or add it with @font-face.",
+    );
+}
+
+/// Whether a name in a font list stands for a font: a generic family, or one of `families` as the
+/// engine reads names (see `Family::from_name`).
+pub fn family_exists(name: &str, families: &[impl AsRef<str>]) -> bool {
+    let name = name.trim().trim_matches(['"', '\'']).to_ascii_lowercase();
+    let standard = match name.as_str() {
+        "sans-serif" | "serif" | "monospace" | "system-ui" | "cursive" | "fantasy" => return true,
+        "times" | "times new roman" => "times-roman",
+        "arial" => "helvetica",
+        "courier new" => "courier",
+        other => other,
+    };
+
+    families.iter().any(|family| family.as_ref().eq_ignore_ascii_case(standard))
+}
+
 /// Everything conversion needs besides the element being converted.
 pub struct Context<'a> {
     pub elements: &'a [Element],
@@ -1586,6 +1694,10 @@ pub struct Context<'a> {
     /// Attached images by name, borrowed from the request.
     pub images: &'a HashMap<&'a str, &'a str>,
     pub image_references: &'a std::collections::HashMap<String, String>,
+    /// Whether the renderer can draw an image, asked only when one it cannot draw is to be
+    /// treated as missing, and what it answered for each.
+    pub readable: Option<crate::ImageCheck<'a>>,
+    pub checked_images: HashMap<&'a str, bool>,
     pub diagnostics: &'a mut Diagnostics,
     pub root_size: f32,
     /// Families the renderer has, in lower case, to report a family that is not there.
@@ -1633,6 +1745,8 @@ pub struct Context<'a> {
     pub radios: HashMap<usize, (String, bool)>,
     pub anchor_ids: HashMap<&'a str, usize>,
     pub placed_floats: HashSet<usize>,
+    /// Whether the content of a footnote or an endnote is being built, which holds no boxes.
+    pub in_note: bool,
     /// The elements whose text clamp a native text took.
     pub clamped: HashSet<usize>,
     /// The document's inline SVGs, each rasterised once.
@@ -2173,6 +2287,12 @@ enum Inline {
         source: usize,
     },
     Break,
+    /// A control out of the flow, placed from the box around the line and not in it, and whether
+    /// it goes after the line: one without a `top` or a `bottom` starts where the line does.
+    Positioned(Value, bool),
+    /// The room an inline element's margin and padding leave at one of its sides, in points. It
+    /// parts the boxes of a line; a run of text alone has none.
+    Gap(f32),
 }
 
 fn element_language(lang: Option<&str>) -> Option<&str> {
@@ -2268,7 +2388,9 @@ pub fn fit_print_body(
         };
     let minimum = length("min-height", page_height).unwrap_or_default();
 
-    if clamp_width {
+    // Without a sheet's height, a body wider than the page keeps its width: like any content
+    // wider than the page, it shrinks the whole document to fit (`shrinkToFit`).
+    if scale < 1.0 {
         style.values.remove("width");
     }
     if flow_height {
@@ -2491,41 +2613,20 @@ impl<'a> Context<'a> {
             .split(',')
             .map(|name| name.trim().trim_matches(['"', '\'']).to_ascii_lowercase())
             .collect();
-        let generic = |name: &str| {
-            matches!(
-                name,
-                "sans-serif" | "serif" | "monospace" | "system-ui" | "cursive" | "fantasy"
-            )
-        };
-        // The names the engine reads as one of its standard families (see Family::from_name).
-        let available = |name: &str| {
-            let standard = match name {
-                "times" | "times new roman" => "times-roman",
-                "arial" => "helvetica",
-                "courier new" => "courier",
-                other => other,
-            };
-            self.families.iter().any(|family| family.eq_ignore_ascii_case(standard))
-        };
+        let exists = |name: &str| family_exists(name, self.families);
         let Some(first) = names.first() else { return };
 
-        if !generic(first) && !available(first) {
-            let fallback = names.iter().find(|name| generic(name) || available(name));
-            let message = match fallback {
-                Some(fallback) => format!("the font {first} is not available; {fallback} is used"),
-                None => format!("the font {first} is not available and the list has no fallback"),
-            };
+        if !exists(first) {
+            // A browser ends every list with its standard font (see `end_font_lists`).
+            let standard = (self.missing == "browser").then_some("serif");
+            let fallback = names.iter().map(String::as_str).find(|name| exists(name)).or(standard);
 
-            if fallback.is_some() {
-                self.diagnostics.warn(
-                    "font_substituted",
-                    message,
-                    "Install the font on the server (PRESSJET_FONTS_DIR), send it in the request's fonts, or add it with @font-face.",
-                );
+            if let Some(fallback) = fallback {
+                warn_substituted(self.diagnostics, first, fallback);
             } else {
                 self.diagnostics.error(
                     "font_substituted",
-                    message,
+                    format!("the font {first} is not available and the list has no fallback"),
                     "Install the font on the server, send it in the request's fonts, or end the list with sans-serif, serif or monospace.",
                 );
             }
@@ -2644,40 +2745,14 @@ impl<'a> Context<'a> {
                         continue;
                     }
 
-                    // A control in a line of text sits in it, as an inline box does: beside the
-                    // text and the other controls, wrapping as the line does, as in Chromium.
-                    if field_kind(&self.elements[child]).is_some()
-                        && matches!(display.as_str(), "inline" | "inline-block")
-                        && self.style_of(child).get("visibility") != Some("hidden")
-                        && self.forced_break(child, "break-before") == Break::None
-                        && self.forced_break(child, "break-after") == Break::None
-                    {
-                        if let Some((mut field, _)) = self.block(child) {
-                            self.grid_item(child, &mut field);
-                            // An inline box keeps its width: one wider than the line passes it,
-                            // and makes the page shrink to fit, as Chromium prints it.
-                            let style = &field["properties"]["style"];
-                            if style.get("minWidth").is_none()
-                                && style.get("maxWidth").is_none()
-                                && let Some(width) =
-                                    style.get("width").filter(|width| width.is_number())
-                            {
-                                let least = Map::from_iter([("minWidth".into(), width.clone())]);
-                                set_style(&mut field, least);
-                            }
-                            // It sits on the baseline as Chromium sets a control in a line.
-                            let align = match self.style_of(child).get("vertical-align") {
-                                None | Some("baseline") => "baseline",
-                                Some("top" | "text-top") => "flex-start",
-                                Some("middle") => "center",
-                                _ => "flex-end",
-                            };
-                            set_style(
-                                &mut field,
-                                Map::from_iter([("alignSelf".into(), json!(align))]),
-                            );
+                    if self.is_line_control(child) {
+                        if let Some(field) = self.line_control(child) {
                             run.push(Inline::Image(field));
                         }
+                        continue;
+                    }
+                    if self.is_positioned_control(child) {
+                        run.extend(self.positioned_control(child));
                         continue;
                     }
                     if field_kind(&self.elements[child]).is_some()
@@ -2791,7 +2866,10 @@ impl<'a> Context<'a> {
     ) {
         let first = output.len();
         self.flush(parent, run, output);
-        if let Some(block) = output.get_mut(first) {
+        let line = output[first..]
+            .iter()
+            .position(|block| block["properties"]["style"]["position"] != "absolute");
+        if let Some(block) = output.get_mut(first + line.unwrap_or(0)) {
             std::mem::take(pending_break).set(block);
         }
     }
@@ -2949,13 +3027,121 @@ impl<'a> Context<'a> {
         Some(block)
     }
 
+    /// Whether an element is a control that sits in a line of text, as an inline box does: beside
+    /// the text and the other controls, wrapping as the line does, as in Chromium.
+    fn is_line_control(&self, index: usize) -> bool {
+        field_kind(&self.elements[index]).is_some()
+            && is_in_flow(self.style_of(index))
+            && matches!(self.style_of(index).display(), "inline" | "inline-block")
+            && self.style_of(index).get("visibility") != Some("hidden")
+            && self.forced_break(index, "break-before") == Break::None
+            && self.forced_break(index, "break-after") == Break::None
+    }
+
+    /// The box of a control in a line of text (see [`Self::is_line_control`]).
+    fn line_control(&mut self, index: usize) -> Option<Value> {
+        let (mut field, _) = self.block(index)?;
+        self.grid_item(index, &mut field);
+        zero_auto_margins(&mut field);
+        // An inline box keeps its width: one wider than the line passes it, and makes the page
+        // shrink to fit, as Chromium prints it.
+        let style = &field["properties"]["style"];
+        if style.get("minWidth").is_none()
+            && style.get("maxWidth").is_none()
+            && let Some(width) = style.get("width").filter(|width| width.is_number())
+        {
+            let least = Map::from_iter([("minWidth".into(), width.clone())]);
+            set_style(&mut field, least);
+        }
+        // It sits on the baseline as Chromium sets a control in a line.
+        let align = match self.style_of(index).get("vertical-align") {
+            None | Some("baseline") => "baseline",
+            Some("top" | "text-top") => "flex-start",
+            Some("middle") => "center",
+            _ => "flex-end",
+        };
+        set_style(&mut field, Map::from_iter([("alignSelf".into(), json!(align))]));
+        Some(field)
+    }
+
+    /// Whether an element is a control out of the flow, which does not part the line it is
+    /// written in.
+    fn is_positioned_control(&self, index: usize) -> bool {
+        field_kind(&self.elements[index]).is_some()
+            && !is_in_flow(self.style_of(index))
+            && self.style_of(index).display() != "none"
+    }
+
+    /// A control out of the flow (see [`Self::is_positioned_control`]); `None` for one that
+    /// paints nothing, such as the control a page hides to draw its own in its place.
+    fn positioned_control(&mut self, index: usize) -> Option<Inline> {
+        let style = self.style_of(index);
+        if is_unseen(style, self.root_size) {
+            return None;
+        }
+        let set = |name: &str| style.get(name).is_some_and(|value| value != "auto");
+        let across = set("left") || set("right");
+        let down = set("top") || set("bottom");
+        // A field to fill in is on one page; one that is printed may be on them all.
+        let fixed = style.get("position") == Some("fixed") && self.static_forms;
+
+        let (mut field, _) = self.block(index)?;
+        if fixed {
+            set_property(&mut field, "fixed", json!(true));
+        } else if let Some(position) = self.initial_absolute_position(index) {
+            set_style(&mut field, position);
+            crate::paged::remove_page_names(&mut field);
+            self.initial_positioned.push(field);
+            return None;
+        }
+        // An item of a flex or grid container would be the box around it, and take its place.
+        let item = self.elements[index].parent.is_some_and(|parent| {
+            matches!(
+                self.style_of(parent).display(),
+                "flex" | "inline-flex" | "grid" | "inline-grid"
+            )
+        });
+        if across || fixed || item {
+            return Some(Inline::Positioned(field, down));
+        }
+        // Without a side it stays where the line has come to: in a box there that takes no room.
+        let mut place = Map::from_iter([("left".into(), json!(0))]);
+        if !down {
+            place.insert("top".into(), json!(0));
+        }
+        set_style(&mut field, place);
+        let style = json!({ "width": 0, "height": 0, "alignSelf": "flex-start" });
+        Some(Inline::Image(node("view", Map::from_iter([("style".into(), style)]), vec![field])))
+    }
+
+    /// Whether an inline element is the box its positioned children are placed from, as a label
+    /// that draws its own checkbox is. A span of text has no box, so it is laid out as one that
+    /// sits in the line.
+    fn places_children(&self, index: usize) -> bool {
+        let style = self.style_of(index);
+        style.display() == "inline"
+            && style.get("position") == Some("relative")
+            && self.elements[index].children.iter().any(|child| match child {
+                Child::Element(child) => {
+                    self.is_positioned_control(*child)
+                        || (self.elements[index].name == "label"
+                            && self.style_of(*child).get("position") == Some("absolute")
+                            && self.style_of(*child).display() != "none")
+                }
+                Child::Text(_) => false,
+            })
+    }
+
     fn has_block_child(&self, index: usize) -> bool {
         self.elements[index].children.iter().any(|child| match child {
             Child::Element(child) => {
                 let display = self.style_of(*child).display();
 
                 (is_block(display) && display != "inline-block")
-                    || field_kind(&self.elements[*child]).is_some()
+                    || (field_kind(&self.elements[*child]).is_some()
+                        && display != "none"
+                        && !self.is_line_control(*child)
+                        && !self.is_positioned_control(*child))
                     || (self.elements[*child].is_chart() && display != "none")
                     || self.has_block_child(*child)
             }
@@ -3004,7 +3190,9 @@ impl<'a> Context<'a> {
         let mut native = Native { style: Map::new(), computed, root_size: self.root_size };
         text_style(computed, parent, &mut native);
         let style = native.style;
+        self.in_note = true;
         let span = self.inline_in(index);
+        self.in_note = false;
         let children = std::iter::once(json!(marker))
             .chain(self.inline_value(span, false, &mut true, index))
             .collect();
@@ -3024,7 +3212,8 @@ impl<'a> Context<'a> {
     /// One without such a box is set as a span of its text.
     fn inline_box(&mut self, index: usize) -> Option<Value> {
         let computed = &self.computed[index];
-        if computed.display() != "inline-block"
+        let places_children = self.places_children(index);
+        if (computed.display() != "inline-block" && !places_children)
             || field_kind(&self.elements[index]).is_some()
             || self.elements[index].is_image()
             || self.elements[index].is_chart()
@@ -3051,7 +3240,7 @@ impl<'a> Context<'a> {
                         })
                 })
                 || self.container(index) != Container::None;
-        if !boxed {
+        if !boxed && !places_children {
             return None;
         }
         let align = match computed.get("vertical-align") {
@@ -3061,6 +3250,7 @@ impl<'a> Context<'a> {
             _ => "flex-end",
         };
         let (mut value, _) = self.block(index)?;
+        zero_auto_margins(&mut value);
         set_style(
             &mut value,
             Map::from_iter([
@@ -3135,6 +3325,29 @@ impl<'a> Context<'a> {
                 Part::Element(child) if self.elements[child].name == "br" => {
                     children.push(Inline::Break)
                 }
+                Part::Element(child)
+                    if self.in_note
+                        && (self.is_line_control(child) || self.is_positioned_control(child)) =>
+                {
+                    self.diagnostics.warn(
+                        "unsupported_footnote",
+                        format!(
+                            "the <{}> in a footnote or an endnote is not drawn: a note holds only \
+                             lines of text",
+                            self.elements[child].name
+                        ),
+                        "Move the control into the body text.",
+                    );
+                    children.push(self.inline(child));
+                }
+                Part::Element(child) if self.is_line_control(child) => {
+                    if let Some(field) = self.line_control(child) {
+                        children.push(Inline::Image(field));
+                    }
+                }
+                Part::Element(child) if self.is_positioned_control(child) => {
+                    children.extend(self.positioned_control(child));
+                }
                 Part::Element(child) if self.style_of(child).display() != "none" => {
                     match self.inline_box(child) {
                         Some(piece) => children.push(Inline::Image(piece)),
@@ -3142,6 +3355,29 @@ impl<'a> Context<'a> {
                     }
                 }
                 Part::Element(_) => {}
+            }
+        }
+
+        if children.iter().any(contains_image) {
+            let side = |side: &str| {
+                let computed = &self.computed[index];
+                [format!("margin-{side}"), format!("padding-{side}")]
+                    .iter()
+                    .filter_map(|name| {
+                        match css::length(computed.get(name)?, computed.font_size, self.root_size)?
+                        {
+                            Length::Points(points) => Some(points),
+                            _ => None,
+                        }
+                    })
+                    .sum::<f32>()
+            };
+            let (left, right) = (side("left"), side("right"));
+            if left != 0.0 {
+                children.insert(0, Inline::Gap(left));
+            }
+            if right != 0.0 {
+                children.push(Inline::Gap(right));
             }
         }
 
@@ -3182,6 +3418,25 @@ impl<'a> Context<'a> {
         if run.is_empty() {
             return;
         }
+        let mut positioned = Vec::new();
+        take_positioned(run, &mut positioned);
+        if !positioned.is_empty() {
+            let (after, before): (Vec<_>, Vec<_>) =
+                positioned.into_iter().partition(|(_, after)| *after);
+            let start = output.len();
+            self.flush(parent, run, output);
+            output.extend(after.into_iter().map(|(control, _)| control));
+            output.splice(start..start, before.into_iter().map(|(control, _)| control));
+            return;
+        }
+        // The boxes of a line are laid out in a row, which has no line breaks: each line that
+        // holds one is a row of its own.
+        if run.iter().any(contains_image) && run.iter().any(contains_break) {
+            for mut line in split_lines(std::mem::take(run)) {
+                self.flush(parent, &mut line, output);
+            }
+            return;
+        }
         // Whether this text opens its block, so that its first letter and line are the block's.
         let first = output.is_empty();
 
@@ -3211,9 +3466,50 @@ impl<'a> Context<'a> {
             let mut last_box: Option<usize> = None;
             // A box whose space after it waits for the text after it.
             let mut waiting: Option<usize> = None;
+            // The gap that opens an inline element, and the piece it goes before.
+            let mut opening: Option<(usize, f32)> = None;
 
-            for item in flatten_images(items) {
+            for item in lift_boxes(items, false) {
                 match item {
+                    Inline::Gap(points) => {
+                        let ends_with_space = ends_with_space(&text);
+                        let before = pieces.len();
+                        self.flush(parent, &mut text, &mut pieces);
+                        let flushed = pieces.len() > before;
+                        if let Some(index) = waiting.take()
+                            && !(flushed && space_at(&mut pieces[before], false))
+                        {
+                            add_margin(&mut pieces[index], "marginRight", space);
+                        }
+                        // The space before the gap is the line's, and one after it collapses
+                        // into it.
+                        if ends_with_space
+                            && !spaced
+                            && let Some(last) = pieces.last_mut()
+                        {
+                            if !(flushed && space_at(last, true)) {
+                                add_margin(last, "marginRight", space);
+                            }
+                            spaced = true;
+                            last_box = None;
+                        } else if flushed {
+                            spaced = false;
+                            last_box = Some(pieces.len() - 1);
+                        }
+                        if let Some((index, points)) = opening
+                            && let Some(piece) = pieces.get_mut(index)
+                        {
+                            add_margin(piece, "marginLeft", points);
+                            opening = None;
+                        }
+                        match pieces.last_mut() {
+                            Some(piece) => add_margin(piece, "marginRight", points),
+                            None => {
+                                let known = opening.map_or(0.0, |(_, known)| known);
+                                opening = Some((0, known + points));
+                            }
+                        }
+                    }
                     Inline::Image(mut image) => {
                         let ends_with_space = ends_with_space(&text);
                         let before = pieces.len();
@@ -3222,7 +3518,7 @@ impl<'a> Context<'a> {
                         if let Some(index) = waiting.take()
                             && !(flushed && space_at(&mut pieces[before], false))
                         {
-                            set_margin(&mut pieces[index], "marginRight", space);
+                            add_margin(&mut pieces[index], "marginRight", space);
                         }
                         // White space that opens the line collapses away, as CSS removes
                         // it at the start of a line.
@@ -3232,7 +3528,7 @@ impl<'a> Context<'a> {
                             && !(flushed
                                 && pieces.last_mut().is_some_and(|last| space_at(last, true)))
                         {
-                            set_margin(&mut image, "marginLeft", space);
+                            add_margin(&mut image, "marginLeft", space);
                         }
                         spaced = false;
                         pieces.push(image);
@@ -3263,7 +3559,13 @@ impl<'a> Context<'a> {
                 && pieces.len() > before
                 && !space_at(&mut pieces[before], false)
             {
-                set_margin(&mut pieces[index], "marginRight", space);
+                add_margin(&mut pieces[index], "marginRight", space);
+            }
+
+            if let Some((index, points)) = opening
+                && let Some(piece) = pieces.get_mut(index)
+            {
+                add_margin(piece, "marginLeft", points);
             }
 
             if !pieces.is_empty() {
@@ -3274,8 +3576,9 @@ impl<'a> Context<'a> {
                 // and so does a box set at the bottom (`vertical-align: bottom`), beside which
                 // Chromium puts the text at the bottom of the line too.
                 let on_baselines = pieces.iter().all(|piece| {
-                    matches!(piece["type"].as_str(), Some("text" | "image" | "svg" | "field"))
-                        && piece["properties"]["style"]["alignSelf"] != "flex-end"
+                    (matches!(piece["type"].as_str(), Some("text" | "image" | "svg" | "field"))
+                        && piece["properties"]["style"]["alignSelf"] != "flex-end")
+                        || takes_no_room(piece)
                 });
                 let mut style: Map<String, Value> = [
                     ("flexDirection".to_owned(), json!("row")),
@@ -3417,6 +3720,7 @@ impl<'a> Context<'a> {
                 }
                 Some(node("text", properties, Vec::new()))
             }
+            Inline::Gap(_) | Inline::Positioned(..) => None,
             Inline::Break => {
                 *last_space = true;
 
@@ -3455,6 +3759,29 @@ impl<'a> Context<'a> {
                 Some(span)
             }
         }
+    }
+
+    /// Whether the renderer can draw the image `source` names, whose text in the native document
+    /// is `data`. Always so unless it was asked to say.
+    fn image_is_readable(&mut self, source: &'a str, data: &str) -> bool {
+        let Some(readable) = self.readable else { return true };
+
+        *self.checked_images.entry(source).or_insert_with(|| readable(data))
+    }
+
+    /// Reports that the image of element `index` is treated as missing.
+    fn warn_unreadable(&mut self, index: usize, source: &str) {
+        self.diagnostics.location(
+            "html",
+            self.elements[index].line,
+            &crate::dom::path(self.elements, index),
+        );
+        self.diagnostics.warn(
+            "missing_resource",
+            format!("the image {} cannot be read and is treated as missing", shorten(source)),
+            "Send a whole PNG, JPEG, GIF or WebP file.",
+        );
+        self.diagnostics.location("", 0, "");
     }
 
     fn image(&mut self, index: usize) -> Option<Value> {
@@ -3501,6 +3828,9 @@ impl<'a> Context<'a> {
         if data.as_deref() == Some("") {
             return None;
         }
+        let unreadable = svg_size.is_none()
+            && data.as_deref().is_some_and(|data| !self.image_is_readable(source, data));
+        let data = data.filter(|_| !unreadable);
 
         let computed = &self.computed[index];
         let parent = element.parent.map(|parent| &self.computed[parent]);
@@ -3561,7 +3891,11 @@ impl<'a> Context<'a> {
                 self.diagnostics.location("", 0, "");
                 return None;
             }
-            self.diagnostics.warn("missing_resource", message, fix);
+            if unreadable {
+                self.warn_unreadable(index, source);
+            } else {
+                self.diagnostics.warn("missing_resource", message, fix);
+            }
             self.diagnostics.location("", 0, "");
             if self.missing == "omit" {
                 return None;
@@ -3614,6 +3948,10 @@ impl<'a> Context<'a> {
             return Some(node("view", with_style(style), children));
         };
         properties.insert("src".into(), Value::String(data));
+        if svg_size.is_none() && !self.is_stretched_in_column(index) {
+            // Without a width or a height it is as large as the file, a CSS pixel each.
+            properties.insert("pixelSize".into(), json!(true));
+        }
         let anchor = std::iter::successors(element.parent, |&parent| self.elements[parent].parent)
             .map(|parent| &self.elements[parent])
             .find(|parent| parent.name == "a");
@@ -3645,6 +3983,23 @@ impl<'a> Context<'a> {
         Some(node(if native { "svg" } else { "image" }, properties, Vec::new()))
     }
 
+    /// Whether an element is an item its column flex container stretches to its own width.
+    fn is_stretched_in_column(&self, index: usize) -> bool {
+        let Some(parent) = self.elements[index].parent.map(|parent| self.style_of(parent)) else {
+            return false;
+        };
+        let style = self.style_of(index);
+        let stretches = |value: Option<&str>| matches!(value, None | Some("normal" | "stretch"));
+        matches!(parent.display(), "flex" | "inline-flex")
+            && parent.get("flex-direction").is_some_and(|value| value.starts_with("column"))
+            && is_in_flow(style)
+            && match style.get("align-self") {
+                None | Some("auto") => stretches(parent.get("align-items")),
+                own => stretches(own),
+            }
+            && ["margin-left", "margin-right"].iter().all(|side| style.get(side) != Some("auto"))
+    }
+
     fn inline_image(&mut self, index: usize) -> Option<Value> {
         let style = self.style_of(index);
         let baseline =
@@ -3662,6 +4017,10 @@ impl<'a> Context<'a> {
         }
         if let Some(align) = align {
             set_style(&mut image, Map::from_iter([("alignSelf".into(), json!(align))]));
+        }
+        let style = self.style_of(index);
+        if matches!(style.display(), "inline" | "inline-block") && is_in_flow(style) {
+            zero_auto_margins(&mut image);
         }
         self.mark(index, &mut image);
         Some(image)
@@ -4593,13 +4952,19 @@ impl<'a> Context<'a> {
             }
         }
         // Absolute decoration paints first without changing the flow height.
-        if let Some(name) = computed.get("-pressjet-attached-background")
+        let styles: &'a [Computed] = self.computed;
+        if let Some(name) = styles[index].get("-pressjet-attached-background")
             && let Some(data) = self
                 .images
                 .get(name)
                 .copied()
                 .filter(|data| !data.is_empty() && charge_image(data.len()))
                 .or_else(|| self.image_references.get(name).map(String::as_str))
+            // One that cannot be read paints nothing, as in a browser.
+            && (self.image_is_readable(name, data) || {
+                self.warn_unreadable(index, name);
+                false
+            })
         {
             let properties = json!({"src":data,"role":"artifact","style":{
                 "position":"absolute","left":0,"top":0,"width":"100%","height":"100%","objectFit":"fill"
@@ -5261,6 +5626,10 @@ impl<'a> Context<'a> {
         let mut weights = vec![1.0_f32; columns];
         let mut fixed = vec![None; columns];
         let mut width_hints = vec![None; columns];
+        // The width in points of each column, its cell's padding and border in it: a `col`
+        // element's is the column's whole, a cell's is known once the cell is built.
+        let mut column_widths: Vec<Option<f32>> = vec![None; columns];
+        let mut stating_cells: Vec<Option<usize>> = vec![None; columns];
         // A fixed layout (CSS 2 §17.5.2.1), which needs a table width: the columns take the widths
         // of the `col` elements and of the cells of the first row, and share the rest equally.
         let fixed_layout = computed.get("table-layout") == Some("fixed")
@@ -5298,8 +5667,11 @@ impl<'a> Context<'a> {
                     })
                     .filter(|width| !matches!(width, Length::Auto));
                 let end = (column + spans).min(columns);
-                for slot in fixed.iter_mut().take(end).skip(column) {
-                    *slot = slot.or(width);
+                for slot in column..end {
+                    fixed[slot] = fixed[slot].or(width);
+                    if let Some(Length::Points(points)) = fixed[slot] {
+                        column_widths[slot] = Some(points);
+                    }
                 }
                 column += spans;
             }
@@ -5332,12 +5704,14 @@ impl<'a> Context<'a> {
                     if unset && let Some(value) = self.computed[*cell].get("width").and_then(width)
                     {
                         fixed[column] = Some(value);
+                        stating_cells[column] = Some(*cell);
                     } else if unset
                         && matches!(element.name.as_str(), "td" | "th")
                         && let Some(value) =
                             element.attribute("width").and_then(css::cell_width_hint)
                     {
                         width_hints[column] = Some(value);
+                        stating_cells[column] = Some(*cell);
                     }
                 }
 
@@ -5368,12 +5742,31 @@ impl<'a> Context<'a> {
             .collect();
         // A `table-layout: auto` table whose columns are sized by their content, or by widths
         // stated in points (`columnWidth`), leaves the columns to the engine's automatic table
-        // layout, as Chromium sizes them. Stated percentages, and stated widths in a table with
-        // `rowspan`, keep the shared widths estimated here.
+        // layout, as Chromium sizes them. Stated percentages in a table with a width, and stated
+        // widths in one with `rowspan`, keep the shared widths estimated here.
         let unstated = widths.iter().all(Option::is_none);
         let in_points = grid.is_none() && widths.iter().flatten().all(Value::is_number);
-        let auto_columns =
-            !fixed_layout && columns <= usize::from(u8::MAX) + 1 && (unstated || in_points);
+        // A table without a width takes the one its percentages ask for (`columnShare`). A cell
+        // over both such a column and another has no size the engine can state, but for one over
+        // the whole table, such as its title, which is as wide as its row.
+        let share = |column: usize| {
+            widths.get(column).is_some_and(|w| w.as_ref().is_some_and(Value::is_string))
+        };
+        let shared_out = grid.is_none()
+            && !in_points
+            && computed.get("width").is_none_or(|width| width == "auto")
+            && cells.iter().all(|row| {
+                let mut column = 0;
+                row.iter().all(|cell| {
+                    let first = column;
+                    column += span(&self.elements[*cell]);
+                    (first == 0 && column >= columns)
+                        || (first..column.min(columns)).all(|column| share(column) == share(first))
+                })
+            });
+        let auto_columns = !fixed_layout
+            && columns <= usize::from(u8::MAX) + 1
+            && (unstated || in_points || shared_out);
         let row_count = rows.len();
         // Index the starts of cells, not the slots covered by their spans.
         let mut starts = HashMap::new();
@@ -5424,9 +5817,10 @@ impl<'a> Context<'a> {
             let row_computed = self.computed[*row].clone();
             let mut row_style = box_style(&row_computed, self.root_size, Some(&computed));
 
-            if collapse {
-                remove_frame(&mut row_style);
-            }
+            // A row has no padding or margins, and a border only in the collapsed model, where
+            // its cells own it (CSS 2.1 §17.6, CSS Tables 3 §3).
+            row_style.retain(|name, _| !name.starts_with("padding") && !name.starts_with("margin"));
+            remove_frame(&mut row_style);
             row_style.insert("flexDirection".into(), json!("row"));
 
             if spacing > 0.0 && grid.is_none() {
@@ -5547,19 +5941,31 @@ impl<'a> Context<'a> {
                     if auto_columns {
                         set_property(&mut value, "sharedColumn", json!(column));
                         if spans == 1
+                            && let Some(share) = widths[column.min(columns - 1)]
+                                .as_ref()
+                                .and_then(Value::as_str)
+                                .and_then(|share| share.strip_suffix('%')?.parse::<f32>().ok())
+                                .map(|share| round(share.min(100.0)))
+                                // One that rounds to nothing is no share.
+                                .filter(|share| *share > 0.0)
+                        {
+                            set_property(&mut value, "columnShare", json!(share));
+                        }
+                        if spans == 1
                             && let Some(width) =
                                 widths[column.min(columns - 1)].as_ref().and_then(Value::as_f64)
                         {
-                            // A stated width is of the content box, unless the cell says
-                            // `border-box`; the column is the cell's whole box.
-                            let border_box =
-                                self.computed[*cell].get("box-sizing") == Some("border-box");
-                            let edges = if border_box { 0.0 } else { horizontal_edges(&value) };
-                            set_property(
-                                &mut value,
-                                "columnWidth",
-                                json!(round(width as f32 + edges)),
-                            );
+                            // A stated width is of the content box of the cell that states it,
+                            // unless that says `border-box`; the column is the cell's whole box.
+                            let slot = &mut column_widths[column.min(columns - 1)];
+                            if stating_cells[column.min(columns - 1)] == Some(*cell) {
+                                let border_box =
+                                    self.computed[*cell].get("box-sizing") == Some("border-box");
+                                let edges = if border_box { 0.0 } else { horizontal_edges(&value) };
+                                *slot = Some(width as f32 + edges);
+                            }
+                            let width = slot.unwrap_or(width as f32);
+                            set_property(&mut value, "columnWidth", json!(round(width)));
                         }
                     }
                 }
@@ -6848,6 +7254,12 @@ fn fieldset(
     Ok(node("view", with_style(std::mem::take(style)), parts))
 }
 
+/// Whether a piece of a line only holds the place of a control out of the flow.
+fn takes_no_room(piece: &Value) -> bool {
+    let style = &piece["properties"]["style"];
+    piece["type"] == "view" && style["width"] == 0 && style["height"] == 0
+}
+
 fn align_in_line(piece: &mut Value, on_baselines: bool) {
     let align = piece["properties"]["style"]["alignSelf"].as_str().map(str::to_owned);
     let text = piece["type"] == "text";
@@ -6866,9 +7278,18 @@ fn align_in_line(piece: &mut Value, on_baselines: bool) {
     }
 }
 
-/// Sets a margin of a box in a line.
-fn set_margin(piece: &mut Value, side: &str, points: f32) {
-    set_style(piece, Map::from_iter([(side.to_owned(), json!(round(points)))]));
+/// Removes the automatic margins of a box in a line, which count as zero there (CSS 2.1
+/// §10.3.2): the line is a flex row, in which they would take the room beside the box.
+fn zero_auto_margins(piece: &mut Value) {
+    if let Some(style) = piece["properties"].get_mut("style").and_then(Value::as_object_mut) {
+        style.retain(|name, value| !(name.starts_with("margin") && value == "auto"));
+    }
+}
+
+/// Adds to a margin of a box in a line.
+fn add_margin(piece: &mut Value, side: &str, points: f32) {
+    let known = piece["properties"]["style"][side].as_f64().unwrap_or(0.0) as f32;
+    set_style(piece, Map::from_iter([(side.to_owned(), json!(round(known + points)))]));
 }
 
 /// Whether a piece of inline content starts with collapsible space.
@@ -6887,25 +7308,86 @@ fn contains_image(item: &Inline) -> bool {
         Inline::Text(_)
         | Inline::Target(..)
         | Inline::Leader(_)
+        | Inline::Gap(_)
+        | Inline::Positioned(..)
         | Inline::Footnote { .. }
         | Inline::Break => false,
     }
 }
 
-/// Lifts images out of the spans that hold them, so a run divides at each image; the text
-/// around an image keeps its span's style.
-fn flatten_images(items: Vec<Inline>) -> Vec<Inline> {
+/// Takes the controls out of the flow from a run, in order.
+fn take_positioned(items: &mut Vec<Inline>, taken: &mut Vec<(Value, bool)>) {
+    for item in std::mem::take(items) {
+        match item {
+            Inline::Positioned(control, after) => taken.push((control, after)),
+            Inline::Span { style, href, lang, mut children, source } => {
+                take_positioned(&mut children, taken);
+                items.push(Inline::Span { style, href, lang, children, source });
+            }
+            other => items.push(other),
+        }
+    }
+}
+
+fn contains_break(item: &Inline) -> bool {
+    match item {
+        Inline::Break => true,
+        Inline::Span { children, .. } => children.iter().any(contains_break),
+        _ => false,
+    }
+}
+
+/// Parts a run at its line breaks: each line that holds a box (an image, a control) is on its
+/// own, and the lines of text between two of those stay together, with their breaks.
+fn split_lines(items: Vec<Inline>) -> Vec<Vec<Inline>> {
+    let mut runs: Vec<Vec<Inline>> = Vec::new();
+    let mut line = Vec::new();
+    // Whether the last run is of text, which the next line of text joins.
+    let mut text = false;
+    let mut end = |mut line: Vec<Inline>| {
+        if line.iter().any(contains_image) {
+            // The row ends its line itself.
+            line.pop_if(|item| matches!(item, Inline::Break));
+            runs.push(line);
+            text = false;
+        } else if text && let Some(run) = runs.last_mut() {
+            run.append(&mut line);
+        } else {
+            runs.push(line);
+            text = true;
+        }
+    };
+
+    for item in lift_boxes(items, true) {
+        let ends = matches!(item, Inline::Break);
+        line.push(item);
+        if ends {
+            end(std::mem::take(&mut line));
+        }
+    }
+    if !line.is_empty() {
+        end(line);
+    }
+    runs
+}
+
+/// Lifts images, and line breaks with `breaks`, out of the spans that hold them, so a run
+/// divides at each; the text around them keeps its span's style.
+fn lift_boxes(items: Vec<Inline>, breaks: bool) -> Vec<Inline> {
     let mut out = Vec::new();
 
     for item in items {
         match item {
             Inline::Span { style, href, lang, children: inner, source }
-                if inner.iter().any(contains_image) =>
+                if inner.iter().any(contains_image)
+                    || breaks && inner.iter().any(contains_break) =>
             {
                 let mut pending = Vec::new();
 
-                for piece in flatten_images(inner) {
-                    if let Inline::Image(image) = piece {
+                for piece in lift_boxes(inner, breaks) {
+                    if matches!(piece, Inline::Image(_) | Inline::Gap(_))
+                        || breaks && matches!(piece, Inline::Break)
+                    {
                         if !pending.is_empty() {
                             out.push(Inline::Span {
                                 style: style.clone(),
@@ -6916,7 +7398,7 @@ fn flatten_images(items: Vec<Inline>) -> Vec<Inline> {
                             });
                         }
 
-                        out.push(Inline::Image(image));
+                        out.push(piece);
                     } else {
                         pending.push(piece);
                     }

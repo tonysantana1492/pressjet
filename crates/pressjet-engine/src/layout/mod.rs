@@ -663,6 +663,44 @@ mod tests {
     }
 
     #[test]
+    fn a_shrunk_page_cuts_the_fields_past_its_edge() {
+        let form = |kind: &str, shrink: bool, profile: Option<&str>| {
+            let wide = node("view", json!({"style": {"width": 1200, "height": 20}}), vec![]);
+            let mut field = json!({
+                "name": "Accept", "label": "Accept", "kind": kind,
+                "style": {"width": 40, "height": 20}
+            });
+            if kind == "checkbox" {
+                field["value"] = json!(true);
+            }
+            let row = node(
+                "view",
+                json!({"style": {"flexDirection": "row", "width": 1240}}),
+                vec![wide, node("field", field, vec![])],
+            );
+            let heading =
+                node("text", json!({"role": "heading", "level": 1}), vec![json!("Intake")]);
+            let mut layout = document(vec![heading, row]);
+            layout["properties"]["shrinkToFit"] = json!(shrink);
+            if let Some(profile) = profile {
+                layout["properties"]["lang"] = json!("en");
+                layout["properties"]["conformance"] = json!(profile);
+            }
+            generate(Some(&layout), None, &LIMITS)
+        };
+
+        for profile in [None, Some("pdf-ua-1"), Some("pdf-ua-2")] {
+            let pdf = form("checkbox", true, profile).unwrap();
+            let values = crate::export_form_values(&pdf, &LIMITS).unwrap();
+            assert_eq!(values["values"]["Accept"], json!(true), "{values}");
+            crate::flatten_form(&pdf, &LIMITS).unwrap();
+        }
+        let refused = "A PDF field falls outside its page";
+        assert_eq!(form("signature", true, None).unwrap_err(), refused);
+        assert_eq!(form("checkbox", false, None).unwrap_err(), refused);
+    }
+
+    #[test]
     fn accessible_forms_keep_their_tags_and_values_after_editing() {
         use lopdf::Object;
 
@@ -4852,6 +4890,197 @@ mod chromium_parity {
         assert!(*wide >= lines[0] + 8.0 - 0.01, "{wide} {lines:?}");
     }
 
+    /// Compiles `html` on an A4 page with 10 mm margins, 12 px Helvetica, and gives the width of
+    /// each cell of its first table, row by row, in CSS pixels, and the page's scale.
+    fn cell_pixels(css: &str, html: &str) -> (Vec<Vec<f32>>, f32) {
+        use crate::layout::tree::Node;
+
+        fn walk(node: &Node, found: &mut Vec<Vec<f32>>) {
+            for child in &node.children {
+                if child.role == Some(crate::layout::tree::Role::Row) {
+                    let widths = child.children.iter().map(|cell| cell.frame.width / 0.75);
+                    found.push(widths.collect());
+                } else {
+                    walk(child, found);
+                }
+            }
+        }
+
+        let compiled = compiled(&format!(
+            "<!doctype html><style>@page{{size:A4;margin:10mm}}body{{margin:0;font:12px Arial}}\
+             table{{border-collapse:collapse}}td,th{{border:1px solid;text-align:left}}{css}</style>\
+             {html}"
+        ));
+        let built = super::tree::build(compiled.body.get("layout"), &LIMITS, None).expect("a tree");
+        let pages = super::lay_out(built.pages, &LIMITS).expect("pages").pages;
+        let mut found = Vec::new();
+        walk(&pages[0].node, &mut found);
+        (found, pages[0].scale)
+    }
+
+    #[track_caller]
+    fn assert_widths(found: &[f32], chromium: &[f32]) {
+        assert_eq!(found.len(), chromium.len(), "{found:?}");
+        for (ours, theirs) in found.iter().zip(chromium) {
+            // The page's content is a pixel wider than the 718 px Chrome measured these in.
+            assert!((ours - theirs).abs() < 2.0, "{found:?} against {chromium:?}");
+        }
+    }
+
+    // The widths in the next tests are the ones Chrome 159 lays the same markup out with.
+
+    #[test]
+    fn percentage_columns_do_not_stretch_a_table_without_a_width() {
+        let row = "<tr><td>First<td>Second column<td>Third<td>Fourth";
+        let quarters = "<table><colgroup><col width='25%'><col width='25%'><col width='25%'>\
+                        <col width='25%'></colgroup>";
+        let (cells, _) = cell_pixels("td{padding:5px}", &format!("{quarters}{row}</table>"));
+        assert_widths(&cells[0], &[93.72, 93.72, 93.72, 93.72]);
+
+        // On the cells, whatever box the width is of, and in one row for the whole table.
+        for css in ["td{padding:5px;width:25%}", "td{padding:5px;width:25%;box-sizing:border-box}"]
+        {
+            let (cells, _) = cell_pixels(css, &format!("<table>{row}</table>"));
+            assert_widths(&cells[0], &[93.72, 93.72, 93.72, 93.72]);
+        }
+        let first = "<tr><td style='width:30%'>First<td>Second column<td>Third<td>Fourth";
+        let (cells, _) = cell_pixels("td{padding:5px}", &format!("<table>{first}{row}</table>"));
+        for row in &cells {
+            assert_widths(row, &[76.17, 93.72, 38.34, 45.69]);
+        }
+    }
+
+    #[test]
+    fn percentage_columns_share_the_room_with_the_other_columns() {
+        let table = |cols: [&str; 4], cells: &str| {
+            let cols: String = cols.iter().map(|width| format!("<col width='{width}'>")).collect();
+            let html = format!("<table><colgroup>{cols}</colgroup><tr>{cells}</table>");
+            cell_pixels("", &html).0.remove(0)
+        };
+        let row = "<td>First<td>Second column<td>Third<td>Fourth";
+
+        // Beside a column in points and two with none.
+        assert_widths(&table(["20%", "100", "", ""], row), &[42.0, 100.0, 30.34, 37.69]);
+        // Past 100% in all, the later ones get what is left.
+        // Chromium takes the room the other two need from the shares by what each has over its
+        // content, which is 3 px from taking it in proportion to them.
+        let past = table(["60%", "60%", "10%", ""], row);
+        assert_widths(&past[2..], &[30.36, 37.69]);
+        assert!((past[0] - 387.72).abs() < 3.0 && (past[1] - 261.23).abs() < 3.0, "{past:?}");
+        // Text that fills the page wraps beside the share, and the share holds.
+        let long = format!("<td>a<td>{}<td>cc<td>dd", "word ".repeat(40));
+        assert_widths(&table(["20%", "", "", ""], &long), &[143.39, 542.25, 15.0, 16.36]);
+    }
+
+    #[test]
+    fn a_title_over_percentage_columns_makes_the_table_no_wider_than_it_needs() {
+        let title = "Quarterly report of all the regional sales and returns";
+        for (widths, span, chromium) in [
+            (["30%", "50%", "20%"], 3, [89.92, 149.88, 59.97]),
+            (["30%", "50%", "20%"], 2, [112.41, 187.36, 74.95]),
+            (["30%", "", ""], 3, [89.92, 79.17, 130.66]),
+            (["20%", "20%", "20%"], 3, [166.56, 166.56, 166.56]),
+        ] {
+            let cells: String = widths
+                .iter()
+                .zip(["Alpha", "Beta", "Gamma"])
+                .map(|(width, text)| format!("<td style='width:{width}'>{text}"))
+                .collect();
+            let html = format!("<table><tr>{cells}<tr><th colspan={span}>{title}</table>");
+            assert_widths(&cell_pixels("", &html).0[0], &chromium);
+        }
+        // A least width is shared out, not added to what the shares need.
+        let cells = "<tr><td width='30%'>Alpha<td width='50%'>Beta<td width='20%'>Gamma";
+        let html = format!("<table style='min-width:400px'>{cells}</table>");
+        assert_widths(&cell_pixels("", &html).0[0], &[120.0, 200.0, 80.0]);
+    }
+
+    #[test]
+    fn percentage_columns_hold_their_content() {
+        // The column that asks for the most room keeps its text on one line.
+        let html = "<table><tr><td width='10%'>1<td width='60%'>Description of thing\
+                    <td width='30%'>12.00<tr><td colspan=2>Total<td>12.00</table>";
+        let compiled = compiled(&format!(
+            "<!doctype html><style>@page{{size:A4;margin:15mm}}body{{font:14px Arial}}</style>{html}"
+        ));
+        let built = super::tree::build(compiled.body.get("layout"), &LIMITS, None).expect("a tree");
+        let pages = super::lay_out(built.pages, &LIMITS).expect("pages").pages;
+        fn most_lines(node: &crate::layout::tree::Node) -> usize {
+            node.children.iter().map(most_lines).max().unwrap_or(0).max(node.lines.len())
+        }
+        assert_eq!(most_lines(&pages[0].node), 1);
+        // No width gives a column its content once those before it take the whole table.
+        let html = "<table><tr><td width='60%'>aa<td width='60%'>bb<td width='30%'>cc</table>";
+        assert!(cell_pixels("", html).0[0].iter().sum::<f32>() > 700.0);
+    }
+
+    #[test]
+    fn a_column_share_must_be_a_percentage_of_the_table() {
+        for share in [json!(0), json!(-5), json!(100.5), json!("25%")] {
+            let mut cell = auto_cell("cell", 0, "a");
+            cell["properties"]["columnShare"] = share.clone();
+            let table = auto_table("table", vec![auto_row(vec![cell])]);
+            let error = super::tree::build(Some(&auto_document(100.0, table)), &LIMITS, None)
+                .err()
+                .expect("refused");
+            assert!(format!("{error:?}").contains("columnShare"), "{share}: {error:?}");
+        }
+    }
+
+    #[test]
+    fn a_line_of_a_label_and_a_control_fits_the_cell_it_sizes() {
+        let compiled = compiled(
+            "<!doctype html><style>@page{size:A4;margin:10mm}body{margin:0;font:12px Arial}\
+             table{border-collapse:collapse}td{border:1px solid}</style><table><tr>\
+             <td><label>Label:</label><input value='some value'></td><td>x</td></tr></table>",
+        );
+        let built = super::tree::build(compiled.body.get("layout"), &LIMITS, None).expect("a tree");
+        let pages = super::lay_out(built.pages, &LIMITS).expect("pages").pages;
+
+        fn line(node: &crate::layout::tree::Node) -> Option<Vec<f32>> {
+            let label = node.children.iter().any(|child| {
+                child.lines.first().is_some_and(|_| child.kind == crate::layout::tree::Kind::Text)
+            });
+            if label && node.children.len() == 2 && node.role.is_none() {
+                return Some(node.children.iter().map(|child| child.frame.top).collect());
+            }
+            node.children.iter().find_map(line)
+        }
+        let tops = line(&pages[0].node).expect("the line");
+        assert!((tops[0] - tops[1]).abs() < 8.0, "on one line: {tops:?}");
+    }
+
+    #[test]
+    fn stated_columns_line_up_whatever_their_cells_padding() {
+        // The header has padding and the body none: the header's padding is added to its width
+        // once, and every row has the same columns.
+        let (cells, _) = cell_pixels(
+            "th{padding:5px;width:70px}td{padding:0 2px}",
+            "<table><tr><th>First<th>Second<tr><td>a<td>b</table>",
+        );
+        assert_widths(&cells[0], &cells[1]);
+        // A `col` states the whole column.
+        let (cells, _) = cell_pixels(
+            "td,th{padding:4pt}",
+            "<table><colgroup><col width=100><col width=60></colgroup>\
+             <tr><th>First<th>Second<tr><td>a<td>b</table>",
+        );
+        assert_widths(&cells[0], &[100.0, 60.0]);
+        assert_widths(&cells[1], &[100.0, 60.0]);
+    }
+
+    #[test]
+    fn a_body_wider_than_its_page_shrinks_to_fit() {
+        let scale = |css: &str| cell_pixels(css, "<table><tr><td>a</table>").1;
+
+        assert_eq!(scale(""), 1.0);
+        assert_eq!(scale("body{width:300px}"), 1.0);
+        let shrunk = scale("body{width:800px}");
+        assert!((shrunk - 718.1 / 800.0).abs() < 0.002, "{shrunk}");
+        assert!((scale("div{width:800px}") - 1.0).abs() < 0.001);
+        assert_eq!(scale("body{width:800px;max-width:100%}"), 1.0);
+    }
+
     #[test]
     fn a_column_width_must_be_a_width_above_zero() {
         let table = auto_table("table", vec![auto_row(vec![stated_cell("cell", 0, "a", 0.0)])]);
@@ -5468,6 +5697,83 @@ mod chromium_parity {
         let boxes = grid_boxes(&auto_document(300.0, view));
 
         assert!(near(boxes["box"].0[2], 150.0) && near(boxes["box"].0[3], 75.0), "{:?}", boxes);
+    }
+
+    #[test]
+    fn a_pixel_sized_image_takes_the_size_of_its_file_in_css_pixels() {
+        use base64::Engine;
+
+        let mut png = Vec::new();
+        image::RgbImage::new(80, 40)
+            .write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)
+            .unwrap();
+        let source = base64::engine::general_purpose::STANDARD.encode(png);
+        let image = |style: serde_json::Value| {
+            json!({ "type": "image", "properties": { "id": "box", "src": source,
+                "pixelSize": true, "style": style }, "children": [] })
+        };
+        let size = |pixel: bool, style: serde_json::Value| {
+            let image = json!({ "type": "image", "properties": { "id": "box", "src": source,
+                "pixelSize": pixel, "style": style }, "children": [] });
+            let frame = grid_boxes(&auto_document(300.0, image))["box"].0;
+            [frame[2], frame[3]]
+        };
+        let near_size = |found: [f32; 2], width: f32, height: f32| {
+            assert!(near(found[0], width) && near(found[1], height), "{found:?}");
+        };
+
+        near_size(size(true, json!({})), 60.0, 30.0);
+        // A limit keeps the proportions, and the frame goes around the image.
+        near_size(size(true, json!({ "maxWidth": "10%" })), 30.0, 15.0);
+        near_size(size(true, json!({ "maxHeight": 15 })), 30.0, 15.0);
+        near_size(size(true, json!({ "maxWidth": 40, "maxHeight": 40 })), 40.0, 20.0);
+        near_size(size(true, json!({ "maxWidth": "50%", "maxHeight": 10 })), 20.0, 10.0);
+        near_size(size(true, json!({ "minWidth": 90 })), 90.0, 45.0);
+        near_size(size(true, json!({ "aspectRatio": 1 })), 60.0, 60.0);
+        near_size(size(true, json!({ "padding": 5, "borderWidth": 1 })), 72.0, 42.0);
+        // A stated side counts, and an image without the property fills its room as before.
+        near_size(size(true, json!({ "width": 40 })), 40.0, 20.0);
+        near_size(size(true, json!({ "height": 40 })), 80.0, 40.0);
+        near_size(size(false, json!({})), 300.0, 150.0);
+
+        // Beside text that does not wrap it keeps its size, and its proportions if it may shrink.
+        let beside = |style: serde_json::Value| {
+            let text = json!({ "type": "view", "properties": {
+                "style": { "width": 80, "minWidth": 80 } }, "children": [] });
+            let row = json!({ "type": "view", "properties": { "style": {
+                "flexDirection": "row", "alignItems": "flex-start", "width": 100 } },
+                "children": [image(style), text] });
+            let frame = grid_boxes(&auto_document(300.0, row))["box"].0;
+            [frame[2], frame[3]]
+        };
+        near_size(beside(json!({ "maxWidth": "100%" })), 60.0, 30.0);
+        near_size(beside(json!({ "minWidth": 0 })), 20.0, 10.0);
+        // Limited by its track, it makes the row no taller than it is drawn.
+        let boxes = grid_layout(
+            300.0,
+            grid(
+                json!({ "gridTemplateColumns": ["30pt"] }),
+                vec![image(json!({ "maxWidth": "100%" })), grid_text("next", json!({}), "a")],
+            ),
+        );
+        assert!(near(boxes["box"].0[3], 15.0) && near(boxes["next"].0[1], 15.0), "{boxes:?}");
+        // A cell may be narrower than an image limited to a part of it.
+        let mut cells = vec![auto_cell("a", 0, ""), auto_cell("b", 1, "text")];
+        cells[0]["type"] = json!("view");
+        cells[0]["children"] = json!([image(json!({ "maxWidth": "100%" }))]);
+        let mut table = auto_table("table", vec![auto_row(cells)]);
+        table["properties"]["style"] = json!({ "width": 50 });
+        let boxes = grid_boxes(&auto_document(300.0, table));
+        assert!(near(boxes["a"].0[2] + boxes["b"].0[2], 50.0), "{boxes:?}");
+        assert!(near(boxes["box"].0[2], boxes["a"].0[2] - 8.0), "{boxes:?}");
+
+        // One taller than the page is shrunk to fit on it, in its proportions.
+        let [width, height] = size(
+            true,
+            json!({ "width": "auto", "minHeight": 0,
+            "aspectRatio": 0.05 }),
+        );
+        assert!(height < 842.0 && near(width, height * 0.05), "{width} x {height}");
     }
 
     #[test]

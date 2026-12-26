@@ -21,6 +21,7 @@ final class View extends Node
         'sharedColumns',
         'sharedColumn',
         'columnWidth',
+        'columnShare',
         'autoTableColumns',
         'repeatAtFoot',
         'columns',

@@ -80,6 +80,7 @@ const PROPERTIES: Record<Kind, readonly string[]> = {
     "sharedColumns",
     "sharedColumn",
     "columnWidth",
+    "columnShare",
     "autoTableColumns",
     "repeatAtFoot",
     "columns",
@@ -102,8 +103,9 @@ const PROPERTIES: Record<Kind, readonly string[]> = {
     "firstLine",
     "sharedColumn",
     "columnWidth",
+    "columnShare",
   ],
-  image: [...BOX_KEYS, "src", "inlineBaseline", "inlineMiddle", "href"],
+  image: [...BOX_KEYS, "src", "inlineBaseline", "inlineMiddle", "pixelSize", "href"],
   barcode: [...BOX_KEYS, "format", "value", "errorCorrection", "columns"],
   chart: [
     "kind",
@@ -156,6 +158,7 @@ const BOOLEAN_KEYS: ReadonlySet<string> = new Set([
   "keepTogether",
   "keepWithNext",
   "inlineBaseline",
+  "pixelSize",
   "stacked",
   "horizontal",
   "valueLabels",
@@ -596,8 +599,9 @@ function readProperties(
         units += name.length + String(scalar).length;
       }
       props[key] = style;
-    } else if (key === "columnWidth") {
-      if (typeof value !== "number" || !(value > 0) || value > 100_000) fail(path, "invalid columnWidth");
+    } else if (key === "columnWidth" || key === "columnShare") {
+      const maximum = key === "columnShare" ? 100 : 100_000;
+      if (typeof value !== "number" || !(value > 0) || value > maximum) fail(path, `invalid ${key}`);
       props[key] = value;
       units += String(value).length;
     } else if (key === "sharedColumn") {
