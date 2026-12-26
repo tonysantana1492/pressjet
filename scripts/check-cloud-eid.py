@@ -9,7 +9,6 @@ import os
 from pathlib import Path
 import re
 import runpy
-import socket
 import tempfile
 from threading import Thread
 from urllib.parse import parse_qs, urlencode, urlsplit
@@ -100,9 +99,7 @@ def verify_flow(url, invitation, origin, calls, code, cookie=None, decision=None
 def run(binary, database, container, scratch):
     env, sender, isolated, _, grants = TEAM["fixture"](scratch, database)
     workspace = grants["first"]["project"]
-    with socket.socket() as socket_reservation:
-        socket_reservation.bind(("127.0.0.1", 0))
-        port = socket_reservation.getsockname()[1]
+    port = CLOUD["FIXTURES"]["reserve_port"]()
     origin = f"http://127.0.0.1:{port}"
     settings = scratch / "eid.json"
     env.update(PRESSJET_PORT=str(port), PRESSJET_SIGNING_PANEL_ORIGIN=origin,

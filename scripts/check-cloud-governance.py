@@ -9,7 +9,6 @@ from pathlib import Path
 import re
 import runpy
 import secrets
-import socket
 import tempfile
 import time
 from urllib.parse import urlsplit
@@ -196,9 +195,7 @@ def check_private_batch(url, owner, document):
 def run(binary, database, container, scratch):
     sql = EMAIL["PILOT"]["make_sql"](database, container)
     env, *_ = TEAM["fixture"](scratch, database)
-    with socket.socket() as reserved:
-        reserved.bind(("127.0.0.1", 0))
-        port = reserved.getsockname()[1]
+    port = NATIVE["reserve_port"]()
     origin = f"http://127.0.0.1:{port}"
     env.update(PRESSJET_PORT=str(port), PRESSJET_SIGNING_PANEL_ORIGIN=origin,
                PRESSJET_SIGNING_ORIGIN=origin, PRESSJET_SIGNING_EMAIL="local", PRESSJET_CLOUD_EMAIL_ACCESS="signup")

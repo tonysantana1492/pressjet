@@ -8,7 +8,6 @@ import json
 import os
 from pathlib import Path
 import runpy
-import socket
 import subprocess
 import sys
 import tempfile
@@ -223,9 +222,7 @@ def run(binary, database, out, verify_evidence):
                 "credentialId": "bob", "certificate": bob["der"], "chain": [],
             }
             configuration.write_text(json.dumps(config))
-            with socket.socket() as reserved:
-                reserved.bind(("127.0.0.1", 0))
-                port = reserved.getsockname()[1]
+            port = CLOUD["FIXTURES"]["reserve_port"]()
             configured = env | {
                 "PRESSJET_PORT": str(port),
                 "PRESSJET_SIGNING_PANEL_ORIGIN": f"http://127.0.0.1:{port}",

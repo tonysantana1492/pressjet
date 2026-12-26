@@ -8,7 +8,6 @@ import json
 import os
 from pathlib import Path
 import runpy
-import socket
 import tempfile
 import time
 
@@ -27,9 +26,7 @@ INVITATION = BASE + "/invitation"
 def run(binary, database, container, scratch):
     sql = GOV["EMAIL"]["PILOT"]["make_sql"](database, container)
     env, owner, outsider, _, grants = TEAM["fixture"](scratch, database)
-    with socket.socket() as reserved:
-        reserved.bind(("127.0.0.1", 0))
-        port = reserved.getsockname()[1]
+    port = GOV["NATIVE"]["reserve_port"]()
     origin = f"http://127.0.0.1:{port}"
     env.update(PRESSJET_PORT=str(port), PRESSJET_SIGNING_PANEL_ORIGIN=origin,
                PRESSJET_SIGNING_ORIGIN=origin, PRESSJET_SIGNING_EMAIL="local")

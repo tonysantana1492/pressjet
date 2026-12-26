@@ -10,7 +10,6 @@ from pathlib import Path
 import re
 import runpy
 import secrets
-import socket
 import subprocess
 import sys
 import tempfile
@@ -211,9 +210,7 @@ def run(binary, database, out, verify_evidence):
     env["PRESSJET_CLOUD_AUDIT_READERS"] = json.dumps({"siem":grants["first"]["project"]})
     with process(binary,"serve",env,out) as url:
         large_packet(binary, url, owner, out, env, verify_evidence)
-    with socket.socket() as reserved:
-        reserved.bind(("127.0.0.1",0))
-        port=reserved.getsockname()[1]
+    port = NATIVE["reserve_port"]()
     origin=f"http://127.0.0.1:{port}"
     env.update(PRESSJET_PORT=str(port), PRESSJET_SIGNING_PANEL_ORIGIN=origin,
                PRESSJET_SIGNING_ORIGIN=origin,PRESSJET_SIGNING_EMAIL="local")

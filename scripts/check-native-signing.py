@@ -18,6 +18,7 @@ import re
 from queue import Empty, Queue
 import secrets
 import shutil
+import socket
 import subprocess
 import sys
 from socketserver import StreamRequestHandler, ThreadingTCPServer
@@ -32,6 +33,7 @@ CUSTOM_UI = "http://127.0.0.1:8092/review"
 CUSTOM_ORIGIN = "http://127.0.0.1:8092"
 OTHER_ORIGIN = "http://127.0.0.1:8094"
 PROXY_SECRET = "check-proxy-secret-0123456789abcdef"
+RESERVED_PORTS = []
 
 
 def exchange(url, token, method, path, payload=None, headers=None, source_address=None):
@@ -78,6 +80,19 @@ def identity(directory):
     openssl(directory, "pkcs12", "-export", "-inkey", "leaf.key", "-in", "leaf.pem",
             "-certfile", "cert.pem", "-passout", "pass:local-fixture", "-out", "signer.p12")
     return base64.b64encode((directory / "signer.p12").read_bytes()).decode()
+
+
+def reserve_port():
+    """Reserve a loopback port for a server whose origin must be known before it starts.
+
+    The socket stays bound, and never listens, until the script ends. Linux then gives the port to
+    nobody else, while the server, which also sets SO_REUSEADDR, can listen on it and restart.
+    """
+    reserved = socket.socket()
+    reserved.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+    reserved.bind(("127.0.0.1", 0))
+    RESERVED_PORTS.append(reserved)
+    return reserved.getsockname()[1]
 
 
 @contextmanager
