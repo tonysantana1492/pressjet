@@ -77,11 +77,6 @@ pub(crate) fn disable() {
     });
 }
 
-/// Whether [`placeholder`] can carry `data` unchanged in a render that opts in.
-pub(crate) fn carries(data: &ImageData) -> bool {
-    jpeg_frame(&data.prefix(FRAME_SEARCH_BYTES)).is_some()
-}
-
 /// A placeholder for `data` when a render has opted in and the JPEG can be carried unchanged.
 pub(crate) fn placeholder(data: &ImageData, interpolate: bool) -> Option<Image> {
     if !ACTIVE.with(|active| active.borrow().as_ref().is_some_and(|registry| registry.enabled)) {

@@ -62,9 +62,16 @@ pub(super) fn width(table: &Node, measured: &AutoTable, least: bool) -> f32 {
 /// share of it, the width at which each share holds its column's widest content and the rest
 /// holds the other columns', as Chromium sizes the table.
 pub(super) fn width_for_shares(columns: &[(f32, f32)], stated: &[Stated], width: f32) -> f32 {
+    let content: f32 = columns.iter().map(|(_, widest)| widest).sum();
+    width + needed_by_shares(columns, stated) - content
+}
+
+/// The width all the columns together need for the shares to hold (see [`width_for_shares`]).
+fn needed_by_shares(columns: &[(f32, f32)], stated: &[Stated]) -> f32 {
     /// Wider than any page: the shares leave nothing for the other columns, so the table takes
     /// the room it has.
     const UNLIMITED: f32 = 100_000.0;
+    const ROUNDING: f32 = 0.02;
 
     let content: f32 = columns.iter().map(|(_, widest)| widest).sum();
     let (mut shares, mut others, mut needed) = (0.0, 0.0, content);
@@ -74,6 +81,9 @@ pub(super) fn width_for_shares(columns: &[(f32, f32)], stated: &[Stated], width:
                 shares += share;
                 if *share > 0.0 {
                     needed = needed.max(widest / share);
+                } else if *widest > EMPTY {
+                    // The columns before it took the whole table: no width leaves it its content.
+                    needed = UNLIMITED;
                 }
             }
             _ => others += widest,
@@ -82,7 +92,12 @@ pub(super) fn width_for_shares(columns: &[(f32, f32)], stated: &[Stated], width:
     if shares > 0.0 && others > EMPTY {
         needed = needed.max(others / (1.0 - shares).max(others / UNLIMITED));
     }
-    width + needed.min(UNLIMITED) - content
+    if needed > content {
+        // The column that asks for the most gets its content back as a share of this width: no
+        // rounding may leave it less.
+        needed += ROUNDING;
+    }
+    needed.min(UNLIMITED)
 }
 
 /// The narrowest and widest content of each column of `table` (min-content, max-content), from
@@ -376,7 +391,11 @@ pub(super) fn size_cell(
         style.flex_basis = percent(share);
         // Shares of less than the whole table grow to fill it.
         style.flex_grow = if alone { SCALE * share } else { 0.0 };
-        style.flex_shrink = 1.0;
+        // The shares are of the row less the space between its columns, which they give up in
+        // proportion to themselves and not to their content, as flexbox would have it.
+        let whole = share * needed_by_shares(columns, stated);
+        let edges = edges(cell);
+        style.flex_shrink = if whole > edges { whole / (whole - edges) } else { 1.0 };
         style.min_size.width = length(least);
         return;
     }
@@ -394,14 +413,7 @@ pub(super) fn size_cell(
     // Flexbox shrinks an item in proportion to its factor times its basis less its padding and
     // border, so the factor divides by that: each column gives up room in proportion to its
     // slack, as in Chromium, however much padding its cells have.
-    let points = |length: Length| match length {
-        Length::Points(points) => points,
-        _ => 0.0,
-    };
-    let edges = points(cell.style.padding[LEFT])
-        + points(cell.style.padding[RIGHT])
-        + cell.style.border_width[LEFT]
-        + cell.style.border_width[RIGHT];
+    let edges = edges(cell);
     style.flex_shrink = match (fixed, others) {
         // Given up only once the other columns are at their narrowest.
         (true, true) => 0.001,
@@ -415,6 +427,18 @@ pub(super) fn size_cell(
         style.flex_shrink *= if fixed && others { SCALE * SCALE } else { SCALE };
     }
     style.min_size.width = length(least);
+}
+
+/// The padding and border of a cell across, in points.
+fn edges(cell: &Node) -> f32 {
+    let points = |length: Length| match length {
+        Length::Points(points) => points,
+        _ => 0.0,
+    };
+    points(cell.style.padding[LEFT])
+        + points(cell.style.padding[RIGHT])
+        + cell.style.border_width[LEFT]
+        + cell.style.border_width[RIGHT]
 }
 
 /// Makes the sizes of a cell's `style` those of its border box: a `content-box` cell's heights

@@ -159,10 +159,7 @@ impl<'a> ImageChecker<'a> {
 
         let answer = match budget.admit_untimed(data.clone()) {
             Ok(_) => pixels_decode(&data),
-            // A render may carry a JPEG by its header alone.
-            Err(reason) => {
-                reason.starts_with(PIXELS_EXCEEDED) || crate::passthrough::carries(&data)
-            }
+            Err(reason) => reason.starts_with(PIXELS_EXCEEDED),
         };
         // Only the answer is kept: the prepared pictures would all stay in memory until the end.
         budget.pictures.clear();
@@ -564,6 +561,14 @@ mod tests {
         let checker = ImageChecker::new(Some(&assets), &limits);
         assert!(!checker.is_readable("cut"));
         assert!(!checker.is_readable("bm8gaW1hZ2U="));
+        // A JPEG cut inside its header, past its frame.
+        let mut jpeg = Vec::new();
+        image::RgbImage::new(20, 20)
+            .write_to(&mut std::io::Cursor::new(&mut jpeg), image::ImageFormat::Jpeg)
+            .unwrap();
+        let text = |bytes: &[u8]| base64::engine::general_purpose::STANDARD.encode(bytes);
+        assert!(checker.is_readable(&text(&jpeg)));
+        assert!(!checker.is_readable(&text(&jpeg[..300])));
         for name in (0..10).map(|n| n.to_string()).chain(["again".into()]) {
             assert!(checker.is_readable(&name), "{name}");
         }

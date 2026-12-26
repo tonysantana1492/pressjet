@@ -815,6 +815,10 @@ impl<'a> Pass<'a> {
             || (node.field.is_some() && style.align_self == Some(AlignItems::BASELINE))
         {
             self.floats |= !node.bands.is_empty();
+            if self.min_content && node.shrinks_to_fit {
+                style.size.width = length(0.0);
+                style.min_size.width = length(0.0);
+            }
             self.leaves.push(node);
             self.tree.new_leaf_with_context(style, self.leaves.len() - 1)
         } else if let Some(grid) = &node.table_grid {

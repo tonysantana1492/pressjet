@@ -32,7 +32,9 @@ All notable changes are listed here. The format follows
 - Keep a `<label>` around a checkbox or another control in its line.
 - Place a control with `position: absolute` from the box around its line, and
   leave out one a page hides with `opacity: 0`, an offset off the page or a size
-  of a pixel. One at `left: -9999px` refused the whole document.
+  of a pixel. One at `left: -9999px` refused the whole document. A checkbox or
+  radio button hidden for a mark drawn with an empty `::before` or `::after`
+  prints in the mark's place.
 - End the line at a `<br>` beside an image, a control or an inline block, which
   was dropped.
 - Print an HTML image without a width at its natural size, a CSS pixel for each

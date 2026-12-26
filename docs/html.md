@@ -709,7 +709,9 @@ for a blank signature field. Write a `label` with a matching `for` and `id`, or 
 unless they share an explicit `aria-label`. Set `required`, `readonly`, `checked`,
 `selected`, `multiple` and positive `tabindex` as needed. CSS can set widget dimensions
 in points, or as a percentage of the containing block. A control with `position: absolute` is left
-out when `opacity: 0`, an offset off the page or a size of a pixel hides it. Without them a control has Chromium's
+out when `opacity: 0`, an offset off the page or a size of a pixel hides it. A checkbox or radio button
+hidden so for a mark that an empty `::before` or `::after` of the next element draws is printed in the
+mark's place, as generated content is set as text. Without them a control has Chromium's
 default size: a text input as wide as its `size` (20 by default) at 8 px a character plus 24 px,
 a textarea as its `cols` and `rows` with room for a scroll bar, a dropdown as its widest
 option, a list box as its widest option and four options (or `size`) of 17 px, a checkbox or

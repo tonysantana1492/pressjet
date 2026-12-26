@@ -4958,6 +4958,25 @@ mod chromium_parity {
     }
 
     #[test]
+    fn percentage_columns_hold_their_content() {
+        // The column that asks for the most room keeps its text on one line.
+        let html = "<table><tr><td width='10%'>1<td width='60%'>Description of thing\
+                    <td width='30%'>12.00<tr><td colspan=2>Total<td>12.00</table>";
+        let compiled = compiled(&format!(
+            "<!doctype html><style>@page{{size:A4;margin:15mm}}body{{font:14px Arial}}</style>{html}"
+        ));
+        let built = super::tree::build(compiled.body.get("layout"), &LIMITS, None).expect("a tree");
+        let pages = super::lay_out(built.pages, &LIMITS).expect("pages").pages;
+        fn most_lines(node: &crate::layout::tree::Node) -> usize {
+            node.children.iter().map(most_lines).max().unwrap_or(0).max(node.lines.len())
+        }
+        assert_eq!(most_lines(&pages[0].node), 1);
+        // No width gives a column its content once those before it take the whole table.
+        let html = "<table><tr><td width='60%'>aa<td width='60%'>bb<td width='30%'>cc</table>";
+        assert!(cell_pixels("", html).0[0].iter().sum::<f32>() > 700.0);
+    }
+
+    #[test]
     fn a_column_share_must_be_a_percentage_of_the_table() {
         for share in [json!(0), json!(-5), json!(100.5), json!("25%")] {
             let mut cell = auto_cell("cell", 0, "a");
@@ -5651,6 +5670,10 @@ mod chromium_parity {
             .write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)
             .unwrap();
         let source = base64::engine::general_purpose::STANDARD.encode(png);
+        let image = |style: serde_json::Value| {
+            json!({ "type": "image", "properties": { "id": "box", "src": source,
+                "pixelSize": true, "style": style }, "children": [] })
+        };
         let size = |pixel: bool, style: serde_json::Value| {
             let image = json!({ "type": "image", "properties": { "id": "box", "src": source,
                 "pixelSize": pixel, "style": style }, "children": [] });
@@ -5674,6 +5697,37 @@ mod chromium_parity {
         near_size(size(true, json!({ "width": 40 })), 40.0, 20.0);
         near_size(size(true, json!({ "height": 40 })), 80.0, 40.0);
         near_size(size(false, json!({})), 300.0, 150.0);
+
+        // Beside text that does not wrap it keeps its size, and its proportions if it may shrink.
+        let beside = |style: serde_json::Value| {
+            let text = json!({ "type": "view", "properties": {
+                "style": { "width": 80, "minWidth": 80 } }, "children": [] });
+            let row = json!({ "type": "view", "properties": { "style": {
+                "flexDirection": "row", "alignItems": "flex-start", "width": 100 } },
+                "children": [image(style), text] });
+            let frame = grid_boxes(&auto_document(300.0, row))["box"].0;
+            [frame[2], frame[3]]
+        };
+        near_size(beside(json!({ "maxWidth": "100%" })), 60.0, 30.0);
+        near_size(beside(json!({ "minWidth": 0 })), 20.0, 10.0);
+        // Limited by its track, it makes the row no taller than it is drawn.
+        let boxes = grid_layout(
+            300.0,
+            grid(
+                json!({ "gridTemplateColumns": ["30pt"] }),
+                vec![image(json!({ "maxWidth": "100%" })), grid_text("next", json!({}), "a")],
+            ),
+        );
+        assert!(near(boxes["box"].0[3], 15.0) && near(boxes["next"].0[1], 15.0), "{boxes:?}");
+        // A cell may be narrower than an image limited to a part of it.
+        let mut cells = vec![auto_cell("a", 0, ""), auto_cell("b", 1, "text")];
+        cells[0]["type"] = json!("view");
+        cells[0]["children"] = json!([image(json!({ "maxWidth": "100%" }))]);
+        let mut table = auto_table("table", vec![auto_row(cells)]);
+        table["properties"]["style"] = json!({ "width": 50 });
+        let boxes = grid_boxes(&auto_document(300.0, table));
+        assert!(near(boxes["a"].0[2] + boxes["b"].0[2], 50.0), "{boxes:?}");
+        assert!(near(boxes["box"].0[2], boxes["a"].0[2] - 8.0), "{boxes:?}");
 
         // One taller than the page is shrunk to fit on it, in its proportions.
         let [width, height] = size(

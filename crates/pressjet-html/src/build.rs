@@ -990,6 +990,87 @@ fn visibility_opacity(
         .map(|_| (opacity(computed), "visible"))
 }
 
+/// Whether a box out of the flow is one a page hides without `display: none`: transparent, a
+/// pixel large or off the page.
+fn is_unseen(style: &Computed, root_size: f32) -> bool {
+    /// Points past which an offset puts a box off any page, as in `left: -9999px`.
+    const OFF_PAGE: f32 = -700.0;
+
+    let points = |name: &str| match css::length(style.get(name)?, style.font_size, root_size)? {
+        Length::Points(points) => Some(points),
+        _ => None,
+    };
+    let least = |name: &str| points(name).is_some_and(|size| size <= 0.75);
+    opacity(style) == 0.0
+        || (least("width") && least("height"))
+        || ["left", "right", "top", "bottom"]
+            .iter()
+            .any(|side| points(side).is_some_and(|offset| offset < OFF_PAGE))
+}
+
+/// Shows the checkboxes and radio buttons a page hides to draw its own with an empty `::before`
+/// or `::after` of the next element. Generated content is set as text here, so such a mark is
+/// not drawn: the control itself goes in its place, and still tells whether it is checked.
+pub fn show_marked_controls(
+    elements: &[Element],
+    computed: &mut [Computed],
+    generated: [&[css::Shared<css::Declared>]; 2],
+    root_size: f32,
+) {
+    if generated.iter().all(|rules| rules.is_empty()) {
+        return;
+    }
+    // The control waiting for the element after it, for each parent.
+    let mut waiting: HashMap<usize, usize> = HashMap::new();
+    for index in 0..elements.len() {
+        let Some(parent) = elements[index].parent else { continue };
+        let control = waiting.remove(&parent);
+        if matches!(field_kind(&elements[index]), Some("checkbox" | "radio"))
+            && !is_in_flow(&computed[index])
+            && computed[index].display() != "none"
+            && is_unseen(&computed[index], root_size)
+        {
+            waiting.insert(parent, index);
+            continue;
+        }
+        let Some(control) = control else { continue };
+        let mark = generated.iter().filter_map(|rules| rules.get(index)).find(|rules| {
+            let empty = rules
+                .get("content")
+                .is_some_and(|content| matches!(content.value.trim(), "''" | "\"\""));
+            empty && ["width", "height"].iter().all(|side| rules.contains_key(*side))
+        });
+        let Some(mark) = mark else { continue };
+
+        // The element after it is what the mark is placed from: one in the line, a label, is set
+        // as text, with no room for the mark at its start.
+        let own = computed[index].get("position").is_some_and(|position| position != "static");
+        let beside = own && computed[index].display() == "inline";
+        let absolute = mark.get("position").is_some_and(|position| position.value == "absolute");
+        let values = &mut computed[control].values;
+        for name in ["opacity", "width", "height", "left", "right", "top", "bottom"] {
+            values.remove(name);
+        }
+        for side in ["margin-top", "margin-right", "margin-bottom", "margin-left"] {
+            values.insert(side.to_owned(), "0".to_owned());
+        }
+        let mut copied = vec!["width", "height"];
+        if !absolute || beside {
+            // It sits in the line, before the text.
+            values.insert("position".to_owned(), "static".to_owned());
+            let after = mark.get("margin-right").map_or("4px", |margin| margin.value.as_str());
+            values.insert("margin-right".to_owned(), after.to_owned());
+        } else if !own {
+            copied.extend(["left", "right", "top", "bottom"]);
+        }
+        for name in copied {
+            if let Some(length) = mark.get(name) {
+                values.insert(name.to_owned(), length.value.clone());
+            }
+        }
+    }
+}
+
 fn opacity(computed: &Computed) -> f32 {
     computed.get("opacity").and_then(|value| value.parse().ok()).unwrap_or(1.0)
 }
@@ -2994,22 +3075,8 @@ impl<'a> Context<'a> {
     /// A control out of the flow (see [`Self::is_positioned_control`]); `None` for one that
     /// paints nothing, such as the control a page hides to draw its own in its place.
     fn positioned_control(&mut self, index: usize) -> Option<Inline> {
-        /// Points past which an offset puts a control off any page, as in `left: -9999px`.
-        const OFF_PAGE: f32 = -700.0;
-
         let style = self.style_of(index);
-        let points =
-            |name: &str| match css::length(style.get(name)?, style.font_size, self.root_size)? {
-                Length::Points(points) => Some(points),
-                _ => None,
-            };
-        let least = |name: &str| points(name).is_some_and(|size| size <= 0.75);
-        if opacity(style) == 0.0
-            || (least("width") && least("height"))
-            || ["left", "right", "top", "bottom"]
-                .iter()
-                .any(|side| points(side).is_some_and(|offset| offset < OFF_PAGE))
-        {
+        if is_unseen(style, self.root_size) {
             return None;
         }
         let set = |name: &str| style.get(name).is_some_and(|value| value != "auto");
@@ -3027,7 +3094,14 @@ impl<'a> Context<'a> {
             self.initial_positioned.push(field);
             return None;
         }
-        if across || fixed {
+        // An item of a flex or grid container would be the box around it, and take its place.
+        let item = self.elements[index].parent.is_some_and(|parent| {
+            matches!(
+                self.style_of(parent).display(),
+                "flex" | "inline-flex" | "grid" | "inline-grid"
+            )
+        });
+        if across || fixed || item {
             return Some(Inline::Positioned(field, down));
         }
         // Without a side it stays where the line has come to: in a box there that takes no room.

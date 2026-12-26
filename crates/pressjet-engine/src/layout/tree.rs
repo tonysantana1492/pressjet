@@ -903,6 +903,9 @@ pub struct Node {
     /// The part of the table such a child asks for its column instead (its `columnShare`), as an
     /// HTML cell's percentage width: from 0 to 1.
     pub(super) column_share: Option<f32>,
+    /// Set on an image with `pixelSize` whose widest is a part of its container: the box around
+    /// it may be as narrow as nothing for it, as in a browser.
+    pub(super) shrinks_to_fit: bool,
     /// Set on a text or an image with `inlineMiddle`: half the x-height of its parent's font,
     /// which its middle sits above the parent's baseline by in a row aligned on baselines.
     pub(super) inline_middle: Option<f32>,
@@ -1444,6 +1447,9 @@ fn take_pixel_size(node: &mut Node, room: f32) {
         return;
     }
     let ratio = style.aspect_ratio.unwrap_or(picture.width / picture.height);
+    let limited = matches!(style.max_width, Some(Length::Fraction(_)));
+    let narrowest = style.min_width.filter(|least| matches!(least, Length::Points(_)));
+    let stated_least = narrowest.is_some();
 
     let mut width = height.map_or(picture.width * PIXEL, |height| (height - down).max(0.0) * ratio);
     if height.is_none() {
@@ -1458,6 +1464,8 @@ fn take_pixel_size(node: &mut Node, room: f32) {
             .unwrap_or(0.0)
             .max(limit(style.min_height, down).unwrap_or(0.0) * ratio);
         width = width.min(most).max(least);
+        // Its width is not settled yet: its height follows from the one it gets.
+        let open = stated_least || limited;
         // Counted already: each would part the sides from their proportions again.
         for side in [
             &mut style.max_width,
@@ -1470,15 +1478,18 @@ fn take_pixel_size(node: &mut Node, room: f32) {
             }
         }
         let tall = width / ratio;
-        if width + across > 0.0 && tall + down > 0.0 {
+        if open {
+            style.min_width = narrowest;
+        } else if width + across > 0.0 && tall + down > 0.0 {
             style.aspect_ratio = Some((width + across) / (tall + down));
         }
     }
     style.width = Some(Length::Points(width + across));
-    // An image in a line or a row is no narrower than itself, unless a limit in percent lets it.
-    if !matches!(style.max_width, Some(Length::Fraction(_))) {
+    // An image in a line or a row is no narrower than itself, unless it says how narrow it may be.
+    if !stated_least {
         style.flex_shrink = 0.0;
     }
+    node.shrinks_to_fit = limited;
 }
 
 /// Half the x-height of the font of `parent`, for a node with `inlineMiddle` (see
@@ -2214,6 +2225,7 @@ impl<'a> Builder<'a> {
             flex_floor: None,
             flex_lift: 0.0,
             inline_middle: None,
+            shrinks_to_fit: false,
             holds_float: false,
             floats_held: 0,
             least_width: None,

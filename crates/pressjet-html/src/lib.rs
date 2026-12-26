@@ -849,6 +849,11 @@ fn compile_within(
             })
             .collect()
     };
+    let font_size = elements
+        .iter()
+        .position(|element| element.name == "html")
+        .map_or(12.0, |root| computed[root].font_size);
+    build::show_marked_controls(&elements, &mut computed, [&before, &after], font_size);
     let asked = [columns::generated(&before), columns::generated(&after)];
     let hollow = [margins::hollow(&before), margins::hollow(&after)];
     let before = generated(false, before, &mut budget, &mut diagnostics);
@@ -3211,6 +3216,38 @@ mod tests {
         let line = &all(&body, &|node| node["properties"]["id"] == "line")[0]["children"][0];
         assert_eq!(line["children"][1]["properties"]["style"]["width"], json!(0), "{line}");
         assert_eq!(fields(&body), 1, "{line}");
+        // In a flex or grid container it is no item: no box around it takes a gap.
+        for display in ["flex", "inline-flex", "grid"] {
+            let (body, _) = compiled(&format!(
+                "<div id=box style='display:{display};gap:8px'>{}<span>One</span></div>",
+                input("")
+            ));
+            let children = &all(&body, &|node| node["properties"]["id"] == "box")[0]["children"];
+            assert_eq!(children[0]["type"], "field", "{display}: {children}");
+            assert_eq!(children[0]["properties"]["style"]["position"], "absolute", "{children}");
+        }
+        // One hidden for a mark drawn with generated content, which is set as text, takes its place.
+        for (open, close) in [("<p><label class=c>", "</label></p>"), ("<div class=c>", "</div>")] {
+            let (body, _) = compiled(&format!(
+                "{css}<style>.c span::before{{content:'';position:absolute;left:0;top:0;\
+                 width:14pt;height:14pt;border:1pt solid}}</style>{open}{}<span>One</span>{close}",
+                input("opacity:0")
+            ));
+            let shown = all(&body, &|node| node["type"] == "field");
+            assert_eq!(shown.len(), 1, "{open}: {body}");
+            let style = &shown[0]["properties"]["style"];
+            assert_eq!((&style["left"], &style["width"]), (&json!(0.0), &json!(14.0)), "{style}");
+            assert!(style.get("opacity").is_none(), "{style}");
+        }
+        // Before a label that places its own mark, it sits in the line.
+        let (body, _) = compiled(&format!(
+            "<style>label{{position:relative}}label::before{{content:'';position:absolute;left:0;\
+             width:14pt;height:14pt}}</style><p>{}<label>One</label></p>",
+            input("opacity:0")
+        ));
+        let style = &all(&body, &|node| node["type"] == "field")[0]["properties"]["style"];
+        assert!(style["position"] != "absolute", "{style}");
+        assert_eq!(style["marginRight"], json!(3.0), "{style}");
         // One that is not to be seen is left out, and its line stays whole.
         for hidden in ["opacity:0", "left:-9999px", "width:1px;height:1px"] {
             let (body, _) = compiled(&format!("<p id=line>One {}two</p>", input(hidden)));
