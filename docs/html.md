@@ -168,9 +168,9 @@ The server admits up to one in-flight binary upload or render per worker.
 - **`calc()`.** `calc()` is worked out in widths, heights and their limits, margins, padding and
   the offsets of positioned boxes: numbers, lengths and percentages with `+`, `-`, `*`, `/` and
   parentheses. One that mixes a length with a percentage needs the width the percentage is of,
-  known for blocks in the flow of blocks and for the tables in them, unless a block around it has
-  a `min-width` or a `max-width`. One that cannot be worked out, or is longer than 1024 bytes, is
-  ignored and reported (`ignored_css`).
+  known for blocks in the flow of blocks and for the tables in them, within their `min-width` and
+  `max-width`. One that cannot be worked out, or is longer than 1024 bytes, is ignored and
+  reported (`ignored_css`).
 - **Line spacing.** As in Chromium, each font's ascent, descent and line gap are rounded to whole
   pixels before they set a line's height (`line-height: normal`) and where its text sits in a
   taller line; the compiled document asks for this with `lineMetrics: "pixel"`.
@@ -497,7 +497,8 @@ column keeps it while columns without one take the room left over or give up roo
 content that cannot be narrower, such as a nested table with a set width, widens it. Without a width, the table is as wide as its content
 up to the room it has. Percentage widths in such a table become the cells' `columnShare`: as in
 Chromium, the table is as wide as its content needs for the percentages to hold, not as wide as
-the page. This also applies to nested tables and to `table-layout: fixed`
+the page. A cell over a column with a percentage and one without, but not over the whole table as
+a title is, leaves the table to the estimate below. This also applies to nested tables and to `table-layout: fixed`
 when the table width is automatic. A table with `width: 100%` fills the available width.
 A word wider than the table overflows it, and the page shrinks to fit.
 A table with `rowspan` is sized so too, and its columns line up in every row, also when some
@@ -707,7 +708,8 @@ for a blank signature field. Write a `label` with a matching `for` and `id`, or 
 `aria-label` to name a control. Radio widgets use their shared `name` as the group label
 unless they share an explicit `aria-label`. Set `required`, `readonly`, `checked`,
 `selected`, `multiple` and positive `tabindex` as needed. CSS can set widget dimensions
-in points, or as a percentage of the containing block. Without them a control has Chromium's
+in points, or as a percentage of the containing block. A control with `position: absolute` is left
+out when `opacity: 0`, an offset off the page or a size of a pixel hides it. Without them a control has Chromium's
 default size: a text input as wide as its `size` (20 by default) at 8 px a character plus 24 px,
 a textarea as its `cols` and `rows` with room for a scroll bar, a dropdown as its widest
 option, a list box as its widest option and four options (or `size`) of 17 px, a checkbox or

@@ -3155,6 +3155,72 @@ mod tests {
     }
 
     #[test]
+    fn a_calculation_inside_a_width_limit_is_a_share_of_the_limited_width() {
+        for (outer, width) in [
+            ("max-width:200pt", 180.0),
+            ("max-width:50%", 130.0),
+            ("min-width:400pt", 380.0),
+            ("width:50pt;min-width:100pt", 80.0),
+            ("max-width:200pt;min-width:250pt", 230.0),
+            ("max-width:200pt;padding:0 15pt", 180.0),
+            ("max-width:200pt;padding:0 15pt;box-sizing:border-box", 150.0),
+            ("max-width:calc(100% - 60pt)", 220.0),
+            ("max-width:900pt", 280.0),
+        ] {
+            let (body, codes) = compiled(&format!(
+                "<!doctype html><style>@page{{size:400pt 500pt;margin:50pt}}body{{margin:0}}</style>
+                 <div style='{outer}'><div id=in style='width:calc(100% - 20pt)'>A</div></div>"
+            ));
+            let inner = &all(&body, &|node| node["properties"]["id"] == "in")[0];
+            let found = inner["properties"]["style"]["width"].as_f64().expect("a width");
+            assert!((found - width).abs() < 1.0, "{outer}: {found}, not {width}");
+            assert!(codes.is_empty(), "{outer}: {codes:?}");
+        }
+    }
+
+    #[test]
+    fn a_control_out_of_the_flow_is_placed_from_the_box_around_its_line() {
+        let fields = |body: &Value| all(body, &|node| node["type"] == "field").len();
+        let css = "<style>.c{position:relative;padding-left:20pt}</style>";
+        let input = |css: &str| format!("<input type=checkbox style='position:absolute;{css}'>");
+
+        // In a block, beside its line and after it, or before it where it has no `top`.
+        for (offsets, at) in [("left:0;top:2pt", 1), ("left:0", 0)] {
+            let (body, _) =
+                compiled(&format!("{css}<div id=box class=c>One {} two</div>", input(offsets)));
+            let children = &all(&body, &|node| node["properties"]["id"] == "box")[0]["children"];
+            assert_eq!(children.as_array().unwrap().len(), 2, "{children}");
+            assert_eq!(children[at]["type"], "field", "{children}");
+            assert_eq!(children[at]["properties"]["style"]["left"], json!(0.0), "{children}");
+            assert_eq!(children[1 - at]["children"], json!(["One ", "two"]), "{children}");
+        }
+        // In an inline label, which is then a box of the line.
+        let (body, _) = compiled(&format!(
+            "{css}<p id=line>Pick <label class=c>{}One</label> now</p>",
+            input("left:0;top:0")
+        ));
+        let line = &all(&body, &|node| node["properties"]["id"] == "line")[0]["children"][0];
+        let label = &line["children"][1];
+        assert_eq!(label["properties"]["style"]["paddingLeft"], json!(20.0), "{line}");
+        assert!(
+            label["children"].as_array().unwrap().iter().any(|child| child["type"] == "field"),
+            "{line}"
+        );
+        // Without a side it takes no room where it is written.
+        let (body, _) = compiled(&format!("<p id=line>One {}two</p>", input("")));
+        let line = &all(&body, &|node| node["properties"]["id"] == "line")[0]["children"][0];
+        assert_eq!(line["children"][1]["properties"]["style"]["width"], json!(0), "{line}");
+        assert_eq!(fields(&body), 1, "{line}");
+        // One that is not to be seen is left out, and its line stays whole.
+        for hidden in ["opacity:0", "left:-9999px", "width:1px;height:1px"] {
+            let (body, _) = compiled(&format!("<p id=line>One {}two</p>", input(hidden)));
+            let line = &all(&body, &|node| node["properties"]["id"] == "line")[0]["children"];
+            assert_eq!(fields(&body), 0, "{hidden}: {body}");
+            assert_eq!(line, &json!(["One ", "two"]), "{hidden}");
+        }
+    }
+
+    #[test]
     fn an_automatic_margin_on_an_inline_box_is_zero() {
         const PNG: &str = "data:image/png;base64,iVBORw0KGgo=";
         for html in [

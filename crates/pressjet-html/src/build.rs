@@ -2206,6 +2206,9 @@ enum Inline {
         source: usize,
     },
     Break,
+    /// A control out of the flow, placed from the box around the line and not in it, and whether
+    /// it goes after the line: one without a `top` or a `bottom` starts where the line does.
+    Positioned(Value, bool),
     /// The room an inline element's margin and padding leave at one of its sides, in points. It
     /// parts the boxes of a line; a run of text alone has none.
     Gap(f32),
@@ -2667,6 +2670,10 @@ impl<'a> Context<'a> {
                         }
                         continue;
                     }
+                    if self.is_positioned_control(child) {
+                        run.extend(self.positioned_control(child));
+                        continue;
+                    }
                     if field_kind(&self.elements[child]).is_some()
                         || self.elements[child].is_chart()
                     {
@@ -2778,7 +2785,10 @@ impl<'a> Context<'a> {
     ) {
         let first = output.len();
         self.flush(parent, run, output);
-        if let Some(block) = output.get_mut(first) {
+        let line = output[first..]
+            .iter()
+            .position(|block| block["properties"]["style"]["position"] != "absolute");
+        if let Some(block) = output.get_mut(first + line.unwrap_or(0)) {
             std::mem::take(pending_break).set(block);
         }
     }
@@ -2940,6 +2950,7 @@ impl<'a> Context<'a> {
     /// the text and the other controls, wrapping as the line does, as in Chromium.
     fn is_line_control(&self, index: usize) -> bool {
         field_kind(&self.elements[index]).is_some()
+            && is_in_flow(self.style_of(index))
             && matches!(self.style_of(index).display(), "inline" | "inline-block")
             && self.style_of(index).get("visibility") != Some("hidden")
             && self.forced_break(index, "break-before") == Break::None
@@ -2972,6 +2983,81 @@ impl<'a> Context<'a> {
         Some(field)
     }
 
+    /// Whether an element is a control out of the flow, which does not part the line it is
+    /// written in.
+    fn is_positioned_control(&self, index: usize) -> bool {
+        field_kind(&self.elements[index]).is_some()
+            && !is_in_flow(self.style_of(index))
+            && self.style_of(index).display() != "none"
+    }
+
+    /// A control out of the flow (see [`Self::is_positioned_control`]); `None` for one that
+    /// paints nothing, such as the control a page hides to draw its own in its place.
+    fn positioned_control(&mut self, index: usize) -> Option<Inline> {
+        /// Points past which an offset puts a control off any page, as in `left: -9999px`.
+        const OFF_PAGE: f32 = -700.0;
+
+        let style = self.style_of(index);
+        let points =
+            |name: &str| match css::length(style.get(name)?, style.font_size, self.root_size)? {
+                Length::Points(points) => Some(points),
+                _ => None,
+            };
+        let least = |name: &str| points(name).is_some_and(|size| size <= 0.75);
+        if opacity(style) == 0.0
+            || (least("width") && least("height"))
+            || ["left", "right", "top", "bottom"]
+                .iter()
+                .any(|side| points(side).is_some_and(|offset| offset < OFF_PAGE))
+        {
+            return None;
+        }
+        let set = |name: &str| style.get(name).is_some_and(|value| value != "auto");
+        let across = set("left") || set("right");
+        let down = set("top") || set("bottom");
+        // A field to fill in is on one page; one that is printed may be on them all.
+        let fixed = style.get("position") == Some("fixed") && self.static_forms;
+
+        let (mut field, _) = self.block(index)?;
+        if fixed {
+            set_property(&mut field, "fixed", json!(true));
+        } else if let Some(position) = self.initial_absolute_position(index) {
+            set_style(&mut field, position);
+            crate::paged::remove_page_names(&mut field);
+            self.initial_positioned.push(field);
+            return None;
+        }
+        if across || fixed {
+            return Some(Inline::Positioned(field, down));
+        }
+        // Without a side it stays where the line has come to: in a box there that takes no room.
+        let mut place = Map::from_iter([("left".into(), json!(0))]);
+        if !down {
+            place.insert("top".into(), json!(0));
+        }
+        set_style(&mut field, place);
+        let style = json!({ "width": 0, "height": 0, "alignSelf": "flex-start" });
+        Some(Inline::Image(node("view", Map::from_iter([("style".into(), style)]), vec![field])))
+    }
+
+    /// Whether an inline element is the box its positioned children are placed from, as a label
+    /// that draws its own checkbox is. A span of text has no box, so it is laid out as one that
+    /// sits in the line.
+    fn places_children(&self, index: usize) -> bool {
+        let style = self.style_of(index);
+        style.display() == "inline"
+            && style.get("position") == Some("relative")
+            && self.elements[index].children.iter().any(|child| match child {
+                Child::Element(child) => {
+                    self.is_positioned_control(*child)
+                        || (self.elements[index].name == "label"
+                            && self.style_of(*child).get("position") == Some("absolute")
+                            && self.style_of(*child).display() != "none")
+                }
+                Child::Text(_) => false,
+            })
+    }
+
     fn has_block_child(&self, index: usize) -> bool {
         self.elements[index].children.iter().any(|child| match child {
             Child::Element(child) => {
@@ -2980,7 +3066,8 @@ impl<'a> Context<'a> {
                 (is_block(display) && display != "inline-block")
                     || (field_kind(&self.elements[*child]).is_some()
                         && display != "none"
-                        && !self.is_line_control(*child))
+                        && !self.is_line_control(*child)
+                        && !self.is_positioned_control(*child))
                     || (self.elements[*child].is_chart() && display != "none")
                     || self.has_block_child(*child)
             }
@@ -3051,7 +3138,8 @@ impl<'a> Context<'a> {
     /// One without such a box is set as a span of its text.
     fn inline_box(&mut self, index: usize) -> Option<Value> {
         let computed = &self.computed[index];
-        if computed.display() != "inline-block"
+        let places_children = self.places_children(index);
+        if (computed.display() != "inline-block" && !places_children)
             || field_kind(&self.elements[index]).is_some()
             || self.elements[index].is_image()
             || self.elements[index].is_chart()
@@ -3078,7 +3166,7 @@ impl<'a> Context<'a> {
                         })
                 })
                 || self.container(index) != Container::None;
-        if !boxed {
+        if !boxed && !places_children {
             return None;
         }
         let align = match computed.get("vertical-align") {
@@ -3163,7 +3251,10 @@ impl<'a> Context<'a> {
                 Part::Element(child) if self.elements[child].name == "br" => {
                     children.push(Inline::Break)
                 }
-                Part::Element(child) if self.in_note && self.is_line_control(child) => {
+                Part::Element(child)
+                    if self.in_note
+                        && (self.is_line_control(child) || self.is_positioned_control(child)) =>
+                {
                     self.diagnostics.warn(
                         "unsupported_footnote",
                         format!(
@@ -3179,6 +3270,9 @@ impl<'a> Context<'a> {
                     if let Some(field) = self.line_control(child) {
                         children.push(Inline::Image(field));
                     }
+                }
+                Part::Element(child) if self.is_positioned_control(child) => {
+                    children.extend(self.positioned_control(child));
                 }
                 Part::Element(child) if self.style_of(child).display() != "none" => {
                     match self.inline_box(child) {
@@ -3248,6 +3342,17 @@ impl<'a> Context<'a> {
     /// Turns a collected run into one text node, collapsing white space as CSS does.
     fn flush(&mut self, parent: usize, run: &mut Vec<Inline>, output: &mut Vec<Value>) {
         if run.is_empty() {
+            return;
+        }
+        let mut positioned = Vec::new();
+        take_positioned(run, &mut positioned);
+        if !positioned.is_empty() {
+            let (after, before): (Vec<_>, Vec<_>) =
+                positioned.into_iter().partition(|(_, after)| *after);
+            let start = output.len();
+            self.flush(parent, run, output);
+            output.extend(after.into_iter().map(|(control, _)| control));
+            output.splice(start..start, before.into_iter().map(|(control, _)| control));
             return;
         }
         // The boxes of a line are laid out in a row, which has no line breaks: each line that
@@ -3397,8 +3502,9 @@ impl<'a> Context<'a> {
                 // and so does a box set at the bottom (`vertical-align: bottom`), beside which
                 // Chromium puts the text at the bottom of the line too.
                 let on_baselines = pieces.iter().all(|piece| {
-                    matches!(piece["type"].as_str(), Some("text" | "image" | "svg" | "field"))
-                        && piece["properties"]["style"]["alignSelf"] != "flex-end"
+                    (matches!(piece["type"].as_str(), Some("text" | "image" | "svg" | "field"))
+                        && piece["properties"]["style"]["alignSelf"] != "flex-end")
+                        || takes_no_room(piece)
                 });
                 let mut style: Map<String, Value> = [
                     ("flexDirection".to_owned(), json!("row")),
@@ -3540,7 +3646,7 @@ impl<'a> Context<'a> {
                 }
                 Some(node("text", properties, Vec::new()))
             }
-            Inline::Gap(_) => None,
+            Inline::Gap(_) | Inline::Positioned(..) => None,
             Inline::Break => {
                 *last_space = true;
 
@@ -5567,7 +5673,8 @@ impl<'a> Context<'a> {
         let unstated = widths.iter().all(Option::is_none);
         let in_points = grid.is_none() && widths.iter().flatten().all(Value::is_number);
         // A table without a width takes the one its percentages ask for (`columnShare`). A cell
-        // over both such a column and another has no size the engine can state.
+        // over both such a column and another has no size the engine can state, but for one over
+        // the whole table, such as its title, which is as wide as its row.
         let share = |column: usize| {
             widths.get(column).is_some_and(|w| w.as_ref().is_some_and(Value::is_string))
         };
@@ -5579,7 +5686,8 @@ impl<'a> Context<'a> {
                 row.iter().all(|cell| {
                     let first = column;
                     column += span(&self.elements[*cell]);
-                    (first..column.min(columns)).all(|column| share(column) == share(first))
+                    (first == 0 && column >= columns)
+                        || (first..column.min(columns)).all(|column| share(column) == share(first))
                 })
             });
         let auto_columns = !fixed_layout
@@ -7072,6 +7180,12 @@ fn fieldset(
     Ok(node("view", with_style(std::mem::take(style)), parts))
 }
 
+/// Whether a piece of a line only holds the place of a control out of the flow.
+fn takes_no_room(piece: &Value) -> bool {
+    let style = &piece["properties"]["style"];
+    piece["type"] == "view" && style["width"] == 0 && style["height"] == 0
+}
+
 fn align_in_line(piece: &mut Value, on_baselines: bool) {
     let align = piece["properties"]["style"]["alignSelf"].as_str().map(str::to_owned);
     let text = piece["type"] == "text";
@@ -7121,8 +7235,23 @@ fn contains_image(item: &Inline) -> bool {
         | Inline::Target(..)
         | Inline::Leader(_)
         | Inline::Gap(_)
+        | Inline::Positioned(..)
         | Inline::Footnote { .. }
         | Inline::Break => false,
+    }
+}
+
+/// Takes the controls out of the flow from a run, in order.
+fn take_positioned(items: &mut Vec<Inline>, taken: &mut Vec<(Value, bool)>) {
+    for item in std::mem::take(items) {
+        match item {
+            Inline::Positioned(control, after) => taken.push((control, after)),
+            Inline::Span { style, href, lang, mut children, source } => {
+                take_positioned(&mut children, taken);
+                items.push(Inline::Span { style, href, lang, children, source });
+            }
+            other => items.push(other),
+        }
     }
 }
 

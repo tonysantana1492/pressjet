@@ -311,28 +311,18 @@ pub fn resolve(
                 // An inline box is no containing block: its content's is the block around it.
                 "inline" | "contents" if !floats => Some(basis),
                 "block" | "list-item" | "flow-root" | "flex" if stacks && !floats => {
-                    limited_width(style, basis, root_size)
+                    content_width(style, basis, root_size)
                 }
                 // A box as wide as its content gives no width, unless it states one.
                 "block" | "flow-root" | "flex" | "inline-block" | "inline-flex"
                     if stacks && style.get("width").is_some_and(|width| width != "auto") =>
                 {
-                    limited_width(style, basis, root_size)
+                    content_width(style, basis, root_size)
                 }
                 _ => None,
             }
         });
     }
-}
-
-/// The width of a box's content, where no least or largest width can change it.
-fn limited_width(style: &Computed, basis: f32, root_size: f32) -> Option<f32> {
-    let unset = |name: &str| {
-        style.get(name).is_none_or(|value| matches!(value, "none" | "auto" | "0" | "0pt" | "0px"))
-    };
-    (unset("min-width") && unset("max-width"))
-        .then(|| content_width(style, basis, root_size))
-        .flatten()
 }
 
 #[cfg(test)]

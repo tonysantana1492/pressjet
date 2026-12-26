@@ -27,7 +27,12 @@ All notable changes are listed here. The format follows
 - Size a table without a width by its content when its columns have percentage
   widths, instead of stretching it to the full width.
 - Ignore padding, margins and separate borders on a table row.
+- Resolve percentage margins inside a block with a `min-width` or a `max-width`
+  against the width it is limited to.
 - Keep a `<label>` around a checkbox or another control in its line.
+- Place a control with `position: absolute` from the box around its line, and
+  leave out one a page hides with `opacity: 0`, an offset off the page or a size
+  of a pixel. One at `left: -9999px` refused the whole document.
 - End the line at a `<br>` beside an image, a control or an inline block, which
   was dropped.
 - Print an HTML image without a width at its natural size, a CSS pixel for each

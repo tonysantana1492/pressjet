@@ -97,6 +97,7 @@ pub(super) fn columns(table: &Node) -> Rc<[(f32, f32)]> {
     let mut spanning: Vec<(Vec<usize>, f32, f32)> = Vec::new();
 
     let stated_widths = stated_widths(table);
+    let stated = stated(table);
     let measured = |cell: &Node| {
         let least = cell_width(cell, AvailableSpace::MinContent);
         (least, cell_width(cell, AvailableSpace::MaxContent).max(least))
@@ -150,11 +151,14 @@ pub(super) fn columns(table: &Node) -> Rc<[(f32, f32)]> {
             let span = first..first + usize::from(cell.span);
             let mut covered = gap(row) * (span.len() - 1) as f32;
             let mut sized = Vec::with_capacity(span.len());
+            // Beside shares, a column with a stated width takes its part as they do (see
+            // `span_widths`).
+            let shared = span.clone().any(|column| is_share(&stated, column));
             for column in span {
                 widen(column, (0.0, 0.0));
                 match stated_widths.get(column).copied().flatten() {
-                    Some(points) => covered += points,
-                    None => sized.push(column),
+                    Some(points) if !shared => covered += points,
+                    _ => sized.push(column),
                 }
             }
             if !sized.is_empty() {
@@ -177,6 +181,26 @@ pub(super) fn columns(table: &Node) -> Rc<[(f32, f32)]> {
     // together they are narrower than its content: each by its share of their widest content.
     spanning.sort_by_key(|(sized, ..)| sized.len());
     for (sized, least, most) in spanning {
+        if sized.iter().any(|column| is_share(&stated, *column)) {
+            let spanned = |columns: &[(f32, f32)]| -> Vec<(f32, f32, Stated)> {
+                let stated = |column| stated.get(column).copied().unwrap_or_default();
+                sized.iter().map(|&at| (columns[at].0, columns[at].1, stated(at))).collect()
+            };
+            if least > sized.iter().map(|&column| columns[column].0).sum() {
+                let widths = span_widths(least, &spanned(&columns));
+                for (&column, width) in sized.iter().zip(widths) {
+                    columns[column].0 = columns[column].0.max(width);
+                    columns[column].1 = columns[column].1.max(width);
+                }
+            }
+            if most > sized.iter().map(|&column| columns[column].1).sum() {
+                let widths = span_widths(most, &spanned(&columns));
+                for (&column, width) in sized.iter().zip(widths) {
+                    columns[column].1 = columns[column].1.max(width);
+                }
+            }
+            continue;
+        }
         let (narrowest, widest) = sized.iter().fold((0.0, 0.0), |sums, column| {
             (sums.0 + columns[*column].0, sums.1 + columns[*column].1)
         });
@@ -189,6 +213,59 @@ pub(super) fn columns(table: &Node) -> Rc<[(f32, f32)]> {
     }
 
     columns.into()
+}
+
+fn is_share(stated: &[Stated], column: usize) -> bool {
+    matches!(stated.get(column), Some(Stated::Share(_)))
+}
+
+/// Shares `room`, the width a cell over several columns needs, among them, given the narrowest
+/// and widest content of each and what it states, as Chromium does where some are parts of the
+/// table (CSS Tables 3, "distributing width to columns"): the shares take their part of the room
+/// first, then the stated widths, then the content of the others, and what is left goes to the
+/// others, or else to the shares, or else to the stated widths, in proportion.
+fn span_widths(room: f32, columns: &[(f32, f32, Stated)]) -> Vec<f32> {
+    let mut widths: Vec<f32> = columns.iter().map(|(least, ..)| *least).collect();
+    let mut left = room - widths.iter().sum::<f32>();
+    let wanted = |&(least, most, stated): &(f32, f32, Stated)| match stated {
+        Stated::Share(share) => (share * room).max(least),
+        _ => most.max(least),
+    };
+    let rank = |stated: &Stated| match stated {
+        Stated::Share(_) => 0,
+        Stated::Width => 1,
+        Stated::Nothing => 2,
+    };
+    for step in 0..3 {
+        let more: Vec<f32> = columns
+            .iter()
+            .map(|column| if rank(&column.2) == step { wanted(column) - column.0 } else { 0.0 })
+            .collect();
+        let total = more.iter().sum::<f32>();
+        let part = if total > 0.0 { (left / total).clamp(0.0, 1.0) } else { 0.0 };
+        for (width, more) in widths.iter_mut().zip(more) {
+            *width += more * part;
+        }
+        left -= total * part;
+    }
+    if left <= 0.0 {
+        return widths;
+    }
+    for step in [2, 0, 1] {
+        let weight = |column: &(f32, f32, Stated)| match column.2 {
+            stated if rank(&stated) != step => 0.0,
+            Stated::Share(share) => share,
+            _ => column.1,
+        };
+        let total = columns.iter().map(weight).sum::<f32>();
+        if total > 0.0 {
+            for (width, column) in widths.iter_mut().zip(columns) {
+                *width += left * weight(column) / total;
+            }
+            break;
+        }
+    }
+    widths
 }
 
 /// The widest `columnWidth` that a cell over one column states for each column of `table`.
@@ -276,8 +353,8 @@ pub(super) fn size_cell(
     // A column is a cell's whole box, whatever its `boxSizing` says of the sizes it states.
     take_border_box(cell, style);
 
-    // Flexbox gives out only part of the room when the factors sum to less than one, so the
-    // shrink factors are scaled up together; their proportions are what count.
+    // Flexbox gives out only part of the room when the factors sum to less than one, so they
+    // are scaled up together; their proportions are what count.
     const SCALE: f32 = 1000.0;
     let empty = columns.iter().map(|(_, widest)| widest).sum::<f32>() < EMPTY;
     let first = cell.shared_column.map_or(0, usize::from);
@@ -297,7 +374,8 @@ pub(super) fn size_cell(
     if let Some(share) = share {
         let alone = (0..columns.len()).all(|column| matches!(of(column), Stated::Share(_)));
         style.flex_basis = percent(share);
-        style.flex_grow = if alone { share } else { 0.0 };
+        // Shares of less than the whole table grow to fill it.
+        style.flex_grow = if alone { SCALE * share } else { 0.0 };
         style.flex_shrink = 1.0;
         style.min_size.width = length(least);
         return;

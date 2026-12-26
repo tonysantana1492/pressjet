@@ -4935,6 +4935,29 @@ mod chromium_parity {
     }
 
     #[test]
+    fn a_title_over_percentage_columns_makes_the_table_no_wider_than_it_needs() {
+        let title = "Quarterly report of all the regional sales and returns";
+        for (widths, span, chromium) in [
+            (["30%", "50%", "20%"], 3, [89.92, 149.88, 59.97]),
+            (["30%", "50%", "20%"], 2, [112.41, 187.36, 74.95]),
+            (["30%", "", ""], 3, [89.92, 79.17, 130.66]),
+            (["20%", "20%", "20%"], 3, [166.56, 166.56, 166.56]),
+        ] {
+            let cells: String = widths
+                .iter()
+                .zip(["Alpha", "Beta", "Gamma"])
+                .map(|(width, text)| format!("<td style='width:{width}'>{text}"))
+                .collect();
+            let html = format!("<table><tr>{cells}<tr><th colspan={span}>{title}</table>");
+            assert_widths(&cell_pixels("", &html).0[0], &chromium);
+        }
+        // A least width is shared out, not added to what the shares need.
+        let cells = "<tr><td width='30%'>Alpha<td width='50%'>Beta<td width='20%'>Gamma";
+        let html = format!("<table style='min-width:400px'>{cells}</table>");
+        assert_widths(&cell_pixels("", &html).0[0], &[120.0, 200.0, 80.0]);
+    }
+
+    #[test]
     fn a_column_share_must_be_a_percentage_of_the_table() {
         for share in [json!(0), json!(-5), json!(100.5), json!("25%")] {
             let mut cell = auto_cell("cell", 0, "a");

@@ -1218,6 +1218,17 @@ fn measure_width(
     pass.tree.disable_rounding();
 
     let mut style = taffy_style(&node.style);
+    // The shares of a table are of the width its content needs; its least width comes after.
+    if unpinned.is_some()
+        && let Some(table) = &node.auto_table
+        && table
+            .stated
+            .get_or_init(|| super::table_auto::stated(node))
+            .iter()
+            .any(|stated| matches!(stated, super::table_auto::Stated::Share(_)))
+    {
+        style.min_size.width = length(0.0);
+    }
     let holds = super::float::apply(&mut style, node, None, false);
     let Ok(id) = pass.add(node, style, holds) else { return 0.0 };
     let none = no_bands();
