@@ -82,6 +82,7 @@ describe("document templates", () => {
       columnSpan: 2,
       sharedColumn: 1,
       columnWidth: 72.5,
+      columnShare: 25,
       firstLine: { fontWeight: "bold" },
       rowSpan: 1,
       tableColumns: [1, "30%", "25pt"],

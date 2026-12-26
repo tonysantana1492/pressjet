@@ -462,25 +462,28 @@ fn compile_html_recording(
 ) -> Result<(Value, Option<pressjet_engine::HtmlSources>), String> {
     let fields = request.as_object().ok_or("the request must be an object")?;
     let families = pressjet_engine::font_families();
-    let compiled = if sources {
-        pressjet_html::compile_with_sources(
-            fields,
-            &families,
-            &std::collections::HashMap::new(),
-            None,
-        )
-        .map(|(compiled, map)| {
-            let sources = pressjet_engine::HtmlSources::from_compiler(
+    let checker = pressjet_engine::ImageChecker::new(None, &local_limits()?);
+    let mut map = pressjet_html::SourceMap::default();
+    let compiled = pressjet_html::compile_for_print(
+        fields,
+        &families,
+        &std::collections::HashMap::new(),
+        None,
+        None,
+        Some(&|source| checker.is_readable(source)),
+        sources.then_some(&mut map),
+    )
+    .map(|compiled| {
+        let recorded = sources.then(|| {
+            pressjet_engine::HtmlSources::from_compiler(
                 map.nodes,
                 map.phases,
                 compiled.diagnostics.to_json(),
-            );
+            )
+        });
 
-            (compiled, Some(sources))
-        })
-    } else {
-        pressjet_html::compile(fields, &families).map(|compiled| (compiled, None))
-    };
+        (compiled, recorded)
+    });
 
     match compiled {
         Ok((compiled, recorded)) => {

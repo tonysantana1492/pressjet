@@ -364,6 +364,7 @@ function field(array $properties): Field
  *     autoTableColumns?: bool|null,
  *     sharedColumn?: int|null,
  *     columnWidth?: int|float|null,
+ *     columnShare?: int|float|null,
  *     repeatAtFoot?: bool|null,
  *     columns?: array{count?: int, width?: int|float, gap?: int|float, rule?: string, fill?: 'balance'|'auto'}|null,
  *     lang?: string|null,
@@ -378,7 +379,8 @@ function field(array $properties): Field
  *              leaves it off the first of them), `wrap: false` keeps it on one page, `break` starts it on a new page (in `columns`, `true` starts the next column and `'page'` the next page), `keepWithNext` allows no
  *              page break before the next node. `autoTableColumns` sizes the columns of the
  *              view's rows as Chromium's automatic table layout does; on a cell in one, `sharedColumn`
- *              is its column and `columnWidth` the width in points it states for it. `repeatAtFoot` repeats a
+ *              is its column, `columnWidth` the width in points it states for it and `columnShare` its
+ *              part of the table in percent instead. `repeatAtFoot` repeats a
  *              view written after its parent's content (a table's footer row) under the part of
  *              the parent on every page, leaving room for it. `columns` (`count` 1 to 32 and/or a
  *              minimum column `width`, with `gap`, `rule` and `fill`) sets its content in columns,
@@ -528,6 +530,7 @@ function view(array $properties, mixed ...$children): View
  *     headerScope?: 'row'|'column'|'both'|null,
  *     sharedColumn?: int|null,
  *     columnWidth?: int|float|null,
+ *     columnShare?: int|float|null,
  *     columnSpan?: int|'all'|null,
  *     rowSpan?: int|null,
  *     tableHeaderId?: string|null,
@@ -664,6 +667,8 @@ function text(array $properties, mixed ...$children): Text
  *                        its anchors.
  * @param bool|null $hideOnFirstPage With `fixed`, leave it off the first page it would repeat
  *                                     on.
+ * @param bool|null $pixelSize Without a width, take the size of the file, a CSS pixel for each of
+ *                             its pixels, instead of filling the room.
  */
 function image(
     ?string $src = null,
@@ -681,6 +686,7 @@ function image(
     ?string $href = null,
     ?string $breakSide = null,
     ?bool $inlineMiddle = null,
+    ?bool $pixelSize = null,
 ): Image {
     return new Image(
         src: $src,
@@ -698,6 +704,7 @@ function image(
         inlineBaseline: $inlineBaseline,
         href: $href,
         inlineMiddle: $inlineMiddle,
+        pixelSize: $pixelSize,
     );
 }
 

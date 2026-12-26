@@ -29,28 +29,22 @@ pub fn render(html: bool, inspect: bool) -> Result<(), Box<dyn std::error::Error
         let families = pressjet_engine::font_families();
         let refused =
             |errors: pressjet_html::Diagnostics| Value::Array(errors.to_json()).to_string();
+        let checker = pressjet_engine::ImageChecker::new(None, &limits);
+        let mut map = pressjet_html::SourceMap::default();
         // The parser and the style budget stop at what a document within the node limit holds.
-        let (compiled, sources) = if inspect {
-            let (compiled, map) = pressjet_html::compile_with_sources(
-                fields,
-                &families,
-                &HashMap::new(),
-                Some(limits.maximum_nodes),
-            )
-            .map_err(refused)?;
-            let sources =
-                HtmlSources::from_compiler(map.nodes, map.phases, compiled.diagnostics.to_json());
-            (compiled, Some(sources))
-        } else {
-            let compiled = pressjet_html::compile_with_node_limit(
-                fields,
-                &families,
-                &HashMap::new(),
-                limits.maximum_nodes,
-            )
-            .map_err(refused)?;
-            (compiled, None)
-        };
+        let compiled = pressjet_html::compile_for_print(
+            fields,
+            &families,
+            &HashMap::new(),
+            Some(limits.maximum_nodes),
+            None,
+            Some(&|source| checker.is_readable(source)),
+            inspect.then_some(&mut map),
+        )
+        .map_err(refused)?;
+        let sources = inspect.then(|| {
+            HtmlSources::from_compiler(map.nodes, map.phases, compiled.diagnostics.to_json())
+        });
         drop(value);
         (compiled.body, compiled.diagnostics.to_json(), sources)
     } else {

@@ -73,6 +73,8 @@ export interface ImageOptions extends BoxOptions {
   inlineBaseline?: boolean | undefined;
   /** On the baseline, sit with its middle half the parent font's x-height above the parent's baseline. */
   inlineMiddle?: boolean | undefined;
+  /** Without a width, take the size of the file, a CSS pixel for each of its pixels, instead of filling the room. */
+  pixelSize?: boolean | undefined;
   /** Bytes, base64 or a `data:` URL. Bytes are sent as standard padded base64. */
   src: BinaryInput;
 }
@@ -250,6 +252,7 @@ export function text(options: TextOptions = {}, ...children: readonly Children<T
 export function image(options: ImageOptions): ImageNode {
   const properties: ImageProperties = { src: toBase64Input(options.src), ...boxProperties(options) };
   if (options.inlineBaseline !== undefined) properties.inlineBaseline = options.inlineBaseline;
+  if (options.pixelSize !== undefined) properties.pixelSize = options.pixelSize;
   if (options.inlineMiddle !== undefined) properties.inlineMiddle = options.inlineMiddle;
   if (options.href !== undefined) properties.href = options.href;
   return {

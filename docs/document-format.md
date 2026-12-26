@@ -30,9 +30,9 @@ names it and its place (`invalid_document`, see [errors](errors.md)). Nothing is
 | --- | --- | --- |
 | `document` | `title`, `author`, `lang`, `hyphenationExceptions`, `created`, `conformance`, `verification`, `shrinkToFit`, `lineMetrics`, `splitMinHeight`, `splitFlexMargins`, `evenColumnShare`, `pagination` | one or more `page` |
 | `page` | `size`, `style` | `view`, `text`, `image`, `svg`, `barcode`, `table`, `chart` |
-| `view` | `style`, `fixed`, `hideOnFirstPage`, `wrap`, `break`, `keepTogether`, `keepWithNext`, `repeatAtFoot`, `sharedColumns`, `sharedColumn`, `columnWidth`, `autoTableColumns`, `tableColumns`, `columns`, `columnSpan`, `role`, `level`, `alt`, `id` | `view`, `text`, `image`, `svg`, `barcode`, `table`, `chart` |
-| `text` | `style`, `fixed`, `hideOnFirstPage`, `wrap`, `break`, `keepTogether`, `keepWithNext`, `pageNumberText`, `sharedColumn`, `columnWidth`, `columnSpan`, `role`, `level`, `alt`, `id`, `inlineMiddle` | strings, `text`, `image` |
-| `image` | `src` (required), `style`, `fixed`, `hideOnFirstPage`, `wrap`, `break`, `keepWithNext`, `role`, `alt`, `id`, `href`, `inlineBaseline`, `inlineMiddle` | none |
+| `view` | `style`, `fixed`, `hideOnFirstPage`, `wrap`, `break`, `keepTogether`, `keepWithNext`, `repeatAtFoot`, `sharedColumns`, `sharedColumn`, `columnWidth`, `columnShare`, `autoTableColumns`, `tableColumns`, `columns`, `columnSpan`, `role`, `level`, `alt`, `id` | `view`, `text`, `image`, `svg`, `barcode`, `table`, `chart` |
+| `text` | `style`, `fixed`, `hideOnFirstPage`, `wrap`, `break`, `keepTogether`, `keepWithNext`, `pageNumberText`, `sharedColumn`, `columnWidth`, `columnShare`, `columnSpan`, `role`, `level`, `alt`, `id`, `inlineMiddle` | strings, `text`, `image` |
+| `image` | `src` (required), `style`, `fixed`, `hideOnFirstPage`, `wrap`, `break`, `keepWithNext`, `role`, `alt`, `id`, `href`, `inlineBaseline`, `inlineMiddle`, `pixelSize` | none |
 | `svg` | `src` (required), `style`, `fixed`, `hideOnFirstPage`, `break`, `keepWithNext`, `role`, `alt`, `id`, `href`, `inlineMiddle` | none |
 | `barcode` | `format` and `value` (required), `errorCorrection`, `columns`, `style`, `fixed`, `hideOnFirstPage`, `wrap`, `break`, `keepWithNext`, `role`, `alt`, `id` | none |
 | `table` | `columns` (required), `rows`, `style`, `headerStyle`, `rowStyle`, `repeatHeader`, `keepWithNext`, `break`, `id` | none |
@@ -452,7 +452,10 @@ ends the last line kept with an ellipsis when text was cut. All of these are inh
 
 **Images.** `objectFit` (`fill`, `contain`, `cover`, `none`, `scale-down`), `objectPosition`
 (`"left top"`, `"center"`, lengths). The image property `inlineBaseline` reserves
-the space below the parent font's baseline for an image in a bottom-aligned row.
+the space below the parent font's baseline for an image in a bottom-aligned row. An image without
+a `width` fills its room; with `pixelSize: true` it takes the size of its file instead, a CSS pixel
+(0.75 points) for each of its pixels, shrunk in proportion when it is taller than the page. The
+HTML compiler sets it.
 
 **Lines of text and boxes.** In a row, `alignSelf: "baseline"` on a text lines it up on the
 baseline of its first line, below its top padding and border; an image or an svg on the baseline
@@ -533,10 +536,16 @@ your fonts cover the text. Check complex scripts and emoji with the fonts and re
   column with **`columnWidth`** (points), as an HTML cell's `width`: the column's widest is the
   largest such width, and never less than its narrowest content. Columns without one take the
   room left over and give up room first, while stated columns keep their width; when every
-  column states one, they grow and shrink in proportion to it. The HTML compiler writes
-  `autoTableColumns` for a `table-layout: auto` table whose columns have no stated width or
-  widths in points, and `columnWidth` for those widths. Without it, rows lay out as ordinary
-  flex rows.
+  column states one, they grow and shrink in proportion to it. It may ask for a part of the
+  table instead with **`columnShare`** (a percentage, above 0 and at most 100), as an HTML
+  cell's `width: 25%`: the share is of the whole table and holds the cells' padding and
+  borders, it wins over a `columnWidth` in the same column, and a column is never less than its
+  narrowest content. A view without a `width` is then as wide as its content needs for the
+  shares to hold, up to its room. Shares past 100 in all are cut to it in column order. The
+  HTML compiler writes `autoTableColumns` for a `table-layout: auto` table whose columns have
+  no stated width or widths in points, or percentages in a table without a width, with
+  `columnWidth` and `columnShare` for those widths. Without it, rows lay out as ordinary flex
+  rows.
 - **`tableColumns`** on a view with `wrap: false` lays out its `row` children on shared tracks.
   Each row contains `cell` or `headerCell` children. Use positive weights, point lengths such
   as `"96pt"`, or percentages such as `"30%"` for the tracks. Cell spans determine their

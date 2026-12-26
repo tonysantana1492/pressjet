@@ -86,11 +86,11 @@ Lengths are points. "Past" an edge means by more than 0.5 pt.
 | `shadow_budget` | warning | Blurred `boxShadow`s are left out of the PDF: the masks of a document's blurred shadows share 4,000,000 pixels, each distinct shape and blur counted once in the order the pages are painted, and these shadows' new masks would pass them even at their lowest resolution (a new mask that would pass them is first made at half, then a quarter, of its resolution, never coarser than 4 points a pixel). Shadows of a shape and blur already drawn, sharp shadows and smaller new masks that still fit are painted; the document renders. Reported once per document, at the first shadow left out's `boxShadow` and page. | `count` (shadows left out) |
 | `barcode_too_small` | warning | A barcode's modules are narrower than 0.25 mm as drawn, too fine for most scanners and phone cameras. | `module` (millimetres) |
 | `barcode_covered` | warning | Text or an image is drawn over a barcode, including a verification code. Boxes are compared where they are painted, after `transform`. | |
-| `font_substituted` | warning | A text asks for a weight the family lacks by 100 or more, or for italic in a family without one (it is slanted). From HTML, also a family that is not available; it is an error when the list has no fallback. | `requestedWeight`, `weight`, `slanted` |
+| `font_substituted` | warning | A text asks for a weight the family lacks by 100 or more, or for italic in a family without one (it is slanted). From HTML, also a family that is not available; it is an error when the list has no fallback, unless `onMissingResource` is `browser`. | `requestedWeight`, `weight`, `slanted` |
 | `invalid_request` | error | HTML only: an unknown or malformed request field. | |
 | `ignored_css` | warning | HTML only: a property, at-rule, selector or page size the print profile cannot honour; it is left out. | |
 | `ignored_html` | warning | HTML only: content that is not rendered, such as scripts. | |
-| `missing_resource` | error or warning | HTML only: an image that is not attached (error), or a style sheet or font file that is not (warning). | |
+| `missing_resource` | error or warning | HTML only: an image that is not attached (error), or a style sheet or font file that is not (warning). With `onMissingResource` `browser` or `omit`, a missing or unreadable image is a warning. | |
 | `html_too_deep` | error | HTML only: elements nest more than 512 levels deep (`<html>` counts as the first). | |
 | `html_too_many_elements` | error | HTML only: the parser would create far more elements than the size of the HTML explains. | |
 | `html_too_large` | error | HTML only: more elements and comments, styles or layout nodes than a document within the server's node limit can hold. See [HTML](html.md). | |
@@ -100,7 +100,7 @@ Lengths are points. "Past" an edge means by more than 0.5 pt.
 | `invalid_field_name` | warning | A fillable HTML control needed a PDF-safe name. | Use 1–64 ASCII letters, digits, underscores or hyphens. |
 | `duplicate_generated_destination` | warning | HTML only: a generated reference, such as `target-counter()`, points to an `id` that several elements have; the first is used. | |
 | `hidden_generated_destination` | warning | HTML only: a generated reference, such as `target-counter()`, points to an element with `visibility: hidden`. | |
-| `unsupported_footnote` | error | HTML only: a footnote or endnote is inside another. | |
+| `unsupported_footnote` | error or warning | HTML only: a footnote or endnote is inside another (error), or holds a form control, which is not drawn (warning). | |
 | `html-table-grid` | error | HTML only: the `rowspan` and `colspan` of a table cannot be placed: cells overlap, a cell spans more than 64 rows, or a table with row spans has more than 256 columns. | |
 | `html-grid-fallback` | warning | HTML only: a CSS grid the native grid cannot hold; it is laid out as rows of its column tracks. See [HTML](html.md). | |
 | `html-multicol-nested` | warning | HTML only: columns inside other columns; the inner ones are laid out as one column. | |

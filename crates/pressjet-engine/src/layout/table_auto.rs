@@ -8,10 +8,10 @@
 use std::cell::{Cell, OnceCell};
 use std::rc::Rc;
 
-use taffy::prelude::{AvailableSpace, length};
+use taffy::prelude::{AvailableSpace, BoxSizing, Dimension, length, percent};
 
 use super::engine::cell_width;
-use super::style::{LEFT, Length, RIGHT};
+use super::style::{BOTTOM, LEFT, Length, RIGHT, TOP};
 use super::tree::Node;
 
 /// What an automatic table measures once and shares with the copies pagination makes of it.
@@ -19,8 +19,8 @@ use super::tree::Node;
 pub(super) struct AutoTable {
     /// The narrowest and widest content of each column (see [`columns`]).
     pub(super) columns: OnceCell<Rc<[(f32, f32)]>>,
-    /// Which columns a cell states a width for (see [`stated`]).
-    pub(super) stated: OnceCell<Rc<[bool]>>,
+    /// What the cells of each column state for its width (see [`stated`]).
+    pub(super) stated: OnceCell<Rc<[Stated]>>,
     /// The table's narrowest and widest content, for a style that gives no width (see
     /// [`width`]).
     least: OnceCell<f32>,
@@ -28,6 +28,17 @@ pub(super) struct AutoTable {
     /// The content width its groups of joined rows had in the last pass, which the next one
     /// sizes their columns for.
     pub(super) room: Cell<Option<f32>>,
+}
+
+/// What the cells of a column state for its width.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub(super) enum Stated {
+    #[default]
+    Nothing,
+    /// Points (`columnWidth`).
+    Width,
+    /// A part of the table's width (`columnShare`), from 0 to 1.
+    Share(f32),
 }
 
 /// Below this, the widest content of all the columns together counts as none.
@@ -45,6 +56,33 @@ pub(super) fn width(table: &Node, measured: &AutoTable, least: bool) -> f32 {
         (&measured.most, AvailableSpace::MaxContent)
     };
     *width.get_or_init(|| super::engine::table_width(table, space))
+}
+
+/// `width`, the widest content of an automatic table without a width, or, where columns state a
+/// share of it, the width at which each share holds its column's widest content and the rest
+/// holds the other columns', as Chromium sizes the table.
+pub(super) fn width_for_shares(columns: &[(f32, f32)], stated: &[Stated], width: f32) -> f32 {
+    /// Wider than any page: the shares leave nothing for the other columns, so the table takes
+    /// the room it has.
+    const UNLIMITED: f32 = 100_000.0;
+
+    let content: f32 = columns.iter().map(|(_, widest)| widest).sum();
+    let (mut shares, mut others, mut needed) = (0.0, 0.0, content);
+    for (column, (_, widest)) in columns.iter().enumerate() {
+        match stated.get(column) {
+            Some(Stated::Share(share)) => {
+                shares += share;
+                if *share > 0.0 {
+                    needed = needed.max(widest / share);
+                }
+            }
+            _ => others += widest,
+        }
+    }
+    if shares > 0.0 && others > EMPTY {
+        needed = needed.max(others / (1.0 - shares).max(others / UNLIMITED));
+    }
+    width + needed.min(UNLIMITED) - content
 }
 
 /// The narrowest and widest content of each column of `table` (min-content, max-content), from
@@ -173,9 +211,38 @@ fn stated_widths(table: &Node) -> Vec<Option<f32>> {
     widths
 }
 
-/// Which columns of `table` a cell states a width for.
-pub(super) fn stated(table: &Node) -> Rc<[bool]> {
-    stated_widths(table).into_iter().map(|width| width.is_some()).collect()
+/// What the cells of each column of `table` state for its width. A share counts before a width,
+/// the largest of a column's is its own, and those past the whole table are cut to what the
+/// columns before them leave, as in Chromium.
+pub(super) fn stated(table: &Node) -> Rc<[Stated]> {
+    let mut stated: Vec<Stated> = stated_widths(table)
+        .into_iter()
+        .map(|width| if width.is_some() { Stated::Width } else { Stated::Nothing })
+        .collect();
+    let rows =
+        table.children.iter().filter(|row| row.columns.is_none() && row.table_grid.is_none());
+    for cell in rows.flat_map(|row| &row.children) {
+        let (Some(column), Some(share), 1) = (cell.shared_column, cell.column_share, cell.span)
+        else {
+            continue;
+        };
+        let column = usize::from(column);
+        if stated.len() <= column {
+            stated.resize(column + 1, Stated::Nothing);
+        }
+        stated[column] = Stated::Share(match stated[column] {
+            Stated::Share(known) => known.max(share),
+            _ => share,
+        });
+    }
+    let mut left = 1.0_f32;
+    for column in &mut stated {
+        if let Stated::Share(share) = column {
+            *share = share.min(left);
+            left = (left - *share).max(0.0);
+        }
+    }
+    stated.into()
 }
 
 /// The space between the columns of a group of joined rows, in points.
@@ -196,14 +263,18 @@ pub(super) fn gap(group: &Node) -> f32 {
 /// Columns with a stated width (`columnWidth`) are the last to give way, as Chromium's fixed
 /// columns are: where other columns can, those take the room left over and give up room first,
 /// and the stated ones keep their width; among themselves, stated columns grow and shrink in
-/// proportion to it.
+/// proportion to it. A column with a share of the table (`columnShare`) takes that part of the
+/// row, no less than its narrowest content, and gives way after every other.
 pub(super) fn size_cell(
     cell: &Node,
     columns: &[(f32, f32)],
-    stated: &[bool],
+    stated: &[Stated],
+    measures: bool,
     style: &mut taffy::Style,
 ) {
     let Some((least, most)) = spanned(cell, columns) else { return };
+    // A column is a cell's whole box, whatever its `boxSizing` says of the sizes it states.
+    take_border_box(cell, style);
 
     // Flexbox gives out only part of the room when the factors sum to less than one, so the
     // shrink factors are scaled up together; their proportions are what count.
@@ -211,9 +282,28 @@ pub(super) fn size_cell(
     let empty = columns.iter().map(|(_, widest)| widest).sum::<f32>() < EMPTY;
     let first = cell.shared_column.map_or(0, usize::from);
     let end = (first + usize::from(cell.span)).min(columns.len());
-    let is_stated = |column: usize| stated.get(column).copied().unwrap_or(false);
-    let fixed = (first..end).all(is_stated) && first < end;
-    let others = (0..columns.len()).any(|column| !is_stated(column));
+    // A share of a width that is being measured means nothing yet.
+    let of = |column: usize| match stated.get(column) {
+        Some(Stated::Share(_)) if measures => Stated::Nothing,
+        stated => stated.copied().unwrap_or_default(),
+    };
+    let share = (first..end)
+        .map(|column| match of(column) {
+            Stated::Share(share) => Some(share),
+            _ => None,
+        })
+        .sum::<Option<f32>>()
+        .filter(|_| first < end);
+    if let Some(share) = share {
+        let alone = (0..columns.len()).all(|column| matches!(of(column), Stated::Share(_)));
+        style.flex_basis = percent(share);
+        style.flex_grow = if alone { share } else { 0.0 };
+        style.flex_shrink = 1.0;
+        style.min_size.width = length(least);
+        return;
+    }
+    let fixed = (first..end).all(|column| of(column) == Stated::Width) && first < end;
+    let others = (0..columns.len()).any(|column| of(column) == Stated::Nothing);
     style.flex_basis = length(most);
     style.flex_grow = if empty {
         // One share for each column the cell spans in the table.
@@ -241,7 +331,51 @@ pub(super) fn size_cell(
         _ if most > edges => SCALE * (most - least) / (most - edges),
         _ => 0.0,
     };
+    // Beside columns with a share of the table, which shrink by a factor of 1, the others have
+    // to give up all they can first.
+    if (0..columns.len()).any(|column| matches!(of(column), Stated::Share(_))) {
+        style.flex_shrink *= if fixed && others { SCALE * SCALE } else { SCALE };
+    }
     style.min_size.width = length(least);
+}
+
+/// Makes the sizes of a cell's `style` those of its border box: a `content-box` cell's heights
+/// and limits take its padding and border, so its column's width can be set as it is measured.
+fn take_border_box(cell: &Node, style: &mut taffy::Style) {
+    if style.box_sizing != BoxSizing::ContentBox {
+        return;
+    }
+    let (padding, border) = (&cell.style.padding, &cell.style.border_width);
+    let edges = |sides: [usize; 2]| -> f32 {
+        sides
+            .iter()
+            .map(|side| {
+                border[*side]
+                    + match padding[*side] {
+                        Length::Points(points) => points,
+                        _ => 0.0,
+                    }
+            })
+            .sum()
+    };
+    let (across, down) = (edges([LEFT, RIGHT]), edges([TOP, BOTTOM]));
+    let points = |size: Option<Length>| match size {
+        Some(Length::Points(points)) => Some(points),
+        _ => None,
+    };
+    style.box_sizing = BoxSizing::BorderBox;
+    if let Some(height) = points(cell.style.height) {
+        style.size.height = Dimension::length(height + down);
+    }
+    if let Some(height) = points(cell.style.min_height) {
+        style.min_size.height = length(height + down);
+    }
+    if let Some(height) = points(cell.style.max_height) {
+        style.max_size.height = length(height + down);
+    }
+    if let Some(width) = points(cell.style.max_width) {
+        style.max_size.width = length(width + across);
+    }
 }
 
 /// The narrowest and widest content of the columns a table cell spans, together; `None` for a

@@ -1570,6 +1570,10 @@
               "type": "number", "exclusiveMinimum": 0, "maximum": 100000,
               "description": "The width in points this child of a row, over one column, states for its column when the rows' parent view sets autoTableColumns, as an HTML cell's width: the column's widest, never less than its content's narrowest. Columns without one take the room left and give it up first; with only stated columns, they grow and shrink in proportion to their widths."
             },
+            "columnShare": {
+              "type": "number", "exclusiveMinimum": 0, "maximum": 100,
+              "description": "The part of the table, in percent, this child of a row, over one column, states for its column when the rows' parent view sets autoTableColumns, as an HTML cell's percentage width: the column's whole share, its cells' padding and borders in it, and never less than its content's narrowest. It wins over a columnWidth in the same column. A table without a width is as wide as its content needs for the shares to hold, up to its room; shares past 100 in all are cut to it in column order."
+            },
             "autoTableColumns": {
               "type": "boolean",
               "default": false,
@@ -1713,6 +1717,10 @@
             "columnWidth": {
               "type": "number", "exclusiveMinimum": 0, "maximum": 100000,
               "description": "The width in points this child of a row, over one column, states for its column when the rows' parent view sets autoTableColumns, as an HTML cell's width: the column's widest, never less than its content's narrowest. Columns without one take the room left and give it up first; with only stated columns, they grow and shrink in proportion to their widths."
+            },
+            "columnShare": {
+              "type": "number", "exclusiveMinimum": 0, "maximum": 100,
+              "description": "The part of the table, in percent, this child of a row, over one column, states for its column when the rows' parent view sets autoTableColumns, as an HTML cell's percentage width: the column's whole share, its cells' padding and borders in it, and never less than its content's narrowest. It wins over a columnWidth in the same column. A table without a width is as wide as its content needs for the shares to hold, up to its room; shares past 100 in all are cut to it in column order."
             },
             "firstLine": {
               "type": "object",
@@ -1998,6 +2006,11 @@
               "type": "boolean",
               "default": false,
               "description": "Reserve the space below the parent font's baseline after this inline image."
+            },
+            "pixelSize": {
+              "type": "boolean",
+              "default": false,
+              "description": "Without a width, take the size of the file, a CSS pixel (0.75 points) for each of its pixels, instead of filling the room. Limits in points and the height of the page keep the proportions."
             },
             "inlineMiddle": {
               "type": "boolean",

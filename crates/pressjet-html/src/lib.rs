@@ -10,6 +10,7 @@
 //! ignores what it does not know; a missing image or a font without a fallback stops it.
 
 mod build;
+mod calc;
 mod chart;
 mod columns;
 mod controls;
@@ -57,6 +58,7 @@ mod work {
 }
 
 use crate::hash::{HashMap, HashMapExt};
+use std::collections::BTreeSet;
 use std::time::Instant;
 
 use serde_json::{Map, Value, json};
@@ -237,33 +239,18 @@ pub fn compile_with_sources(
     image_references: &std::collections::HashMap<String, String>,
     maximum_nodes: Option<usize>,
 ) -> Result<(Compiled, SourceMap), Diagnostics> {
-    let mut recording = Recording { since: Instant::now(), map: SourceMap::default() };
-    // `None` compiles under the limits of `compile_with_images`, `Some` under those of
-    // `compile_with_node_limit`.
-    let compiled = match maximum_nodes {
-        None => compile_within(
-            request,
-            families,
-            image_references,
-            dom::MAXIMUM_ELEMENTS,
-            css::MAXIMUM_STYLE_BYTES,
-            build::built_node_limit(dom::MAXIMUM_ELEMENTS),
-            Some(&mut recording),
-            None,
-        ),
-        Some(maximum_nodes) => compile_within(
-            request,
-            families,
-            image_references,
-            dom::element_limit(maximum_nodes),
-            css::style_budget(maximum_nodes),
-            build::built_node_limit(maximum_nodes),
-            Some(&mut recording),
-            None,
-        ),
-    }?;
+    let mut map = SourceMap::default();
+    let compiled = compile_for_print(
+        request,
+        families,
+        image_references,
+        maximum_nodes,
+        None,
+        None,
+        Some(&mut map),
+    )?;
 
-    Ok((compiled, recording.map))
+    Ok((compiled, map))
 }
 
 /// Compiles an HTML request body into a native request body. `families` names the font
@@ -278,16 +265,7 @@ pub fn compile_with_images(
     families: &[String],
     image_references: &std::collections::HashMap<String, String>,
 ) -> Result<Compiled, Diagnostics> {
-    compile_within(
-        request,
-        families,
-        image_references,
-        dom::MAXIMUM_ELEMENTS,
-        css::MAXIMUM_STYLE_BYTES,
-        build::built_node_limit(dom::MAXIMUM_ELEMENTS),
-        None,
-        None,
-    )
+    compile_for_print(request, families, image_references, None, None, None, None)
 }
 
 /// Compiles HTML as [`compile_with_images`] does, for a renderer that lays out at most
@@ -300,16 +278,26 @@ pub fn compile_with_node_limit(
     image_references: &std::collections::HashMap<String, String>,
     maximum_nodes: usize,
 ) -> Result<Compiled, Diagnostics> {
-    compile_for_print(request, families, image_references, maximum_nodes, None, None)
+    compile_for_print(request, families, image_references, Some(maximum_nodes), None, None, None)
 }
 
-/// Apply browser print defaults only for requests specifying print options.
+/// Whether the renderer can draw an image, given the base64 text or the reference that stands for
+/// it in the native document. The compiler reads no image data itself.
+pub type ImageCheck<'a> = &'a dyn Fn(&str) -> bool;
+
+/// Compiles HTML with everything a renderer can say about it. Without `maximum_nodes` it compiles
+/// under the limits of [`compile_with_images`], with it under those of
+/// [`compile_with_node_limit`]. `print` holds browser print defaults, only for requests with print
+/// options. With `readable`, a request that asks for `onMissingResource` `browser` or `omit` has
+/// an image that cannot be read treated as one that is missing. `sources` receives what
+/// [`compile_with_sources`] returns.
 pub fn compile_for_print(
     request: &Map<String, Value>,
     families: &[String],
     image_references: &std::collections::HashMap<String, String>,
-    maximum_nodes: usize,
+    maximum_nodes: Option<usize>,
     print: Option<&print::Options>,
+    readable: Option<ImageCheck<'_>>,
     sources: Option<&mut SourceMap>,
 ) -> Result<Compiled, Diagnostics> {
     let mut recording = Recording { since: Instant::now(), map: SourceMap::default() };
@@ -317,11 +305,12 @@ pub fn compile_for_print(
         request,
         families,
         image_references,
-        dom::element_limit(maximum_nodes),
-        css::style_budget(maximum_nodes),
-        build::built_node_limit(maximum_nodes),
+        maximum_nodes.map_or(dom::MAXIMUM_ELEMENTS, dom::element_limit),
+        maximum_nodes.map_or(css::MAXIMUM_STYLE_BYTES, css::style_budget),
+        build::built_node_limit(maximum_nodes.unwrap_or(dom::MAXIMUM_ELEMENTS)),
         sources.is_some().then_some(&mut recording),
         print,
+        readable,
     );
     if let Some(sources) = sources {
         *sources = recording.map
@@ -342,6 +331,7 @@ fn compile_within(
     node_limit: usize,
     mut recording: Option<&mut Recording>,
     print: Option<&print::Options>,
+    readable: Option<ImageCheck<'_>>,
 ) -> Result<Compiled, Diagnostics> {
     let mut diagnostics = Diagnostics::default();
     let mut budget = css::StyleBudget::new(style_bytes);
@@ -940,6 +930,11 @@ fn compile_within(
             style.values.extend(changes);
         }
     }
+    // Named pages may be of other widths.
+    let named_pages =
+        computed.iter().any(|style| style.get("page").is_some_and(|name| name != "auto"));
+    let page_width = (!named_pages).then_some(area.0);
+    calc::resolve(&elements, &mut computed, page_width, root_size, &mut diagnostics);
     let body = elements.iter().position(|element| element.name == "body");
     let body_scale = if let Some(body) = body {
         let scale = build::fit_print_body(
@@ -978,9 +973,7 @@ fn compile_within(
             }
         }
     }
-    // Named pages may be of other widths, and a scaled body's lengths are the scale's.
-    let named_pages =
-        computed.iter().any(|style| style.get("page").is_some_and(|name| name != "auto"));
+    // A scaled body's lengths are the scale's.
     if !named_pages && body_scale == 1.0 {
         let page_width = page.width - page.margins[1] - page.margins[3];
         margins::resolve_percentages(&elements, &mut computed, page_width, root_size);
@@ -1166,6 +1159,8 @@ fn compile_within(
         computed: &computed,
         images: &images,
         image_references,
+        readable: readable.filter(|_| missing != "error"),
+        checked_images: HashMap::new(),
         diagnostics: &mut diagnostics,
         root_size,
         families: &known,
@@ -1196,6 +1191,7 @@ fn compile_within(
         field_names: Default::default(),
         anchor_ids,
         placed_floats: Default::default(),
+        in_note: false,
         clamped: Default::default(),
         svg_rasters: svg::Rasters::new(&elements),
         list_items_before: Default::default(),
@@ -1496,6 +1492,13 @@ fn compile_within(
             }
         }
     }
+    if missing == "browser" {
+        let sent = fonts.iter().filter_map(|font| font["family"].as_str());
+        let available: Vec<&str> = families.iter().map(String::as_str).chain(sent).collect();
+        for list in end_font_lists(&mut body["layout"], &available) {
+            build::warn_substituted(&mut diagnostics, &list, "serif");
+        }
+    }
     if !fonts.is_empty() {
         body["fonts"] = Value::Array(fonts);
     }
@@ -1508,6 +1511,31 @@ fn compile_within(
     }
 
     Ok(Compiled { body, diagnostics })
+}
+
+/// Ends each font list that names no available family with `serif`, the standard font a browser
+/// falls back to, and returns those lists.
+fn end_font_lists(layout: &mut Value, available: &[&str]) -> BTreeSet<String> {
+    let mut ended = BTreeSet::new();
+    let mut pending = vec![layout];
+
+    while let Some(value) = pending.pop() {
+        match value {
+            Value::Object(fields) => {
+                if let Some(Value::String(list)) = fields.get_mut("fontFamily")
+                    && !list.split(',').any(|name| build::family_exists(name, available))
+                {
+                    ended.insert(list.clone());
+                    list.push_str(", serif");
+                }
+                pending.extend(fields.values_mut());
+            }
+            Value::Array(items) => pending.extend(items),
+            _ => {}
+        }
+    }
+
+    ended
 }
 
 /// Removes the element each node of `layout` was built for and lists every node in document
@@ -3082,11 +3110,184 @@ mod tests {
         assert!(cells[1]["properties"].get("columnWidth").is_none(), "{}", cells[1]);
         assert_eq!(cells[2]["properties"]["columnWidth"], json!(40.0), "{}", cells[2]);
 
-        // A percentage keeps the shared widths estimated by the compiler.
-        let (body, _) =
-            compiled("<!doctype html><table><tr><td width='30%'>A</td><td>B</td></tr></table>");
+        // A percentage in a table with a width keeps the shared widths estimated by the compiler.
+        let (body, _) = compiled(
+            "<!doctype html><table width='100%'><tr><td width='30%'>A</td><td>B</td></tr></table>",
+        );
         let table = &all(&body, &|node| node["properties"]["role"] == "table")[0];
         assert!(table["properties"].get("autoTableColumns").is_none(), "{table}");
+    }
+
+    #[test]
+    fn percentage_columns_of_a_table_without_a_width_are_shares_of_it() {
+        let (body, _) = compiled(
+            "<!doctype html><table><colgroup><col width='30%'><col><col width=80></colgroup>\
+             <tr><td>A</td><td>B</td><td>C</td></tr></table>",
+        );
+        let table = &all(&body, &|node| node["properties"]["role"] == "table")[0];
+        assert_eq!(table["properties"]["autoTableColumns"], json!(true), "{table}");
+        let cells = all(&body, &|node| node["properties"]["role"] == "cell");
+        assert_eq!(cells[0]["properties"]["columnShare"], json!(30.0), "{}", cells[0]);
+        assert!(cells[1]["properties"].get("columnShare").is_none(), "{}", cells[1]);
+        // The column's whole width: no padding is added to a `col`'s.
+        assert_eq!(cells[2]["properties"]["columnWidth"], json!(60.0), "{}", cells[2]);
+        assert!(cells.iter().all(|cell| cell["properties"]["style"].get("width").is_none()));
+    }
+
+    #[test]
+    fn a_calculated_table_width_is_worked_out_or_reported() {
+        let (body, codes) = compiled(
+            "<!doctype html><style>@page{size:400pt 500pt;margin:50pt}body{margin:0}</style>\
+             <table style='width:calc(100% - 20pt)'><tr><td>A</td></tr></table>",
+        );
+        let table = &all(&body, &|node| node["properties"]["role"] == "table")[0];
+        let width = table["properties"]["style"]["width"].as_f64().expect("a width");
+        assert!((width - 280.0).abs() < 1.0, "{table}");
+        assert!(codes.is_empty(), "{codes:?}");
+
+        let (body, codes) = compiled(
+            "<!doctype html><table style='width:calc(100% * 2px)'><tr><td>A</td></tr></table>",
+        );
+        let table = &all(&body, &|node| node["properties"]["role"] == "table")[0];
+        assert!(table["properties"]["style"].get("width").is_none(), "{table}");
+        assert_eq!(codes.len(), 1, "{codes:?}");
+        assert!(codes[0].starts_with("ignored_css: "), "{codes:?}");
+    }
+
+    #[test]
+    fn an_automatic_margin_on_an_inline_box_is_zero() {
+        const PNG: &str = "data:image/png;base64,iVBORw0KGgo=";
+        for html in [
+            format!("<p>a <img style='margin:auto' src='{PNG}'> b</p>"),
+            format!("<div><img style='margin:0 auto' src='{PNG}'></div>"),
+            "<p>a <span style='display:inline-block;margin:auto;width:20pt'>b</span></p>".into(),
+            "<p>a <input style='margin:auto'></p>".into(),
+        ] {
+            let (body, _) = compiled(&format!("<!doctype html>{html}"));
+            for side in ["Left", "Right", "Top", "Bottom"] {
+                let side = format!("margin{side}");
+                let auto = all(&body, &|node| node["properties"]["style"][&side] == "auto");
+                assert!(auto.is_empty(), "{html}: {body}");
+            }
+        }
+        // A block image is centred.
+        let (body, _) = compiled(&format!(
+            "<!doctype html><img style='display:block;margin:0 auto' src='{PNG}'>"
+        ));
+        assert!(body.to_string().contains("auto") || body.to_string().contains("center"), "{body}");
+    }
+
+    #[test]
+    fn padding_and_margins_on_a_table_row_do_nothing() {
+        let plain = "<!doctype html><table><tr><td>A</td></tr></table>";
+        let styled = "<!doctype html><table><tr style='padding:10px;margin:5px;border:2px solid'>\
+                      <td>A</td></tr></table>";
+        assert_eq!(compiled(styled).0, compiled(plain).0);
+    }
+
+    #[test]
+    fn a_label_keeps_its_control_in_the_line() {
+        for control in ["checkbox", "radio"] {
+            let (body, _) = compiled(&format!(
+                "<!doctype html><p>Pick <label><input type={control} name=a value=1> One</label> \
+                 <label>Two <input type={control} name=b value=1></label></p>"
+            ));
+            let lines = all(&body, &|node| node["properties"]["style"]["flexWrap"] == "wrap");
+            assert_eq!(lines.len(), 1, "{body}");
+            let line = lines[0]["children"].as_array().expect("pieces");
+            let kinds: Vec<_> = line.iter().map(|piece| piece["type"].as_str()).collect();
+            assert_eq!(kinds, [Some("text"), Some("field"), Some("text"), Some("field")]);
+        }
+
+        // The label's margin and padding stay in the line, around what it holds.
+        let (body, _) = compiled(
+            "<!doctype html><p><label style='margin-right:20pt'><input type=checkbox> One</label>\
+             <label><input type=checkbox> Two</label></p>",
+        );
+        let one = all(&body, &|node| {
+            node["type"] == "text" && node["properties"]["style"]["marginRight"] == json!(20.0)
+        });
+        assert_eq!(one.len(), 1, "{body}");
+        assert!(one[0].to_string().contains("One"), "{body}");
+    }
+
+    /// Compiles `request` for a renderer that reads only images whose text starts with `ok`.
+    fn compiled_for(request: Value) -> Result<(Value, Vec<String>), Vec<String>> {
+        let list = |found: &super::Diagnostics| {
+            let entry = |d: &super::diagnostics::Diagnostic| {
+                format!("{:?} {}: {}", d.severity, d.code, d.message)
+            };
+            found.list.iter().map(entry).collect::<Vec<_>>()
+        };
+        super::compile_for_print(
+            request.as_object().expect("an object"),
+            &["Helvetica", "Times-Roman", "Courier"].map(str::to_owned),
+            &HashMap::new(),
+            None,
+            None,
+            Some(&|source| source.starts_with("ok")),
+            None,
+        )
+        .map(|compiled| (compiled.body, list(&compiled.diagnostics)))
+        .map_err(|found| list(&found))
+    }
+
+    #[test]
+    fn an_image_that_cannot_be_read_is_a_missing_one_when_those_are_allowed() {
+        let html = "<!doctype html><style>div{background-image:url(bad.png)}</style>\
+                    <img alt=Logo src=bad.png><img src=good.png><div>text</div>";
+        let request = |mode: Option<&str>| {
+            let mut request = json!({ "version": 1, "html": html,
+                "images": { "bad.png": "garbage", "good.png": "okay" } });
+            if let Some(mode) = mode {
+                request["onMissingResource"] = json!(mode);
+            }
+            compiled_for(request).expect("compiles")
+        };
+        let sources = |body: &Value| {
+            let images = all(body, &|node| node["type"] == "image");
+            images.iter().map(|node| node["properties"]["src"].clone()).collect::<Vec<_>>()
+        };
+
+        for mode in ["browser", "omit"] {
+            let (body, found) = request(Some(mode));
+            assert_eq!(sources(&body), ["okay"], "{mode}: {body}");
+            assert_eq!(body.to_string().contains("Logo"), mode == "browser", "{body}");
+            assert!(
+                !found.is_empty()
+                    && found.iter().all(|entry| entry
+                        .starts_with("Warning missing_resource: the image bad.png cannot be read")),
+                "{found:?}"
+            );
+        }
+        // Otherwise the renderer sees the image, and refuses it.
+        for mode in [None, Some("error")] {
+            assert_eq!(sources(&request(mode).0).len(), 3);
+        }
+    }
+
+    #[test]
+    fn a_browser_ends_a_font_list_with_its_standard_font() {
+        let html = "<!doctype html><style>@page{@bottom-center{content:'foot';font-family:Nope}}\
+                    @font-face{font-family:Web;src:url(gone.woff2)}</style>\
+                    <p style='font-family:Missing'>a</p><p style='font-family:Web'>b</p>\
+                    <p style='font-family:Missing,Arial'>c</p>";
+        let request = |mode: &str| json!({ "version": 1, "html": html, "onMissingResource": mode });
+        let (body, found) = compiled_for(request("browser")).expect("compiles");
+        let body = body.to_string();
+        for list in ["Missing, serif", "Nope, serif", "Web, serif", "Missing, Arial\""] {
+            assert!(body.contains(list), "{list}: {body}");
+        }
+        for name in ["missing", "nope", "web"] {
+            let expected = format!(
+                "Warning font_substituted: the font {name} is not available; serif is used"
+            );
+            assert!(found.contains(&expected), "{found:?}");
+        }
+        for mode in ["omit", "error"] {
+            let found = compiled_for(request(mode)).expect_err("refused");
+            assert!(found.iter().any(|e| e.starts_with("Error font_substituted")), "{found:?}");
+        }
     }
 
     #[test]
@@ -3320,6 +3521,126 @@ mod tests {
         assert_eq!(images[0]["properties"]["inlineBaseline"], true);
         assert!(images[1]["properties"].get("inlineBaseline").is_none());
         assert!(images[2]["properties"].get("inlineBaseline").is_none());
+    }
+
+    /// The lines of the only block of `html`, each as the types and texts of its pieces.
+    fn lines_of(html: &str) -> Vec<String> {
+        fn text(node: &Value) -> String {
+            match node {
+                Value::String(text) => text.replace('\n', "/"),
+                _ => node["children"].as_array().into_iter().flatten().map(text).collect(),
+            }
+        }
+        let (body, _) = compiled(html);
+        let block = &all(&body, &|node| node["properties"]["id"] == "lines")[0];
+        let piece = |node: &Value| match node["type"].as_str() {
+            Some("text") => text(node).trim_matches([' ', '\u{a0}']).to_owned(),
+            other => format!("<{}>", other.unwrap_or_default()),
+        };
+        block["children"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|line| match line["type"].as_str() {
+                Some("view") => {
+                    let pieces = line["children"].as_array().unwrap();
+                    pieces.iter().map(piece).collect::<Vec<_>>().join(" ")
+                }
+                _ => piece(line),
+            })
+            .collect()
+    }
+
+    #[test]
+    fn a_line_break_ends_the_line_of_a_control_or_an_image() {
+        const IMAGE: &str = "<img src='data:image/png;base64,YQ=='>";
+        const CHECK: &str = "<input type=checkbox>";
+        let lines = |inner: &str| lines_of(&format!("<div id=lines>{inner}</div>"));
+
+        // Between labels that hold controls, and after text.
+        assert_eq!(
+            lines(&format!("Accept:<br><label>{CHECK} Yes</label><br><label>{CHECK} No</label>")),
+            ["Accept:/", "<field> Yes", "<field> No"]
+        );
+        // Between controls, and inside the element around one.
+        assert_eq!(lines(&format!("{CHECK} One<br>{CHECK} Two")), ["<field> One", "<field> Two"]);
+        assert_eq!(lines("<label>Name<br><input value=x></label>"), ["Name/", "<field>"]);
+        assert_eq!(lines("<b>Name<br></b><input value=x> y"), ["Name/", "<field> y"]);
+        // Text after an image's line starts a line of its own, and lines of text stay one text.
+        assert_eq!(lines(&format!("{IMAGE} a<br>b<br>c")), ["<image> a", "b/c"]);
+        // A second break is an empty line; one that ends the block adds none.
+        assert_eq!(lines(&format!("{IMAGE}<br><br>{IMAGE}")), ["<image>", "/", "<image>"]);
+        assert_eq!(lines(&format!("{IMAGE}<br>{IMAGE}<br>")), ["<image>", "<image>"]);
+    }
+
+    #[test]
+    fn a_note_holds_the_text_of_a_control_and_not_its_box() {
+        for note in ["footnote", "endnote"] {
+            for (control, name) in [
+                ("<input value=x>", "input"),
+                ("<label><input type=checkbox> yes</label>", "input"),
+                ("a<br><b><textarea>x</textarea></b>", "textarea"),
+                ("<select><option>A</select>", "select"),
+            ] {
+                let (body, diagnostics) = compiled(&format!(
+                    "<p><input value=body> text<span style='float:{note}'>note {control} end</span>
+                     </p>"
+                ));
+                let notes = all(&body, &|node| node["properties"]["role"] == "note");
+                assert_eq!(notes.len(), 1, "{body}");
+                assert!(
+                    all(notes[0], &|node| node["type"].is_string() && node["type"] != "text")
+                        .is_empty(),
+                    "{control}: {}",
+                    notes[0]
+                );
+                assert!(notes[0].to_string().contains("end"), "{}", notes[0]);
+                // The one in the body text is still drawn.
+                assert!(body.to_string().contains("\"body\""), "{body}");
+                let warning = format!("unsupported_footnote: the <{name}>");
+                assert!(
+                    diagnostics.iter().any(|entry| entry.starts_with(&warning)),
+                    "{diagnostics:?}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn a_column_share_that_rounds_to_nothing_is_none() {
+        for (width, share) in [("0.0001%", None), ("0.001%", Some(0.001)), ("150%", Some(100.0))] {
+            let (body, _) = compiled(&format!(
+                "<table><tr><td style='width:{width}'>A</td><td>B</td></tr></table>"
+            ));
+            let cells = all(&body, &|node| node["properties"]["role"] == "cell");
+            let found = cells[0]["properties"].get("columnShare").and_then(Value::as_f64);
+            assert_eq!(found.map(|share| share as f32), share, "{width}: {}", cells[0]);
+        }
+    }
+
+    #[test]
+    fn an_image_without_a_size_is_a_css_pixel_for_each_of_its_pixels() {
+        let (body, _) = compiled(
+            "<img src='data:image/png;base64,YQ=='>
+             <img style='display:block;max-width:100%' src='data:image/png;base64,YQ=='>
+             <img width=20 src='data:image/png;base64,YQ=='>",
+        );
+        let images = all(&body, &|node| node["type"] == "image");
+        assert_eq!(images.len(), 3);
+        for image in images {
+            assert_eq!(image["properties"]["pixelSize"], true, "{image}");
+        }
+
+        // A column flex container stretches its items.
+        let column = |style: &str| {
+            let (body, _) = compiled(&format!(
+                "<div style='display:flex;flex-direction:column;{style}'>\
+                 <img src='data:image/png;base64,YQ=='></div>"
+            ));
+            all(&body, &|node| node["type"] == "image")[0]["properties"]["pixelSize"].clone()
+        };
+        assert_eq!(column(""), Value::Null);
+        assert_eq!(column("align-items:center"), true);
     }
 
     #[test]
@@ -3673,9 +3994,10 @@ mod tests {
         let rows = all(&body, &|node| node["properties"]["role"] == "row");
         assert_eq!(rows.len(), 2);
         for row in rows {
-            assert_eq!(row["children"][0]["properties"]["style"]["width"], 36.0);
-            assert_eq!(row["children"][1]["properties"]["style"]["width"], "40%");
-            assert!(row["children"][2]["properties"]["style"].get("width").is_none());
+            let cell = |index: usize| &row["children"][index]["properties"];
+            assert!(cell(0)["columnWidth"].as_f64().is_some_and(|width| width >= 36.0));
+            assert_eq!(cell(1)["columnShare"], 40.0);
+            assert!(cell(2).get("columnWidth").or(cell(2).get("columnShare")).is_none());
         }
     }
 
@@ -6634,11 +6956,12 @@ mod tests {
 
     #[test]
     fn a_table_with_fixed_layout_or_percentage_widths_keeps_its_tracks() {
-        // Widths in points go to the automatic layout (`columnWidth`); these do not.
+        // Widths in points go to the automatic layout (`columnWidth`), and so do percentages in a
+        // table without a width (`columnShare`); these do not.
         for html in [
             "<table style='table-layout: fixed; width: 300px'><tr><td>a</td><td>b</td></tr></table>",
-            "<table><tr><td style='width: 50%'>a</td><td>b</td></tr></table>",
-            "<table><tr><td width='40%'>a</td><td>b</td></tr></table>",
+            "<table width='100%'><tr><td style='width: 50%'>a</td><td>b</td></tr></table>",
+            "<table style='width: 300px'><tr><td width='40%'>a</td><td>b</td></tr></table>",
         ] {
             let (body, _) = compiled(html);
             let tables = all(&body, &|node| node["properties"]["role"] == "table");

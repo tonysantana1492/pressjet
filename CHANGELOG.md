@@ -6,6 +6,41 @@ All notable changes are listed here. The format follows
 
 ## Unreleased
 
+### Added
+
+- Add `columnShare` to a cell in an `autoTableColumns` view: the part of the
+  table its column takes, in percent.
+- Add `pixelSize` to an image: without a width it takes the size of its file, a
+  CSS pixel for each of its pixels, instead of filling the room.
+- With `onMissingResource: "browser"`, set text whose font family is missing
+  and has no generic fallback in `serif` and report it as a warning instead of
+  refusing the document.
+
+### Fixed
+
+- Shrink a page to fit a `body` whose `width` is wider than it, as for any
+  other box.
+- Work out `calc()` in widths, heights, margins, padding and offsets, and ignore
+  one that cannot be worked out with a warning. A table whose width used it
+  could leave the page.
+- Count an automatic margin on an inline image, box or control as 0.
+- Size a table without a width by its content when its columns have percentage
+  widths, instead of stretching it to the full width.
+- Ignore padding, margins and separate borders on a table row.
+- Keep a `<label>` around a checkbox or another control in its line.
+- End the line at a `<br>` beside an image, a control or an inline block, which
+  was dropped.
+- Print an HTML image without a width at its natural size, a CSS pixel for each
+  of its pixels. It was a third larger in a line and as wide as its container as
+  a block. One wider than the page now shrinks the page or passes its edge, as
+  in Chromium; one taller than the page is still shrunk to fit on it.
+- Keep a line of text and controls that fits its table cell on one line.
+- Line up the columns of a table whose cells state widths and have different
+  padding or borders. The width of a `<col>` is the whole column's.
+- With `onMissingResource` set to `"browser"` or `"omit"`, treat an image that
+  cannot be read as a missing one instead of refusing the document.
+- Warn about a form control in a footnote or an endnote, which is not drawn.
+
 ## 0.2.5
 
 ### Fixed

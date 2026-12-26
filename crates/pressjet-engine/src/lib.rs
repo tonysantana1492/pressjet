@@ -62,7 +62,7 @@ pub use envelope::{MAX_SIGNING_PARTICIPANTS, SigningField, SigningMark};
 pub use error::{Error, ErrorKind};
 pub use form_flatten::flatten_form;
 pub use image_data::{Base64Text, SharedText};
-pub use images::{ImageAssets, ImageData};
+pub use images::{ImageAssets, ImageChecker, ImageData};
 pub use in_place::parse_request_in_place;
 pub use inspect::{FontSource, FontUse, HtmlNode, HtmlSources, InspectOptions, Inspected};
 pub use job::{

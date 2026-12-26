@@ -1,5 +1,6 @@
 //! Embedded images: PNG, JPEG, GIF and WebP, measured before they are decoded, within a pixel budget.
 
+use std::cell::RefCell;
 use std::collections::{HashMap, VecDeque};
 use std::hash::BuildHasher;
 use std::io::Cursor;
@@ -44,8 +45,11 @@ fn strip_data_url(text: &str) -> &str {
 /// Strict base64 text, optionally inside a `data:` URL: the standard alphabet, at most two padding
 /// characters, a multiple of four in length, and at least one decoded byte.
 pub fn decode_base64(value: Option<&Value>) -> Result<Vec<u8>, String> {
+    decode_base64_text(value.and_then(Value::as_str).ok_or("Invalid binary content")?)
+}
+
+fn decode_base64_text(text: &str) -> Result<Vec<u8>, String> {
     let invalid = || "Invalid binary content".to_string();
-    let text = value.and_then(Value::as_str).ok_or_else(invalid)?;
     let text = strip_data_url(text);
     let data = text.trim_end_matches('=');
     let padding = text.len() - data.len();
@@ -114,6 +118,75 @@ pub(crate) fn take_inline_images(root: &mut Value) -> ImageAssets {
     assets
 }
 
+/// Tells which of a document's images can be drawn, before it is built. All its images are decoded
+/// under one pixel limit, the render's, and each file once.
+pub struct ImageChecker<'a> {
+    assets: Option<&'a ImageAssets>,
+    state: RefCell<CheckedImages>,
+}
+
+struct CheckedImages {
+    budget: PixelBudget,
+    /// The answer for each file, by its digest.
+    readable: HashMap<[u8; 32], bool>,
+}
+
+impl<'a> ImageChecker<'a> {
+    pub fn new(assets: Option<&'a ImageAssets>, limits: &crate::Limits) -> Self {
+        let budget = PixelBudget::new(limits.maximum_pixels);
+        ImageChecker {
+            assets,
+            state: RefCell::new(CheckedImages { budget, readable: HashMap::new() }),
+        }
+    }
+
+    /// Whether an image node with this `src`, base64 text or a reference in the assets, can be
+    /// drawn. Past the pixel limit an image is not decoded and counts as readable: the render
+    /// refuses a document over the limit by name.
+    pub fn is_readable(&self, source: &str) -> bool {
+        let data = match self.assets.and_then(|assets| assets.get(source)) {
+            Some(data) => data.clone(),
+            None => match decode_base64_text(source) {
+                Ok(bytes) => bytes.into(),
+                Err(_) => return false,
+            },
+        };
+        let Ok(digest) = data.digest() else { return false };
+        let CheckedImages { budget, readable } = &mut *self.state.borrow_mut();
+        if let Some(readable) = readable.get(&digest) {
+            return *readable;
+        }
+
+        let answer = match budget.admit_untimed(data.clone()) {
+            Ok(_) => pixels_decode(&data),
+            // A render may carry a JPEG by its header alone.
+            Err(reason) => {
+                reason.starts_with(PIXELS_EXCEEDED) || crate::passthrough::carries(&data)
+            }
+        };
+        // Only the answer is kept: the prepared pictures would all stay in memory until the end.
+        budget.pictures.clear();
+        readable.insert(digest, answer);
+        answer
+    }
+}
+
+/// Whether the pixels of an image whose header was read decode too: krilla reports the ones that
+/// do not only once the PDF is written. A JPEG's data goes into the PDF as it is.
+fn pixels_decode(data: &ImageData) -> bool {
+    if data.prefix(2).as_ref() == [0xFF, 0xD8] {
+        return true;
+    }
+
+    let Ok(bytes) = data.bytes() else { return false };
+    let decoder = ImageReader::new(Cursor::new(bytes.as_slice()))
+        .with_guessed_format()
+        .map_err(image::ImageError::from)
+        .and_then(ImageReader::into_decoder);
+
+    decoder.is_ok_and(|decoder| image::DynamicImage::from_decoder(decoder).is_ok())
+}
+
 pub struct Picture {
     pub image: Image,
     /// The size as a viewer sees it, after the camera's orientation is applied.
@@ -121,6 +194,9 @@ pub struct Picture {
     pub height: f32,
     orientation: Orientation,
 }
+
+/// How a refusal for the pixel limit starts.
+const PIXELS_EXCEEDED: &str = "Image pixel budget exceeded";
 
 /// Decoded bytes read for a header kept in text: room for the camera's EXIF segment and a colour
 /// profile before the frame.
@@ -340,7 +416,7 @@ impl PixelBudget {
         let measured = self.used.saturating_add(pixels);
         if measured > self.maximum {
             return Err(format!(
-                "Image pixel budget exceeded: measured {measured} pixels, limit {} pixels (PRESSJET_MAX_PIXELS)",
+                "{PIXELS_EXCEEDED}: measured {measured} pixels, limit {} pixels (PRESSJET_MAX_PIXELS)",
                 self.maximum
             ));
         }
@@ -449,7 +525,7 @@ mod tests {
     use serde_json::json;
 
     use super::{CACHED_IMAGE_BYTES, CACHED_IMAGES, IMAGES, LARGEST_CACHED_IMAGE, PixelBudget};
-    use super::{ImageFormat, decode_base64};
+    use super::{ImageAssets, ImageChecker, ImageFormat, decode_base64};
     use crate::with_cache_scope;
     use base64::Engine;
 
@@ -472,6 +548,27 @@ mod tests {
         let mut bytes = std::io::Cursor::new(Vec::new());
         image.write_to(&mut bytes, ImageFormat::Png).expect("a PNG");
         bytes.into_inner()
+    }
+
+    #[test]
+    fn checking_images_decodes_no_more_pixels_than_a_render_may() {
+        let _serial = CACHE_TESTS.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        let limits = crate::Limits { maximum_pixels: 30_000, ..crate::Limits::default() };
+        let mut assets: ImageAssets =
+            (0..10).map(|n| (format!("{n}"), png(100, 100, 7_000 + n).into())).collect();
+        assets.insert("again".into(), png(100, 100, 7_000).into());
+        let cut = png(100, 100, 7_100);
+        assets.insert("cut".into(), cut[..cut.len() / 2].to_vec().into());
+        let before = decodes();
+
+        let checker = ImageChecker::new(Some(&assets), &limits);
+        assert!(!checker.is_readable("cut"));
+        assert!(!checker.is_readable("bm8gaW1hZ2U="));
+        for name in (0..10).map(|n| n.to_string()).chain(["again".into()]) {
+            assert!(checker.is_readable(&name), "{name}");
+        }
+        assert!(!checker.is_readable("cut"));
+        assert!(decodes() - before <= 3, "{}", decodes() - before);
     }
 
     /// The logo of the `invoice-logo-png` benchmark case: a 200x80 RGBA gradient.

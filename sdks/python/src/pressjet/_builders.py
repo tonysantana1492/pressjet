@@ -326,12 +326,15 @@ def image(
     href: str | None = None,
     break_side: PageSide | None = None,
     inline_middle: bool | None = None,
+    pixel_size: bool | None = None,
 ) -> ImageNode:
     """A PNG or JPEG image, never split across pages.
 
     ``src`` is the image's bytes (encoded as base64 here), or a string that is already base64
     or a ``data:`` URL and is passed through unchanged. Images are never fetched from a network.
-    ``alt`` is its alternative text; the other properties are as for ``view``.
+    ``alt`` is its alternative text. With ``pixel_size`` an image without a width takes the size
+    of its file, a CSS pixel for each of its pixels, instead of filling the room. The other
+    properties are as for ``view``.
     """
     properties: ImageProperties = {"src": encode_binary(src)}
     if break_side is not None:
@@ -342,6 +345,8 @@ def image(
         properties["inlineBaseline"] = inline_baseline
     if inline_middle is not None:
         properties["inlineMiddle"] = inline_middle
+    if pixel_size is not None:
+        properties["pixelSize"] = pixel_size
     _set_block_properties(
         properties, style, fixed, hide_on_first_page, wrap, break_, keep_with_next, role, alt, id
     )

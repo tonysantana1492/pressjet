@@ -225,7 +225,7 @@ pub fn resolve_percentages(
 }
 
 /// The width of the content box of a block `basis` points wide inside, if its lengths say it.
-fn content_width(style: &Computed, basis: f32, root_size: f32) -> Option<f32> {
+pub(crate) fn content_width(style: &Computed, basis: f32, root_size: f32) -> Option<f32> {
     let points = |name: &str| match style.get(name) {
         None | Some("auto") => Some(0.0),
         Some(value) => match css::length(value, style.font_size, root_size) {

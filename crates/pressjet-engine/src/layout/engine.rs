@@ -22,7 +22,7 @@ use crate::layout::text::Line;
 use crate::layout::tree::{Frame, Kind, Node, no_bands, no_lines};
 
 /// Space reserved below an image when measuring it against the page height.
-const IMAGE_SAFETY_HEIGHT: f32 = 10.0;
+pub(super) const IMAGE_SAFETY_HEIGHT: f32 = 10.0;
 
 fn dimension(value: Option<Length>) -> Dimension {
     match value {
@@ -762,6 +762,8 @@ struct Pass<'a> {
     /// The narrowest and widest content of each automatic table with joined rows, which a leaf
     /// in its first group stands for (see [`Self::stand_in`]).
     contents: Vec<(f32, f32)>,
+    /// Whether the pass added a wrapping row, as a line of text and boxes is.
+    lines: bool,
     /// Whether the pass placed a float, measured a text beside one, or met a root an earlier
     /// pass left unsettled: its page settles the texts' bands after it
     /// ([`super::float::settle`]).
@@ -803,6 +805,9 @@ impl<'a> Pass<'a> {
 
         // A root marked unsettled by an earlier pass is settled again, which clears the mark.
         self.floats |= style.float != taffy::Float::None || node.unsettled;
+        self.lines |= style.display == Display::Flex
+            && style.flex_wrap != FlexWrap::NoWrap
+            && matches!(style.flex_direction, FlexDirection::Row | FlexDirection::RowReverse);
         // A columns view is measured as a whole: its content is laid out by a pass of its own.
         // A field on the baseline is a leaf too, which reports where its baseline is.
         let id = if matches!(node.kind, Kind::Text | Kind::Image | Kind::Barcode)
@@ -856,6 +861,15 @@ impl<'a> Pass<'a> {
                     super::grid::fit_table(&node.style, least, most, &mut style);
                 } else {
                     let width = super::table_auto::width(node, table, self.min_content);
+                    // Shares of a width that is being measured mean nothing yet.
+                    let width = if self.measures {
+                        width
+                    } else {
+                        let columns =
+                            table.columns.get_or_init(|| super::table_auto::columns(node));
+                        let stated = table.stated.get_or_init(|| super::table_auto::stated(node));
+                        super::table_auto::width_for_shares(columns, stated, width)
+                    };
                     style.size.width = length(width);
                 }
             }
@@ -907,7 +921,7 @@ impl<'a> Pass<'a> {
                     (_, Some(columns)) if row => {
                         self.add_row(node, child, holds, |cell, style| {
                             let stated = stated.as_deref().unwrap_or_default();
-                            super::table_auto::size_cell(cell, columns, stated, style);
+                            super::table_auto::size_cell(cell, columns, stated, measures, style);
                             // Measured at its widest, a table is as wide as its columns' widest
                             // content together, as in a browser, however its rows share that
                             // content out: each cell is as wide as its columns' widest, which no
@@ -1198,6 +1212,7 @@ fn measure_width(
         table: None,
         groups: Vec::new(),
         contents: Vec::new(),
+        lines: false,
         floats: false,
     };
     pass.tree.disable_rounding();
@@ -1208,24 +1223,29 @@ fn measure_width(
     let none = no_bands();
     let space = Size { width: space, height: AvailableSpace::MaxContent };
     let laid = RefCell::new(Vec::new());
+    // A line of text and boxes is measured as it is laid out: a fraction less than its pieces
+    // take together would wrap the last one.
+    let lines = pass.lines;
     // Measured without the floats beside its texts: a known limit of floats.
     let measured = pass.compute(id, space, |node, id, known, available| match node.kind {
         Kind::Image | Kind::Barcode => measure_image(node, known, available, None, 0.0),
         Kind::View => measure_columns(node, known, available, (None, 0.0), None, id, &laid),
         // Automatic table sizing distributes fractional track contributions before
         // the final content boxes are resolved. Preserve their raw widths here.
-        _ => measure_text(node, known, available, &none, !table_content),
+        _ => measure_text(node, known, available, &none, !table_content || lines),
     });
 
     let Ok(layout) = measured.and_then(|()| pass.tree.layout(id).map_err(|_| String::new())) else {
         return 0.0;
     };
-    if own_box && node.style.content_box {
+    let width = if own_box && node.style.content_box {
         let (padding, border) = (layout.padding, layout.border);
         layout.size.width - padding.left - padding.right - border.left - border.right
     } else {
         layout.size.width
-    }
+    };
+    // Its pieces are added up again in the column it gives: no rounding may leave them less.
+    if table_content && lines { (width / LAYOUT_UNIT).ceil() * LAYOUT_UNIT } else { width }
 }
 
 /// Where the baseline of a leaf `height` points tall is, below the top of its box, for a row
@@ -1296,9 +1316,12 @@ fn resumed_lines(node: &Node, width: f32, around: &[Band]) -> Option<Vec<Line>> 
 /// fraction of a layout unit when a parent adds and subtracts its edges.
 /// Retain the original fractional advances for painting the glyphs.
 fn intrinsic_text_width(width: f32) -> f32 {
-    const UNIT: f64 = 3.0 / 256.0;
-    ((f64::from(width) / UNIT).round() * UNIT) as f32
+    let unit = f64::from(LAYOUT_UNIT);
+    ((f64::from(width) / unit).round() * unit) as f32
 }
+
+/// Blink's layout unit, 1/64 of a CSS pixel, in points.
+const LAYOUT_UNIT: f32 = 3.0 / 256.0;
 
 /// The size of a text node, its lines beside the floats `around` describes.
 fn measure_text(
@@ -1778,6 +1801,7 @@ fn flow_pass(
             table: None,
             groups: Vec::new(),
             contents: Vec::new(),
+            lines: false,
             floats: false,
         };
         pass.tree.disable_rounding();
@@ -1934,7 +1958,7 @@ fn assign(
 }
 
 /// The page's own vertical padding in points; a percentage is a share of the page height.
-fn page_padding(page: &Node, page_height: f32) -> (f32, f32) {
+pub(super) fn page_padding(page: &Node, page_height: f32) -> (f32, f32) {
     let side = |side: usize| match page.style.padding[side] {
         Length::Points(points) => points,
         Length::Fraction(fraction) => fraction * page_height,
@@ -2047,6 +2071,7 @@ fn one_pass(
             table: None,
             groups: Vec::new(),
             contents: Vec::new(),
+            lines: false,
             floats: false,
         };
 

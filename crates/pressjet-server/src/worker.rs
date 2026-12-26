@@ -348,12 +348,14 @@ pub fn run_job(
             assets.entry(reference).or_insert_with(|| bytes.into());
         }
         // The parser stops at the elements a document within the node budget can hold.
+        let checker = pressjet_engine::ImageChecker::new(Some(&assets), limits);
         let mut compiled = pressjet_html::compile_for_print(
             fields,
             &pressjet_engine::font_families(),
             &references,
-            limits.maximum_nodes,
+            Some(limits.maximum_nodes),
             print.as_ref(),
+            Some(&|source| checker.is_readable(source)),
             (operation == Operation::Check).then_some(&mut sources),
         );
         if !programs.is_empty()

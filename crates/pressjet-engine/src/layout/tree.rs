@@ -19,14 +19,14 @@ use serde_json::{Map, Value};
 use crate::barcode::{Format, Spec, Symbol, encode};
 use crate::fonts::{Family, fonts};
 use crate::images::{ImageAssets, Picture, PixelBudget, decode_base64};
-use crate::layout::engine::ChildScan;
+use crate::layout::engine::{ChildScan, IMAGE_SAFETY_HEIGHT, page_padding};
 use crate::layout::float::Band;
 use crate::layout::gradient::Gradient;
 use crate::layout::hyphenate::{Exceptions, Hyphenation};
 use crate::layout::shadow::Shadow;
 use crate::layout::style::{
-    BOTTOM, Color, Container, DEFAULT_FONT_SIZE, Hyphens, Length, LineClamp, Style, TextAlign,
-    TextWrap, feature_settings, max_lines,
+    BOTTOM, Color, Container, DEFAULT_FONT_SIZE, Hyphens, LEFT, Length, LineClamp, RIGHT, Style,
+    TOP, TextAlign, TextWrap, feature_settings, max_lines,
 };
 use crate::layout::text::{Line, Shaped, Span};
 use crate::limits::Limits;
@@ -609,6 +609,7 @@ pub(crate) fn properties_of(kind: &str) -> Option<&'static [&'static str]> {
             "sharedColumns",
             "sharedColumn",
             "columnWidth",
+            "columnShare",
             "autoTableColumns",
             "repeatAtFoot",
             "columns",
@@ -641,6 +642,7 @@ pub(crate) fn properties_of(kind: &str) -> Option<&'static [&'static str]> {
             "style",
             "sharedColumn",
             "columnWidth",
+            "columnShare",
             "firstLine",
             "pageNumberText",
             "namedStrings",
@@ -697,6 +699,7 @@ pub(crate) fn properties_of(kind: &str) -> Option<&'static [&'static str]> {
             "id",
             "inlineBaseline",
             "inlineMiddle",
+            "pixelSize",
             "href",
         ],
         // Built as the nodes it is lowered to (see `Builder::chart`).
@@ -897,6 +900,9 @@ pub struct Node {
     /// `columnWidth`), as an HTML cell's stated width: the column's widest, and never less than
     /// its narrowest content.
     pub(super) column_width: Option<f32>,
+    /// The part of the table such a child asks for its column instead (its `columnShare`), as an
+    /// HTML cell's percentage width: from 0 to 1.
+    pub(super) column_share: Option<f32>,
     /// Set on a text or an image with `inlineMiddle`: half the x-height of its parent's font,
     /// which its middle sits above the parent's baseline by in a row aligned on baselines.
     pub(super) inline_middle: Option<f32>,
@@ -1401,6 +1407,80 @@ fn hang_below_baseline(node: &mut Node, parent: &Style) {
     }
 }
 
+/// Gives an image with `pixelSize` and no width the size of its file, a CSS pixel (0.75 pt) for
+/// each of its pixels. Limits in points keep its proportions, and so does the height of the page,
+/// `room`, which an image is never cut by; a limit in percent is left to the layout.
+fn take_pixel_size(node: &mut Node, room: f32) {
+    const PIXEL: f32 = 0.75;
+    let Some(picture) = &node.picture else { return };
+    let style = &mut node.style;
+    let points = |side: Option<Length>| match side {
+        Some(Length::Points(points)) => Some(points),
+        _ => None,
+    };
+    let height = match style.height {
+        None | Some(Length::Auto) => None,
+        // The layout knows what a height in percent is of.
+        Some(Length::Fraction(_)) => return,
+        Some(Length::Points(points)) => Some(points),
+    };
+    if !matches!(style.width, None | Some(Length::Auto)) {
+        return;
+    }
+    // The stated size of a box holds its padding and border.
+    let frame = |sides: [usize; 2]| -> f32 {
+        if style.content_box {
+            return 0.0;
+        }
+        let edge = |side: usize| {
+            points(Some(style.padding[side])).unwrap_or(0.0) + style.border_width[side]
+        };
+        sides.into_iter().map(edge).sum()
+    };
+    let (across, down) = (frame([LEFT, RIGHT]), frame([TOP, BOTTOM]));
+    let margins: f32 =
+        [TOP, BOTTOM].iter().filter_map(|&side| points(Some(style.margin[side]))).sum();
+    if picture.width <= 0.0 || picture.height <= 0.0 {
+        return;
+    }
+    let ratio = style.aspect_ratio.unwrap_or(picture.width / picture.height);
+
+    let mut width = height.map_or(picture.width * PIXEL, |height| (height - down).max(0.0) * ratio);
+    if height.is_none() {
+        let limit = |limit: Option<Length>, frame: f32| {
+            points(limit).map(|points| (points - frame).max(0.0))
+        };
+        let tallest = (room - margins - down).max(0.0);
+        let most = limit(style.max_width, across)
+            .unwrap_or(f32::INFINITY)
+            .min(limit(style.max_height, down).unwrap_or(f32::INFINITY).min(tallest) * ratio);
+        let least = limit(style.min_width, across)
+            .unwrap_or(0.0)
+            .max(limit(style.min_height, down).unwrap_or(0.0) * ratio);
+        width = width.min(most).max(least);
+        // Counted already: each would part the sides from their proportions again.
+        for side in [
+            &mut style.max_width,
+            &mut style.max_height,
+            &mut style.min_width,
+            &mut style.min_height,
+        ] {
+            if matches!(side, Some(Length::Points(_))) {
+                *side = None;
+            }
+        }
+        let tall = width / ratio;
+        if width + across > 0.0 && tall + down > 0.0 {
+            style.aspect_ratio = Some((width + across) / (tall + down));
+        }
+    }
+    style.width = Some(Length::Points(width + across));
+    // An image in a line or a row is no narrower than itself, unless a limit in percent lets it.
+    if !matches!(style.max_width, Some(Length::Fraction(_))) {
+        style.flex_shrink = 0.0;
+    }
+}
+
 /// Half the x-height of the font of `parent`, for a node with `inlineMiddle` (see
 /// [`Node::inline_middle`]).
 fn inline_middle(set: Option<bool>, parent: &Style) -> Option<f32> {
@@ -1478,6 +1558,8 @@ struct Builder<'a> {
     assets: Option<&'a ImageAssets>,
     budget: PixelBudget,
     pictures: HashMap<String, Arc<Picture>>,
+    /// The height an image may have on the page being read, less its own margins.
+    image_room: f32,
     vector_allowance: super::vector::Allowance,
     nodes: usize,
     pages: usize,
@@ -1528,6 +1610,7 @@ impl<'a> Builder<'a> {
             assets,
             budget: PixelBudget::new(limits.maximum_pixels),
             pictures: HashMap::new(),
+            image_room: f32::INFINITY,
             vector_allowance: super::vector::Allowance::default(),
             nodes: 0,
             pages: 0,
@@ -1710,6 +1793,7 @@ impl<'a> Builder<'a> {
             "keepWithNext",
             "inlineBaseline",
             "inlineMiddle",
+            "pixelSize",
             "readOnly",
             "required",
             "footnoteArea",
@@ -2154,6 +2238,21 @@ impl<'a> Builder<'a> {
                         })
                 })
                 .transpose()?,
+            column_share: properties
+                .get("columnShare")
+                .map(|value| {
+                    value
+                        .as_f64()
+                        .filter(|share| *share > 0.0 && *share <= 100.0)
+                        .map(|share| (share / 100.0) as f32)
+                        .ok_or_else(|| {
+                            self.at(
+                                "columnShare is a percentage above 0 and at most 100",
+                                "/properties/columnShare",
+                            )
+                        })
+                })
+                .transpose()?,
             shared_column: properties
                 .get("sharedColumn")
                 .map(|value| {
@@ -2204,6 +2303,10 @@ impl<'a> Builder<'a> {
                 node.paged_flags |= super::paged::BREAK_SIDE;
             }
         }
+        if node.kind == Kind::Page {
+            let (top, bottom) = page_padding(&node, container.height);
+            self.image_room = container.height - top - bottom - IMAGE_SAFETY_HEIGHT;
+        }
         let mut note_ids = Vec::new();
         match node.kind {
             Kind::Barcode => {
@@ -2225,6 +2328,9 @@ impl<'a> Builder<'a> {
                         self.load_picture(properties.get("src"))
                             .map_err(|reason| self.at(reason, "/properties/src"))?,
                     );
+                    if flag("pixelSize") == Some(true) {
+                        take_pixel_size(&mut node, self.image_room);
+                    }
                 }
                 node.image_link = properties.get("href").and_then(Value::as_str).map(|href| {
                     Rc::new(ImageLink {
