@@ -605,6 +605,11 @@ impl Shaped {
             .map_or(self.glyphs.len(), |opportunity| opportunity.glyph)
     }
 
+    /// The width of the text up to the first place it may break at.
+    pub(super) fn first_word_width(&self) -> f32 {
+        line_width(&self.glyphs[..self.word_end(0)], false)
+    }
+
     /// Breaks the text first fit into lines beside the floats `bands` describe.
     pub(super) fn lines_around(&self, width: f32, align: TextAlign, bands: &[Band]) -> Vec<Line> {
         self.break_lines(width, align, bands, 0.0, |start, limit, next_break| {

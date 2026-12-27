@@ -363,6 +363,7 @@ function field(array $properties): Field
  *     level?: int|null,
  *     tableColumns?: list<int|float|string>|null,
  *     autoTableColumns?: bool|null,
+ *     continueText?: bool|null,
  *     sharedColumn?: int|null,
  *     columnWidth?: int|float|null,
  *     columnShare?: int|float|null,
@@ -381,7 +382,9 @@ function field(array $properties): Field
  *              page break before the next node. `autoTableColumns` sizes the columns of the
  *              view's rows as Chromium's automatic table layout does; on a cell in one, `sharedColumn`
  *              is its column, `columnWidth` the width in points it states for it and `columnShare` its
- *              part of the table in percent instead. `repeatAtFoot` repeats a
+ *              part of the table in percent instead. `continueText`, on a wrapping row of text
+ *              and boxes, starts a text that does not fit beside the item before it in the room
+ *              left on that line, its other lines at the row's edge. `repeatAtFoot` repeats a
  *              view written after its parent's content (a table's footer row) under the part of
  *              the parent on every page, leaving room for it. `columns` (`count` 1 to 32 and/or a
  *              minimum column `width`, with `gap`, `rule` and `fill`) sets its content in columns,

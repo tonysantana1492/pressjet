@@ -460,6 +460,29 @@ fn kept_has_content(node: &Node, cut: &Cut) -> bool {
     }
 }
 
+/// Moves on, with a text that goes on from the items before it on its line
+/// ([`super::adjust::Follows`]) and has no line above the cut, those items: they are one line.
+fn keep_line_whole(row: &Node, cut: &mut Cut) {
+    let Cut::View { plan, .. } = cut else { return };
+    if !row.continues_text {
+        return;
+    }
+    let moved = (1..plan.fates.len()).find(|index| {
+        let text = &row.children[*index];
+        text.follows.is_some()
+            && match &plan.fates[*index] {
+                Fate::MovesOn { .. } => true,
+                Fate::Cut(cut) => !kept_has_content(text, cut),
+                Fate::Stays | Fate::Repeats => false,
+            }
+    });
+    if let Some(moved) = moved {
+        for fate in &mut plan.fates[super::adjust::line_start(row, moved - 1)..] {
+            *fate = Fate::MovesOn { rearmed: false };
+        }
+    }
+}
+
 /// Whether the cut of a cell shows some of its content on this page: a line, a block, or a box
 /// with a height of its own. A box that is only as tall as its row shows none.
 fn shows_content(cell: &Node, cut: &Cut) -> bool {
@@ -1508,6 +1531,8 @@ fn plan_fits(
                 },
             );
 
+            keep_line_whole(child, &mut cut);
+
             // Columns that hold all their content in the room left stay as they are: their
             // balanced height passed the cut by less than balancing's precision. Those balanced
             // to a block taller than the page are cut, so that the others end with the page. A
@@ -1834,6 +1859,8 @@ fn cut_text(mut node: Node, kept: usize, room: Option<f32>) -> (Node, Node) {
 
     open_top(&mut node);
     node.frame.height -= kept_height;
+    // The rest starts at the edge of its line, with nothing before it.
+    node.follows = None;
 
     // A part moved on from beside floats is broken again from its first glyph, at first beside
     // no float: the floats it went round stay on this page.
@@ -3497,6 +3524,43 @@ mod tests {
 
     fn filler(height: f32) -> Value {
         node("view", json!({ "style": { "height": height } }), vec![])
+    }
+
+    /// A text that goes on from a box is cut between its lines, the rest at the row's edge, and
+    /// moves on with the box when none of its lines stays.
+    #[test]
+    fn a_text_that_goes_on_from_a_box_is_cut_with_it() {
+        let line = || {
+            let tag = node("view", json!({ "style": { "width": 30, "height": 8 } }), vec![]);
+            let row = json!({ "continueText": true,
+                "style": { "flexDirection": "row", "flexWrap": "wrap" } });
+            node("view", row, vec![tag, text(&"some words ".repeat(60))])
+        };
+        let whole = pages(vec![line()]);
+        let row = &whole[0].node.children[0];
+        let count = row.children[1].lines.len();
+        assert!(count > 5 && row.children[1].follows.is_some());
+        let height = row.frame.height;
+
+        for short in 0..=height.ceil() as usize + 4 {
+            let laid = pages(vec![filler(728.0 - short as f32), line()]);
+            let rows: Vec<&Node> = laid
+                .iter()
+                .flat_map(|page| &page.node.children)
+                .filter(|child| child.continues_text)
+                .collect();
+            let mut lines = 0;
+            for (index, row) in rows.iter().enumerate() {
+                let text = row.children.iter().find(|child| child.kind == Kind::Text);
+                let text = text.unwrap_or_else(|| panic!("{short}: a box without its text"));
+                lines += text.lines.len();
+                // The box is on the page of the text's first line, and only there.
+                assert_eq!(row.children.len(), if index == 0 { 2 } else { 1 }, "{short}");
+                assert_eq!(text.follows.is_some(), index == 0, "{short}");
+                assert!(text.frame.left.abs() < 0.1, "{short}: {}", text.frame.left);
+            }
+            assert_eq!(lines, count, "{short}");
+        }
     }
 
     #[test]

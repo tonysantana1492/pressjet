@@ -1,5 +1,6 @@
 //! Document generation from a layout tree: validate, lay out, paginate, paint.
 
+mod adjust;
 mod attachments;
 #[cfg(feature = "charts")]
 mod chart;
@@ -5901,6 +5902,94 @@ mod chromium_parity {
             "aspectRatio": 0.05 }),
         );
         assert!(height < 842.0 && near(width, height * 0.05), "{width} x {height}");
+    }
+
+    #[test]
+    fn a_limited_image_does_not_widen_a_box_past_the_room_around_it() {
+        use base64::Engine;
+
+        let mut png = Vec::new();
+        image::RgbImage::new(800, 200)
+            .write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)
+            .unwrap();
+        let source = base64::engine::general_purpose::STANDARD.encode(png);
+        // The image is 600 points wide, in a page of 300.
+        let boxes = |style: serde_json::Value, limit: serde_json::Value| {
+            let image = json!({ "type": "image", "properties": { "id": "image", "src": source,
+                "pixelSize": true, "style": limit }, "children": [] });
+            let view = json!({ "type": "view", "properties": { "id": "box", "style": style },
+                "children": [image] });
+            grid_boxes(&auto_document(300.0, view))
+        };
+        let limit = || json!({ "maxWidth": "100%" });
+
+        for style in [
+            json!({ "float": "left" }),
+            json!({ "float": "right" }),
+            json!({ "position": "absolute", "left": 0 }),
+            json!({ "position": "absolute", "right": 0 }),
+        ] {
+            let boxes = boxes(style.clone(), limit());
+            assert!(near(boxes["box"].0[0], 0.0) && near(boxes["box"].0[2], 300.0), "{style}");
+            assert!(near(boxes["image"].0[2], 300.0) && near(boxes["image"].0[3], 75.0));
+        }
+        // Its margins and an offset leave less room, and its padding less for the image.
+        let padded = boxes(json!({ "float": "left", "padding": 10, "marginLeft": 20 }), limit());
+        assert!(near(padded["box"].0[2], 280.0), "{padded:?}");
+        assert!(near(padded["image"].0[2], 260.0), "{padded:?}");
+        let moved = boxes(json!({ "position": "absolute", "left": 50 }), limit());
+        assert!(near(moved["box"].0[2], 250.0), "{moved:?}");
+        // One with a width, or an image without a limit, is as it was.
+        let set = boxes(json!({ "float": "left", "width": 120 }), limit());
+        assert!(near(set["box"].0[2], 120.0) && near(set["image"].0[2], 120.0), "{set:?}");
+        let free = boxes(json!({ "float": "left" }), json!({}));
+        assert!(near(free["image"].0[2], 600.0), "{free:?}");
+    }
+
+    #[test]
+    fn a_text_goes_on_from_the_box_before_it_on_its_line() {
+        let words = "several words that take more than the one line they start on";
+        let line = |continues: bool, style: serde_json::Value, width: f32, content: &str| {
+            let tag = json!({ "type": "view", "properties": { "id": "tag",
+                "style": { "width": width, "height": 8, "marginRight": 4 } }, "children": [] });
+            let mut row = json!({ "type": "view", "properties": { "id": "row", "style": {
+                "flexDirection": "row", "flexWrap": "wrap" } },
+                "children": [tag, grid_text("text", json!({}), content)] });
+            for (key, value) in style.as_object().expect("a style") {
+                row["properties"]["style"][key] = value.clone();
+            }
+            if continues {
+                row["properties"]["continueText"] = json!(true);
+            }
+            grid_boxes(&auto_document(120.0, row))
+        };
+
+        // Without the property the text moves below the box whole.
+        let below = line(false, json!({}), 20.0, words);
+        assert!(below["text"].0[1] >= 8.0, "{below:?}");
+        // With it the text starts beside the box, its box as wide as the row.
+        let beside = line(true, json!({}), 20.0, words);
+        assert!(near(beside["text"].0[1], 0.0), "{beside:?}");
+        assert!(near(beside["text"].0[0], 0.0), "{beside:?}");
+        assert!((beside["text"].0[2] - 120.0).abs() < 0.1, "{beside:?}");
+        assert!(beside["row"].0[3] < below["row"].0[3], "{beside:?} {below:?}");
+        // One that fits stays as it was, and one whose first word does not starts below.
+        assert_eq!(line(true, json!({}), 20.0, "a"), line(false, json!({}), 20.0, "a"));
+        assert_eq!(line(true, json!({}), 110.0, words), line(false, json!({}), 110.0, words));
+
+        // A centred line moves the box with the first line of the text.
+        let centred =
+            line(true, json!({ "justifyContent": "center", "textAlign": "center" }), 20.0, words);
+        assert!(centred["tag"].0[0] > 0.0, "{centred:?}");
+        assert!(near(centred["text"].0[1], 0.0), "{centred:?}");
+    }
+
+    #[test]
+    fn continue_text_is_true_or_false() {
+        let row =
+            json!({ "type": "view", "properties": { "continueText": "yes" }, "children": [] });
+        let error = super::generate(Some(&auto_document(100.0, row)), None, &LIMITS);
+        assert!(error.expect_err("refused").contains("continueText"));
     }
 
     #[test]

@@ -820,6 +820,9 @@ impl<'a> Pass<'a> {
         #[cfg(test)]
         NODES_LAID_OUT.with(|laid| laid.set(laid.get() + 1));
         let slot = self.order.len();
+        if !self.measures {
+            adjusted(node, &mut style);
+        }
         let grid_item = std::mem::take(&mut self.grid_item);
         let around = self.room;
         if matches!(node.style.width, Some(Length::Points(_) | Length::Fraction(_))) {
@@ -1266,6 +1269,35 @@ impl<'a> Pass<'a> {
     }
 }
 
+/// Sets on the Taffy style of `node` what the pass before found ([`super::adjust`]).
+fn adjusted(node: &Node, style: &mut TaffyStyle) {
+    if let Some(follows) = node.follows {
+        let margin = |side: usize| points_or_none(node.style.margin[side]);
+        // It is as wide as its row, and takes what is left of the line, a little less for the
+        // rounding of the sum.
+        style.margin.left = length(margin(LEFT) - follows.indent - follows.shift);
+        style.margin.right = length(margin(RIGHT) - 2.0 * LAYOUT_UNIT);
+        style.size.width = percent(1.0);
+        style.min_size.width = length(0.0);
+        style.flex_shrink = 0.0;
+    }
+    if node.nudge != 0.0 {
+        style.margin.left = length(points_or_none(node.style.margin[LEFT]) + node.nudge);
+    }
+    if let Some(widest) = node.widest {
+        let edges = if node.style.content_box { super::table_auto::edges(node) } else { 0.0 };
+        style.max_size.width = length((widest - edges).max(0.0));
+    }
+}
+
+/// A length in points, or none for a share or `auto`.
+fn points_or_none(value: Length) -> f32 {
+    match value {
+        Length::Points(points) => points,
+        _ => 0.0,
+    }
+}
+
 /// Whether a node lays its children out in one row, as the items of a CSS flex container: a line of
 /// text and boxes wraps.
 fn is_row(style: &Style) -> bool {
@@ -1377,7 +1409,7 @@ fn measure_width(
         Kind::View => measure_columns(node, known, available, (None, 0.0), None, id, &laid),
         // Automatic table sizing distributes fractional track contributions before
         // the final content boxes are resolved. Preserve their raw widths here.
-        _ => measure_text(node, known, available, &none, !table_content || lines),
+        _ => measure_text(node, known, available, &none, !table_content || lines, true),
     });
 
     let Ok(layout) = measured.and_then(|()| pass.tree.layout(id).map_err(|_| String::new())) else {
@@ -1468,13 +1500,15 @@ fn intrinsic_text_width(width: f32) -> f32 {
 /// Blink's layout unit, 1/64 of a CSS pixel, in points.
 const LAYOUT_UNIT: f32 = 3.0 / 256.0;
 
-/// The size of a text node, its lines beside the floats `around` describes.
+/// The size of a text node, its lines beside the floats `around` describes. A pass that only
+/// `measures` leaves out the item it goes on from, which it measures too.
 fn measure_text(
     node: &Node,
     known: Size<Option<f32>>,
     available: Size<AvailableSpace>,
     around: &Rc<[Band]>,
     round_intrinsic: bool,
+    measures: bool,
 ) -> Size<f32> {
     let measure_width = |width| if round_intrinsic { intrinsic_text_width(width) } else { width };
     // Taffy passes the known size of the border box but the space available to the content
@@ -1485,7 +1519,8 @@ fn measure_text(
         AvailableSpace::Definite(width) => width,
         AvailableSpace::MaxContent => f32::INFINITY,
         AvailableSpace::MinContent if !node.lines_kept || node.resume.is_some() => {
-            node.text.as_ref().map_or(0.0, |text| measure_width(text.min_content_width()))
+            let before = node.follows.filter(|_| !measures).map_or(0.0, |follows| follows.indent);
+            before + node.text.as_ref().map_or(0.0, |text| measure_width(text.min_content_width()))
         }
         AvailableSpace::MinContent => 0.0,
     };
@@ -1502,7 +1537,7 @@ fn measure_text(
         node.text.as_ref().map_or((0.0, 0.0), |text| {
             text.natural_size(
                 width,
-                node.text_indent(width),
+                if measures { node.own_indent(width) } else { node.text_indent(width) },
                 node.text_align(),
                 node.text_wrap(),
                 node.line_clamp(),
@@ -1912,6 +1947,7 @@ fn lay_out_flow(flow: &mut Node, width: f32, page: Page, extent: Option<f32>) ->
         }
         let floats = floats || flow.unsettled;
         let settled = !floats || !super::float::settle(flow, extent.is_some(), pass >= cap);
+        let settled = !(pass < cap && super::adjust::settle(flow, extent.is_some())) && settled;
 
         if settled || pass >= cap {
             if !reached.left_out {
@@ -1964,7 +2000,7 @@ fn flow_pass(
             Kind::Image | Kind::Barcode => measure_image(node, known, available, height, padding),
             // Columns do not nest: no view is measured in columns.
             Kind::View => Size::ZERO,
-            _ => measure_text(node, known, available, &node.bands, true),
+            _ => measure_text(node, known, available, &node.bands, true, false),
         })?;
 
         (pass.tree, pass.order, pass.floats)
@@ -2172,6 +2208,7 @@ fn run_pass(
         // A pass that placed no float and measured no text beside one has nothing to settle.
         let floats = floats || page.unsettled;
         let settled = !floats || !super::float::settle(page, windowed, pass >= cap);
+        let settled = !(pass < cap && super::adjust::settle(page, windowed)) && settled;
 
         if settled || pass >= cap {
             #[cfg(test)]
@@ -2277,7 +2314,7 @@ fn one_pass(
                 id,
                 &measured_columns,
             ),
-            _ => measure_text(node, known, available, &node.bands, true),
+            _ => measure_text(node, known, available, &node.bands, true, false),
         })?;
 
         (pass.tree, pass.order, pass.floats)

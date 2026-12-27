@@ -30,7 +30,7 @@ names it and its place (`invalid_document`, see [errors](errors.md)). Nothing is
 | --- | --- | --- |
 | `document` | `title`, `author`, `lang`, `hyphenationExceptions`, `created`, `conformance`, `verification`, `shrinkToFit`, `lineMetrics`, `splitMinHeight`, `splitFlexMargins`, `evenColumnShare`, `pagination` | one or more `page` |
 | `page` | `size`, `style` | `view`, `text`, `image`, `svg`, `barcode`, `table`, `chart` |
-| `view` | `style`, `fixed`, `hideOnFirstPage`, `wrap`, `break`, `keepTogether`, `keepWithNext`, `repeatAtFoot`, `sharedColumns`, `sharedColumn`, `columnWidth`, `columnShare`, `autoTableColumns`, `tableColumns`, `columns`, `columnSpan`, `role`, `level`, `alt`, `id` | `view`, `text`, `image`, `svg`, `barcode`, `table`, `chart` |
+| `view` | `style`, `fixed`, `hideOnFirstPage`, `wrap`, `break`, `keepTogether`, `keepWithNext`, `repeatAtFoot`, `sharedColumns`, `sharedColumn`, `columnWidth`, `columnShare`, `autoTableColumns`, `continueText`, `tableColumns`, `columns`, `columnSpan`, `role`, `level`, `alt`, `id` | `view`, `text`, `image`, `svg`, `barcode`, `table`, `chart` |
 | `text` | `style`, `fixed`, `hideOnFirstPage`, `wrap`, `break`, `keepTogether`, `keepWithNext`, `pageNumberText`, `sharedColumn`, `columnWidth`, `columnShare`, `columnSpan`, `role`, `level`, `alt`, `id`, `inlineMiddle` | strings, `text`, `image` |
 | `image` | `src` (required), `style`, `fixed`, `hideOnFirstPage`, `wrap`, `break`, `keepWithNext`, `role`, `alt`, `id`, `href`, `inlineBaseline`, `inlineMiddle`, `pixelSize` | none |
 | `svg` | `src` (required), `style`, `fixed`, `hideOnFirstPage`, `break`, `keepWithNext`, `role`, `alt`, `id`, `href`, `inlineMiddle` | none |
@@ -462,8 +462,11 @@ HTML compiler sets it.
 baseline of its first line, below its top padding and border; an image or an svg on the baseline
 sits on its bottom. With `inlineMiddle: true`, a text, image, svg or field on the baseline sits with its
 middle half the parent font's x-height above the parent's baseline, as CSS
-`vertical-align: middle` places an inline box. The HTML compiler builds a line of text and
-inline images or inline-blocks this way.
+`vertical-align: middle` places an inline box. In a row with `flexWrap: "wrap"`, a text that does
+not fit beside the item before it moves below it whole; with `continueText: true` on the row it
+starts in the room left on that line, and its other lines start at the row's edge, as in a
+browser. One whose first word does not fit there still starts below. The HTML compiler builds a
+line of text and inline images or inline-blocks this way.
 
 **Units.** Numbers are points (1/72 inch). Strings may use `pt`, `in`, `mm`, `cm`, `px`, `rem`
 (18 pt), `vw` and `vh` (of the page), `%` (of the parent) and `auto` where it makes sense.

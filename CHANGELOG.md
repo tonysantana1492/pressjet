@@ -24,6 +24,10 @@ All notable changes are listed here. The format follows
   CSS pixel for each of its pixels, instead of filling the room.
 - Accept `inlineMiddle` on a field, as on an image: its middle sits half the
   x-height above the baseline of its row.
+- Add `continueText` to a wrapping row of text and boxes: a text that does not
+  fit beside the item before it starts there all the same and goes on below, as
+  in a browser. HTML uses it for text beside a control, an image or an inline
+  block, which moved below it whole.
 - With `onMissingResource: "browser"`, set text whose font family is missing
   and has no generic fallback in `serif` and report it as a warning instead of
   refusing the document.
@@ -35,6 +39,21 @@ All notable changes are listed here. The format follows
 - Work out `calc()` in widths, heights, margins, padding and offsets, and ignore
   one that cannot be worked out with a warning. A table whose width used it
   could leave the page.
+- Work out `min()`, `max()` and `clamp()` like `calc()`, and all four in
+  `flex-basis`, `gap`, `font-size`, `line-height`, `letter-spacing`,
+  `word-spacing`, `text-indent` and border widths too.
+- Go below the floats at a `<br clear="all">`, `left` or `right`, or a `<br>`
+  with the `clear` property.
+- Take the height of a table row or cell as its least: the row grows with its
+  content, and a cell is as tall as its row.
+- Keep a float or a positioned box without a width within the room around it
+  when it holds an image with a `max-width` in percent.
+- Indent only the first line of a block with `text-indent` when a control, an
+  image or an inline block is in it, and the box with it when it comes first.
+- Keep a control or an image on the page of the text beside it.
+- Keep the font, size, color, language and opacity that a box with
+  `position: absolute` takes from `body` or another ancestor. One placed on the
+  first page was set in the default font.
 - Count an automatic margin on an inline image, box or control as 0.
 - Size a table without a width by its content when its columns have percentage
   widths, instead of stretching it to the full width.

@@ -119,7 +119,8 @@ The server admits up to one in-flight binary upload or render per worker.
   descendant or child (`>`) selectors. Pseudo-elements: `::before`, `::after`, `::marker`
   (style and `content` of list markers), `::first-letter` and `::first-line` (the first line is
   set in its own style and broken there, as Chromium does).
-- **Boxes.** Block flow with collapsing margins, inline formatting with nested spans, `<br>`,
+- **Boxes.** Block flow with collapsing margins, inline formatting with nested spans, `<br>`
+  (with its old `clear` attribute, or the property, it goes below the floats),
   white-space collapsing, `display: flex` with its properties (an item of a column is no
   shorter than its content, and a column breaks across pages as in Chromium, with a margin at
   the break split between the pages, and an item after the break no higher than it was before
@@ -165,12 +166,18 @@ The server admits up to one in-flight binary upload or render per worker.
 - **Wide content.** As in Chromium, content wider than the page, such as a table that a long
   URL widens or a `body` with a `width` past the page's, shrinks the whole document to fit, by
   one scale no smaller than two thirds; the page size, margins and `@page` margin boxes stay as they are.
-- **`calc()`.** `calc()` is worked out in widths, heights and their limits, margins, padding and
-  the offsets of positioned boxes: numbers, lengths and percentages with `+`, `-`, `*`, `/` and
-  parentheses. One that mixes a length with a percentage needs the width the percentage is of,
-  known for blocks in the flow of blocks and for the tables in them, within their `min-width` and
-  `max-width`. One that cannot be worked out, or is longer than 1024 bytes, is ignored and
-  reported (`ignored_css`).
+- **`calc()`, `min()`, `max()` and `clamp()`.** They are worked out in widths, heights and their
+  limits, margins, padding, border widths, the offsets of positioned boxes, `flex-basis`, `gap`,
+  `font-size`, `line-height`, `letter-spacing`, `word-spacing` and `text-indent`: numbers, lengths
+  and percentages with `+`, `-`, `*`, `/` and parentheses. One that mixes or compares a length
+  with a percentage needs the width the percentage is of, known for blocks in the flow of
+  blocks, for the tables in them and for the items of a flex box in them, within their
+  `min-width` and `max-width`. One that cannot be worked out, or is longer than 1024 bytes, is
+  ignored and reported (`ignored_css`).
+- **Text beside a box.** Text that does not fit beside an image, a control or an inline block
+  starts in the room left on that line and goes on below it from the edge of the block. A box
+  after a text of more than one line starts a line of its own, where a browser puts it after the
+  text's last word.
 - **Line spacing.** As in Chromium, each font's ascent, descent and line gap are rounded to whole
   pixels before they set a line's height (`line-height: normal`) and where its text sits in a
   taller line; the compiled document asks for this with `lineMetrics: "pixel"`.
@@ -384,8 +391,8 @@ What the columns do not do is reported:
   only lines of text.
 - `ignored_css` reports a `column-count` above 32 (laid out as 32), a percentage `column-gap`
   (read as one em), a `double`, `groove`, `ridge`, `inset` or `outset` rule (drawn solid), a rule
-  in a system color such as `CanvasText` (drawn in the text's color), and a value with `calc()` or
-  a unit the compiler does not read (`vw`, say).
+  in a system color such as `CanvasText` (drawn in the text's color), a `column-width` or a rule
+  with `calc()`, and a value with a unit the compiler does not read (`vw`, say).
 
 A `column-width` so narrow that more than 32 columns fit makes 32, which is not reported. Nor is
 this: a text field, a text area or a list in the flow of a column is at most as wide as the column,

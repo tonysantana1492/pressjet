@@ -1584,6 +1584,11 @@
               "default": false,
               "description": "Sizes this view's columns by automatic table layout, as Chromium sizes a table-layout: auto table: each child of a row that names a sharedColumn (and spans columnSpan of them) takes its column's widest content and a share of the room left in proportion to it, or, short of room, its column's narrowest content and a share of the room by how much wider it would be. Without a width, the view is as wide as its widest content."
             },
+            "continueText": {
+              "type": "boolean",
+              "default": false,
+              "description": "On a wrapping row that is a line of text and boxes: a text that does not fit beside the item before it starts there all the same, in the room left on the line, and its other lines start at the row's edge, as in CSS inline layout. A text whose first word does not fit starts on the next line."
+            },
             "repeatAtFoot": {
               "type": "boolean",
               "default": false,

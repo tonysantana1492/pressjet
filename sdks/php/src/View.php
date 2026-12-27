@@ -23,6 +23,7 @@ final class View extends Node
         'columnWidth',
         'columnShare',
         'autoTableColumns',
+        'continueText',
         'repeatAtFoot',
         'columns',
         'keepWithNext',
