@@ -684,7 +684,7 @@ Apache License 2.0 (Apache-2.0)
 Used by:
   - cmov 0.5.4 <https://github.com/RustCrypto/utils>
   - ctutils 0.4.8 <https://github.com/RustCrypto/utils>
-  - datamatrix 0.3.3 <https://github.com/jannschu/datamatrix-rs/>
+  - datamatrix 0.4.1 <https://github.com/jannschu/datamatrix-rs/>
   - encoding_rs 0.8.44 <https://github.com/hsivonen/encoding_rs>
   - flagset 0.4.7 <https://github.com/enarx/flagset>
   - kurbo 0.13.1 <https://github.com/linebender/kurbo>
@@ -5023,7 +5023,7 @@ Used by:
   - spki 0.8.1 <https://github.com/RustCrypto/formats>
   - universal-hash 0.6.1 <https://github.com/RustCrypto/traits>
   - wnaf 0.14.1 <https://github.com/RustCrypto/elliptic-curves>
-  - x509-cert 0.3.1 <https://github.com/RustCrypto/formats>
+  - x509-cert 0.3.2 <https://github.com/RustCrypto/formats>
   - x509-ocsp 0.3.0-rc.1 <https://github.com/RustCrypto/formats>
   - x509-tsp 0.2.0-rc.0 <https://github.com/RustCrypto/formats>
 
@@ -6518,7 +6518,7 @@ Used by:
   - image-webp 0.2.4 <https://github.com/image-rs/image-webp>
   - image 0.25.10 <https://github.com/image-rs/image>
   - itoa 1.0.19 <https://github.com/dtolnay/itoa>
-  - libc 0.2.191 <https://github.com/rust-lang/libc>
+  - libc 0.2.192 <https://github.com/rust-lang/libc>
   - linebender_resource_handle 0.1.1 <https://github.com/linebender/raw_resource_handle>
   - miniz_oxide 0.8.9 <https://github.com/Frommi/miniz_oxide/tree/master/miniz_oxide>
   - miniz_oxide 0.9.1 <https://github.com/Frommi/miniz_oxide/tree/master/miniz_oxide>
@@ -7815,7 +7815,7 @@ MIT License (MIT)
 
 Used by:
   - libm 0.2.16 <https://github.com/rust-lang/compiler-builtins>
-  - taffy 0.16.1 <https://github.com/DioxusLabs/taffy>
+  - taffy 0.17.0 <https://github.com/DioxusLabs/taffy>
   - wuff 0.2.10 <https://github.com/nicoburns/wuff>
 
 MIT License
@@ -7843,7 +7843,7 @@ MIT License (MIT)
 
 Used by:
   - tokio-util 0.7.20 <https://github.com/tokio-rs/tokio>
-  - tokio 1.54.2 <https://github.com/tokio-rs/tokio>
+  - tokio 1.55.0 <https://github.com/tokio-rs/tokio>
 
 MIT License
 

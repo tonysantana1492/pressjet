@@ -19,7 +19,7 @@ include = ["src/**/*.rs", "fonts/*", "README.md", "../../LICENSE.md"]
 barcoders = { version = "2", default-features = false }
 base64.workspace = true
 csscolorparser = "0.9"
-datamatrix = "0.3"
+datamatrix = "0.4"
 # Heap profiling of the `speed` example only (feature `dhat-heap`, bench/perf/profile.sh --dhat).
 dhat = { version = "0.3", optional = true }
 ed25519-dalek = "3"
@@ -52,7 +52,7 @@ simplecss = "0.2"
 skrifa = "0.50"
 # Embeds the few glyphs an edited PDF's own font does not have.
 subsetter = "0.2.6"
-taffy = { version = "0.16", default-features = false, features = ["std", "taffy_tree", "flexbox", "flexbox_balance", "grid", "block_layout", "content_size", "detailed_layout_info", "float_layout"] }
+taffy = { version = "0.17", default-features = false, features = ["std", "taffy_tree", "flexbox", "flexbox_balance", "grid", "block_layout", "content_size", "detailed_layout_info", "float_layout"] }
 time = { version = "0.3", features = ["parsing", "formatting", "macros"] }
 unicode-bidi = "0.3"
 unicode-linebreak = "0.1"
