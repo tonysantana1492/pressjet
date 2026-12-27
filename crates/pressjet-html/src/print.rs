@@ -334,7 +334,7 @@ mod tests {
         let opts = Options::take(fields.as_object_mut().unwrap(), String::new()).unwrap().unwrap();
         let decl = opts.rule("").unwrap().boxes.remove(0).1;
         assert!(decl.contains(&("color".into(), "#666".into())));
-        assert!(crate::content_text(&decl[0].1).0.contains("Report "));
+        assert!(crate::content_text(&decl[0].1, None).0.contains("Report "));
     }
 
     #[test]
@@ -361,7 +361,7 @@ mod tests {
         let rule = opts.rule("A \"title\"").unwrap();
         assert_eq!(rule.declarations[0].1, "300pt 432pt");
         assert_eq!(
-            crate::content_text(&rule.boxes[0].1[0].1).0,
+            crate::content_text(&rule.boxes[0].1[0].1, None).0,
             "1/2/2026 / about:blank / A \"title\""
         );
     }

@@ -311,8 +311,9 @@ with the node limit, and so does the memory a document within them may need: rai
 levels, after plain wrappers are left out) applies on top of these and is reported on its own, so
 `/v1/check` shows it as a layout diagnostic.
 
-An absolute box with a fixed-length first-page top inset can resolve against the initial
-containing block through ordinary static block ancestors. Its placement on the page and
+An absolute box with a top or bottom inset, a length or a percentage, inside the page area of
+the first page resolves against the initial containing block, that area, through ordinary static
+block ancestors. Its placement on the page and
 its original position in the pagination flow are tracked separately. Positioned ancestors,
 transforms and unresolved insets keep the existing local positioning behavior.
 

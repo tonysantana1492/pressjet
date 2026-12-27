@@ -248,6 +248,8 @@ pub struct Computed {
     pub values: css::Shared<String>,
     /// Font size in points.
     pub font_size: f32,
+    /// The same size as its children inherit it.
+    pub font: css::FontSize,
     /// The elements whose font sizes apply to inherited CSS lengths.
     line_height_source: usize,
     letter_spacing_source: usize,
@@ -312,7 +314,8 @@ pub fn compute(
     for (index, element) in elements.iter().enumerate() {
         // Read in place: the parent's style is not copied for each child.
         let parent = element.parent.map(|parent| &computed[parent]);
-        let parent_size = parent.map_or(12.0, |parent| parent.font_size);
+        let parent_font = parent.map_or(css::FontSize::INITIAL, |parent| parent.font);
+        let mut own_size = false;
         let root_size = computed.get(1).map_or(12.0, |root| root.font_size);
         let mut line_height_source = parent.map_or(index, |style| style.line_height_source);
         let mut letter_spacing_source = parent.map_or(index, |style| style.letter_spacing_source);
@@ -351,7 +354,7 @@ pub fn compute(
             && let Some(parent) = parent
             && let Some(other) = elements[last].parent.map(|p| &computed[p])
             && parent.values.identity() == other.values.identity()
-            && parent.font_size.to_bits() == other.font_size.to_bits()
+            && parent.font == other.font
             && parent.typography == other.typography
         {
             // Equal styles can belong to different branches. Inherited lengths
@@ -462,6 +465,7 @@ pub fn compute(
             }
 
             match name.as_str() {
+                "font-size" => own_size = true,
                 "line-height" => line_height_source = index,
                 "letter-spacing" => letter_spacing_source = index,
                 _ => {}
@@ -527,21 +531,12 @@ pub fn compute(
             }
         }
 
-        let font_size = match values.get("font-size").map(String::as_str) {
-            Some("smaller") => parent_size / 1.2,
-            Some("larger") => parent_size * 1.2,
-            Some(size) if calc::is_calculation(size) => {
-                calc::font_size(size, parent_size, root_size).unwrap_or(parent_size)
-            }
-            Some(size) => css::keyword_size(size).unwrap_or_else(|| {
-                match css::length(size, parent_size, root_size) {
-                    Some(Length::Points(points)) => points,
-                    Some(Length::Percent(percent)) => parent_size * percent / 100.0,
-                    _ => parent_size,
-                }
-            }),
-            None => parent_size,
-        };
+        let font = parent_font.child(
+            values.get("font-size").filter(|_| own_size).map(String::as_str),
+            values.get("font-family").map(String::as_str),
+            root_size,
+        );
+        let font_size = font.points;
 
         for name in calc::TEXT {
             let Some(value) = values.get(name).filter(|value| calc::is_calculation(value)) else {
@@ -591,6 +586,7 @@ pub fn compute(
             placeholder_hidden: false,
             values,
             font_size,
+            font,
             line_height_source,
             letter_spacing_source,
             typography,
@@ -1526,6 +1522,16 @@ fn text_style(computed: &Computed, parent: Option<&Computed>, native: &mut Nativ
     }
 }
 
+/// `text` as a value of `text-transform` writes it.
+pub fn transform(value: Option<&str>, text: &str) -> String {
+    match value {
+        Some("uppercase") => text.to_uppercase(),
+        Some("lowercase") => text.to_lowercase(),
+        Some("capitalize") => text.split(' ').map(capitalize).collect::<Vec<_>>().join(" "),
+        _ => text.to_owned(),
+    }
+}
+
 fn capitalize(word: &str) -> String {
     let mut characters = word.chars();
 
@@ -1706,6 +1712,46 @@ pub fn family_exists(name: &str, families: &[impl AsRef<str>]) -> bool {
     families.iter().any(|family| family.as_ref().eq_ignore_ascii_case(standard))
 }
 
+/// The last element that starts before the first text, image or control in the flow of `body`.
+pub fn last_before_content(elements: &[Element], computed: &[Computed], body: usize) -> usize {
+    let mut last = body;
+    let mut open = vec![elements[body].children.iter()];
+    while let Some(children) = open.last_mut() {
+        match children.next() {
+            None => {
+                open.pop();
+            }
+            Some(Child::Text(text)) if text.trim().is_empty() => {}
+            Some(Child::Text(_)) => return last,
+            Some(&Child::Element(index)) => {
+                last = index;
+                let (element, style) = (&elements[index], &computed[index]);
+                let flows = style.display() != "none"
+                    && style
+                        .get("position")
+                        .is_none_or(|value| matches!(value, "static" | "relative" | "sticky"));
+                if flows && (element.is_image() || field_kind(element).is_some()) {
+                    return last;
+                }
+                if flows {
+                    open.push(element.children.iter());
+                }
+            }
+        }
+    }
+    usize::MAX
+}
+
+/// Where a box goes on the first page.
+struct Anchor {
+    /// Its native insets.
+    position: Map<String, Value>,
+    /// The most a box as wide as its content may be.
+    most: Option<f32>,
+    /// Whether they are in a frame of the size of the page area, not on the sheet.
+    framed: bool,
+}
+
 /// Everything conversion needs besides the element being converted.
 pub struct Context<'a> {
     pub elements: &'a [Element],
@@ -1753,8 +1799,13 @@ pub struct Context<'a> {
     pub dynamic_running: HashSet<usize>,
     /// The first page's content area, in points.
     pub initial_page_margins: [f32; 4],
-    pub initial_page_content_height: f32,
-    pub initial_positioned: Vec<Value>,
+    /// The width and height inside the margins of the first page.
+    pub initial_page_area: [f32; 2],
+    /// The boxes placed on the first page: those written before the content of the body, and the
+    /// others. They are on either side of it, so that they are read, and painted, in order.
+    pub initial_positioned: [Vec<Value>; 2],
+    /// See [`last_before_content`].
+    pub last_before_content: usize,
     pub static_forms: bool,
     pub smart_pagination: bool,
     pub missing: &'a str,
@@ -2686,7 +2737,7 @@ impl<'a> Context<'a> {
                     run.push(Inline::Target(id.to_owned(), text, style.map(str::to_owned)))
                 }
                 Part::Text(text) => {
-                    run.push(Inline::Text(self.unhyphenated(index, text.to_owned())))
+                    run.push(Inline::Text(self.unhyphenated(index, self.transform(index, text))))
                 }
                 Part::Element(child) => {
                     if self.notes.contains_key(&child) {
@@ -2712,8 +2763,8 @@ impl<'a> Context<'a> {
                     // A box that leaves the columns does not part the line it is written in.
                     if matches!(self.place(child).position, Position::Leaves { .. }) {
                         if let Some((block, _)) = self.block(child) {
-                            if let Some(position) = self.initial_absolute_position(child) {
-                                self.place_on_first_page(child, block, position);
+                            if let Some(anchor) = self.initial_absolute_position(child) {
+                                self.place_on_first_page(child, block, anchor);
                             } else {
                                 self.flush_block_run(
                                     index,
@@ -2803,6 +2854,15 @@ impl<'a> Context<'a> {
                     } else if !absolute && let Some(piece) = self.inline_box(child) {
                         run.push(Inline::Image(piece));
                     } else if absolute
+                        && !run.is_empty()
+                        && pending_break == Break::None
+                        && let Some(anchor) = self.initial_absolute_position(child)
+                    {
+                        // Out of the flow, it does not part the line it is written in.
+                        if let Some((block, _)) = self.block(child) {
+                            self.place_on_first_page(child, block, anchor);
+                        }
+                    } else if absolute
                         || is_block(&display) && display != "inline-block"
                         // `position: fixed` makes a block of it, which can have columns.
                         || self.style_of(child).get("position") == Some("fixed")
@@ -2840,10 +2900,9 @@ impl<'a> Context<'a> {
                                 }
                             }
 
-                            if absolute
-                                && let Some(position) = self.initial_absolute_position(child)
+                            if absolute && let Some(anchor) = self.initial_absolute_position(child)
                             {
-                                self.place_on_first_page(child, block, position);
+                                self.place_on_first_page(child, block, anchor);
                                 if pending_break != Break::None {
                                     // Chromium advances the flow past a forced break at the
                                     // source position, even when the box paints on page one.
@@ -2908,26 +2967,33 @@ impl<'a> Context<'a> {
             .is_some_and(|position| position.starts_with("running("))
     }
 
-    /// First-page anchors with a definite top and horizontal insets through ordinary blocks.
-    /// A positioned ancestor, transform or unresolved static position keeps its local layout.
-    fn initial_absolute_position(&self, index: usize) -> Option<Map<String, Value>> {
+    /// First-page anchors with a definite top or bottom and horizontal insets through ordinary
+    /// blocks. A positioned ancestor, transform or unresolved static position keeps its local
+    /// layout.
+    fn initial_absolute_position(&self, index: usize) -> Option<Anchor> {
         let style = self.style_of(index);
-        let Length::Points(top) = css::length(style.get("top")?, style.font_size, self.root_size)?
-        else {
-            return None;
+        let [area_width, area_height] = self.initial_page_area;
+        // `None` for one that is not known here.
+        let inset = |side: &str, whole: f32| match style.get(side) {
+            None | Some("auto") => Some(None),
+            Some(value) => match css::length(value, style.font_size, self.root_size)? {
+                Length::Points(points) => Some(Some(points)),
+                Length::Percent(percent) => Some(Some(whole * percent / 100.0)),
+                Length::Auto => Some(None),
+            },
         };
-        if !(0.0..self.initial_page_content_height).contains(&top)
-            || style.get("bottom").is_some_and(|value| value != "auto")
-            || style.get("right").is_some_and(|value| value != "auto")
+        let (top, bottom) = (inset("top", area_height)?, inset("bottom", area_height)?);
+        let (css_left, right) = (inset("left", area_width)?, inset("right", area_width)?);
+        if top.or(bottom).is_none()
+            || [top, bottom].into_iter().flatten().any(|at| !(0.0..area_height).contains(&at))
         {
             return None;
         }
 
-        let css_left = style.get("left").filter(|value| *value != "auto");
         // In columns the flow leaves it at a column's edge, not at its ancestors'.
         let place = self.place(index);
         if place.inside
-            && css_left.is_none()
+            && css_left.or(right).is_none()
             && !matches!(place.position, Position::Leaves { first: true, .. })
         {
             return None;
@@ -2946,7 +3012,7 @@ impl<'a> Context<'a> {
             {
                 return None;
             }
-            if css_left.is_none() && element.name != "html" {
+            if css_left.or(right).is_none() && element.name != "html" {
                 for property in ["margin-left", "padding-left", "border-left-width"] {
                     if let Some(value) = style.get(property) {
                         let Length::Points(points) =
@@ -2961,26 +3027,54 @@ impl<'a> Context<'a> {
             ancestor = element.parent;
         }
 
-        if let Some(value) = css_left {
-            let Length::Points(points) = css::length(value, style.font_size, self.root_size)?
-            else {
-                return None;
-            };
-            left = points;
+        // The native containing block is the sheet. A box that is measured from the right or
+        // bottom of the page area, or is a share of it, gets a frame of its size to be in.
+        let framed = bottom.or(right).is_some()
+            || ["width", "height", "min-width", "min-height", "max-width", "max-height"]
+                .iter()
+                .any(|name| style.get(name).is_some_and(|value| value.contains('%')));
+        let [page_top, .., page_left] = if framed { [0.0; 4] } else { self.initial_page_margins };
+        let mut position = Map::new();
+        if let Some(top) = top {
+            position.insert("top".into(), json!(round(page_top + top)));
         }
-        Some(Map::from_iter([
-            ("top".into(), json!(round(self.initial_page_margins[0] + top))),
-            ("left".into(), json!(round(self.initial_page_margins[3] + left))),
-        ]))
+        if let Some(bottom) = bottom {
+            position.insert("bottom".into(), json!(round(bottom)));
+        }
+        if let Some(right) = right {
+            position.insert("right".into(), json!(round(right)));
+        }
+        if css_left.is_some() || right.is_none() {
+            left = css_left.unwrap_or(left);
+            position.insert("left".into(), json!(round(page_left + left)));
+        } else {
+            left = 0.0;
+        }
+        // A box as wide as its content stops at the edge of the page area.
+        let auto = |name: &str| style.get(name).is_none_or(|v| matches!(v, "auto" | "none"));
+        let most = ((css_left.is_none() || right.is_none()) && auto("width") && auto("max-width"))
+            .then(|| {
+                let margins: f32 = ["margin-left", "margin-right"]
+                    .iter()
+                    .filter_map(|side| inset(side, area_width).flatten())
+                    .sum();
+                area_width - left - right.unwrap_or(0.0) - margins
+            })
+            .filter(|most| *most > 0.0);
+        Some(Anchor { position, most, framed })
     }
 
-    /// Puts a box on the first page at its `position`, out of its ancestors.
+    /// Puts a box on the first page at its `anchor`, out of its ancestors.
     fn place_on_first_page(
         &mut self,
         index: usize,
         mut value: Value,
-        position: Map<String, Value>,
+        Anchor { mut position, most, framed }: Anchor,
     ) {
+        // A control or an image has a width of its own.
+        if let Some(most) = most.filter(|_| value["type"] == "text" || value["type"] == "view") {
+            position.insert("maxWidth".into(), json!(round(most)));
+        }
         set_style(&mut value, position);
         crate::paged::remove_page_names(&mut value);
         let between: Vec<usize> = std::iter::successors(self.elements[index].parent, |&parent| {
@@ -2989,7 +3083,17 @@ impl<'a> Context<'a> {
         .take_while(|&parent| !matches!(self.elements[parent].name.as_str(), "" | "html"))
         .collect();
         self.keep_inherited(index, &between, &mut value);
-        self.initial_positioned.push(value);
+        if framed {
+            let [width, height] = self.initial_page_area;
+            let [top, .., left] = self.initial_page_margins;
+            let style = json!({
+                "position": "absolute", "top": round(top), "left": round(left),
+                "width": round(width), "height": round(height),
+            });
+            value = node("view", Map::from_iter([("style".into(), style)]), vec![value]);
+        }
+        let after = usize::from(index > self.last_before_content);
+        self.initial_positioned[after].push(value);
     }
 
     /// Gives a box that is taken out of the ancestors in `between`, nearest first, what they give
@@ -3164,8 +3268,8 @@ impl<'a> Context<'a> {
         let (mut field, _) = self.block(index)?;
         if fixed {
             set_property(&mut field, "fixed", json!(true));
-        } else if let Some(position) = self.initial_absolute_position(index) {
-            self.place_on_first_page(index, field, position);
+        } else if let Some(anchor) = self.initial_absolute_position(index) {
+            self.place_on_first_page(index, field, anchor);
             return None;
         }
         // An item of a flex or grid container would be the box around it, and take its place.
@@ -3268,7 +3372,7 @@ impl<'a> Context<'a> {
         let span = self.inline_in(index);
         self.in_note = false;
         let children = std::iter::once(json!(marker))
-            .chain(self.inline_value(span, false, &mut true, index))
+            .chain(self.inline_value(span, false, &mut true))
             .collect();
         let mut props = with_style(style);
         props.insert("role".into(), json!("note"));
@@ -3479,12 +3583,7 @@ impl<'a> Context<'a> {
     }
 
     fn transform(&self, index: usize, text: &str) -> String {
-        match self.computed[index].get("text-transform") {
-            Some("uppercase") => text.to_uppercase(),
-            Some("lowercase") => text.to_lowercase(),
-            Some("capitalize") => text.split(' ').map(capitalize).collect::<Vec<_>>().join(" "),
-            _ => text.to_owned(),
-        }
+        transform(self.computed[index].get("text-transform"), text)
     }
 
     /// Turns a collected run into one text node, collapsing white space as CSS does.
@@ -3727,7 +3826,7 @@ impl<'a> Context<'a> {
         let items = std::mem::take(run);
 
         for item in items {
-            if let Some(value) = self.inline_value(item, preserve, &mut last_space, parent) {
+            if let Some(value) = self.inline_value(item, preserve, &mut last_space) {
                 children.push(value);
             }
         }
@@ -3810,9 +3909,8 @@ impl<'a> Context<'a> {
         item: Inline,
         preserve: bool,
         last_space: &mut bool,
-        parent: usize,
     ) -> Option<Value> {
-        grow_stack(|| self.inline_value_in(item, preserve, last_space, parent))
+        grow_stack(|| self.inline_value_in(item, preserve, last_space))
     }
 
     fn inline_value_in(
@@ -3820,7 +3918,6 @@ impl<'a> Context<'a> {
         item: Inline,
         preserve: bool,
         last_space: &mut bool,
-        parent: usize,
     ) -> Option<Value> {
         match item {
             Inline::Image(image) => Some(image),
@@ -3862,18 +3959,14 @@ impl<'a> Context<'a> {
                 Some(json!("\n"))
             }
             Inline::Text(text) => {
-                let text = if preserve {
-                    text
-                } else {
-                    collapse(&self.transform(parent, &text), last_space)
-                };
+                let text = if preserve { text } else { collapse(&text, last_space) };
 
                 (!text.is_empty()).then_some(Value::String(text))
             }
             Inline::Span { style, href, lang, children: items, source } => {
                 let children: Vec<Value> = items
                     .into_iter()
-                    .filter_map(|item| self.inline_value(item, preserve, last_space, parent))
+                    .filter_map(|item| self.inline_value(item, preserve, last_space))
                     .collect();
 
                 if children.is_empty() {
@@ -4305,7 +4398,10 @@ impl<'a> Context<'a> {
             }
             _ => (180.0, 22.0),
         };
-        let height = if self.static_forms && kind == "text" && style.contains_key("lineHeight") {
+        let height = if self.static_forms
+            && kind == "text"
+            && style.get("lineHeight").is_some_and(|height| height != "normal")
+        {
             // A text control reserves its line plus two 2px borders and 1px vertical padding.
             f64::from(line_height(computed)) + pixels(6)
         } else {

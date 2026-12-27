@@ -18,7 +18,7 @@ main, section, article, aside, nav, address, blockquote, figure, figcaption, hr,
 fieldset, legend, details, summary, caption, center { display: block }
 head, style, script, title, meta, link, template, noscript { display: none }
 li { display: list-item }
-table { display: table; border-collapse: separate; border-spacing: 2px; box-sizing: border-box }
+table { display: table; border-collapse: separate; border-spacing: 2px; box-sizing: border-box; text-indent: 0 }
 thead { display: table-header-group }
 tbody { display: table-row-group }
 tfoot { display: table-footer-group }
@@ -54,6 +54,9 @@ sup { vertical-align: super }
 hr { border-top: 1px solid #808080; margin-top: 0.5em; margin-bottom: 0.5em }
 fieldset { margin-left: 2px; margin-right: 2px; padding: 0.35em 0.75em 0.625em; border: 2px groove #c5c5c5 }
 legend { padding-left: 2px; padding-right: 2px }
+input, textarea, select, button { letter-spacing: normal; word-spacing: normal; line-height: normal;
+  text-transform: none; text-indent: 0; text-align: start }
+button { text-align: center }
 textarea { font-family: monospace; font-size: 13.3333px; white-space: pre-wrap; overflow-wrap: break-word }
 input[type=checkbox] { margin: 3px 3px 3px 4px }
 input[type=radio] { margin: 3px 3px 0 5px }
@@ -1066,7 +1069,7 @@ fn font_components(mut rest: &str) -> Option<[&str; 5]> {
     let size = loop {
         let part = font_token(&mut rest);
         let keyword = part.to_ascii_lowercase();
-        if keyword_size(&keyword).is_some()
+        if size_keyword(&keyword).is_some()
             || matches!(keyword.as_str(), "smaller" | "larger")
             || nonnegative_font_length(part)
         {
@@ -1301,19 +1304,89 @@ fn roman(mut number: usize) -> String {
     text
 }
 
-/// Font sizes of the CSS keywords, in points (`medium` is 16px).
-pub fn keyword_size(keyword: &str) -> Option<f32> {
-    Some(match keyword {
-        "xx-small" => 7.0,
-        "x-small" => 7.5,
-        "small" => 9.75,
-        "medium" => 12.0,
-        "large" => 13.5,
-        "x-large" => 18.0,
-        "xx-large" => 24.0,
-        "xxx-large" => 36.0,
-        _ => return None,
-    })
+/// The absolute size keywords, smallest first.
+const SIZE_KEYWORDS: [&str; 8] =
+    ["xx-small", "x-small", "small", "medium", "large", "x-large", "xx-large", "xxx-large"];
+
+/// A keyword's place among the absolute size keywords.
+fn size_keyword(value: &str) -> Option<usize> {
+    SIZE_KEYWORDS.iter().position(|keyword| *keyword == value)
+}
+
+/// A font size with what Chromium remembers of where it comes from. Its default size is 13 px in
+/// the `monospace` family, not 16 px, so a size that follows from the default changes with the
+/// family, and one that follows from a length does not.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct FontSize {
+    pub points: f32,
+    /// The keyword it is, by its place in [`SIZE_KEYWORDS`].
+    keyword: Option<usize>,
+    /// Whether it follows from a length.
+    fixed: bool,
+    /// Whether the font family is `monospace` and nothing else.
+    monospace: bool,
+}
+
+impl Default for FontSize {
+    fn default() -> Self {
+        Self::INITIAL
+    }
+}
+
+impl FontSize {
+    pub const INITIAL: Self =
+        Self { points: 12.0, keyword: Some(3), fixed: false, monospace: false };
+
+    /// The size of an element whose parent's is `self`, from its own `font-size`, if it has one,
+    /// and its font family.
+    pub fn child(self, size: Option<&str>, family: Option<&str>, root_size: f32) -> Self {
+        let monospace = family.is_some_and(|name| name.trim().eq_ignore_ascii_case("monospace"));
+        let relative = |points| Self { points, keyword: None, ..self };
+        let of = |length| match length {
+            Length::Points(points) => Some(points),
+            Length::Percent(percent) => Some(self.points * percent / 100.0),
+            Length::Auto => None,
+        };
+        let mut own =
+            match size {
+                None => self,
+                Some("smaller") => relative(self.points / 1.2),
+                Some("larger") => relative(self.points * 1.2),
+                Some(size) if size_keyword(size).is_some() => {
+                    Self { keyword: size_keyword(size), fixed: false, ..self }
+                }
+                Some(size) if crate::calc::is_calculation(size) => {
+                    let percentage = matches!(
+                        crate::calc::length(size, self.points, root_size, None),
+                        Some(Length::Percent(_))
+                    );
+                    crate::calc::font_size(size, self.points, root_size).map_or(self, |points| {
+                        Self { points, keyword: None, fixed: self.fixed || !percentage, ..self }
+                    })
+                }
+                Some(size) => {
+                    length(size, self.points, root_size).and_then(of).map_or(self, |points| {
+                        let value = size.to_ascii_lowercase();
+                        let of_font = value.ends_with('%')
+                            || dimension(&value)
+                                .is_some_and(|(_, unit)| matches!(unit, "em" | "ex" | "ch"));
+                        Self { points, keyword: None, fixed: self.fixed || !of_font, ..self }
+                    })
+                }
+            };
+        if let Some(keyword) = own.keyword {
+            let sizes = if monospace {
+                [6.75, 7.5, 9.0, 9.75, 12.0, 15.0, 19.5, 29.25]
+            } else {
+                [6.75, 7.5, 9.75, 12.0, 13.5, 18.0, 24.0, 36.0]
+            };
+            own.points = sizes[keyword];
+        } else if !own.fixed && monospace != self.monospace {
+            own.points *= if monospace { 13.0 / 16.0 } else { 16.0 / 13.0 };
+        }
+        own.monospace = monospace;
+        own
+    }
 }
 
 /// A length resolved to points, or a percentage of the containing block, or `auto`.

@@ -84,8 +84,6 @@ impl Margin {
 
 /// Moves each margin that collapses through the edge of its parent onto the parent.
 pub fn collapse(styles: &Styles, computed: &mut [Computed]) {
-    let named = named_pages(styles.elements, computed);
-
     for edge in [Edge::Top, Edge::Bottom] {
         let name = edge.margin();
         let mut moved: HashMap<usize, Margin> = HashMap::new();
@@ -93,7 +91,7 @@ pub fn collapse(styles: &Styles, computed: &mut [Computed]) {
 
         // Children come after their parent, so a child's margin already holds its own child's.
         for parent in (0..styles.elements.len()).rev() {
-            if named[parent] || !styles.lets_margins_through(parent, edge, computed) {
+            if !styles.lets_margins_through(parent, edge, computed) {
                 continue;
             }
             let children = styles.adjoining(parent, edge, computed);
@@ -150,23 +148,6 @@ pub fn collapse(styles: &Styles, computed: &mut [Computed]) {
 /// Whether an element is taken to the page margins, where it is laid out on its own.
 fn is_running(style: &Computed) -> bool {
     style.get("position").is_some_and(|value| value.starts_with("running("))
-}
-
-/// Which elements contain one with a named page: such a block is split between its pages, and
-/// each part would repeat the margin moved onto it.
-fn named_pages(elements: &[Element], computed: &[Computed]) -> Vec<bool> {
-    let mut named = vec![false; elements.len()];
-
-    for index in (0..elements.len()).rev() {
-        named[index] |= computed[index].get("page").is_some_and(|name| name != "auto");
-        if named[index]
-            && let Some(parent) = elements[index].parent
-        {
-            named[parent] = true;
-        }
-    }
-
-    named
 }
 
 impl Edge {

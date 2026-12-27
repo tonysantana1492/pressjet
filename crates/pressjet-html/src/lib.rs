@@ -1186,8 +1186,13 @@ fn compile_within(
         endnote_calls: &endnote_calls,
         endnote_markers: &endnote_markers,
         initial_page_margins: page.margins,
-        initial_page_content_height: page.height - page.margins[0] - page.margins[2],
-        initial_positioned: Vec::new(),
+        initial_page_area: [
+            page.width - page.margins[1] - page.margins[3],
+            page.height - page.margins[0] - page.margins[2],
+        ],
+        initial_positioned: Default::default(),
+        last_before_content: body
+            .map_or(usize::MAX, |body| build::last_before_content(&elements, &computed, body)),
         labels: build::field_labels(&elements),
         radios: build::radio_options(&elements),
         static_forms,
@@ -1344,10 +1349,13 @@ fn compile_within(
             children.push(paged::footnote_area(&eligible, root_size));
         }
         if index == 0 {
-            children.append(&mut context.initial_positioned);
+            children.append(&mut context.initial_positioned[0]);
         }
         if let Some(body) = body {
             children.push(body);
+        }
+        if index == 0 {
+            children.append(&mut context.initial_positioned[1]);
         }
 
         let mut style = Map::from_iter([
@@ -1720,13 +1728,16 @@ fn page_size(value: &str) -> Option<(String, f32, f32)> {
 
 /// The text of a `content` value: strings with their escapes, and the page counters as
 /// `{pageNumber}` and `{totalPages}`.
-fn content_text(value: &str) -> (String, bool) {
+/// The text of a margin box's `content`, its strings written as `case`, a `text-transform`, asks,
+/// and whether it has a page counter.
+fn content_text(value: &str, case: Option<&str>) -> (String, bool) {
     let mut text = String::new();
     let mut counted = false;
     let mut rest = value.trim();
 
     while !rest.is_empty() {
         if let Some(quote) = rest.chars().next().filter(|c| *c == '"' || *c == '\'') {
+            let start = text.len();
             let mut characters = rest[1..].char_indices();
             let mut end = rest.len();
 
@@ -1770,6 +1781,8 @@ fn content_text(value: &str) -> (String, bool) {
                 text.push(character);
             }
 
+            let written = build::transform(case, &text[start..]);
+            text.replace_range(start.., &written);
             rest = rest[end.min(rest.len())..].trim_start();
         } else if let Some(after) = rest.strip_prefix("counter(") {
             let end = after.find(')').unwrap_or(after.len());
@@ -1929,6 +1942,14 @@ fn build_margin_boxes(
             let Some((_, content)) = declarations.iter().find(|(key, _)| key == "content") else {
                 continue;
             };
+            // The last declaration of a property wins, and the root's value is inherited.
+            let own = |property: &str| {
+                declarations.iter().rev().find(|(key, _)| key == property).map(|(_, v)| v.as_str())
+            };
+            let inherited = |property: &str| {
+                own(property).or_else(|| root.and_then(|root| computed[root].get(property)))
+            };
+            let case = inherited("text-transform");
             let element = paged::running_element(content);
             if content.trim_start().starts_with("element(") && element.is_none() {
                 context.diagnostics.warn(
@@ -1951,7 +1972,7 @@ fn build_margin_boxes(
                     paged::function(token, "counter").is_some_and(|args| args.contains(','))
                 });
             let named = if content.contains("string(") || styled_counter {
-                let parsed = paged::margin_content(content);
+                let parsed = paged::margin_content(content, case);
                 if parsed.is_none() {
                     context.diagnostics.warn(
                         "unsupported_generated_content",
@@ -1974,7 +1995,7 @@ fn build_margin_boxes(
                 );
                 continue;
             }
-            let (text, counted) = content_text(content);
+            let (text, counted) = content_text(content, case);
 
             if text.is_empty() && running.is_none() && named.is_none() && dynamic.is_none() {
                 continue;
@@ -2012,6 +2033,15 @@ fn build_margin_boxes(
                 }),
             );
 
+            let font = root.map_or(css::FontSize::INITIAL, |root| computed[root].font).child(
+                own("font-size"),
+                inherited("font-family"),
+                root_size,
+            );
+            if font.points != font_size {
+                style.insert("fontSize".into(), json!(font.points));
+            }
+
             for (key, value) in declarations {
                 match key.as_str() {
                     "-pressjet-template-padding-left" | "-pressjet-template-padding-right" => {
@@ -2029,13 +2059,6 @@ fn build_margin_boxes(
                             .collect();
 
                         style.insert("fontFamily".into(), Value::String(list.join(", ")));
-                    }
-                    "font-size" => {
-                        if let Some(Length::Points(points)) =
-                            css::length(value, font_size, root_size)
-                        {
-                            style.insert("fontSize".into(), json!(points));
-                        }
                     }
                     "color" => {
                         style.insert("color".into(), Value::String(value.clone()));
@@ -2426,9 +2449,12 @@ mod tests {
 
     #[test]
     fn margin_box_content_reads_escapes_and_counters() {
-        assert_eq!(content_text("\"KY \\00B7  Initials\""), ("KY · Initials".to_owned(), false));
         assert_eq!(
-            content_text("\"Page \" counter(page) \" of \" counter(pages)"),
+            content_text("\"KY \\00B7  Initials\"", None),
+            ("KY · Initials".to_owned(), false)
+        );
+        assert_eq!(
+            content_text("\"Page \" counter(page) \" of \" counter(pages)", None),
             ("Page {pageNumber} of {totalPages}".to_owned(), true)
         );
     }
@@ -2872,17 +2898,48 @@ mod tests {
     }
 
     #[test]
-    fn a_block_split_between_named_pages_keeps_its_margins_apart() {
+    fn a_block_split_between_named_pages_has_each_edge_once() {
         let (body, _) = compiled(
             "<!doctype html><style>@page wide { size: landscape } .wide { page: wide }</style>\
              <h1 style='margin-top:30pt'>First</h1><p class='wide'>Second</p>",
         );
 
         assert_eq!(body["layout"]["children"].as_array().map(Vec::len), Some(2));
-        for page in body["layout"]["children"].as_array().unwrap() {
-            let outer = page["children"].as_array().and_then(|children| children.last()).unwrap();
-            assert_eq!(outer["properties"]["style"]["marginTop"], json!(6.0), "{page}");
-        }
+        let edges = |body: &Value| {
+            let pages = body["layout"]["children"].as_array().unwrap();
+            let side = |page: &Value, name: &str| {
+                let outer = page["children"].as_array().and_then(|children| children.last());
+                outer.unwrap()["properties"]["style"][name].as_f64()
+            };
+            pages
+                .iter()
+                .map(|page| {
+                    ["marginTop", "paddingTop", "marginBottom"].map(|name| side(page, name))
+                })
+                .collect::<Vec<_>>()
+        };
+        // The first margin of the body's content collapses with the body's, on the first page.
+        assert_eq!(edges(&body), [[Some(30.0), None, None], [None, None, Some(12.0)]], "{body}");
+
+        let (body, _) = compiled(
+            "<!doctype html><style>body { margin: 9pt 0; padding: 5pt 0 } .wide { page: wide }</style>\
+             <p>First</p><p class='wide'>Second</p><p>Third</p>",
+        );
+        assert_eq!(
+            edges(&body),
+            [[Some(9.0), Some(5.0), None], [None, None, None], [None, None, Some(9.0)]],
+            "{body}"
+        );
+
+        // A block without a style of its own gets none, which the engine would refuse.
+        let (body, _) = compiled(
+            "<!doctype html><style>.wide { page: wide }</style><div style='display:flex'>\
+             <section><p>First</p><p class='wide'>Second</p></section></div>\
+             <section id=s><p>First</p><p class='wide'>Second</p></section>",
+        );
+        assert!(
+            all(&body, &|node| node["properties"].get("style") == Some(&Value::Null)).is_empty()
+        );
     }
 
     #[test]
@@ -4360,9 +4417,9 @@ mod tests {
         );
         let page = &body["layout"]["children"][0]["children"];
         assert_eq!(page.as_array().unwrap().len(), 2);
-        assert_eq!(page[0]["children"], json!(["Overlay"]));
-        assert_eq!(page[0]["properties"]["style"]["top"], json!(28.0));
-        assert_eq!(page[0]["properties"]["style"]["left"], json!(26.0));
+        assert_eq!(page[1]["children"], json!(["Overlay"]));
+        assert_eq!(page[1]["properties"]["style"]["top"], json!(28.0));
+        assert_eq!(page[1]["properties"]["style"]["left"], json!(26.0));
         let breaks = all(&body, &|node| node["properties"]["break"] == true);
         assert_eq!(breaks.len(), 1);
         assert_eq!(breaks[0]["children"], json!([]));
@@ -4432,7 +4489,7 @@ mod tests {
              <div class='foot'><p>Footer note</p></div>
              <div id='kept'><p style='color: #c00'>Named</p></div>
              <div class='top'><div class='row'><p>Running</p><p>header</p></div></div>
-             <div><span style='position: absolute; bottom: 2pt'>Placed</span></div>
+             <div><span style='position: absolute; right: 2pt'>Placed</span></div>
              <div style='height: 200pt'><div><p style='height: 50%'>Half</p></div></div>
              <div><div style='position: fixed; bottom: 0'>Footer</div></div><p>After</p>",
         );
@@ -8199,7 +8256,7 @@ mod tests {
             find(page, &mut found, &|node| node["type"] == "text");
             found.iter().filter_map(|node| node["children"][0].as_str()).collect::<String>()
         };
-        assert_eq!(sheets.iter().map(texts).collect::<Vec<_>>(), ["XSbF", "TF"], "{body}");
+        assert_eq!(sheets.iter().map(texts).collect::<Vec<_>>(), ["SbFX", "TF"], "{body}");
         // A form field is in the document once, and a name in such a box starts no page.
         let (body, _) = compiled(&html.replace(">F<", "><input name=f><b style='page:w'>F</b><"));
         assert_eq!(all(&body, &|node| node["type"] == "field").len(), 1, "{body}");
@@ -8392,7 +8449,7 @@ mod tests {
     #[test]
     fn a_box_that_leaves_the_columns_keeps_the_opacity_and_the_language_around_it() {
         let (body, _) = compiled(
-            "<div lang=de style='column-count:2; opacity:.9'><p>a</p>\
+            "<div lang=de style='column-count:2; position:relative; opacity:.9'><p>a</p>\
              <div lang=es style='opacity:.5'><div style='opacity:.4'>\
              <p style='position:fixed; bottom:0; left:0; opacity:.5'>X</p>\
              <p lang=fr style='position:absolute; top:0; right:0'>Y</p></div></div>\
@@ -8443,6 +8500,133 @@ mod tests {
         for key in ["lineHeight", "fontWeight", "textAlign", "letterSpacing", "whiteSpace"] {
             assert!(plain["properties"]["style"].get(key).is_none(), "{key}: {plain}");
         }
+    }
+
+    /// Chromium's default size is 13 px in the `monospace` family, and 16 px in the others.
+    #[test]
+    fn the_default_size_of_monospace_text_is_smaller() {
+        let size = |markup: &str| {
+            let (body, _) = compiled(&format!("<!doctype html><body>{markup}"));
+            text_with(&body, "X")["properties"]["style"]["fontSize"].as_f64()
+        };
+        let code = |outer: &str, own: &str| {
+            size(&format!("<div style='{outer}'>a<pre style='{own}'>X</pre></div>"))
+        };
+        for (outer, own, expected) in [
+            ("", "", Some(9.75)),
+            ("font-size:150%", "", Some(14.625)),
+            ("", "font-size:2em", Some(19.5)),
+            ("", "font-size:calc(200%)", Some(19.5)),
+            ("", "font-size:x-large", Some(15.0)),
+            ("", "font-size:xx-small", Some(6.75)),
+            // A size that follows from a length stays, and so does that of a list of families.
+            ("font-size:20px", "", None),
+            ("font-size:20px", "font-size:2em", Some(30.0)),
+            ("", "font-size:16px", None),
+            ("", "font-size:1rem", None),
+            ("", "font-family:Menlo, monospace", None),
+            ("", "font-family:monospace, monospace", None),
+        ] {
+            assert_eq!(code(outer, own), expected, "{outer} / {own}");
+        }
+        // Back in another family it is the default size again.
+        assert_eq!(size("<pre>a<span style='font-family:serif'>X</span></pre>"), Some(12.0));
+    }
+
+    /// A margin box writes its text as `text-transform` asks, its own or the root's.
+    #[test]
+    fn margin_boxes_apply_the_text_transform_and_the_monospace_size() {
+        let (body, _) = compiled(
+            "<!doctype html><style>html { text-transform: uppercase }
+             @page { @top-left { content: 'Head' }
+                     @top-right { content: 'Own'; text-transform: none; font-family: monospace }
+                     @bottom-left { content: 'Page ' counter(page) } }</style><p>x",
+        );
+        text_with(&body, "HEAD");
+        assert_eq!(text_with(&body, "Own")["properties"]["style"]["fontSize"], 9.75, "{body}");
+        let counted = all(&body, &|node| node["properties"].get("pageNumberText").is_some());
+        assert_eq!(counted[0]["properties"]["pageNumberText"], "PAGE {pageNumber}", "{body}");
+    }
+
+    /// Chromium's own style sheet keeps these from inheriting the spacing and indent around them.
+    #[test]
+    fn tables_and_controls_start_without_the_inherited_spacing() {
+        let (body, _) = compiled(
+            "<!doctype html><body style='text-indent:20pt; letter-spacing:2pt; line-height:3;
+             text-transform:uppercase'><table><tr><td>Cell</td></tr></table>
+             <p><button>Push</button></p><p><input value=abc></p>",
+        );
+        let table = all(&body, &|node| node["properties"]["style"]["textIndent"] == 0.0);
+        assert!(!table.is_empty(), "{body}");
+        let button = &text_with(&body, "Push")["properties"]["style"];
+        assert_eq!(
+            (&button["letterSpacing"], &button["lineHeight"]),
+            (&json!(0), &json!("normal"))
+        );
+        let field = &all(&body, &|node| node["type"] == "field")[0]["properties"]["style"];
+        assert_eq!(field["letterSpacing"], 0, "{field}");
+        assert_eq!(field["height"], 15.75, "{field}");
+    }
+
+    /// The order of the page's nodes is the reading order of a tagged PDF.
+    #[test]
+    fn a_box_placed_on_the_first_page_is_read_where_it_is_written() {
+        let order = |html: &str| {
+            let (body, _) = compiled(&format!("<!doctype html><body>{html}"));
+            all(&body, &|node| node["type"] == "text" && node["children"][0].is_string())
+                .iter()
+                .map(|node| node["children"][0].as_str().unwrap().trim().to_owned())
+                .collect::<Vec<_>>()
+        };
+        let boxed = |text: &str, side: &str| {
+            format!("<div style='position:absolute; {side}:0; left:0'>{text}</div>")
+        };
+        let (logo, foot) = (boxed("Logo", "top"), boxed("Foot", "bottom"));
+        assert_eq!(order(&format!("{logo}<h1>One</h1>{foot}")), ["Logo", "One", "Foot"]);
+        assert_eq!(order(&format!("<div>{foot}{logo}<h1>One</h1></div>")), ["Foot", "Logo", "One"]);
+        assert_eq!(order(&format!("<div>One{logo}</div>{foot}")), ["One", "Logo", "Foot"]);
+    }
+
+    /// Text is written as its own element asks, not as the block it is in, and preserved text too.
+    #[test]
+    fn the_text_transform_is_that_of_the_nearest_element() {
+        let (body, _) = compiled(
+            "<!doctype html><p style='text-transform:uppercase'>a \
+             <span style='text-transform:none'>Own</span></p>\
+             <pre style='text-transform:uppercase'>kept</pre>",
+        );
+        text_with(&body, "Own");
+        text_with(&body, "KEPT");
+    }
+
+    /// An absolute box with no positioned ancestor is placed against the page area of the first
+    /// page, whichever its sides, and does not part the line it is written in.
+    #[test]
+    fn an_absolute_box_is_placed_from_any_side_of_the_first_page() {
+        let page = |html: &str| {
+            compiled(&format!(
+                "<!doctype html><style>@page {{ size: 450pt 300pt; margin: 30pt }}</style>{html}"
+            ))
+            .0["layout"]["children"][0]
+                .clone()
+        };
+        let foot = page("<p>one <b style='position:absolute; bottom:10%; right:5pt'>X</b> two</p>");
+        let frame = &foot["children"][1];
+        assert_eq!(
+            frame["properties"]["style"],
+            json!({ "position": "absolute", "top": 30.0, "left": 30.0, "width": 390.0, "height": 240.0 }),
+            "{foot}"
+        );
+        let style = &frame["children"][0]["properties"]["style"];
+        assert_eq!((&style["bottom"], &style["right"]), (&json!(24.0), &json!(5.0)), "{foot}");
+        assert_eq!(style["maxWidth"], 385.0, "{foot}");
+        assert_eq!(foot["children"][0]["children"].as_array().map(Vec::len), Some(1), "{foot}");
+
+        // From the top left it needs no frame, but stops at the edge of the page area too.
+        let head = page("<p>one</p><div style='position:absolute; top:5pt; left:40pt'>X</div>");
+        let style = &head["children"][1]["properties"]["style"];
+        assert_eq!((&style["top"], &style["left"]), (&json!(35.0), &json!(70.0)), "{head}");
+        assert_eq!(style["maxWidth"], 350.0, "{head}");
     }
 
     /// A box placed on the first page is out of its ancestors, and keeps what it inherits there.
@@ -8506,7 +8690,7 @@ mod tests {
     fn boxes_that_leave_the_columns_paint_in_source_order() {
         let z = |first: &str, second: &str| {
             let (body, _) = compiled(&format!(
-                "<div style='column-count:2'><p>a</p>\
+                "<div style='column-count:2; position:relative'><p>a</p>\
                  <p style='position:absolute; left:0; {first}'>X</p>\
                  <p style='position:absolute; left:0; right:0; {second}'>Y</p></div>"
             ));
