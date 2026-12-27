@@ -280,9 +280,7 @@ mod tests {
 
     #[test]
     fn reversed_rows_mirror_spanning_cells_and_unequal_tracks_together() {
-        let cell = |width, height| {
-            json!({"properties": {"role": "cell", "columnSpan": width, "rowSpan": height}})
-        };
+        let cell = |width, height| json!({"properties": {"role": "cell", "columnSpan": width, "rowSpan": height}});
         let row = |cells| {
             json!({"type": "view", "properties": {
                 "role": "row", "style": {"flexDirection": "row-reverse"}
