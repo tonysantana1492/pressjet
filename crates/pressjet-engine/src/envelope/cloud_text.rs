@@ -42,6 +42,7 @@ fn shape(text: &str, family: &str) -> Option<Shaped> {
         baseline_shift: 0.0,
         word_break: crate::layout::style::WordBreak::Normal,
         tab_size: Default::default(),
+        paragraph_rtl: None,
         letter_spacing: 0.0,
         line_height: None,
         background: None,

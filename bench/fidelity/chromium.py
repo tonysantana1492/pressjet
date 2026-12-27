@@ -62,6 +62,60 @@ FORM = {
 # Scoring --------------------------------------------------------------------------------------
 
 
+# These documents differed in plain reading order at 8b51519. Keep the original
+# score and ratchet, and independently check what must be printed on each page.
+CONTENT_CHECKS = {
+    "table-rowspan", "table-long-cells", "table-auto-min-max", "borders-radius-backgrounds",
+    "float-clear", "lists-nested", "rtl-arabic-hebrew", "statement", "margin-boxes", "justify-hyphenate",
+}
+
+
+def page_tokens(name, page):
+    if name == "justify-hyphenate":
+        # Only a discretionary break between letters at a line boundary. Ordinary
+        # hyphens, punctuation, and breaks between pages remain significant.
+        page = re.sub(r"(?<=[^\W\d_])[\u00ad\u2010][ \t]*\r?\n[ \t]*(?=[^\W\d_])", "", page)
+    return page.split()
+
+
+def check_content(name, candidate, reference, poppler):
+    """Return the first page-specific mismatch, independently of the pixel budget."""
+    if name not in CONTENT_CHECKS:
+        return None
+    extract = poppler.text if name == "justify-hyphenate" else poppler.layout_text
+    actual, expected = extract(candidate), extract(reference)
+    if not expected or len(expected) != len(actual):
+        return f"content pages {len(actual)} != {len(expected)} or empty reference"
+    for number, (got, want) in enumerate(zip(actual, expected), 1):
+        left, right = page_tokens(name, got), page_tokens(name, want)
+        # Pressjet supports running elements and string-set where the reference
+        # prints the source once. Require precisely the extra header in its slot.
+        if name == "statement" and number > 1:
+            right[:0] = "Northline Supply | Account 2048".split()
+        elif name == "margin-boxes":
+            chapters = ("one", "two", "three")
+            if number > len(chapters):
+                return f"unexpected chapter page {number}"
+            right[2:2] = ["Chapter", chapters[number - 1]]
+            if number > 1:
+                right[4:4] = ["Header", "element"]
+        if left != right:
+            index = next((i for i, (a, b) in enumerate(zip(left, right)) if a != b), min(len(left), len(right)))
+            return f"content page {number} token {index + 1}: expected {right[index:index+1]!r}, got {left[index:index+1]!r}"
+    if name == "rtl-arabic-hebrew":
+        # Reading order alone cannot establish which physical column carries the amount.
+        words, ref_words = poppler.words(candidate), poppler.words(reference)
+        if len(words) != 1 or len(ref_words) != 1:
+            return "missing RTL table page"
+        for label in ("Total", "10.00"):
+            boxes = [[word[1:] for word in page if word[0] == label] for page in (words[0], ref_words[0])]
+            if any(len(group) != 1 for group in boxes):
+                return f"expected one RTL table cell for {label}"
+            if max(abs(a - b) for a, b in zip(boxes[0][0], boxes[1][0])) > 12:
+                return f"RTL table cell {label} more than 12pt from reference"
+    return None
+
+
 def score_pdfs(candidate, reference, poppler, review_prefix=None):
     """The candidate's distance from the reference:
 
@@ -335,6 +389,11 @@ class Gate:
                 old.unlink()
             try:
                 score = score_pdfs(candidate, reference, self.poppler)
+                mismatch = check_content(name, candidate, reference, self.poppler)
+                if mismatch:
+                    self.review(fixture)
+                    yield fixture, None, None, "fail", mismatch
+                    continue
             except (RuntimeError, ValueError) as error:  # poppler cannot read one of the PDFs
                 yield fixture, None, None, "error", str(error).splitlines()[0]
                 continue

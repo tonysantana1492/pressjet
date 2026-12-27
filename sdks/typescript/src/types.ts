@@ -261,6 +261,8 @@ export interface Style {
   lineHeight?: NumberOrShorthand;
   /** Horizontal alignment of text lines. */
   textAlign?: "left" | "right" | "center" | "justify";
+  /** Inherited paragraph direction. Omit for automatic direction. */
+  textDirection?: "ltr" | "rtl";
   /**
    * How text breaks into lines. `"wrap"` (the default) fills each line in turn, `"pretty"` chooses
    * the breaks of a whole paragraph together so no line is left much looser than the others, and
