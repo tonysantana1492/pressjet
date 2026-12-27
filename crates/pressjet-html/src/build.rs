@@ -5606,7 +5606,7 @@ impl<'a> Context<'a> {
         Some((node("view", properties, children), trailing_break))
     }
 
-    /// The number of a list item: its place among its siblings, from the list's start.
+    /// The signed ordinal after applying the list direction and any resets.
     fn item_number(&self, index: usize) -> i32 {
         self.list_numbers.get_or_init(|| list_numbers(self.elements, self.computed))[index]
     }
@@ -6088,7 +6088,7 @@ impl<'a> Context<'a> {
                     let last = &self.computed[rows[end - 1].0];
                     let next_row = rows.get(end).map(|(row, _)| &self.computed[*row]);
                     let neighbour = |y, x| starts.get(&(y, x)).map(|&id| &self.computed[id]);
-                    // The upper or left cell owns a shared edge. Resolve both sides
+                    // The upper or leading cell owns a shared edge. Resolve both sides
                     // before discarding the other copy, including one-sided rules.
                     for (side, outer, adjacent, row, other_row) in [
                         (0, row_index == 0, None, Some(&row_computed), None),

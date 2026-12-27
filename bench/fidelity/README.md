@@ -375,7 +375,7 @@ Ten documents also check content independently of the aggregate score. For table
 floats, bordered boxes and nested lists the words must match in physical order
 (`pdftotext -layout`) on **each page**. This catches a changed marker, amount or
 page break even when the ordinary reading order already differed. The RTL document
-also checks the location of the total heading and amount against Chromium within one
+also checks every word in the table header and amount row against Chromium within one
 12 pt em. The statement and margin boxes require the exact additional running headers
 in their expected positions. Only the hyphenation fixture joins U+00AD or U+2010
 between letters across a line ending, using reading order to keep columns separate.

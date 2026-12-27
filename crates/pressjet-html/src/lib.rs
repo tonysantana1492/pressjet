@@ -2696,13 +2696,15 @@ mod tests {
         let (body, _) = compiled(
             "<ol reversed><li>a<li style=display:none>b<li value=-2>c<li>d</ol>
              <ol start=-1 type=A><li>a<li>b<li>c</ol>
-             <ol reversed start=0><li>a<li value=7>b<li>c</ol>",
+             <ol reversed start=0><li>a<li value=7>b<li>c</ol>
+             <ol type=i start=3999><li>a<li>b<li value=0>c<li>d</ol>",
         );
         let markers: Vec<_> = all(&body, &|node| node["properties"]["role"] == "label")
             .iter()
             .map(|label| label["children"][0].as_str().unwrap().trim_end())
             .collect();
-        assert_eq!(markers, ["3.", "-2.", "-3.", "-1.", "0.", "A.", "0.", "7.", "6."]);
+        assert_eq!(&markers[..9], ["3.", "-2.", "-3.", "-1.", "0.", "A.", "0.", "7.", "6."]);
+        assert_eq!(&markers[9..], ["mmmcmxcix.", "4000.", "0.", "i."]);
     }
 
     #[test]

@@ -235,8 +235,9 @@ The server admits up to one in-flight binary upload or render per worker.
   `text-decoration`, `text-transform`, `letter-spacing`, `line-height`, `text-align: justify`,
   `text-indent` (lengths, percentages and hanging negative values), `word-spacing`,
   `word-break` (`break-all`, `keep-all`), `z-index` on positioned boxes, `orphans`, `widows`,
-  `white-space: pre` and `nowrap`. As in
-  Chromium, a word too long for its line stays whole and overflows its box (the check reports
+  `white-space: pre` and `nowrap`. The HTML `dir` attribute (`ltr` or `rtl`) sets the base
+  direction of paragraphs and the order of table columns. CSS `direction` takes precedence.
+  As in Chromium, a word too long for its line stays whole and overflows its box (the check reports
   it), unless `overflow-wrap: break-word` or `anywhere` (or `word-wrap`, or
   `word-break: break-word`) lets it break; a slash before a letter, as in a path or URL, is no
   place to break a line.
@@ -254,15 +255,18 @@ The server admits up to one in-flight binary upload or render per worker.
   `font-feature-settings`, or `text-overflow: ellipsis` without both `white-space: nowrap` and
   `overflow: hidden` is reported as `ignored_css`, naming the declaration, and left out.
 - **Lists.** Markers drawn outside as browsers draw them (disc, circle, square as shapes; decimal,
-  roman and alphabetic numbers as text), `start` and `value`, `list-style-position: inside`.
+  roman and alphabetic numbers as text), signed `start` and `value`, `reversed`, and
+  `list-style-position: inside`. An explicit item value resets the numbering of subsequent
+  siblings. A reversed list without a start counts down from its number of list items.
 - **Tables.** Rows as rows, cells centred in their row (`vertical-align`), `<thead>` rows repeated
   on every page and kept with the first body row, `<tfoot>` rows repeated under the last row on
   every page (`repeatAtFoot`), header and footer rows never split across pages, columns sharing
   the width in proportion to their longest content or their stated width, `colspan`, collapsed
   borders drawn once or cells spaced by `border-spacing`.
 - **Pages.** `@page` size (named, `landscape`, or two lengths) and margins; margin boxes
-  (`@top-left` … `@bottom-right`) with strings and `counter(page)` and `counter(pages)`;
-  running elements (`position: running(name)` placed by `content: element(name)`);
+  (`@top-left` … `@bottom-right`) with strings and `counter(page)` and `counter(pages)`.
+  Margin box declarations honor `!important` before selector specificity and source order.
+  The engine also supports running elements (`position: running(name)` placed by `content: element(name)`);
   `::before` and `::after` content with strings, `attr()` and the page counters; `break-before`,
   `break-after` and `break-inside` (and the `page-break-*` names); `@media print`.
 - **Fonts and images.** `@font-face` with an embedded `data:` URL or an attached file; images

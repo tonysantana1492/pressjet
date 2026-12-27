@@ -339,11 +339,17 @@ class PageContentTest(unittest.TestCase):
                 return ["Total 10.00 .Left aligned"]
 
             @staticmethod
-            def words(x):
-                return [[("Total", 120, 235, 150, 247), ("10.00", x, 261, x + 34, 273)]]
+            def words(coords):
+                amount, name = coords
+                return [[("Total", 120, 235, 150, 247), ("10.00", amount, 261, amount + 34, 273),
+                         ("Name", name, 235, name + 25, 247)]]
 
-        self.assertIsNone(chromium.check_content("rtl-arabic-hebrew", 181, 179, Table()))
-        self.assertIn("10.00", chromium.check_content("rtl-arabic-hebrew", 499, 179, Table()))
+        def check(amount, name):
+            return chromium.check_content("rtl-arabic-hebrew", (amount, name), (179, 443), Table())
+
+        self.assertIsNone(check(181, 444))
+        self.assertIn("10.00", check(499, 444))
+        self.assertIn("Name", check(181, 125))
 
 
 class GateTest(unittest.TestCase):

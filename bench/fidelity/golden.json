@@ -170,11 +170,11 @@
       "tree": "013f8833838c1ea5875b0080042475a2c5c73f4fc9b143a0fc62caf52995b806"
     },
     "lists-nested": {
-      "baseline": "da69296",
-      "pdf": "4163664c9af8b04cf9d07f3079966939926150f8ef8f0a570bb66e58d98f9398",
-      "baseline_pdf": "4163664c9af8b04cf9d07f3079966939926150f8ef8f0a570bb66e58d98f9398",
-      "reason": "Margins collapse through a parent's edge, and the page corner, borders and half leading sit on whole CSS pixels, as in Chromium",
-      "tree": "edb5a92175977186d70453124b716f00994b8909a47e395d710112ba58897981"
+      "baseline": "79899f00c65dec8d37b45a10c4a0f15f037be68d",
+      "pdf": "312a801392246b63eb41d84f67f6b4f1e5c0016d0345eb7494a03efe2ce84193",
+      "baseline_pdf": "312a801392246b63eb41d84f67f6b4f1e5c0016d0345eb7494a03efe2ce84193",
+      "reason": "A li value resets subsequent list ordinals. The marker following 20 now reads 21 as in Chromium.",
+      "tree": "6871d687a3e43b5e947bd9c207ab4e0066b684fd17515a7c4fad38bd09d06ee8"
     },
     "justify-hyphenate": {
       "baseline": "da69296",
@@ -184,11 +184,11 @@
       "tree": "9f4239a72520b26e0b1eb2356503f4d5ab51e5201010726fc47a957c01304ab8"
     },
     "rtl-arabic-hebrew": {
-      "baseline": "f3cd20d",
-      "pdf": "96f4a49163e7fb0e024ae0baaec11e9f77fdb5cfb0e5e7c475e548fc586d5201",
-      "baseline_pdf": "96f4a49163e7fb0e024ae0baaec11e9f77fdb5cfb0e5e7c475e548fc586d5201",
-      "reason": "DejaVu Sans resolves to the bundled font and rtl blocks align right; tolerant distance 2.62% to 1.32%",
-      "tree": "cc0ef1987fafc5cd9a170bd4a72d151550dd9bb88e4461e6f1e6167af54a2c9c"
+      "baseline": "79899f00c65dec8d37b45a10c4a0f15f037be68d",
+      "pdf": "099f4e961c28ca6fb166fab3f00531e5824a898198742c321f2e658ca11e6a96",
+      "baseline_pdf": "099f4e961c28ca6fb166fab3f00531e5824a898198742c321f2e658ca11e6a96",
+      "reason": "RTL tables place the first cell on the right and terminal punctuation follows the paragraph base direction. Verified physical words and amount position against Chromium.",
+      "tree": "604ab7e575932507a3e4305020ef3f5f2253ecf3de377d44c32fa784e33fdada"
     },
     "borders-radius-backgrounds": {
       "baseline": "a2e1d41",

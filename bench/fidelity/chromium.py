@@ -101,18 +101,26 @@ def check_content(name, candidate, reference, poppler):
                 right[4:4] = ["Header", "element"]
         if left != right:
             index = next((i for i, (a, b) in enumerate(zip(left, right)) if a != b), min(len(left), len(right)))
-            return f"content page {number} token {index + 1}: expected {right[index:index+1]!r}, got {left[index:index+1]!r}"
+            expected_token = right[index] if index < len(right) else "<end>"
+            actual_token = left[index] if index < len(left) else "<end>"
+            return f"content page {number} token {index + 1}: expected {expected_token!r}, got {actual_token!r}"
     if name == "rtl-arabic-hebrew":
         # Reading order alone cannot establish which physical column carries the amount.
         words, ref_words = poppler.words(candidate), poppler.words(reference)
         if len(words) != 1 or len(ref_words) != 1:
             return "missing RTL table page"
         for label in ("Total", "10.00"):
-            boxes = [[word[1:] for word in page if word[0] == label] for page in (words[0], ref_words[0])]
-            if any(len(group) != 1 for group in boxes):
-                return f"expected one RTL table cell for {label}"
-            if max(abs(a - b) for a, b in zip(boxes[0][0], boxes[1][0])) > 12:
-                return f"RTL table cell {label} more than 12pt from reference"
+            anchors = [word for word in ref_words[0] if word[0] == label]
+            if len(anchors) != 1:
+                return f"expected one reference cell for {label}"
+            # Pin every word in the same reference row, including the cells on
+            # the opposite edge. Avoid depending on the extractor's bidi order.
+            for ref in ref_words[0]:
+                if abs(ref[2] - anchors[0][2]) > 1:
+                    continue
+                hits = [word for word in words[0] if word[0] == ref[0]]
+                if len(hits) != 1 or _edge(ref, hits[0]) > 12:
+                    return f"RTL row {label}: expected one {ref[0]!r} within 12pt of reference"
     return None
 
 
