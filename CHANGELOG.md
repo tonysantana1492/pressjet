@@ -22,6 +22,8 @@ All notable changes are listed here. The format follows
   table its column takes, in percent.
 - Add `pixelSize` to an image: without a width it takes the size of its file, a
   CSS pixel for each of its pixels, instead of filling the room.
+- Accept `inlineMiddle` on a field, as on an image: its middle sits half the
+  x-height above the baseline of its row.
 - With `onMissingResource: "browser"`, set text whose font family is missing
   and has no generic fallback in `serif` and report it as a warning instead of
   refusing the document.
@@ -51,8 +53,12 @@ All notable changes are listed here. The format follows
   of its pixels. It was a third larger in a line and as wide as its container as
   a block. One wider than the page now shrinks the page or passes its edge, as
   in Chromium; one taller than the page is still shrunk to fit on it.
-- Cut a form field at the right edge of a shrunk page, like the content around
-  it, instead of refusing the document. A signature field there still does.
+- Cut a form field that passes an edge of the page, like the content around it,
+  instead of refusing the document. A signature field there still does.
+- Print a control with `vertical-align: middle` in the middle of its line. It
+  refused the whole document.
+- Apply `text-align: center` and `right` to a line with an image, a control or
+  an inline block, which stayed at the left.
 - Keep a line of text and controls that fits its table cell on one line.
 - Line up the columns of a table whose cells state widths and have different
   padding or borders. The width of a `<col>` is the whole column's.

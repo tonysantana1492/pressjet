@@ -217,7 +217,7 @@ The server admits up to one in-flight binary upload or render per worker.
   Chromium. A line of text, images and inline-blocks without blocks inside is aligned on the
   baselines of its texts, as Chromium lines it up: `vertical-align: middle` centres a box half
   the x-height above the baseline, `top` puts it at the top of the line, and the space beside a
-  box is a space of the text's font. A text area in a line sits on the baseline, which is its
+  box is a space of the text's font. `text-align` places the whole line, boxes included. A text area in a line sits on the baseline, which is its
   bottom. Inline text with `vertical-align: sub` or `super`, a length or a percentage (`<sub>`
   and `<sup>`) is lowered or raised as Chromium does it, through `baselineShift`; `middle`,
   `top`, `bottom`, `text-top` and `text-bottom` leave inline text on the baseline.
@@ -390,8 +390,8 @@ What the columns do not do is reported:
 A `column-width` so narrow that more than 32 columns fit makes 32, which is not reported. Nor is
 this: a text field, a text area or a list in the flow of a column is at most as wide as the column,
 and in a table, a grid, a float or another box sized by its content it shrinks to half the column if
-it must. A browser lets it cover the next column or leave the page, where a PDF field cannot be and
-the document is refused. That can still happen to a control with a `max-width`, with a `min-width`
+it must. A browser lets it cover the next column or leave the page, which cuts it. That can still
+happen to a control with a `max-width`, with a `min-width`
 wider than the room, or out of the flow, in a table whose stated width is wider than its column,
 beside a label wider than what is left, by the padding and
 border of a control that does not have `box-sizing: border-box`, or where the columns leave the page.
@@ -711,7 +711,8 @@ unless they share an explicit `aria-label`. Set `required`, `readonly`, `checked
 in points, or as a percentage of the containing block. A control with `position: absolute` is left
 out when `opacity: 0`, an offset off the page or a size of a pixel hides it. A checkbox or radio button
 hidden so for a mark that an empty `::before` or `::after` of the next element draws is printed in the
-mark's place, as generated content is set as text. Without them a control has Chromium's
+mark's place, as generated content is set as text. One that passes an edge of the page is cut there, except a
+signature field, which refuses the document. Without dimensions a control has Chromium's
 default size: a text input as wide as its `size` (20 by default) at 8 px a character plus 24 px,
 a textarea as its `cols` and `rows` with room for a scroll bar, a dropdown as its widest
 option, a list box as its widest option and four options (or `size`) of 17 px, a checkbox or

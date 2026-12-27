@@ -1384,19 +1384,7 @@ fn text_style(computed: &Computed, parent: Option<&Computed>, native: &mut Nativ
     }
 
     if changed("text-align") || changed("direction") {
-        // `start` and `end` follow the writing direction, so a block that only changes its
-        // direction changes its alignment too.
-        let rtl = computed.get("direction") == Some("rtl");
-        let align = match computed.get("text-align").unwrap_or("start") {
-            "right" | "-webkit-right" => "right",
-            "end" if !rtl => "right",
-            "start" if rtl => "right",
-            "center" | "-webkit-center" => "center",
-            "justify" => "justify",
-            _ => "left",
-        };
-
-        native.set("textAlign", json!(align));
+        native.set("textAlign", json!(text_align(computed)));
     }
 
     if changed("tab-size")
@@ -3590,6 +3578,11 @@ impl<'a> Context<'a> {
                 ]
                 .into_iter()
                 .collect();
+                match text_align(&self.computed[parent]) {
+                    "center" => style.insert("justifyContent".into(), json!("center")),
+                    "right" => style.insert("justifyContent".into(), json!("flex-end")),
+                    _ => None,
+                };
                 for piece in &mut pieces {
                     align_in_line(piece, on_baselines);
                 }
@@ -7258,6 +7251,20 @@ fn fieldset(
 fn takes_no_room(piece: &Value) -> bool {
     let style = &piece["properties"]["style"];
     piece["type"] == "view" && style["width"] == 0 && style["height"] == 0
+}
+
+/// Where `text-align` sets the lines of a block. `start` and `end` follow the writing direction, so
+/// a block that only changes its direction changes its alignment too.
+fn text_align(computed: &Computed) -> &'static str {
+    let rtl = computed.get("direction") == Some("rtl");
+    match computed.get("text-align").unwrap_or("start") {
+        "right" | "-webkit-right" => "right",
+        "end" if !rtl => "right",
+        "start" if rtl => "right",
+        "center" | "-webkit-center" => "center",
+        "justify" => "justify",
+        _ => "left",
+    }
 }
 
 fn align_in_line(piece: &mut Value, on_baselines: bool) {

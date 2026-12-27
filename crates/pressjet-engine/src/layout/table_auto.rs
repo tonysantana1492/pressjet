@@ -429,8 +429,39 @@ pub(super) fn size_cell(
     style.min_size.width = length(least);
 }
 
-/// The padding and border of a cell across, in points.
-fn edges(cell: &Node) -> f32 {
+/// Gives a cell over several columns of a table with shares the space between them, `gap` each,
+/// which neither its columns nor its shares hold. `fits` is whether the table is no wider than its
+/// columns need: what a row has left is then only that space, for the cells over shares to take.
+pub(super) fn cover_gaps(
+    cell: &Node,
+    columns: &[(f32, f32)],
+    stated: &[Stated],
+    gap: f32,
+    fits: bool,
+    style: &mut taffy::Style,
+) {
+    let (Some((least, most)), Some(first)) = (spanned(cell, columns), cell.shared_column) else {
+        return;
+    };
+    let covered = gap * f32::from(cell.span.saturating_sub(1));
+    if covered <= 0.0 {
+        return;
+    }
+    style.min_size.width = length(least + covered);
+    let first = usize::from(first);
+    if !(first..first + usize::from(cell.span)).all(|column| is_share(stated, column)) {
+        style.flex_basis = length(most + covered);
+    } else if fits && style.flex_grow == 0.0 {
+        style.flex_grow = 1_000_000.0 * covered;
+    }
+}
+
+pub(super) fn has_shares(stated: &[Stated]) -> bool {
+    stated.iter().any(|stated| matches!(stated, Stated::Share(_)))
+}
+
+/// The padding and border of a node across, in points.
+pub(super) fn edges(cell: &Node) -> f32 {
     let points = |length: Length| match length {
         Length::Points(points) => points,
         _ => 0.0,

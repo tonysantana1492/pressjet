@@ -735,6 +735,30 @@ struct JoinedRows<'a> {
 /// nested in their cells, as the width of an inner table follows from its cell's.
 const MAXIMUM_TABLE_PASSES: usize = 8;
 
+/// What a leaf that stands for a table's content asks for (see [`Pass::stand_in`]).
+#[derive(Clone, Copy)]
+struct Content {
+    /// The narrowest and the widest content of the table.
+    least: f32,
+    most: f32,
+    /// The width it takes where it has the room: its widest content, or more for the columns
+    /// with a share of it to hold theirs.
+    filled: f32,
+}
+
+/// The width around a node, for an automatic table in it whose columns have shares of it.
+#[derive(Clone, Copy, PartialEq)]
+enum Room {
+    /// Given by the page or by a stated width: the table widens in it for its shares to hold.
+    Given,
+    /// The same, in an item of a flex row or a grid or in a table's cell. Those are sized by the
+    /// table's content whatever its shares, and the table widens in the room they get.
+    Item,
+    /// That of a float or a positioned box in such an item, which is as wide as the table's
+    /// content: Chromium leaves the shares out of it.
+    Content,
+}
+
 struct Pass<'a> {
     tree: TaffyTree<usize>,
     leaves: Vec<&'a Node>,
@@ -761,7 +785,9 @@ struct Pass<'a> {
     groups: Vec<JoinedRows<'a>>,
     /// The narrowest and widest content of each automatic table with joined rows, which a leaf
     /// in its first group stands for (see [`Self::stand_in`]).
-    contents: Vec<(f32, f32)>,
+    contents: Vec<Content>,
+    /// Where the node being added is, for the shares of an automatic table in it.
+    room: Room,
     /// Whether the pass added a wrapping row, as a line of text and boxes is.
     lines: bool,
     /// Whether the pass placed a float, measured a text beside one, or met a root an earlier
@@ -795,6 +821,14 @@ impl<'a> Pass<'a> {
         NODES_LAID_OUT.with(|laid| laid.set(laid.get() + 1));
         let slot = self.order.len();
         let grid_item = std::mem::take(&mut self.grid_item);
+        let around = self.room;
+        if matches!(node.style.width, Some(Length::Points(_) | Length::Fraction(_))) {
+            self.room = Room::Given;
+        } else if self.room == Room::Item
+            && (node.style.absolute || style.float != taffy::Float::None)
+        {
+            self.room = Room::Content;
+        }
 
         self.order.push(NodeId::new(0));
         if self.table_content
@@ -819,6 +853,8 @@ impl<'a> Pass<'a> {
                 style.size.width = length(0.0);
                 style.min_size.width = length(0.0);
             }
+            // A share of its track that limits it counts as none while the track is sized.
+            style.item_is_replaced = grid_item && node.shrinks_to_fit;
             self.leaves.push(node);
             self.tree.new_leaf_with_context(style, self.leaves.len() - 1)
         } else if let Some(grid) = &node.table_grid {
@@ -843,7 +879,16 @@ impl<'a> Pass<'a> {
             style.grid_template_rows = vec![auto(); grid.rows.len()];
             let mut children = self.grid_children(node, grid)?;
             if let Some((_, _, columns, gap, _)) = joined.as_ref().filter(|_| !self.measures) {
-                children.push(self.stand_in(grid, grid.content(columns, *gap))?);
+                let style = TaffyStyle {
+                    grid_row: line(1),
+                    grid_column: taffy::geometry::Line {
+                        start: line(1),
+                        end: span(grid.column_count()),
+                    },
+                    ..TaffyStyle::default()
+                };
+                let (least, most) = grid.content(columns, *gap);
+                children.push(self.stand_in(style, Content { least, most, filled: most })?);
             }
             let added = self.tree.new_with_children(style, &children);
             if let (Ok(id), Some((grid, table, columns, gap, content))) =
@@ -854,34 +899,63 @@ impl<'a> Pass<'a> {
             added
         } else {
             let laid = laid_out(node, self.windowed);
-            let mut children = Vec::with_capacity(laid.count(node));
+            let mut children = Vec::with_capacity(laid.count(node) + 1);
+            let shares = node.auto_table.as_ref().is_some_and(|table| {
+                let stated = table.stated.get_or_init(|| super::table_auto::stated(node));
+                super::table_auto::has_shares(stated)
+            });
+            let mut content = None;
             if let Some(table) = &node.auto_table
                 && style.size.width == Dimension::auto()
                 && !self.unpinned.is_some_and(|unpinned| std::ptr::eq(unpinned, node))
             {
+                // A grid item's narrowest is its least width, which its track asks for.
+                let least_only = self.min_content && !grid_item;
+                let most = super::table_auto::width(node, table, least_only);
+                // Shares of a width that is being measured mean nothing yet.
+                let filled = if self.measures || self.room == Room::Content {
+                    most
+                } else {
+                    let columns = table.columns.get_or_init(|| super::table_auto::columns(node));
+                    let stated = table.stated.get_or_init(|| super::table_auto::stated(node));
+                    super::table_auto::width_for_shares(columns, stated, most)
+                };
                 if grid_item {
                     let least = super::table_auto::width(node, table, true);
-                    let most = super::table_auto::width(node, table, false);
-                    super::grid::fit_table(&node.style, least, most, &mut style);
+                    super::grid::fit_table(&node.style, least, filled, &mut style);
+                } else if self.measures || !shares || node.style.display == Flow::Grid {
+                    style.size.width = length(most);
                 } else {
-                    let width = super::table_auto::width(node, table, self.min_content);
-                    // Shares of a width that is being measured mean nothing yet.
-                    let width = if self.measures {
-                        width
-                    } else {
-                        let columns =
-                            table.columns.get_or_init(|| super::table_auto::columns(node));
-                        let stated = table.stated.get_or_init(|| super::table_auto::stated(node));
-                        super::table_auto::width_for_shares(columns, stated, width)
+                    // It is as wide as its shares ask in a room that has the width, and as its
+                    // content for a box sized by it: no one width says both, so a leaf in it does.
+                    let least = super::table_auto::width(node, table, true);
+                    let edges =
+                        if node.style.content_box { 0.0 } else { super::table_auto::edges(node) };
+                    let inner = |width: f32| (width - edges).max(0.0);
+                    content = Some(Content {
+                        least: inner(least),
+                        most: inner(most),
+                        filled: inner(filled),
+                    });
+                    // Its rows ask for all their content, which the room around it limits: where
+                    // it is stretched to that room, only its own width is left to limit.
+                    let stretched = style.align_self.is_none_or(|own| own == AlignItems::STRETCH)
+                        && style.float == taffy::Float::None
+                        && !node.style.absolute;
+                    style.max_size.width = match node.style.max_width {
+                        Some(Length::Points(points)) if stretched => length(points.min(filled)),
+                        Some(Length::Points(points)) => length(points),
+                        Some(Length::Fraction(part)) if part < 1.0 => percent(part),
+                        _ if stretched => length(filled),
+                        _ => percent(1.0),
                     };
-                    style.size.width = length(width);
                 }
             }
             // A box no narrower than its content (`minWidth: "auto"`) would take that from the
             // automatic tables in it at the widest content they are given as their width: it is
             // measured instead, with each table at its narrowest, as a browser measures it:
             // once, from all its content, as the table's columns are.
-            if node.has_auto_table
+            if node.measures_least
                 && !self.min_content
                 && style.min_size.width == LengthPercentageAuto::auto()
             {
@@ -907,6 +981,9 @@ impl<'a> Pass<'a> {
             let min_content = self.min_content;
             let measures = self.measures;
             let grid = node.style.display == Flow::Grid;
+            if grid || is_row(&node.style) {
+                self.room = Room::Item;
+            }
             for child in laid.children(node) {
                 // Columns are no row of cells: their content has a pass of its own.
                 let row = child.kind == Kind::View
@@ -914,7 +991,7 @@ impl<'a> Pass<'a> {
                     && child.columns.is_none();
                 children.push(match (&shared, &table) {
                     (Some(widths), _) if row => {
-                        self.add_row(node, child, holds, |cell, style| {
+                        self.add_row(node, child, holds, (0.0, None), |cell, style| {
                             if let Some(width) =
                                 cell.shared_column.and_then(|column| widths.get(column as usize))
                             {
@@ -923,9 +1000,24 @@ impl<'a> Pass<'a> {
                         })?
                     }
                     (_, Some(columns)) if row => {
-                        self.add_row(node, child, holds, |cell, style| {
+                        // The shares are of the row less the space between the columns.
+                        let gap =
+                            if shares && !measures { super::table_auto::gap(child) } else { 0.0 };
+                        let gaps = gap * columns.len().saturating_sub(1) as f32;
+                        // A least width of its own may be more than its columns need.
+                        let (fits, most) = match (content, node.style.min_width) {
+                            (Some(content), None | Some(Length::Auto)) => {
+                                (true, Some(content.filled))
+                            }
+                            (Some(content), Some(Length::Points(least))) => {
+                                (false, Some(content.filled.max(least)))
+                            }
+                            _ => (false, None),
+                        };
+                        self.add_row(node, child, holds, (gaps, most), |cell, style| {
                             let stated = stated.as_deref().unwrap_or_default();
                             super::table_auto::size_cell(cell, columns, stated, measures, style);
+                            super::table_auto::cover_gaps(cell, columns, stated, gap, fits, style);
                             // Measured at its widest, a table is as wide as its columns' widest
                             // content together, as in a browser, however its rows share that
                             // content out: each cell is as wide as its columns' widest, which no
@@ -964,30 +1056,33 @@ impl<'a> Pass<'a> {
                     }
                 });
             }
+            if let Some(content) = content {
+                let mut leaf = TaffyStyle::default();
+                // It is no row: the space between rows is none beside it.
+                if node.style.display == Flow::Flex
+                    && !children.is_empty()
+                    && let Length::Points(gap) = node.style.row_gap
+                {
+                    leaf.margin.top = length(-gap);
+                }
+                children.push(self.stand_in(leaf, content)?);
+            }
 
             self.tree.new_with_children(style, &children)
         }
         .map_err(|_| "Layout failed")?;
+        self.room = around;
 
         self.order[slot] = id;
 
         Ok(id)
     }
 
-    /// A leaf without height over every column of a group of joined rows, as narrow and as wide
-    /// as the content of its whole table. It gives a box around the table the size the table
-    /// asks for: the same on every page, whatever rows the page has, and whatever width the
-    /// tracks have, which only the room the table gets sets.
-    fn stand_in(
-        &mut self,
-        grid: &super::table_grid::Grid,
-        content: (f32, f32),
-    ) -> Result<NodeId, String> {
-        let style = TaffyStyle {
-            grid_row: line(1),
-            grid_column: taffy::geometry::Line { start: line(1), end: span(grid.column_count()) },
-            ..TaffyStyle::default()
-        };
+    /// A leaf of `style`, without height, as narrow and as wide as the content of a table. It
+    /// gives a box around the table the size the table asks for: the same on every page, whatever
+    /// rows the page has, and whatever width the tracks of its joined rows have, which only the
+    /// room the table gets sets.
+    fn stand_in(&mut self, style: TaffyStyle, content: Content) -> Result<NodeId, String> {
         self.contents.push(content);
 
         self.tree
@@ -1083,12 +1178,14 @@ impl<'a> Pass<'a> {
 
     /// A row of a table whose cells `size` sizes from the table's columns: to a shared column's
     /// width, so the column lines up from row to row as a grid track does, or by automatic
-    /// table layout.
+    /// table layout. `gaps`, the space between the columns, is left out of the width a share of
+    /// the row is of, and `most` limits what the row asks for.
     fn add_row(
         &mut self,
         table: &Node,
         row: &'a Node,
         holds: bool,
+        (gaps, most): (f32, Option<f32>),
         size: impl Fn(&Node, &mut TaffyStyle),
     ) -> Result<NodeId, String> {
         let slot = self.order.len();
@@ -1096,14 +1193,40 @@ impl<'a> Pass<'a> {
 
         let mut row_style = taffy_style(&row.style);
         let holds = super::float::apply(&mut row_style, row, Some(table.style.display), holds);
+        if let Some(most) = most.filter(|_| !row.style.content_box) {
+            row_style.max_size.width = length(most);
+        }
         let laid = laid_out(row, self.windowed);
-        let mut children = Vec::with_capacity(laid.count(row));
+        let mut children = Vec::with_capacity(laid.count(row) + 1);
+        // The space goes on the row's padding, and back into it with the margin of an empty item.
+        let reversed = row.style.direction == Direction::RowReverse;
+        let end = if reversed { LEFT } else { RIGHT };
+        let set_aside = match row.style.padding[end] {
+            Length::Points(padding) if gaps > 0.0 && is_row(&row.style) => Some(padding + gaps),
+            _ => None,
+        };
+        if let Some(padding) = set_aside {
+            let sides = &mut row_style.padding;
+            *(if reversed { &mut sides.left } else { &mut sides.right }) = length(padding);
+        }
+        let around = std::mem::replace(&mut self.room, Room::Item);
 
         for cell in laid.children(row) {
             let mut style = taffy_style(&cell.style);
             let inner = super::float::apply(&mut style, cell, Some(row.style.display), holds);
             size(cell, &mut style);
             children.push(self.add(cell, style, inner)?);
+        }
+        self.room = around;
+        if set_aside.is_some()
+            && let Length::Points(gap) = row.style.column_gap
+        {
+            // After the cells and one more space.
+            let mut style = TaffyStyle { flex_shrink: 0.0, ..TaffyStyle::default() };
+            style.size.width = length(0.0);
+            let sides = &mut style.margin;
+            *(if reversed { &mut sides.left } else { &mut sides.right }) = length(-gaps - gap);
+            children.push(self.tree.new_leaf(style).map_err(|_| "Layout failed")?);
         }
 
         let id = self.tree.new_with_children(row_style, &children).map_err(|_| "Layout failed")?;
@@ -1143,16 +1266,24 @@ impl<'a> Pass<'a> {
     }
 }
 
+/// Whether a node lays its children out in one row, as the items of a CSS flex container: a line of
+/// text and boxes wraps.
+fn is_row(style: &Style) -> bool {
+    style.display == Flow::Flex
+        && style.wrap == Wrap::Single
+        && matches!(style.direction, Direction::Row | Direction::RowReverse)
+}
+
 /// The size of a leaf that stands for the `content` of a table (see [`Pass::stand_in`]).
 fn stand_in_size(
-    (least, most): (f32, f32),
+    Content { least, most, filled }: Content,
     known: Size<Option<f32>>,
     available: Size<AvailableSpace>,
 ) -> Size<f32> {
     let width = known.width.unwrap_or(match available.width {
         AvailableSpace::MinContent => least,
         AvailableSpace::MaxContent => most,
-        AvailableSpace::Definite(room) => room.clamp(least, most),
+        AvailableSpace::Definite(room) => room.min(filled).max(least),
     });
 
     Size { width, height: known.height.unwrap_or(0.0) }
@@ -1216,6 +1347,7 @@ fn measure_width(
         table: None,
         groups: Vec::new(),
         contents: Vec::new(),
+        room: Room::Given,
         lines: false,
         floats: false,
     };
@@ -1225,11 +1357,9 @@ fn measure_width(
     // The shares of a table are of the width its content needs; its least width comes after.
     if unpinned.is_some()
         && let Some(table) = &node.auto_table
-        && table
-            .stated
-            .get_or_init(|| super::table_auto::stated(node))
-            .iter()
-            .any(|stated| matches!(stated, super::table_auto::Stated::Share(_)))
+        && super::table_auto::has_shares(
+            table.stated.get_or_init(|| super::table_auto::stated(node)),
+        )
     {
         style.min_size.width = length(0.0);
     }
@@ -1816,6 +1946,7 @@ fn flow_pass(
             table: None,
             groups: Vec::new(),
             contents: Vec::new(),
+            room: Room::Given,
             lines: false,
             floats: false,
         };
@@ -2086,6 +2217,7 @@ fn one_pass(
             table: None,
             groups: Vec::new(),
             contents: Vec::new(),
+            room: Room::Given,
             lines: false,
             floats: false,
         };

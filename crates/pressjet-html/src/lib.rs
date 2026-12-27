@@ -3774,6 +3774,43 @@ mod tests {
     }
 
     #[test]
+    fn a_control_in_the_middle_of_its_line_sits_on_half_the_x_height() {
+        for control in [
+            "<input type=checkbox style='vertical-align:middle'>",
+            "<input type=text style='vertical-align:middle'>",
+            "<select style='vertical-align:middle'><option>A</select>",
+            "<textarea style='vertical-align:middle'></textarea>",
+        ] {
+            let (body, _) = compiled(&format!("<!doctype html><p>Pay {control} now</p>"));
+            let field = &all(&body, &|node| node["type"] == "field")[0]["properties"];
+            assert_eq!(field["inlineMiddle"], true, "{field}");
+            assert_eq!(field["style"]["alignSelf"], "baseline", "{field}");
+        }
+    }
+
+    #[test]
+    fn text_align_places_a_line_that_holds_a_box() {
+        let image = "<img src='data:image/png;base64,YQ==' width=24>";
+        let badge = "<span style='display:inline-block;padding:4px'>PAID</span>";
+        for (align, justify) in [
+            ("center", json!("center")),
+            ("right", json!("flex-end")),
+            ("end", json!("flex-end")),
+            ("left", Value::Null),
+            ("justify", Value::Null),
+        ] {
+            for boxed in [image, badge, "<input type=checkbox>"] {
+                let (body, _) = compiled(&format!(
+                    "<!doctype html><div style='text-align:{align}'><p>Status {boxed}</p></div>"
+                ));
+                let lines = all(&body, &|node| node["properties"]["style"]["flexWrap"] == "wrap");
+                assert_eq!(lines.len(), 1, "{body}");
+                assert_eq!(lines[0]["properties"]["style"]["justifyContent"], justify, "{body}");
+            }
+        }
+    }
+
+    #[test]
     fn the_space_beside_an_inline_block_is_part_of_the_text() {
         // As wide as a space of the text's font, which a margin of a set width is not.
         let (body, _) = compiled(

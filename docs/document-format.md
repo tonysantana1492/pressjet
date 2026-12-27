@@ -43,8 +43,8 @@ the widest content passes a page's content box, every page's content is drawn sm
 same scale, to fit, though never below two thirds of its size. The content is laid out again
 on a content box wider by that scale, so text wraps and pages break as they do in Chromium; the
 page size and margins stay. Fields, links and signing boxes are placed where their nodes are
-drawn. Content still too wide at two thirds is cut at the right edge of the page, and so are its
-fields, except a signature field, which refuses the document there. A fixed view with `pageMargin: true`, as the HTML compiler writes each `@page` margin
+drawn. Content still too wide at two thirds is cut at the right edge of the page. A field that passes any edge is cut
+there too, except a signature field, which refuses the document there. A fixed view with `pageMargin: true`, as the HTML compiler writes each `@page` margin
 box, keeps the page's own geometry and size, as Chromium keeps margin boxes. The HTML compiler
 sets `shrinkToFit`.
 
@@ -460,7 +460,7 @@ HTML compiler sets it.
 
 **Lines of text and boxes.** In a row, `alignSelf: "baseline"` on a text lines it up on the
 baseline of its first line, below its top padding and border; an image or an svg on the baseline
-sits on its bottom. With `inlineMiddle: true`, a text, image or svg on the baseline sits with its
+sits on its bottom. With `inlineMiddle: true`, a text, image, svg or field on the baseline sits with its
 middle half the parent font's x-height above the parent's baseline, as CSS
 `vertical-align: middle` places an inline box. The HTML compiler builds a line of text and
 inline images or inline-blocks this way.
@@ -542,7 +542,8 @@ your fonts cover the text. Check complex scripts and emoji with the fonts and re
   cell's `width: 25%`: the share is of the whole table and holds the cells' padding and
   borders, it wins over a `columnWidth` in the same column, and a column is never less than its
   narrowest content. A view without a `width` is then as wide as its content needs for the
-  shares to hold, up to its room. Shares past 100 in all are cut to it in column order. The
+  shares to hold, up to its room; in an item of a flex row or a grid, or in a table's cell, it
+  does not widen them for its shares. Shares past 100 in all are cut to it in column order. The
   HTML compiler writes `autoTableColumns` for a `table-layout: auto` table whose columns have
   no stated width or widths in points, or percentages in a table without a width, with
   `columnWidth` and `columnShare` for those widths. Without it, rows lay out as ordinary flex
@@ -693,7 +694,12 @@ On each page, positive `tabIndex` values sort widgets before unordered widgets. 
 with explicit tab order use PDF 2.0 annotation-array order. A field with `alignSelf: "baseline"`
 in a row aligned on baselines has its baseline where Chromium puts a control's: a one-line
 field's is its text's, a multiline field's its bottom, a list's 3 CSS pixels (2.25 points) above
-its bottom, and a checkbox's or radio button's its bottom, its bottom margin hanging below.
+its bottom, and a checkbox's or radio button's its bottom, its bottom margin hanging below. With
+`inlineMiddle: true` it sits with its middle half the parent font's x-height above the baseline
+instead, as an image does.
+
+A field that passes an edge of its page is refused. With `shrinkToFit` on the document it is cut
+there, except a `signature`, which still is refused.
 ```json
 {
   "type": "field",

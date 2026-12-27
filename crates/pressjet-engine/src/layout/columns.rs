@@ -559,8 +559,8 @@ fn row(view: &Node, columns: &ColumnsView, children: VecDeque<Node>) -> Node {
         .iter()
         .fold(0, |flags, child| flags | (child.paged_flags & !super::paged::FOOTNOTE_AREA));
     row.has_table_grid = children.iter().any(|child| child.has_table_grid);
-    row.has_auto_table = children.iter().any(|child| child.has_auto_table);
-    row.least_width = row.has_auto_table.then(Rc::default);
+    row.measures_least = children.iter().any(|child| child.measures_least);
+    row.least_width = row.measures_least.then(Rc::default);
     row.numbered = children.iter().any(|child| child.numbered);
     row.children = children;
     row.breaks_inside = breaks_inside(&row);
