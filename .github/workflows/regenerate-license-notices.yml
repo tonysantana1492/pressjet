@@ -1,0 +1,27 @@
+name: Regenerate dependency license notices
+
+on:
+  push:
+    branches: [chore/regenerate-dependabot-license-notices]
+
+permissions:
+  contents: read
+
+jobs:
+  regenerate:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@d5e4d57b030548f435d0befec15ff413a2c60eff # 1.100
+      - run: cargo install cargo-about --locked --version 0.8.4
+      - run: scripts/third-party-licenses.sh
+      - run: scripts/third-party-licenses.sh --check
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: generated-license-notices
+          path: |
+            THIRD-PARTY-LICENSES.txt
+            services/html/THIRD-PARTY-LICENSES.txt
+          retention-days: 3
