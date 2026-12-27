@@ -456,7 +456,9 @@ pub(crate) fn split_named(mut node: Value, inherited: &str) -> Vec<(String, Valu
             }
             // The box is cut between its pages: its first and last edges are on the first and the
             // last of them.
-            if let Some(style) = fragment["properties"]["style"].as_object_mut() {
+            if let Some(style) =
+                fragment.pointer_mut("/properties/style").and_then(Value::as_object_mut)
+            {
                 if index > 0 {
                     remove_edge(style, "Top");
                 }

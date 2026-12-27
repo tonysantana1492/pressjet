@@ -2930,6 +2930,16 @@ mod tests {
             [[Some(9.0), Some(5.0), None], [None, None, None], [None, None, Some(9.0)]],
             "{body}"
         );
+
+        // A block without a style of its own gets none, which the engine would refuse.
+        let (body, _) = compiled(
+            "<!doctype html><style>.wide { page: wide }</style><div style='display:flex'>\
+             <section><p>First</p><p class='wide'>Second</p></section></div>\
+             <section id=s><p>First</p><p class='wide'>Second</p></section>",
+        );
+        assert!(
+            all(&body, &|node| node["properties"].get("style") == Some(&Value::Null)).is_empty()
+        );
     }
 
     #[test]
