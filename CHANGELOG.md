@@ -56,7 +56,8 @@ All notable changes are listed here. The format follows
   browser. A size set as a length, and a list such as `Menlo, monospace`, stay.
 - Place an absolute box with no positioned ancestor against the first page when
   it is set from the bottom or right, or as a percentage, and keep it from
-  growing past the page area. One written inside a line no longer parts it.
+  growing past the page area. One written inside a line no longer parts it, and
+  one written after content is read after it in a tagged PDF.
 - Print the margin, border and padding of a block split between named pages only
   where it starts and ends, and collapse its margins with those of its content.
 - Apply `text-transform` in page margin boxes and in preserved text such as

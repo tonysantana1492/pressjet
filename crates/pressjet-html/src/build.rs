@@ -1712,6 +1712,36 @@ pub fn family_exists(name: &str, families: &[impl AsRef<str>]) -> bool {
     families.iter().any(|family| family.as_ref().eq_ignore_ascii_case(standard))
 }
 
+/// The last element that starts before the first text, image or control in the flow of `body`.
+pub fn last_before_content(elements: &[Element], computed: &[Computed], body: usize) -> usize {
+    let mut last = body;
+    let mut open = vec![elements[body].children.iter()];
+    while let Some(children) = open.last_mut() {
+        match children.next() {
+            None => {
+                open.pop();
+            }
+            Some(Child::Text(text)) if text.trim().is_empty() => {}
+            Some(Child::Text(_)) => return last,
+            Some(&Child::Element(index)) => {
+                last = index;
+                let (element, style) = (&elements[index], &computed[index]);
+                let flows = style.display() != "none"
+                    && style
+                        .get("position")
+                        .is_none_or(|value| matches!(value, "static" | "relative" | "sticky"));
+                if flows && (element.is_image() || field_kind(element).is_some()) {
+                    return last;
+                }
+                if flows {
+                    open.push(element.children.iter());
+                }
+            }
+        }
+    }
+    usize::MAX
+}
+
 /// Where a box goes on the first page.
 struct Anchor {
     /// Its native insets.
@@ -1771,7 +1801,11 @@ pub struct Context<'a> {
     pub initial_page_margins: [f32; 4],
     /// The width and height inside the margins of the first page.
     pub initial_page_area: [f32; 2],
-    pub initial_positioned: Vec<Value>,
+    /// The boxes placed on the first page: those written before the content of the body, and the
+    /// others. They are on either side of it, so that they are read, and painted, in order.
+    pub initial_positioned: [Vec<Value>; 2],
+    /// See [`last_before_content`].
+    pub last_before_content: usize,
     pub static_forms: bool,
     pub smart_pagination: bool,
     pub missing: &'a str,
@@ -3058,7 +3092,8 @@ impl<'a> Context<'a> {
             });
             value = node("view", Map::from_iter([("style".into(), style)]), vec![value]);
         }
-        self.initial_positioned.push(value);
+        let after = usize::from(index > self.last_before_content);
+        self.initial_positioned[after].push(value);
     }
 
     /// Gives a box that is taken out of the ancestors in `between`, nearest first, what they give

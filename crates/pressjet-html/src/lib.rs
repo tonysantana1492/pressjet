@@ -1190,7 +1190,9 @@ fn compile_within(
             page.width - page.margins[1] - page.margins[3],
             page.height - page.margins[0] - page.margins[2],
         ],
-        initial_positioned: Vec::new(),
+        initial_positioned: Default::default(),
+        last_before_content: body
+            .map_or(usize::MAX, |body| build::last_before_content(&elements, &computed, body)),
         labels: build::field_labels(&elements),
         radios: build::radio_options(&elements),
         static_forms,
@@ -1347,10 +1349,13 @@ fn compile_within(
             children.push(paged::footnote_area(&eligible, root_size));
         }
         if index == 0 {
-            children.append(&mut context.initial_positioned);
+            children.append(&mut context.initial_positioned[0]);
         }
         if let Some(body) = body {
             children.push(body);
+        }
+        if index == 0 {
+            children.append(&mut context.initial_positioned[1]);
         }
 
         let mut style = Map::from_iter([
@@ -4402,9 +4407,9 @@ mod tests {
         );
         let page = &body["layout"]["children"][0]["children"];
         assert_eq!(page.as_array().unwrap().len(), 2);
-        assert_eq!(page[0]["children"], json!(["Overlay"]));
-        assert_eq!(page[0]["properties"]["style"]["top"], json!(28.0));
-        assert_eq!(page[0]["properties"]["style"]["left"], json!(26.0));
+        assert_eq!(page[1]["children"], json!(["Overlay"]));
+        assert_eq!(page[1]["properties"]["style"]["top"], json!(28.0));
+        assert_eq!(page[1]["properties"]["style"]["left"], json!(26.0));
         let breaks = all(&body, &|node| node["properties"]["break"] == true);
         assert_eq!(breaks.len(), 1);
         assert_eq!(breaks[0]["children"], json!([]));
@@ -8241,7 +8246,7 @@ mod tests {
             find(page, &mut found, &|node| node["type"] == "text");
             found.iter().filter_map(|node| node["children"][0].as_str()).collect::<String>()
         };
-        assert_eq!(sheets.iter().map(texts).collect::<Vec<_>>(), ["XSbF", "TF"], "{body}");
+        assert_eq!(sheets.iter().map(texts).collect::<Vec<_>>(), ["SbFX", "TF"], "{body}");
         // A form field is in the document once, and a name in such a box starts no page.
         let (body, _) = compiled(&html.replace(">F<", "><input name=f><b style='page:w'>F</b><"));
         assert_eq!(all(&body, &|node| node["type"] == "field").len(), 1, "{body}");
@@ -8553,6 +8558,25 @@ mod tests {
         assert_eq!(field["height"], 15.75, "{field}");
     }
 
+    /// The order of the page's nodes is the reading order of a tagged PDF.
+    #[test]
+    fn a_box_placed_on_the_first_page_is_read_where_it_is_written() {
+        let order = |html: &str| {
+            let (body, _) = compiled(&format!("<!doctype html><body>{html}"));
+            all(&body, &|node| node["type"] == "text" && node["children"][0].is_string())
+                .iter()
+                .map(|node| node["children"][0].as_str().unwrap().trim().to_owned())
+                .collect::<Vec<_>>()
+        };
+        let boxed = |text: &str, side: &str| {
+            format!("<div style='position:absolute; {side}:0; left:0'>{text}</div>")
+        };
+        let (logo, foot) = (boxed("Logo", "top"), boxed("Foot", "bottom"));
+        assert_eq!(order(&format!("{logo}<h1>One</h1>{foot}")), ["Logo", "One", "Foot"]);
+        assert_eq!(order(&format!("<div>{foot}{logo}<h1>One</h1></div>")), ["Foot", "Logo", "One"]);
+        assert_eq!(order(&format!("<div>One{logo}</div>{foot}")), ["One", "Logo", "Foot"]);
+    }
+
     /// Text is written as its own element asks, not as the block it is in, and preserved text too.
     #[test]
     fn the_text_transform_is_that_of_the_nearest_element() {
@@ -8577,7 +8601,7 @@ mod tests {
                 .clone()
         };
         let foot = page("<p>one <b style='position:absolute; bottom:10%; right:5pt'>X</b> two</p>");
-        let frame = &foot["children"][0];
+        let frame = &foot["children"][1];
         assert_eq!(
             frame["properties"]["style"],
             json!({ "position": "absolute", "top": 30.0, "left": 30.0, "width": 390.0, "height": 240.0 }),
@@ -8586,11 +8610,11 @@ mod tests {
         let style = &frame["children"][0]["properties"]["style"];
         assert_eq!((&style["bottom"], &style["right"]), (&json!(24.0), &json!(5.0)), "{foot}");
         assert_eq!(style["maxWidth"], 385.0, "{foot}");
-        assert_eq!(foot["children"][1]["children"].as_array().map(Vec::len), Some(1), "{foot}");
+        assert_eq!(foot["children"][0]["children"].as_array().map(Vec::len), Some(1), "{foot}");
 
         // From the top left it needs no frame, but stops at the edge of the page area too.
         let head = page("<p>one</p><div style='position:absolute; top:5pt; left:40pt'>X</div>");
-        let style = &head["children"][0]["properties"]["style"];
+        let style = &head["children"][1]["properties"]["style"];
         assert_eq!((&style["top"], &style["left"]), (&json!(35.0), &json!(70.0)), "{head}");
         assert_eq!(style["maxWidth"], 350.0, "{head}");
     }
