@@ -1,6 +1,6 @@
 FROM ghcr.io/tonysantana1492/pressjet:0.2.4@sha256:016f500832c1d3e18a8e72a160dcf7c07a1cf08e12f841af0109838ec84d6c62 AS pressjet
 
-FROM debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0
+FROM debian:trixie-slim@sha256:faa19aad47c2bab02ff384beff2e98af8a452d6a089015a639b502e123d48979
 RUN mkdir -p /etc/postgresql-common/createcluster.d \
     && printf 'create_main_cluster = false\n' > /etc/postgresql-common/createcluster.d/demo.conf \
     && apt-get update \
