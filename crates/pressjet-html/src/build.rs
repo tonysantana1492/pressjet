@@ -1524,20 +1524,32 @@ fn text_style(computed: &Computed, parent: Option<&Computed>, native: &mut Nativ
 
 /// `text` as a value of `text-transform` writes it.
 pub fn transform(value: Option<&str>, text: &str) -> String {
+    transform_in(value, text, &mut true)
+}
+
+/// Keep word boundaries across adjacent inline elements, even when their styles differ.
+fn transform_in(value: Option<&str>, text: &str, word_start: &mut bool) -> String {
+    let mut capitalized = String::new();
+    for character in text.chars() {
+        if value == Some("capitalize") {
+            if *word_start && character.is_alphabetic() {
+                capitalized.extend(character.to_uppercase());
+            } else {
+                capitalized.push(character);
+            }
+        }
+        if character.is_whitespace() || character == '-' {
+            *word_start = true;
+        } else if character.is_alphanumeric() {
+            *word_start = false;
+        }
+    }
     match value {
         Some("uppercase") => text.to_uppercase(),
         Some("lowercase") => text.to_lowercase(),
-        Some("capitalize") => text.split(' ').map(capitalize).collect::<Vec<_>>().join(" "),
+        Some("capitalize") => capitalized,
         _ => text.to_owned(),
     }
-}
-
-fn capitalize(word: &str) -> String {
-    let mut characters = word.chars();
-
-    characters.next().map_or_else(String::new, |first| {
-        first.to_ascii_uppercase().to_string() + characters.as_str()
-    })
 }
 
 /// A CSS font-family list as the native list, quotes removed.
@@ -2737,7 +2749,7 @@ impl<'a> Context<'a> {
                     run.push(Inline::Target(id.to_owned(), text, style.map(str::to_owned)))
                 }
                 Part::Text(text) => {
-                    run.push(Inline::Text(self.unhyphenated(index, self.transform(index, text))))
+                    run.push(Inline::Text(self.unhyphenated(index, text.to_owned())))
                 }
                 Part::Element(child) => {
                     if self.notes.contains_key(&child) {
@@ -3086,10 +3098,16 @@ impl<'a> Context<'a> {
         if framed {
             let [width, height] = self.initial_page_area;
             let [top, .., left] = self.initial_page_margins;
-            let style = json!({
+            let mut style = json!({
                 "position": "absolute", "top": round(top), "left": round(left),
                 "width": round(width), "height": round(height),
             });
+            if let Some(child_style) =
+                value.pointer_mut("/properties/style").and_then(Value::as_object_mut)
+                && let Some(layer) = child_style.shift_remove("zIndex")
+            {
+                style["zIndex"] = layer;
+            }
             value = node("view", Map::from_iter([("style".into(), style)]), vec![value]);
         }
         let after = usize::from(index > self.last_before_content);
@@ -3372,7 +3390,7 @@ impl<'a> Context<'a> {
         let span = self.inline_in(index);
         self.in_note = false;
         let children = std::iter::once(json!(marker))
-            .chain(self.inline_value(span, false, &mut true))
+            .chain(self.inline_value(span, false, &mut true, index, &mut true))
             .collect();
         let mut props = with_style(style);
         props.insert("role".into(), json!("note"));
@@ -3499,7 +3517,7 @@ impl<'a> Context<'a> {
                     children.push(Inline::Target(id.to_owned(), text, style.map(str::to_owned)))
                 }
                 Part::Text(text) => children
-                    .push(Inline::Text(self.unhyphenated(index, self.transform(index, text)))),
+                    .push(Inline::Text(self.unhyphenated(index, text.to_owned()))),
                 Part::Element(child) if self.elements[child].name == "br" => {
                     children.push(Inline::Break)
                 }
@@ -3824,9 +3842,12 @@ impl<'a> Context<'a> {
         let mut children = Vec::new();
         let mut last_space = true;
         let items = std::mem::take(run);
+        let mut word_start = true;
 
         for item in items {
-            if let Some(value) = self.inline_value(item, preserve, &mut last_space) {
+            if let Some(value) =
+                self.inline_value(item, preserve, &mut last_space, parent, &mut word_start)
+            {
                 children.push(value);
             }
         }
@@ -3909,8 +3930,10 @@ impl<'a> Context<'a> {
         item: Inline,
         preserve: bool,
         last_space: &mut bool,
+        source: usize,
+        word_start: &mut bool,
     ) -> Option<Value> {
-        grow_stack(|| self.inline_value_in(item, preserve, last_space))
+        grow_stack(|| self.inline_value_in(item, preserve, last_space, source, word_start))
     }
 
     fn inline_value_in(
@@ -3918,6 +3941,8 @@ impl<'a> Context<'a> {
         item: Inline,
         preserve: bool,
         last_space: &mut bool,
+        source: usize,
+        word_start: &mut bool,
     ) -> Option<Value> {
         match item {
             Inline::Image(image) => Some(image),
@@ -3955,10 +3980,13 @@ impl<'a> Context<'a> {
             Inline::Gap(_) | Inline::Positioned(..) => None,
             Inline::Break => {
                 *last_space = true;
+                *word_start = true;
 
                 Some(json!("\n"))
             }
             Inline::Text(text) => {
+                let text =
+                    transform_in(self.computed[source].get("text-transform"), &text, word_start);
                 let text = if preserve { text } else { collapse(&text, last_space) };
 
                 (!text.is_empty()).then_some(Value::String(text))
@@ -3966,7 +3994,7 @@ impl<'a> Context<'a> {
             Inline::Span { style, href, lang, children: items, source } => {
                 let children: Vec<Value> = items
                     .into_iter()
-                    .filter_map(|item| self.inline_value(item, preserve, last_space))
+                    .filter_map(|item| self.inline_value(item, preserve, last_space, source, word_start))
                     .collect();
 
                 if children.is_empty() {

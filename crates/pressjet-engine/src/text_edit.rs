@@ -30,6 +30,8 @@ use substitute::Substitutes;
 const MAX_EDITS: usize = 256;
 const MAX_FIND: usize = 2_000;
 const MAX_REPLACE: usize = 10_000;
+/// Limit cumulative expanded replacement text before allocating copies or glyphs.
+const MAX_EDIT_EXPANSION_BYTES: usize = 1 << 20;
 /// The widest margin a page is taken to have, in points, where its text does not show one.
 const MARGIN: f64 = 36.0;
 
@@ -278,13 +280,20 @@ fn change_page(
     edit: &Edit,
     substitute: bool,
     substitutes: &mut Substitutes,
+    remaining: &mut usize,
 ) -> Result<(), String> {
     let geometry = shown(document, page);
     let (stored, stale) = {
         let scene = read_page(document, page)?;
         let found = blocks::find(&scene, (geometry.left, geometry.right));
         let mut changes = Vec::new();
-        for (number, ranges) in matches(&scene, &found, &geometry, edit)? {
+        let matching = matches(&scene, &found, &geometry, edit)?;
+        let count = matching.values().map(Vec::len).sum::<usize>();
+        let bytes = count
+            .checked_mul(edit.replace.len())
+            .ok_or("Text edit expansion budget exceeded")?;
+        *remaining = remaining.checked_sub(bytes).ok_or("Text edit expansion budget exceeded")?;
+        for (number, ranges) in matching {
             let block = &found.blocks[number];
             let around = surroundings(&scene, &found, &geometry, number);
             let mut flow = Flow {
@@ -343,11 +352,12 @@ pub fn edit_text(
         return Err("Text edits require unsigned PDFs".into());
     }
     let mut substitutes = Substitutes::new(&document);
+    let mut remaining = MAX_EDIT_EXPANSION_BYTES.min(limits.maximum_response_bytes);
     for (index, edit) in edits.iter().enumerate() {
         let page = pages.get(&edit.page).ok_or_else(|| {
             format!("Invalid edit: the PDF has no page {} at /edits/{index}/page", edit.page)
         })?;
-        change_page(&mut document, *page, edit, substitute, &mut substitutes)
+        change_page(&mut document, *page, edit, substitute, &mut substitutes, &mut remaining)
             .map_err(|reason| format!("{reason} at /edits/{index}"))?;
     }
 

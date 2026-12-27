@@ -126,6 +126,38 @@ impl<'a> Lexer<'a> {
         }
     }
 
+    /// Byte ranges of the specified entries in a BDC operator's inline property dictionary.
+    pub(super) fn dictionary_entry_ranges(
+        &mut self,
+        wanted: &[u8],
+    ) -> Result<Vec<Range<usize>>, Unreadable> {
+        if !matches!(self.token(0)?, Token::Operand(Operand::Name(_))) {
+            return Err(Unreadable);
+        }
+        self.skip_space();
+        if self.peek(0) != Some(b'<') || self.peek(1) != Some(b'<') {
+            return Err(Unreadable);
+        }
+        self.at += 2;
+        let mut ranges = Vec::new();
+        loop {
+            self.skip_space();
+            let start = self.at;
+            match self.token(1)? {
+                Token::CloseDictionary => return Ok(ranges),
+                Token::Operand(Operand::Name(key)) => {
+                    if !matches!(self.token(1)?, Token::Operand(_)) {
+                        return Err(Unreadable);
+                    }
+                    if key == wanted {
+                        ranges.push(start..self.at);
+                    }
+                }
+                _ => return Err(Unreadable),
+            }
+        }
+    }
+
     fn peek(&self, ahead: usize) -> Option<u8> {
         self.data.get(self.at + ahead).copied()
     }

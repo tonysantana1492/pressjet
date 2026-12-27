@@ -287,13 +287,11 @@ pub(super) fn rewrite(
         if let Some(id) = mark.id {
             stale.insert((mark.stream, id));
         }
-        if mark.replaces_text {
-            let tag = escaped(&mark.tag);
-            let text = match mark.id {
-                Some(id) => format!("/{tag} <</MCID {id}>> BDC"),
-                None => format!("/{tag} BMC"),
-            };
-            edits.entry(mark.stream).or_default().push((mark.range.clone(), text));
+        if mark.shared_actual_text {
+            return Err("This text uses a shared ActualText property dictionary".into());
+        }
+        for range in &mark.actual_text {
+            edits.entry(mark.stream).or_default().push((range.clone(), String::new()));
         }
     }
 
