@@ -4586,6 +4586,98 @@ mod tests {
         assert!(text_with(&body, "Alone.")["properties"]["style"].get("clear").is_none());
     }
 
+    #[test]
+    fn a_line_break_that_clears_parts_the_text_below_the_floats() {
+        let float = "<div style='float:left; width:40pt; height:40pt'></div>";
+        for (written, side) in [
+            ("<br clear=all>", "both"),
+            ("<br clear='ALL'>", "both"),
+            ("<br clear=both>", "both"),
+            ("<br clear=left>", "left"),
+            ("<br clear=right>", "right"),
+            ("<br style='clear:both'>", "both"),
+            // The author's style wins over the attribute.
+            ("<br clear=all style='clear:left'>", "left"),
+        ] {
+            let (body, codes) = compiled(&format!("{float}Beside.{written}Below."));
+            let cleared = all(&body, &|node| node["properties"]["style"]["clear"] == side);
+            assert_eq!(cleared.len(), 1, "{written}: {body}");
+            assert_eq!(text_with(&body, "Beside.")["children"], json!(["Beside."]), "{written}");
+            assert_eq!(text_with(&body, "Below.")["children"], json!(["Below."]), "{written}");
+            assert!(codes.is_empty(), "{written}: {codes:?}");
+        }
+        // An ordinary one, and any in a document without floats, breaks the line and no more.
+        for html in [
+            format!("{float}Beside.<br clear=none>Below."),
+            "Beside.<br clear=all>Below.".to_owned(),
+        ] {
+            let (body, _) = compiled(&html);
+            assert_eq!(
+                text_with(&body, "Beside.")["children"],
+                json!(["Beside.", "\n", "Below."]),
+                "{html}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_row_and_its_cells_are_at_least_as_tall_as_they_state() {
+        let (body, _) = compiled(
+            "<!doctype html><style>td{padding:0}</style><table><tr height=40>\
+             <td height=80>A</td><td style='height:20pt;min-height:30pt'>B</td><td>C</td></tr>\
+             </table>",
+        );
+        let row = &all(&body, &|node| node["properties"]["role"] == "row")[0]["properties"];
+        assert_eq!(row["style"]["minHeight"], json!(30.0), "{row}");
+        assert!(row["style"].get("height").is_none(), "{row}");
+        let cells = all(&body, &|node| node["properties"]["role"] == "cell");
+        for (cell, least) in cells.iter().zip([json!(60.0), json!(30.0), Value::Null]) {
+            let style = &cell["properties"]["style"];
+            assert_eq!(style["minHeight"], least, "{cell}");
+            assert!(style.get("height").is_none(), "{cell}");
+        }
+    }
+
+    #[test]
+    fn a_line_with_a_box_goes_on_and_only_the_first_is_indented() {
+        let (body, _) = compiled(
+            "<p style='text-indent:30pt'><input type=checkbox> one<br><input type=checkbox> two\
+             </p><p style='direction:rtl'><input type=checkbox> three</p>",
+        );
+        let lines = all(&body, &|node| node["children"][0]["type"] == "field");
+        assert_eq!(lines.len(), 3, "{body}");
+        let margin = |line: &Value| {
+            line["children"][0]["properties"]["style"]["marginLeft"].as_f64().expect("a margin")
+        };
+        assert!((margin(lines[0]) - margin(lines[1]) - 30.0).abs() < 0.01, "{body}");
+        for line in &lines[..2] {
+            assert_eq!(line["properties"]["continueText"], true, "{line}");
+            assert_eq!(line["children"][1]["properties"]["style"]["textIndent"], 0, "{line}");
+        }
+        // A line from right to left keeps its boxes and texts apart, as it did.
+        assert!(lines[2]["properties"].get("continueText").is_none(), "{body}");
+    }
+
+    #[test]
+    fn calculations_are_worked_out_in_flex_gaps_and_text() {
+        let (body, codes) = compiled(
+            "<!doctype html><body style='font-size:10pt'>\
+             <div style='display:flex;gap:calc(1em + 2pt)'>\
+             <div style='flex:0 0 calc(20pt + 1em)'>a</div><div>b</div></div>\
+             <p style='font-size:calc(1em + 4pt);line-height:calc(1em + 6pt)'>sized</p>\
+             <p style='font-size:clamp(8pt, 3em, 20pt)'>clamped</p>\
+             <p style='font-size:min(30pt, 150%)'>least</p>",
+        );
+        let row = &all(&body, &|node| node["properties"]["style"]["flexDirection"] == "row")[0];
+        assert_eq!(row["properties"]["style"]["gap"], json!("12 12"), "{row}");
+        assert!(row["children"][0].to_string().contains("30"), "{row}");
+        let style = |label: &str| text_with(&body, label)["properties"]["style"].clone();
+        assert_eq!(style("sized")["fontSize"], json!(14.0));
+        assert_eq!(style("clamped")["fontSize"], json!(20.0));
+        assert_eq!(style("least")["fontSize"], json!(15.0));
+        assert!(codes.is_empty(), "{codes:?}");
+    }
+
     /// A clearfix ends its box below the floats of the side its `::after` clears, as written.
     #[test]
     fn a_clearfix_clears_the_side_it_declares() {
@@ -8313,6 +8405,37 @@ mod tests {
         );
         assert_eq!((&of("X")["lang"], &of("Y")["lang"]), (&json!("es"), &json!("fr")));
         assert!(of("Z")["style"].get("opacity").is_none() && of("Z").get("lang").is_none());
+    }
+
+    /// A box placed on the first page is out of its ancestors, and keeps what it inherits there.
+    #[test]
+    fn a_box_placed_on_the_first_page_keeps_the_text_style_around_it() {
+        let (body, _) = compiled(
+            "<!doctype html><style>body{font-family:Arial;font-size:10pt;color:red}
+             section{font-weight:bold;opacity:.5}</style><body><section lang=es>
+             <div style='position:absolute;top:0;left:0'>Text</div>
+             <div style='position:absolute;top:0;left:0;color:blue;opacity:.5'><p>Block</p></div>
+             <input type=checkbox style='position:absolute;top:0;left:0'>
+             </section><p>Flow</p>",
+        );
+        let children = body["layout"]["children"][0]["children"].as_array().expect("children");
+        let boxes: Vec<&Value> = children
+            .iter()
+            .filter(|child| child["properties"]["style"]["position"] == "absolute")
+            .collect();
+        assert_eq!(boxes.len(), 3, "{body}");
+        for (at, (color, opacity)) in [("red", 0.5), ("blue", 0.25)].into_iter().enumerate() {
+            let properties = &boxes[at]["properties"];
+            let style = &properties["style"];
+            assert_eq!(style["fontFamily"], "Arial", "{properties}");
+            assert_eq!(style["fontSize"], 10.0, "{properties}");
+            assert_eq!(style["fontWeight"], 700, "{properties}");
+            assert_eq!(style["color"], color, "{properties}");
+            assert_eq!(style["opacity"], opacity, "{properties}");
+            assert_eq!(properties["lang"], "es", "{properties}");
+        }
+        assert_eq!(boxes[2]["type"], "field", "{body}");
+        assert_eq!(boxes[2]["properties"]["style"]["opacity"], 0.5, "{body}");
     }
 
     /// A body out of the flow leaves the columns of the root empty: it is placed against the

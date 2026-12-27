@@ -1102,6 +1102,8 @@ fn font_components(mut rest: &str) -> Option<[&str; 5]> {
         if !value.eq_ignore_ascii_case("normal")
             && !value.parse::<f32>().is_ok_and(|number| number.is_finite() && number >= 0.0)
             && !nonnegative_font_length(value)
+            && !(crate::calc::is_calculation(value)
+                && crate::calc::text_value("line-height", value, 12.0, 12.0).is_some())
         {
             return None;
         }
@@ -1120,14 +1122,24 @@ fn font_components(mut rest: &str) -> Option<[&str; 5]> {
 }
 
 fn font_token<'a>(rest: &mut &'a str) -> &'a str {
-    let end = rest.find(|c: char| c.is_ascii_whitespace() || c == '/').unwrap_or(rest.len());
+    let mut depth = 0_usize;
+    let ends = |c: char| {
+        match c {
+            '(' => depth += 1,
+            ')' => depth = depth.saturating_sub(1),
+            _ => {}
+        }
+        depth == 0 && (c.is_ascii_whitespace() || c == '/')
+    };
+    let end = rest.find(ends).unwrap_or(rest.len());
     let token = &rest[..end];
     *rest = rest[end..].trim_start();
     token
 }
 
 fn nonnegative_font_length(value: &str) -> bool {
-    matches!(length(value, 12.0, 12.0),
+    crate::calc::is_calculation(value) && crate::calc::font_size(value, 12.0, 12.0).is_some()
+        || matches!(length(value, 12.0, 12.0),
         Some(Length::Points(points) | Length::Percent(points)) if points.is_finite() && points >= 0.0)
 }
 
@@ -1228,7 +1240,9 @@ pub fn is_border_style(value: &str) -> bool {
 }
 
 fn is_length(value: &str) -> bool {
-    value.starts_with(|c: char| c.is_ascii_digit() || c == '.' || c == '-') || value == "auto"
+    value.starts_with(|c: char| c.is_ascii_digit() || c == '.' || c == '-')
+        || value == "auto"
+        || crate::calc::is_calculation(value)
 }
 
 /// The marker text of a list item, for a `list-style-type` and the item's number.
@@ -1776,6 +1790,10 @@ mod tests {
         let values: Vec<&str> = longs.iter().map(|(_, value)| value.as_str()).collect();
         assert_eq!(values, ["italic", "525.5", "12pt", "150%", "\"Archivo\", sans-serif"]);
 
+        let longs = expand("font", "calc(1em + 2pt)/max(1em, 14pt) Arial");
+        let values: Vec<&str> = longs.iter().map(|(_, value)| value.as_str()).collect();
+        assert_eq!(values, ["normal", "normal", "calc(1em + 2pt)", "max(1em, 14pt)", "Arial"]);
+
         for shorthand in [
             "italic",
             "italic 12pt",
@@ -1786,6 +1804,9 @@ mod tests {
             "12pt \"unclosed",
             "italic oblique 12pt Arial",
             "1200 12pt Arial",
+            "-12pt Arial",
+            "calc(12pt + ) Arial",
+            "12pt / calc(1 + 1pt) Arial",
         ] {
             assert!(expand("font", shorthand).is_empty(), "{shorthand}");
         }

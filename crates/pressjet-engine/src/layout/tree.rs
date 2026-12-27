@@ -612,6 +612,7 @@ pub(crate) fn properties_of(kind: &str) -> Option<&'static [&'static str]> {
             "columnWidth",
             "columnShare",
             "autoTableColumns",
+            "continueText",
             "repeatAtFoot",
             "columns",
             "pageMargin",
@@ -924,6 +925,21 @@ pub struct Node {
     /// Whether this node or a descendant is an automatic table, or an image a share of its box
     /// limits: its narrowest content is then measured, as Taffy would take their full width.
     pub(super) measures_least: bool,
+    /// Set on a line of text and boxes whose text goes on from the box before it (its
+    /// `continueText`; see [`super::adjust`]).
+    pub(super) continues_text: bool,
+    /// Whether the layout may lay this node out again for a line in it, or for a box in it as wide
+    /// as an image that a share of the box limits.
+    pub(super) adjusts: bool,
+    /// Whether a descendant is an image limited by a share of its box.
+    pub(super) holds_limited: bool,
+    /// Set by the layout on a text that starts on the line of the item before it.
+    pub(super) follows: Option<super::adjust::Follows>,
+    /// How far the alignment of a line moves its first item, when a text of the line follows it.
+    pub(super) nudge: f32,
+    /// Set by the layout on a box as wide as its content: the room around it, which it is no
+    /// wider than.
+    pub(super) widest: Option<f32>,
     /// Whether the block formatting context this node's content is in holds a float through it:
     /// a child is a float placed in block flow, or a child taking part in the same context holds
     /// one (see [`super::float`]).
@@ -999,6 +1015,11 @@ impl Node {
 
     /// How far the first line moves in at this width: a length, or a share of the width.
     pub fn text_indent(&self, width: f32) -> f32 {
+        self.follows.map_or_else(|| self.own_indent(width), |follows| follows.indent)
+    }
+
+    /// The same, wherever the text starts on its line.
+    pub(super) fn own_indent(&self, width: f32) -> f32 {
         match self.style.text_indent {
             Some(Length::Points(points)) => points,
             Some(Length::Fraction(fraction)) if width.is_finite() => fraction * width,
@@ -2122,6 +2143,13 @@ impl<'a> Builder<'a> {
                 return Err(self.at("repeatAtFoot is true or false", "/properties/repeatAtFoot"));
             }
         };
+        let continues_text = match properties.get("continueText") {
+            None => false,
+            Some(Value::Bool(continues)) => *continues,
+            Some(_) => {
+                return Err(self.at("continueText is true or false", "/properties/continueText"));
+            }
+        };
         let auto_table = match properties.get("autoTableColumns") {
             None | Some(Value::Bool(false)) => None,
             Some(Value::Bool(true)) => Some(Rc::default()),
@@ -2225,6 +2253,12 @@ impl<'a> Builder<'a> {
                 }
             },
             measures_least: auto_table.is_some(),
+            continues_text,
+            adjusts: continues_text,
+            holds_limited: false,
+            follows: None,
+            nudge: 0.0,
+            widest: None,
             flex_floor: None,
             flex_lift: 0.0,
             inline_middle: None,
@@ -2542,6 +2576,8 @@ impl<'a> Builder<'a> {
                     node.has_table_grid |= child.has_table_grid;
                     node.holds_columns |= child.holds_columns && !child.is_fixed();
                     node.measures_least |= child.measures_least || child.shrinks_to_fit;
+                    node.adjusts |= super::adjust::asks(&child, &node);
+                    node.holds_limited |= child.holds_limited || child.shrinks_to_fit;
                     // A float never splits across pages, as a `wrap: false` box does not.
                     if super::float::is_placed(&child.style, node.style.display) {
                         child.wrap = false;

@@ -543,7 +543,11 @@ fn visit(
             });
         }
 
-        if child.kind == Kind::Text && (!child.lines_kept || child.resume.is_some()) {
+        // The bands of a text that goes on from a box beside it are not of floats.
+        if child.kind == Kind::Text
+            && child.follows.is_none()
+            && (!child.lines_kept || child.resume.is_some())
+        {
             let in_flow = child.style.float == Float::None && !child.style.absolute;
             let mut found = no_bands();
             if holds && in_flow && parent.is_block() && !floats.is_empty() {

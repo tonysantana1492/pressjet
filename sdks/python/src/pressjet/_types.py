@@ -472,6 +472,10 @@ class ViewProperties(BlockProperties, total=False):
     autoTableColumns: bool
     """Sizes the columns of this view's rows by their narrowest and widest content, as
     Chromium's automatic table layout does."""
+    continueText: bool
+    """On a wrapping row of text and boxes, starts a text that does not fit beside the item
+    before it in the room left on that line, its other lines at the row's edge, as CSS inline
+    layout does."""
     repeatAtFoot: bool
     """Repeats this view, written after its parent's content (a table's footer row), under the
     part of the parent on every page, leaving room for it at each page break. Implies ``fixed``."""

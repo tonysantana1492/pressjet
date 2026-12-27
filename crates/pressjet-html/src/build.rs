@@ -8,6 +8,7 @@ use std::rc::Rc;
 
 use serde_json::{Map, Value, json};
 
+use crate::calc;
 use crate::columns::{self, Break, Container, Place, Position};
 use crate::css::{
     self, Declared, Length, PROPERTY_COST, StyleBudget, Variables, list_marker, tokens,
@@ -293,6 +294,7 @@ pub fn compute(
                     | "border"
                     | "cellspacing"
                     | "cellpadding"
+                    | "clear"
             )
         })
     });
@@ -528,6 +530,9 @@ pub fn compute(
         let font_size = match values.get("font-size").map(String::as_str) {
             Some("smaller") => parent_size / 1.2,
             Some("larger") => parent_size * 1.2,
+            Some(size) if calc::is_calculation(size) => {
+                calc::font_size(size, parent_size, root_size).unwrap_or(parent_size)
+            }
             Some(size) => css::keyword_size(size).unwrap_or_else(|| {
                 match css::length(size, parent_size, root_size) {
                     Some(Length::Points(points)) => points,
@@ -537,6 +542,25 @@ pub fn compute(
             }),
             None => parent_size,
         };
+
+        for name in calc::TEXT {
+            let Some(value) = values.get(name).filter(|value| calc::is_calculation(value)) else {
+                continue;
+            };
+            match calc::text_value(name, value, font_size, root_size) {
+                Some(written) => {
+                    budget.charge(cost(name, &written));
+                    values.insert(name.to_owned(), written);
+                }
+                None => {
+                    let declaration = format!("{name}: {}", calc::shorten(value));
+                    if !ignored_values.contains(&declaration) {
+                        ignored_values.push(declaration);
+                    }
+                    values.remove(name);
+                }
+            }
+        }
 
         if paint {
             if let Some(value) = values.get("background-image").cloned()
@@ -709,7 +733,7 @@ fn unsupported_value(name: &str, value: &str) -> bool {
         ]),
         // A length or a percentage, negative included; the `hanging` and `each-line` keywords
         // are not read.
-        "text-indent" => value.contains(' '),
+        "text-indent" => value.contains(' ') && !calc::is_calculation(value),
         "aspect-ratio" => aspect_ratio(value).is_none(),
         _ => false,
     }
@@ -2680,11 +2704,9 @@ impl<'a> Context<'a> {
 
                     // A box that leaves the columns does not part the line it is written in.
                     if matches!(self.place(child).position, Position::Leaves { .. }) {
-                        if let Some((mut block, _)) = self.block(child) {
+                        if let Some((block, _)) = self.block(child) {
                             if let Some(position) = self.initial_absolute_position(child) {
-                                set_style(&mut block, position);
-                                crate::paged::remove_page_names(&mut block);
-                                self.initial_positioned.push(block);
+                                self.place_on_first_page(child, block, position);
                             } else {
                                 self.flush_block_run(
                                     index,
@@ -2752,6 +2774,19 @@ impl<'a> Context<'a> {
                             pending_break = break_after;
                             output.push(field);
                         }
+                    } else if self.elements[child].name == "br"
+                        && block_flow
+                        && let Some(side) = float::clear(self.style_of(child))
+                    {
+                        // The next line starts below the floats: the text is parted here. The
+                        // break ends a line of its own where nothing is before it.
+                        let before = output.len();
+                        self.flush_block_run(index, &mut run, &mut output, &mut pending_break);
+                        if output.len() == before {
+                            output.push(node("text", Map::new(), vec![json!("\u{a0}")]));
+                        }
+                        let cleared = Map::from_iter([("clear".into(), json!(side))]);
+                        output.push(node("view", with_style(cleared), Vec::new()));
                     } else if self.elements[child].name == "br" {
                         run.push(Inline::Break);
                     } else if self.elements[child].is_image() && display != "block" && !absolute {
@@ -2801,9 +2836,7 @@ impl<'a> Context<'a> {
                             if absolute
                                 && let Some(position) = self.initial_absolute_position(child)
                             {
-                                set_style(&mut block, position);
-                                crate::paged::remove_page_names(&mut block);
-                                self.initial_positioned.push(block);
+                                self.place_on_first_page(child, block, position);
                                 if pending_break != Break::None {
                                     // Chromium advances the flow past a forced break at the
                                     // source position, even when the box paints on page one.
@@ -2932,6 +2965,54 @@ impl<'a> Context<'a> {
             ("top".into(), json!(round(self.initial_page_margins[0] + top))),
             ("left".into(), json!(round(self.initial_page_margins[3] + left))),
         ]))
+    }
+
+    /// Puts a box on the first page at its `position`, out of its ancestors.
+    fn place_on_first_page(
+        &mut self,
+        index: usize,
+        mut value: Value,
+        position: Map<String, Value>,
+    ) {
+        set_style(&mut value, position);
+        crate::paged::remove_page_names(&mut value);
+        let between: Vec<usize> = std::iter::successors(self.elements[index].parent, |&parent| {
+            self.elements[parent].parent
+        })
+        .take_while(|&parent| !matches!(self.elements[parent].name.as_str(), "" | "html"))
+        .collect();
+        self.keep_inherited(index, &between, &mut value);
+        self.initial_positioned.push(value);
+    }
+
+    /// Gives a box that is taken out of the ancestors in `between`, nearest first, what they give
+    /// it: text style, language and opacity. It inherits the rest from the parent of the last.
+    fn keep_inherited(&self, index: usize, between: &[usize], value: &mut Value) {
+        let style = self.style_of(index);
+        let outer = between
+            .last()
+            .map_or(self.elements[index].parent, |&outermost| self.elements[outermost].parent);
+        let mut native = Native { style: Map::new(), computed: style, root_size: self.root_size };
+        text_style(style, outer.map(|index| &self.computed[index]), &mut native);
+        let opacity: f32 = between.iter().map(|&index| opacity(&self.computed[index])).product();
+        let lang = between
+            .iter()
+            .find_map(|&index| element_language(self.elements[index].attribute("lang")));
+        if let Some(own) = value["properties"].get_mut("style").and_then(Value::as_object_mut) {
+            if opacity < 1.0 {
+                let own_opacity = own.get("opacity").and_then(Value::as_f64).unwrap_or(1.0);
+                own.insert("opacity".into(), json!(own_opacity as f32 * opacity));
+            }
+            for (key, inherited) in native.style {
+                own.entry(key).or_insert(inherited);
+            }
+        }
+        if let Some(lang) = lang
+            && matches!(value["type"].as_str(), Some("view" | "text"))
+            && value["properties"].get("lang").is_none()
+        {
+            set_property(value, "lang", json!(lang));
+        }
     }
 
     /// Reports the text clamps no native text took: those of inline spans, of boxes that hold
@@ -3077,9 +3158,7 @@ impl<'a> Context<'a> {
         if fixed {
             set_property(&mut field, "fixed", json!(true));
         } else if let Some(position) = self.initial_absolute_position(index) {
-            set_style(&mut field, position);
-            crate::paged::remove_page_names(&mut field);
-            self.initial_positioned.push(field);
+            self.place_on_first_page(index, field, position);
             return None;
         }
         // An item of a flex or grid container would be the box around it, and take its place.
@@ -3427,6 +3506,11 @@ impl<'a> Context<'a> {
         }
         // Whether this text opens its block, so that its first letter and line are the block's.
         let first = output.is_empty();
+        // What is out of the flow, or floats, is not on the first line.
+        let opens = !output.iter().any(|block| {
+            let style = &block["properties"]["style"];
+            style["position"] != "absolute" && style["float"].is_null()
+        });
 
         if first && let Some((letter, _)) = self.pseudo.first_letter.get(&parent) {
             let mut native =
@@ -3586,6 +3670,7 @@ impl<'a> Context<'a> {
                 for piece in &mut pieces {
                     align_in_line(piece, on_baselines);
                 }
+                self.indent_line(parent, opens, &mut pieces);
                 // On the bottom of the line, an inline-block's bottom margin hangs below the line
                 // instead of lifting the text beside it: the deepest one is kept under the line.
                 if !on_baselines && pieces.len() > 1 {
@@ -3613,7 +3698,14 @@ impl<'a> Context<'a> {
                     }
                 }
 
-                output.push(node("view", with_style(style), pieces));
+                let mut properties = with_style(style);
+                // A text too long for the room beside a box starts there all the same.
+                if pieces.iter().skip(1).any(|piece| piece["type"] == "text")
+                    && self.computed[parent].get("direction") != Some("rtl")
+                {
+                    properties.insert("continueText".into(), json!(true));
+                }
+                output.push(node("view", properties, pieces));
             }
 
             return;
@@ -3659,6 +3751,49 @@ impl<'a> Context<'a> {
                     }
                 }
                 output.push(node("text", properties, children));
+            }
+            if !opens && let Some(text) = output.last_mut() {
+                self.indent_line(parent, false, std::slice::from_mut(text));
+            }
+        }
+    }
+
+    /// Indents the pieces of a line as `text-indent` asks: the block's first line (`opens`)
+    /// moves in, by its first piece, and nothing else does. A text takes the indent of its block
+    /// by itself, and a box takes it as a margin.
+    fn indent_line(&self, parent: usize, opens: bool, pieces: &mut [Value]) {
+        let style = &self.computed[parent];
+        let indent = style
+            .get("text-indent")
+            .and_then(|value| css::length(value, style.font_size, self.root_size));
+        let indented = match indent {
+            Some(Length::Points(points)) => points != 0.0,
+            Some(Length::Percent(percent)) => percent != 0.0,
+            _ => false,
+        };
+        if !indented {
+            return;
+        }
+        for (index, piece) in pieces.iter_mut().enumerate() {
+            let text = piece["type"] == "text";
+            match indent {
+                _ if text && (index > 0 || !opens) => {
+                    set_style(piece, Map::from_iter([("textIndent".into(), json!(0))]));
+                }
+                Some(Length::Points(points)) if !text && index == 0 && opens => {
+                    add_margin(piece, "marginLeft", points);
+                }
+                Some(Length::Percent(percent))
+                    if !text
+                        && index == 0
+                        && opens
+                        && piece["properties"]["style"]["marginLeft"].is_null() =>
+                {
+                    let margin =
+                        Map::from_iter([("marginLeft".into(), json!(format!("{percent}%")))]);
+                    set_style(piece, margin);
+                }
+                _ => {}
             }
         }
     }
@@ -4423,36 +4558,7 @@ impl<'a> Context<'a> {
                         })
                         .take_while(|&parent| self.place(parent).container != Container::Columns)
                         .collect();
-                    let columns =
-                        between.last().map_or(self.elements[index].parent, |&outermost| {
-                            self.elements[outermost].parent
-                        });
-                    let mut native =
-                        Native { style: Map::new(), computed: style, root_size: self.root_size };
-                    text_style(style, columns.map(|index| &self.computed[index]), &mut native);
-                    let opacity: f32 =
-                        between.iter().map(|&index| opacity(&self.computed[index])).product();
-                    let lang = between.iter().find_map(|&index| {
-                        element_language(self.elements[index].attribute("lang"))
-                    });
-                    if let Some(own) =
-                        value["properties"].get_mut("style").and_then(Value::as_object_mut)
-                    {
-                        if opacity < 1.0 {
-                            let own_opacity =
-                                own.get("opacity").and_then(Value::as_f64).unwrap_or(1.0);
-                            own.insert("opacity".into(), json!(own_opacity as f32 * opacity));
-                        }
-                        for (key, inherited) in native.style {
-                            own.entry(key).or_insert(inherited);
-                        }
-                    }
-                    if let Some(lang) = lang
-                        && matches!(value["type"].as_str(), Some("view" | "text"))
-                        && value["properties"].get("lang").is_none()
-                    {
-                        set_property(&mut value, "lang", json!(lang));
-                    }
+                    self.keep_inherited(index, &between, &mut value);
                     if let Some(left) = self.left_columns.last_mut() {
                         left.push((columns::goes_first(style), value));
                     }
@@ -5814,6 +5920,7 @@ impl<'a> Context<'a> {
             // its cells own it (CSS 2.1 §17.6, CSS Tables 3 §3).
             row_style.retain(|name, _| !name.starts_with("padding") && !name.starts_with("margin"));
             remove_frame(&mut row_style);
+            least_height(&mut row_style);
             row_style.insert("flexDirection".into(), json!("row"));
 
             if spacing > 0.0 && grid.is_none() {
@@ -5834,6 +5941,11 @@ impl<'a> Context<'a> {
                     grid_end = grid_end.max(row_index + position.height);
                 }
                 let mut value = self.cell(*cell)?;
+                if let Some(style) =
+                    value["properties"].get_mut("style").and_then(Value::as_object_mut)
+                {
+                    least_height(style);
+                }
                 if collapse {
                     let end = row_index + position.map_or(1, |p| p.height);
                     let right = column + spans;
@@ -6365,6 +6477,16 @@ fn middle(cell: Value, align: &str) -> Value {
     cell
 }
 
+/// Writes the height of a row or a cell of a table as its least: the row is as tall as the
+/// tallest of its cells asks, and each cell as its row (CSS 2.1 §17.5.3).
+fn least_height(style: &mut Map<String, Value>) {
+    if let Some(height) = style.get("height").and_then(Value::as_f64) {
+        style.shift_remove("height");
+        let least = style.get("minHeight").and_then(Value::as_f64).unwrap_or(0.0);
+        style.insert("minHeight".into(), json!(height.max(least)));
+    }
+}
+
 /// Whether a native style key belongs to the box (and moves to a wrapping view).
 fn is_box_key(key: &str) -> bool {
     key.starts_with("margin")
@@ -6707,8 +6829,8 @@ fn dimension_hint(value: &str) -> Option<String> {
     }
 }
 
-/// The presentational hints of a table, row or cell's attributes, as CSS longhands (HTML
-/// §15.3.8). Chromium draws a table's `border` outset and its cells' inset, in shades of grey:
+/// The presentational hints of the attributes of a table, a row, a cell or a line break, as CSS
+/// longhands (HTML §15.3.8). Chromium draws a table's `border` outset and its cells' inset, in shades of grey:
 /// they are drawn solid in those shades.
 #[cfg_attr(target_family = "wasm", inline(never))]
 fn table_hints(elements: &[Element], index: usize) -> Vec<(String, String)> {
@@ -6717,7 +6839,7 @@ fn table_hints(elements: &[Element], index: usize) -> Vec<(String, String)> {
     const DARK: &str = "#545454";
     let element = &elements[index];
     let name = element.name.as_str();
-    if !matches!(name, "table" | "tr" | "td" | "th" | "body" | "thead" | "tbody" | "tfoot") {
+    if !matches!(name, "table" | "tr" | "td" | "th" | "body" | "thead" | "tbody" | "tfoot" | "br") {
         return Vec::new();
     }
     let mut hints = Vec::new();
@@ -6762,6 +6884,16 @@ fn table_hints(elements: &[Element], index: usize) -> Vec<(String, String)> {
         }
     }
     match name {
+        "br" => {
+            let clear = element.attribute("clear").map(|value| value.trim().to_ascii_lowercase());
+            let side = match clear.as_deref() {
+                Some("left") => "left",
+                Some("right") => "right",
+                Some("all" | "both") => "both",
+                _ => return hints,
+            };
+            hints.push(("clear".to_owned(), side.to_owned()));
+        }
         "table" => {
             if let Some(value) = element.attribute("border") {
                 // An empty or unreadable value is a border of 1.
