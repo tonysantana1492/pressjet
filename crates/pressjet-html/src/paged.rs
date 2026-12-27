@@ -1,4 +1,4 @@
-use serde_json::{Value, json};
+use serde_json::{Map, Value, json};
 
 use crate::build::unescape;
 use crate::dom::Element;
@@ -68,11 +68,11 @@ pub fn function<'a>(token: &'a str, name: &str) -> Option<&'a str> {
     token.strip_prefix(name)?.strip_prefix('(')?.strip_suffix(')')
 }
 
-pub fn margin_content(value: &str) -> Option<Vec<Value>> {
+pub fn margin_content(value: &str, case: Option<&str>) -> Option<Vec<Value>> {
     tokens(value)
         .map(|token| {
             if let Some(text) = literal(token) {
-                return Some(json!(text));
+                return Some(json!(crate::build::transform(case, &text)));
             }
             if let Some(counter) = function(token, "counter") {
                 let mut parts = arguments(counter);
@@ -350,6 +350,16 @@ fn holds_field(node: &Value) -> bool {
             .is_some_and(|children| children.iter().any(holds_field))
 }
 
+/// Takes the margin, padding and border of its `edge` off a box.
+fn remove_edge(style: &mut Map<String, Value>, edge: &str) {
+    for name in ["margin", "padding", "border"] {
+        style.shift_remove(&format!("{name}{edge}"));
+    }
+    for side in ["Left", "Right"] {
+        style.shift_remove(&format!("border{edge}{side}Radius"));
+    }
+}
+
 pub(crate) fn split_named(mut node: Value, inherited: &str) -> Vec<(String, Value)> {
     let key = node
         .get_mut("properties")
@@ -443,6 +453,16 @@ pub(crate) fn split_named(mut node: Value, inherited: &str) -> Vec<(String, Valu
                 properties.shift_remove("break");
                 properties.shift_remove("breakSide");
                 properties.shift_remove("namedStrings");
+            }
+            // The box is cut between its pages: its first and last edges are on the first and the
+            // last of them.
+            if let Some(style) = fragment["properties"]["style"].as_object_mut() {
+                if index > 0 {
+                    remove_edge(style, "Top");
+                }
+                if index < last {
+                    remove_edge(style, "Bottom");
+                }
             }
             fragment["children"] = Value::Array(children);
             (key, fragment)

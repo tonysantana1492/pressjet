@@ -143,7 +143,9 @@ pub(crate) fn printed(mut field: Map<String, Value>) -> Value {
             "Helvetica"
         }));
         let line = look["lineHeight"].as_f64().unwrap_or(11.25);
-        style.entry("lineHeight").or_insert(json!(format!("{line}pt")));
+        if style.get("lineHeight").is_none_or(|height| height == "normal") {
+            style.insert("lineHeight".into(), json!(format!("{line}pt")));
+        }
         for key in ["paddingTop", "paddingLeft"] {
             let padding = look[key].as_f64().unwrap_or(0.0);
             style.entry(key).or_insert(json!((padding - border).max(0.0)));

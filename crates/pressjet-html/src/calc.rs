@@ -246,7 +246,7 @@ fn evaluate(value: &str, units: Units) -> Option<Amount> {
 
 /// The length a calculation comes to, in points or as a percentage: one that mixes them is
 /// worked out with `whole`, what its percentages are a share of.
-fn length(value: &str, font_size: f32, root_size: f32, whole: Option<f32>) -> Option<Length> {
+pub fn length(value: &str, font_size: f32, root_size: f32, whole: Option<f32>) -> Option<Length> {
     let of = |whole| match evaluate(value, Units { font_size, root_size, whole })? {
         Amount::Length(Sum { points, percent: 0.0 }) => Some(Length::Points(points)),
         Amount::Length(Sum { points: 0.0, percent }) => Some(Length::Percent(percent)),

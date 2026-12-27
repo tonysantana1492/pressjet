@@ -51,6 +51,19 @@ All notable changes are listed here. The format follows
 - Indent only the first line of a block with `text-indent` when a control, an
   image or an inline block is in it, and the box with it when it comes first.
 - Keep a control or an image on the page of the text beside it.
+- Give text in the `monospace` family Chromium's default size, 13 px instead of
+  16 px: `code`, `pre`, `kbd`, `samp` and `tt` printed larger than in the
+  browser. A size set as a length, and a list such as `Menlo, monospace`, stay.
+- Place an absolute box with no positioned ancestor against the first page when
+  it is set from the bottom or right, or as a percentage, and keep it from
+  growing past the page area. One written inside a line no longer parts it.
+- Print the margin, border and padding of a block split between named pages only
+  where it starts and ends, and collapse its margins with those of its content.
+- Apply `text-transform` in page margin boxes and in preserved text such as
+  `pre`, and let an inline element set its own, `none` included.
+- Keep `text-indent` out of tables, and spacing, line height, indent and
+  `text-transform` out of form controls, unless they set their own.
+- Print `font-size: xx-small` at 9 px, as Chromium does.
 - Pass the whole text style of `html` to the content and the page margin boxes:
   `line-height`, `font-weight`, `font-style`, `text-align`, spacing and the rest
   were lost there, and only the font family, size and color got through.
