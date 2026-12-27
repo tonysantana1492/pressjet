@@ -1329,6 +1329,13 @@ fn baseline_shift(computed: &Computed, parent: Option<&Computed>, root_size: f32
     (shift != 0.0 && shift.is_finite()).then_some(shift)
 }
 
+/// The native text style of an element that inherits from none.
+pub fn own_text_style(computed: &Computed, root_size: f32) -> Map<String, Value> {
+    let mut native = Native { style: Map::new(), computed, root_size };
+    text_style(computed, None, &mut native);
+    native.style
+}
+
 fn text_style(computed: &Computed, parent: Option<&Computed>, native: &mut Native<'_>) {
     let inherited_wrap = parent.map_or("normal", overflow_wrap);
     if inherited_wrap != overflow_wrap(computed) {

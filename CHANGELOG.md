@@ -51,6 +51,9 @@ All notable changes are listed here. The format follows
 - Indent only the first line of a block with `text-indent` when a control, an
   image or an inline block is in it, and the box with it when it comes first.
 - Keep a control or an image on the page of the text beside it.
+- Pass the whole text style of `html` to the content and the page margin boxes:
+  `line-height`, `font-weight`, `font-style`, `text-align`, spacing and the rest
+  were lost there, and only the font family, size and color got through.
 - Keep the font, size, color, language and opacity that a box with
   `position: absolute` takes from `body` or another ancestor. One placed on the
   first page was set in the default font.

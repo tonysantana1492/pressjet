@@ -1358,7 +1358,7 @@ fn compile_within(
             ("display".into(), json!("block")),
         ]);
         if let Some(root) = html_index {
-            inherit_root(&computed[root], &mut style);
+            inherit_root(&computed[root], root_size, &mut style);
         }
         let mut properties =
             Map::from_iter([("size".into(), json!(page.size)), ("style".into(), json!(style))]);
@@ -1586,7 +1586,7 @@ fn diagnostics_error(diagnostics: &mut Diagnostics, message: String) {
 }
 
 /// The text properties of the root element, set on the page so everything inherits them.
-fn inherit_root(root: &Computed, style: &mut Map<String, Value>) {
+fn inherit_root(root: &Computed, root_size: f32, style: &mut Map<String, Value>) {
     style.insert("fontSize".into(), json!((root.font_size * 1000.0).round() / 1000.0));
 
     if let Some(family) = root.get("font-family") {
@@ -1602,6 +1602,11 @@ fn inherit_root(root: &Computed, style: &mut Map<String, Value>) {
 
     // As in a browser, a word too wide for its line overflows unless CSS lets it break.
     style.insert("overflowWrap".into(), json!(build::overflow_wrap(root)));
+
+    // What the body and the page's margin boxes inherit from the root, whose only box is the page.
+    for (key, value) in build::own_text_style(root, root_size) {
+        style.entry(key).or_insert(value);
+    }
 }
 
 /// The page size and margins `@page` sets, in points: top, right, bottom, left.
@@ -8405,6 +8410,39 @@ mod tests {
         );
         assert_eq!((&of("X")["lang"], &of("Y")["lang"]), (&json!("es"), &json!("fr")));
         assert!(of("Z")["style"].get("opacity").is_none() && of("Z").get("lang").is_none());
+    }
+
+    /// The page stands for the root: the body, the boxes placed on the page and its margin boxes
+    /// inherit the root's text style from it, as in Chromium.
+    #[test]
+    fn the_text_style_of_the_root_reaches_the_page() {
+        let page = |html: &str| compiled(html).0["layout"]["children"][0].clone();
+        let styled = page(
+            "<!doctype html><style>@page{@top-left{content:'Head'}}
+             html{font:italic bold 10pt/2em Arial;letter-spacing:.1em;text-align:right;
+             text-indent:20pt}</style><body><p>Text</p>",
+        );
+        let style = &styled["properties"]["style"];
+        assert_eq!(style["fontSize"], 10.0, "{style}");
+        assert_eq!(style["fontWeight"], 700, "{style}");
+        assert_eq!(style["fontStyle"], "italic", "{style}");
+        assert_eq!(style["lineHeight"], "20pt", "{style}");
+        assert_eq!(style["letterSpacing"], 1.0, "{style}");
+        assert_eq!(style["textAlign"], "right", "{style}");
+        assert_eq!(style["textIndent"], 20.0, "{style}");
+        // A margin box keeps its own side.
+        let margin = &styled["children"][0]["children"][0]["properties"]["style"];
+        assert_eq!(margin["textAlign"], "left", "{styled}");
+
+        // The body's own value wins, and a root without a style adds nothing to the page.
+        let own = page(
+            "<!doctype html><style>html{line-height:3}body{line-height:1}</style><body><p>Text</p>",
+        );
+        assert_eq!(own["children"][0]["properties"]["style"]["lineHeight"], 1.0, "{own}");
+        let plain = page("<!doctype html><body><p>Text</p>");
+        for key in ["lineHeight", "fontWeight", "textAlign", "letterSpacing", "whiteSpace"] {
+            assert!(plain["properties"]["style"].get(key).is_none(), "{key}: {plain}");
+        }
     }
 
     /// A box placed on the first page is out of its ancestors, and keeps what it inherits there.
