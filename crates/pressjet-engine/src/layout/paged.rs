@@ -624,10 +624,13 @@ pub(super) fn lay_out(sources: Vec<PageSource>, limits: &Limits) -> Result<Laid,
         return lay_out_unscaled(sources, limits);
     }
 
-    let first = lay_out_unscaled(sources.clone(), limits)?;
+    let mut first = lay_out_unscaled(sources.clone(), limits)?;
     let widest = first.pages.iter().map(widest_content).fold(1.0_f32, f32::max);
     let scale = (1.0 / widest).clamp(LEAST_SHRINK, 1.0);
     if scale > 0.999 {
+        for (page, source) in first.pages.iter_mut().zip(&first.sources) {
+            page.cuts = sources[*source].shrink_to_fit;
+        }
         return Ok(first);
     }
     drop(first);
@@ -647,6 +650,7 @@ pub(super) fn lay_out(sources: Vec<PageSource>, limits: &Limits) -> Result<Laid,
     for (page, source) in laid.pages.iter_mut().zip(&laid.sources) {
         (page.width, page.height) = sizes[*source];
         page.scale = scale;
+        page.cuts = true;
         place_page_margins(page)?;
     }
     Ok(laid)

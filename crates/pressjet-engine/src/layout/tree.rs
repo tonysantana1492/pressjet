@@ -596,6 +596,7 @@ pub(crate) fn properties_of(kind: &str) -> Option<&'static [&'static str]> {
             "tabIndex",
             "appearance",
             "break",
+            "inlineMiddle",
         ],
         "view" => &[
             "fixed",
@@ -906,7 +907,7 @@ pub struct Node {
     /// Set on an image with `pixelSize` whose widest is a part of its container: the box around
     /// it may be as narrow as nothing for it, as in a browser.
     pub(super) shrinks_to_fit: bool,
-    /// Set on a text or an image with `inlineMiddle`: half the x-height of its parent's font,
+    /// Set on a text, an image or a field with `inlineMiddle`: half the x-height of its parent's font,
     /// which its middle sits above the parent's baseline by in a row aligned on baselines.
     pub(super) inline_middle: Option<f32>,
     /// Set on an item of the part of a flex column that a page break moved on, in a document
@@ -920,8 +921,9 @@ pub struct Node {
     /// `autoTableColumns`): the narrowest and widest content of each column, measured once and
     /// shared by the copies pagination makes.
     pub(super) auto_table: Option<Rc<super::table_auto::AutoTable>>,
-    /// Whether this node or a descendant is an automatic table.
-    pub(super) has_auto_table: bool,
+    /// Whether this node or a descendant is an automatic table, or an image a share of its box
+    /// limits: its narrowest content is then measured, as Taffy would take their full width.
+    pub(super) measures_least: bool,
     /// Whether the block formatting context this node's content is in holds a float through it:
     /// a child is a float placed in block flow, or a child taking part in the same context holds
     /// one (see [`super::float`]).
@@ -1427,7 +1429,9 @@ fn take_pixel_size(node: &mut Node, room: f32) {
         Some(Length::Fraction(_)) => return,
         Some(Length::Points(points)) => Some(points),
     };
+    let limited = matches!(style.max_width, Some(Length::Fraction(_)));
     if !matches!(style.width, None | Some(Length::Auto)) {
+        node.shrinks_to_fit = limited && points(style.width).is_some();
         return;
     }
     // The stated size of a box holds its padding and border.
@@ -1447,7 +1451,6 @@ fn take_pixel_size(node: &mut Node, room: f32) {
         return;
     }
     let ratio = style.aspect_ratio.unwrap_or(picture.width / picture.height);
-    let limited = matches!(style.max_width, Some(Length::Fraction(_)));
     let narrowest = style.min_width.filter(|least| matches!(least, Length::Points(_)));
     let stated_least = narrowest.is_some();
 
@@ -2221,7 +2224,7 @@ impl<'a> Builder<'a> {
                     );
                 }
             },
-            has_auto_table: auto_table.is_some(),
+            measures_least: auto_table.is_some(),
             flex_floor: None,
             flex_lift: 0.0,
             inline_middle: None,
@@ -2506,6 +2509,9 @@ impl<'a> Builder<'a> {
                 });
             }
             Kind::Page | Kind::View => {
+                if node.field.is_some() {
+                    node.inline_middle = inline_middle(flag("inlineMiddle"), parent_style);
+                }
                 // Each child is one node: room for exactly those, kept as long as the tree.
                 node.children.reserve_exact(children.len());
                 let outer_columns = self.in_columns;
@@ -2535,7 +2541,7 @@ impl<'a> Builder<'a> {
                     node.paged_flags |= child.paged_flags & !super::paged::FOOTNOTE_AREA;
                     node.has_table_grid |= child.has_table_grid;
                     node.holds_columns |= child.holds_columns && !child.is_fixed();
-                    node.has_auto_table |= child.has_auto_table;
+                    node.measures_least |= child.measures_least || child.shrinks_to_fit;
                     // A float never splits across pages, as a `wrap: false` box does not.
                     if super::float::is_placed(&child.style, node.style.display) {
                         child.wrap = false;
@@ -2601,7 +2607,7 @@ impl<'a> Builder<'a> {
                     }
                 }
 
-                if node.has_auto_table {
+                if node.measures_least {
                     node.least_width = Some(Rc::default());
                 }
                 // Rows that repeat at the foot follow all the content of their parent that

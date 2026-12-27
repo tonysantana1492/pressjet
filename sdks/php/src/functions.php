@@ -215,6 +215,7 @@ function page(array $properties, mixed ...$children): Page
  *     multiple?: bool,
  *     tabIndex?: int,
  *     break?: bool|'page',
+ *     inlineMiddle?: bool,
  *     appearance?: array{
  *         fontSize?: int|float,
  *         fontFamily?: 'Helvetica'|'Courier',

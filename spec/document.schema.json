@@ -1066,6 +1066,11 @@
             "break": {
               "enum": [true, false, "page"]
             },
+            "inlineMiddle": {
+              "type": "boolean",
+              "default": false,
+              "description": "In a row aligned with alignSelf baseline, sit with its middle half the parent font's x-height above the parent's baseline, as CSS vertical-align: middle places an inline box."
+            },
             "appearance": {
               "type": "object",
               "additionalProperties": false,

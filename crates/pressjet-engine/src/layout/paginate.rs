@@ -3141,6 +3141,9 @@ pub struct LaidPage {
     /// The scale the page's content is drawn at, about the corner of its content box: below 1
     /// when the document shrinks content wider than the page to fit.
     pub scale: f32,
+    /// Whether content past the page's edges is cut there, as a browser prints it, and a form
+    /// field with it, which any other document refuses.
+    pub cuts: bool,
 }
 
 impl LaidPage {
@@ -3234,7 +3237,7 @@ fn paginate_untimed(
             blank.child_scan = ChildScan::of(&blank.children, &blank.style);
             blank.resolve_page_numbers(page_number, page_number, false);
             layout_page(&mut blank, width, height, Some(height))?;
-            pages.push(LaidPage { width, height, node: blank, scale: 1.0 });
+            pages.push(LaidPage { width, height, node: blank, scale: 1.0, cuts: false });
             if pages.len() >= maximum_pages {
                 return Err("PDF page budget exceeded".into());
             }
@@ -3250,7 +3253,7 @@ fn paginate_untimed(
         if !page.wrap {
             page.resolve_page_numbers(page_number, page_number, false);
             layout_page(&mut page, width, height, Some(height))?;
-            pages.push(LaidPage { width, height, node: page, scale: 1.0 });
+            pages.push(LaidPage { width, height, node: page, scale: 1.0, cuts: false });
 
             break;
         }
@@ -3306,7 +3309,7 @@ fn paginate_untimed(
         } else {
             None
         };
-        pages.push(LaidPage { width, height, node: current, scale: 1.0 });
+        pages.push(LaidPage { width, height, node: current, scale: 1.0, cuts: false });
 
         if let Some(mut note) = continuation {
             let template = template.as_ref().ok_or("Missing footnote area")?;
@@ -3340,7 +3343,13 @@ fn paginate_untimed(
                 continuation_page.children.push_back(part.node);
                 continuation_page.child_scan =
                     ChildScan::of(&continuation_page.children, &continuation_page.style);
-                pages.push(LaidPage { width, height, node: continuation_page, scale: 1.0 });
+                pages.push(LaidPage {
+                    width,
+                    height,
+                    node: continuation_page,
+                    scale: 1.0,
+                    cuts: false,
+                });
                 let Some(rest) = part.remainder else { break };
                 note = rest;
             }

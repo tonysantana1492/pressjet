@@ -701,6 +701,35 @@ mod tests {
     }
 
     #[test]
+    fn a_page_printed_as_a_browser_prints_it_cuts_its_fields_at_every_edge() {
+        let form = |kind: &str, place: Value, shrink: bool| {
+            let mut style = json!({"position": "absolute", "width": 40, "height": 20});
+            style.as_object_mut().unwrap().extend(place.as_object().unwrap().clone());
+            let field = node(
+                "field",
+                json!({"name": "Accept", "label": "Accept", "kind": kind, "style": style}),
+                vec![],
+            );
+            let mut layout = document(vec![node("text", json!({}), vec![json!("a")]), field]);
+            layout["properties"]["shrinkToFit"] = json!(shrink);
+            generate(Some(&layout), None, &LIMITS)
+        };
+        for place in [
+            json!({"left": -20, "top": 50}),
+            json!({"left": 50, "top": -10}),
+            json!({"left": 50, "bottom": -10}),
+            json!({"left": -500, "top": 50}),
+        ] {
+            let pdf = form("checkbox", place.clone(), true).unwrap();
+            assert!(crate::export_form_values(&pdf, &LIMITS).is_ok(), "{place}");
+            crate::flatten_form(&pdf, &LIMITS).unwrap();
+            let refused = "A PDF field falls outside its page";
+            assert_eq!(form("signature", place.clone(), true).unwrap_err(), refused);
+            assert_eq!(form("checkbox", place, false).unwrap_err(), refused);
+        }
+    }
+
+    #[test]
     fn accessible_forms_keep_their_tags_and_values_after_editing() {
         use lopdf::Object;
 
@@ -5012,6 +5041,104 @@ mod chromium_parity {
         // No width gives a column its content once those before it take the whole table.
         let html = "<table><tr><td width='60%'>aa<td width='60%'>bb<td width='30%'>cc</table>";
         assert!(cell_pixels("", html).0[0].iter().sum::<f32>() > 700.0);
+    }
+
+    #[test]
+    fn percentage_columns_are_of_the_table_less_its_spacing() {
+        let css = "table{border-collapse:separate;border-spacing:8px}";
+        for (html, chromium) in [
+            ("<table><tr><td width=20%>a<td>some longer text</table>", vec![vec![23.17, 92.72]]),
+            (
+                "<table><tr><td width=20%>a<td colspan=2>two of them here<tr><td>a<td>b<td>c</table>",
+                vec![vec![21.34, 93.39], vec![21.34, 44.11, 41.28]],
+            ),
+            (
+                "<table><tr><td width=20%>a<td width=30%>b<td>some longer text\
+                 <tr><td colspan=2>over the shares<td>c</table>",
+                vec![vec![37.08, 55.63, 92.73], vec![100.7, 92.73]],
+            ),
+            (
+                "<table width=100%><tr><td width=20%>a<td>some longer text</table>",
+                vec![vec![138.8, 555.2]],
+            ),
+        ] {
+            let (cells, _) = cell_pixels(css, html);
+            assert_eq!(cells.len(), chromium.len(), "{html}");
+            for (row, chromium) in cells.iter().zip(&chromium) {
+                assert_widths(row, chromium);
+            }
+        }
+    }
+
+    #[test]
+    fn a_table_with_percentage_columns_keeps_to_the_room_around_it() {
+        let css = "table{border-collapse:separate;border-spacing:8px}";
+        let whole = "<table><tr><td width=100%>aa<td>bb</table>";
+        let part = "<table><tr><td width=30%>aa<td>bb cc</table>";
+        for (html, chromium) in [
+            // A float or a positioned box shrinks to the room it has.
+            (format!("<div style='float:right'>{whole}</div>"), [676.64, 17.36]),
+            (format!("<div style='position:absolute;left:20px'>{part}</div>"), [17.36, 40.5]),
+            // An item is sized by the content of the table, which widens in the room that gives.
+            (format!("<div style='display:flex'><div>{whole}</div><p>end</div>"), [17.36, 17.36]),
+            (
+                format!(
+                    "<div style='display:flex'><div style='flex:1'>{whole}</div>\
+                     <div style='flex:1'>end</div></div>"
+                ),
+                [317.64, 17.36],
+            ),
+            (
+                format!(
+                    "<div style='display:grid;grid-template-columns:auto auto'>\
+                     <div>{whole}</div><p>end</div>"
+                ),
+                [336.98, 17.36],
+            ),
+        ] {
+            let (cells, scale) = cell_pixels(css, &html);
+            assert_eq!(scale, 1.0, "{html}");
+            assert_widths(&cells[0], &chromium);
+        }
+    }
+
+    #[test]
+    fn an_image_limited_by_its_grid_column_does_not_widen_it() {
+        use crate::layout::tree::{Kind, Node};
+        use base64::Engine;
+        fn images(node: &Node, found: &mut Vec<f32>) {
+            if node.kind == Kind::Image {
+                found.push(node.frame.width / 0.75);
+            }
+            node.children.iter().for_each(|child| images(child, found));
+        }
+        let mut png = std::io::Cursor::new(Vec::new());
+        image::RgbImage::new(1200, 30).write_to(&mut png, image::ImageFormat::Png).unwrap();
+        let png = base64::engine::general_purpose::STANDARD.encode(png.get_ref());
+        for (style, image) in [
+            ("max-width:100%", "<div>IMG</div>"),
+            ("max-width:100%;display:block", "<div>IMG</div>"),
+            ("max-width:100%;width:900px", "<div>IMG</div>"),
+            ("max-width:100%", "<figure style='margin:0'><p>IMG</p></figure>"),
+            ("max-width:100%", "IMG"),
+        ] {
+            let image = image.replace(
+                "IMG",
+                &format!("<img style='{style}' src='data:image/png;base64,{png}'>"),
+            );
+            let compiled = compiled(&format!(
+                "<!doctype html><style>@page{{size:800px 600px;margin:0}}body{{margin:0;\
+                 font:12px Arial}}</style><div style='display:grid;gap:20px;\
+                 grid-template-columns:1fr 1fr'>{image}{image}</div>"
+            ));
+            let built =
+                super::tree::build(compiled.body.get("layout"), &LIMITS, None).expect("a tree");
+            let pages = super::lay_out(built.pages, &LIMITS).expect("pages").pages;
+            let mut found = Vec::new();
+            images(&pages[0].node, &mut found);
+            assert_eq!(pages[0].scale, 1.0, "{image}");
+            assert!(found.len() == 2 && found.iter().all(|w| (w - 390.0).abs() < 1.0), "{found:?}");
+        }
     }
 
     #[test]
