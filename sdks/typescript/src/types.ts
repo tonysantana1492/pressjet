@@ -942,7 +942,7 @@ export interface PdfTextBlock extends PdfTextBox {
   align: "left" | "right" | "center" | "justify";
   editable: boolean;
   /** Why it cannot be edited. */
-  reason?: "hidden" | "clipped" | "font" | undefined;
+  reason?: "hidden" | "clipped" | "font" | "shared-actual-text" | undefined;
   font: { name: string; size: number; bold: boolean; italic: boolean };
   lines: PdfTextLine[];
 }

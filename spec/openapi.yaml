@@ -1930,7 +1930,7 @@ components:
         text: { type: string }
         align: { type: string, enum: [left, right, center, justify] }
         editable: { type: boolean }
-        reason: { type: string, enum: [hidden, clipped, font], description: "Why it cannot be edited: invisible text, text outside the visible area, or a line that depends on a font that cannot be measured." }
+        reason: { type: string, enum: [hidden, clipped, font, shared-actual-text], description: "Why it cannot be edited: invisible text, text outside the visible area, a line that depends on a font that cannot be measured, or shared ActualText." }
         font:
           type: object
           description: The font of the block's longest line.

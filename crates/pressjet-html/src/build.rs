@@ -328,6 +328,11 @@ pub fn compute(
             .with(&declared[index]);
 
         let mut hints = if has_table_hints { table_hints(elements, index) } else { Vec::new() };
+        if let Some(dir) = element.attribute("dir").map(str::to_ascii_lowercase)
+            && matches!(dir.as_str(), "ltr" | "rtl")
+        {
+            hints.push(("direction".to_owned(), dir));
+        }
         if matches!(element.name.as_str(), "img" | "hr") {
             for key in ["width", "height"] {
                 if element.name == "hr" && key == "height" {
@@ -1410,6 +1415,11 @@ fn text_style(computed: &Computed, parent: Option<&Computed>, native: &mut Nativ
         }
     }
 
+    if changed("direction")
+        && let Some(direction @ ("rtl" | "ltr")) = computed.get("direction")
+    {
+        native.set("textDirection", json!(direction));
+    }
     if changed("text-align") || changed("direction") {
         native.set("textAlign", json!(text_align(computed)));
     }
@@ -1833,9 +1843,8 @@ pub struct Context<'a> {
     pub clamped: HashSet<usize>,
     /// The document's inline SVGs, each rasterised once.
     pub svg_rasters: crate::svg::Rasters<'a>,
-    /// For each element, how many of its earlier siblings are list items; counted when the
-    /// first list item is numbered.
-    pub list_items_before: OnceCell<Vec<usize>>,
+    /// Signed list ordinals, computed once when the first marker is needed.
+    pub list_numbers: OnceCell<Vec<i32>>,
     /// The named areas of each grid container, read once for all its items.
     pub grid_areas: RefCell<HashMap<usize, Rc<grid::Areas>>>,
     pub box_styles: BoxStyles,
@@ -1843,42 +1852,37 @@ pub struct Context<'a> {
     pub sources: bool,
 }
 
-/// For each element, how many of its earlier siblings have `display: list-item`, in one pass over
-/// the children of each element.
-fn list_items_before(elements: &[Element], computed: &[Computed]) -> Vec<usize> {
-    let mut before = vec![0; elements.len()];
-
-    for element in elements {
-        let mut items = 0;
-
-        for child in &element.children {
+/// Number each sibling list independently. A reversed list without a start needs a count
+/// first. Even with nested lists the total work is linear in the number of children.
+fn list_numbers(elements: &[Element], computed: &[Computed]) -> Vec<i32> {
+    let mut numbers = vec![1; elements.len()];
+    let integer = |element: &Element, name| element.attribute(name)?.trim().parse::<i32>().ok();
+    for parent in elements {
+        let items = parent.children.iter().filter_map(|child| {
             crate::work::add(1);
-            if let Child::Element(child) = child {
-                before[*child] = items;
-                if computed[*child].display() == "list-item" {
-                    items += 1;
-                }
+            match *child {
+                Child::Element(i) if computed[i].display() == "list-item" => Some(i),
+                _ => None,
             }
+        });
+        let ordered = parent.name == "ol";
+        let reversed = ordered && parent.attribute("reversed").is_some();
+        let mut next = match (ordered, integer(parent, "start")) {
+            (true, Some(start)) => start,
+            _ if reversed => items.clone().count() as i32,
+            _ => 1,
+        };
+        for i in items {
+            if elements[i].name == "li"
+                && let Some(value) = integer(&elements[i], "value")
+            {
+                next = value;
+            }
+            numbers[i] = next;
+            next = next.saturating_add(if reversed { -1 } else { 1 });
         }
     }
-
-    before
-}
-
-/// The first way of counting a list item's earlier siblings, which reads all of them for each
-/// item; kept to check that [`list_items_before`] counts the same.
-#[cfg(test)]
-fn list_items_before_quadratic(elements: &[Element], computed: &[Computed], index: usize) -> usize {
-    let Some(parent) = elements[index].parent else { return 0 };
-
-    elements[parent]
-        .children
-        .iter()
-        .filter(|child| {
-            matches!(child, Child::Element(child)
-                if *child < index && computed[*child].display() == "list-item")
-        })
-        .count()
+    numbers
 }
 
 /// Gets element text without markup or script/style content.
@@ -5485,7 +5489,14 @@ impl<'a> Context<'a> {
             native.style
         });
         let shape = content.is_none() && matches!(kind.as_str(), "disc" | "circle" | "square");
-        let marker = content.clone().or_else(|| list_marker(&kind).map(|marker| marker(number)));
+        let marker = content.clone().or_else(|| {
+            let marker = list_marker(&kind)?;
+            if shape {
+                Some(marker(1))
+            } else {
+                crate::counters::format_number(number, &kind).map(|text| format!("{text}."))
+            }
+        });
         let mut children = Vec::new();
 
         if let Some(marker) = marker {
@@ -5596,23 +5607,8 @@ impl<'a> Context<'a> {
     }
 
     /// The number of a list item: its place among its siblings, from the list's start.
-    fn item_number(&self, index: usize) -> usize {
-        if let Some(value) =
-            self.elements[index].attribute("value").and_then(|value| value.parse().ok())
-        {
-            return value;
-        }
-
-        let Some(parent) = self.elements[index].parent else { return 1 };
-        let start: usize = self.elements[parent]
-            .attribute("start")
-            .and_then(|value| value.parse().ok())
-            .unwrap_or(1);
-        let before = self
-            .list_items_before
-            .get_or_init(|| list_items_before(self.elements, self.computed))[index];
-
-        start + before
+    fn item_number(&self, index: usize) -> i32 {
+        self.list_numbers.get_or_init(|| list_numbers(self.elements, self.computed))[index]
     }
 
     /// A CSS grid, laid out by the engine's own grid, or by the emulation when it asks for what
@@ -6000,6 +5996,9 @@ impl<'a> Context<'a> {
         let auto_columns = !fixed_layout
             && columns <= usize::from(u8::MAX) + 1
             && (unstated || in_points || shared_out);
+        let rtl = computed.get("direction") == Some("rtl");
+        let leading = if rtl { 1 } else { 3 };
+        let trailing = if rtl { 3 } else { 1 };
         let row_count = rows.len();
         // Index the starts of cells, not the slots covered by their spans.
         let mut starts = HashMap::new();
@@ -6055,7 +6054,8 @@ impl<'a> Context<'a> {
             row_style.retain(|name, _| !name.starts_with("padding") && !name.starts_with("margin"));
             remove_frame(&mut row_style);
             least_height(&mut row_style);
-            row_style.insert("flexDirection".into(), json!("row"));
+            let direction = if rtl { "row-reverse" } else { "row" };
+            row_style.insert("flexDirection".into(), json!(direction));
 
             if spacing > 0.0 && grid.is_none() {
                 row_style.insert("gap".into(), Value::String(format!("0 {spacing}")));
@@ -6093,16 +6093,16 @@ impl<'a> Context<'a> {
                     for (side, outer, adjacent, row, other_row) in [
                         (0, row_index == 0, None, Some(&row_computed), None),
                         (
-                            1,
+                            trailing,
                             right == columns,
                             neighbour(row_index, right),
                             (right == columns).then_some(&row_computed),
                             None,
                         ),
                         (2, end == row_count, neighbour(end, column), Some(last), next_row),
-                        (3, column == 0, None, (column == 0).then_some(&row_computed), None),
+                        (leading, column == 0, None, (column == 0).then_some(&row_computed), None),
                     ] {
-                        if !outer && matches!(side, 0 | 3) {
+                        if !outer && (side == 0 || side == leading) {
                             continue;
                         }
                         let opposite = (side + 2) % 4;
@@ -6143,12 +6143,14 @@ impl<'a> Context<'a> {
                     // The leading cell owns an extra border. Exclude that
                     // border from the track area and give it back to that cell.
                     if column == 0
-                        && let Some(width) = value["properties"]["style"]["borderLeft"]
+                        && let Some(width) = value["properties"]["style"][BORDERS[leading]]
                             .as_str()
                             .and_then(|v| v.split_whitespace().next()?.parse::<f32>().ok())
                     {
-                        row_style.insert("paddingLeft".into(), json!(width));
-                        size.insert("marginLeft".into(), json!(-width));
+                        let padding = if rtl { "paddingRight" } else { "paddingLeft" };
+                        let margin = if rtl { "marginRight" } else { "marginLeft" };
+                        row_style.insert(padding.into(), json!(width));
+                        size.insert(margin.into(), json!(-width));
                         size.insert("flex".into(), json!("1 0 auto"));
                     }
                     let percent = 100.0 * spans.min(columns) as f64 / columns as f64;
@@ -7731,9 +7733,9 @@ mod tests {
 
     use super::{
         CLAMP, Computed, Group, HARMLESS, INHERITED, KNOWN, OVERFLOW, TYPOGRAPHY, group,
-        list_items_before, list_items_before_quadratic, node,
+        list_numbers, node,
     };
-    use crate::dom::{MAXIMUM_ELEMENTS, parse};
+    use crate::dom::{Child, MAXIMUM_ELEMENTS, parse};
     #[test]
     fn shared_cell_styles_keep_sources_hints_and_logical_costs() {
         use super::{Declared, Diagnostics, HashMap, HashMapExt, StyleBudget, compute, css};
@@ -7827,7 +7829,7 @@ mod tests {
     }
 
     #[test]
-    fn list_item_counts_match_the_quadratic_count() {
+    fn list_numbers_match_a_backwards_search_for_the_last_reset() {
         let items: String = (0..2_000)
             .map(|number| match number % 5 {
                 0 => "<li>a</li>".to_owned(),
@@ -7852,11 +7854,30 @@ mod tests {
                 style
             })
             .collect();
-        let before = list_items_before(&elements, &computed);
+        let numbers = list_numbers(&elements, &computed);
 
         assert!(elements.len() > 2_500);
-        for (index, count) in before.iter().enumerate() {
-            assert_eq!(*count, list_items_before_quadratic(&elements, &computed, index), "{index}");
+        for (i, item) in elements.iter().enumerate() {
+            if computed[i].display() != "list-item" {
+                continue;
+            }
+            let parent = &elements[item.parent.unwrap()];
+            let start = parent.attribute("start").unwrap_or("1").parse::<i32>().unwrap();
+            let mut expected = start - 1;
+            let mut distance = 0;
+            for child in parent.children.iter().rev() {
+                if let Child::Element(j) = *child
+                    && j <= i
+                    && computed[j].display() == "list-item"
+                {
+                    if let Some(value) = elements[j].attribute("value") {
+                        expected = value.parse().unwrap();
+                        break;
+                    }
+                    distance += 1;
+                }
+            }
+            assert_eq!(numbers[i], expected + distance, "{i}");
         }
     }
 }

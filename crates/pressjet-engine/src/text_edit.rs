@@ -440,7 +440,15 @@ fn describe(scene: &Scene, geometry: &Shown, index: usize, block: &Block) -> Val
         .max_by(|a, b| (a.x1 - a.x0).total_cmp(&(b.x1 - b.x0)))
         .unwrap_or(&block.lines[0]);
     let font = &scene.fonts[main.font];
-    let reason = hidden(scene, geometry, block);
+    // Keep edit selection range-specific. A block with a protected span cannot be
+    // advertised as freely editable, but a separate unprotected match may still be edited.
+    let reason = hidden(scene, geometry, block).or_else(|| {
+        let shared = block.lines.iter().flat_map(|line| &line.glyphs).any(|glyph| {
+            let show = &scene.shows[scene.glyphs[*glyph].show];
+            show.mark.is_some_and(|index| scene.marks[index].shared_actual_text)
+        });
+        shared.then_some("shared-actual-text")
+    });
     let mut fields = Map::from_iter([
         ("index".to_string(), json!(index)),
         ("text".to_string(), json!(block.text.trim())),

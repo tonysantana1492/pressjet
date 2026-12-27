@@ -63,13 +63,20 @@ fn tracks(value: &Value) -> Option<&[Value]> {
 impl Grid {
     pub(super) fn read(columns: &Value, rows: &[Value]) -> Result<Self, &'static str> {
         let tracks = tracks(columns).ok_or("a table grid needs 1 to 256 columns")?;
-        let tracks: Vec<Track> = tracks
+        let mut tracks: Vec<Track> = tracks
             .iter()
             .map(Track::read)
             .collect::<Option<_>>()
             .ok_or("a table column is a positive track weight, point length or percentage")?;
         if !(1..=MAX_ROWS).contains(&rows.len()) {
             return Err("a table grid needs 1 to 1024 rows");
+        }
+        // Resolve spans in source order. Mirror the physical tracks and the whole
+        // occupied interval together, keeping the reading order of tagged cells.
+        let rtl =
+            rows.iter().all(|row| row["properties"]["style"]["flexDirection"] == "row-reverse");
+        if rtl {
+            tracks.reverse();
         }
         let mut occupied = vec![0; tracks.len()];
         let mut placements = Vec::with_capacity(rows.len());
@@ -98,7 +105,7 @@ impl Grid {
                 }
                 slots.fill(index + height);
                 placed.push(Cell {
-                    column: (column + 1) as i16,
+                    column: (if rtl { tracks.len() - end } else { column }) as i16 + 1,
                     width: width as u16,
                     height: height as u16,
                 });

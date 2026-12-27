@@ -615,10 +615,29 @@ fn edits_apply_in_order_and_may_empty_a_text() {
 }
 
 #[test]
+fn named_actual_text_is_read_only_even_inside_a_nested_mark() {
+    for (open, close) in [("", ""), ("/P BMC", "EMC")] {
+        let stream =
+            format!("/Span /Tag1 BDC {open} BT /F1 12 Tf 72 700 Td (Old) Tj ET {close} EMC");
+        let mut pdf = Pdf::new(&[&stream]);
+        let properties = dictionary! {"ActualText" => Object::string_literal("Old")};
+        pdf.resource("Properties", "Tag1", properties);
+        let pdf = pdf.save();
+        let info = read(&pdf);
+        let block = &info["pages"][0]["blocks"][0];
+        assert_eq!(block["editable"], false);
+        assert_eq!(block["reason"], "shared-actual-text");
+        let error = change(&pdf, json!({"page": 1, "find": "Old", "replace": "New"})).unwrap_err();
+        assert!(error.contains("shared ActualText"), "{error}");
+    }
+}
+
+#[test]
 fn editing_keeps_other_marked_content_properties() {
     let pdf = page(
         "/P <</MCID 0/Lang(en-US)/ActualText(Old)/Alt(kept)>> BDC BT /F1 12 Tf 72 700 Td (Old) Tj ET EMC",
     );
+    assert_eq!(read(&pdf)["pages"][0]["blocks"][0]["editable"], true);
     let edited = swap(&pdf, "Old", "New");
     let written = content(&edited, 1);
     assert!(written.contains("/MCID 0/Lang(en-US)/Alt(kept)"), "{written}");

@@ -45,6 +45,7 @@ pub struct Span {
     /// How far the glyphs sit above the line's baseline, in points; negative is below.
     pub baseline_shift: f32,
     pub word_break: crate::layout::style::WordBreak,
+    pub paragraph_rtl: Option<bool>,
     pub letter_spacing: f32,
     pub tab_size: crate::layout::style::TabSize,
     pub line_height: Option<f32>,
@@ -372,8 +373,12 @@ impl Shaped {
         for index in 0..spans.len() {
             text.push_str(source_of(index));
         }
-        let bidi =
-            (!text.is_ascii() && text.chars().any(needs_bidi)).then(|| BidiInfo::new(&text, None));
+        let direction = spans.first().and_then(|span| span.paragraph_rtl);
+        let bidi = (direction == Some(true) || (!text.is_ascii() && text.chars().any(needs_bidi)))
+            .then(|| {
+                let base = direction.map(|rtl| if rtl { Level::rtl() } else { Level::ltr() });
+                BidiInfo::new(&text, base)
+            });
         let default = Level::ltr();
 
         for (index, span) in spans.iter().enumerate() {
@@ -1446,6 +1451,7 @@ pub(super) mod tests {
             baseline_shift: 0.0,
             word_break: crate::layout::style::WordBreak::Normal,
             tab_size: Default::default(),
+            paragraph_rtl: None,
             letter_spacing: 0.0,
             line_height: None,
             background: None,
@@ -1663,6 +1669,16 @@ pub(super) mod tests {
             assert_eq!(lines[0].inset, 0.0);
             assert!(lines.iter().any(|line| line.y >= 50.0 && line.inset == 0.0));
         }
+    }
+
+    #[test]
+    fn explicit_rtl_places_terminal_punctuation_outside_the_latin_run() {
+        let mut latin = span("Hello.");
+        latin.paragraph_rtl = Some(true);
+        let shaped = Shaped::new(vec![latin]);
+        assert!(!shaped.runs.first().unwrap().level.is_rtl());
+        assert!(shaped.runs.last().unwrap().level.is_rtl());
+        assert_eq!(shaped.text, "Hello.");
     }
 
     #[test]

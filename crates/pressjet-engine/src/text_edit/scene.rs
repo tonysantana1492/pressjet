@@ -123,7 +123,7 @@ pub(super) struct Mark {
     pub id: Option<i64>,
     /// Ranges of inline ActualText properties that are no longer valid after an edit.
     pub actual_text: Vec<Range<usize>>,
-    /// Shared resource dictionaries cannot be changed without affecting other content.
+    /// This mark or an enclosing mark uses a shared ActualText resource.
     pub shared_actual_text: bool,
 }
 
@@ -512,6 +512,9 @@ impl<'d> Reader<'d> {
                     } else {
                         Vec::new()
                     };
+                    // Cache the inherited restriction once, even for deeply nested content.
+                    let shared_actual_text = shared_actual_text
+                        || mark.is_some_and(|outer| self.scene.marks[outer].shared_actual_text);
                     self.scene.marks.push(Mark {
                         parent: mark,
                         stream: index,
