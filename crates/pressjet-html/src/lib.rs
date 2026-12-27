@@ -1939,7 +1939,8 @@ fn build_margin_boxes(
             if name == "footnote" {
                 continue;
             }
-            let Some((_, content)) = declarations.iter().rev().find(|(key, _)| key == "content") else {
+            let Some((_, content)) = declarations.iter().rev().find(|(key, _)| key == "content")
+            else {
                 continue;
             };
             // The last declaration of a property wins, and the root's value is inherited.
@@ -8601,9 +8602,8 @@ mod tests {
 
     #[test]
     fn capitalization_keeps_inline_word_boundaries_and_unicode() {
-        let (body, _) = compiled(
-            "<p style='text-transform:capitalize'>ho<strong>la</strong> árbol</p>",
-        );
+        let (body, _) =
+            compiled("<p style='text-transform:capitalize'>ho<strong>la</strong> árbol</p>");
         let printed = body.to_string();
         assert!(printed.contains("Ho"), "{body}");
         assert!(printed.contains("la"), "{body}");

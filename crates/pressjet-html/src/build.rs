@@ -3516,8 +3516,9 @@ impl<'a> Context<'a> {
                 Part::Target(id, text, style) => {
                     children.push(Inline::Target(id.to_owned(), text, style.map(str::to_owned)))
                 }
-                Part::Text(text) => children
-                    .push(Inline::Text(self.unhyphenated(index, text.to_owned()))),
+                Part::Text(text) => {
+                    children.push(Inline::Text(self.unhyphenated(index, text.to_owned())))
+                }
                 Part::Element(child) if self.elements[child].name == "br" => {
                     children.push(Inline::Break)
                 }
@@ -3994,7 +3995,9 @@ impl<'a> Context<'a> {
             Inline::Span { style, href, lang, children: items, source } => {
                 let children: Vec<Value> = items
                     .into_iter()
-                    .filter_map(|item| self.inline_value(item, preserve, last_space, source, word_start))
+                    .filter_map(|item| {
+                        self.inline_value(item, preserve, last_space, source, word_start)
+                    })
                     .collect();
 
                 if children.is_empty() {

@@ -289,9 +289,8 @@ fn change_page(
         let mut changes = Vec::new();
         let matching = matches(&scene, &found, &geometry, edit)?;
         let count = matching.values().map(Vec::len).sum::<usize>();
-        let bytes = count
-            .checked_mul(edit.replace.len())
-            .ok_or("Text edit expansion budget exceeded")?;
+        let bytes =
+            count.checked_mul(edit.replace.len()).ok_or("Text edit expansion budget exceeded")?;
         *remaining = remaining.checked_sub(bytes).ok_or("Text edit expansion budget exceeded")?;
         for (number, ranges) in matching {
             let block = &found.blocks[number];
