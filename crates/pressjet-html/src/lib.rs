@@ -1939,7 +1939,8 @@ fn build_margin_boxes(
             if name == "footnote" {
                 continue;
             }
-            let Some((_, content)) = declarations.iter().find(|(key, _)| key == "content") else {
+            let Some((_, content)) = declarations.iter().rev().find(|(key, _)| key == "content")
+            else {
                 continue;
             };
             // The last declaration of a property wins, and the root's value is inherited.
@@ -8599,6 +8600,25 @@ mod tests {
         text_with(&body, "KEPT");
     }
 
+    #[test]
+    fn capitalization_keeps_inline_word_boundaries_and_unicode() {
+        let (body, _) =
+            compiled("<p style='text-transform:capitalize'>ho<strong>la</strong> árbol</p>");
+        let printed = body.to_string();
+        assert!(printed.contains("Ho"), "{body}");
+        assert!(printed.contains("la"), "{body}");
+        assert!(printed.contains("Árbol"), "{body}");
+        assert!(!printed.contains("La"), "{body}");
+    }
+
+    #[test]
+    fn margin_box_uses_the_last_content_declaration() {
+        let (body, _) = compiled(
+            "<style>@page { @top-center { content: 'Draft'; content: 'Final' } }</style><p>x",
+        );
+        text_with(&body, "Final");
+    }
+
     /// An absolute box with no positioned ancestor is placed against the page area of the first
     /// page, whichever its sides, and does not part the line it is written in.
     #[test]
@@ -8621,6 +8641,9 @@ mod tests {
         assert_eq!((&style["bottom"], &style["right"]), (&json!(24.0), &json!(5.0)), "{foot}");
         assert_eq!(style["maxWidth"], 385.0, "{foot}");
         assert_eq!(foot["children"][0]["children"].as_array().map(Vec::len), Some(1), "{foot}");
+
+        let layered = page("<p>one</p><div style='position:absolute; bottom:0; z-index:7'>X</div>");
+        assert_eq!(layered["children"][1]["properties"]["style"]["zIndex"], 7, "{layered}");
 
         // From the top left it needs no frame, but stops at the edge of the page area too.
         let head = page("<p>one</p><div style='position:absolute; top:5pt; left:40pt'>X</div>");

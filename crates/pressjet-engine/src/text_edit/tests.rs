@@ -613,3 +613,24 @@ fn edits_apply_in_order_and_may_empty_a_text() {
     let edited = edit_text(&pdf, Some(&edits), None, &Limits::default()).unwrap();
     assert_eq!(texts(&edited, 1), ["Five"]);
 }
+
+#[test]
+fn editing_keeps_other_marked_content_properties() {
+    let pdf = page(
+        "/P <</MCID 0/Lang(en-US)/ActualText(Old)/Alt(kept)>> BDC BT /F1 12 Tf 72 700 Td (Old) Tj ET EMC",
+    );
+    let edited = swap(&pdf, "Old", "New");
+    let written = content(&edited, 1);
+    assert!(written.contains("/MCID 0/Lang(en-US)/Alt(kept)"), "{written}");
+    assert!(!written.contains("/ActualText"), "{written}");
+}
+
+// A caller's smaller response budget also bounds expansion before layout work.
+#[test]
+fn replacement_expansion_is_checked_before_layout() {
+    let pdf = page("BT /F1 12 Tf 72 700 Td (Old) Tj ET");
+    let edits = json!([{ "page": 1, "find": "Old", "replace": "Long replacement" }]);
+    let limits = Limits { maximum_response_bytes: 8, ..Limits::default() };
+    let error = edit_text(&pdf, Some(&edits), None, &limits).unwrap_err();
+    assert!(error.contains("expansion budget"), "{error}");
+}

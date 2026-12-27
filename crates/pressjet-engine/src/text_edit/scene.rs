@@ -120,11 +120,11 @@ pub(super) struct Form {
 pub(super) struct Mark {
     pub parent: Option<usize>,
     pub stream: usize,
-    pub range: Range<usize>,
-    pub tag: Vec<u8>,
     pub id: Option<i64>,
-    /// It says in other words what its content reads.
-    pub replaces_text: bool,
+    /// Ranges of inline ActualText properties that are no longer valid after an edit.
+    pub actual_text: Vec<Range<usize>>,
+    /// Shared resource dictionaries cannot be changed without affecting other content.
+    pub shared_actual_text: bool,
 }
 
 /// One `BT` … `ET`.
@@ -500,13 +500,24 @@ impl<'d> Reader<'d> {
                         None => None,
                     };
                     let (id, replaces_text) = properties.unwrap_or_default();
+                    let shared_actual_text =
+                        replaces_text && matches!(operands.get(1), Some(Operand::Name(_)));
+                    let actual_text = if replaces_text && !shared_actual_text {
+                        Lexer::new(&content[range.clone()])
+                            .dictionary_entry_ranges(b"ActualText")
+                            .map_err(|_| DAMAGED)?
+                            .into_iter()
+                            .map(|entry| range.start + entry.start..range.start + entry.end)
+                            .collect()
+                    } else {
+                        Vec::new()
+                    };
                     self.scene.marks.push(Mark {
                         parent: mark,
                         stream: index,
-                        range,
-                        tag: operands.first().and_then(Operand::name).unwrap_or(b"Span").to_vec(),
                         id,
-                        replaces_text,
+                        actual_text,
+                        shared_actual_text,
                     });
                     mark = Some(self.scene.marks.len() - 1);
                 }
