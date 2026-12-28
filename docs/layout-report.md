@@ -71,7 +71,7 @@ Lengths are points. "Past" an edge means by more than 0.5 pt.
 | `covered_glyph` | error | A later opaque rectangular background hides the full ink bounds of one or more glyphs. | `glyphs` |
 | `table_column_shift` | error | A fragmented table row changes its set of cells or their horizontal geometry between pages. | |
 | `full_font_embedding` | info | A static TrueType face permits embedding and requires the full program. | `face`, `bytes` (compressed program) |
-| `missing_glyph` | error | A text node holds characters that neither its face nor the fallback faces (Liberation Sans, then DejaVu Sans) have a glyph for. | `characters` (up to 8 code points), `count` |
+| `missing_glyph` | error | A text node holds characters that neither its face nor the fallback faces (Liberation Sans, DejaVu Sans, then the bundled transport emoji subset for U+1F680–U+1F6FF) have a glyph for. | `characters` (up to 8 code points), `count` |
 | `unsupported_script` | error | Reserved for scripts whose layout the engine does not support. | `count` |
 | `outside_page` | error | A node's box, or the lines of a text node, pass an edge of the page. Reported for the outermost node that passes each edge, not for its children. | `overflow` |
 | `overflows_parent` | warning | A node in the flow passes an edge of the `view` that holds it. Absolutely positioned nodes are exempt. | `overflow` |

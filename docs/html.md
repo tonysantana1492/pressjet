@@ -690,6 +690,15 @@ and repeat its headings. After a long paragraph, the last lines can move
 with the approval. Include a short approval statement in the block so
 it makes sense on a page of its own. A forced break takes priority.
 
+### Chromium list markers and counters
+
+With `"pagination": "chromium"`, a left-side label completely outside the
+print area is omitted. An indented list can still show its label. Inside
+bullets print as shapes. In body pseudo-elements, `counter(page)` and
+`counter(pages)` resolve to zero before pagination. Use an `@page` margin
+box for physical page numbers. Smart pagination keeps its body page numbers
+and reserves room for wide labels.
+
 ## Printing form controls
 
 Native `POST /v1/html` and `POST /v1/check` default to `"forms": "static"`.
@@ -714,6 +723,12 @@ default for raw HTML files.
 Single-line text controls remove carriage returns and line feeds. Email and URL fields
 trim surrounding ASCII whitespace. Time and local date-time fields display seconds
 and milliseconds when the value or `step` requires them.
+
+With `"pagination": "chromium"`, reset inputs and plain text buttons print
+as static controls. Password inputs print a static mask in either form mode.
+The mask reveals the character count (up to 1,024), never the original value.
+Remove the value before rendering if its length is sensitive. Smart pagination
+omits password and reset inputs.
 
 ### Fillable controls
 

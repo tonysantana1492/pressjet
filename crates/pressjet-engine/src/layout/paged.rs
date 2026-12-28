@@ -8,7 +8,7 @@ use super::anchors;
 use super::engine::layout_page;
 use super::paginate::LaidPage;
 use super::style::{BOTTOM, LEFT, Length, RIGHT, TOP, TextAlign};
-use super::tree::{Kind, Node, PageSource};
+use super::tree::{Kind, Node, PageSource, Role};
 use super::{Laid, lay_out_once};
 use crate::limits::Limits;
 
@@ -731,6 +731,25 @@ fn widest_content(page: &LaidPage) -> f32 {
     if content <= 0.0 { 1.0 } else { (right - start) / content }
 }
 
+/// Discard an outside label entirely to the left of the printable area.
+/// Clipping only at paint time would leave invisible ordinals in extracted
+/// text. A nested or indented list can still have room for its label.
+fn clip_list_labels(node: &mut Node, parent_left: f32) {
+    let left = parent_left + node.frame.left;
+    if node.role == Some(Role::ListItem)
+        && let Some(label) = node.children.front()
+        && label.role == Some(Role::Label)
+        && label.style.absolute
+        && matches!(label.style.inset[LEFT], Some(Length::Points(inset)) if inset < 0.0)
+        && left + label.frame.left + label.frame.width <= 0.001
+    {
+        node.children.pop_front();
+    }
+    for child in &mut node.children {
+        clip_list_labels(child, left);
+    }
+}
+
 fn lay_out_unscaled(sources: Vec<PageSource>, limits: &Limits) -> Result<Laid, String> {
     let flags = sources.iter().fold(0, |flags, source| flags | source.node.paged_flags);
     let mut laid = if flags & (TARGET | TARGET_TEXT) == 0 {
@@ -741,6 +760,12 @@ fn lay_out_unscaled(sources: Vec<PageSource>, limits: &Limits) -> Result<Laid, S
 
     if flags & (MARGIN | RUNNING) != 0 {
         fill_margins(&mut laid.pages, &laid.labels)?;
+    }
+    for page in &mut laid.pages {
+        if page.node.style.chromium_pagination {
+            let (start, _) = page.content_origin();
+            clip_list_labels(&mut page.node, -start);
+        }
     }
 
     Ok(laid)

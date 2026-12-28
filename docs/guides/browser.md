@@ -7,7 +7,7 @@ Use `@pressjet/wasm` when the caller already has the document HTML or native tre
 ## One install for React and Vite
 
 Install the modular SDK directly from GitHub Releases. This command
-installs `@pressjet/wasm-browser` with its editor, 19 fonts and hyphenation
+installs `@pressjet/wasm-browser` with its editor, 20 fonts and hyphenation
 dictionaries. You can use it independently of the full SDK.
 
 ```sh

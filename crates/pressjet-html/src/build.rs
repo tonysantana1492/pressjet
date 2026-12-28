@@ -2417,6 +2417,7 @@ impl Generated {
 pub(crate) fn generated_content(
     value: &str,
     element: &Element,
+    smart_pagination: bool,
     diagnostics: &mut Diagnostics,
     mut counter: impl FnMut(&str) -> Option<String>,
 ) -> Option<Generated> {
@@ -2429,7 +2430,14 @@ pub(crate) fn generated_content(
     }
     let mut parts = Vec::new();
     for token in paged::tokens(value) {
-        if let Some(text) = counter(token) {
+        // Body pseudo-elements resolve before pagination in Chromium. Page
+        // margin boxes have their own counter resolver and keep real numbers.
+        if !smart_pagination
+            && let Some(args) = paged::function(token, "counter")
+            && matches!(args.trim(), "page" | "pages")
+        {
+            parts.push(GeneratedPart::Text("0".into()));
+        } else if let Some(text) = counter(token) {
             parts.push(GeneratedPart::Text(text));
         } else if let Some((id, text, style)) = paged::target(token, element) {
             parts.push(GeneratedPart::Target(id, text, style));
@@ -2984,9 +2992,7 @@ impl<'a> Context<'a> {
                         run.extend(self.positioned_control(child));
                         continue;
                     }
-                    if field_kind(&self.elements[child]).is_some()
-                        || self.elements[child].is_chart()
-                    {
+                    if self.control_kind(child).is_some() || self.elements[child].is_chart() {
                         self.flush_block_run(index, &mut run, &mut output, &mut pending_break);
                         if let Some((mut field, break_after)) = self.block(child) {
                             pending_break.set(&mut field);
@@ -3374,10 +3380,33 @@ impl<'a> Context<'a> {
         Some(block)
     }
 
+    /// These print-only controls participate in line layout in both form modes.
+    fn control_kind(&self, index: usize) -> Option<&'static str> {
+        let element = &self.elements[index];
+        if !self.smart_pagination {
+            if element.name == "input" {
+                let kind = element.attribute("type").unwrap_or_default();
+                if kind.eq_ignore_ascii_case("password") {
+                    return Some("password");
+                }
+                if kind.eq_ignore_ascii_case("reset") {
+                    return Some("reset");
+                }
+            }
+            // A button with rich content still needs its child boxes.
+            if element.name == "button"
+                && element.children.iter().all(|c| matches!(c, Child::Text(_)))
+            {
+                return Some("button");
+            }
+        }
+        field_kind(element)
+    }
+
     /// Whether an element is a control that sits in a line of text, as an inline box does: beside
     /// the text and the other controls, wrapping as the line does, as in Chromium.
     fn is_line_control(&self, index: usize) -> bool {
-        field_kind(&self.elements[index]).is_some()
+        self.control_kind(index).is_some()
             && is_in_flow(self.style_of(index))
             && matches!(self.style_of(index).display(), "inline" | "inline-block")
             && self.style_of(index).get("visibility") != Some("hidden")
@@ -3414,7 +3443,7 @@ impl<'a> Context<'a> {
     /// Whether an element is a control out of the flow, which does not part the line it is
     /// written in.
     fn is_positioned_control(&self, index: usize) -> bool {
-        field_kind(&self.elements[index]).is_some()
+        self.control_kind(index).is_some()
             && !is_in_flow(self.style_of(index))
             && self.style_of(index).display() != "none"
     }
@@ -3483,7 +3512,7 @@ impl<'a> Context<'a> {
                 let display = self.style_of(*child).display();
 
                 (is_block(display) && display != "inline-block")
-                    || (field_kind(&self.elements[*child]).is_some()
+                    || (self.control_kind(*child).is_some()
                         && display != "none"
                         && !self.is_line_control(*child)
                         && !self.is_positioned_control(*child))
@@ -3559,7 +3588,7 @@ impl<'a> Context<'a> {
         let computed = &self.computed[index];
         let places_children = self.places_children(index);
         if (computed.display() != "inline-block" && !places_children)
-            || field_kind(&self.elements[index]).is_some()
+            || self.control_kind(index).is_some()
             || self.elements[index].is_image()
             || self.elements[index].is_chart()
         {
@@ -4553,7 +4582,19 @@ impl<'a> Context<'a> {
                 .map(|option| arial_width(&element_text(self.elements, *option), 13.333))
                 .fold(0.0_f32, f32::max)
         };
+        let caption = match kind {
+            "reset" => Some(attr("value").unwrap_or("Reset").to_owned()),
+            "button" => Some(
+                element_text(self.elements, index).split_whitespace().collect::<Vec<_>>().join(" "),
+            ),
+            _ => None,
+        };
         let (width, height) = match kind {
+            "password" => (pixels(8 * count("size", 20) + 25), pixels(21)),
+            "reset" | "button" => {
+                let text = caption.as_deref().unwrap_or_default();
+                (f64::from(arial_width(text, computed.font_size) + 12.0), pixels(21))
+            }
             "checkbox" | "radio" => (pixels(13), pixels(13)),
             // A text area has room for its scroll bar, 15 px.
             "multiline" => (pixels(8 * count("cols", 20) + 22), pixels(15 * count("rows", 2) + 6)),
@@ -4619,7 +4660,8 @@ impl<'a> Context<'a> {
         // whose lines are 15 px with the baseline 12 px down; a list's options are 17 px.
         let line = |height: f64, left: f64, top: f64| json!({ "lineHeight": height, "baseline": 9, "paddingLeft": left, "paddingTop": top });
         let mut look = match kind {
-            "text" => Some(line(11.25, 3.0, 2.25)),
+            "text" | "password" => Some(line(11.25, 3.0, 2.25)),
+            "button" | "reset" => Some(line(11.25, 0.75, 2.25)),
             "dropdown" => Some(line(11.25, 3.75, 0.75)),
             "listbox" => Some(line(12.75, 2.25, 0.75)),
             "multiline" => {
@@ -4671,6 +4713,14 @@ impl<'a> Context<'a> {
         if let Some(look) = look {
             properties.insert("appearance".into(), look);
         }
+        if let Some(caption) = caption {
+            properties.insert("style".into(), Value::Object(style));
+            properties.insert("kind".into(), json!("text"));
+            properties.insert("value".into(), json!(caption));
+            return crate::controls::printed(properties);
+        }
+        let password = kind == "password";
+        let kind = if password { "text" } else { kind };
         properties.insert("name".into(), Value::from(name));
         properties.insert("label".into(), Value::from(label));
         properties.insert("kind".into(), Value::from(kind));
@@ -4768,7 +4818,7 @@ impl<'a> Context<'a> {
             }
             _ => {}
         }
-        if self.static_forms {
+        if self.static_forms || password {
             crate::controls::printed(properties)
         } else {
             node("field", properties, Vec::new())
@@ -4990,12 +5040,12 @@ impl<'a> Context<'a> {
         if display != "none" {
             columns::report_page_breaks(style, self.place(index), self.diagnostics);
         }
-        if let Some(kind) = field_kind(&self.elements[index]) {
+        if let Some(kind) = self.control_kind(index) {
             if style.get("visibility") == Some("hidden") || display == "none" {
                 return None;
             }
             let mut value = self.form_field(index, kind);
-            if !self.static_forms {
+            if value["type"] == "field" {
                 self.field_names.register(&mut value, self.diagnostics);
             }
             if self.place(index).inside {
@@ -5645,7 +5695,8 @@ impl<'a> Context<'a> {
         let mut children = Vec::new();
 
         if let Some(marker) = marker.filter(|marker| !marker.is_empty()) {
-            if computed.get("list-style-position") == Some("inside") {
+            let inside = computed.get("list-style-position") == Some("inside");
+            if inside && (!shape || self.smart_pagination) {
                 let text = if content.is_some() { marker } else { format!("{marker} ") };
                 let marker = node("text", with_style(marker_style), vec![Value::String(text)]);
                 // A paragraph can compile to a single text node too. Only
@@ -5700,13 +5751,50 @@ impl<'a> Context<'a> {
                     // As browsers do, a bullet is a shape about a third of an em across, centred on
                     // the x-height of the first line, seven tenths of an em before the content.
                     let line = line_height(&computed);
-                    let diameter = round(size * 0.32);
+                    let diameter = if inside {
+                        // Blink snaps the diameter to whole CSS pixels.
+                        (size / 0.75 / 3.0).floor().max(1.0) * 0.75
+                    } else {
+                        round(size * 0.32)
+                    };
                     let color = marker_computed.get("color").unwrap_or("#000000").to_owned();
 
-                    label.insert(start.into(), json!(round(-(size * 0.7) - diameter)));
+                    let offset = if inside {
+                        // Shape markers occupy space only on the first line. Drawing
+                        // them as geometry keeps bullets out of the extracted text.
+                        if let Some(first) =
+                            body.first_mut().filter(|first| first["type"] == "text")
+                        {
+                            set_style(
+                                first,
+                                Map::from_iter([(
+                                    "textIndent".into(),
+                                    json!(round(diameter + size + 0.75)),
+                                )]),
+                            );
+                        } else {
+                            body.insert(
+                                0,
+                                node(
+                                    "view",
+                                    with_style(Map::from_iter([(
+                                        "height".into(),
+                                        json!(round(line)),
+                                    )])),
+                                    Vec::new(),
+                                ),
+                            );
+                        }
+                        0.0
+                    } else {
+                        -(size * 0.7) - diameter
+                    };
+                    label.insert(start.into(), json!(round(offset)));
                     label.insert(
                         "top".into(),
-                        json!(round(line / 2.0 + size * 0.09 - diameter / 2.0)),
+                        json!(round(
+                            (line - diameter) / 2.0 + if inside { 0.0 } else { size * 0.09 }
+                        )),
                     );
                     label.insert("width".into(), json!(diameter));
                     label.insert("height".into(), json!(diameter));
