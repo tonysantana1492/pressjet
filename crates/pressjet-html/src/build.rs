@@ -78,7 +78,7 @@ fn group(name: &str) -> Group {
 }
 
 /// Properties the compiler reads; any other is reported once as ignored.
-const KNOWN: [&str; 124] = [
+const KNOWN: [&str; 125] = [
     "accent-color",
     "text-indent",
     "word-spacing",
@@ -139,6 +139,7 @@ const KNOWN: [&str; 124] = [
     "box-shadow",
     "color",
     "opacity",
+    "content-visibility",
     "font-family",
     "font-size",
     "font-style",
@@ -485,7 +486,9 @@ pub fn compute(
             // Only fold keyword properties, after variable substitution. Strings, URLs,
             // counter names, font families and custom properties retain their spelling.
             let value = match name.as_str() {
-                "direction"
+                "visibility" if value.eq_ignore_ascii_case("collapse") => "hidden".to_owned(),
+                "content-visibility"
+                | "direction"
                 | "display"
                 | "visibility"
                 | "text-transform"
@@ -1137,8 +1140,36 @@ pub fn show_marked_controls(
     }
 }
 
+pub(crate) fn transparent(value: &str) -> bool {
+    value.trim().trim_end_matches('%').parse::<f32>().is_ok_and(|n| n <= 0.)
+}
+
 fn opacity(computed: &Computed) -> f32 {
-    computed.get("opacity").and_then(|value| value.parse().ok()).unwrap_or(1.0)
+    computed
+        .get("opacity")
+        .and_then(|value| {
+            if let Some(pct) = value.strip_suffix('%') {
+                Some(pct.parse::<f32>().ok()? / 100.)
+            } else {
+                value.parse().ok()
+            }
+        })
+        .unwrap_or(1.0)
+}
+
+// Unlike visibility, the group opacity of an ancestor cannot be overridden
+// by a visible descendant. Do this after resolving custom checkbox marks.
+pub(crate) fn suppress_invisible(elements: &[Element], styles: &mut [Computed]) {
+    let mut suppressed = vec![false; elements.len()];
+    for (i, (element, style)) in elements.iter().zip(styles).enumerate() {
+        if element.parent.is_some_and(|p| suppressed[p])
+            || style.get("content-visibility") == Some("hidden")
+            || style.get("opacity").is_some_and(transparent)
+        {
+            suppressed[i] = true;
+            style.values.insert("visibility".into(), "hidden".into());
+        }
+    }
 }
 
 /// Repeated blocks (including table cells) start from the same native style.
@@ -2377,6 +2408,7 @@ pub(crate) enum Generated {
 }
 
 pub(crate) enum GeneratedPart {
+    Break,
     Text(String),
     Target(String, bool, Option<String>),
     Leader(char),
@@ -2405,6 +2437,7 @@ impl Generated {
             Self::Parts(parts) => parts
                 .iter()
                 .map(|part| match part {
+                    GeneratedPart::Break => 1,
                     GeneratedPart::Text(text) => text.len(),
                     GeneratedPart::Target(id, _, style) => {
                         id.len() + 64 + style.as_ref().map_or(0, String::len)
@@ -2473,6 +2506,7 @@ pub(crate) fn generated_content(
 /// parsed document so building reads it without copying the element's children.
 #[derive(Clone, Copy)]
 enum Part<'a> {
+    Break,
     Hidden(&'a str),
     Element(usize),
     Text(&'a str),
@@ -2510,6 +2544,7 @@ fn parts<'a>(
             None => (None, &[][..]),
         };
         text.into_iter().chain(parts.iter().map(|part| match part {
+            GeneratedPart::Break => Part::Break,
             GeneratedPart::Text(text) => Part::Text(text),
             GeneratedPart::Target(id, text, style) => Part::Target(id, *text, style.as_deref()),
             GeneratedPart::Leader(pattern) => Part::Leader(*pattern),
@@ -2920,6 +2955,7 @@ impl<'a> Context<'a> {
                 break;
             }
             match child {
+                Part::Break => run.push(Inline::Break),
                 Part::Hidden(text) => run.push(hidden_inline(index, text)),
                 Part::Leader(pattern) => run.push(Inline::Leader(pattern)),
                 Part::Target(id, text, style) => {
@@ -3409,7 +3445,7 @@ impl<'a> Context<'a> {
                 if kind.eq_ignore_ascii_case("password") {
                     return Some("password");
                 }
-                for button in ["reset", "submit", "button", "color", "range"] {
+                for button in ["reset", "submit", "button", "color", "range", "file"] {
                     if kind.eq_ignore_ascii_case(button) {
                         return Some(button);
                     }
@@ -3733,6 +3769,7 @@ impl<'a> Context<'a> {
                         children.push(Inline::Image(image));
                     }
                 }
+                Part::Break => children.push(Inline::Break),
                 Part::Hidden(text) => children.push(hidden_inline(index, text)),
                 Part::Leader(pattern) => children.push(Inline::Leader(pattern)),
                 Part::Target(id, text, style) => {
@@ -4584,6 +4621,29 @@ impl<'a> Context<'a> {
         options
     }
 
+    // Only descendants of a disabled fieldset's first legend are exempt.
+    // A nested fieldset cannot cancel an outer fieldset's restriction.
+    fn disabled_control(&self, mut index: usize) -> bool {
+        if self.elements[index].attribute("disabled").is_some() {
+            return true;
+        }
+        while let Some(parent) = self.elements[index].parent {
+            let fieldset = &self.elements[parent];
+            if fieldset.name == "fieldset" && fieldset.attribute("disabled").is_some() {
+                let exempt = self.elements[index].name == "legend"
+                    && fieldset.children.iter().find_map(|child| match child {
+                        Child::Element(i) if self.elements[*i].name == "legend" => Some(*i),
+                        _ => None,
+                    }) == Some(index);
+                if !exempt {
+                    return true;
+                }
+            }
+            index = parent;
+        }
+        false
+    }
+
     /// Translate a printed HTML control into an interactive PDF field.
     fn form_field(&self, index: usize, kind: &str) -> Value {
         let element = &self.elements[index];
@@ -4635,10 +4695,32 @@ impl<'a> Context<'a> {
             self.options(index)
                 .iter()
                 .filter(|&&option| visible(option))
-                .map(|option| arial_width(&element_text(self.elements, *option), 13.333))
+                .map(|option| {
+                    let el = &self.elements[*option];
+                    let text = element_text(self.elements, *option);
+                    let label =
+                        el.attribute("label").filter(|v| !v.trim().is_empty()).unwrap_or(&text);
+                    let width = arial_width(label, 13.333);
+                    if kind == "listbox"
+                        && !self.smart_pagination
+                        && let Some(group) =
+                            el.parent.map(|p| &self.elements[p]).filter(|p| p.name == "optgroup")
+                    {
+                        (width + 18.)
+                            .max(arial_width(group.attribute("label").unwrap_or(""), 13.333))
+                    } else {
+                        width
+                    }
+                })
                 .fold(0.0_f32, f32::max)
         };
         let caption = match kind {
+            // A file picker always starts empty. Never use a supplied path.
+            "file" => Some(if attr("multiple").is_some() {
+                "Choose Files   No file chosen".to_owned()
+            } else {
+                "Choose File   No file chosen".to_owned()
+            }),
             "reset" => Some(attr("value").unwrap_or("Reset").to_owned()),
             "submit" => Some(attr("value").unwrap_or("Submit").to_owned()),
             "button" if element.name == "input" => Some(attr("value").unwrap_or("").to_owned()),
@@ -4647,11 +4729,20 @@ impl<'a> Context<'a> {
             ),
             _ => None,
         };
+        let caption = caption.map(|value| self.transform(index, &value));
         let (width, height) = match kind {
+            "file" => (pixels(253), pixels(21)),
             "password" => (pixels(8 * count("size", 20) + 25), pixels(21)),
             "reset" | "submit" | "button" => {
                 let text = caption.as_deref().unwrap_or_default();
-                (f64::from(arial_width(text, computed.font_size) + 12.0), pixels(21))
+                let width = text
+                    .lines()
+                    .map(|line| arial_width(line, computed.font_size))
+                    .fold(0.0_f32, f32::max);
+                (
+                    f64::from(width + 12.),
+                    pixels(21) + 11.25 * text.lines().count().saturating_sub(1) as f64,
+                )
             }
             "checkbox" | "radio" => (pixels(13), pixels(13)),
             "color" => (pixels(50), pixels(27)),
@@ -4810,11 +4901,14 @@ impl<'a> Context<'a> {
                 Some(look)
             }
             "text" | "password" => Some(line(11.25, 3.0, 2.25)),
-            "button" | "submit" | "reset" => Some(line(11.25, 0.75, 2.25)),
+            "button" | "submit" | "reset" | "file" => Some(line(11.25, 6., 2.25)),
             "dropdown" => Some(line(11.25, 3.75, 0.75)),
             "listbox" => Some(line(12.75, 2.25, 0.75)),
             "multiline" => {
                 let mut look = line(11.25, 2.25, 2.25);
+                if !self.smart_pagination && self.static_forms {
+                    style.insert("textOverflow".into(), json!("clip"));
+                }
                 look["fontFamily"] = json!("Courier");
                 Some(look)
             }
@@ -4864,9 +4958,15 @@ impl<'a> Context<'a> {
         }
         if let Some(caption) = caption {
             properties.insert("style".into(), Value::Object(style));
-            properties.insert("kind".into(), json!("text"));
+            properties.insert("kind".into(), json!("caption"));
             properties.insert("value".into(), json!(caption));
             return crate::controls::printed(properties);
+        }
+        if !self.smart_pagination && self.static_forms && kind == "text" {
+            // Clip at the final laid-out width instead of wrapping and
+            // dropping the word which straddles the right edge.
+            style.insert("whiteSpace".into(), json!("nowrap"));
+            style.insert("textOverflow".into(), json!("clip"));
         }
         let password = kind == "password";
         let kind = if password { "text" } else { kind };
@@ -4876,7 +4976,7 @@ impl<'a> Context<'a> {
         properties.insert("style".into(), Value::Object(style));
         properties.insert(
             "readOnly".into(),
-            Value::Bool(attr("readonly").is_some() || attr("disabled").is_some()),
+            Value::Bool(attr("readonly").is_some() || self.disabled_control(index)),
         );
         properties.insert("required".into(), Value::Bool(attr("required").is_some()));
         if let Some(order) =
@@ -4934,6 +5034,8 @@ impl<'a> Context<'a> {
                 let mut options = Vec::new();
                 let mut selected = Vec::new();
                 let mut skipped = 0u32;
+                let mut group_label = None;
+                let mut first_enabled = None;
                 let mut children: Vec<_> = element.children.iter().rev().collect();
                 while let Some(child) = children.pop() {
                     let Child::Element(index) = child else { continue };
@@ -4944,9 +5046,36 @@ impl<'a> Context<'a> {
                     {
                         continue;
                     }
-                    if option.name == "optgroup" && option.attribute("disabled").is_none() {
+                    if option.name == "optgroup" {
+                        if self.smart_pagination && option.attribute("disabled").is_some() {
+                            continue;
+                        }
+                        if !self.smart_pagination && kind == "listbox" {
+                            let title = option
+                                .attribute("label")
+                                .unwrap_or("")
+                                .split_whitespace()
+                                .collect::<Vec<_>>()
+                                .join(" ");
+                            if !visible(*index) || title.is_empty() {
+                                skipped = (skipped + 1).min(1000);
+                                group_label = None;
+                            } else {
+                                group_label = Some(title);
+                            }
+                        }
                         children.extend(option.children.iter().rev());
-                    } else if option.name == "option" && option.attribute("disabled").is_none() {
+                    } else if option.name == "option" {
+                        let group = option
+                            .parent
+                            .map(|p| &self.elements[p])
+                            .filter(|p| p.name == "optgroup");
+                        let disabled = option.attribute("disabled").is_some()
+                            || group.is_some_and(|g| g.attribute("disabled").is_some());
+                        let chosen = option.attribute("selected").is_some();
+                        if disabled && (self.smart_pagination || (kind == "dropdown" && !chosen)) {
+                            continue;
+                        }
                         // visibility:hidden occupies a row without exposing
                         // a label or a selectable value. display:none does not.
                         if !visible(*index) {
@@ -4956,11 +5085,24 @@ impl<'a> Context<'a> {
                         let content = element_text(self.elements, *index);
                         let text = content.split_whitespace().collect::<Vec<_>>().join(" ");
                         let value = option.attribute("value").unwrap_or(&text);
-                        let label = option.attribute("label").unwrap_or(&text);
-                        if option.attribute("selected").is_some() {
+                        let label = option
+                            .attribute("label")
+                            .filter(|v| !v.trim().is_empty())
+                            .unwrap_or(&text);
+                        if disabled {
+                            // AcroForm has no per-option disabled bit. Preserve
+                            // the printed rows and prevent invalid selections.
+                            properties.insert("readOnly".into(), json!(true));
+                        } else if first_enabled.is_none() {
+                            first_enabled = Some(value.to_owned());
+                        }
+                        if chosen {
                             selected.push(value.to_owned());
                         }
                         let mut item = json!({ "value": value, "label": label });
+                        if !self.smart_pagination && kind == "listbox" && group.is_some() {
+                            item["groupLabel"] = json!(group_label.take().unwrap_or_default());
+                        }
                         if skipped != 0 {
                             item["skipRows"] = json!(skipped);
                             skipped = 0;
@@ -4975,13 +5117,11 @@ impl<'a> Context<'a> {
                         Value::Array(selected.into_iter().map(Value::String).collect()),
                     );
                 } else if let Some(value) = selected.pop().map(Value::String).or_else(|| {
-                    (kind == "dropdown")
-                        .then(|| options.first().map(|option| option["value"].clone()))
-                        .flatten()
+                    (kind == "dropdown").then_some(first_enabled).flatten().map(Value::String)
                 }) {
                     properties.insert("value".into(), value);
                 }
-                let empty_list = !self.smart_pagination && kind == "listbox" && options.is_empty();
+                let empty_list = !self.smart_pagination && options.is_empty();
                 properties.insert("options".into(), Value::Array(options));
                 if empty_list {
                     return crate::controls::printed(properties);
@@ -5230,6 +5370,11 @@ impl<'a> Context<'a> {
             return Some((self.spanner(index, value), break_after));
         }
 
+        if !self.smart_pagination && style.get("content-visibility") == Some("hidden") {
+            // Skipped contents do not contribute an intrinsic block height.
+            let style = box_style(style, self.root_size, None);
+            return Some((node("view", with_style(style), Vec::new()), break_after));
+        }
         if self.elements[index].is_image() {
             return self.image(index).map(|mut image| {
                 self.grid_item(index, &mut image);
@@ -6663,6 +6808,42 @@ impl<'a> Context<'a> {
                 column += spans;
             }
 
+            // A cell height is a minimum for the entire row. Keep that
+            // minimum on the row so pagination consumes it once, including
+            // the vertical edges of content-box cells, across fragments.
+            if !self.smart_pagination && grid.is_none() && !collapse {
+                for cell in &mut native_cells {
+                    let style = &mut cell["properties"]["style"];
+                    if let Some(mut height) = style["minHeight"].as_f64() {
+                        if style["boxSizing"] == "content-box" {
+                            if ["paddingTop", "paddingBottom"].iter().any(|k| style[*k].is_string())
+                            {
+                                continue;
+                            }
+                            for side in ["paddingTop", "paddingBottom", "borderTop", "borderBottom"]
+                            {
+                                height += style[side]
+                                    .as_f64()
+                                    .or_else(|| {
+                                        style[side]
+                                            .as_str()?
+                                            .split_whitespace()
+                                            .next()?
+                                            .parse()
+                                            .ok()
+                                    })
+                                    .unwrap_or(0.);
+                            }
+                        }
+                        let current =
+                            row_style.get("minHeight").and_then(Value::as_f64).unwrap_or(0.);
+                        row_style.insert("minHeight".into(), json!(height.max(current)));
+                        if let Some(style) = style.as_object_mut() {
+                            style.remove("minHeight");
+                        }
+                    }
+                }
+            }
             let mut properties = with_style(row_style);
 
             properties.insert("role".into(), json!("row"));

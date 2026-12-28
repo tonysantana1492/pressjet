@@ -450,7 +450,7 @@ fn valid_display(value: &str) -> bool {
     let (mut outer, mut inner, mut list) = (false, None, false);
     for word in value.split_ascii_whitespace() {
         match word {
-            "block" | "inline" | "run-in" if !outer => outer = true,
+            "block" | "inline" if !outer => outer = true,
             "flow" | "flow-root" | "table" | "flex" | "grid" | "ruby" | "math"
                 if inner.is_none() =>
             {
@@ -471,10 +471,26 @@ fn declare(
     budget: &mut StyleBudget,
 ) {
     let name = if name.starts_with("--") { name.to_owned() } else { name.to_ascii_lowercase() };
-    // Unsupported values must not displace earlier, valid display declarations.
-    // Variables, by contrast, are invalidated only at computed-value time.
-    if name == "display" && !value.contains("var(") && !valid_display(&keyword(value)) {
-        return;
+    // Invalid declarations cannot displace a valid earlier declaration.
+    // A var() reference instead defers validation until computed-value time.
+    if !value.contains("var(") {
+        match name.as_str() {
+            "display" if !valid_display(&keyword(value)) => return,
+            "visibility" | "content-visibility" => {
+                let key = keyword(value);
+                let valid = match key.as_str() {
+                    "inherit" | "initial" | "unset" | "revert" | "revert-layer" | "hidden"
+                    | "visible" => true,
+                    "collapse" => name == "visibility",
+                    "auto" => name == "content-visibility",
+                    _ => false,
+                };
+                if !valid {
+                    return;
+                }
+            }
+            _ => {}
+        }
     }
     let pending = (!name.starts_with("--") && value.contains("var("))
         .then(|| Rc::new(Pending { name: name.clone(), value: value.to_owned() }));
@@ -679,7 +695,15 @@ pub(crate) fn resolve_generated(
             if !props.contains_key("content") {
                 continue;
             }
-            for name in ["display", "visibility", "content"] {
+            for name in [
+                "display",
+                "visibility",
+                "content",
+                "opacity",
+                "white-space",
+                "text-transform",
+                "content-visibility",
+            ] {
                 let Some(d) = props.get(name).filter(|d| d.uses_variables()) else { continue };
                 let value = if props.keys().any(|name| name.starts_with("--")) {
                     // The temporary scope must never be an address key in the shared cache.
@@ -749,41 +773,101 @@ pub fn author_stylesheet(mut text: &str) -> StyleSheet<'_> {
     StyleSheet { rules }
 }
 
-/// Print media features use the requested paper, before @page changes the
-/// content box. Unknown conditions must not become unconditional print rules.
-fn media_feature(feature: &str, (width, height): (f32, f32)) -> Option<bool> {
-    // Chromium prints to an 8-bit per channel color device.
-    if feature.strip_prefix('(')?.strip_suffix(')')?.trim() == "color" {
-        return Some(true);
+// The default headless print device reports 300 dpi and light mode.
+fn media_axis(axis: &str, paper: (f32, f32)) -> Option<f32> {
+    match axis {
+        "width" => Some(paper.0),
+        "height" => Some(paper.1),
+        "resolution" => Some(300.),
+        "color" => Some(8.),
+        _ => None,
     }
-    let (name, value) = feature.strip_prefix('(')?.strip_suffix(')')?.split_once(':')?;
-    let value = value.trim();
-    let (comparison, axis) = name.trim().split_once('-').unwrap_or(("equal", name.trim()));
-    if axis == "color" {
-        if !value.bytes().all(|c| c.is_ascii_digit()) {
-            return None;
+}
+
+fn media_limit(axis: &str, value: &str) -> Option<f32> {
+    let n = match axis {
+        "resolution" => {
+            let (number, scale) = [("dpi", 1.), ("dpcm", 2.54), ("dppx", 96.), ("x", 96.)]
+                .into_iter()
+                .find_map(|(suffix, scale)| Some((value.strip_suffix(suffix)?, scale)))?;
+            number.parse::<f32>().ok()? * scale
         }
-        let bits = value.parse::<u32>().ok()?;
-        return Some(match comparison {
-            "min" => 8 >= bits,
-            "max" => 8 <= bits,
-            "equal" => 8 == bits,
-            _ => return None,
-        });
-    }
-    let actual = match axis {
-        "width" => width,
-        "height" => height,
-        "orientation" if comparison == "equal" => {
-            return match value {
-                "portrait" => Some(width <= height),
-                "landscape" => Some(width > height),
-                _ => None,
-            };
+        "color" => value.parse::<u32>().ok()? as f32,
+        "width" | "height" => {
+            let Length::Points(points) = length(value, 12., 12.)? else { return None };
+            points
         }
         _ => return None,
     };
-    let Length::Points(limit) = length(value, 12., 12.)? else { return None };
+    n.is_finite().then_some(n)
+}
+
+fn media_range(feature: &str, paper: (f32, f32)) -> Option<bool> {
+    fn split(s: &str) -> Option<(&str, &str, &str)> {
+        let (left, rest) = s.split_at(s.find(['<', '>', '='])?);
+        let (op, right) = rest.split_at(if rest.as_bytes().get(1) == Some(&b'=') { 2 } else { 1 });
+        Some((left.trim(), op, right.trim()))
+    }
+    fn compare(a: f32, op: &str, b: f32) -> Option<bool> {
+        Some(match op {
+            "<" => a < b,
+            ">" => a > b,
+            "<=" => a <= b,
+            ">=" => a >= b,
+            "=" => (a - b).abs() < 0.001,
+            _ => return None,
+        })
+    }
+    let (left, op, right) = split(feature)?;
+    if let Some((axis, second, end)) = split(right) {
+        if op == "=" || op.as_bytes()[0] != second.as_bytes()[0] {
+            return None;
+        }
+        let actual = media_axis(axis, paper)?;
+        return Some(
+            compare(media_limit(axis, left)?, op, actual)?
+                & compare(actual, second, media_limit(axis, end)?)?,
+        );
+    }
+    if let Some(actual) = media_axis(left, paper) {
+        compare(actual, op, media_limit(left, right)?)
+    } else {
+        compare(media_limit(right, left)?, op, media_axis(right, paper)?)
+    }
+}
+
+/// Print media features use the requested paper, before @page changes the
+/// content box. Unknown conditions must not become unconditional print rules.
+fn media_feature(feature: &str, (width, height): (f32, f32)) -> Option<bool> {
+    let mut inner = feature.strip_prefix('(')?.strip_suffix(')')?.trim();
+    while let Some(nested) = inner.strip_prefix('(').and_then(|s| s.strip_suffix(')')) {
+        inner = nested.trim();
+    }
+    if media_axis(inner, (width, height)).is_some() {
+        return Some(true);
+    }
+    if inner.contains(['<', '>', '=']) {
+        return media_range(inner, (width, height));
+    }
+    let (name, value) = inner.split_once(':')?;
+    let value = value.trim();
+    if name.trim() == "prefers-color-scheme" {
+        return match value {
+            "light" => Some(true),
+            "dark" => Some(false),
+            _ => None,
+        };
+    }
+    let (comparison, axis) = name.trim().split_once('-').unwrap_or(("equal", name.trim()));
+    if axis == "orientation" && comparison == "equal" {
+        return match value {
+            "portrait" => Some(width <= height),
+            "landscape" => Some(width > height),
+            _ => None,
+        };
+    }
+    let actual = media_axis(axis, (width, height))?;
+    let limit = media_limit(axis, value)?;
     match comparison {
         "min" => Some(actual >= limit),
         "max" => Some(actual <= limit),

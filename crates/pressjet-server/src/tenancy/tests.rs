@@ -571,15 +571,18 @@ fn a_full_template_cache_drops_the_oldest_and_keeps_the_rest() {
 
 #[tokio::test]
 async fn usage_older_than_the_retention_is_removed() {
-    let Some(tenancy) = open().await else { return };
+    // The periodic writer prunes on its first tick. Give this test sole
+    // ownership of pruning so that tick cannot remove the fixture first.
+    let Some(schema) = Schema::new().await else { return };
+    let tenancy = Tenancy::connect(schema.url()).await.expect("connect");
     let tenant = tenant(&tenancy, json!({})).await;
     let client = tenancy.database.get().await.expect("client");
 
     client
         .execute(
             "INSERT INTO pressjet_usage (project, day, operation, operations)
-             VALUES ($1, current_date - 401, 'generate', 1), ($1, current_date - 399, 'generate', 1),
-                    ($1, current_date, 'generate', 1)",
+             SELECT $1, (now() AT TIME ZONE 'UTC')::date - age_days, 'generate', total
+             FROM (VALUES (401, 1), (399, 2), (0, 3)) AS usage_rows(age_days, total)",
             &[&tenant.project],
         )
         .await
@@ -587,6 +590,16 @@ async fn usage_older_than_the_retention_is_removed() {
     drop(client);
 
     assert_eq!(tenancy.prune_usage().await.expect("pruned"), 1);
+    assert_eq!(tenancy.prune_usage().await.expect("already pruned"), 0);
+    let client = tenancy.database.get().await.expect("client");
+    let kept = client
+        .query(
+            "SELECT operations FROM pressjet_usage WHERE project = $1 ORDER BY day",
+            &[&tenant.project],
+        )
+        .await
+        .expect("remaining usage");
+    assert_eq!(kept.iter().map(|row| row.get::<_, i64>(0)).collect::<Vec<_>>(), [2, 3]);
 }
 
 #[tokio::test]

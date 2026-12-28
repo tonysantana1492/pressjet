@@ -73,8 +73,8 @@ thread_local! {
     static QUIRKS: StyleSheet<'static> = StyleSheet::parse(css::QUIRKS);
     /// Browser defaults for the additional static controls in Chromium mode.
     static PRINT_CONTROLS: StyleSheet<'static> = StyleSheet::parse(
-        "button, input[type=reset], input[type=password] { font-size: 10pt; font-family: Arial }
-         button, input[type=reset] { text-align: center; background-color:#efefef;
+        "button, input { font-size: 10pt; font-family: Arial }
+         button, input[type=reset], input[type=button], input[type=submit] { text-align: center; background-color:#efefef;
             border: 1px solid #767676; border-radius:2px }"
     );
     /// The user-agent sheet, parsed once per thread. It is the constant [`css::USER_AGENT`] and
@@ -897,6 +897,14 @@ fn compile_within(
         };
         target.insert(index, (style, content));
     }
+    let font_size = elements
+        .iter()
+        .position(|element| element.name == "html")
+        .map_or(12.0, |root| computed[root].font_size);
+    build::show_marked_controls(&elements, &mut computed, [&before, &after], font_size);
+    if !smart_pagination {
+        build::suppress_invisible(&elements, &mut computed);
+    }
     let generated = |after: bool,
                      declared: Vec<css::Shared<Declared>>,
                      budget: &mut css::StyleBudget,
@@ -923,23 +931,64 @@ fn compile_within(
                         )
                     });
 
+                let keyword = |name: &str| declared.get(name).map(|d| css::keyword(d.value.trim()));
+                let text =
+                    if matches!(keyword("visibility").as_deref(), Some("hidden" | "collapse"))
+                        || keyword("content-visibility").as_deref() == Some("hidden")
+                        || declared.get("opacity").is_some_and(|v| build::transparent(&v.value))
+                    {
+                        text.and_then(build::Generated::into_text).map(build::Generated::Hidden)
+                    } else if !smart_pagination && let Some(build::Generated::Text(value)) = text {
+                        let mut value =
+                            build::transform(keyword("text-transform").as_deref(), &value);
+                        let flex = matches!(
+                            computed[index].display(),
+                            "flex" | "inline-flex" | "grid" | "inline-grid"
+                        );
+                        if flex {
+                            value = value.trim().to_owned();
+                        }
+                        let block = !flex
+                            && !value.is_empty()
+                            && matches!(
+                                keyword("display").as_deref(),
+                                Some("block" | "flex" | "grid" | "flow-root")
+                            );
+                        let preserve = matches!(
+                            keyword("white-space").as_deref(),
+                            Some("pre" | "pre-wrap" | "pre-line" | "break-spaces")
+                        );
+                        if block || (preserve && value.contains('\n')) {
+                            use build::GeneratedPart::{Break, Text};
+                            let mut parts = Vec::new();
+                            if block && after {
+                                parts.push(Break);
+                            }
+                            if preserve {
+                                for (i, line) in value.split('\n').enumerate() {
+                                    if i > 0 {
+                                        parts.push(Break);
+                                    }
+                                    parts.push(Text(line.to_owned()));
+                                }
+                            } else {
+                                parts.push(Text(value));
+                            }
+                            if block && !after {
+                                parts.push(Break);
+                            }
+                            Some(build::Generated::Parts(parts))
+                        } else {
+                            Some(build::Generated::Text(value))
+                        }
+                    } else {
+                        text
+                    };
                 budget.charge(text.as_ref().map_or(0, |text| 2 * text.size()));
-                if declared
-                    .get("visibility")
-                    .is_some_and(|v| v.value.trim().eq_ignore_ascii_case("hidden"))
-                {
-                    text.and_then(build::Generated::into_text).map(build::Generated::Hidden)
-                } else {
-                    text
-                }
+                text
             })
             .collect()
     };
-    let font_size = elements
-        .iter()
-        .position(|element| element.name == "html")
-        .map_or(12.0, |root| computed[root].font_size);
-    build::show_marked_controls(&elements, &mut computed, [&before, &after], font_size);
     let asked = [columns::generated(&before), columns::generated(&after)];
     let hollow = [margins::hollow(&before), margins::hollow(&after)];
     let before = generated(false, before, &mut budget, &mut diagnostics);
@@ -1951,13 +2000,8 @@ fn selected_margin_boxes(
         let mut geometry = page_box(&rules, root_size, context.diagnostics);
         if geometry != *page {
             let content_width = |page: &PageBox| page.width - page.margins[1] - page.margins[3];
-            // A narrower first page lays out at its own width. Subsequent
-            // fragments can expand back to the normal page's width.
-            let narrower_first = !context.smart_pagination
-                && mask & !paged::FIRST_PAGE_MASK == 0
-                && content_width(&geometry) > 0.
-                && content_width(&geometry) < content_width(page);
-            if !narrower_first && (content_width(&geometry) - content_width(page)).abs() > 0.01 {
+            let changing_width = (content_width(&geometry) - content_width(page)).abs() > 0.01;
+            if changing_width && (context.smart_pagination || content_width(&geometry) <= 0.) {
                 context.diagnostics.warn(
                     "ignored_css",
                     "conditional @page geometry would change the width of fragmented content"

@@ -212,6 +212,13 @@ impl Tenancy {
     /// Connects, creates or completes the schema (once at a time across replicas) and starts the
     /// task that writes usage.
     pub async fn open(dsn: &str) -> std::io::Result<Arc<Tenancy>> {
+        let tenancy = Self::connect(dsn).await?;
+        tokio::spawn(write_usage(Arc::downgrade(&tenancy)));
+        Ok(tenancy)
+    }
+
+    /// Initialize the database and caches before scheduling periodic work.
+    async fn connect(dsn: &str) -> std::io::Result<Arc<Tenancy>> {
         let config = database_config(dsn).map_err(std::io::Error::other)?;
         let database = Database::builder(Manager::new(config, NoTls))
             .max_size(POOL_SIZE)
@@ -224,7 +231,7 @@ impl Tenancy {
 
         Self::migrate(&database).await?;
 
-        let tenancy = Arc::new(Tenancy {
+        Ok(Arc::new(Tenancy {
             database,
             keys: Mutex::default(),
             unknown: Mutex::default(),
@@ -235,11 +242,7 @@ impl Tenancy {
             templates: Mutex::default(),
             ledger: Ledger::default(),
             gate: tokio::sync::Mutex::new(()),
-        });
-
-        tokio::spawn(write_usage(Arc::downgrade(&tenancy)));
-
-        Ok(tenancy)
+        }))
     }
 
     pub(crate) async fn migrate(database: &Database) -> std::io::Result<()> {

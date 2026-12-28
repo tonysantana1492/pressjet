@@ -855,8 +855,12 @@ fn ink(node: &Node, x: f32, y: f32) -> Rect {
         let origin_y = y + frame.padding[TOP] + frame.border[TOP];
 
         for line in node.lines.iter() {
-            rect.right = rect.right.max(origin_x + line.x + line.width);
-            rect.bottom = rect.bottom.max(origin_y + line.y + line.height);
+            if !node.clips_line() {
+                rect.right = rect.right.max(origin_x + line.x + line.width);
+            }
+            if !node.clips_rows() {
+                rect.bottom = rect.bottom.max(origin_y + line.y + line.height);
+            }
         }
     }
 
@@ -1510,7 +1514,12 @@ impl Inspector<'_> {
                     let line_box = Rect {
                         left: left + line.x,
                         top: top + line.y,
-                        right: left + line.x + line.width,
+                        right: left
+                            + if node.clips_line() {
+                                super::engine::text_width(node).min(line.x + line.width)
+                            } else {
+                                line.x + line.width
+                            },
                         bottom: top + line.y + line.height,
                     };
 
@@ -1611,7 +1620,11 @@ impl Inspector<'_> {
                 let rect = Rect {
                     left: pen,
                     top: top + line.y,
-                    right: pen + line.width,
+                    right: if node.clips_line() {
+                        (pen + line.width).min(left + super::engine::text_width(node))
+                    } else {
+                        pen + line.width
+                    },
                     bottom: top + line.y + line.height,
                 }
                 .mapped(base);

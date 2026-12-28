@@ -3324,6 +3324,21 @@ fn limit_table_repeats(node: &mut Node, area: f32) {
     }
 }
 
+// A split normally keeps the same line boxes. At a change of page width
+// resume shaping at the first remaining glyph, as for text leaving a float.
+// Do not revisit the unmeasured tail of a windowed document.
+fn reflow_continuations(node: &mut Node) {
+    if node.lines_kept
+        && node.line_clamp().is_none()
+        && node.text.as_ref().is_some_and(|text| !text.has_exclusion())
+    {
+        node.resume = node.lines.first().map(|line| line.glyphs.start);
+    }
+    for child in node.children.iter_mut().take(node.window_end) {
+        reflow_continuations(child);
+    }
+}
+
 fn paginate_untimed(
     source: PageSource,
     first_page_number: usize,
@@ -3348,6 +3363,7 @@ fn paginate_untimed(
     }
     let mut pages = Vec::new();
     let mut pending = Some(node);
+    let mut last_width: Option<f32> = None;
 
     while let Some(mut page) = pending.take() {
         if pages.len() >= maximum_pages {
@@ -3379,6 +3395,16 @@ fn paginate_untimed(
         }
 
         let (width, height) = super::paged::apply_geometry(&mut page, page_number, base_geometry);
+
+        if page.style.chromium_pagination
+            && let (Length::Points(left), Length::Points(right)) =
+                (page.style.padding[LEFT], page.style.padding[RIGHT])
+        {
+            let printable = width - left - right;
+            if last_width.replace(printable).is_some_and(|old| (printable - old).abs() > 0.01) {
+                reflow_continuations(&mut page);
+            }
+        }
 
         if crate::inspect::is_on() {
             crate::inspect::set_page(page_number);

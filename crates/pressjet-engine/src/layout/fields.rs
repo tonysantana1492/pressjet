@@ -291,6 +291,16 @@ fn parse_options(value: Option<&Value>) -> Result<Vec<ChoiceOption>, &'static st
     items
         .iter()
         .map(|item| {
+            let group_label = item
+                .get("groupLabel")
+                .map(|v| {
+                    v.as_str()
+                        .filter(|s| {
+                            s.chars().count() <= 200 && (s.is_empty() || display_text(s, false))
+                        })
+                        .ok_or(invalid)
+                })
+                .transpose()?;
             let skip_rows = item
                 .get("skipRows")
                 .map(|n| n.as_u64().filter(|&n| n <= 1000).ok_or(invalid))
@@ -300,7 +310,11 @@ fn parse_options(value: Option<&Value>) -> Result<Vec<ChoiceOption>, &'static st
             } else {
                 let item = item
                     .as_object()
-                    .filter(|item| item.len() == 2 + usize::from(skip_rows.is_some()))
+                    .filter(|item| {
+                        item.len()
+                            == 2 + usize::from(skip_rows.is_some())
+                                + usize::from(group_label.is_some())
+                    })
                     .ok_or(invalid)?;
                 (
                     item.get("value").and_then(Value::as_str).ok_or(invalid)?,
@@ -320,6 +334,7 @@ fn parse_options(value: Option<&Value>) -> Result<Vec<ChoiceOption>, &'static st
                 value: value.to_owned(),
                 label: label.to_owned(),
                 skip_rows: skip_rows.unwrap_or(0) as usize,
+                group_label: group_label.map(str::to_owned),
             })
         })
         .collect()

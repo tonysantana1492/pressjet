@@ -1073,6 +1073,25 @@ impl Node {
         self.style.text_wrap.unwrap_or_default()
     }
 
+    // A single-line print control clips at its final content box, after
+    // flex sizing. A normal nowrap paragraph still permits overflow.
+    pub(super) fn clips_line(&self) -> bool {
+        self.style.chromium_pagination
+            && self.style.no_wrap == Some(true)
+            && self.style.max_lines == Some(1)
+            && self.style.text_overflow == Some(super::style::TextOverflow::Clip)
+    }
+
+    /// A fixed-height, non-fragmenting print control with an explicit clip.
+    /// Regular maxLines text retains its usual line clamping semantics.
+    pub(super) fn clips_rows(&self) -> bool {
+        self.style.chromium_pagination
+            && !self.wrap
+            && self.style.height.is_some()
+            && self.style.max_lines.is_some_and(|n| n > 1)
+            && self.style.text_overflow == Some(super::style::TextOverflow::Clip)
+    }
+
     /// The lines the node's text keeps, from `maxLines` and `textOverflow`.
     pub fn line_clamp(&self) -> Option<LineClamp> {
         self.style.line_clamp()
@@ -2382,7 +2401,7 @@ impl<'a> Builder<'a> {
                 )
             {
                 return Err(self.at(
-                    "pageGeometry must keep the same printable width",
+                    "pageGeometry needs positive printable dimensions and a constant width outside Chromium pagination",
                     "/properties/pageGeometry",
                 ));
             }

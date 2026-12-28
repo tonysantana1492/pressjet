@@ -464,10 +464,7 @@ impl PagedNode {
             };
             content_width > 0.0
                 && content_height > 0.0
-                && ((content_width - base_width).abs() <= 0.05
-                    || (chromium
-                        && content_width < base_width
-                        && geometry.mask & !first_page_mask() == 0))
+                && (chromium || (content_width - base_width).abs() <= 0.05)
         })
     }
 
@@ -481,10 +478,6 @@ pub(super) fn is_right(page_number: usize) -> bool {
 }
 
 // State bits: :first (4), either side (1 or 2), optionally :blank (8).
-fn first_page_mask() -> u64 {
-    (1 << 5) | (1 << 6) | (1 << 13) | (1 << 14)
-}
-
 fn page_state(page_number: usize, blank: bool) -> u8 {
     let side = if is_right(page_number) { 1 } else { 2 };
     side | if page_number == 1 { 4 } else { 0 } | if blank { 8 } else { 0 }
@@ -725,7 +718,7 @@ fn widest_content(page: &LaidPage) -> f32 {
         }
         let left = x + node.frame.left;
         let mut edge = left + node.frame.width;
-        if node.kind == Kind::Text {
+        if node.kind == Kind::Text && !node.clips_line() {
             let inner = left + node.frame.padding[LEFT] + node.frame.border[LEFT];
             for line in node.lines.iter() {
                 edge = edge.max(inner + line.x + line.width);

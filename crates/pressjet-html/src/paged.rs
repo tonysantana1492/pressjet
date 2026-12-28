@@ -287,11 +287,6 @@ const RIGHT: u8 = 1;
 const LEFT: u8 = 2;
 const FIRST: u8 = 4;
 const BLANK: u8 = 8;
-// :first, with either side and with or without :blank.
-pub(crate) const FIRST_PAGE_MASK: u64 = (1 << (FIRST | RIGHT))
-    | (1 << (FIRST | LEFT))
-    | (1 << (FIRST | RIGHT | BLANK))
-    | (1 << (FIRST | LEFT | BLANK));
 pub(crate) const PAGE_STATES: [u8; 8] = [1, 2, 5, 6, 9, 10, 13, 14];
 
 #[derive(Clone, Debug, Default)]

@@ -15,6 +15,8 @@ pub(crate) struct ChoiceOption {
     pub value: String,
     pub label: String,
     pub skip_rows: usize,
+    // A group title is part of the initial appearance, never a PDF choice.
+    pub group_label: Option<String>,
 }
 
 /// The standard font a field's text is drawn in, and its name in the form's resources.
@@ -367,6 +369,20 @@ pub(super) fn appearance(
                 if y + style.font_size < 0.0 {
                     break;
                 }
+                if top && style.line.is_some() && y < style.border_width {
+                    if style.font == FieldFont::Courier {
+                        let standard = resources
+                            .get_deref(b"Font", document)
+                            .and_then(Object::as_dict)
+                            .and_then(|fonts| fonts.get_deref(b"Courier", document))
+                            .and_then(Object::as_dict)
+                            .and_then(|font| font.get(b"BaseFont"))
+                            .and_then(Object::as_name)
+                            .is_ok_and(|name| name == b"Courier");
+                        draw_partial_row(&mut operations, line, y, size, style, standard);
+                    }
+                    continue;
+                }
                 draw_text(&mut operations, line, y, style);
             }
         }
@@ -383,6 +399,14 @@ pub(super) fn appearance(
             let mut rows = 0;
             for (index, option) in options.iter().enumerate() {
                 rows += 1 + option.skip_rows;
+                if let Some(title) = option.group_label.as_deref().filter(|s| !s.is_empty()) {
+                    let y = height - first - rows as f32 * row;
+                    if y < 0. {
+                        break;
+                    }
+                    draw_text(&mut operations, title, y + text_at, style);
+                    rows += 1;
+                }
                 let y = height - first - rows as f32 * row;
                 if y < 0.0 {
                     break;
@@ -397,7 +421,13 @@ pub(super) fn appearance(
                         Operation::new("f", vec![]),
                     ]);
                 }
-                draw_text(&mut operations, &option.label, y + text_at, style);
+                if option.group_label.is_some() {
+                    let mut indented = style.clone();
+                    indented.padding_left = Some(style.padding_left.unwrap_or(3.) + 13.5);
+                    draw_text(&mut operations, &option.label, y + text_at, &indented);
+                } else {
+                    draw_text(&mut operations, &option.label, y + text_at, style);
+                }
             }
         }
         Marks::Empty => {}
@@ -422,6 +452,140 @@ fn first_line(style: &Appearance, height: f32, top: bool) -> (f32, f32) {
         Some(line) => (height - style.single_baseline(height), line.height),
         None if top => (height - style.font_size - 2.0, style.font_size + 2.0),
         None => ((height - style.font_size) / 2.0 + 1.0, style.font_size + 2.0),
+    }
+}
+
+/// Liberation Mono Regular, indexed by WinAnsi byte. Each entry gives
+/// xMin, yMax and xMax in 2048 units per em. Keep only these metrics
+/// in the editor so a form refill never links the rendering font catalog.
+/// The test below derives every entry from the shipped font.
+#[rustfmt::skip]
+const MONO_INK: [[i16; 3]; 256] = [
+    [0, 0, 0], [0, 0, 0], [0, 0, 0], [0, 0, 0],
+    [0, 0, 0], [0, 0, 0], [0, 0, 0], [0, 0, 0],
+    [0, 0, 0], [0, 0, 0], [0, 0, 0], [0, 0, 0],
+    [0, 0, 0], [0, 0, 0], [0, 0, 0], [0, 0, 0],
+    [0, 0, 0], [0, 0, 0], [0, 0, 0], [0, 0, 0],
+    [0, 0, 0], [0, 0, 0], [0, 0, 0], [0, 0, 0],
+    [0, 0, 0], [0, 0, 0], [0, 0, 0], [0, 0, 0],
+    [0, 0, 0], [0, 0, 0], [0, 0, 0], [0, 0, 0],
+    [0, 0, 0], [515, 1348, 713], [277, 1484, 950], [54, 1349, 1163],
+    [66, 1476, 1150], [0, 1361, 1230], [43, 1357, 1185], [502, 1484, 726],
+    [342, 1484, 891], [336, 1484, 885], [248, 1483, 980], [116, 1182, 1111],
+    [259, 299, 693], [334, 624, 894], [496, 299, 731], [114, 1484, 1113],
+    [124, 1370, 1103], [148, 1349, 1130], [144, 1370, 1084], [128, 1370, 1099],
+    [103, 1349, 1125], [128, 1349, 1099], [151, 1370, 1096], [158, 1349, 1069],
+    [133, 1370, 1094], [141, 1370, 1087], [496, 1082, 731], [352, 1082, 786],
+    [116, 1194, 1111], [116, 1004, 1111], [116, 1194, 1111], [94, 1370, 1073],
+    [44, 1484, 1189], [0, 1349, 1228], [162, 1349, 1152], [113, 1370, 1142],
+    [162, 1349, 1125], [162, 1349, 1122], [194, 1349, 1085], [113, 1370, 1103],
+    [162, 1349, 1066], [202, 1349, 1025], [176, 1349, 986], [162, 1349, 1227],
+    [237, 1349, 1100], [129, 1349, 1099], [162, 1349, 1066], [102, 1370, 1126],
+    [162, 1349, 1119], [102, 1370, 1137], [162, 1349, 1177], [79, 1370, 1128],
+    [76, 1349, 1152], [142, 1349, 1085], [10, 1349, 1218], [0, 1349, 1228],
+    [36, 1349, 1193], [36, 1349, 1192], [73, 1349, 1155], [410, 1484, 957],
+    [115, 1484, 1114], [270, 1484, 817], [133, 1349, 1094], [-5, -124, 1233],
+    [402, 1460, 826], [128, 1102, 1160], [179, 1484, 1090], [130, 1102, 1080],
+    [138, 1484, 1049], [133, 1102, 1094], [138, 1484, 1099], [143, 1099, 1054],
+    [185, 1484, 1049], [143, 1484, 1125], [117, 1484, 836], [236, 1484, 1125],
+    [267, 1484, 1116], [99, 1102, 1124], [179, 1102, 1049], [130, 1102, 1097],
+    [179, 1104, 1090], [138, 1098, 1050], [242, 1102, 1045], [167, 1099, 1060],
+    [190, 1364, 1017], [185, 1082, 1055], [69, 1082, 1159], [21, 1082, 1208],
+    [94, 1082, 1133], [66, 1082, 1161], [147, 1082, 1068], [227, 1484, 1061],
+    [531, 1484, 697], [167, 1484, 1001], [108, 807, 1120], [336, 956, 891],
+    [91, 1370, 1123], [336, 956, 891], [349, 259, 783], [234, 1369, 1069],
+    [178, 258, 1051], [117, 219, 1112], [182, 1483, 1046], [182, 1483, 1046],
+    [283, 1460, 945], [0, 1411, 1228], [79, 1704, 1128], [346, 940, 861],
+    [20, 1355, 1221], [336, 956, 891], [73, 1704, 1155], [336, 956, 891],
+    [336, 956, 891], [397, 1484, 831], [399, 1484, 833], [177, 1484, 1050],
+    [178, 1484, 1051], [336, 956, 891], [170, 588, 1058], [-10, 588, 1238],
+    [255, 1449, 972], [4, 1483, 1224], [167, 1460, 1060], [366, 940, 881],
+    [28, 1102, 1204], [336, 956, 891], [147, 1460, 1068], [36, 1629, 1192],
+    [0, 0, 0], [515, 1082, 713], [-52, 1475, 1094], [56, 1370, 1171],
+    [158, 1139, 1071], [52, 1349, 1176], [531, 1454, 697], [159, 1484, 1068],
+    [335, 1403, 892], [31, 1484, 1197], [206, 1432, 1021], [127, 940, 1120],
+    [116, 754, 1111], [334, 624, 894], [31, 1484, 1197], [-5, 1618, 1233],
+    [327, 1370, 901], [116, 1219, 1111], [312, 1421, 916], [306, 1421, 921],
+    [402, 1460, 826], [144, 1082, 1084], [127, 1349, 1080], [496, 719, 731],
+    [119, 0, 483], [285, 1410, 923], [226, 1432, 1002], [107, 940, 1100],
+    [27, 1349, 1229], [17, 1349, 1200], [11, 1361, 1229], [153, 1081, 1132],
+    [0, 1703, 1228], [0, 1704, 1228], [0, 1704, 1228], [0, 1693, 1228],
+    [0, 1629, 1228], [0, 1632, 1228], [1, 1349, 1195], [113, 1370, 1142],
+    [162, 1704, 1122], [162, 1704, 1122], [162, 1704, 1122], [162, 1629, 1122],
+    [202, 1704, 1025], [202, 1704, 1025], [202, 1704, 1025], [202, 1629, 1025],
+    [27, 1349, 1125], [162, 1694, 1066], [102, 1704, 1126], [102, 1704, 1126],
+    [102, 1704, 1126], [102, 1693, 1126], [102, 1629, 1126], [157, 1139, 1070],
+    [56, 1392, 1170], [142, 1704, 1085], [142, 1704, 1085], [142, 1704, 1085],
+    [142, 1629, 1085], [36, 1704, 1192], [162, 1349, 1119], [142, 1484, 1167],
+    [128, 1460, 1160], [128, 1460, 1160], [128, 1460, 1160], [128, 1449, 1160],
+    [128, 1403, 1160], [128, 1547, 1160], [20, 1102, 1208], [130, 1102, 1080],
+    [133, 1460, 1094], [133, 1460, 1094], [133, 1460, 1094], [133, 1403, 1094],
+    [143, 1460, 1125], [143, 1460, 1125], [143, 1460, 1125], [143, 1403, 1125],
+    [125, 1496, 1102], [179, 1449, 1049], [130, 1460, 1097], [130, 1460, 1097],
+    [130, 1460, 1097], [130, 1449, 1097], [130, 1403, 1097], [116, 1141, 1111],
+    [110, 1102, 1117], [185, 1460, 1055], [185, 1460, 1055], [185, 1460, 1055],
+    [185, 1403, 1055], [66, 1460, 1161], [185, 1484, 1090], [66, 1403, 1161],
+];
+
+/// Intersect a monospace row with the widget's inner box, including on
+/// refill. Keep the complete value in /V, never in hidden appearance text.
+fn draw_partial_row(
+    operations: &mut Vec<Operation>,
+    line: &str,
+    y: f32,
+    size: &BoxSize,
+    style: &Appearance,
+    standard: bool,
+) {
+    let BoxSize { width, height } = *size;
+    // Measure the part above the border from the CSS line box, using
+    // the same font and pixel metrics as a static textarea. Full rows
+    // keep their configured baseline when the value changes.
+    let Some(metrics) = style.line else { return };
+    let y = y + metrics.baseline - metrics.height
+        + crate::fonts::inline_descent_for_metrics(
+            (1705., -615.),
+            2048.,
+            style.font_size,
+            Some(metrics.height),
+        );
+    // Align the ink at the clip edge. Standard Courier's ascenders
+    // reach 629/1000 em, versus 1484/2048 in embedded Liberation Mono.
+    let baseline = if standard { y + (1484. / 2048. - 0.629) * style.font_size } else { y };
+    let edge = style.border_width;
+    let mut x = style.padding_left.unwrap_or(3.);
+    let mut clipped = false;
+    for (ch, byte) in line.chars().zip(WIN_ANSI.string_to_bytes(line)) {
+        if x >= width - edge {
+            break;
+        }
+        let [left, ascent, right] =
+            MONO_INK[usize::from(byte)].map(|units| f32::from(units) * style.font_size / 2048.);
+        if y + ascent > edge && x + left < width - edge && x + right > edge {
+            if !clipped {
+                operations.extend([
+                    Operation::new(
+                        "re",
+                        vec![
+                            edge.into(),
+                            edge.into(),
+                            (width - 2. * edge).into(),
+                            (height - 2. * edge).into(),
+                        ],
+                    ),
+                    Operation::new("W", vec![]),
+                    Operation::new("n", vec![]),
+                ]);
+                clipped = true;
+            }
+            draw_text(
+                operations,
+                ch.encode_utf8(&mut [0; 4]),
+                baseline,
+                &Appearance { padding_left: Some(x), ..style.clone() },
+            );
+        }
+        x += style.font_size * 0.6;
     }
 }
 
@@ -608,6 +772,30 @@ pub(crate) fn refresh_appearance(
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn courier_clip_metrics_match_the_bundled_face() {
+        use crate::fonts::{Family, fonts};
+        let fonts = fonts();
+        let face = fonts.face(fonts.resolve(Family::from_name("Courier").unwrap(), 400., false).0);
+        let bounds: [[i16; 3]; 256] = std::array::from_fn(|byte| {
+            WIN_ANSI
+                .bytes_to_string(&[byte as u8])
+                .ok()
+                .and_then(|text| text.chars().next())
+                .and_then(|ch| face.glyph(ch))
+                .and_then(|id| face.ink_bounds(id, 2048.))
+                .map_or([0; 3], |[left, top, right, _]| [left as i16, -top as i16, right as i16])
+        });
+        assert_eq!(bounds, MONO_INK);
+        for size in [8., 10., 12., 15.] {
+            let height = Some(1.125 * size);
+            assert_eq!(
+                face.inline_descent(size, height),
+                crate::fonts::inline_descent_for_metrics((1705., -615.), 2048., size, height)
+            );
+        }
+    }
 
     /// The content an appearance draws, as text.
     fn drawn(look: Value, marks: Marks<'_>) -> String {
