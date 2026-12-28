@@ -1005,9 +1005,9 @@ pub(super) fn no_lines() -> Rc<[Line]> {
 
 impl Node {
     /// HTML outside markers have an absolute label one gutter wide, inset by
-    /// exactly that width. Grow the shared gutter only when the shaped label
-    /// (including its no-break space) does not fit. Keep sibling bodies aligned.
-    fn fit_list_markers(&mut self) {
+    /// exactly that width. Grow the label box to fit its shaped text, but only
+    /// take space from the body if the label would run off the physical page.
+    fn fit_list_markers(&mut self, page_gutter: [f32; 4]) {
         for item in &mut self.children {
             if item.role != Some(Role::ListItem) {
                 continue;
@@ -1029,9 +1029,9 @@ impl Node {
             if needed > width {
                 label.style.width = Some(Length::Points(needed));
                 label.style.inset[side] = Some(Length::Points(-needed));
-                if let Length::Points(padding) = &mut self.style.padding[side] {
-                    *padding = padding.max(needed);
-                }
+            }
+            if let Length::Points(padding) = &mut self.style.padding[side] {
+                *padding = padding.max(needed - page_gutter[side]);
             }
         }
     }
@@ -1629,6 +1629,8 @@ struct Builder<'a> {
     pictures: HashMap<String, Arc<Picture>>,
     /// The height an image may have on the page being read, less its own margins.
     image_room: f32,
+    /// Outside labels may protrude into the page's unprinted side margins.
+    page_gutter: [f32; 4],
     vector_allowance: super::vector::Allowance,
     nodes: usize,
     pages: usize,
@@ -1680,6 +1682,7 @@ impl<'a> Builder<'a> {
             budget: PixelBudget::new(limits.maximum_pixels),
             pictures: HashMap::new(),
             image_room: f32::INFINITY,
+            page_gutter: [0.0; 4],
             vector_allowance: super::vector::Allowance::default(),
             nodes: 0,
             pages: 0,
@@ -2389,6 +2392,11 @@ impl<'a> Builder<'a> {
         if node.kind == Kind::Page {
             let (top, bottom) = page_padding(&node, container.height);
             self.image_room = container.height - top - bottom - IMAGE_SAFETY_HEIGHT;
+            self.page_gutter = node.style.padding.map(|length| match length {
+                Length::Points(value) => value,
+                Length::Fraction(fraction) => fraction * container.width,
+                Length::Auto => 0.0,
+            });
         }
         let mut note_ids = Vec::new();
         match node.kind {
@@ -2587,6 +2595,7 @@ impl<'a> Builder<'a> {
                 }
                 // Each child is one node: room for exactly those, kept as long as the tree.
                 node.children.reserve_exact(children.len());
+                let mut has_items = false;
                 let outer_columns = self.in_columns;
                 self.in_columns |= node.columns.is_some();
                 // Joined rows are held by a view no table without them has: it is no level of its
@@ -2625,11 +2634,13 @@ impl<'a> Builder<'a> {
                     node.floats_held = node
                         .floats_held
                         .saturating_add(super::float::held(&child, node.style.display));
+                    has_items |= child.role == Some(Role::ListItem);
                     node.children.push_back(child);
                 }
                 self.in_columns = outer_columns;
-                if node.role == Some(Role::List) {
-                    node.fit_list_markers();
+                // CSS display:list-item does not require a semantic list parent.
+                if has_items {
+                    node.fit_list_markers(self.page_gutter);
                 }
                 if usize::from(node.floats_held) > super::float::MAXIMUM_FLOATS {
                     return Err(self.at(

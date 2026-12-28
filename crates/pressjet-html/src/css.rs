@@ -482,20 +482,40 @@ pub struct Split {
 
 fn strip_comments(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
-    let mut rest = text;
-
-    while let Some(start) = rest.find("/*") {
-        out.push_str(&rest[..start]);
-        rest = rest[start + 2..].find("*/").map_or("", |end| &rest[start + 2 + end + 2..]);
+    let mut start = 0;
+    let mut quote = None;
+    let mut bytes = text.bytes().enumerate().peekable();
+    while let Some((index, byte)) = bytes.next() {
+        if byte == b'\\' {
+            bytes.next();
+        } else if quote == Some(byte) {
+            quote = None;
+        } else if quote.is_none() {
+            match byte {
+                b'\'' | b'"' => quote = Some(byte),
+                b'/' if bytes.peek().is_some_and(|&(_, next)| next == b'*') => {
+                    out.push_str(&text[start..index]);
+                    bytes.next();
+                    start = text.len();
+                    while let Some((pos, ch)) = bytes.next() {
+                        if ch == b'*' && bytes.peek().is_some_and(|&(_, next)| next == b'/') {
+                            bytes.next();
+                            start = pos + 2;
+                            break;
+                        }
+                    }
+                }
+                _ => {}
+            }
+        }
     }
-
-    out.push_str(rest);
+    out.push_str(&text[start..]);
     out
 }
 
 /// Find a delimiter outside strings, escapes and nested CSS component values.
 /// In particular an email address in generated content never starts an at-rule.
-fn delimiter(text: &str, wanted: &[u8]) -> Option<usize> {
+pub(crate) fn delimiter(text: &str, wanted: &[u8]) -> Option<usize> {
     let mut quote = None;
     let mut depth = 0_usize;
     let mut bytes = text.bytes().enumerate();
@@ -518,7 +538,7 @@ fn delimiter(text: &str, wanted: &[u8]) -> Option<usize> {
 }
 
 /// The text inside the block that opens at `open` (a `{`) and the index just after it.
-fn block(text: &str, open: usize) -> (&str, usize) {
+pub(crate) fn block(text: &str, open: usize) -> (&str, usize) {
     let body = &text[open + 1..];
     match delimiter(body, b"}") {
         Some(end) => (&body[..end], open + 2 + end),
@@ -953,18 +973,47 @@ pub fn expand(name: &str, value: &str) -> Vec<(String, String)> {
             }
             vec![("row-gap".into(), row), ("column-gap".into(), column)]
         }
-        "list-style" => tokens(value)
-            .iter()
-            .find(|part| list_marker(part).is_some() || *part == "none")
-            .map(|kind| vec![("list-style-type".to_owned(), kind.clone())])
-            .unwrap_or_default(),
+        "list-style" => {
+            let mut position = "outside";
+            let mut kind = "disc";
+            let lower = value.to_ascii_lowercase();
+            if let Some(keyword) = css_wide_keyword(value) {
+                position = keyword;
+                kind = keyword;
+            } else {
+                let mut has_position = false;
+                let mut has_type = false;
+                let mut none = false;
+                for part in lower.split_whitespace() {
+                    match part {
+                        "inside" | "outside" if !has_position => {
+                            position = part;
+                            has_position = true;
+                        }
+                        "none" if !none => none = true,
+                        _ if !has_type && list_marker(part).is_some() => {
+                            kind = part;
+                            has_type = true;
+                        }
+                        _ => return Vec::new(),
+                    }
+                }
+                if none && !has_type {
+                    kind = "none";
+                }
+            }
+            vec![
+                ("list-style-type".into(), kind.into()),
+                ("list-style-position".into(), position.into()),
+            ]
+        }
         "text-decoration" | "text-decoration-line" => {
             vec![("text-decoration-line".into(), value.to_owned())]
         }
         "page-break-before" | "page-break-after" | "page-break-inside" => {
             let kind = &name["page-".len()..];
             let value = match value {
-                "always" => "page",
+                _ if value.eq_ignore_ascii_case("always") => "page",
                 // The older names do not take the values of columns.
                 "column" | "avoid-column" => return Vec::new(),
                 other => other,

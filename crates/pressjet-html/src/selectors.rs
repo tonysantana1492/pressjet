@@ -449,12 +449,11 @@ pub fn rewrite(
     let mut rest = rules;
     let mut line = 0;
 
-    while let Some(open) = rest.find('{') {
+    while let Some(open) = crate::css::delimiter(rest, b"{") {
         let prelude = &rest[..open];
-        let close = rest[open..].find('}').map_or(rest.len(), |close| open + close);
-        let block = &rest[open..(close + 1).min(rest.len())];
-
-        rest = &rest[(close + 1).min(rest.len())..];
+        let (_, end) = crate::css::block(rest, open);
+        let block = &rest[open..end];
+        rest = &rest[end..];
 
         let offset = line
             + prelude[..prelude.len() - prelude.trim_start().len()].matches('\n').count() as u32;

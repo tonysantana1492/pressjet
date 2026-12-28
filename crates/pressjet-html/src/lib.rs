@@ -808,13 +808,33 @@ fn compile_within(
         &mut budget,
         &mut diagnostics,
     );
+    // A subtree without boxes has no counter snapshots. Avoid trying to
+    // render its generated content and reporting a spurious missing counter.
+    let mut hidden = Vec::new();
+    if !marker.is_empty() || !before.is_empty() || !after.is_empty() {
+        hidden.reserve(elements.len());
+        for (index, element) in elements.iter().enumerate() {
+            hidden.push(
+                computed[index].display() == "none"
+                    || element.parent.is_some_and(|parent| hidden[parent]),
+            );
+        }
+    }
     let mut pseudo = build::PseudoStyles::default();
     for (&(kind, index), style) in virtual_children.iter().zip(pseudo_styles) {
         let element = &elements[index];
+        if kind == 0 && (computed[index].display() != "list-item" || hidden[index]) {
+            continue;
+        }
         let content = pseudo_rules[kind][index]
             .get("content")
             .filter(|_| !budget.spent())
             .and_then(|content| {
+                // An explicit none suppresses the marker. An absent value or
+                // normal still falls back to list-style-type.
+                if kind == 0 && content.value.trim().eq_ignore_ascii_case("none") {
+                    return Some(build::Generated::Text(String::new()));
+                }
                 build::generated_content(&content.value, element, &mut diagnostics, |token| {
                     counters.render(token, element, index, false)
                 })
@@ -841,8 +861,10 @@ fn compile_within(
             .zip(&elements)
             .enumerate()
             .map(|(index, (declared, element))| {
-                let text =
-                    declared.get("content").filter(|_| !budget.spent()).and_then(|content| {
+                let text = declared
+                    .get("content")
+                    .filter(|_| !hidden[index] && !budget.spent())
+                    .and_then(|content| {
                         build::generated_content(&content.value, element, diagnostics, |token| {
                             counters.render(token, element, index, after)
                         })
