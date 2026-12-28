@@ -71,6 +71,7 @@ pub(crate) const STYLE_KEYS: &[&str] = &[
     "tabSize",
     "lineHeight",
     "textAlign",
+    "textDirection",
     "textWrap",
     "hyphens",
     "fontFeatureSettings",
@@ -1555,6 +1556,7 @@ pub(super) fn span(
         baseline_shift: style.baseline_shift.unwrap_or(0.0),
         word_break: style.word_break.unwrap_or_default(),
         tab_size: style.tab_size.unwrap_or_default(),
+        paragraph_rtl: style.paragraph_rtl,
         letter_spacing: style.letter_spacing.unwrap_or(0.0),
         line_height: style.line_height.and_then(|height| height.points(size)),
         background,
@@ -2525,6 +2527,11 @@ impl<'a> Builder<'a> {
                             .map_err(|reason| self.at(reason, "/properties/firstLine"))
                     })
                     .transpose()?;
+                // The paragraph base level belongs to the block, even if it starts
+                // with an inline box whose own direction differs.
+                if let Some(first) = spans.first_mut() {
+                    first.paragraph_rtl = node.style.paragraph_rtl;
+                }
                 node.text = Some(if let Some(float) = float {
                     if node.numbered {
                         return Err(self.at(

@@ -175,6 +175,7 @@ class Style(TypedDict, total=False):
     lineHeight: float | str
     """A factor, an absolute length, or ``normal`` for the font's natural line height."""
     textAlign: Literal["left", "right", "center", "justify"]
+    textDirection: Literal["ltr", "rtl"]
     textWrap: Literal["wrap", "pretty", "balance"]
     """How text breaks into lines: ``wrap`` (the default) fills each line in turn, ``pretty``
     chooses the breaks of a whole paragraph together so no line is left much looser than the

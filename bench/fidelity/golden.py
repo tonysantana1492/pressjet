@@ -99,6 +99,11 @@ class Poppler:
         pages = self._run(["pdftotext", "-enc", "UTF-8", str(pdf), "-"]).split("\f")
         return pages[:-1] if pages and pages[-1] == "" else pages
 
+    def layout_text(self, pdf):
+        """Text in physical order, preserving page boundaries and line endings."""
+        pages = self._run(["pdftotext", "-layout", "-enc", "UTF-8", str(pdf), "-"]).split("\f")
+        return pages[:-1] if pages and pages[-1] == "" else pages
+
     def words(self, pdf):
         return pixels.parse_bbox(self._run(["pdftotext", "-enc", "UTF-8", "-bbox", str(pdf), "-"]))
 

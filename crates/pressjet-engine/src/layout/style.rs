@@ -464,6 +464,7 @@ pub struct Style {
     /// as in CSS, so each text resolves it against its own font size.
     pub line_height: Option<LineHeight>,
     pub text_align: Option<TextAlign>,
+    pub paragraph_rtl: Option<bool>,
     pub text_wrap: Option<TextWrap>,
     pub hyphens: Option<Hyphens>,
     /// OpenType features switched on for text, by tag; inherited.
@@ -575,6 +576,7 @@ impl Default for Style {
             tab_size: None,
             line_height: None,
             text_align: None,
+            paragraph_rtl: None,
             text_wrap: None,
             hyphens: None,
             font_feature_settings: None,
@@ -939,6 +941,13 @@ impl Style {
             }
             "letterSpacing" => self.letter_spacing = points(value, container),
             "lineHeight" => self.line_height = line_height(value, container),
+            "textDirection" => {
+                self.paragraph_rtl = match text {
+                    Some("rtl") => Some(true),
+                    Some("ltr") => Some(false),
+                    _ => None,
+                }
+            }
             "textAlign" => {
                 self.text_align = match text {
                     Some("left") => Some(TextAlign::Left),
@@ -1251,6 +1260,7 @@ impl Style {
         self.letter_spacing = self.letter_spacing.or(parent.letter_spacing);
         self.line_height = self.line_height.or(parent.line_height);
         self.text_align = self.text_align.or(parent.text_align);
+        self.paragraph_rtl = self.paragraph_rtl.or(parent.paragraph_rtl);
         self.text_wrap = self.text_wrap.or(parent.text_wrap);
         self.hyphens = self.hyphens.or(parent.hyphens);
         self.font_feature_settings =

@@ -93,6 +93,8 @@ class FakePoppler:
     def text(self, pdf):
         return [p.get("text", " ".join(w["text"] for w in p["words"])) + "\n" for p in self._scene(pdf)["pages"]]
 
+    layout_text = text
+
     def words(self, pdf):
         pages = []
         for page in self._scene(pdf)["pages"]:
@@ -284,6 +286,72 @@ class RuleTest(unittest.TestCase):
                          (0.01, 0.01, [0.03, 0.0], 0.1, 12, [0.4, 0.2]))
 
 
+class PageContentTest(unittest.TestCase):
+    @staticmethod
+    def check(name, actual, expected):
+        class Pages:
+            @staticmethod
+            def text(pages):
+                return pages
+
+            layout_text = text
+
+        return chromium.check_content(name, actual, expected, Pages())
+
+    def test_page_breaks_and_column_order_matter(self):
+        for name in ("table-rowspan", "table-long-cells", "table-auto-min-max",
+                     "borders-radius-backgrounds", "float-clear"):
+            with self.subTest(name=name):
+                self.assertIsNone(self.check(name, ["AA   BB", "CC"], ["AA BB", "CC"]))
+                self.assertIn("page 1", self.check(name, ["AA", "BB CC"], ["AA BB", "CC"]))
+                self.assertIn("page 2", self.check(name, ["AA", "CC BB"], ["AA", "BB CC"]))
+                self.assertTrue(self.check(name, ["AA"], ["AA", ""]))
+
+    def test_list_reset_must_advance(self):
+        mismatch = self.check("lists-nested", ["20. A 10. B"], ["20. A 21. B"])
+        self.assertIn("21.", mismatch)
+        self.assertIn("10.", mismatch)
+
+    def test_only_discretionary_line_endings_join(self):
+        for sep in ("\u2010", "\u00ad"):
+            self.assertIsNone(self.check("justify-hyphenate", [f"con{sep}\ntent"], ["content"]))
+            self.assertTrue(self.check("justify-hyphenate", [f"con{sep}tent"], ["content"]))
+        for value in ("con-\ntent", "con\ntent", "con\u2010\ntent!"):
+            self.assertTrue(self.check("justify-hyphenate", [value], ["content"]))
+
+    def test_require_running_text_once_in_its_position(self):
+        header = "Northline Supply | Account 2048 "
+        expected = [header + "items", "Total $550.00"]
+        actual = [expected[0], header + expected[1]]
+        self.assertIsNone(self.check("statement", actual, expected))
+        for wrong in (expected[1], header + actual[1], header + "Total $500.00"):
+            self.assertTrue(self.check("statement", [actual[0], wrong], expected))
+        expected = ["First page Header element Chapter one", "Pressjet fidelity Chapter two"]
+        actual = ["First page Chapter one Header element Chapter one",
+                  "Pressjet fidelity Chapter two Header element Chapter two"]
+        self.assertIsNone(self.check("margin-boxes", actual, expected))
+        self.assertTrue(self.check("margin-boxes", [actual[0], actual[1].replace("two", "one", 1)], expected))
+
+    def test_rtl_position_is_checked_even_when_extraction_order_matches(self):
+        class Table:
+            @staticmethod
+            def layout_text(pdf):
+                return ["Total 10.00 .Left aligned"]
+
+            @staticmethod
+            def words(coords):
+                amount, name = coords
+                return [[("Total", 120, 235, 150, 247), ("10.00", amount, 261, amount + 34, 273),
+                         ("Name", name, 235, name + 25, 247)]]
+
+        def check(amount, name):
+            return chromium.check_content("rtl-arabic-hebrew", (amount, name), (179, 443), Table())
+
+        self.assertIsNone(check(181, 444))
+        self.assertIn("10.00", check(499, 444))
+        self.assertIn("Name", check(181, 125))
+
+
 class GateTest(unittest.TestCase):
     def setUp(self):
         self.dir = pathlib.Path(self.enterContext(tempfile.TemporaryDirectory()))
@@ -356,6 +424,17 @@ class GateTest(unittest.TestCase):
         code, output, _ = self.run_tool("check", self.renderer("pixel"))
         self.assertEqual(code, 0, output)
         self.assertTrue(self.line(output).startswith("fx ok"), output)
+
+    def test_content_loss_cannot_be_recorded_or_ratcheted(self):
+        self.fixtures[0]["id"] = "lists-nested"
+        (self.references / "fx.pdf").rename(self.references / "lists-nested.pdf")
+        self.record()
+        saved = self.baseline.read_bytes()
+        for command in ("check", "record", "ratchet"):
+            code, output, _ = self.run_tool(command, self.renderer("drop_word"))
+            self.assertEqual(code, 1, output)
+            self.assertIn("content page 1", output)
+            self.assertEqual(self.baseline.read_bytes(), saved)
 
     def test_check_fails_on_worse_score(self):
         self.record()

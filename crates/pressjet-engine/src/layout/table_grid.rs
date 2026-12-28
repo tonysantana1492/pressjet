@@ -63,13 +63,20 @@ fn tracks(value: &Value) -> Option<&[Value]> {
 impl Grid {
     pub(super) fn read(columns: &Value, rows: &[Value]) -> Result<Self, &'static str> {
         let tracks = tracks(columns).ok_or("a table grid needs 1 to 256 columns")?;
-        let tracks: Vec<Track> = tracks
+        let mut tracks: Vec<Track> = tracks
             .iter()
             .map(Track::read)
             .collect::<Option<_>>()
             .ok_or("a table column is a positive track weight, point length or percentage")?;
         if !(1..=MAX_ROWS).contains(&rows.len()) {
             return Err("a table grid needs 1 to 1024 rows");
+        }
+        // Resolve spans in source order. Mirror the physical tracks and the whole
+        // occupied interval together, keeping the reading order of tagged cells.
+        let rtl =
+            rows.iter().all(|row| row["properties"]["style"]["flexDirection"] == "row-reverse");
+        if rtl {
+            tracks.reverse();
         }
         let mut occupied = vec![0; tracks.len()];
         let mut placements = Vec::with_capacity(rows.len());
@@ -98,7 +105,7 @@ impl Grid {
                 }
                 slots.fill(index + height);
                 placed.push(Cell {
-                    column: (column + 1) as i16,
+                    column: (if rtl { tracks.len() - end } else { column }) as i16 + 1,
                     width: width as u16,
                     height: height as u16,
                 });
@@ -263,4 +270,29 @@ fn cell_span(value: &Value) -> Result<usize, &'static str> {
         .filter(|value| (1..=64).contains(value))
         .map(|value| value as usize)
         .ok_or("a table cell span is an integer from 1 to 64")
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::Grid;
+
+    #[test]
+    fn reversed_rows_mirror_spanning_cells_and_unequal_tracks_together() {
+        let cell = |width, height| json!({"properties": {"role": "cell", "columnSpan": width, "rowSpan": height}});
+        let row = |cells| {
+            json!({"type": "view", "properties": {
+                "role": "row", "style": {"flexDirection": "row-reverse"}
+            }, "children": cells})
+        };
+        let rows = [row(vec![cell(1, 2), cell(2, 1)]), row(vec![cell(1, 1), cell(1, 1)])];
+        let grid = Grid::read(&json!(["30pt", "40pt", "50pt"]), &rows).unwrap();
+        assert_eq!(grid.stated(0).0, Some(50.0));
+        assert_eq!(grid.stated(2).0, Some(30.0));
+        assert_eq!(grid.rows[0][0].column, 3);
+        assert_eq!(grid.rows[0][1].column, 1);
+        assert_eq!(grid.rows[1][0].column, 2);
+        assert_eq!(grid.rows[1][1].column, 1);
+    }
 }

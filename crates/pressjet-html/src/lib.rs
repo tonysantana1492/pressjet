@@ -1082,7 +1082,7 @@ fn compile_within(
         .flat_map(|rule| &rule.boxes)
         .flat_map(|(_, declarations)| declarations)
         .filter(|(key, _)| key == "content")
-        .filter_map(|(_, value)| paged::running_element(value))
+        .filter_map(|(_, value)| paged::running_element(css::importance(value).0))
         .filter_map(|(name, mode)| {
             let sources = running.get(name)?;
             (sources.len() > 1 || mode.is_some()).then_some(sources)
@@ -1204,7 +1204,7 @@ fn compile_within(
         in_note: false,
         clamped: Default::default(),
         svg_rasters: svg::Rasters::new(&elements),
-        list_items_before: Default::default(),
+        list_numbers: Default::default(),
         grid_areas: Default::default(),
         box_styles: Default::default(),
         sources: recording.is_some(),
@@ -1876,26 +1876,7 @@ fn selected_margin_boxes(
                 }));
             }
         }
-        let mut boxes = Vec::<(String, Vec<(String, String)>)>::new();
-        for rule in rules {
-            for (slot, declarations) in &rule.boxes {
-                let index = boxes.iter().position(|(name, _)| name == slot).unwrap_or_else(|| {
-                    boxes.push((slot.clone(), Vec::new()));
-                    boxes.len() - 1
-                });
-                for (name, value) in declarations {
-                    if let Some((_, previous)) =
-                        boxes[index].1.iter_mut().find(|(key, _)| key == name)
-                    {
-                        previous.clone_from(value);
-                    } else {
-                        boxes[index].1.push((name.clone(), value.clone()));
-                    }
-                }
-            }
-        }
-        let rule = css::PageRule { boxes, ..Default::default() };
-        for mut margin in margin_boxes(&[&rule], &geometry, root_size, computed, root, context) {
+        for mut margin in margin_boxes(&rules, &geometry, root_size, computed, root, context) {
             let properties = margin["properties"].as_object_mut().expect("margin properties");
             properties.insert("pageMask".into(), json!(mask));
             // Repeated decorations cannot expose duplicate destinations.
@@ -1919,7 +1900,8 @@ fn margin_boxes(
     if pages.iter().all(|rule| rule.boxes.is_empty()) {
         return Vec::new();
     }
-    build_margin_boxes(pages, page, root_size, computed, root, context)
+    let rule = css::cascade_boxes(pages);
+    build_margin_boxes(&[&rule], page, root_size, computed, root, context)
 }
 
 #[cfg_attr(target_family = "wasm", inline(never))]
@@ -2686,8 +2668,6 @@ mod tests {
 
     #[test]
     fn list_numbers_match() {
-        // The number of an item is its `value`, or its list's `start` plus the list items before
-        // it; `reversed` is not read.
         let (body, _) = compiled(
             "<ol><li>a<li>b<li>c</ol>
              <ol start=5><li>a<li value=20>b<li>c<div>not an item</div><li>d</ol>
@@ -2705,10 +2685,26 @@ mod tests {
         assert_eq!(
             numbers,
             [
-                "1.", "2.", "3.", "5.", "20.", "7.", "8.", "3.", "4.", "5.", "1.", "1.", "2.",
+                "1.", "2.", "3.", "5.", "20.", "21.", "22.", "3.", "2.", "1.", "1.", "1.", "2.",
                 "2.", "3.", "9.", "10.", "4."
             ]
         );
+    }
+
+    #[test]
+    fn reversed_and_signed_list_markers_follow_resets() {
+        let (body, _) = compiled(
+            "<ol reversed><li>a<li style=display:none>b<li value=-2>c<li>d</ol>
+             <ol start=-1 type=A><li>a<li>b<li>c</ol>
+             <ol reversed start=0><li>a<li value=7>b<li>c</ol>
+             <ol type=i start=3999><li>a<li>b<li value=0>c<li>d</ol>",
+        );
+        let markers: Vec<_> = all(&body, &|node| node["properties"]["role"] == "label")
+            .iter()
+            .map(|label| label["children"][0].as_str().unwrap().trim_end())
+            .collect();
+        assert_eq!(&markers[..9], ["3.", "-2.", "-3.", "-1.", "0.", "A.", "0.", "7.", "6."]);
+        assert_eq!(&markers[9..], ["mmmcmxcix.", "4000.", "0.", "i."]);
     }
 
     #[test]
@@ -3932,6 +3928,19 @@ mod tests {
         near(&sup["properties"]["style"]["baselineShift"], 4.746);
         near(&shift("up")["baselineShift"], 4.0);
         near(&shift("down")["baselineShift"], -10.0);
+    }
+
+    #[test]
+    fn table_direction_preserves_source_order_and_respects_author_css() {
+        let (body, _) = compiled(
+            "<div dir=RTL><table><tr><td>A<td>B</table>
+             <table dir=rtl style='direction:ltr'><tr><td>C<td>D</table></div>",
+        );
+        let rows = all(&body, &|node| node["properties"]["role"] == "row");
+        assert_eq!(rows[0]["properties"]["style"]["flexDirection"], "row-reverse");
+        assert_eq!(rows[1]["properties"]["style"]["flexDirection"], "row");
+        assert!(rows[0]["children"][0].to_string().contains("\"A\""));
+        assert!(rows[0]["children"][1].to_string().contains("\"B\""));
     }
 
     #[test]
@@ -8609,6 +8618,27 @@ mod tests {
         assert!(printed.contains("la"), "{body}");
         assert!(printed.contains("Árbol"), "{body}");
         assert!(!printed.contains("La"), "{body}");
+    }
+
+    #[test]
+    fn important_margin_properties_survive_later_rules_and_page_selectors() {
+        let (body, _) = compiled(
+            "<style>@page { @top-center { content: 'Old' !important;
+             content: 'Draft' !IMPORTANT; font: italic 9pt Helvetica !important;
+             content: 'Final'; font: 12pt Helvetica } }
+             @page:first { @top-center { content: 'First'; font-size: 14pt } }
+             @page { @top-center { content: 'Later' } }</style><p>x",
+        );
+        let drafts = all(&body, &|node| node["children"][0] == "Draft");
+        assert!(!drafts.is_empty());
+        for draft in drafts {
+            assert_eq!(draft["properties"]["style"]["fontSize"], 9.0);
+            assert_eq!(draft["properties"]["style"]["fontStyle"], "italic");
+        }
+        let tree = body.to_string();
+        for wrong in ["Old", "Final", "First", "Later"] {
+            assert!(!tree.contains(&format!("\"{wrong}\"")), "{tree}");
+        }
     }
 
     #[test]

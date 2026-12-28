@@ -327,6 +327,14 @@
             "justify"
           ]
         },
+        "textDirection": {
+          "type": "string",
+          "enum": [
+            "ltr",
+            "rtl"
+          ],
+          "description": "Inherited paragraph base direction, independent of text alignment. When absent, the first strong character determines the direction."
+        },
         "textWrap": {
           "type": "string",
           "enum": [

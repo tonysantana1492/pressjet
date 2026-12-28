@@ -254,6 +254,15 @@ const (
 	BoxSizingContentBox BoxSizing = "content-box"
 )
 
+// TextDirection sets the inherited paragraph base direction.
+type TextDirection string
+
+// Paragraph directions. The zero value keeps automatic direction at the root.
+const (
+	TextDirectionLTR TextDirection = "ltr"
+	TextDirectionRTL TextDirection = "rtl"
+)
+
 // TextAlign aligns lines of text.
 type TextAlign string
 
@@ -486,6 +495,7 @@ type Style struct {
 	// Use Len("normal") to reset inherited line height to the font's natural metrics.
 	LineHeight     *Length        `json:"lineHeight,omitempty"`
 	TextAlign      TextAlign      `json:"textAlign,omitempty"`
+	TextDirection  TextDirection  `json:"textDirection,omitempty"`
 	TextDecoration TextDecoration `json:"textDecoration,omitempty"`
 	// TextWrap decides how text breaks into lines; it is inherited.
 	TextWrap TextWrap `json:"textWrap,omitempty"`

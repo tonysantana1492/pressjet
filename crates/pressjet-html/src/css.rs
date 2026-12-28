@@ -557,7 +557,7 @@ fn declaration_pairs(text: &str) -> Vec<(&str, &str)> {
     found
 }
 
-fn importance(value: &str) -> (&str, bool) {
+pub(crate) fn importance(value: &str) -> (&str, bool) {
     match value.rsplit_once('!') {
         Some((value, qualifier)) if qualifier.trim().eq_ignore_ascii_case("important") => {
             (value.trim_end(), true)
@@ -705,6 +705,44 @@ fn split_text(text: &str, diagnostics: &mut Diagnostics) -> Split {
     split(text, diagnostics)
 }
 
+/// Page selectors have already been sorted by specificity. Apply important declarations
+/// last, preserving specificity and source order within each priority, including resets.
+pub(crate) fn cascade_boxes(pages: &[&PageRule]) -> PageRule {
+    let mut result = PageRule::default();
+    for priority in [false, true] {
+        for rule in pages {
+            for (slot, declarations) in &rule.boxes {
+                if slot == "footnote" {
+                    continue;
+                }
+                let boxes = &mut result.boxes;
+                let index = boxes.iter().position(|(name, _)| name == slot).unwrap_or_else(|| {
+                    boxes.push((slot.clone(), Vec::new()));
+                    boxes.len() - 1
+                });
+                let properties = &mut boxes[index].1;
+                for (name, value) in declarations {
+                    let (value, important) = importance(value);
+                    if important != priority {
+                        continue;
+                    }
+                    if name == "font" {
+                        let font = expand(name, value);
+                        if font.iter().any(|(key, _)| key == "font-family") {
+                            properties.push(("font-weight".into(), "normal".into()));
+                            properties.push(("font-style".into(), "normal".into()));
+                            properties.extend(font);
+                        }
+                    } else {
+                        properties.push((name.clone(), value.to_owned()));
+                    }
+                }
+            }
+        }
+    }
+    result
+}
+
 pub(crate) fn page_rule(text: &str) -> PageRule {
     let mut rule = PageRule::default();
     let mut plain = String::new();
@@ -718,21 +756,7 @@ pub(crate) fn page_rule(text: &str) -> PageRule {
         let name = after[..open].trim().to_ascii_lowercase();
         let (inside, end) = block(after, open);
 
-        let mut properties = Vec::new();
-        for (key, value) in declarations(inside) {
-            if key == "font" {
-                let font = expand(&key, &value);
-                if font.iter().any(|(key, _)| key == "font-family") {
-                    // A font shorthand resets a preceding weight or italic declaration.
-                    properties.push(("font-weight".into(), "normal".into()));
-                    properties.push(("font-style".into(), "normal".into()));
-                    properties.extend(font);
-                }
-            } else {
-                properties.push((key, value));
-            }
-        }
-        rule.boxes.push((name, properties));
+        rule.boxes.push((name, declarations(inside)));
         rest = &after[end.min(after.len())..];
     }
 

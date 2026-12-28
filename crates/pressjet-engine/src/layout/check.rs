@@ -395,6 +395,7 @@ fn keywords(key: &str) -> Option<&'static [&'static str]> {
         }
         "alignItems" | "alignSelf" => &["flex-start", "flex-end", "center", "stretch", "baseline"],
         "textAlign" => &["left", "right", "center", "justify"],
+        "textDirection" => &["ltr", "rtl"],
         "textWrap" => &["wrap", "pretty", "balance"],
         "hyphens" => &["manual", "auto"],
         "textOverflow" => &["clip", "ellipsis"],

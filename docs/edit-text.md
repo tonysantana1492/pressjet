@@ -85,6 +85,7 @@ Boxes are in points from the top left corner of the page as a reader shows it, t
 | `reason` | Why |
 | --- | --- |
 | `hidden` | The text is invisible, like the search layer of a scanned page. Changing it would not change the picture. |
+| `shared-actual-text` | Part of the block uses a shared ActualText dictionary. Editing that span could change the accessible text of other content. |
 | `clipped` | The text is outside the visible part of the page. |
 | `font` | Its place depends on text in a font that cannot be measured. |
 

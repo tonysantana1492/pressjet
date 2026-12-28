@@ -369,6 +369,20 @@ system fonts. Every other reference uses only bundled faces (`pdffonts`).
 A fixture without a reference PDF fails (`no Chromium reference`), as does an html fixture marked
 `chromium: false`; neither is skipped.
 
+### Per-page content checks
+
+Ten documents also check content independently of the aggregate score. For tables,
+floats, bordered boxes and nested lists the words must match in physical order
+(`pdftotext -layout`) on **each page**. This catches a changed marker, amount or
+page break even when the ordinary reading order already differed. The RTL document
+also checks every word in the table header and amount row against Chromium within one
+12 pt em. The statement and margin boxes require the exact additional running headers
+in their expected positions. Only the hyphenation fixture joins U+00AD or U+2010
+between letters across a line ending, using reading order to keep columns separate.
+
+A mismatch fails the check and cannot be recorded or ratcheted away. These checks do
+not modify the raw text score, the word matching algorithm or any visual tolerance.
+
 ### Baseline, check and ratchet
 
 `record <bin>` writes `chromium-baseline.json` (`poppler`, the references' `VERSION.json`, and per

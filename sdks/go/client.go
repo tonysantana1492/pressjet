@@ -880,7 +880,7 @@ type TextBlock struct {
 	// Align is left, right, center or justify.
 	Align    string `json:"align"`
 	Editable bool   `json:"editable"`
-	// Reason says why it cannot be edited: hidden, clipped or font.
+	// Reason says why it cannot be edited: hidden, clipped, font or shared-actual-text.
 	Reason string     `json:"reason,omitempty"`
 	Font   TextFont   `json:"font"`
 	Lines  []TextLine `json:"lines"`
