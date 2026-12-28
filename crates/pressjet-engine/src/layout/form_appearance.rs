@@ -14,6 +14,7 @@ fn name(value: &str) -> Object {
 pub(crate) struct ChoiceOption {
     pub value: String,
     pub label: String,
+    pub skip_rows: usize,
 }
 
 /// The standard font a field's text is drawn in, and its name in the form's resources.
@@ -379,8 +380,10 @@ pub(super) fn appearance(
                 Some(line) => (line.height, style.padding_top, line.height - line.baseline),
                 None => (style.font_size + 3.0, 0.0, 2.0),
             };
+            let mut rows = 0;
             for (index, option) in options.iter().enumerate() {
-                let y = height - first - (index + 1) as f32 * row;
+                rows += 1 + option.skip_rows;
+                let y = height - first - rows as f32 * row;
                 if y < 0.0 {
                     break;
                 }

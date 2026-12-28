@@ -902,6 +902,24 @@ fn paint_text(surface: &mut Surface, node: &Node, bounds: Bounds, tags: &mut Tag
     let frame = &node.frame;
     let origin_x = bounds.x + frame.padding[LEFT] + frame.border[LEFT];
     let origin_y = bounds.y + frame.padding[TOP] + frame.border[TOP];
+    let (start_edge, end_edge) = tags.marker_bounds;
+    let clip_marker = node.style.chromium_pagination
+        && node.role == Some(Role::Label)
+        && node.style.absolute
+        && (bounds.x < start_edge || bounds.x + bounds.width > end_edge);
+    let clip = if clip_marker {
+        polygon(&[
+            (start_edge, 0.),
+            (end_edge, 0.),
+            (end_edge, tags.page_height),
+            (start_edge, tags.page_height),
+        ])
+    } else {
+        None
+    };
+    if let Some(path) = &clip {
+        surface.push_clip_path(path, &FillRule::NonZero);
+    }
 
     surface.set_stroke(None);
 
@@ -983,7 +1001,7 @@ fn paint_text(surface: &mut Surface, node: &Node, bounds: Bounds, tags: &mut Tag
             let span = &line.spans(shaped)[run.span];
             let baseline = baseline - span.baseline_shift;
             let face = fonts.face(run.face);
-            let run_start = pen;
+            let mut run_start = pen;
             let slice = &glyphs[start..end];
             // The last run of the last line kept stands for the text left out as well. When it
             // is the ellipsis, its glyphs index the ellipsis text and it stands for that alone.
@@ -998,6 +1016,14 @@ fn paint_text(surface: &mut Surface, node: &Node, bounds: Bounds, tags: &mut Tag
                 let stretch = if glyph.whitespace { line.space_stretch } else { 0.0 };
                 let advance = glyph.advance_at(pen - (origin_x + line.x)) + stretch;
                 pen += advance;
+                // Ink entirely in the print margin must not survive as
+                // selectable text. Keep the partially intersecting glyphs.
+                if clip_marker && (pen <= start_edge || pen - advance >= end_edge) {
+                    if drawn.is_empty() {
+                        run_start = pen;
+                    }
+                    return;
+                }
 
                 // A line break has no shape of its own; drawing it would show the missing-glyph box.
                 let id = if glyph.control { face.space_glyph() } else { u32::from(glyph.id) };
@@ -1201,6 +1227,9 @@ fn paint_text(surface: &mut Surface, node: &Node, bounds: Bounds, tags: &mut Tag
 
             tags.add(node.id, identifier);
         }
+    }
+    if clip.is_some() {
+        surface.pop();
     }
     tags.glyphs = drawn;
 }
@@ -1443,6 +1472,8 @@ pub struct Tags {
     /// The top of the content box of the page being painted, which whole-pixel baselines are
     /// counted from.
     content_top: f32,
+    marker_bounds: (f32, f32),
+    content_bottom: f32,
     /// The glyphs of the text run being painted, kept to reuse its allocation.
     glyphs: Vec<KrillaGlyph>,
     /// The shadow masks drawn so far, shared by every page.
@@ -1680,6 +1711,24 @@ fn paint_node(
 
     tags.heading(node, bounds.y);
 
+    // Both portions of a fixed box crossing the page boundary are selectable.
+    // Only the ink inside each page's content box should be visible.
+    let fragment_clip = if node.style.chromium_pagination
+        && node.is_fixed()
+        && node.style.absolute
+        && matches!(node.style.inset[TOP], Some(Length::Points(offset)) if offset < 0.0)
+        && (bounds.y < tags.content_top || bounds.y + bounds.height > tags.content_bottom)
+    {
+        let (left, right) = tags.marker_bounds;
+        let (top, bottom) = (tags.content_top, tags.content_bottom);
+        polygon(&[(left, top), (right, top), (right, bottom), (left, bottom)])
+    } else {
+        None
+    };
+    if let Some(clip) = &fragment_clip {
+        surface.push_clip_path(clip, &FillRule::NonZero);
+    }
+
     let transform = transform_matrix(&node.style, bounds);
 
     if let Some(transform) = &transform {
@@ -1796,6 +1845,9 @@ fn paint_node(
     }
 
     if transform.is_some() {
+        surface.pop();
+    }
+    if fragment_clip.is_some() {
         surface.pop();
     }
 }
@@ -2097,6 +2149,8 @@ pub fn write(
         footnote_positions: footnote_positions(pages),
         page_content: None,
         content_top: 0.0,
+        marker_bounds: (0., 0.),
+        content_bottom: 0.,
         glyphs: Vec::new(),
         shadows: ShadowCache::default(),
         refusal: None,
@@ -2114,6 +2168,11 @@ pub fn write(
         tags.page_index = index;
         tags.page_height = page.height;
         tags.content_top = page.content_origin().1;
+        let start = page.content_origin().0;
+        let end = page.width - page.node.frame.padding[RIGHT] - page.node.frame.border[RIGHT];
+        tags.marker_bounds = (start, start + (end - start) / page.scale);
+        let bottom = page.height - page.node.frame.padding[BOTTOM] - page.node.frame.border[BOTTOM];
+        tags.content_bottom = tags.content_top + (bottom - tags.content_top) / page.scale;
         tags.page_content =
             page.content_matrix().map(|[a, b, c, d, e, f]| Transform::from_row(a, b, c, d, e, f));
         paint_node(&mut surface, &page.node, 0.0, 0.0, &mut tags, tagged, false);

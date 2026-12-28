@@ -89,15 +89,19 @@ class PrintRegressions(unittest.TestCase):
         self.assertAlmostEqual(word(second, "8.")[2], word(second, "Next")[2], delta=1)
 
     def test_wide_labels(self):
-        for start, kind, marker in [(10000, "1", "10000."), (3888, "I", "MMMDCCCLXXXVIII.")]:
-            with self.subTest(marker=marker):
-                page, = self.render(f'<ol start="{start}" type="{kind}"><li>First<li>Next</ol>')
-                label = word(page, marker)
-                body = word(page, "First")
-                self.assertGreaterEqual(label[1], 0)
-                self.assertLess(label[3], body[1])
-                self.assertAlmostEqual(label[2], body[2], delta=1)
-                self.assertAlmostEqual(body[1], word(page, "Next")[1], delta=0.1)
+        # Check the clipped suffix and the complete ordinal with room for it.
+        for start, kind, full, clipped in [(10000, "1", "10000.", "0000."),
+                                           (3888, "I", "MMMDCCCLXXXVIII.", "XVIII.")]:
+            for padding, marker in [("", clipped), ("padding-left:150pt", full)]:
+                with self.subTest(marker=marker):
+                    page, = self.render(f'<ol start="{start}" type="{kind}" style="{padding}">'
+                                        '<li>First<li>Next</ol>')
+                    label = word(page, marker)
+                    body = word(page, "First")
+                    self.assertGreaterEqual(label[1], 0)
+                    self.assertLess(label[3], body[1])
+                    self.assertAlmostEqual(label[2], body[2], delta=1)
+                    self.assertAlmostEqual(body[1], word(page, "Next")[1], delta=0.1)
 
     def test_rtl_start_side(self):
         for padding in ["", "padding-left:0;padding-right:35pt"]:

@@ -619,7 +619,8 @@ same engine. See [HTML](html.md) for what the compiler reads.
 
 A page can set `pageReset` to initialize the logical page counter. Its
 `pageGeometry` overrides can change physical dimensions and padding
-for matching margin masks while keeping the printable width fixed.
+for matching margin masks while keeping the printable width fixed. In Chromium
+pagination, a mask limited to the first page may also narrow the printable area.
 A fixed margin view can use `pageMask` and `runningContent`. An in-flow
 zero-height view with `runningName` holds the styled element to place
 in that margin. Use `breakSide` on a block to require its first fragment
@@ -678,7 +679,7 @@ the widget is clipped in its initial appearance.
 | `text`, `multiline` | String of up to 200 characters. Multiline accepts line breaks. |
 | `checkbox` | Boolean. |
 | `radio` | Boolean per widget. Use the same name, group `label` and flags. Give each widget a distinct `option` identifier and use `optionLabel` to name it for assistive technology. At most one widget can be selected and at most one can be the default. |
-| `dropdown`, `listbox` | An option's export string. A listbox with `multiple: true` takes an array of distinct export strings. Supply 1 to 100 `options` as strings or objects with `value` and `label` keys. |
+| `dropdown`, `listbox` | An option's export string. A listbox with `multiple: true` takes an array of distinct export strings. Supply 1 to 100 `options` as strings or objects with `value` and `label` keys. For list boxes, optional `skipRows` (0–1000) leaves empty rows before the option in the initial appearance without adding selectable entries. |
 | `signature` | Omit the value. A compatible PDF reader can sign the field. |
 
 Set `readOnly` and `required` to apply reader flags. `defaultValue` sets the reset

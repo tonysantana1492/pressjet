@@ -347,7 +347,7 @@ fn line_break(node: &Node, height: f32, can_move: bool, in_columns: bool) -> (us
 
     if sliced == 0 || sliced == count {
         (sliced, false)
-    } else if in_columns && sliced >= orphans {
+    } else if (in_columns || node.style.chromium_pagination) && sliced >= orphans {
         let least = orphans.max(1);
         let mut kept = sliced.min(count.saturating_sub(widows)).max(least);
         while resumes(node) && kept > least && lines_moved(node, kept, widows) < widows {
@@ -809,6 +809,24 @@ fn plan_child(child: &Node, height: f32, content_area: f32, above: Above) -> (Cu
             // A table row contains parallel flows, not consecutive blocks (CSS Break 3
             // §2.1). A keep-with-next chain cannot cross the boundary of a table cell.
             let table_row = child.role == Some(super::tree::Role::Row);
+            // A specified row height is a minimum across fragments. If all
+            // cells fit without their vertical alignment space, the first
+            // fragment holds their content, and only the unused height follows.
+            if table_row
+                && !above.in_columns
+                && child.style.chromium_pagination
+                && !child.keep_together
+                && !child.breaks_inside
+                && matches!(child.style.min_height, Some(Length::Points(h)) if h > available)
+                && available > 0.0
+                && !children.is_empty()
+                && children.iter().all(|cell| simple_cell_fits(cell, available))
+            {
+                let mut plan = Plan::new(false);
+                plan.fates.resize_with(children.len(), || Fate::Stays);
+                split_table_cell_boxes(child, available, &mut plan);
+                return (Cut::View { available, plan }, false);
+            }
             let mut plan = if table_row {
                 let mut plan =
                     plan_fits(available, content_area, children, end, above, child.style.display);
@@ -828,6 +846,30 @@ fn plan_child(child: &Node, height: f32, content_area: f32, above: Above) -> (Cu
     }
 }
 
+fn simple_cell_fits(cell: &Node, room: f32) -> bool {
+    if cell.is_fixed()
+        || cell.style.absolute
+        || cell.columns.is_some()
+        || has_set_height(cell)
+        || cell.style.min_height.is_some()
+    {
+        return false;
+    }
+    let frame = &cell.frame;
+    let edges =
+        frame.padding[TOP] + frame.padding[BOTTOM] + frame.border[TOP] + frame.border[BOTTOM];
+    let height = match cell.kind {
+        Kind::Text => cell.lines.last().map_or(0., |l| l.y + l.height),
+        Kind::View if cell.children.len() == 1 && cell.children[0].kind == Kind::Text => {
+            let t = &cell.children[0];
+            t.frame.height + t.frame.margin[TOP] + t.frame.margin[BOTTOM]
+        }
+        Kind::View if cell.children.is_empty() => 0.,
+        _ => return false,
+    };
+    edges + height <= room + SAFETY_THRESHOLD
+}
+
 /// CSS Tables 3 §6.1: every fragment of a broken row includes all its cells.
 /// Replace a whole-cell fate with a cut of its box, keeping the contents on
 /// the planned side. This retains the original cell's borders, colspan,
@@ -836,6 +878,10 @@ fn keep_table_cell_boxes(row: &Node, available: f32, plan: &mut Plan) {
     if plan.keeps_nothing() || plan.keeps_all(row.children.len()) {
         return;
     }
+    split_table_cell_boxes(row, available, plan);
+}
+
+fn split_table_cell_boxes(row: &Node, available: f32, plan: &mut Plan) {
     plan.fates.resize_with(row.children.len(), || Fate::MovesOn { rearmed: false });
     for (cell, fate) in row.children.iter().zip(&mut plan.fates) {
         if cell.kind != Kind::View || cell.columns.is_some() || cell.is_fixed() {
@@ -1316,8 +1362,14 @@ fn plan_fits(
     let mut plan = Plan::new(in_columns);
     // A table's footer repeats under the last row that stays: the rows share what it leaves.
     // Every pass lays the footer out, also when the window ends before it.
-    let (foot, foot_height) =
-        if in_columns { foot_rows_in_columns(nodes) } else { foot_rows(nodes) };
+    let (foot, foot_height) = if in_columns
+        || nodes.back().is_some_and(|n| {
+            n.style.chromium_pagination && n.repeat_at_foot && n.style.min_height.is_some()
+        }) {
+        foot_rows_in_columns(nodes)
+    } else {
+        foot_rows(nodes)
+    };
     let height = height - foot_height;
     repeats += foot_height;
     let foot_after_window = if foot >= end { foot } else { nodes.len() };
@@ -1561,6 +1613,9 @@ fn plan_fits(
             // cut. Chromium does not start a fragment for that edge alone; a piece holding no
             // content would carry a table's repeated header onto a page of its own.
             if keeps_every_child(child, &cut)
+                && !(child.style.chromium_pagination
+                    && child.role == Some(super::tree::Role::Row)
+                    && child.style.min_height.is_some())
                 && top + node_height - height <= trailing_edge(child) + EDGE_SLACK
             {
                 // Right under the last row comes the table's footer: in columns, which are only
@@ -2459,6 +2514,9 @@ fn cut_view(mut node: Node, available: f32, plan: Plan) -> (Node, Node) {
     let mut staying = node.clone();
 
     open_bottom(&mut staying);
+    if node.style.chromium_pagination && node.role == Some(super::tree::Role::Row) {
+        staying.style.min_height = None;
+    }
     staying.style.height = Some(Length::Points(available));
     open_top(&mut node);
     node.style.min_height = least;
@@ -2516,6 +2574,21 @@ fn cut_view(mut node: Node, available: f32, plan: Plan) -> (Node, Node) {
 
     staying.children = kept;
     node.children = moving;
+    if staying.style.chromium_pagination && staying.role == Some(super::tree::Role::Row) {
+        // The first fragment of a broken row aligns its cells at the top.
+        for cell in &mut staying.children {
+            cell.style.justify_content = Align::Start;
+        }
+    }
+    if staying.style.chromium_pagination && staying.role == Some(super::tree::Role::Table) {
+        // A footer directly follows a fragmented row without another row gap.
+        if let Some(i) = staying.children.iter().position(|c| c.repeat_at_foot)
+            && i > 0
+            && staying.children[i - 1].style.height.is_some()
+        {
+            staying.children[i].style.margin[TOP] = Length::Points(0.);
+        }
+    }
     split_flex_margin(&mut node, available, first_cut, &mut scan);
     // The part of a flex column without a height of its own that stays is as tall as the room
     // to the cut, which its items are not shrunk to fit, as Chromium lays out each part of a
@@ -3217,6 +3290,40 @@ pub(crate) fn paginate_with(
     })
 }
 
+// Chromium repeats header and footer groups only up to a quarter of
+// the fragmentainer each. Measure once rows have their real cell heights.
+fn limit_table_repeats(node: &mut Node, area: f32) {
+    if node.role == Some(super::tree::Role::Table) {
+        let mut changed = false;
+        for foot in [false, true] {
+            let is_group =
+                |n: &&Node| n.is_fixed() && !n.style.absolute && n.repeat_at_foot == foot;
+            let rows = if foot {
+                node.children.iter().rev().take_while(is_group).count()
+            } else {
+                node.children.iter().take_while(is_group).count()
+            };
+            let start = if foot { node.children.len() - rows } else { 0 };
+            let group = start..start + rows;
+            let height = node.children.range(group.clone()).map(|n| n.frame.height).sum::<f32>();
+            if height > area * 0.25 + SAFETY_THRESHOLD {
+                for row in node.children.range_mut(group) {
+                    row.fixed = None;
+                    row.repeat_at_foot = false;
+                    row.keep_with_next = false;
+                }
+                changed = true;
+            }
+        }
+        if changed {
+            node.child_scan = ChildScan::of(&node.children, &node.style);
+        }
+    }
+    for child in node.children.iter_mut().take(node.window_end) {
+        limit_table_repeats(child, area);
+    }
+}
+
 fn paginate_untimed(
     source: PageSource,
     first_page_number: usize,
@@ -3300,6 +3407,9 @@ fn paginate_untimed(
         let padding_bottom = page.frame.padding[BOTTOM];
         let wrap_area = height - padding_bottom;
         let content_area = height - padding_bottom - padding_top;
+        if page.style.chromium_pagination {
+            limit_table_repeats(&mut page, content_area);
+        }
         let (mut plan, area) = if let Some(template) = &template {
             plan_with_footnotes(&page, width, height, template)?
         } else {

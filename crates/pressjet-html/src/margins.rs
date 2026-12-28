@@ -284,6 +284,14 @@ impl Styles<'_> {
         };
         let unset = |name: &str, initial: &str| style.get(name).is_none_or(|v| v == initial);
 
+        // An inside marker generates a line before a leading paragraph.
+        if edge == Edge::Top
+            && style.display() == "list-item"
+            && style.get("list-style-position") == Some("inside")
+            && style.get("list-style-type") != Some("none")
+        {
+            return false;
+        }
         matches!(style.display(), "block" | "list-item")
             && matches!(computed[parent].display(), "block" | "flow-root" | "list-item" | "table-cell")
             && is_in_flow(style)

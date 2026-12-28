@@ -2086,7 +2086,7 @@ fn shown_value(element: &Element, control: &str, value: &str) -> String {
             let year = positive_year(year)?;
             let week = digits(week, 2)?;
             ((1..=52).contains(&week) || week == 53 && has_week_53(year))
-                .then(|| format!("Week {week}, {year}"))
+                .then(|| format!("Week {week:02}, {year:04}"))
         }),
         "email" | "url" => {
             let line = value.replace(['\r', '\n'], "");
@@ -2241,7 +2241,7 @@ fn shown_date(value: &str) -> Option<String> {
         4 | 6 | 9 | 11 => 30,
         _ => 31,
     };
-    (1..=days).contains(&day).then(|| format!("{month:02}/{day:02}/{year}"))
+    (1..=days).contains(&day).then(|| format!("{month:02}/{day:02}/{year:04}"))
 }
 
 fn time_precision(element: &Element) -> (bool, bool) {
@@ -2371,6 +2371,7 @@ pub(crate) fn unescape(text: &str) -> String {
 }
 
 pub(crate) enum Generated {
+    Hidden(String),
     Text(String),
     Parts(Vec<GeneratedPart>),
 }
@@ -2385,6 +2386,7 @@ impl Generated {
     /// Inline markers can contain text and resolved counters, but no layout objects.
     pub(crate) fn into_text(self) -> Option<String> {
         match self {
+            Self::Hidden(_) => None,
             Self::Text(text) => Some(text),
             Self::Parts(parts) => {
                 let mut result = String::new();
@@ -2399,7 +2401,7 @@ impl Generated {
 
     pub fn size(&self) -> usize {
         match self {
-            Self::Text(text) => text.len(),
+            Self::Text(text) | Self::Hidden(text) => text.len(),
             Self::Parts(parts) => parts
                 .iter()
                 .map(|part| match part {
@@ -2471,10 +2473,26 @@ pub(crate) fn generated_content(
 /// parsed document so building reads it without copying the element's children.
 #[derive(Clone, Copy)]
 enum Part<'a> {
+    Hidden(&'a str),
     Element(usize),
     Text(&'a str),
     Target(&'a str, bool, Option<&'a str>),
     Leader(char),
+}
+
+// Use the same non-painting inline style as a hidden span. Its advance
+// participates in wrapping and whitespace collapse.
+fn hidden_inline(source: usize, text: &str) -> Inline {
+    Inline::Span {
+        style: Map::from_iter([
+            ("visibility".into(), json!("hidden")),
+            ("opacity".into(), json!(0)),
+        ]),
+        children: vec![Inline::Text(text.to_owned())],
+        href: None,
+        lang: None,
+        source,
+    }
 }
 
 /// The children of element `index` between the text its `::before` and `::after` generate.
@@ -2486,6 +2504,7 @@ fn parts<'a>(
 ) -> impl Iterator<Item = Part<'a>> + use<'a> {
     fn generated(value: &Option<Generated>) -> impl Iterator<Item = Part<'_>> {
         let (text, parts) = match value {
+            Some(Generated::Hidden(text)) => (Some(Part::Hidden(text)), &[][..]),
             Some(Generated::Text(text)) => (Some(Part::Text(text)), &[][..]),
             Some(Generated::Parts(parts)) => (None, parts.as_slice()),
             None => (None, &[][..]),
@@ -2901,6 +2920,7 @@ impl<'a> Context<'a> {
                 break;
             }
             match child {
+                Part::Hidden(text) => run.push(hidden_inline(index, text)),
                 Part::Leader(pattern) => run.push(Inline::Leader(pattern)),
                 Part::Target(id, text, style) => {
                     run.push(Inline::Target(id.to_owned(), text, style.map(str::to_owned)))
@@ -3389,12 +3409,16 @@ impl<'a> Context<'a> {
                 if kind.eq_ignore_ascii_case("password") {
                     return Some("password");
                 }
-                if kind.eq_ignore_ascii_case("reset") {
-                    return Some("reset");
+                for button in ["reset", "submit", "button", "color", "range"] {
+                    if kind.eq_ignore_ascii_case(button) {
+                        return Some(button);
+                    }
                 }
             }
             // A button with rich content still needs its child boxes.
             if element.name == "button"
+                && self.before[index].is_none()
+                && self.after[index].is_none()
                 && element.children.iter().all(|c| matches!(c, Child::Text(_)))
             {
                 return Some("button");
@@ -3409,7 +3433,7 @@ impl<'a> Context<'a> {
         self.control_kind(index).is_some()
             && is_in_flow(self.style_of(index))
             && matches!(self.style_of(index).display(), "inline" | "inline-block")
-            && self.style_of(index).get("visibility") != Some("hidden")
+            && (!self.smart_pagination || self.style_of(index).get("visibility") != Some("hidden"))
             && self.forced_break(index, "break-before") == Break::None
             && self.forced_break(index, "break-after") == Break::None
     }
@@ -3431,6 +3455,25 @@ impl<'a> Context<'a> {
         }
         // It sits on the baseline as Chromium sets a control in a line.
         let align = match self.style_of(index).get("vertical-align") {
+            None | Some("baseline")
+                if !self.smart_pagination
+                    && match self.control_kind(index) {
+                        // The baseline of a multi-row widget already falls at
+                        // the bottom. A one-line area still uses its box edge,
+                        // not the baseline of the text inside it.
+                        Some("multiline") => {
+                            self.static_forms
+                                || self.elements[index]
+                                    .attribute("rows")
+                                    .and_then(|n| n.trim().parse::<u32>().ok())
+                                    == Some(1)
+                        }
+                        Some("listbox") => self.static_forms,
+                        _ => false,
+                    } =>
+            {
+                "flex-end"
+            }
             None | Some("baseline") => "baseline",
             Some("top" | "text-top") => "flex-start",
             Some("middle") => "center",
@@ -3690,6 +3733,7 @@ impl<'a> Context<'a> {
                         children.push(Inline::Image(image));
                     }
                 }
+                Part::Hidden(text) => children.push(hidden_inline(index, text)),
                 Part::Leader(pattern) => children.push(Inline::Leader(pattern)),
                 Part::Target(id, text, style) => {
                     children.push(Inline::Target(id.to_owned(), text, style.map(str::to_owned)))
@@ -4576,14 +4620,28 @@ impl<'a> Context<'a> {
         };
         let pixels = |pixels: u32| f64::from(pixels) * 0.75;
         let control = attr("type").unwrap_or("text").trim().to_ascii_lowercase();
+        // A collapsed select can display a selected hidden option. An expanded
+        // list paints only visible rows, including those inside optgroups.
+        let visible = |at: usize| {
+            if self.smart_pagination || kind != "listbox" {
+                return true;
+            }
+            let style = self.style_of(at);
+            style.display() != "none"
+                && style.get("visibility") != Some("hidden")
+                && self.elements[at].parent.is_none_or(|i| self.style_of(i).display() != "none")
+        };
         let widest = || {
             self.options(index)
                 .iter()
+                .filter(|&&option| visible(option))
                 .map(|option| arial_width(&element_text(self.elements, *option), 13.333))
                 .fold(0.0_f32, f32::max)
         };
         let caption = match kind {
             "reset" => Some(attr("value").unwrap_or("Reset").to_owned()),
+            "submit" => Some(attr("value").unwrap_or("Submit").to_owned()),
+            "button" if element.name == "input" => Some(attr("value").unwrap_or("").to_owned()),
             "button" => Some(
                 element_text(self.elements, index).split_whitespace().collect::<Vec<_>>().join(" "),
             ),
@@ -4591,11 +4649,13 @@ impl<'a> Context<'a> {
         };
         let (width, height) = match kind {
             "password" => (pixels(8 * count("size", 20) + 25), pixels(21)),
-            "reset" | "button" => {
+            "reset" | "submit" | "button" => {
                 let text = caption.as_deref().unwrap_or_default();
                 (f64::from(arial_width(text, computed.font_size) + 12.0), pixels(21))
             }
             "checkbox" | "radio" => (pixels(13), pixels(13)),
+            "color" => (pixels(50), pixels(27)),
+            "range" => (pixels(129), pixels(16)),
             // A text area has room for its scroll bar, 15 px.
             "multiline" => (pixels(8 * count("cols", 20) + 22), pixels(15 * count("rows", 2) + 6)),
             // A list shows `size` options of 17 px, four by default, with room for its scroll
@@ -4611,6 +4671,43 @@ impl<'a> Context<'a> {
                 ) =>
             {
                 (pixels(8 * count("size", 20) + 24), pixels(21))
+            }
+            "text" if !self.smart_pagination && control == "number" => (pixels(185), pixels(21)),
+            "text"
+                if !self.smart_pagination
+                    && matches!(
+                        control.as_str(),
+                        "date" | "month" | "week" | "time" | "datetime-local"
+                    ) =>
+            {
+                // Browser defaults at 13.33px. The picker grows by one
+                // segment for seconds and again for fractional seconds.
+                let base = match control.as_str() {
+                    "date" => 94.,
+                    "week" => 110.5,
+                    "month" => 116.5,
+                    "time" => 78.,
+                    _ => 158.5,
+                };
+                let time = control == "time";
+                let extra = if time || control == "datetime-local" {
+                    let text = shown_value(element, &control, attr("value").unwrap_or(""));
+                    let text = if text.is_empty() {
+                        empty_mask(element, &control).unwrap_or("")
+                    } else {
+                        &text
+                    };
+                    if text.contains('.') {
+                        45.
+                    } else if text.matches(':').count() == 2 {
+                        19.5
+                    } else {
+                        0.
+                    }
+                } else {
+                    0.
+                };
+                (base + extra, if time { 18. } else { 16. })
             }
             "text" if control == "date" => (pixels(124), pixels(21)),
             // A dropdown is as wide as its widest option, with room for its arrow.
@@ -4630,6 +4727,43 @@ impl<'a> Context<'a> {
         };
         style.entry("width").or_insert(json!(width));
         style.entry("height").or_insert(json!(height));
+        // Keep the layout box without ever materializing a hidden value or widget.
+        if computed.get("visibility") == Some("hidden") {
+            return node("view", with_style(style), Vec::new());
+        }
+        if kind == "color" {
+            let color = attr("value")
+                .filter(|v| {
+                    v.len() == 7
+                        && v.starts_with('#')
+                        && v[1..].bytes().all(|b| b.is_ascii_hexdigit())
+                })
+                .unwrap_or("#000000");
+            return crate::controls::swatch(style, label, color);
+        }
+        if kind == "range" {
+            let number =
+                |key| attr(key).filter(|v| valid_number(v)).and_then(|v| v.parse::<f64>().ok());
+            let min = number("min").unwrap_or(0.);
+            let max = number("max").unwrap_or(100.).max(min);
+            let mut value = number("value").unwrap_or(min / 2. + max / 2.).clamp(min, max);
+            if !attr("step").is_some_and(|v| v.eq_ignore_ascii_case("any")) {
+                let step = number("step").filter(|n| *n > 0.).unwrap_or(1.);
+                let base = number("min").or_else(|| number("value")).unwrap_or(0.);
+                let ticks = ((value - base) / step).round().min(((max - base) / step).floor());
+                let rounded = base + ticks * step;
+                if rounded.is_finite() && rounded >= min {
+                    value = rounded.min(max);
+                }
+            }
+            let fraction = if max > min { (value - min) / (max - min) } else { 0. };
+            return crate::controls::slider(
+                style,
+                label,
+                value,
+                if fraction.is_finite() { fraction } else { 0. },
+            );
+        }
         // A widget takes 8 to 750 points: a smaller control, such as a 4 pt checkbox, is drawn
         // at the least size instead of refusing the whole document.
         for side in ["width", "height"] {
@@ -4660,8 +4794,23 @@ impl<'a> Context<'a> {
         // whose lines are 15 px with the baseline 12 px down; a list's options are 17 px.
         let line = |height: f64, left: f64, top: f64| json!({ "lineHeight": height, "baseline": 9, "paddingLeft": left, "paddingTop": top });
         let mut look = match kind {
+            // The browser edits each segment separately, with fixed-width digits
+            // and space around separators. Keep the field value free of spacers.
+            "text"
+                if !self.smart_pagination
+                    && matches!(control.as_str(), "time" | "datetime-local" | "month" | "week") =>
+            {
+                let mut look = line(11.25, 3., 2.25);
+                let size =
+                    if matches!(control.as_str(), "time" | "datetime-local") { 10.75 } else { 10. };
+                look["fontFamily"] = json!("Courier");
+                look["fontSize"] = json!(size);
+                style.insert("fontFamily".into(), json!("Courier"));
+                style.insert("fontSize".into(), json!(size));
+                Some(look)
+            }
             "text" | "password" => Some(line(11.25, 3.0, 2.25)),
-            "button" | "reset" => Some(line(11.25, 0.75, 2.25)),
+            "button" | "submit" | "reset" => Some(line(11.25, 0.75, 2.25)),
             "dropdown" => Some(line(11.25, 3.75, 0.75)),
             "listbox" => Some(line(12.75, 2.25, 0.75)),
             "multiline" => {
@@ -4784,13 +4933,26 @@ impl<'a> Context<'a> {
             "dropdown" | "listbox" => {
                 let mut options = Vec::new();
                 let mut selected = Vec::new();
+                let mut skipped = 0u32;
                 let mut children: Vec<_> = element.children.iter().rev().collect();
                 while let Some(child) = children.pop() {
                     let Child::Element(index) = child else { continue };
                     let option = &self.elements[*index];
+                    if !self.smart_pagination
+                        && kind == "listbox"
+                        && self.style_of(*index).display() == "none"
+                    {
+                        continue;
+                    }
                     if option.name == "optgroup" && option.attribute("disabled").is_none() {
                         children.extend(option.children.iter().rev());
                     } else if option.name == "option" && option.attribute("disabled").is_none() {
+                        // visibility:hidden occupies a row without exposing
+                        // a label or a selectable value. display:none does not.
+                        if !visible(*index) {
+                            skipped = (skipped + 1).min(1000);
+                            continue;
+                        }
                         let content = element_text(self.elements, *index);
                         let text = content.split_whitespace().collect::<Vec<_>>().join(" ");
                         let value = option.attribute("value").unwrap_or(&text);
@@ -4798,7 +4960,12 @@ impl<'a> Context<'a> {
                         if option.attribute("selected").is_some() {
                             selected.push(value.to_owned());
                         }
-                        options.push(json!({ "value": value, "label": label }));
+                        let mut item = json!({ "value": value, "label": label });
+                        if skipped != 0 {
+                            item["skipRows"] = json!(skipped);
+                            skipped = 0;
+                        }
+                        options.push(item);
                     }
                 }
                 if attr("multiple").is_some() {
@@ -4814,7 +4981,11 @@ impl<'a> Context<'a> {
                 }) {
                     properties.insert("value".into(), value);
                 }
+                let empty_list = !self.smart_pagination && kind == "listbox" && options.is_empty();
                 properties.insert("options".into(), Value::Array(options));
+                if empty_list {
+                    return crate::controls::printed(properties);
+                }
             }
             _ => {}
         }
@@ -5041,7 +5212,9 @@ impl<'a> Context<'a> {
             columns::report_page_breaks(style, self.place(index), self.diagnostics);
         }
         if let Some(kind) = self.control_kind(index) {
-            if style.get("visibility") == Some("hidden") || display == "none" {
+            if display == "none"
+                || (self.smart_pagination && style.get("visibility") == Some("hidden"))
+            {
                 return None;
             }
             let mut value = self.form_field(index, kind);
@@ -5706,6 +5879,16 @@ impl<'a> Context<'a> {
                         Part::Text(text) if text.chars().all(is_collapsible_space) => None,
                         Part::Element(i) => match self.style_of(i).display() {
                             "none" => None,
+                            "inline"
+                                if self.elements[i].children.is_empty()
+                                    && self.before[i].is_none()
+                                    && self.after[i].is_none()
+                                    && !self.elements[i].is_image()
+                                    && self.control_kind(i).is_none()
+                                    && self.elements[i].name != "br" =>
+                            {
+                                None
+                            }
                             display => Some(!is_block(display) || display == "inline-block"),
                         },
                         _ => Some(true),

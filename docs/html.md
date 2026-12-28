@@ -260,19 +260,24 @@ The server admits up to one in-flight binary upload or render per worker.
   siblings. A reversed list without a start counts down from its number of list items.
   Generated `counter(list-item)` follows Chromium’s separate CSS sequence. A reset on
   the list container changes that sequence. An HTML `li[value]` changes the automatic
-  ordinal. Use an explicit `start` for a reversed list with a custom counter marker.
+  ordinal. In Chromium pagination, outside markers are clipped at the printable edges.
+  Allow enough list padding to keep the full marker visible. Use an explicit `start` for a reversed list with a custom counter marker.
 - **Tables.** Rows as rows, cells centred in their row (`vertical-align`), `<thead>` rows repeated
   on every page and kept with the first body row, `<tfoot>` rows repeated under the last row on
   every page (`repeatAtFoot`), header and footer rows never split across pages, columns sharing
   the width in proportion to their longest content or their stated width, `colspan`, collapsed
-  borders drawn once or cells spaced by `border-spacing`.
+  borders drawn once or cells spaced by `border-spacing`. In Chromium pagination,
+  header and footer groups taller than a quarter of the printable area do not repeat.
+  A row can use its minimum height across fragments. Use `break-inside: avoid` to
+  keep a row together when it fits on a fresh page.
 - **Pages.** `@page` size (named, `landscape`, or two lengths) and margins; margin boxes
   (`@top-left` … `@bottom-right`) with strings and `counter(page)` and `counter(pages)`.
   Margin box declarations honor `!important` before selector specificity and source order.
   The engine also supports running elements (`position: running(name)` placed by `content: element(name)`);
   `::before` and `::after` content with strings, `attr()` and the page counters; `break-before`,
   `break-after` and `break-inside` (and the `page-break-*` names). Print queries support
-  `width`, `height`, their `min-` and `max-` forms, and `orientation`. Conditions use
+  `width`, `height`, `color` (8 bits per channel), their `min-` and `max-` forms,
+  and `orientation`. Conditions use
   the requested paper size (Letter by default), before CSS page overrides.
   Unsupported media conditions are skipped with an `ignored_css` warning.
 - **Fonts and images.** `@font-face` with an embedded `data:` URL or an attached file; images
@@ -479,8 +484,8 @@ element used through `element(name)` keeps its original repeated placement.
 A `page` name on a block starts a new page when the name changes. An `@page name`
 rule can set the named section's size, margins and margin boxes independently.
 Combine names with `:first`, `:left`, `:right` and `:blank`. Page selectors may
-change geometry when the printable width stays the same. Use named pages for
-changes of printable width. `break-before: left` and `break-before: right` insert a
+change geometry when the printable width stays the same. Chromium pagination also
+supports a narrower printable area on `:first`. Use named pages for other width changes. `break-before: left` and `break-before: right` insert a
 blank page when needed, and `:blank` styles that page.
 
 For section numbering, set `counter-reset: page` with its initial number in the
@@ -724,11 +729,14 @@ Single-line text controls remove carriage returns and line feeds. Email and URL 
 trim surrounding ASCII whitespace. Time and local date-time fields display seconds
 and milliseconds when the value or `step` requires them.
 
-With `"pagination": "chromium"`, reset inputs and plain text buttons print
-as static controls. Password inputs print a static mask in either form mode.
+With `"pagination": "chromium"`, reset, submit, button, color and range inputs
+print as static controls. Buttons also print generated text. A list box omits
+hidden options from its appearance and PDF choices. A list with no visible choices
+prints an empty box. A collapsed dropdown can still show a selected hidden option.
+Password inputs print a static mask in either form mode.
 The mask reveals the character count (up to 1,024), never the original value.
 Remove the value before rendering if its length is sensitive. Smart pagination
-omits password and reset inputs.
+omits password, reset, submit, button, color and range inputs.
 
 ### Fillable controls
 
@@ -739,8 +747,8 @@ AcroForm widgets. Number, date, time, month and week inputs become text fields t
 their `value`, with dates and times shown as Chromium shows them in English (`12/08/2026`,
 `02:30 PM`, `December 2026`); a value the control does not take is left out. An empty date or
 time control prints Chromium's mask (`mm/dd/yyyy`), and an empty control with a `placeholder`
-prints it in grey; neither becomes the field's value. Other input types, such as `color` or `range`, have no printed form and
-are reported as ignored. Use `<pressjet-signature name="approval" aria-label="Approval"></pressjet-signature>`
+prints it in grey; neither becomes the field's value. Unsupported input types are reported as ignored.
+Use `<pressjet-signature name="approval" aria-label="Approval"></pressjet-signature>`
 for a blank signature field. Write a `label` with a matching `for` and `id`, or use
 `aria-label` to name a control. Radio widgets use their shared `name` as the group label
 unless they share an explicit `aria-label`. Set `required`, `readonly`, `checked`,

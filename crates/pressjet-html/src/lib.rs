@@ -534,7 +534,11 @@ fn compile_within(
             }
             "input" => {
                 if let Some(kind) = build::dropped_input_type(element)
-                    && (smart_pagination || kind != "reset")
+                    && (smart_pagination
+                        || !matches!(
+                            kind.as_str(),
+                            "reset" | "submit" | "button" | "color" | "range"
+                        ))
                 {
                     diagnostics.warn(
                         "ignored_html",
@@ -729,6 +733,7 @@ fn compile_within(
         &elements,
         &declared,
         [&mut before, &mut after, &mut marker],
+        smart_pagination,
         &mut budget,
     );
 
@@ -919,7 +924,14 @@ fn compile_within(
                     });
 
                 budget.charge(text.as_ref().map_or(0, |text| 2 * text.size()));
-                text
+                if declared
+                    .get("visibility")
+                    .is_some_and(|v| v.value.trim().eq_ignore_ascii_case("hidden"))
+                {
+                    text.and_then(build::Generated::into_text).map(build::Generated::Hidden)
+                } else {
+                    text
+                }
             })
             .collect()
     };
@@ -1939,7 +1951,13 @@ fn selected_margin_boxes(
         let mut geometry = page_box(&rules, root_size, context.diagnostics);
         if geometry != *page {
             let content_width = |page: &PageBox| page.width - page.margins[1] - page.margins[3];
-            if (content_width(&geometry) - content_width(page)).abs() > 0.01 {
+            // A narrower first page lays out at its own width. Subsequent
+            // fragments can expand back to the normal page's width.
+            let narrower_first = !context.smart_pagination
+                && mask & !paged::FIRST_PAGE_MASK == 0
+                && content_width(&geometry) > 0.
+                && content_width(&geometry) < content_width(page);
+            if !narrower_first && (content_width(&geometry) - content_width(page)).abs() > 0.01 {
                 context.diagnostics.warn(
                     "ignored_css",
                     "conditional @page geometry would change the width of fragmented content"

@@ -97,6 +97,54 @@ fn button(field: &Map<String, Value>, mut style: Map<String, Value>) -> Value {
     node("svg", properties, vec![])
 }
 
+// Color and range have no corresponding PDF form field. Like a printed
+// checkbox, draw their current state with a generated, non-interactive SVG.
+fn graphic(
+    style: Map<String, Value>,
+    alt: String,
+    width: u32,
+    height: u32,
+    shape: String,
+) -> Value {
+    let src = format!(
+        "<svg xmlns='http://www.w3.org/2000/svg' width='{width}' height='{height}' viewBox='0 0 {width} {height}'>{shape}</svg>"
+    );
+    node(
+        "svg",
+        Map::from_iter([
+            ("style".into(), Value::Object(style)),
+            ("src".into(), json!(src)),
+            ("alt".into(), json!(alt)),
+        ]),
+        vec![],
+    )
+}
+
+pub(crate) fn swatch(style: Map<String, Value>, label: &str, color: &str) -> Value {
+    let shape = format!(
+        "<rect x='.5' y='.5' width='49' height='26' rx='2' stroke='#767676' fill='#efefef'/>
+        <rect x='4.5' y='4.5' width='41' height='18' stroke='#767676' fill='{color}'/>"
+    );
+    graphic(style, format!("{label}: {color}"), 50, 27, shape)
+}
+
+pub(crate) fn slider(
+    mut style: Map<String, Value>,
+    label: &str,
+    value: f64,
+    fraction: f64,
+) -> Value {
+    style.entry("margin").or_insert(json!(1.5));
+    let width = 113. * fraction;
+    let x = 8. + width;
+    let shape = format!(
+        "<rect x='8' y='5' width='113' height='6' rx='3' stroke='#aaa' fill='#efefef'/>
+        <rect x='8' y='5' width='{width}' height='6' rx='3' fill='#0075ff'/>
+        <circle cx='{x}' cy='8' r='7.5' fill='#0075ff'/>"
+    );
+    graphic(style, format!("{label}: {value}"), 129, 16, shape)
+}
+
 pub(crate) fn printed(mut field: Map<String, Value>) -> Value {
     let mut style = field
         .remove("style")
@@ -123,7 +171,11 @@ pub(crate) fn printed(mut field: Map<String, Value>) -> Value {
         text = options
             .iter()
             .filter(|o| kind == "listbox" || o["value"] == *value)
-            .filter_map(|o| o["label"].as_str())
+            .filter_map(|o| {
+                let label = o["label"].as_str()?;
+                let gaps = o["skipRows"].as_u64().unwrap_or(0) as usize;
+                Some("\n".repeat(gaps) + label)
+            })
             .collect::<Vec<_>>()
             .join("\n");
     }
