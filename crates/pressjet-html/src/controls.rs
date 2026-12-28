@@ -221,7 +221,10 @@ pub(crate) fn printed(mut field: Map<String, Value>) -> Value {
         } else {
             1
         };
-        style.insert("maxLines".into(), json!(lines));
+        // Shape one more row for the viewport edge. Only glyphs whose ink
+        // reaches the inside of the border can survive the print clip.
+        let edge = kind == "multiline" && style.get("textOverflow").is_some_and(|v| v == "clip");
+        style.insert("maxLines".into(), json!((lines + usize::from(edge)).min(1000)));
     }
     let mut properties = Map::new();
     properties.insert("style".into(), Value::Object(style));

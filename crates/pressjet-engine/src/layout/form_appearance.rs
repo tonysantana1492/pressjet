@@ -366,12 +366,22 @@ pub(super) fn appearance(
             let (start, step) = first_line(style, height, top);
             for (i, line) in lines.into_iter().enumerate() {
                 let y = start - i as f32 * step;
-                // A multiline control scrolls complete rows. Preserve the
-                // whole value in /V, but keep offscreen rows out of /AP.
-                if (top && style.line.is_some() && y < style.border_width)
-                    || y + style.font_size < 0.0
-                {
+                if y + style.font_size < 0.0 {
                     break;
+                }
+                if top && style.line.is_some() && y < style.border_width {
+                    if style.font == FieldFont::Courier {
+                        let standard = resources
+                            .get_deref(b"Font", document)
+                            .and_then(Object::as_dict)
+                            .and_then(|fonts| fonts.get_deref(b"Courier", document))
+                            .and_then(Object::as_dict)
+                            .and_then(|font| font.get(b"BaseFont"))
+                            .and_then(Object::as_name)
+                            .is_ok_and(|name| name == b"Courier");
+                        draw_partial_row(&mut operations, line, y, size, style, standard);
+                    }
+                    continue;
                 }
                 draw_text(&mut operations, line, y, style);
             }
@@ -442,6 +452,70 @@ fn first_line(style: &Appearance, height: f32, top: bool) -> (f32, f32) {
         Some(line) => (height - style.single_baseline(height), line.height),
         None if top => (height - style.font_size - 2.0, style.font_size + 2.0),
         None => ((height - style.font_size) / 2.0 + 1.0, style.font_size + 2.0),
+    }
+}
+
+/// Intersect a monospace row with the widget's inner box, including on
+/// refill. Keep the complete value in /V, never in hidden appearance text.
+fn draw_partial_row(
+    operations: &mut Vec<Operation>,
+    line: &str,
+    y: f32,
+    size: &BoxSize,
+    style: &Appearance,
+    standard: bool,
+) {
+    let BoxSize { width, height } = *size;
+    use crate::fonts::{Family, fonts};
+    let fonts = fonts();
+    let Some(family) = Family::from_name(style.font.name()) else { return };
+    let face = fonts.face(fonts.resolve(family, 400., false).0);
+    // Measure the part above the border from the CSS line box, using
+    // the same font and pixel metrics as a static textarea. Full rows
+    // keep their configured baseline when the value changes.
+    let Some(metrics) = style.line else { return };
+    let y = y + metrics.baseline - metrics.height
+        + face.inline_descent(style.font_size, Some(metrics.height));
+    // Align the ink at the clip edge. Standard Courier's ascenders
+    // reach 629/1000 em, versus 1484/2048 in embedded Liberation Mono.
+    let baseline = if standard { y + (1484. / 2048. - 0.629) * style.font_size } else { y };
+    let edge = style.border_width;
+    let mut x = style.padding_left.unwrap_or(3.);
+    let mut clipped = false;
+    for ch in line.chars() {
+        if x >= width - edge {
+            break;
+        }
+        if let Some([left, top, right, _]) =
+            face.glyph(ch).and_then(|id| face.ink_bounds(id, style.font_size))
+            && y - top > edge
+            && x + left < width - edge
+            && x + right > edge
+        {
+            if !clipped {
+                operations.extend([
+                    Operation::new(
+                        "re",
+                        vec![
+                            edge.into(),
+                            edge.into(),
+                            (width - 2. * edge).into(),
+                            (height - 2. * edge).into(),
+                        ],
+                    ),
+                    Operation::new("W", vec![]),
+                    Operation::new("n", vec![]),
+                ]);
+                clipped = true;
+            }
+            draw_text(
+                operations,
+                ch.encode_utf8(&mut [0; 4]),
+                baseline,
+                &Appearance { padding_left: Some(x), ..style.clone() },
+            );
+        }
+        x += style.font_size * 0.6;
     }
 }
 

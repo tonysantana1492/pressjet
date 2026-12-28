@@ -858,7 +858,9 @@ fn ink(node: &Node, x: f32, y: f32) -> Rect {
             if !node.clips_line() {
                 rect.right = rect.right.max(origin_x + line.x + line.width);
             }
-            rect.bottom = rect.bottom.max(origin_y + line.y + line.height);
+            if !node.clips_rows() {
+                rect.bottom = rect.bottom.max(origin_y + line.y + line.height);
+            }
         }
     }
 

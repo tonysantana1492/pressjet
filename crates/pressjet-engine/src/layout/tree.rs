@@ -1082,6 +1082,16 @@ impl Node {
             && self.style.text_overflow == Some(super::style::TextOverflow::Clip)
     }
 
+    /// A fixed-height, non-fragmenting print control with an explicit clip.
+    /// Regular maxLines text retains its usual line clamping semantics.
+    pub(super) fn clips_rows(&self) -> bool {
+        self.style.chromium_pagination
+            && !self.wrap
+            && self.style.height.is_some()
+            && self.style.max_lines.is_some_and(|n| n > 1)
+            && self.style.text_overflow == Some(super::style::TextOverflow::Clip)
+    }
+
     /// The lines the node's text keeps, from `maxLines` and `textOverflow`.
     pub fn line_clamp(&self) -> Option<LineClamp> {
         self.style.line_clamp()

@@ -914,7 +914,20 @@ fn paint_text(surface: &mut Surface, node: &Node, bounds: Bounds, tags: &mut Tag
     } else {
         (start_edge, end_edge)
     };
-    let clip = if clip_marker || clip_line {
+    let clip_rows = node.clips_rows();
+    let bottom = if clip_rows {
+        // Snap the border to the same CSS pixel grid as the text baseline.
+        let edge = bounds.y + bounds.height - frame.border[BOTTOM];
+        tags.content_top + ((edge - tags.content_top) / 0.75).round() * 0.75
+    } else {
+        tags.page_height
+    };
+    let clip = if clip_rows {
+        let left = bounds.x + frame.border[LEFT];
+        let right = bounds.x + bounds.width - frame.border[RIGHT];
+        let top = bounds.y + frame.border[TOP];
+        polygon(&[(left, top), (right, top), (right, bottom), (left, bottom)])
+    } else if clip_marker || clip_line {
         polygon(&[
             (start_edge, 0.),
             (end_edge, 0.),
@@ -966,7 +979,9 @@ fn paint_text(surface: &mut Surface, node: &Node, bounds: Bounds, tags: &mut Tag
         // The last line kept of a text cut short stands for the rest of the text as well, so
         // extraction and assistive technology read the text whole.
         let ellipsis = line.ellipsis_text();
-        let actual_text = if line.clamped {
+        let actual_text = if clip_rows && baseline >= bottom {
+            None
+        } else if line.clamped {
             shaped.glyphs.get(line.glyphs.start).map(|first| &shaped.text[first.start as usize..])
         } else {
             order.as_ref().and_then(|_| {
@@ -1016,6 +1031,7 @@ fn paint_text(surface: &mut Surface, node: &Node, bounds: Bounds, tags: &mut Tag
             let ellipsis = ellipsis.filter(|_| last_kept);
             drawn.clear();
 
+            let mut gap = 0.;
             let mut add = |glyph: &super::text::Glyph| {
                 if glyph.discretionary && Some(glyph.start) != selected_hyphen {
                     return;
@@ -1032,13 +1048,31 @@ fn paint_text(surface: &mut Surface, node: &Node, bounds: Bounds, tags: &mut Tag
                     return;
                 }
 
+                // Preserve the position of each visible glyph, but never
+                // emit hidden letters from a partially clipped last line.
+                if clip_rows
+                    && baseline >= bottom
+                    && (glyph.control
+                        || glyph.whitespace
+                        || face
+                            .ink_bounds(glyph.id, span.size)
+                            .is_none_or(|[_, top, _, _]| baseline - glyph.y_offset + top >= bottom))
+                {
+                    if drawn.is_empty() {
+                        run_start = pen;
+                    } else {
+                        gap += advance;
+                    }
+                    return;
+                }
+                let skipped = std::mem::take(&mut gap);
                 // A line break has no shape of its own; drawing it would show the missing-glyph box.
                 let id = if glyph.control { face.space_glyph() } else { u32::from(glyph.id) };
 
                 drawn.push(KrillaGlyph::new(
                     GlyphId::new(id),
-                    advance / span.size,
-                    if glyph.control { 0. } else { glyph.x_offset / span.size },
+                    (advance + skipped) / span.size,
+                    if glyph.control { 0. } else { (glyph.x_offset + skipped) / span.size },
                     glyph.y_offset / span.size,
                     0.0,
                     glyph.start as usize..glyph.end as usize,

@@ -183,34 +183,34 @@ class PrintParity(unittest.TestCase):
                      "body{line-height:16pt}", forms=True, verify=self.near_text("field"))
 
     def test_textarea_visible_rows_and_full_value(self):
-        # Chromium can emit part of a glyph below the second baseline. Compare
-        # the complete visible lines, then inspect the value independently.
-        html = ('<!doctype html><style>@page{margin:36pt}body{margin:0;font:12pt/16pt Arial}</style>'
-                '<div>Before</div><textarea name=ref rows=2>One\nTwo\nThree</textarea><div>After</div>')
-        self.page.set_content(html)
-        reference = self.page.pdf(print_background=True, prefer_css_page_size=True)
-        for mode in ["static", "fillable"]:
-            pdf = self.post("html", json.dumps(dict(version=1, html=html, forms=mode,
-                                                    pagination="chromium")).encode())
-            with pymupdf.open(stream=reference, filetype="pdf") as chrome, \
-                 pymupdf.open(stream=pdf, filetype="pdf") as actual:
-                for word in ["One", "Two", "After"]:
-                    self.near_text(word)(chrome[0], actual[0])
-                # The top of the 27 pt control follows the 16 pt Before line.
-                # Exclude partial glyphs by baseline instead of bounding box.
-                for page in [chrome[0], actual[0]]:
-                    visible = [span["text"].strip() for block in page.get_text("dict")["blocks"]
-                               for line in block.get("lines", []) for span in line["spans"]
-                               if 52 <= span["origin"][1] < 79]
-                    self.assertEqual(visible, ["One", "Two"])
-                self.assertNotIn("Three", actual[0].get_text())
-            fields = PdfReader(BytesIO(pdf)).get_fields() or {}
-            if mode == "fillable":
-                self.assertEqual(fields["ref"]["/V"].splitlines(), ["One", "Two", "Three"])
-                annotation = PdfReader(BytesIO(pdf)).pages[0]["/Annots"][0].get_object()
-                self.assertNotIn(b"Three", annotation["/AP"]["/N"].get_data())
-            else:
-                self.assertFalse(fields)
+        # Keep partially visible ascenders at their original positions, but
+        # don't emit entirely clipped letters or a later row in the appearance.
+        for edge in ("Three", "XYZ", "Hill", "light"):
+            value = f"One\nTwo\n{edge}\nHidden"
+            html = ('<!doctype html><style>@page{margin:36pt}body{margin:0;font:12pt/16pt Arial}</style>'
+                    f'<div>Before</div><textarea name=ref rows=2>{value}</textarea><div>After</div>')
+            self.page.set_content(html)
+            reference = self.page.pdf(print_background=True, prefer_css_page_size=True)
+            for mode in ["static", "fillable"]:
+                with self.subTest(mode=mode, edge=edge):
+                    pdf = self.post("html", json.dumps(dict(version=1, html=html, forms=mode,
+                                                            pagination="chromium")).encode())
+                    self.assertEqual(printed_pages(pdf), printed_pages(reference))
+                    with pymupdf.open(stream=reference, filetype="pdf") as chrome, \
+                         pymupdf.open(stream=pdf, filetype="pdf") as actual:
+                        for word in ["One", "Two", "After"]:
+                            self.near_text(word)(chrome[0], actual[0])
+                        self.assertNotIn("Hidden", actual[0].get_text())
+                    reader = PdfReader(BytesIO(pdf))
+                    fields = reader.get_fields() or {}
+                    if mode == "fillable":
+                        self.assertEqual(fields["ref"]["/V"].splitlines(), value.splitlines())
+                        annotation = reader.pages[0]["/Annots"][0].get_object()
+                        appearance = annotation["/AP"]["/N"].get_data()
+                        self.assertNotIn(b"Hidden", appearance)
+                        self.assertNotIn(edge.encode(), appearance)
+                    else:
+                        self.assertFalse(fields)
 
     def test_conditional_width_rebreaks_continuation(self):
         body = "<div>" + " ".join(f"Line{i:03}" for i in range(1, 201)) + "</div>"

@@ -4906,6 +4906,9 @@ impl<'a> Context<'a> {
             "listbox" => Some(line(12.75, 2.25, 0.75)),
             "multiline" => {
                 let mut look = line(11.25, 2.25, 2.25);
+                if !self.smart_pagination && self.static_forms {
+                    style.insert("textOverflow".into(), json!("clip"));
+                }
                 look["fontFamily"] = json!("Courier");
                 Some(look)
             }
