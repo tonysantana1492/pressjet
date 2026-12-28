@@ -318,7 +318,8 @@ the container and records `reference/VERSION.json`:
 
     {"gotenberg": "9.10.3", "chromium": "156.0.8078.108",
      "image": "gotenberg/gotenberg:9.10.3@sha256:a7726e0f52a4344656031393f0f61fdf35cd28aaf697c7ac3aea9519d72d726e",
-     "fonts": "a1724a9df8dcb34cbe831c6086cc2c03fe343b4c2fb11ce93faa8bc8f88a20ac"}
+     "rendered_fonts": "a1724a9df8dcb34cbe831c6086cc2c03fe343b4c2fb11ce93faa8bc8f88a20ac",
+     "fonts": "7893cb9e131ef0a2f69ba991772bcc09d2062e9a72709c1a5473b3f00ac07aef"}
 
 (`gotenberg` from the service's `/version`, `chromium` from `chromium --version` inside the
 container, `image` from the Dockerfile's `FROM`, `fonts` a sha256 over
@@ -328,6 +329,13 @@ fixture until `reference` and `record` are run again, and `score` says so in its
 the page is the only file sent. Chromium stamps a creation date into each PDF, so
 regenerated references differ in bytes; `chromium-baseline.json` records each reference's sha256 and
 `check` fails a fixture whose reference changed until `record` is run again.
+
+For a font addition that leaves the reference pages unchanged, `rendered_fonts`
+keeps the digest that produced the stored PDFs. The browser gate reprints the
+entire Chromium corpus with the current `fonts` and the pinned image. It
+requires identical page counts, text, word boxes and RGB pixels to retain
+the existing PDFs, their hashes and the original scores. A fresh `reference`
+run replaces the whole version record and removes this extra comparison.
 
 Without margin fields a fixture's `@page` margins apply, and a fixture without them (`intake`,
 `simple-invoice`) gets Gotenberg's default margins, Chromium's print margins, which Pressjet's 0.4 in

@@ -16,6 +16,7 @@ import urllib.error
 import urllib.request
 from html.parser import HTMLParser
 
+import build_corpus
 import chromium
 import golden
 import pixels
@@ -148,6 +149,20 @@ def print_server(binary):
         service.wait(timeout=10)
 
 
+def check_reference_fonts(stored, fresh):
+    """A supplementary face may only reuse the old baseline if nothing moved."""
+    count = POPPLER.pages(stored)
+    if (not count or POPPLER.pages(fresh) != count or
+            POPPLER.text(stored) != POPPLER.text(fresh) or
+            POPPLER.words(stored) != POPPLER.words(fresh)):
+        raise ValueError(f"{stored.name}: page or text geometry changed with the new fonts")
+    for page in range(1, count + 1):
+        a, b = (POPPLER.raster(pdf, page) for pdf in (stored, fresh))
+        if (a.width, a.height, a.data) != (b.width, b.height, b.data):
+            raise ValueError(f"{stored.name}: page {page} pixels changed with the new fonts")
+    return count
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("binary", type=pathlib.Path)
@@ -160,13 +175,27 @@ def main():
     args.out.mkdir(parents=True, exist_ok=True)
     sources = sorted(CORPUS.glob("*.html")) + sorted(CORPUS.with_name("compat").glob("*.html"))
     references = args.out / "pinned"
+    recorded = json.loads((chromium.REFERENCE / "VERSION.json").read_text())
+    retained = []
+    if "rendered_fonts" in recorded:
+        retained = [f for f in build_corpus.load(args.out / "corpus") if f["chromium"]]
+        if not retained:
+            raise ValueError("No retained Chromium references to verify")
     if not args.reuse:
         fixtures = [dict(id=p.stem, kind="html", path=p, chromium=True) for p in sources]
+        fixtures.extend(dict(f, id="retained-" + f["id"]) for f in retained)
         if chromium.reference(fixtures, references):
             return 1
     version = json.loads((references / "VERSION.json").read_text())
     if version["image"] != chromium.pinned_image():
         raise RuntimeError("Unexpected Chromium container")
+    if retained:
+        if any(version.get(key) != recorded[key] for key in ("chromium", "gotenberg", "fonts")):
+            raise ValueError("The retained PDFs require the pinned browser and current fonts")
+        pages = sum(check_reference_fonts(chromium.REFERENCE / (f["id"] + ".pdf"),
+                                          references / ("retained-" + f["id"] + ".pdf"))
+                    for f in retained)
+        print(f"Verified {len(retained)} retained references ({pages} pages) with current fonts")
     print("Chromium", version["chromium"], "Poppler", POPPLER.version(), "pagination", args.pagination)
     failed = []
     with print_server(args.binary) as post:
