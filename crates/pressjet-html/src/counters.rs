@@ -219,6 +219,16 @@ impl Traversal<'_> {
                 continue;
             };
             for (name, value) in entries {
+                // The list ordinal already includes the container reset and each
+                // item's set/increment. Do not create a second level for the reset.
+                if name == "list-item" && self.ordinals.is_some()
+                    && (self.styles[index].display() == "list-item"
+                        || self.elements[index].children.iter().any(|child| {
+                            matches!(*child, Child::Element(i) if self.styles[i].display() == "list-item")
+                        }))
+                {
+                    continue;
+                }
                 if !charge(self.budget, name.len()) {
                     return;
                 }
@@ -296,6 +306,16 @@ impl Traversal<'_> {
                 .collect(),
         )
     }
+}
+
+/// Read the built-in counter with the same grammar as custom counters. The
+/// ordinal pass applies these operations once for both native and CSS labels.
+pub(crate) fn list_value(style: &Computed, operation: &str) -> Option<i32> {
+    let increment = operation == "counter-increment";
+    entries(style.get(operation)?, i32::from(increment))?
+        .into_iter()
+        .filter_map(|(name, value)| (name == "list-item").then_some(value))
+        .reduce(|a, b| if increment { a.saturating_add(b) } else { b })
 }
 
 fn entries(value: &str, default: i32) -> Option<Vec<(&str, i32)>> {

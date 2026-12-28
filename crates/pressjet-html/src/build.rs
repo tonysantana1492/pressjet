@@ -482,8 +482,28 @@ pub fn compute(
             }
             paint |= PAINT.contains(&name.as_str());
             budget.charge(cost(name, value));
-            let value =
-                if name == "direction" { value.to_ascii_lowercase() } else { value.to_owned() };
+            // Only fold keyword properties, after variable substitution. Strings, URLs,
+            // counter names, font families and custom properties retain their spelling.
+            let value = match name.as_str() {
+                "direction"
+                | "display"
+                | "visibility"
+                | "text-transform"
+                | "white-space"
+                | "text-align"
+                | "list-style-position"
+                | "break-before"
+                | "break-after"
+                | "break-inside"
+                | "float"
+                | "clear"
+                | "flex-direction"
+                | "flex-wrap"
+                | "overflow"
+                | "overflow-x"
+                | "overflow-y" => value.to_ascii_lowercase(),
+                _ => value.to_owned(),
+            };
             values.insert(name.clone(), value);
         }
 
@@ -1870,7 +1890,11 @@ pub struct Context<'a> {
 pub(crate) fn list_numbers(elements: &[Element], computed: &[Computed]) -> Vec<i32> {
     let mut numbers = vec![1; elements.len()];
     let integer = |element: &Element, name| element.attribute(name)?.trim().parse::<i32>().ok();
-    for parent in elements {
+    use crate::counters::list_value;
+    for (index, parent) in elements.iter().enumerate() {
+        if parent.children.is_empty() {
+            continue;
+        }
         let items = parent.children.iter().filter_map(|child| {
             crate::work::add(1);
             match *child {
@@ -1880,19 +1904,28 @@ pub(crate) fn list_numbers(elements: &[Element], computed: &[Computed]) -> Vec<i
         });
         let ordered = parent.name == "ol";
         let reversed = ordered && parent.attribute("reversed").is_some();
-        let mut next = match (ordered, integer(parent, "start")) {
+        let start = match (ordered, integer(parent, "start")) {
             (true, Some(start)) => start,
             _ if reversed => items.clone().count() as i32,
             _ => 1,
         };
+        // Start one step before the HTML ordinal, so an explicit increment
+        // replaces the implicit step. Widen first to preserve i32::MIN/MAX.
+        let step = if reversed { -1 } else { 1 };
+        let mut current = list_value(&computed[index], "counter-set")
+            .or_else(|| list_value(&computed[index], "counter-reset"))
+            .map_or(i64::from(start) - i64::from(step), i64::from);
         for i in items {
-            if elements[i].name == "li"
-                && let Some(value) = integer(&elements[i], "value")
-            {
-                next = value;
+            let style = &computed[i];
+            if let Some(reset) = list_value(style, "counter-reset") {
+                current = i64::from(reset);
             }
-            numbers[i] = next;
-            next = next.saturating_add(if reversed { -1 } else { 1 });
+            current += i64::from(list_value(style, "counter-increment").unwrap_or(step));
+            let explicit = list_value(style, "counter-set").or_else(|| {
+                if elements[i].name == "li" { integer(&elements[i], "value") } else { None }
+            });
+            current = explicit.map_or(current, i64::from).clamp(i32::MIN.into(), i32::MAX.into());
+            numbers[i] = current as i32;
         }
     }
     numbers
@@ -2012,6 +2045,7 @@ pub(crate) fn field_kind(element: &Element) -> Option<&'static str> {
 /// in an en-US locale, and drop a value they do not take, as the browser sanitizes it.
 fn shown_value(control: &str, value: &str) -> String {
     let shown = match control {
+        "number" => valid_number(value).then(|| value.to_owned()),
         "date" => shown_date(value),
         "time" => shown_time(value),
         "datetime-local" => value
@@ -2021,9 +2055,10 @@ fn shown_value(control: &str, value: &str) -> String {
             year_month(value).map(|(year, month)| format!("{} {year}", MONTHS[month as usize - 1]))
         }
         "week" => value.split_once("-W").and_then(|(year, week)| {
-            let year = digits(year, 4)?;
+            let year = positive_year(year)?;
             let week = digits(week, 2)?;
-            (1..=53).contains(&week).then(|| format!("Week {week}, {year}"))
+            ((1..=52).contains(&week) || week == 53 && has_week_53(year))
+                .then(|| format!("Week {week}, {year}"))
         }),
         _ => return value.to_owned(),
     };
@@ -2119,9 +2154,34 @@ fn digits(text: &str, width: usize) -> Option<u32> {
     (fits && text.bytes().all(|byte| byte.is_ascii_digit())).then(|| text.parse().ok()).flatten()
 }
 
+// The HTML floating-point syntax is narrower than Rust's float parser. A leading
+// plus and a trailing point are invalid. The exponent may have either sign.
+fn valid_number(value: &str) -> bool {
+    let mantissa = value.split(['e', 'E']).next().unwrap_or_default();
+    !value.starts_with('+')
+        && !mantissa.ends_with('.')
+        && value.parse::<f64>().is_ok_and(f64::is_finite)
+}
+
+fn positive_year(value: &str) -> Option<u32> {
+    digits(value, 4).filter(|year| *year != 0)
+}
+
+fn leap_year(year: u32) -> bool {
+    year.is_multiple_of(4) && (!year.is_multiple_of(100) || year.is_multiple_of(400))
+}
+
+// January 1, year 1 was Monday. An ISO year has week 53 if it starts on
+// Thursday, or on Wednesday in a leap year.
+fn has_week_53(year: u32) -> bool {
+    let y = u64::from(year) - 1;
+    let jan_1 = (y + y / 4 - y / 100 + y / 400) % 7;
+    jan_1 == 3 || jan_1 == 2 && leap_year(year)
+}
+
 fn year_month(value: &str) -> Option<(u32, u32)> {
     let (year, month) = value.split_once('-')?;
-    let (year, month) = (digits(year, 4)?, digits(month, 2)?);
+    let (year, month) = (positive_year(year)?, digits(month, 2)?);
     (1..=12).contains(&month).then_some((year, month))
 }
 
@@ -2129,7 +2189,7 @@ fn shown_date(value: &str) -> Option<String> {
     let (year_month_text, day) = value.rsplit_once('-')?;
     let (year, month) = year_month(year_month_text)?;
     let day = digits(day, 2)?;
-    let leap = year % 4 == 0 && (year % 100 != 0 || year % 400 == 0);
+    let leap = leap_year(year);
     let days = match month {
         2 if leap => 29,
         2 => 28,
@@ -2144,7 +2204,19 @@ fn shown_time(value: &str) -> Option<String> {
     let hour = digits(parts.next()?, 2)?;
     let minute = digits(parts.next()?, 2)?;
     let second = match parts.next() {
-        Some(second) => Some(digits(second.split('.').next()?, 2)?),
+        Some(second) => {
+            let whole = if let Some((whole, fraction)) = second.split_once('.') {
+                if !(1..=3).contains(&fraction.len())
+                    || !fraction.bytes().all(|b| b.is_ascii_digit())
+                {
+                    return None;
+                }
+                whole
+            } else {
+                second
+            };
+            Some(digits(whole, 2)?)
+        }
         None => None,
     };
     if hour > 23 || minute > 59 || second.is_some_and(|second| second > 59) {
@@ -2183,40 +2255,26 @@ const PAGES: char = '\u{E001}';
 /// The text a `content` value generates for an element, or `None` for none.
 pub fn generated(value: &str, element: &Element) -> Option<String> {
     let mut text = String::new();
-    let mut rest = value.trim();
-
-    if matches!(rest, "none" | "normal" | "") {
+    let value = value.trim();
+    if value.is_empty()
+        || value.eq_ignore_ascii_case("none")
+        || value.eq_ignore_ascii_case("normal")
+    {
         return None;
     }
-
-    while !rest.is_empty() {
-        if let Some(quote) = rest.chars().next().filter(|c| *c == '"' || *c == '\'') {
-            let end = rest[1..].find(quote).map_or(rest.len(), |end| end + 2);
-
-            text.push_str(&unescape(&rest[1..end.saturating_sub(1).max(1)]));
-            rest = rest[end.min(rest.len())..].trim_start();
-        } else if let Some(inside) = rest.strip_prefix("counter(") {
-            let end = inside.find(')').unwrap_or(inside.len());
-
-            match inside[..end].split(',').next().unwrap_or_default().trim() {
+    for token in crate::paged::tokens(value) {
+        if let Some(literal) = crate::paged::literal(token) {
+            text.push_str(&literal);
+        } else if let Some(inside) = crate::paged::function(token, "counter") {
+            match inside.split(',').next().unwrap_or_default().trim() {
                 "page" => text.push(PAGE),
                 "pages" => text.push(PAGES),
                 _ => {}
             }
-
-            rest = inside[(end + 1).min(inside.len())..].trim_start();
-        } else if let Some(inside) = rest.strip_prefix("attr(") {
-            let end = inside.find(')').unwrap_or(inside.len());
-
-            text.push_str(element.attribute(inside[..end].trim()).unwrap_or_default());
-            rest = inside[(end + 1).min(inside.len())..].trim_start();
-        } else {
-            let end = rest.find(char::is_whitespace).unwrap_or(rest.len());
-
-            rest = rest[end..].trim_start();
+        } else if let Some(inside) = crate::paged::function(token, "attr") {
+            text.push_str(element.attribute(inside.trim()).unwrap_or_default());
         }
     }
-
     Some(text)
 }
 
@@ -5527,11 +5585,24 @@ impl<'a> Context<'a> {
         });
         let mut children = Vec::new();
 
-        if let Some(marker) = marker {
+        if let Some(marker) = marker.filter(|marker| !marker.is_empty()) {
             if computed.get("list-style-position") == Some("inside") {
                 let text = if content.is_some() { marker } else { format!("{marker} ") };
                 let marker = node("text", with_style(marker_style), vec![Value::String(text)]);
-                if let Some(first) = body.first_mut()
+                // A paragraph can compile to a single text node too. Only
+                // splice into a run belonging to the list item itself.
+                let inline = parts(self.elements, self.before, self.after, index).find_map(
+                    |part| match part {
+                        Part::Text(text) if text.chars().all(is_collapsible_space) => None,
+                        Part::Element(i) => match self.style_of(i).display() {
+                            "none" => None,
+                            display => Some(!is_block(display) || display == "inline-block"),
+                        },
+                        _ => Some(true),
+                    },
+                );
+                if inline == Some(true)
+                    && let Some(first) = body.first_mut()
                     && first["type"] == "text"
                     && let Some(runs) = first.get_mut("children").and_then(Value::as_array_mut)
                 {
@@ -5541,6 +5612,13 @@ impl<'a> Context<'a> {
                     body.insert(0, marker);
                 }
             } else {
+                // The absolutely positioned marker alone gives the item no
+                // height. Reserve its line even when there is no body text.
+                if body.is_empty() {
+                    style
+                        .entry("minHeight")
+                        .or_insert_with(|| json!(round(line_height(&computed))));
+                }
                 let rtl = computed.get("direction") == Some("rtl");
                 let start = if rtl { "right" } else { "left" };
                 let padding = if rtl { "padding-right" } else { "padding-left" };

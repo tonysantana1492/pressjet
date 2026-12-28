@@ -34,6 +34,16 @@ All notable changes are listed here. The format follows
 
 ### Fixed
 
+- Honor mixed-case CSS keywords in print styles, including `display: NONE`
+  and `visibility: Hidden`. Preserve literal comments, braces and escaped
+  quotes in generated text.
+- Leave invalid numeric and calendar input values empty in printed forms,
+  including impossible ISO weeks and malformed fractional seconds.
+- Keep outside list markers clear of the body without narrowing the text
+  when the page margin has room. Keep empty items on separate lines and
+  inside markers independent of a leading block's style and visibility.
+- Apply `list-style` position and type together, honor `::marker` suppression
+  and CSS operations on `list-item`, and skip hidden counter references.
 - Shrink a page to fit a `body` whose `width` is wider than it, as for any
   other box.
 - Work out `calc()` in widths, heights, margins, padding and offsets, and ignore
