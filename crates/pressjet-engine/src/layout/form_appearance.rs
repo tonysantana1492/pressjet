@@ -15,6 +15,8 @@ pub(crate) struct ChoiceOption {
     pub value: String,
     pub label: String,
     pub skip_rows: usize,
+    // A group title is part of the initial appearance, never a PDF choice.
+    pub group_label: Option<String>,
 }
 
 /// The standard font a field's text is drawn in, and its name in the form's resources.
@@ -364,7 +366,11 @@ pub(super) fn appearance(
             let (start, step) = first_line(style, height, top);
             for (i, line) in lines.into_iter().enumerate() {
                 let y = start - i as f32 * step;
-                if y + style.font_size < 0.0 {
+                // A multiline control scrolls complete rows. Preserve the
+                // whole value in /V, but keep offscreen rows out of /AP.
+                if (top && style.line.is_some() && y < style.border_width)
+                    || y + style.font_size < 0.0
+                {
                     break;
                 }
                 draw_text(&mut operations, line, y, style);
@@ -383,6 +389,14 @@ pub(super) fn appearance(
             let mut rows = 0;
             for (index, option) in options.iter().enumerate() {
                 rows += 1 + option.skip_rows;
+                if let Some(title) = option.group_label.as_deref().filter(|s| !s.is_empty()) {
+                    let y = height - first - rows as f32 * row;
+                    if y < 0. {
+                        break;
+                    }
+                    draw_text(&mut operations, title, y + text_at, style);
+                    rows += 1;
+                }
                 let y = height - first - rows as f32 * row;
                 if y < 0.0 {
                     break;
@@ -397,7 +411,13 @@ pub(super) fn appearance(
                         Operation::new("f", vec![]),
                     ]);
                 }
-                draw_text(&mut operations, &option.label, y + text_at, style);
+                if option.group_label.is_some() {
+                    let mut indented = style.clone();
+                    indented.padding_left = Some(style.padding_left.unwrap_or(3.) + 13.5);
+                    draw_text(&mut operations, &option.label, y + text_at, &indented);
+                } else {
+                    draw_text(&mut operations, &option.label, y + text_at, style);
+                }
             }
         }
         Marks::Empty => {}

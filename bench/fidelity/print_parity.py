@@ -48,7 +48,7 @@ class PrintParity(unittest.TestCase):
         cls.page.emulate_media(media="print")
 
     def compare(self, body, style="", *, forms=False, options=None, verify=None, emoji=False,
-                fields=None, choices=None):
+                fields=None, choices=None, readonly=None):
         html = ('<!doctype html><html lang=en><meta charset=utf-8><title>Print</title>'
                 '<style>@page{margin:36pt}body{margin:0;font:12pt Arial}' + style +
                 '</style><body>' + body + '</body></html>')
@@ -85,10 +85,154 @@ class PrintParity(unittest.TestCase):
                     ".map(e => [e.name, e.value])")
                 expected_fields = (dict(inputs) if fields is None else fields) if mode == "fillable" else {}
                 self.assertEqual(set(widgets), set(expected_fields))
+                if readonly is not None:
+                    self.assertEqual({key for key, f in widgets.items() if f.get("/Ff", 0) & 1},
+                                     readonly if mode == "fillable" else set())
                 for name, value in expected_fields.items():
-                    self.assertEqual(widgets[name]["/V"], value)
+                    if value is None:
+                        self.assertNotIn("/V", widgets[name])
+                    else:
+                        self.assertEqual(widgets[name]["/V"], value)
                     if choices and name in choices:
                         self.assertEqual(widgets[name]["/Opt"], choices[name])
+
+    def test_print_visibility_cascade(self):
+        for rule in ("visibility:collapse", "visibility:hidden;visibility:notreal!important",
+                     "display:none;display:run-in", "content-visibility:hidden", "opacity:0",
+                     "opacity:0%", "--a:0;opacity:var(--a)"):
+            with self.subTest(rule=rule):
+                self.compare(f'<div>Printed</div><div style="{rule}">Private</div><div>End</div>',
+                             forms=True, verify=self.near_text("End"))
+        def no_ink(chrome, actual):
+            self.near_text("After")(chrome, actual)
+            for page in [chrome, actual]:
+                area = pymupdf.Rect(40, 56, 88, 63)
+                region = page.get_pixmap(clip=area, colorspace=pymupdf.csGRAY)
+                self.assertGreater(min(region.samples), 240)
+
+        for html in ('<input name=ref style="opacity:0" value="Internal">',
+                     '<div style="opacity:0"><span style="visibility:visible">Hidden</span>'
+                     '<input name=ref value="Internal"></div>'):
+            self.compare("<div>Before</div>" + html + "<div>After</div>",
+                         forms=True, fields={}, verify=no_ink)
+
+    def test_print_device_and_ranges(self):
+        for condition in ["(min-resolution:72dpi)", "(max-resolution:72dpi)",
+                          "(resolution:300dpi)", "(max-resolution:2dppx)",
+                          "(prefers-color-scheme:light)", "(prefers-color-scheme:dark)",
+                          "((color))", "(width > 200px)", "(width <= 200px)",
+                          "(200px < width < 1800px)", "(1800px >= width > 200px)",
+                          "(3000px < height < 4000px)", "(height >= 20pt) and (color)"]:
+            with self.subTest(condition=condition):
+                self.compare('<div>Printed</div><div class="internal">Private</div>',
+                             '@media ' + condition + '{.internal{display:none}}', forms=True)
+
+    def test_generated_lines_and_case(self):
+        for css in ['p::before{content:"Open";display:block}',
+                    'p::after{content:"Close";display:block}',
+                    'p::before{content:"Open ";opacity:0}',
+                    'p::before{content:"Open ";text-transform:uppercase}',
+                    r'p::before{content:"Open\A ";white-space:pre}']:
+            with self.subTest(css=css):
+                self.compare("<p>Receipt</p>", "body{line-height:16pt}" + css,
+                             forms=True, verify=self.near_text("Receipt"))
+        for css in ["button{text-transform:uppercase}",
+                    'button{display:flex}button::after{content:" later"}']:
+            self.compare("<button disabled>Pay</button><div>Close</div>", css, forms=True)
+        for body in ['<input type=submit value="Print&#10;now">',
+                     '<input type=file name=ref value="/private/path">',
+                     '<input type=file multiple name=ref>']:
+            self.compare("<div>Before</div>" + body + "<div>After</div>", forms=True, fields={})
+
+    def test_choice_value_and_group_rows(self):
+        for attr in ("disabled", "disabled selected", 'label=""', 'label="" selected'):
+            for expanded in (False, True):
+                with self.subTest(attr=attr, expanded=expanded):
+                    selected = "selected" in attr
+                    expected = (["b"] if selected else None) if expanded else ("b" if selected else "a")
+                    kind = "multiple size=4" if expanded else ""
+                    self.compare(f'<select name=city {kind}><option value=a>Alpha</option>'
+                                 f'<option value=b {attr}>Beta</option>'
+                                 '<option value=g>Gamma</option></select><div>End</div>',
+                                 forms=True, fields={"city": expected},
+                                 readonly={"city"} if "disabled" in attr and (expanded or selected) else set())
+        for attr in ["", "disabled", 'style="visibility:hidden"']:
+            choices = '<optgroup label="North" ' + attr + '><option selected>Miami</option>' \
+                      '<option>Tampa</option></optgroup><option>Boston</option>'
+            self.compare('<select name=city multiple size=6>' + choices + '</select>', forms=True,
+                         fields={"city": None if "hidden" in attr else ["Miami"]},
+                         readonly={"city"} if attr == "disabled" else set(),
+                         verify=self.near_text("Boston"))
+            self.compare('<select name=city>' + choices + '</select>', forms=True,
+                         fields={"city": "Miami"}, readonly={"city"} if attr == "disabled" else set())
+
+    def test_disabled_fieldset_and_legend(self):
+        html = ('<!doctype html><fieldset disabled><legend><input name=a value=Open></legend>'
+                '<div><input name=b value=Locked></div><legend><input name=c value=Locked></legend>'
+                '<fieldset><legend><input name=d value=Locked></legend></fieldset></fieldset>'
+                '<input name=e readonly value=Locked><input name=f value=Open>')
+        pdf = self.post("html", json.dumps(dict(version=1, html=html, forms="fillable",
+                                                pagination="chromium")).encode())
+        fields = PdfReader(BytesIO(pdf)).get_fields()
+        self.assertEqual({key: (f["/V"], f.get("/Ff", 0) & 1) for key, f in fields.items()},
+                         {key: (("Open", 0) if key in "af" else ("Locked", 1)) for key in "abcdef"})
+
+    def test_single_line_clip(self):
+        self.compare('<div>Before</div><input name=ref style="width:48pt" '
+                     'value="A long field with extra words"><div>After</div>',
+                     "body{line-height:16pt}", forms=True, verify=self.near_text("field"))
+
+    def test_textarea_visible_rows_and_full_value(self):
+        # Chromium can emit part of a glyph below the second baseline. Compare
+        # the complete visible lines, then inspect the value independently.
+        html = ('<!doctype html><style>@page{margin:36pt}body{margin:0;font:12pt/16pt Arial}</style>'
+                '<div>Before</div><textarea name=ref rows=2>One\nTwo\nThree</textarea><div>After</div>')
+        self.page.set_content(html)
+        reference = self.page.pdf(print_background=True, prefer_css_page_size=True)
+        for mode in ["static", "fillable"]:
+            pdf = self.post("html", json.dumps(dict(version=1, html=html, forms=mode,
+                                                    pagination="chromium")).encode())
+            with pymupdf.open(stream=reference, filetype="pdf") as chrome, \
+                 pymupdf.open(stream=pdf, filetype="pdf") as actual:
+                for word in ["One", "Two", "After"]:
+                    self.near_text(word)(chrome[0], actual[0])
+                # The top of the 27 pt control follows the 16 pt Before line.
+                # Exclude partial glyphs by baseline instead of bounding box.
+                for page in [chrome[0], actual[0]]:
+                    visible = [span["text"].strip() for block in page.get_text("dict")["blocks"]
+                               for line in block.get("lines", []) for span in line["spans"]
+                               if 52 <= span["origin"][1] < 79]
+                    self.assertEqual(visible, ["One", "Two"])
+                self.assertNotIn("Three", actual[0].get_text())
+            fields = PdfReader(BytesIO(pdf)).get_fields() or {}
+            if mode == "fillable":
+                self.assertEqual(fields["ref"]["/V"].splitlines(), ["One", "Two", "Three"])
+                annotation = PdfReader(BytesIO(pdf)).pages[0]["/Annots"][0].get_object()
+                self.assertNotIn(b"Three", annotation["/AP"]["/N"].get_data())
+            else:
+                self.assertFalse(fields)
+
+    def test_conditional_width_rebreaks_continuation(self):
+        body = "<div>" + " ".join(f"Line{i:03}" for i in range(1, 201)) + "</div>"
+        style = "@page{size:480pt 300pt}body{line-height:16pt}"
+        for selector, widths in [("first", (5, 36, 48, 64, 80, 96, 110, 128, 144, 160)),
+                                 ("right", (110,)), ("left", (110,))]:
+            for width in widths:
+                with self.subTest(selector=selector, width=width):
+                    def verify(chrome, actual):
+                        for i in range(len(chrome.parent)):
+                            first = chrome.parent[i].get_text("words")[0][4]
+                            self.near_text(first)(chrome.parent[i], actual.parent[i])
+                        self.near_text("Line155")(chrome.parent[1], actual.parent[1])
+                    self.compare(body, style + f"@page:{selector}{{margin-left:{width}pt}}",
+                                 forms=True, verify=verify)
+
+    def test_cell_minimum_across_page_breaks(self):
+        rows = "".join(f"<tr><td>Item{i:02}</td><td>{100+i}.25</td></tr>" for i in range(1, 24))
+        self.compare("<table><thead><tr><th>Product</th><th>Cost</th></tr></thead>"
+                     f"<tbody>{rows}</tbody><tfoot><tr><td>Total</td><td>2575.75</td></tr>"
+                     "</tfoot></table>", "@page{size:480pt 300pt}body{line-height:16pt}"
+                     "table{width:100%}td,th{height:48pt}tr{height:auto}", forms=True)
 
     def test_receipt(self):
         self.compare('<h1>Receipt</h1><p data-total="125.00">Amount </p>'

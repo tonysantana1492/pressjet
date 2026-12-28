@@ -907,7 +907,14 @@ fn paint_text(surface: &mut Surface, node: &Node, bounds: Bounds, tags: &mut Tag
         && node.role == Some(Role::Label)
         && node.style.absolute
         && (bounds.x < start_edge || bounds.x + bounds.width > end_edge);
-    let clip = if clip_marker {
+    let clip_line = node.clips_line()
+        && node.lines.iter().any(|line| line.width + line.x > super::engine::text_width(node));
+    let (start_edge, end_edge) = if clip_line {
+        (origin_x, origin_x + super::engine::text_width(node))
+    } else {
+        (start_edge, end_edge)
+    };
+    let clip = if clip_marker || clip_line {
         polygon(&[
             (start_edge, 0.),
             (end_edge, 0.),
@@ -1018,7 +1025,7 @@ fn paint_text(surface: &mut Surface, node: &Node, bounds: Bounds, tags: &mut Tag
                 pen += advance;
                 // Ink entirely in the print margin must not survive as
                 // selectable text. Keep the partially intersecting glyphs.
-                if clip_marker && (pen <= start_edge || pen - advance >= end_edge) {
+                if (clip_marker || clip_line) && (pen <= start_edge || pen - advance >= end_edge) {
                     if drawn.is_empty() {
                         run_start = pen;
                     }

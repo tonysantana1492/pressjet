@@ -276,8 +276,9 @@ The server admits up to one in-flight binary upload or render per worker.
   The engine also supports running elements (`position: running(name)` placed by `content: element(name)`);
   `::before` and `::after` content with strings, `attr()` and the page counters; `break-before`,
   `break-after` and `break-inside` (and the `page-break-*` names). Print queries support
-  `width`, `height`, `color` (8 bits per channel), their `min-` and `max-` forms,
-  and `orientation`. Conditions use
+  `width`, `height`, `color` (8 bits per channel) and `resolution` (300 dpi),
+  including their `min-`, `max-` and range forms such as `(400px < width <= 900px)`.
+  They also support `orientation` and `prefers-color-scheme` (light). Conditions use
   the requested paper size (Letter by default), before CSS page overrides.
   Unsupported media conditions are skipped with an `ignored_css` warning.
 - **Fonts and images.** `@font-face` with an embedded `data:` URL or an attached file; images
@@ -484,8 +485,10 @@ element used through `element(name)` keeps its original repeated placement.
 A `page` name on a block starts a new page when the name changes. An `@page name`
 rule can set the named section's size, margins and margin boxes independently.
 Combine names with `:first`, `:left`, `:right` and `:blank`. Page selectors may
-change geometry when the printable width stays the same. Chromium pagination also
-supports a narrower printable area on `:first`. Use named pages for other width changes. `break-before: left` and `break-before: right` insert a
+change geometry when the printable width stays the same. In Chromium pagination,
+the printable width may also change between pages. A paragraph that crosses
+the break reflows its remaining text at the new width. `break-before: left`
+and `break-before: right` insert a
 blank page when needed, and `:blank` styles that page.
 
 For section numbering, set `counter-reset: page` with its initial number in the
@@ -729,10 +732,19 @@ Single-line text controls remove carriage returns and line feeds. Email and URL 
 trim surrounding ASCII whitespace. Time and local date-time fields display seconds
 and milliseconds when the value or `step` requires them.
 
-With `"pagination": "chromium"`, reset, submit, button, color and range inputs
-print as static controls. Buttons also print generated text. A list box omits
+With `"pagination": "chromium"`, reset, submit, button, color, file and range inputs
+print as static controls. File pickers show the English empty-state caption and
+never print a supplied path. Buttons also print generated text. A list box omits
 hidden options from its appearance and PDF choices. A list with no visible choices
 prints an empty box. A collapsed dropdown can still show a selected hidden option.
+List boxes show group labels as headings in the initial appearance. An empty
+option label falls back to its text. A selected disabled option keeps its
+value. PDF choice fields have no per-option disabled flag, so a list containing
+disabled rows or a dropdown showing a disabled selection becomes read-only.
+A disabled fieldset makes its controls read-only except in its first legend.
+A fully transparent control reserves its space without creating a widget.
+Remove sensitive values from the input before printing.
+
 Password inputs print a static mask in either form mode.
 The mask reveals the character count (up to 1,024), never the original value.
 Remove the value before rendering if its length is sensitive. Smart pagination

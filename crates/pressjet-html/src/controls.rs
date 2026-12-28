@@ -174,7 +174,15 @@ pub(crate) fn printed(mut field: Map<String, Value>) -> Value {
             .filter_map(|o| {
                 let label = o["label"].as_str()?;
                 let gaps = o["skipRows"].as_u64().unwrap_or(0) as usize;
-                Some("\n".repeat(gaps) + label)
+                let mut row = "\n".repeat(gaps);
+                if let Some(group) = o["groupLabel"].as_str() {
+                    if !group.is_empty() {
+                        row.push_str(group);
+                        row.push('\n');
+                    }
+                    row.push_str("\u{a0}\u{a0}\u{a0}\u{a0}\u{a0}");
+                }
+                Some(row + label)
             })
             .collect::<Vec<_>>()
             .join("\n");
@@ -202,7 +210,13 @@ pub(crate) fn printed(mut field: Map<String, Value>) -> Value {
             let padding = look[key].as_f64().unwrap_or(0.0);
             style.entry(key).or_insert(json!((padding - border).max(0.0)));
         }
-        let lines = if matches!(kind, "multiline" | "listbox") {
+        if kind == "caption" && style.get("textAlign").is_some_and(|v| v == "center") {
+            let left = style.get("paddingLeft").cloned().unwrap_or(json!(0));
+            style.entry("paddingRight").or_insert(left);
+        }
+        let lines = if kind == "caption" {
+            text.lines().count().clamp(1, 1000)
+        } else if matches!(kind, "multiline" | "listbox") {
             (style["height"].as_f64().unwrap_or(line) / line).floor().clamp(1.0, 1000.0) as usize
         } else {
             1
