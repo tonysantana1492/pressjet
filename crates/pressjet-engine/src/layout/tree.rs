@@ -1033,7 +1033,7 @@ impl Node {
             if let Length::Points(padding) = &mut self.style.padding[side] {
                 // A flush list in Chromium may place the entire marker outside
                 // the print area. Its actual position is known only after layout.
-                if self.style.chromium_pagination && side == LEFT && *padding == 0.0 {
+                if self.style.chromium_pagination {
                     continue;
                 }
                 *padding = padding.max(needed - page_gutter[side]);
@@ -2374,7 +2374,13 @@ impl<'a> Builder<'a> {
             ));
         }
         if let Some(paged) = &node.paged {
-            if kind == "page" && !paged.validate_geometry(container.width, &node.style.padding) {
+            if kind == "page"
+                && !paged.validate_geometry(
+                    container.width,
+                    &node.style.padding,
+                    node.style.chromium_pagination,
+                )
+            {
                 return Err(self.at(
                     "pageGeometry must keep the same printable width",
                     "/properties/pageGeometry",

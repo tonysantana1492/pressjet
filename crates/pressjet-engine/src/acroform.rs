@@ -470,7 +470,7 @@ fn fill_variable(
                     (text.clone(), text)
                 }
             };
-            options.push(ChoiceOption { value, label });
+            options.push(ChoiceOption { value, label, skip_rows: 0 });
         }
         let selections = if multiple {
             value

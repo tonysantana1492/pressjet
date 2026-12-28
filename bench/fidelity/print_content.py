@@ -147,12 +147,14 @@ class PrintContent(unittest.TestCase):
 
     def test_outside_generic_list_item(self):
         for tag in ["p", "div"]:
-            with self.subTest(tag=tag):
-                self.render('<style>.row{display:list-item;list-style-type:decimal}'
-                            '.row::marker{content:"10000. "}</style>'
-                            f'<div style="padding-left:30pt"><{tag} class=row>First</{tag}></div>')
-                self.assertLess(self.box("10000.")[2], self.box("First")[0])
-                self.assertGreaterEqual(self.box("10000.")[0], 0)
+            for padding, marker in [(30, "0000."), (60, "10000.")]:
+                with self.subTest(tag=tag, padding=padding):
+                    self.render('<style>.row{display:list-item;list-style-type:decimal}'
+                                '.row::marker{content:"10000. "}</style>'
+                                f'<div style="padding-left:{padding}pt">'
+                                f'<{tag} class=row>First</{tag}></div>')
+                    self.assertLess(self.box(marker)[2], self.box("First")[0])
+                    self.assertGreaterEqual(self.box(marker)[0], 0)
 
     def test_empty_items_occupy_a_line(self):
         for items in [("", "", "Last"), ("Top", "", "Last"), ("Top", "", "")]:

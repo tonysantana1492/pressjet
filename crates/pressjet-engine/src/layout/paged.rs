@@ -432,7 +432,12 @@ impl PagedNode {
         Ok(Some(Rc::new(result)))
     }
 
-    pub(super) fn validate_geometry(&self, width: f32, padding: &[Length; 4]) -> bool {
+    pub(super) fn validate_geometry(
+        &self,
+        width: f32,
+        padding: &[Length; 4],
+        chromium: bool,
+    ) -> bool {
         use super::style::{BOTTOM, LEFT, RIGHT, TOP};
         let points = |length: Length| match length {
             Length::Points(points) => Some(points),
@@ -459,7 +464,10 @@ impl PagedNode {
             };
             content_width > 0.0
                 && content_height > 0.0
-                && (content_width - base_width).abs() <= 0.05
+                && ((content_width - base_width).abs() <= 0.05
+                    || (chromium
+                        && content_width < base_width
+                        && geometry.mask & !first_page_mask() == 0))
         })
     }
 
@@ -470,6 +478,11 @@ impl PagedNode {
 
 pub(super) fn is_right(page_number: usize) -> bool {
     !page_number.is_multiple_of(2)
+}
+
+// State bits: :first (4), either side (1 or 2), optionally :blank (8).
+fn first_page_mask() -> u64 {
+    (1 << 5) | (1 << 6) | (1 << 13) | (1 << 14)
 }
 
 fn page_state(page_number: usize, blank: bool) -> u8 {
@@ -707,6 +720,9 @@ fn page_margins(page: &Node) -> [f32; 4] {
 /// from the box's left edge: 1 or less when everything fits.
 fn widest_content(page: &LaidPage) -> f32 {
     fn reach(node: &Node, x: f32, right: &mut f32) {
+        if node.style.chromium_pagination && node.role == Some(Role::Label) && node.style.absolute {
+            return;
+        }
         let left = x + node.frame.left;
         let mut edge = left + node.frame.width;
         if node.kind == Kind::Text {
@@ -731,23 +747,57 @@ fn widest_content(page: &LaidPage) -> f32 {
     if content <= 0.0 { 1.0 } else { (right - start) / content }
 }
 
-/// Discard an outside label entirely to the left of the printable area.
+/// Discard an outside label entirely outside the printable area.
 /// Clipping only at paint time would leave invisible ordinals in extracted
 /// text. A nested or indented list can still have room for its label.
-fn clip_list_labels(node: &mut Node, parent_left: f32) {
+fn clip_list_labels(node: &mut Node, parent_left: f32, width: f32) {
     let left = parent_left + node.frame.left;
     if node.role == Some(Role::ListItem)
         && let Some(label) = node.children.front()
         && label.role == Some(Role::Label)
         && label.style.absolute
-        && matches!(label.style.inset[LEFT], Some(Length::Points(inset)) if inset < 0.0)
-        && left + label.frame.left + label.frame.width <= 0.001
+        && ((matches!(label.style.inset[LEFT], Some(Length::Points(inset)) if inset < 0.0)
+            && left + label.frame.left + label.frame.width <= 0.001)
+            || (matches!(label.style.inset[RIGHT], Some(Length::Points(inset)) if inset < 0.0)
+                && left + label.frame.left >= width - 0.001))
     {
         node.children.pop_front();
     }
     for child in &mut node.children {
-        clip_list_labels(child, left);
+        clip_list_labels(child, left, width);
     }
+}
+
+// A fixed box starting above the print area of a continuation can
+// intersect the preceding fragment. Keep a copy only on pages it intersects.
+fn fragment_fixed(node: &mut Node, origin: f32, height: f32, continues: bool) {
+    let top = origin + node.frame.top;
+    let mut copies = Vec::new();
+    node.children.retain_mut(|child| {
+        if child.is_fixed()
+            && child.style.absolute
+            && matches!(child.style.inset[TOP], Some(Length::Points(offset)) if offset < 0.0)
+        {
+            let y = top + child.frame.top;
+            if y < 0. {
+                let overlaps = y + child.frame.height > 0.;
+                if continues && y + height >= 0. {
+                    if !overlaps {
+                        child.frame.top += height;
+                        return true;
+                    }
+                    let mut copy = child.clone();
+                    copy.frame.top += height;
+                    copies.push(copy);
+                }
+                return overlaps;
+            }
+        } else {
+            fragment_fixed(child, top, height, continues);
+        }
+        true
+    });
+    node.children.extend(copies);
 }
 
 fn lay_out_unscaled(sources: Vec<PageSource>, limits: &Limits) -> Result<Laid, String> {
@@ -761,10 +811,18 @@ fn lay_out_unscaled(sources: Vec<PageSource>, limits: &Limits) -> Result<Laid, S
     if flags & (MARGIN | RUNNING) != 0 {
         fill_margins(&mut laid.pages, &laid.labels)?;
     }
-    for page in &mut laid.pages {
+    for (i, page) in laid.pages.iter_mut().enumerate() {
         if page.node.style.chromium_pagination {
-            let (start, _) = page.content_origin();
-            clip_list_labels(&mut page.node, -start);
+            let (start, top) = page.content_origin();
+            let width =
+                page.width - start - page.node.frame.padding[RIGHT] - page.node.frame.border[RIGHT];
+            let height = page.height
+                - top
+                - page.node.frame.padding[BOTTOM]
+                - page.node.frame.border[BOTTOM];
+            clip_list_labels(&mut page.node, -start, width);
+            let continues = laid.sources.get(i + 1) == laid.sources.get(i);
+            fragment_fixed(&mut page.node, -top, height, continues);
         }
     }
 

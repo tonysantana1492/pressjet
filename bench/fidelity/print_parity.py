@@ -47,7 +47,8 @@ class PrintParity(unittest.TestCase):
         cls.page.route("**/*", lambda route: route.abort())
         cls.page.emulate_media(media="print")
 
-    def compare(self, body, style="", *, forms=False, options=None, verify=None, emoji=False):
+    def compare(self, body, style="", *, forms=False, options=None, verify=None, emoji=False,
+                fields=None, choices=None):
         html = ('<!doctype html><html lang=en><meta charset=utf-8><title>Print</title>'
                 '<style>@page{margin:36pt}body{margin:0;font:12pt Arial}' + style +
                 '</style><body>' + body + '</body></html>')
@@ -60,7 +61,7 @@ class PrintParity(unittest.TestCase):
             self.page.add_style_tag(content="@font-face{font-family:Transport;src:url(" +
                                     uri + ")}body{font-family:Arial,Transport}")
             self.page.evaluate("document.fonts.ready")
-        reference = self.page.pdf(print_background=True, **(options or {}))
+        reference = self.page.pdf(print_background=True, prefer_css_page_size=True, **(options or {}))
         expected = printed_pages(reference)
         for mode in (["static", "fillable"] if forms else ["static"]):
             data = dict(version=1, html=html, forms=mode, pagination="chromium")
@@ -78,14 +79,16 @@ class PrintParity(unittest.TestCase):
                      pymupdf.open(stream=pdf, filetype="pdf") as actual:
                     verify(chrome[0], actual[0])
             if forms:
-                fields = PdfReader(BytesIO(pdf)).get_fields() or {}
+                widgets = PdfReader(BytesIO(pdf)).get_fields() or {}
                 inputs = self.page.locator("input").evaluate_all(
                     "els => els.filter(e => !['password','reset'].includes(e.type))"
                     ".map(e => [e.name, e.value])")
-                expected_fields = dict(inputs) if mode == "fillable" else {}
-                self.assertEqual(set(fields), set(expected_fields))
+                expected_fields = (dict(inputs) if fields is None else fields) if mode == "fillable" else {}
+                self.assertEqual(set(widgets), set(expected_fields))
                 for name, value in expected_fields.items():
-                    self.assertEqual(fields[name]["/V"], value)
+                    self.assertEqual(widgets[name]["/V"], value)
+                    if choices and name in choices:
+                        self.assertEqual(widgets[name]["/Opt"], choices[name])
 
     def test_receipt(self):
         self.compare('<h1>Receipt</h1><p data-total="125.00">Amount </p>'
@@ -226,6 +229,132 @@ class PrintParity(unittest.TestCase):
         self.compare("<p>Body</p>", r'p::before{content:"\1F680  42 "}p::after{content:" End"}',
                      verify=verify, emoji=True)
         self.compare("<p>🚲 🚆</p>", emoji=True)
+
+    def test_hidden_options(self):
+        for attr in ["hidden", 'style="display:none"', 'style="visibility:hidden"']:
+            with self.subTest(attr=attr):
+                self.compare('<select name=choice multiple size=3>'
+                             '<option selected value=a>First</option>'
+                             f'<option {attr} selected value=b>Secret</option>'
+                             '<option value=c>Third</option></select>',
+                             forms=True, fields={"choice": ["a"]}, verify=self.near_text("Third"),
+                             choices={"choice": [["a", "First"], ["c", "Third"]]})
+        self.compare('<select name=choice multiple><option hidden>Secret</option></select>'
+                     '<div>End</div>', forms=True, fields={})
+
+    def test_print_cascade(self):
+        for invalid in ["nope", "block flex grid", "unknown!important"]:
+            self.compare('<p>Public</p><p style="display:none;display:' + invalid +
+                         '">Internal</p>')
+        for condition in ["(color)", "(color:8)", "(min-color:1)", "(max-color:7)",
+                          "print and (min-color:9)"]:
+            with self.subTest(condition=condition):
+                self.compare("<p>Public</p><div>Internal</div>",
+                             "@media " + condition + "{div{display:none}}")
+
+    def test_print_button_labels(self):
+        for kind in ["submit", "button"]:
+            for value in ["", ' value=""', ' value="Pay"']:
+                with self.subTest(kind=kind, value=value):
+                    self.compare(f'<div>Form</div><input type={kind}{value}><div>End</div>',
+                                 forms=True, fields={})
+        for label in ["Pay", "<b>Pay</b>"]:
+            for rule in ['button::before{content:"Please "}', 'button::after{content:" today"}']:
+                self.compare(f"<button>{label}</button>", rule, forms=True, fields={})
+
+    def test_calendar_fields(self):
+        for kind, value, shown in [("date", "0001-02-01", "02/01/0001"),
+                                   ("week", "2024-W01", "Week 01, 2024"),
+                                   ("time", "13:05:08.120", "01:05:08.120 PM"),
+                                   ("datetime-local", "2024-01-01T12:05:03.1",
+                                    "01/01/2024, 12:05:03.100 PM")]:
+            with self.subTest(kind=kind):
+                self.compare(f'<input name=calendar type={kind} value="{value}">',
+                             forms=True, fields={"calendar": shown},
+                             verify=self.near_text(shown.split()[-1]))
+
+    def near_text(self, label):
+        def verify(chrome, actual):
+            def start(page):
+                return next(w[:2] for w in page.get_text("words", delimiters="\u00a0\u202f\u2009")
+                            if w[4] == label)
+            for a, b in zip(start(chrome), start(actual)):
+                self.assertAlmostEqual(a, b, delta=4, msg=label)
+        return verify
+
+    def test_reserved_space(self):
+        self.compare("<p>Body</p>", 'p::before{content:"Start ";visibility:hidden}',
+                     verify=self.near_text("Body"))
+        self.compare('<ol><li><span></span><p>First</p></li><li>Next</li></ol>',
+                     "ol{list-style-position:inside}p{font-size:20pt}",
+                     verify=self.near_text("First"))
+        self.compare('<div>Start</div><textarea name=t style="visibility:hidden">'
+                     'Private</textarea><div>After</div>', forms=True, fields={},
+                     verify=self.near_text("After"))
+        for rows in [1, 2, 4]:
+            self.compare(f'Comment <textarea name=t rows={rows}>Notes</textarea>', forms=True,
+                         fields={"t": "Notes"}, verify=self.near_text("Comment"))
+
+    def test_print_only_controls(self):
+        def verify(chrome, actual):
+            self.near_text("End")(chrome, actual)
+            pixmap = actual.get_pixmap()
+            data = pixmap.samples
+            self.assertTrue(any(max(rgb) - min(rgb) > 60 for rgb in
+                                zip(data[::3], data[1::3], data[2::3])))
+        for attr in ['type=color value="#ff0000"', 'type=range value=15']:
+            with self.subTest(attr=attr):
+                self.compare(f"<div>Start</div><input name=x {attr}><div>End</div>",
+                             forms=True, fields={}, verify=verify)
+
+    def test_wide_outside_labels(self):
+        for attr in ['start=3888 type=I', 'start=3888 type=I style="padding-left:150pt"',
+                     'start=10000', 'start=10000 style="display:flex;flex-direction:column"',
+                     'dir=rtl start=10000', 'dir=rtl style="margin:0;padding:0"']:
+            self.compare(f'<ol {attr}><li>One<li>Two</ol>')
+        for marker in ["Quarter 1: ", "10000. "]:
+            self.compare("<ol><li>One<li>Two</ol>", 'li::marker{content:"' + marker + '"}')
+        for tag in ["p", "div"]:
+            self.compare(f'<div style="padding-left:30pt"><{tag} class=row>First</{tag}></div>',
+                         '.row{display:list-item;list-style-type:decimal}'
+                         '.row::marker{content:"10000. "}')
+
+    def test_fragmented_ledger(self):
+        rows = "".join(f"<tr><td>ID{i}</td><td>{100+i}.25</td></tr>" for i in range(1, 24))
+        table = ("<table><thead><tr><th>Account</th><th>Balance</th></tr></thead>"
+                 f"<tbody>{rows}</tbody><tfoot><tr><td>Total</td><td>2575.75</td></tr>"
+                 "</tfoot></table>")
+        for height in ["28pt", "36pt", "40pt", "44pt", "48pt", "52pt", "56pt", "60pt",
+                       "48pt;break-inside:avoid"]:
+            with self.subTest(height=height):
+                self.compare(table, "@page{size:480pt 300pt}body{line-height:16pt}"
+                             "table{width:100%}tr{height:" + height + "}",
+                             verify=self.near_text("ID2"))
+
+    def test_first_page_inset(self):
+        def verify(chrome, actual):
+            for page, label in enumerate(["First", "Second"]):
+                self.aligned(chrome.parent[page], actual.parent[page], label)
+        self.compare("<div>First</div><div>Second</div>",
+                     "@page:first{margin-left:48pt!important}@page{margin-left:12pt!important}"
+                     "div+div{break-before:page}", verify=verify)
+
+    def test_adjacent_calendar_controls(self):
+        self.compare('<input type=time value="14:30:15"><input type=time value="23:59">'
+                     '<input type=time value="24:01">', verify=self.near_text("--:--"))
+
+    def test_fragmented_sections(self):
+        sections = "".join("<section>" + "".join(f"P{i}L{j}<br>" for j in range(1, 6)) +
+                           "</section>" for i in range(1, 7))
+        body = "<header>Contract</header>" + sections
+        style = "@page{size:480pt 300pt}body{line-height:16pt}"
+        for n in range(1, 5):
+            with self.subTest(lines=n):
+                self.compare(body, style + f"section{{orphans:{n};widows:{n}}}")
+        for y in [0, -8, -28]:
+            with self.subTest(top=y):
+                self.compare(body, style + f"header{{position:fixed;top:{y}pt}}",
+                             verify=self.near_text("Contract"))
 
     def test_multipage_invoice(self):
         rows = "".join(f"<tr><td>TX{i:04}</td><td>USD {i}.00</td></tr>" for i in range(1, 101))

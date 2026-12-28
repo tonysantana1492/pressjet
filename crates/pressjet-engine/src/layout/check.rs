@@ -1380,7 +1380,16 @@ impl Inspector<'_> {
 
         self.table_row_columns(node);
         self.has_fills |= opaque(node);
-        let rect = ink(node, x, y).mapped(self.matrix);
+        let mut rect = ink(node, x, y).mapped(self.matrix);
+        // Outside list labels are clipped horizontally at paint time. Report
+        // the visible box, while retaining the normal vertical overflow checks.
+        if node.style.chromium_pagination
+            && node.style.absolute
+            && node.role == Some(tree::Role::Label)
+        {
+            rect.left = rect.left.max(self.sheet.left);
+            rect.right = rect.right.min(self.sheet.right);
+        }
         let pointer = self.source.filter(|_| node.kind != Kind::Page).and_then(|source| {
             let pointer = self.pointers.pointer(node.id);
 

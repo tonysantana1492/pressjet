@@ -414,6 +414,55 @@ impl StyleBudget {
     }
 }
 
+fn valid_display(value: &str) -> bool {
+    if matches!(
+        value,
+        "inherit"
+            | "initial"
+            | "unset"
+            | "revert"
+            | "revert-layer"
+            | "none"
+            | "contents"
+            | "inline-block"
+            | "inline-flex"
+            | "inline-grid"
+            | "inline-table"
+            | "table-row"
+            | "table-row-group"
+            | "table-header-group"
+            | "table-footer-group"
+            | "table-column"
+            | "table-column-group"
+            | "table-cell"
+            | "table-caption"
+            | "ruby-base"
+            | "ruby-text"
+            | "ruby-base-container"
+            | "ruby-text-container"
+            | "-webkit-box"
+            | "-webkit-inline-box"
+            | "-webkit-flex"
+            | "-webkit-inline-flex"
+    ) {
+        return true;
+    }
+    let (mut outer, mut inner, mut list) = (false, None, false);
+    for word in value.split_ascii_whitespace() {
+        match word {
+            "block" | "inline" | "run-in" if !outer => outer = true,
+            "flow" | "flow-root" | "table" | "flex" | "grid" | "ruby" | "math"
+                if inner.is_none() =>
+            {
+                inner = Some(word)
+            }
+            "list-item" if !list => list = true,
+            _ => return false,
+        }
+    }
+    if list { matches!(inner, None | Some("flow" | "flow-root")) } else { outer || inner.is_some() }
+}
+
 fn declare(
     declared: &mut HashMap<String, Declared>,
     name: &str,
@@ -422,6 +471,11 @@ fn declare(
     budget: &mut StyleBudget,
 ) {
     let name = if name.starts_with("--") { name.to_owned() } else { name.to_ascii_lowercase() };
+    // Unsupported values must not displace earlier, valid display declarations.
+    // Variables, by contrast, are invalidated only at computed-value time.
+    if name == "display" && !value.contains("var(") && !valid_display(&keyword(value)) {
+        return;
+    }
     let pending = (!name.starts_with("--") && value.contains("var("))
         .then(|| Rc::new(Pending { name: name.clone(), value: value.to_owned() }));
 
@@ -604,6 +658,7 @@ pub(crate) fn resolve_generated(
     elements: &[crate::dom::Element],
     declared: &[Shared<Declared>],
     [before, after, marker]: [&mut [Shared<Declared>]; 3],
+    smart_pagination: bool,
     budget: &mut StyleBudget,
 ) {
     if before.is_empty() && after.is_empty() && marker.is_empty() {
@@ -642,7 +697,8 @@ pub(crate) fn resolve_generated(
             }
             if !is_marker
                 && (props.get("display").is_some_and(|d| keyword(&d.value) == "none")
-                    || props.get("visibility").is_some_and(|d| keyword(&d.value) == "hidden"))
+                    || smart_pagination
+                        && props.get("visibility").is_some_and(|d| keyword(&d.value) == "hidden"))
             {
                 props.remove("content");
             }
@@ -696,9 +752,25 @@ pub fn author_stylesheet(mut text: &str) -> StyleSheet<'_> {
 /// Print media features use the requested paper, before @page changes the
 /// content box. Unknown conditions must not become unconditional print rules.
 fn media_feature(feature: &str, (width, height): (f32, f32)) -> Option<bool> {
+    // Chromium prints to an 8-bit per channel color device.
+    if feature.strip_prefix('(')?.strip_suffix(')')?.trim() == "color" {
+        return Some(true);
+    }
     let (name, value) = feature.strip_prefix('(')?.strip_suffix(')')?.split_once(':')?;
     let value = value.trim();
     let (comparison, axis) = name.trim().split_once('-').unwrap_or(("equal", name.trim()));
+    if axis == "color" {
+        if !value.bytes().all(|c| c.is_ascii_digit()) {
+            return None;
+        }
+        let bits = value.parse::<u32>().ok()?;
+        return Some(match comparison {
+            "min" => 8 >= bits,
+            "max" => 8 <= bits,
+            "equal" => 8 == bits,
+            _ => return None,
+        });
+    }
     let actual = match axis {
         "width" => width,
         "height" => height,
@@ -748,7 +820,7 @@ pub(crate) fn for_print(query: &str, paper: (f32, f32), diagnostics: &mut Diagno
                 diagnostics.warn(
                     "ignored_css",
                     format!("unsupported print media query {}", crate::calc::shorten(part)),
-                    "Use print, screen, all or width, height and orientation conditions.",
+                    "Use print, screen, all or width, height, color and orientation conditions.",
                 );
                 false
             })

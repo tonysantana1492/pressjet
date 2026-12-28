@@ -291,10 +291,17 @@ fn parse_options(value: Option<&Value>) -> Result<Vec<ChoiceOption>, &'static st
     items
         .iter()
         .map(|item| {
+            let skip_rows = item
+                .get("skipRows")
+                .map(|n| n.as_u64().filter(|&n| n <= 1000).ok_or(invalid))
+                .transpose()?;
             let (value, label) = if let Some(text) = item.as_str() {
                 (text, text)
             } else {
-                let item = item.as_object().filter(|item| item.len() == 2).ok_or(invalid)?;
+                let item = item
+                    .as_object()
+                    .filter(|item| item.len() == 2 + usize::from(skip_rows.is_some()))
+                    .ok_or(invalid)?;
                 (
                     item.get("value").and_then(Value::as_str).ok_or(invalid)?,
                     item.get("label").and_then(Value::as_str).ok_or(invalid)?,
@@ -309,7 +316,11 @@ fn parse_options(value: Option<&Value>) -> Result<Vec<ChoiceOption>, &'static st
             {
                 return Err(invalid);
             }
-            Ok(ChoiceOption { value: value.to_owned(), label: label.to_owned() })
+            Ok(ChoiceOption {
+                value: value.to_owned(),
+                label: label.to_owned(),
+                skip_rows: skip_rows.unwrap_or(0) as usize,
+            })
         })
         .collect()
 }
