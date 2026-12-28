@@ -316,6 +316,7 @@ jobs:
           sudo apt-get install -y poppler-utils
           chmod +x pressjet
           python3 -m unittest bench/fidelity/test_browser_gate.py
+          python3 bench/fidelity/print_regressions.py ./pressjet
           set -o pipefail
           python3 bench/fidelity/browser_gate.py ./pressjet --compare-modes | tee "$RUNNER_TEMP/browser-gate.txt"
           cat "$RUNNER_TEMP/browser-gate.txt" >> "$GITHUB_STEP_SUMMARY"

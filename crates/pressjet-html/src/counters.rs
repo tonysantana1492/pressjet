@@ -58,11 +58,11 @@ fn format_call<'a>(token: &'a str, element: &Element) -> Option<Format<'a>> {
 }
 
 pub(crate) fn format_number(number: i32, style: &str) -> Option<String> {
-    if style == "decimal" || number <= 0 || (style.ends_with("roman") && number > 3999) {
-        return Some(number.to_string());
-    }
     if style == "decimal-leading-zero" {
         return Some(format!("{number:02}"));
+    }
+    if style == "decimal" || number <= 0 || (style.ends_with("roman") && number > 3999) {
+        return Some(number.to_string());
     }
     let format = crate::css::list_marker(style)?;
     let mut value = format(usize::try_from(number).ok()?);
@@ -74,8 +74,8 @@ impl Counters {
     pub(crate) fn collect(
         elements: &[Element],
         styles: &[Computed],
-        before: &[crate::css::Shared<Declared>],
-        after: &[crate::css::Shared<Declared>],
+        [before, marker, after]: [&[crate::css::Shared<Declared>]; 3],
+        ordinals: &std::cell::OnceCell<Vec<i32>>,
         budget: &mut StyleBudget,
         diagnostics: &mut Diagnostics,
     ) -> Self {
@@ -83,7 +83,8 @@ impl Counters {
         let mut local_before = Requests::new();
         let mut local_after = Requests::new();
         let mut requested_ids: HashMap<String, HashSet<String>> = HashMap::new();
-        for (declarations, local) in [(before, &mut local_before), (after, &mut local_after)] {
+        for (declarations, end) in [(before, false), (marker, false), (after, true)] {
+            let local = if end { &mut local_after } else { &mut local_before };
             for (index, props) in declarations.iter().enumerate() {
                 let Some(content) =
                     props.get("content").filter(|content| content.value.contains("counter"))
@@ -94,6 +95,9 @@ impl Counters {
                     let Some(format) = format_call(item, &elements[index]) else { continue };
                     if !charge(budget, format.name.len()) {
                         return counters;
+                    }
+                    if format.name == "list-item" {
+                        ordinals.get_or_init(|| crate::build::list_numbers(elements, styles));
                     }
                     match format.query {
                         Query::Local => {
@@ -125,6 +129,7 @@ impl Counters {
         let mut state = Traversal {
             elements,
             styles,
+            ordinals: ordinals.get().map(Vec::as_slice),
             local_before,
             local_after,
             targets,
@@ -170,6 +175,7 @@ impl Counters {
 struct Traversal<'a> {
     elements: &'a [Element],
     styles: &'a [Computed],
+    ordinals: Option<&'a [i32]>,
     local_before: Requests,
     local_after: Requests,
     targets: Requests,
@@ -188,6 +194,19 @@ impl Traversal<'_> {
 
         while self.scopes.len() <= depth {
             self.scopes.push(Vec::new());
+        }
+        // Reuse the signed HTML ordinal. A nested list appends a level until its
+        // parent goes out of scope, just like a nested author counter reset.
+        if let Some(numbers) = self.ordinals
+            && self.styles[index].display() == "list-item"
+        {
+            let stack = self.active.entry("list-item".into()).or_default();
+            if let Some(top) = stack.last_mut().filter(|top| top.0 == depth) {
+                top.1 = numbers[index];
+            } else {
+                stack.push((depth, numbers[index]));
+                self.scopes[depth].push("list-item".into());
+            }
         }
         for (operation, default) in OPERATIONS {
             let Some(value) = self.styles[index].get(operation) else { continue };
