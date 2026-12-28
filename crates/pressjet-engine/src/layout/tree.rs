@@ -1004,6 +1004,38 @@ pub(super) fn no_lines() -> Rc<[Line]> {
 }
 
 impl Node {
+    /// HTML outside markers have an absolute label one gutter wide, inset by
+    /// exactly that width. Grow the shared gutter only when the shaped label
+    /// (including its no-break space) does not fit. Keep sibling bodies aligned.
+    fn fit_list_markers(&mut self) {
+        for item in &mut self.children {
+            if item.role != Some(Role::ListItem) {
+                continue;
+            }
+            let Some(label) = item.children.front_mut() else { continue };
+            if label.role != Some(Role::Label) || !label.style.absolute {
+                continue;
+            }
+            let (Some(text), Some(Length::Points(width))) = (&label.text, label.style.width) else {
+                continue;
+            };
+            let Some(side) = [LEFT, RIGHT]
+                .into_iter()
+                .find(|&side| label.style.inset[side] == Some(Length::Points(-width)))
+            else {
+                continue;
+            };
+            let needed = super::text::line_width(&text.shaped().glyphs, false);
+            if needed > width {
+                label.style.width = Some(Length::Points(needed));
+                label.style.inset[side] = Some(Length::Points(-needed));
+                if let Length::Points(padding) = &mut self.style.padding[side] {
+                    *padding = padding.max(needed);
+                }
+            }
+        }
+    }
+
     pub fn is_fixed(&self) -> bool {
         self.fixed == Some(true)
     }
@@ -2596,6 +2628,9 @@ impl<'a> Builder<'a> {
                     node.children.push_back(child);
                 }
                 self.in_columns = outer_columns;
+                if node.role == Some(Role::List) {
+                    node.fit_list_markers();
+                }
                 if usize::from(node.floats_held) > super::float::MAXIMUM_FLOATS {
                     return Err(self.at(
                         format!(

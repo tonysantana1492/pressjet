@@ -793,11 +793,34 @@ fn compile_within(
             }
         }
     }
+    if budget.spent() {
+        too_many_styles(&mut diagnostics);
+        return Err(diagnostics);
+    }
+    // Generated text is kept as it is generated and again in the native text it becomes, so it
+    // is charged twice; past the budget nothing more is generated.
+    let list_numbers = std::cell::OnceCell::new();
+    let counters = counters::Counters::collect(
+        &elements,
+        &computed,
+        [&before, &marker, &after],
+        &list_numbers,
+        &mut budget,
+        &mut diagnostics,
+    );
     let mut pseudo = build::PseudoStyles::default();
     for (&(kind, index), style) in virtual_children.iter().zip(pseudo_styles) {
+        let element = &elements[index];
         let content = pseudo_rules[kind][index]
             .get("content")
-            .and_then(|content| build::generated(&content.value, &elements[index]));
+            .filter(|_| !budget.spent())
+            .and_then(|content| {
+                build::generated_content(&content.value, element, &mut diagnostics, |token| {
+                    counters.render(token, element, index, false)
+                })
+            })
+            .and_then(build::Generated::into_text);
+        budget.charge(content.as_ref().map_or(0, |text| 2 * text.len()));
         let target = match kind {
             0 => &mut pseudo.marker,
             1 => &mut pseudo.first_letter,
@@ -805,25 +828,6 @@ fn compile_within(
         };
         target.insert(index, (style, content));
     }
-
-    if budget.spent() {
-        too_many_styles(&mut diagnostics);
-        return Err(diagnostics);
-    }
-    // Generated text is kept as it is generated and again in the native text it becomes, so it
-    // is charged twice; past the budget nothing more is generated.
-    let counters = if before.is_empty() && after.is_empty() {
-        counters::Counters::default()
-    } else {
-        counters::Counters::collect(
-            &elements,
-            &computed,
-            &before,
-            &after,
-            &mut budget,
-            &mut diagnostics,
-        )
-    };
     let generated = |after: bool,
                      declared: Vec<css::Shared<Declared>>,
                      budget: &mut css::StyleBudget,
@@ -1204,7 +1208,7 @@ fn compile_within(
         in_note: false,
         clamped: Default::default(),
         svg_rasters: svg::Rasters::new(&elements),
-        list_numbers: Default::default(),
+        list_numbers,
         grid_areas: Default::default(),
         box_styles: Default::default(),
         sources: recording.is_some(),
@@ -1631,8 +1635,13 @@ fn page_box(pages: &[&css::PageRule], root_size: f32, diagnostics: &mut Diagnost
     let mut page =
         PageBox { size: "LETTER".into(), width: 612.0, height: 792.0, margins: [28.0; 4] };
 
-    for rule in pages {
-        for (name, value) in &rule.declarations {
+    // Expand shorthands in cascade order so each side keeps its own priority.
+    for priority in [false, true] {
+        for (name, value) in pages.iter().flat_map(|rule| &rule.declarations) {
+            let (value, important) = css::importance(value);
+            if important != priority {
+                continue;
+            }
             if name == "size" {
                 match page_size(value) {
                     Some((size, width, height)) => {
@@ -1808,10 +1817,11 @@ fn content_text(value: &str, case: Option<&str>) -> (String, bool) {
 fn page_counter_reset(pages: &[&css::PageRule], diagnostics: &mut Diagnostics) -> Option<u32> {
     let value = pages
         .iter()
-        .rev()
-        .flat_map(|rule| rule.declarations.iter().rev())
-        .find(|(name, _)| name == "counter-reset")
-        .map(|(_, value)| value)?;
+        .flat_map(|rule| &rule.declarations)
+        .filter(|(name, _)| name == "counter-reset")
+        .map(|(_, value)| css::importance(value))
+        .max_by_key(|(_, important)| *important)?
+        .0;
     let fields: Vec<_> = value.split_whitespace().collect();
     match fields.as_slice() {
         ["none"] => None,

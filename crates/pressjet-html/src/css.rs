@@ -493,25 +493,37 @@ fn strip_comments(text: &str) -> String {
     out
 }
 
-/// The text inside the block that opens at `open` (a `{`) and the index just after it.
-fn block(text: &str, open: usize) -> (&str, usize) {
-    let mut depth = 0;
-
-    for (index, character) in text[open..].char_indices() {
-        match character {
-            '{' => depth += 1,
-            '}' => {
-                depth -= 1;
-
-                if depth == 0 {
-                    return (&text[open + 1..open + index], open + index + 1);
-                }
+/// Find a delimiter outside strings, escapes and nested CSS component values.
+/// In particular an email address in generated content never starts an at-rule.
+fn delimiter(text: &str, wanted: &[u8]) -> Option<usize> {
+    let mut quote = None;
+    let mut depth = 0_usize;
+    let mut bytes = text.bytes().enumerate();
+    while let Some((index, byte)) = bytes.next() {
+        if byte == b'\\' {
+            bytes.next();
+        } else if quote == Some(byte) {
+            quote = None;
+        } else if quote.is_none() {
+            match byte {
+                b'\'' | b'"' => quote = Some(byte),
+                _ if depth == 0 && wanted.contains(&byte) => return Some(index),
+                b'(' | b'[' | b'{' => depth += 1,
+                b')' | b']' | b'}' => depth = depth.saturating_sub(1),
+                _ => {}
             }
-            _ => {}
         }
     }
+    None
+}
 
-    (&text[(open + 1).min(text.len())..], text.len())
+/// The text inside the block that opens at `open` (a `{`) and the index just after it.
+fn block(text: &str, open: usize) -> (&str, usize) {
+    let body = &text[open + 1..];
+    match delimiter(body, b"}") {
+        Some(end) => (&body[..end], open + 2 + end),
+        None => (body, text.len()),
+    }
 }
 
 /// CSS declaration pairs. A quoted or parenthesized semicolon stays in the value.
@@ -581,7 +593,7 @@ pub fn declarations(text: &str) -> Vec<(String, String)> {
 /// at the first closing parenthesis, so keep balanced declarations in the print profile.
 pub fn author_stylesheet(mut text: &str) -> StyleSheet<'_> {
     let mut rules = Vec::new();
-    while let Some(open) = text.find('{') {
+    while let Some(open) = delimiter(text, b"{") {
         let (body, end) = block(text, open);
         let declarations: Vec<_> = declaration_pairs(body)
             .into_iter()
@@ -621,7 +633,7 @@ pub fn split(text: &str, diagnostics: &mut Diagnostics) -> Split {
 
     let mut offset = 0;
     let mut start = 0;
-    while let Some(at) = rest.find('@') {
+    while let Some(at) = delimiter(rest, b"@") {
         let end = text.len() - rest.len() + at;
         offset += text[start..end].matches('\n').count() as u32;
         start = end;
@@ -630,11 +642,10 @@ pub fn split(text: &str, diagnostics: &mut Diagnostics) -> Split {
         let after = &rest[at + 1..];
         let name: String =
             after.chars().take_while(|c| c.is_ascii_alphanumeric() || *c == '-').collect();
-        let open = after.find('{');
-        let semicolon = after.find(';');
+        let Some(open) = delimiter(after, b"{;") else { break };
 
         // A statement at-rule such as @import or @charset ends at its semicolon.
-        if semicolon.is_some_and(|semicolon| open.is_none_or(|open| semicolon < open)) {
+        if after.as_bytes()[open] == b';' {
             if name != "charset" {
                 diagnostics.warn(
                     "ignored_css",
@@ -643,11 +654,10 @@ pub fn split(text: &str, diagnostics: &mut Diagnostics) -> Split {
                 );
             }
 
-            rest = &after[semicolon.unwrap_or(0) + 1..];
+            rest = &after[open + 1..];
             continue;
         }
 
-        let Some(open) = open else { break };
         let prelude = after[name.len()..open].trim();
         let (inside, end) = block(after, open);
 
@@ -748,11 +758,11 @@ pub(crate) fn page_rule(text: &str) -> PageRule {
     let mut plain = String::new();
     let mut rest = text;
 
-    while let Some(at) = rest.find('@') {
+    while let Some(at) = delimiter(rest, b"@") {
         plain.push_str(&rest[..at]);
 
         let after = &rest[at + 1..];
-        let Some(open) = after.find('{') else { break };
+        let Some(open) = delimiter(after, b"{") else { break };
         let name = after[..open].trim().to_ascii_lowercase();
         let (inside, end) = block(after, open);
 

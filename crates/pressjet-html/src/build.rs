@@ -482,7 +482,9 @@ pub fn compute(
             }
             paint |= PAINT.contains(&name.as_str());
             budget.charge(cost(name, value));
-            values.insert(name.clone(), value.to_owned());
+            let value =
+                if name == "direction" { value.to_ascii_lowercase() } else { value.to_owned() };
+            values.insert(name.clone(), value);
         }
 
         // The type attribute of a list or list item is a presentational hint for its marker:
@@ -502,6 +504,17 @@ pub fn compute(
                 budget.charge(cost(&name, &value));
                 values.insert(name, value);
             }
+        }
+
+        // The UA list indent is padding-inline-start. Keep physical author
+        // declarations on their declared sides, including an explicit zero.
+        if matches!(element.name.as_str(), "ol" | "ul")
+            && values.get("direction").is_some_and(|dir| dir == "rtl")
+        {
+            if declared[index].get("padding-left").is_some_and(|d| d.rank.1 == 0) {
+                values.remove("padding-left");
+            }
+            values.entry("padding-right".into()).or_insert_with(|| "40px".into());
         }
 
         // The children of a flex or grid container are its items, blockified as CSS Display
@@ -1854,7 +1867,7 @@ pub struct Context<'a> {
 
 /// Number each sibling list independently. A reversed list without a start needs a count
 /// first. Even with nested lists the total work is linear in the number of children.
-fn list_numbers(elements: &[Element], computed: &[Computed]) -> Vec<i32> {
+pub(crate) fn list_numbers(elements: &[Element], computed: &[Computed]) -> Vec<i32> {
     let mut numbers = vec![1; elements.len()];
     let integer = |element: &Element, name| element.attribute(name)?.trim().parse::<i32>().ok();
     for parent in elements {
@@ -2252,6 +2265,21 @@ pub(crate) enum GeneratedPart {
 }
 
 impl Generated {
+    /// Inline markers can contain text and resolved counters, but no layout objects.
+    pub(crate) fn into_text(self) -> Option<String> {
+        match self {
+            Self::Text(text) => Some(text),
+            Self::Parts(parts) => {
+                let mut result = String::new();
+                for part in parts {
+                    let GeneratedPart::Text(text) = part else { return None };
+                    result.push_str(&text);
+                }
+                Some(result)
+            }
+        }
+    }
+
     pub fn size(&self) -> usize {
         match self {
             Self::Text(text) => text.len(),
@@ -5502,12 +5530,23 @@ impl<'a> Context<'a> {
         if let Some(marker) = marker {
             if computed.get("list-style-position") == Some("inside") {
                 let text = if content.is_some() { marker } else { format!("{marker} ") };
-                body.insert(0, node("text", with_style(marker_style), vec![Value::String(text)]));
+                let marker = node("text", with_style(marker_style), vec![Value::String(text)]);
+                if let Some(first) = body.first_mut()
+                    && first["type"] == "text"
+                    && let Some(runs) = first.get_mut("children").and_then(Value::as_array_mut)
+                {
+                    runs.insert(0, marker);
+                } else {
+                    // A leading block starts below the marker's anonymous line.
+                    body.insert(0, marker);
+                }
             } else {
-                // The marker sits outside the item, right-aligned, a space before the content.
+                let rtl = computed.get("direction") == Some("rtl");
+                let start = if rtl { "right" } else { "left" };
+                let padding = if rtl { "padding-right" } else { "padding-left" };
                 let indent = parent
                     .as_ref()
-                    .and_then(|parent| parent.get("padding-left"))
+                    .and_then(|parent| parent.get(padding))
                     .and_then(|value| css::length(value, computed.font_size, self.root_size))
                     .map_or(30.0, |length| match length {
                         Length::Points(points) => points,
@@ -5527,7 +5566,7 @@ impl<'a> Context<'a> {
                     let diameter = round(size * 0.32);
                     let color = marker_computed.get("color").unwrap_or("#000000").to_owned();
 
-                    label.insert("left".into(), json!(round(-(size * 0.7) - diameter)));
+                    label.insert(start.into(), json!(round(-(size * 0.7) - diameter)));
                     label.insert(
                         "top".into(),
                         json!(round(line / 2.0 + size * 0.09 - diameter / 2.0)),
@@ -5556,12 +5595,12 @@ impl<'a> Context<'a> {
                     properties.insert("role".into(), json!("artifact"));
                     children.push(node("view", properties, Vec::new()));
                 } else {
-                    // A numbered marker is text, right-aligned a space before the content.
-                    label.insert("left".into(), json!(round(-indent.max(size))));
+                    // Align the label to the inner edge of the logical start gutter.
+                    label.insert(start.into(), json!(round(-indent.max(size))));
                     label.insert("top".into(), json!(0));
                     label.insert("width".into(), json!(round(indent.max(size))));
-                    label.insert("textAlign".into(), json!("right"));
                     label.extend(marker_style);
+                    label.insert("textAlign".into(), json!(if rtl { "left" } else { "right" }));
                     properties = with_style(label);
                     properties.insert("role".into(), json!("label"));
                     // As in Chromium, the marker ends with a space of its own font, kept at the

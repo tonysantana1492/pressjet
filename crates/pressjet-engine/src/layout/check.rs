@@ -1549,6 +1549,7 @@ impl Inspector<'_> {
         origin: (f32, f32),
         content: Option<[f32; 6]>,
         mut table: Option<&mut Vec<Rect>>,
+        mut hoisted: Option<&mut Vec<Rect>>,
         fills: &mut Vec<Rect>,
     ) {
         if node.is_place_holder() || self.pointers.hidden(node.id) {
@@ -1564,7 +1565,14 @@ impl Inspector<'_> {
         let mut children: Vec<_> = node.children.iter().collect();
         children.sort_by_key(|child| super::paint::paint_key(child));
         let mut backgrounds = Vec::new();
+        let mut under_floats = Vec::new();
+        let carried = hoisted.is_some() || node.holds_float;
         for child in children.into_iter().rev() {
+            // paint_node hoists in-flow decorations above negative z-index
+            // children but below floats. Only the BFC root drains this layer.
+            if !under_floats.is_empty() && super::paint::paint_key(child).0 == 0 {
+                fills.append(&mut under_floats);
+            }
             self.matrix = match content {
                 Some(m) if !child.page_margin => compose(base, m),
                 _ => base,
@@ -1574,8 +1582,14 @@ impl Inspector<'_> {
             } else {
                 None
             };
-            self.visibility(child, (x, y), None, parts, fills);
+            let flow = if carried && super::float::takes_part(child, node.style.display) {
+                Some(hoisted.as_deref_mut().unwrap_or(&mut under_floats))
+            } else {
+                None
+            };
+            self.visibility(child, (x, y), None, parts, flow, fills);
         }
+        fills.extend(under_floats);
         fills.extend(backgrounds);
         self.matrix = base;
         if !fills.is_empty() && node.kind == Kind::Text && !node.lines.is_empty() {
@@ -1644,7 +1658,7 @@ impl Inspector<'_> {
             }
         }
         if opaque(node) && base[1] == 0. && base[2] == 0. {
-            table.unwrap_or(fills).push(
+            table.or(hoisted).unwrap_or(fills).push(
                 Rect {
                     left: x,
                     top: y,
@@ -1799,7 +1813,14 @@ fn inspect(
         inspector.current_rows.clear();
         if inspector.has_fills {
             let mut fills = Vec::new();
-            inspector.visibility(&page.node, (0., 0.), page.content_matrix(), None, &mut fills);
+            inspector.visibility(
+                &page.node,
+                (0., 0.),
+                page.content_matrix(),
+                None,
+                None,
+                &mut fills,
+            );
             inspector.has_fills = false;
         }
         inspector.covered_barcodes();
