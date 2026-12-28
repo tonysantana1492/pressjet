@@ -456,6 +456,7 @@ fn compile_within(
         recording.lap("htmlParse");
     }
     svg::attach(&mut elements, &images);
+    let paper = print.map_or((612., 792.), |options| options.paper);
     let mut author_text = Vec::new();
     let mut origins = Vec::new();
     let sheets = request.get("linkedStyles").and_then(Value::as_object);
@@ -464,9 +465,11 @@ fn compile_within(
     for element in &elements {
         match element.name.as_str() {
             "style" => {
-                let media = element.attribute("media").unwrap_or("all").to_ascii_lowercase();
-
-                if media.contains("print") || media.contains("all") || !media.contains("screen") {
+                if css::for_print(
+                    element.attribute("media").unwrap_or("all"),
+                    paper,
+                    &mut diagnostics,
+                ) {
                     for child in &element.children {
                         if let dom::Child::Text(text) = child {
                             origins.push((
@@ -483,6 +486,13 @@ fn compile_within(
                     .attribute("rel")
                     .is_some_and(|rel| rel.eq_ignore_ascii_case("stylesheet")) =>
             {
+                if !css::for_print(
+                    element.attribute("media").unwrap_or("all"),
+                    paper,
+                    &mut diagnostics,
+                ) {
+                    continue;
+                }
                 if let Some(sheet) =
                     element.attribute("href").and_then(|href| sheets?.get(href)?.as_str())
                 {
@@ -540,7 +550,7 @@ fn compile_within(
         .zip(&origins)
         .map(|(text, (name, line))| {
             diagnostics.location(name, *line, "");
-            css::split(text, &mut diagnostics)
+            css::split(text, paper, &mut diagnostics)
         })
         .collect();
     diagnostics.location("", 0, "");
@@ -690,6 +700,13 @@ fn compile_within(
         return Err(diagnostics);
     }
 
+    css::resolve_generated(
+        &elements,
+        &declared,
+        [&mut before, &mut after, &mut marker],
+        &mut budget,
+    );
+
     // `::marker`, `::first-letter` and `::first-line` are computed as children of the element
     // they belong to, so they inherit from it and read its units as an element's style does.
     let pseudo_rules = [&marker, &first_letter, &first_line];
@@ -799,12 +816,10 @@ fn compile_within(
     }
     // Generated text is kept as it is generated and again in the native text it becomes, so it
     // is charged twice; past the budget nothing more is generated.
-    let list_numbers = std::cell::OnceCell::new();
     let counters = counters::Counters::collect(
         &elements,
         &computed,
         [&before, &marker, &after],
-        &list_numbers,
         &mut budget,
         &mut diagnostics,
     );
@@ -1230,7 +1245,7 @@ fn compile_within(
         in_note: false,
         clamped: Default::default(),
         svg_rasters: svg::Rasters::new(&elements),
-        list_numbers,
+        list_numbers: std::cell::OnceCell::new(),
         grid_areas: Default::default(),
         box_styles: Default::default(),
         sources: recording.is_some(),

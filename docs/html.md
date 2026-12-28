@@ -258,6 +258,9 @@ The server admits up to one in-flight binary upload or render per worker.
   roman and alphabetic numbers as text), signed `start` and `value`, `reversed`, and
   `list-style-position: inside`. An explicit item value resets the numbering of subsequent
   siblings. A reversed list without a start counts down from its number of list items.
+  Generated `counter(list-item)` follows Chromium’s separate CSS sequence. A reset on
+  the list container changes that sequence. An HTML `li[value]` changes the automatic
+  ordinal. Use an explicit `start` for a reversed list with a custom counter marker.
 - **Tables.** Rows as rows, cells centred in their row (`vertical-align`), `<thead>` rows repeated
   on every page and kept with the first body row, `<tfoot>` rows repeated under the last row on
   every page (`repeatAtFoot`), header and footer rows never split across pages, columns sharing
@@ -268,7 +271,10 @@ The server admits up to one in-flight binary upload or render per worker.
   Margin box declarations honor `!important` before selector specificity and source order.
   The engine also supports running elements (`position: running(name)` placed by `content: element(name)`);
   `::before` and `::after` content with strings, `attr()` and the page counters; `break-before`,
-  `break-after` and `break-inside` (and the `page-break-*` names); `@media print`.
+  `break-after` and `break-inside` (and the `page-break-*` names). Print queries support
+  `width`, `height`, their `min-` and `max-` forms, and `orientation`. Conditions use
+  the requested paper size (Letter by default), before CSS page overrides.
+  Unsupported media conditions are skipped with an `ignored_css` warning.
 - **Fonts and images.** `@font-face` with an embedded `data:` URL or an attached file; images
   as attachments or `data:` URLs, in blocks or in a line of text. Inline SVG shapes and paths
   render as raster images in the PDF. An inline SVG with `text` becomes a native `svg` node
@@ -704,6 +710,10 @@ controls sharing a name get distinct PDF names such as `address` and
 `address-2`. Check `/v1/check` for a `duplicate_field_name` warning. Radio
 buttons still share their group name. The CLI retains its interactive
 default for raw HTML files.
+
+Single-line text controls remove carriage returns and line feeds. Email and URL fields
+trim surrounding ASCII whitespace. Time and local date-time fields display seconds
+and milliseconds when the value or `step` requires them.
 
 ### Fillable controls
 

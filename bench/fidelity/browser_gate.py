@@ -1,6 +1,7 @@
 """Compare native HTTP rendering of unedited HTML with pinned Chromium."""
 import argparse
 import collections
+from contextlib import contextmanager
 import itertools
 import json
 import os
@@ -113,6 +114,40 @@ def evaluate(source, actual, reference, post, pagination="chromium"):
     return exact and ok and a == b and error <= .01 and score >= .95
 
 
+@contextmanager
+def print_server(binary):
+    with socket.socket() as listener:
+        listener.bind(("127.0.0.1", 0))
+        port = listener.getsockname()[1]
+    key = secrets.token_hex(32)
+    env = dict(os.environ, PRESSJET_HOST="127.0.0.1", PRESSJET_PORT=str(port),
+               PRESSJET_API_KEY=key, PRESSJET_WORKERS="2")
+    service = subprocess.Popen([binary.resolve()], env=env, stdout=subprocess.DEVNULL)
+    base = f"http://127.0.0.1:{port}"
+
+    def post(path, data):
+        request = urllib.request.Request(f"{base}/v1/{path}", data, headers={
+            "Content-Type": "application/json", "Authorization": f"Bearer {key}"})
+        with urllib.request.urlopen(request, timeout=60) as response:
+            if path == "html" and response.getheader("X-PressJet-Layout") != "ok":
+                raise ValueError("Missing or failed X-PressJet-Layout")
+            return response.read()
+
+    try:
+        for _ in range(100):
+            try:
+                with socket.create_connection(("127.0.0.1", port), timeout=.5):
+                    break
+            except OSError:
+                time.sleep(.05)
+        else:
+            raise TimeoutError("PressJet did not start")
+        yield post
+    finally:
+        service.terminate()
+        service.wait(timeout=10)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("binary", type=pathlib.Path)
@@ -133,31 +168,8 @@ def main():
     if version["image"] != chromium.pinned_image():
         raise RuntimeError("Unexpected Chromium container")
     print("Chromium", version["chromium"], "Poppler", POPPLER.version(), "pagination", args.pagination)
-    with socket.socket() as listener:
-        listener.bind(("127.0.0.1", 0))
-        port = listener.getsockname()[1]
-    key = secrets.token_hex(32)
-    env = dict(os.environ, PRESSJET_HOST="127.0.0.1", PRESSJET_PORT=str(port),
-               PRESSJET_API_KEY=key, PRESSJET_WORKERS="2")
-    service = subprocess.Popen([args.binary.resolve()], env=env, stdout=subprocess.DEVNULL)
-    base = f"http://127.0.0.1:{port}"
-
-    def post(path, data):
-        request = urllib.request.Request(f"{base}/v1/{path}", data, headers={
-            "Content-Type": "application/json", "Authorization": f"Bearer {key}"})
-        with urllib.request.urlopen(request, timeout=60) as response:
-            if path == "html" and response.getheader("X-PressJet-Layout") != "ok":
-                raise ValueError("Missing or failed X-PressJet-Layout")
-            return response.read()
-
     failed = []
-    try:
-        for _ in range(100):
-            try:
-                with socket.create_connection(("127.0.0.1", port), timeout=.5):
-                    break
-            except OSError:
-                time.sleep(.05)
+    with print_server(args.binary) as post:
         for source in sources:
             pdf = source.with_suffix(".pdf").name
             try:
@@ -178,9 +190,6 @@ def main():
             except urllib.error.HTTPError as exc:
                 print(source.stem, exc.code, exc.read()[:400])
             failed.append(source.stem)
-    finally:
-        service.terminate()
-        service.wait(timeout=10)
     print(len(sources) - len(failed), "of", len(sources), "passed", failed)
     return int(bool(failed) or not sources)
 

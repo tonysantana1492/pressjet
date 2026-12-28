@@ -126,14 +126,16 @@ class PrintContent(unittest.TestCase):
                             and abs(s["size"] - 12) < .1 for s in spans), spans)
 
     def test_list_item_counter(self):
-        for css, expected in [
-            ("ol{counter-reset:list-item 6}", [7, 8, 9]),
-            ("li{counter-increment:list-item 2}", [2, 4, 6]),
-            ("li:nth-child(2){counter-set:list-item 20}", [1, 20, 21]),
+        # Chromium resets the generated counter, not the native ol ordinal.
+        for css, automatic, generated in [
+            ("ol{counter-reset:list-item 6}", [1, 2, 3], [7, 8, 9]),
+            ("li{counter-increment:list-item 2}", [2, 4, 6], [2, 4, 6]),
+            ("li:nth-child(2){counter-set:list-item 20}", [1, 20, 21], [1, 20, 21]),
         ]:
             for marker in ["", 'li::marker{content:counter(list-item) ". "}']:
                 with self.subTest(css=css, marker=marker):
                     self.render(f"<style>{css}{marker}</style><ol><li>A<li>B<li>C</ol>")
+                    expected = generated if marker else automatic
                     for label, body in zip(expected, "ABC"):
                         self.assertAlmostEqual(self.box(f"{label}.")[1], self.box(body)[1], delta=1)
 

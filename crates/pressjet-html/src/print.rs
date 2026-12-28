@@ -23,6 +23,7 @@ const KEYS: [&str; 12] = [
 pub struct Options {
     pub scale: f32,
     pub ranges: Vec<(usize, usize)>,
+    pub(crate) paper: (f32, f32),
     pub(crate) prefer_css: bool,
     pub(crate) backgrounds: bool,
     page: css::PageRule,
@@ -165,6 +166,7 @@ impl Options {
             page,
             templates,
             date,
+            paper: (w, h),
             prefer_css: flag("preferCSSPageSize")?,
             backgrounds: flag("printBackground")?,
         }))

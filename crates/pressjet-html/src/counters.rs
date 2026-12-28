@@ -75,10 +75,10 @@ impl Counters {
         elements: &[Element],
         styles: &[Computed],
         [before, marker, after]: [&[crate::css::Shared<Declared>]; 3],
-        ordinals: &std::cell::OnceCell<Vec<i32>>,
         budget: &mut StyleBudget,
         diagnostics: &mut Diagnostics,
     ) -> Self {
+        let ordinals = std::cell::OnceCell::new();
         let mut counters = Self::default();
         let mut local_before = Requests::new();
         let mut local_after = Requests::new();
@@ -97,7 +97,8 @@ impl Counters {
                         return counters;
                     }
                     if format.name == "list-item" {
-                        ordinals.get_or_init(|| crate::build::list_numbers(elements, styles));
+                        ordinals
+                            .get_or_init(|| crate::build::list_sequence(elements, styles, true));
                     }
                     match format.query {
                         Query::Local => {
@@ -195,7 +196,7 @@ impl Traversal<'_> {
         while self.scopes.len() <= depth {
             self.scopes.push(Vec::new());
         }
-        // Reuse the signed HTML ordinal. A nested list appends a level until its
+        // Use the generated sequence. A nested list appends a level until its
         // parent goes out of scope, just like a nested author counter reset.
         if let Some(numbers) = self.ordinals
             && self.styles[index].display() == "list-item"

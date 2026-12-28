@@ -34,6 +34,14 @@ All notable changes are listed here. The format follows
 
 ### Fixed
 
+- Keep private print content hidden across inline CSS comments and escapes,
+  and resolve generated text, custom properties and print media conditions
+  before rendering receipts and invoices.
+- Distinguish HTML list ordinals from generated CSS counters. Recognize
+  mixed-case marker types and preserve explicit values in automatic lists.
+- Normalize single-line fields before printing or creating a PDF widget.
+  Preserve fractional seconds and honor the step of date and time controls.
+
 - Honor mixed-case CSS keywords in print styles, including `display: NONE`
   and `visibility: Hidden`. Preserve literal comments, braces and escaped
   quotes in generated text.
