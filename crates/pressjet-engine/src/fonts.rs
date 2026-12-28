@@ -262,6 +262,31 @@ pub struct Face {
     ascii: [bool; 128],
 }
 
+/// CSS line metrics without a font lookup, also used by the standalone form editor.
+pub(crate) fn inline_descent_for_metrics(
+    metrics: (f32, f32),
+    units_per_em: f32,
+    size: f32,
+    line_height: Option<f32>,
+) -> f32 {
+    const CSS_PIXEL: f32 = 0.75;
+    let (ascent, descent) = metrics;
+    let scale = size / (units_per_em * CSS_PIXEL);
+    let ascent = (ascent * scale).ceil();
+    let descent = (-descent * scale).ceil();
+
+    let below = match line_height {
+        Some(height) => {
+            let pixels = height / CSS_PIXEL;
+            let baseline = ((pixels + ascent - descent) / 2.0).floor();
+            pixels - baseline
+        }
+        None => descent,
+    };
+
+    below.max(0.0) * CSS_PIXEL
+}
+
 impl Face {
     /// A shaper over the face. Making one only borrows what the face already holds.
     fn shaper(&self) -> ShaperFont<'_, 'static> {
@@ -422,22 +447,7 @@ impl Face {
     /// The part of a CSS line box below its baseline, in points. Use the face's
     /// own metrics rather than the standard-PDF metrics used to shape native text.
     pub fn inline_descent(&self, size: f32, line_height: Option<f32>) -> f32 {
-        const CSS_PIXEL: f32 = 0.75;
-        let (ascent, descent) = self.inline_metrics;
-        let scale = size / (self.units_per_em * CSS_PIXEL);
-        let ascent = (ascent * scale).ceil();
-        let descent = (-descent * scale).ceil();
-
-        let below = match line_height {
-            Some(height) => {
-                let pixels = height / CSS_PIXEL;
-                let baseline = ((pixels + ascent - descent) / 2.0).floor();
-                pixels - baseline
-            }
-            None => descent,
-        };
-
-        below.max(0.0) * CSS_PIXEL
+        inline_descent_for_metrics(self.inline_metrics, self.units_per_em, size, line_height)
     }
 
     /// The height of the face's lowercase letters at `size`, in points.
