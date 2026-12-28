@@ -22,9 +22,9 @@ class PrintContent(unittest.TestCase):
         self.path = Path(tmp.name) / "sample.html"
         self.pdf = self.path.with_suffix(".pdf")
 
-    def render(self, html):
+    def render(self, html, *, pagination="chromium"):
         self.path.write_text(BASE + html + "</html>", encoding="utf-8")
-        subprocess.run([CLI, "render", self.path, "--quiet", "--pagination", "chromium",
+        subprocess.run([CLI, "render", self.path, "--quiet", "--pagination", pagination,
                         "-o", self.pdf], check=True, timeout=30)
         with pymupdf.open(self.pdf) as doc:
             self.pages = [page.get_text("words") for page in doc]
@@ -107,8 +107,14 @@ class PrintContent(unittest.TestCase):
     def test_outside_preserves_line_width(self):
         self.render("<div>Reference</div>")
         left = self.box("Reference")[0]
-        words = self.render('<div style="width:80pt"><ol style="padding:0;margin:0">' +
-                            "<li>Alpha Bravo X</li>" * 10 + "</ol></div>")
+        html = ('<div style="width:80pt"><ol style="padding:0;margin:0">' +
+                "<li>Alpha Bravo X</li>" * 10 + "</ol></div>")
+        words = self.render(html)
+        self.assertEqual(len(self.pages), 1)
+        self.assertEqual(words, ["Alpha", "Bravo", "X"] * 10)
+        self.assertAlmostEqual(self.pages[0][0][0], left, delta=.1)
+        # Smart pagination still uses the physical paper margin for the label.
+        words = self.render(html, pagination="smart")
         self.assertEqual(len(self.pages), 1)
         self.assertEqual(words.count("X"), 10)
         self.assertAlmostEqual(next(w[0] for w in self.pages[0] if w[4] == "Alpha"), left, delta=.1)
@@ -126,14 +132,16 @@ class PrintContent(unittest.TestCase):
                             and abs(s["size"] - 12) < .1 for s in spans), spans)
 
     def test_list_item_counter(self):
-        for css, expected in [
-            ("ol{counter-reset:list-item 6}", [7, 8, 9]),
-            ("li{counter-increment:list-item 2}", [2, 4, 6]),
-            ("li:nth-child(2){counter-set:list-item 20}", [1, 20, 21]),
+        # Chromium resets the generated counter, not the native ol ordinal.
+        for css, automatic, generated in [
+            ("ol{counter-reset:list-item 6}", [1, 2, 3], [7, 8, 9]),
+            ("li{counter-increment:list-item 2}", [2, 4, 6], [2, 4, 6]),
+            ("li:nth-child(2){counter-set:list-item 20}", [1, 20, 21], [1, 20, 21]),
         ]:
             for marker in ["", 'li::marker{content:counter(list-item) ". "}']:
                 with self.subTest(css=css, marker=marker):
                     self.render(f"<style>{css}{marker}</style><ol><li>A<li>B<li>C</ol>")
+                    expected = generated if marker else automatic
                     for label, body in zip(expected, "ABC"):
                         self.assertAlmostEqual(self.box(f"{label}.")[1], self.box(body)[1], delta=1)
 

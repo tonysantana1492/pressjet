@@ -489,7 +489,9 @@ pub fn rewrite(
                 (":first-line", 9),
             ]
             .iter()
-            .find_map(|(suffix, bucket)| part.strip_suffix(suffix).map(|base| (base, *bucket)))
+            .find_map(|(suffix, bucket)| {
+                lower.strip_suffix(suffix).map(|base| (&part[..base.len()], *bucket))
+            })
             .unwrap_or((part, 0));
             let base = if base.is_empty() || base.ends_with(' ') {
                 format!("{base}*")

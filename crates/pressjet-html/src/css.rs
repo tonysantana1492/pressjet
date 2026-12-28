@@ -598,6 +598,67 @@ pub(crate) fn importance(value: &str) -> (&str, bool) {
     }
 }
 
+/// Resolve generated declarations before scanning for counter references.
+/// Reuse inherited scopes. A pseudo-element can override variables locally.
+pub(crate) fn resolve_generated(
+    elements: &[crate::dom::Element],
+    declared: &[Shared<Declared>],
+    [before, after, marker]: [&mut [Shared<Declared>]; 3],
+    budget: &mut StyleBudget,
+) {
+    if before.is_empty() && after.is_empty() && marker.is_empty() {
+        return;
+    }
+    let mut scopes: Vec<Variables<'_>> = Vec::with_capacity(elements.len());
+    for (element, rules) in elements.iter().zip(declared) {
+        let parent = element.parent.map(|i| scopes[i].clone()).unwrap_or_default();
+        scopes.push(parent.with(rules));
+    }
+    let mut resolutions = Resolutions::default();
+    // Chromium ignores display and visibility on ::marker.
+    for (rules, is_marker) in [(before, false), (after, false), (marker, true)] {
+        for (props, scope) in rules.iter_mut().zip(&scopes) {
+            if budget.spent() {
+                return;
+            }
+            if !props.contains_key("content") {
+                continue;
+            }
+            for name in ["display", "visibility", "content"] {
+                let Some(d) = props.get(name).filter(|d| d.uses_variables()) else { continue };
+                let value = if props.keys().any(|name| name.starts_with("--")) {
+                    // The temporary scope must never be an address key in the shared cache.
+                    scope.with(props).resolve(&d.value)
+                } else {
+                    scope.resolve_once(&d.value, &mut resolutions, budget)
+                };
+                if let Some(value) = value {
+                    budget.charge(value.len());
+                    let rank = d.rank;
+                    props.insert(name.to_owned(), Declared::new(value, rank));
+                } else {
+                    props.remove(name);
+                }
+            }
+            if !is_marker
+                && (props.get("display").is_some_and(|d| keyword(&d.value) == "none")
+                    || props.get("visibility").is_some_and(|d| keyword(&d.value) == "hidden"))
+            {
+                props.remove("content");
+            }
+        }
+    }
+}
+
+/// Decode escapes only for keywords, preserving literals and case-sensitive names.
+pub(crate) fn keyword(value: &str) -> String {
+    if value.contains('\\') {
+        crate::build::unescape(value).to_ascii_lowercase()
+    } else {
+        value.to_ascii_lowercase()
+    }
+}
+
 pub fn declarations(text: &str) -> Vec<(String, String)> {
     declaration_pairs(text)
         .into_iter()
@@ -632,21 +693,70 @@ pub fn author_stylesheet(mut text: &str) -> StyleSheet<'_> {
     StyleSheet { rules }
 }
 
-/// Whether a media query list applies to print.
-fn for_print(query: &str) -> bool {
-    let query = query.to_ascii_lowercase();
+/// Print media features use the requested paper, before @page changes the
+/// content box. Unknown conditions must not become unconditional print rules.
+fn media_feature(feature: &str, (width, height): (f32, f32)) -> Option<bool> {
+    let (name, value) = feature.strip_prefix('(')?.strip_suffix(')')?.split_once(':')?;
+    let value = value.trim();
+    let (comparison, axis) = name.trim().split_once('-').unwrap_or(("equal", name.trim()));
+    let actual = match axis {
+        "width" => width,
+        "height" => height,
+        "orientation" if comparison == "equal" => {
+            return match value {
+                "portrait" => Some(width <= height),
+                "landscape" => Some(width > height),
+                _ => None,
+            };
+        }
+        _ => return None,
+    };
+    let Length::Points(limit) = length(value, 12., 12.)? else { return None };
+    match comparison {
+        "min" => Some(actual >= limit),
+        "max" => Some(actual <= limit),
+        "equal" => Some((actual - limit).abs() < 0.001),
+        _ => None,
+    }
+}
 
-    query.split(',').any(|part| {
-        let part = part.trim();
-        let negated = part.starts_with("not ");
-        let print = part.contains("print") || part.contains("all") || !part.contains("screen");
+fn media_query(query: &str, paper: (f32, f32)) -> Option<bool> {
+    let mut tokens = crate::paged::tokens(query);
+    let mut first = tokens.next()?;
+    let negate = first == "not";
+    if negate || first == "only" {
+        first = tokens.next()?;
+    }
+    let mut matches = match first {
+        "print" | "all" => true,
+        "screen" | "speech" => false,
+        feature => media_feature(feature, paper)?,
+    };
+    while let Some(join) = tokens.next() {
+        if join != "and" {
+            return None;
+        }
+        matches &= media_feature(tokens.next()?, paper)?;
+    }
+    Some(matches != negate)
+}
 
-        print != negated
-    })
+pub(crate) fn for_print(query: &str, paper: (f32, f32), diagnostics: &mut Diagnostics) -> bool {
+    query.trim().is_empty()
+        || query.to_ascii_lowercase().split(',').any(|part| {
+            media_query(part.trim(), paper).unwrap_or_else(|| {
+                diagnostics.warn(
+                    "ignored_css",
+                    format!("unsupported print media query {}", crate::calc::shorten(part)),
+                    "Use print, screen, all or width, height and orientation conditions.",
+                );
+                false
+            })
+        })
 }
 
 /// Separates the at-rules from the ordinary rules of a style sheet.
-pub fn split(text: &str, diagnostics: &mut Diagnostics) -> Split {
+pub fn split(text: &str, paper: (f32, f32), diagnostics: &mut Diagnostics) -> Split {
     let text = strip_comments(text);
     let mut split = Split { rules: String::new(), pages: Vec::new(), fonts: Vec::new() };
     let mut rest = text.as_str();
@@ -683,8 +793,8 @@ pub fn split(text: &str, diagnostics: &mut Diagnostics) -> Split {
 
         match name.to_ascii_lowercase().as_str() {
             "media" => {
-                if for_print(prelude) {
-                    let nested = split_text(inside, diagnostics);
+                if for_print(prelude, paper, diagnostics) {
+                    let nested = self::split(inside, paper, diagnostics);
 
                     split.rules.push_str(&nested.rules);
                     split.pages.extend(nested.pages);
@@ -729,10 +839,6 @@ pub fn split(text: &str, diagnostics: &mut Diagnostics) -> Split {
 
     split.rules.push_str(rest);
     split
-}
-
-fn split_text(text: &str, diagnostics: &mut Diagnostics) -> Split {
-    split(text, diagnostics)
 }
 
 /// Page selectors have already been sorted by specificity. Apply important declarations
@@ -1844,6 +1950,13 @@ pub fn inline(
     order: &mut usize,
     budget: &mut StyleBudget,
 ) {
+    let cleaned;
+    let text = if text.contains("/*") {
+        cleaned = strip_comments(text);
+        &cleaned
+    } else {
+        text
+    };
     for (name, value) in declarations(text) {
         let (value, important) = importance(&value);
 

@@ -71,6 +71,12 @@ pub use crate::diagnostics::{Diagnostic, Diagnostics, Severity};
 thread_local! {
     /// The quirks-mode additions to the user-agent sheet, parsed once per thread.
     static QUIRKS: StyleSheet<'static> = StyleSheet::parse(css::QUIRKS);
+    /// Browser defaults for the additional static controls in Chromium mode.
+    static PRINT_CONTROLS: StyleSheet<'static> = StyleSheet::parse(
+        "button, input[type=reset], input[type=password] { font-size: 10pt; font-family: Arial }
+         button, input[type=reset] { text-align: center; background-color:#efefef;
+            border: 1px solid #767676; border-radius:2px }"
+    );
     /// The user-agent sheet, parsed once per thread. It is the constant [`css::USER_AGENT`] and
     /// nothing else: no request changes it.
     static USER_AGENT: StyleSheet<'static> = StyleSheet::parse(css::USER_AGENT);
@@ -455,7 +461,20 @@ fn compile_within(
     if let Some(recording) = recording.as_deref_mut() {
         recording.lap("htmlParse");
     }
+    // Sanitize before evaluating selectors, generated attr(value) or form
+    // metadata. A password can only paint a static mask, never a widget.
+    for element in &mut elements {
+        if element.name == "input"
+            && element.attribute("type").is_some_and(|kind| kind.eq_ignore_ascii_case("password"))
+        {
+            for (_, value) in element.attributes.iter_mut().filter(|(key, _)| key == "value") {
+                let count = value.chars().filter(|c| !matches!(c, '\n' | '\r')).take(1024).count();
+                *value = if smart_pagination { String::new() } else { "•".repeat(count) };
+            }
+        }
+    }
     svg::attach(&mut elements, &images);
+    let paper = print.map_or((612., 792.), |options| options.paper);
     let mut author_text = Vec::new();
     let mut origins = Vec::new();
     let sheets = request.get("linkedStyles").and_then(Value::as_object);
@@ -464,9 +483,11 @@ fn compile_within(
     for element in &elements {
         match element.name.as_str() {
             "style" => {
-                let media = element.attribute("media").unwrap_or("all").to_ascii_lowercase();
-
-                if media.contains("print") || media.contains("all") || !media.contains("screen") {
+                if css::for_print(
+                    element.attribute("media").unwrap_or("all"),
+                    paper,
+                    &mut diagnostics,
+                ) {
                     for child in &element.children {
                         if let dom::Child::Text(text) = child {
                             origins.push((
@@ -483,6 +504,13 @@ fn compile_within(
                     .attribute("rel")
                     .is_some_and(|rel| rel.eq_ignore_ascii_case("stylesheet")) =>
             {
+                if !css::for_print(
+                    element.attribute("media").unwrap_or("all"),
+                    paper,
+                    &mut diagnostics,
+                ) {
+                    continue;
+                }
                 if let Some(sheet) =
                     element.attribute("href").and_then(|href| sheets?.get(href)?.as_str())
                 {
@@ -505,7 +533,9 @@ fn compile_within(
                 );
             }
             "input" => {
-                if let Some(kind) = build::dropped_input_type(element) {
+                if let Some(kind) = build::dropped_input_type(element)
+                    && (smart_pagination || kind != "reset")
+                {
                     diagnostics.warn(
                         "ignored_html",
                         format!("an <input type=\"{kind}\"> has no printed form and is left out"),
@@ -540,7 +570,7 @@ fn compile_within(
         .zip(&origins)
         .map(|(text, (name, line))| {
             diagnostics.location(name, *line, "");
-            css::split(text, &mut diagnostics)
+            css::split(text, paper, &mut diagnostics)
         })
         .collect();
     diagnostics.location("", 0, "");
@@ -648,6 +678,11 @@ fn compile_within(
     USER_AGENT.with(|sheet| {
         css::cascade(sheet, 0, &element_index, &mut declared, &mut order, &mut budget)
     });
+    if !smart_pagination {
+        PRINT_CONTROLS.with(|sheet| {
+            css::cascade(sheet, 0, &element_index, &mut declared, &mut order, &mut budget)
+        });
+    }
     if quirks {
         QUIRKS.with(|sheet| {
             css::cascade(sheet, 0, &element_index, &mut declared, &mut order, &mut budget)
@@ -689,6 +724,13 @@ fn compile_within(
         too_many_styles(&mut diagnostics);
         return Err(diagnostics);
     }
+
+    css::resolve_generated(
+        &elements,
+        &declared,
+        [&mut before, &mut after, &mut marker],
+        &mut budget,
+    );
 
     // `::marker`, `::first-letter` and `::first-line` are computed as children of the element
     // they belong to, so they inherit from it and read its units as an element's style does.
@@ -799,12 +841,10 @@ fn compile_within(
     }
     // Generated text is kept as it is generated and again in the native text it becomes, so it
     // is charged twice; past the budget nothing more is generated.
-    let list_numbers = std::cell::OnceCell::new();
     let counters = counters::Counters::collect(
         &elements,
         &computed,
         [&before, &marker, &after],
-        &list_numbers,
         &mut budget,
         &mut diagnostics,
     );
@@ -835,9 +875,13 @@ fn compile_within(
                 if kind == 0 && content.value.trim().eq_ignore_ascii_case("none") {
                     return Some(build::Generated::Text(String::new()));
                 }
-                build::generated_content(&content.value, element, &mut diagnostics, |token| {
-                    counters.render(token, element, index, false)
-                })
+                build::generated_content(
+                    &content.value,
+                    element,
+                    smart_pagination,
+                    &mut diagnostics,
+                    |token| counters.render(token, element, index, false),
+                )
             })
             .and_then(build::Generated::into_text);
         budget.charge(content.as_ref().map_or(0, |text| 2 * text.len()));
@@ -865,9 +909,13 @@ fn compile_within(
                     .get("content")
                     .filter(|_| !hidden[index] && !budget.spent())
                     .and_then(|content| {
-                        build::generated_content(&content.value, element, diagnostics, |token| {
-                            counters.render(token, element, index, after)
-                        })
+                        build::generated_content(
+                            &content.value,
+                            element,
+                            smart_pagination,
+                            diagnostics,
+                            |token| counters.render(token, element, index, after),
+                        )
                     });
 
                 budget.charge(text.as_ref().map_or(0, |text| 2 * text.size()));
@@ -1230,7 +1278,7 @@ fn compile_within(
         in_note: false,
         clamped: Default::default(),
         svg_rasters: svg::Rasters::new(&elements),
-        list_numbers,
+        list_numbers: std::cell::OnceCell::new(),
         grid_areas: Default::default(),
         box_styles: Default::default(),
         sources: recording.is_some(),
@@ -6413,6 +6461,25 @@ mod tests {
         assert_eq!(around[0]["properties"]["style"]["marginTop"], json!(9.0));
         assert_eq!(around[0]["properties"]["break"], json!(true));
         assert!(ignored_html(&codes).is_empty(), "{codes:?}");
+    }
+
+    #[test]
+    fn password_input_never_reaches_the_native_document_as_a_secret_or_a_widget() {
+        for mode in ["chromium", "smart"] {
+            for forms in ["fillable", "static"] {
+                let request = json!({
+                    "version": 1, "pagination": mode, "forms": forms,
+                    "html": "<input type=PASSWORD name=credential value='private-value'>"
+                });
+                let result =
+                    compile(request.as_object().unwrap(), &["Helvetica".to_owned()]).unwrap();
+                let serialized = result.body.to_string();
+                assert!(!serialized.contains("private-value"));
+                assert!(!serialized.contains("credential"));
+                assert!(all(&result.body, &|node| node["type"] == "field").is_empty());
+                assert_eq!(serialized.contains(&"•".repeat(13)), mode == "chromium");
+            }
+        }
     }
 
     #[test]

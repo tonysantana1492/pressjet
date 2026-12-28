@@ -65,7 +65,11 @@ pub fn literal(token: &str) -> Option<String> {
 }
 
 pub fn function<'a>(token: &'a str, name: &str) -> Option<&'a str> {
-    token.strip_prefix(name)?.strip_prefix('(')?.strip_suffix(')')
+    let (function, arguments) = token.split_once('(')?;
+    if !function.eq_ignore_ascii_case(name) {
+        return None;
+    }
+    arguments.strip_suffix(')')
 }
 
 pub fn margin_content(value: &str, case: Option<&str>) -> Option<Vec<Value>> {

@@ -14,6 +14,10 @@ Fonts compiled into the engine:
   2006 Tavmjong Bah, with DejaVu changes in the public domain
   (crates/pressjet-engine/fonts/DEJAVU-LICENSE.txt).
 
+- Transport.ttf, a subset of Noto Color Emoji (Copyright 2022 Google Inc.),
+  under the SIL Open Font License 1.1 (crates/pressjet-engine/fonts/OFL.txt).
+  The subset contains the Transport and Map Symbols block in COLRv1 format.
+
 Code taken from other projects:
 - The PDF417 codeword patterns in crates/pressjet-engine/src/barcode/patterns.rs come from the
   pdf417 crate (https://github.com/Sofiman/pdf417), Copyright (c) 2023 Sofiane, under the MIT

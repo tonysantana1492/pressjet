@@ -114,3 +114,15 @@ outline. For example, the ligature character `ﬁ` and the two letters `fi`
 can share an outline and still have different ToUnicode entries. Extraction
 software may apply compatibility normalization independently. Compare the
 raw extracted characters before normalizing symbols or ligatures.
+
+## Transport and map symbols
+
+For missing characters in U+1F680–U+1F6FF the last fallback is a color
+subset of [Noto Color Emoji](https://github.com/google/fonts/tree/main/ofl/notocoloremoji).
+It covers individual characters in the block, not arbitrary emoji sequences.
+The browser package loads the subset on demand. To reproduce the bundled
+file from version 2.055, use FontTools on the Google Fonts source.
+
+```sh
+pyftsubset NotoColorEmoji-Regular.ttf --unicodes=U+1F680-1F6FF --drop-tables+=SVG --layout-features='' --output-file=Transport.ttf --name-IDs='*'
+```

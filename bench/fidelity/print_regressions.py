@@ -64,7 +64,8 @@ class PrintRegressions(unittest.TestCase):
     def test_marker_counters(self):
         cases = [
             ('li::marker{content:counter(list-item) ". "}',
-             "<ol start=7><li>A<li value=20>B<li>C</ol>", ["7.", "20.", "21."]),
+             "<ol start=7><li>A<li value=20>B<li>C</ol>", ["7.", "8.", "9."]),
+            ("", "<ol start=7><li>A<li value=20>B<li>C</ol>", ["7.", "20.", "21."]),
             ('ol{counter-reset:item 6}li{counter-increment:item}'
              'li::marker{content:"[" counter(item) "] "}',
              "<ol><li>A<li>B<li>C</ol>", ["[7]", "[8]", "[9]"]),

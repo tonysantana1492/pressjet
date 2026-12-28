@@ -443,10 +443,11 @@ jobs:
       - run: |
           scripts/install-apt.sh libnss3-tools openssl poppler-utils
           python3 -m venv "$RUNNER_TEMP/pdf-readers"
-          "$RUNNER_TEMP/pdf-readers/bin/pip" install pymupdf==2.2 pypdfium2==5.15.2 pyhanko==0.38.2 pypdf==7.2.0
+          "$RUNNER_TEMP/pdf-readers/bin/pip" install pymupdf==2.2 pypdfium2==5.15.2 pyhanko==0.38.2 pypdf==7.2.0 playwright==1.62.0
           chmod +x pressjet
           py="$RUNNER_TEMP/pdf-readers/bin/python"
           "$py" bench/fidelity/print_content.py ./pressjet
+          "$py" bench/fidelity/print_parity.py ./pressjet "$(command -v google-chrome)"
           "$py" bench/pdf-profiles/check-native.py ./pressjet --artifacts "$RUNNER_TEMP/recipient-input"
           "$py" scripts/check-pdf-readers.py ./pressjet --check-nss \
             --certify-input "$RUNNER_TEMP/recipient-input/ua2-native.pdf" --artifacts "$RUNNER_TEMP/recipient-output"

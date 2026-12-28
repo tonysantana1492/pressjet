@@ -14,6 +14,22 @@ import memory_gate
 
 
 class BrowserGate(unittest.TestCase):
+    def test_retained_references_require_identical_words_and_pixels(self):
+        a, b = Path("stored.pdf"), Path("fresh.pdf")
+        same = gate.pixels.Image(1, 1, b"abc")
+        changed = gate.pixels.Image(1, 1, b"abd")
+        with patch.object(gate.POPPLER, "pages", return_value=1), \
+             patch.object(gate.POPPLER, "text", return_value=["body"]), \
+             patch.object(gate.POPPLER, "words", return_value=[("body", 0)]) as words, \
+             patch.object(gate.POPPLER, "raster", return_value=same) as raster:
+            self.assertEqual(gate.check_reference_fonts(a, b), 1)
+            raster.side_effect = [same, changed]
+            with self.assertRaisesRegex(ValueError, "pixels"):
+                gate.check_reference_fonts(a, b)
+            words.side_effect = [[("body", 0)], [("body", 1)]]
+            with self.assertRaisesRegex(ValueError, "geometry"):
+                gate.check_reference_fonts(a, b)
+
     def test_check_and_render_use_the_same_pagination(self):
         with tempfile.TemporaryDirectory() as root:
             path = Path(root) / "sample.html"

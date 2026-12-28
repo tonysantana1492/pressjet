@@ -1,7 +1,7 @@
 # PressJet for React and HTML
 
 Install the local tarball with `npm install ./pressjet-wasm-browser-0.2.4.tgz`.
-The package contains the print engine, 19 fonts, automatic hyphenation dictionaries
+The package contains the print engine, 20 fonts, automatic hyphenation dictionaries
 and their licenses. It needs no CDN, installation scripts or PDF service.
 
 ## React with Vite

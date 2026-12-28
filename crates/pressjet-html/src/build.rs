@@ -501,7 +501,15 @@ pub fn compute(
                 | "flex-wrap"
                 | "overflow"
                 | "overflow-x"
-                | "overflow-y" => value.to_ascii_lowercase(),
+                | "overflow-y" => css::keyword(value),
+                "list-style-type" => {
+                    let keyword = css::keyword(value);
+                    if keyword == "none" || css::list_marker(&keyword).is_some() {
+                        keyword
+                    } else {
+                        value.to_owned()
+                    }
+                }
                 _ => value.to_owned(),
             };
             values.insert(name.clone(), value);
@@ -1888,6 +1896,17 @@ pub struct Context<'a> {
 /// Number each sibling list independently. A reversed list without a start needs a count
 /// first. Even with nested lists the total work is linear in the number of children.
 pub(crate) fn list_numbers(elements: &[Element], computed: &[Computed]) -> Vec<i32> {
+    list_sequence(elements, computed, false)
+}
+
+/// Chromium keeps HTML ordinals and the generated list-item counter distinct.
+/// Both apply CSS operations on the item, but only HTML uses li[value] and
+/// counts the children for the implicit start of a reversed ol.
+pub(crate) fn list_sequence(
+    elements: &[Element],
+    computed: &[Computed],
+    generated: bool,
+) -> Vec<i32> {
     let mut numbers = vec![1; elements.len()];
     let integer = |element: &Element, name| element.attribute(name)?.trim().parse::<i32>().ok();
     use crate::counters::list_value;
@@ -1906,15 +1925,20 @@ pub(crate) fn list_numbers(elements: &[Element], computed: &[Computed]) -> Vec<i
         let reversed = ordered && parent.attribute("reversed").is_some();
         let start = match (ordered, integer(parent, "start")) {
             (true, Some(start)) => start,
+            _ if reversed && generated => 0,
             _ if reversed => items.clone().count() as i32,
             _ => 1,
         };
         // Start one step before the HTML ordinal, so an explicit increment
         // replaces the implicit step. Widen first to preserve i32::MIN/MAX.
         let step = if reversed { -1 } else { 1 };
-        let mut current = list_value(&computed[index], "counter-set")
-            .or_else(|| list_value(&computed[index], "counter-reset"))
-            .map_or(i64::from(start) - i64::from(step), i64::from);
+        let mut current = i64::from(start) - i64::from(step);
+        if generated
+            && let Some(initial) = list_value(&computed[index], "counter-set")
+                .or_else(|| list_value(&computed[index], "counter-reset"))
+        {
+            current = i64::from(initial);
+        }
         for i in items {
             let style = &computed[i];
             if let Some(reset) = list_value(style, "counter-reset") {
@@ -1922,7 +1946,11 @@ pub(crate) fn list_numbers(elements: &[Element], computed: &[Computed]) -> Vec<i
             }
             current += i64::from(list_value(style, "counter-increment").unwrap_or(step));
             let explicit = list_value(style, "counter-set").or_else(|| {
-                if elements[i].name == "li" { integer(&elements[i], "value") } else { None }
+                if !generated && elements[i].name == "li" {
+                    integer(&elements[i], "value")
+                } else {
+                    None
+                }
             });
             current = explicit.map_or(current, i64::from).clamp(i32::MIN.into(), i32::MAX.into());
             numbers[i] = current as i32;
@@ -2043,14 +2071,14 @@ pub(crate) fn field_kind(element: &Element) -> Option<&'static str> {
 
 /// The text a control prints for its value. Date and time controls show it as Chromium does
 /// in an en-US locale, and drop a value they do not take, as the browser sanitizes it.
-fn shown_value(control: &str, value: &str) -> String {
+fn shown_value(element: &Element, control: &str, value: &str) -> String {
     let shown = match control {
         "number" => valid_number(value).then(|| value.to_owned()),
         "date" => shown_date(value),
-        "time" => shown_time(value),
-        "datetime-local" => value
-            .split_once(['T', ' '])
-            .and_then(|(date, time)| Some(format!("{}, {}", shown_date(date)?, shown_time(time)?))),
+        "time" => shown_time(element, value),
+        "datetime-local" => value.split_once(['T', ' ']).and_then(|(date, time)| {
+            Some(format!("{}, {}", shown_date(date)?, shown_time(element, time)?))
+        }),
         "month" => {
             year_month(value).map(|(year, month)| format!("{} {year}", MONTHS[month as usize - 1]))
         }
@@ -2060,7 +2088,16 @@ fn shown_value(control: &str, value: &str) -> String {
             ((1..=52).contains(&week) || week == 53 && has_week_53(year))
                 .then(|| format!("Week {week}, {year}"))
         }),
-        _ => return value.to_owned(),
+        "email" | "url" => {
+            let line = value.replace(['\r', '\n'], "");
+            let trim = |c: char| matches!(c, ' ' | '\t' | '\x0c');
+            return if control == "email" && element.attribute("multiple").is_some() {
+                line.split(',').map(|s| s.trim_matches(trim)).collect::<Vec<_>>().join(",")
+            } else {
+                line.trim_matches(trim).to_owned()
+            };
+        }
+        _ => return value.replace(['\r', '\n'], ""),
     };
     shown.unwrap_or_default()
 }
@@ -2116,11 +2153,19 @@ fn split_first_letter(run: &mut Vec<Inline>, style: &Map<String, Value>, source:
 }
 
 /// What Chromium prints in an empty date or time control.
-fn empty_mask(control: &str) -> Option<&'static str> {
+fn empty_mask(element: &Element, control: &str) -> Option<&'static str> {
     Some(match control {
         "date" => "mm/dd/yyyy",
-        "time" => "--:-- --",
-        "datetime-local" => "mm/dd/yyyy, --:-- --",
+        "time" => match time_precision(element) {
+            (_, true) => "--:--:--.--- --",
+            (true, _) => "--:--:-- --",
+            _ => "--:-- --",
+        },
+        "datetime-local" => match time_precision(element) {
+            (_, true) => "mm/dd/yyyy, --:--:--.--- --",
+            (true, _) => "mm/dd/yyyy, --:--:-- --",
+            _ => "mm/dd/yyyy, --:-- --",
+        },
         "month" => "--------- ----",
         "week" => "Week --, ----",
         _ => return None,
@@ -2199,27 +2244,34 @@ fn shown_date(value: &str) -> Option<String> {
     (1..=days).contains(&day).then(|| format!("{month:02}/{day:02}/{year}"))
 }
 
-fn shown_time(value: &str) -> Option<String> {
+fn time_precision(element: &Element) -> (bool, bool) {
+    let step = element
+        .attribute("step")
+        .and_then(|v| v.parse::<f64>().ok())
+        .filter(|n| n.is_finite() && *n > 0.0)
+        .unwrap_or(60.0);
+    (step % 60.0 != 0.0, step.fract() != 0.0)
+}
+
+fn shown_time(element: &Element, value: &str) -> Option<String> {
     let mut parts = value.splitn(3, ':');
     let hour = digits(parts.next()?, 2)?;
     let minute = digits(parts.next()?, 2)?;
-    let second = match parts.next() {
-        Some(second) => {
-            let whole = if let Some((whole, fraction)) = second.split_once('.') {
-                if !(1..=3).contains(&fraction.len())
-                    || !fraction.bytes().all(|b| b.is_ascii_digit())
-                {
+    let (second, millis) = match parts.next() {
+        Some(seconds) => match seconds.split_once('.') {
+            Some((whole, fraction)) => {
+                if !(1..=3).contains(&fraction.len()) {
                     return None;
                 }
-                whole
-            } else {
-                second
-            };
-            Some(digits(whole, 2)?)
-        }
-        None => None,
+                let millis =
+                    digits(fraction, fraction.len())? * 10u32.pow(3 - fraction.len() as u32);
+                (digits(whole, 2)?, millis)
+            }
+            None => (digits(seconds, 2)?, 0),
+        },
+        None => (0, 0),
     };
-    if hour > 23 || minute > 59 || second.is_some_and(|second| second > 59) {
+    if hour > 23 || minute > 59 || second > 59 {
         return None;
     }
     let (clock, half) = match hour {
@@ -2228,10 +2280,15 @@ fn shown_time(value: &str) -> Option<String> {
         12 => (12, "PM"),
         _ => (hour - 12, "PM"),
     };
-    Some(match second {
-        Some(second) => format!("{clock:02}:{minute:02}:{second:02} {half}"),
-        None => format!("{clock:02}:{minute:02} {half}"),
-    })
+    let (show_seconds, show_millis) = time_precision(element);
+    let mut text = format!("{clock:02}:{minute:02}");
+    if show_seconds || second != 0 || millis != 0 {
+        text.push_str(&format!(":{second:02}"));
+    }
+    if show_millis || millis != 0 {
+        text.push_str(&format!(".{millis:03}"));
+    }
+    Some(format!("{text} {half}"))
 }
 
 /// The type of an `<input>` that prints nothing and becomes no field, for a diagnostic.
@@ -2302,8 +2359,10 @@ pub(crate) fn unescape(text: &str) -> String {
         } else {
             out.extend(u32::from_str_radix(&hex, 16).ok().and_then(char::from_u32));
 
-            if characters.peek() == Some(&' ') {
-                characters.next();
+            if characters.next_if_eq(&'\r').is_some() {
+                characters.next_if_eq(&'\n');
+            } else {
+                characters.next_if(|ch| matches!(ch, ' ' | '\n' | '\t' | '\x0c'));
             }
         }
     }
@@ -2358,6 +2417,7 @@ impl Generated {
 pub(crate) fn generated_content(
     value: &str,
     element: &Element,
+    smart_pagination: bool,
     diagnostics: &mut Diagnostics,
     mut counter: impl FnMut(&str) -> Option<String>,
 ) -> Option<Generated> {
@@ -2370,7 +2430,14 @@ pub(crate) fn generated_content(
     }
     let mut parts = Vec::new();
     for token in paged::tokens(value) {
-        if let Some(text) = counter(token) {
+        // Body pseudo-elements resolve before pagination in Chromium. Page
+        // margin boxes have their own counter resolver and keep real numbers.
+        if !smart_pagination
+            && let Some(args) = paged::function(token, "counter")
+            && matches!(args.trim(), "page" | "pages")
+        {
+            parts.push(GeneratedPart::Text("0".into()));
+        } else if let Some(text) = counter(token) {
             parts.push(GeneratedPart::Text(text));
         } else if let Some((id, text, style)) = paged::target(token, element) {
             parts.push(GeneratedPart::Target(id, text, style));
@@ -2925,9 +2992,7 @@ impl<'a> Context<'a> {
                         run.extend(self.positioned_control(child));
                         continue;
                     }
-                    if field_kind(&self.elements[child]).is_some()
-                        || self.elements[child].is_chart()
-                    {
+                    if self.control_kind(child).is_some() || self.elements[child].is_chart() {
                         self.flush_block_run(index, &mut run, &mut output, &mut pending_break);
                         if let Some((mut field, break_after)) = self.block(child) {
                             pending_break.set(&mut field);
@@ -3315,10 +3380,33 @@ impl<'a> Context<'a> {
         Some(block)
     }
 
+    /// These print-only controls participate in line layout in both form modes.
+    fn control_kind(&self, index: usize) -> Option<&'static str> {
+        let element = &self.elements[index];
+        if !self.smart_pagination {
+            if element.name == "input" {
+                let kind = element.attribute("type").unwrap_or_default();
+                if kind.eq_ignore_ascii_case("password") {
+                    return Some("password");
+                }
+                if kind.eq_ignore_ascii_case("reset") {
+                    return Some("reset");
+                }
+            }
+            // A button with rich content still needs its child boxes.
+            if element.name == "button"
+                && element.children.iter().all(|c| matches!(c, Child::Text(_)))
+            {
+                return Some("button");
+            }
+        }
+        field_kind(element)
+    }
+
     /// Whether an element is a control that sits in a line of text, as an inline box does: beside
     /// the text and the other controls, wrapping as the line does, as in Chromium.
     fn is_line_control(&self, index: usize) -> bool {
-        field_kind(&self.elements[index]).is_some()
+        self.control_kind(index).is_some()
             && is_in_flow(self.style_of(index))
             && matches!(self.style_of(index).display(), "inline" | "inline-block")
             && self.style_of(index).get("visibility") != Some("hidden")
@@ -3355,7 +3443,7 @@ impl<'a> Context<'a> {
     /// Whether an element is a control out of the flow, which does not part the line it is
     /// written in.
     fn is_positioned_control(&self, index: usize) -> bool {
-        field_kind(&self.elements[index]).is_some()
+        self.control_kind(index).is_some()
             && !is_in_flow(self.style_of(index))
             && self.style_of(index).display() != "none"
     }
@@ -3424,7 +3512,7 @@ impl<'a> Context<'a> {
                 let display = self.style_of(*child).display();
 
                 (is_block(display) && display != "inline-block")
-                    || (field_kind(&self.elements[*child]).is_some()
+                    || (self.control_kind(*child).is_some()
                         && display != "none"
                         && !self.is_line_control(*child)
                         && !self.is_positioned_control(*child))
@@ -3500,7 +3588,7 @@ impl<'a> Context<'a> {
         let computed = &self.computed[index];
         let places_children = self.places_children(index);
         if (computed.display() != "inline-block" && !places_children)
-            || field_kind(&self.elements[index]).is_some()
+            || self.control_kind(index).is_some()
             || self.elements[index].is_image()
             || self.elements[index].is_chart()
         {
@@ -4494,7 +4582,19 @@ impl<'a> Context<'a> {
                 .map(|option| arial_width(&element_text(self.elements, *option), 13.333))
                 .fold(0.0_f32, f32::max)
         };
+        let caption = match kind {
+            "reset" => Some(attr("value").unwrap_or("Reset").to_owned()),
+            "button" => Some(
+                element_text(self.elements, index).split_whitespace().collect::<Vec<_>>().join(" "),
+            ),
+            _ => None,
+        };
         let (width, height) = match kind {
+            "password" => (pixels(8 * count("size", 20) + 25), pixels(21)),
+            "reset" | "button" => {
+                let text = caption.as_deref().unwrap_or_default();
+                (f64::from(arial_width(text, computed.font_size) + 12.0), pixels(21))
+            }
             "checkbox" | "radio" => (pixels(13), pixels(13)),
             // A text area has room for its scroll bar, 15 px.
             "multiline" => (pixels(8 * count("cols", 20) + 22), pixels(15 * count("rows", 2) + 6)),
@@ -4560,7 +4660,8 @@ impl<'a> Context<'a> {
         // whose lines are 15 px with the baseline 12 px down; a list's options are 17 px.
         let line = |height: f64, left: f64, top: f64| json!({ "lineHeight": height, "baseline": 9, "paddingLeft": left, "paddingTop": top });
         let mut look = match kind {
-            "text" => Some(line(11.25, 3.0, 2.25)),
+            "text" | "password" => Some(line(11.25, 3.0, 2.25)),
+            "button" | "reset" => Some(line(11.25, 0.75, 2.25)),
             "dropdown" => Some(line(11.25, 3.75, 0.75)),
             "listbox" => Some(line(12.75, 2.25, 0.75)),
             "multiline" => {
@@ -4612,6 +4713,14 @@ impl<'a> Context<'a> {
         if let Some(look) = look {
             properties.insert("appearance".into(), look);
         }
+        if let Some(caption) = caption {
+            properties.insert("style".into(), Value::Object(style));
+            properties.insert("kind".into(), json!("text"));
+            properties.insert("value".into(), json!(caption));
+            return crate::controls::printed(properties);
+        }
+        let password = kind == "password";
+        let kind = if password { "text" } else { kind };
         properties.insert("name".into(), Value::from(name));
         properties.insert("label".into(), Value::from(label));
         properties.insert("kind".into(), Value::from(kind));
@@ -4629,11 +4738,11 @@ impl<'a> Context<'a> {
         match kind {
             "text" => {
                 let control = attr("type").unwrap_or("text").to_ascii_lowercase();
-                let value = shown_value(&control, attr("value").unwrap_or(""));
+                let value = shown_value(element, &control, attr("value").unwrap_or(""));
                 // An empty control shows what Chromium prints for it: a date or time control
                 // its mask, in the text colour, and any other its placeholder, in grey.
                 if value.is_empty() {
-                    if let Some(mask) = empty_mask(&control) {
+                    if let Some(mask) = empty_mask(element, &control) {
                         properties.insert("placeholder".into(), json!(mask));
                         properties.insert("placeholderColor".into(), json!([0, 0, 0]));
                     } else if let Some(placeholder) = placeholder(
@@ -4709,7 +4818,7 @@ impl<'a> Context<'a> {
             }
             _ => {}
         }
-        if self.static_forms {
+        if self.static_forms || password {
             crate::controls::printed(properties)
         } else {
             node("field", properties, Vec::new())
@@ -4931,12 +5040,12 @@ impl<'a> Context<'a> {
         if display != "none" {
             columns::report_page_breaks(style, self.place(index), self.diagnostics);
         }
-        if let Some(kind) = field_kind(&self.elements[index]) {
+        if let Some(kind) = self.control_kind(index) {
             if style.get("visibility") == Some("hidden") || display == "none" {
                 return None;
             }
             let mut value = self.form_field(index, kind);
-            if !self.static_forms {
+            if value["type"] == "field" {
                 self.field_names.register(&mut value, self.diagnostics);
             }
             if self.place(index).inside {
@@ -5586,7 +5695,8 @@ impl<'a> Context<'a> {
         let mut children = Vec::new();
 
         if let Some(marker) = marker.filter(|marker| !marker.is_empty()) {
-            if computed.get("list-style-position") == Some("inside") {
+            let inside = computed.get("list-style-position") == Some("inside");
+            if inside && (!shape || self.smart_pagination) {
                 let text = if content.is_some() { marker } else { format!("{marker} ") };
                 let marker = node("text", with_style(marker_style), vec![Value::String(text)]);
                 // A paragraph can compile to a single text node too. Only
@@ -5641,13 +5751,50 @@ impl<'a> Context<'a> {
                     // As browsers do, a bullet is a shape about a third of an em across, centred on
                     // the x-height of the first line, seven tenths of an em before the content.
                     let line = line_height(&computed);
-                    let diameter = round(size * 0.32);
+                    let diameter = if inside {
+                        // Blink snaps the diameter to whole CSS pixels.
+                        (size / 0.75 / 3.0).floor().max(1.0) * 0.75
+                    } else {
+                        round(size * 0.32)
+                    };
                     let color = marker_computed.get("color").unwrap_or("#000000").to_owned();
 
-                    label.insert(start.into(), json!(round(-(size * 0.7) - diameter)));
+                    let offset = if inside {
+                        // Shape markers occupy space only on the first line. Drawing
+                        // them as geometry keeps bullets out of the extracted text.
+                        if let Some(first) =
+                            body.first_mut().filter(|first| first["type"] == "text")
+                        {
+                            set_style(
+                                first,
+                                Map::from_iter([(
+                                    "textIndent".into(),
+                                    json!(round(diameter + size + 0.75)),
+                                )]),
+                            );
+                        } else {
+                            body.insert(
+                                0,
+                                node(
+                                    "view",
+                                    with_style(Map::from_iter([(
+                                        "height".into(),
+                                        json!(round(line)),
+                                    )])),
+                                    Vec::new(),
+                                ),
+                            );
+                        }
+                        0.0
+                    } else {
+                        -(size * 0.7) - diameter
+                    };
+                    label.insert(start.into(), json!(round(offset)));
                     label.insert(
                         "top".into(),
-                        json!(round(line / 2.0 + size * 0.09 - diameter / 2.0)),
+                        json!(round(
+                            (line - diameter) / 2.0 + if inside { 0.0 } else { size * 0.09 }
+                        )),
                     );
                     label.insert("width".into(), json!(diameter));
                     label.insert("height".into(), json!(diameter));

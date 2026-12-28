@@ -24,7 +24,8 @@ if (editor) {
   assert.ok(gunzipSync(readFileSync(resolve(pkg, "editor.wasm.pjz"))).equals(readFileSync(editor)));
 }
 const fonts = readdirSync(resolve(assets, "fonts")).filter(f => f.endsWith(".ttf"));
-assert.equal(fonts.length, 19);
+assert.equal(fonts.length, 20);
+assert.ok(fonts.includes("Transport.ttf"));
 const dictionaries = JSON.parse(readFileSync(resolve(assets, "patterns.json")));
 const packed = files.includes("engine.wasm.pjz");
 const split = files.includes("extension.wasm.pjz");

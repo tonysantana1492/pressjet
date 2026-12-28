@@ -1031,6 +1031,11 @@ impl Node {
                 label.style.inset[side] = Some(Length::Points(-needed));
             }
             if let Length::Points(padding) = &mut self.style.padding[side] {
+                // A flush list in Chromium may place the entire marker outside
+                // the print area. Its actual position is known only after layout.
+                if self.style.chromium_pagination && side == LEFT && *padding == 0.0 {
+                    continue;
+                }
                 *padding = padding.max(needed - page_gutter[side]);
             }
         }

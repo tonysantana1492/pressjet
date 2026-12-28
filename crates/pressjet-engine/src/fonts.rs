@@ -192,6 +192,7 @@ pub struct Family(u16);
 impl Family {
     pub const HELVETICA: Family = Family(0);
     const SYMBOLS: Family = Family(4);
+    const TRANSPORT: Family = Family(5);
 
     /// The first family of a CSS-style list (`"Brand, Archivo, sans-serif"`) the catalog of the
     /// current document has, matched without regard to case.
@@ -569,7 +570,8 @@ struct Source {
 
 /// The embedded family names, in the order of [`Family`] indices. Names match without regard
 /// to case.
-const BUILT_IN_FAMILIES: [&str; 5] = ["Helvetica", "Times-Roman", "Courier", "Archivo", "Symbols"];
+const BUILT_IN_FAMILIES: [&str; 6] =
+    ["Helvetica", "Times-Roman", "Courier", "Archivo", "Symbols", "PressJet Transport"];
 const TIMES: Family = Family(1);
 const COURIER: Family = Family(2);
 const ARCHIVO: Family = Family(3);
@@ -593,7 +595,7 @@ const SANS: Option<(f32, f32)> = Some((900.0, -200.0));
 const MONO: Option<(f32, f32)> = Some((900.0, -230.0));
 const SERIF: Option<(f32, f32)> = Some((900.0, -220.0));
 
-const BUILT_IN_FACES: usize = 19;
+const BUILT_IN_FACES: usize = 20;
 
 /// A static, not a constant, so every face reads the one copy of each file in the program.
 static SOURCES: [Source; BUILT_IN_FACES] = [
@@ -617,6 +619,7 @@ static SOURCES: [Source; BUILT_IN_FACES] = [
     source!(COURIER, 700.0, true, "LiberationMono-BoldItalic.ttf", MONO),
     source!(TIMES, 400.0, true, "LiberationSerif-Italic.ttf", SERIF),
     source!(TIMES, 700.0, true, "LiberationSerif-BoldItalic.ttf", SERIF),
+    source!(Family::TRANSPORT, 400.0, false, "Transport.ttf", SANS),
 ];
 
 /// An index into the faces of a document's catalog.
@@ -625,8 +628,9 @@ pub type FaceId = usize;
 /// The regular and bold faces the flow drawing uses.
 pub const ARCHIVO_REGULAR: FaceId = 0;
 pub const ARCHIVO_SEMIBOLD: FaceId = 1;
-/// DejaVu Sans, the last face tried for a character.
+/// DejaVu Sans, followed by the color face for Transport and Map Symbols.
 const SYMBOLS_FACE: FaceId = 8;
+const TRANSPORT_FACE: FaceId = 19;
 
 /// The faces one document renders with: the embedded ones, by their index in [`SOURCES`], then
 /// the installed faces and the document's own.
@@ -987,7 +991,7 @@ impl Fonts {
     }
 
     /// The face that draws `character` for text set in `face`: that face when it has the glyph,
-    /// or else Helvetica's face of the same weight and style, then the symbol face. `None` when
+    /// or else Helvetica's face of the same weight and style, then the symbol faces. `None` when
     /// no face can draw it.
     pub fn face_for(&self, face: FaceId, character: char) -> Option<FaceId> {
         if self.loaded(face).covers(character) {
@@ -997,7 +1001,15 @@ impl Fonts {
         let (_, weight, italic) = self.style(face);
         let (sans, _) = self.resolve(Family::HELVETICA, weight, italic);
 
-        [sans, SYMBOLS_FACE].into_iter().find(|candidate| self.loaded(*candidate).covers(character))
+        [sans, SYMBOLS_FACE]
+            .into_iter()
+            .find(|candidate| self.loaded(*candidate).covers(character))
+            .or_else(|| {
+                // Avoid loading another font for unrelated missing characters.
+                (matches!(character, '\u{1f680}'..='\u{1f6ff}')
+                    && self.loaded(TRANSPORT_FACE).covers(character))
+                .then_some(TRANSPORT_FACE)
+            })
     }
 
     /// The weight the face was registered with.
