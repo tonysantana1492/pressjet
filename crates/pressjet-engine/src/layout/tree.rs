@@ -1084,6 +1084,22 @@ impl Node {
             && self.style.text_overflow == Some(super::style::TextOverflow::Clip)
     }
 
+    /// Controls clip at their own edges. Ordinary nowrap text may overflow its
+    /// box, but a browser print job cuts it at the page after shrink-to-fit.
+    pub(super) fn line_clip(&self, x: f32, page: Option<(f32, f32)>) -> Option<(f32, f32)> {
+        if self.clips_line() {
+            Some((x, x + super::engine::text_width(self)))
+        } else if self.style.chromium_pagination
+            && self.style.no_wrap == Some(true)
+            && !self.page_margin
+            && !self.clips_rows()
+        {
+            page
+        } else {
+            None
+        }
+    }
+
     /// A fixed-height, non-fragmenting print control with an explicit clip.
     /// Regular maxLines text retains its usual line clamping semantics.
     pub(super) fn clips_rows(&self) -> bool {

@@ -2819,7 +2819,14 @@ impl<'a> Context<'a> {
             return Break::None;
         }
         if !place.inside {
-            return if is_forced_break(style.get(side)) { Break::Next } else { Break::None };
+            let value = style.get(side);
+            return if is_forced_break(value)
+                || (!self.smart_pagination && matches!(value, Some("recto" | "verso")))
+            {
+                Break::Next
+            } else {
+                Break::None
+            };
         }
         Break::inside(style, side, place)
     }
@@ -5408,7 +5415,9 @@ impl<'a> Context<'a> {
                     value = node("view", with_style(block), vec![value]);
                 }
                 forced.set(&mut value);
-                if value["type"] != "field" {
+                // Chromium treats side requests as ordinary forced page breaks.
+                // Only smart pagination inserts a blank facing page.
+                if self.smart_pagination && value["type"] != "field" {
                     set_property(&mut value, "breakSide", json!(right));
                 }
             }

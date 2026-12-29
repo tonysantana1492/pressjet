@@ -165,7 +165,10 @@ The server admits up to one in-flight binary upload or render per worker.
   limits.
 - **Wide content.** As in Chromium, content wider than the page, such as a table that a long
   URL widens or a `body` with a `width` past the page's, shrinks the whole document to fit, by
-  one scale no smaller than two thirds; the page size, margins and `@page` margin boxes stay as they are.
+  one scale no smaller than two thirds. The page size, margins and `@page` margin boxes stay as they are.
+  In Chromium pagination, a `white-space: nowrap` line can extend beyond its element.
+  If it still exceeds the printable area after scaling, only glyphs intersecting
+  that area are printed. The check still reports boxes outside the sheet.
 - **`calc()`, `min()`, `max()` and `clamp()`.** They are worked out in widths, heights and their
   limits, margins, padding, border widths, the offsets of positioned boxes, `flex-basis`, `gap`,
   `font-size`, `line-height`, `letter-spacing`, `word-spacing` and `text-indent`: numbers, lengths
@@ -276,7 +279,7 @@ The server admits up to one in-flight binary upload or render per worker.
   The engine also supports running elements (`position: running(name)` placed by `content: element(name)`);
   `::before` and `::after` content with strings, `attr()` and the page counters; `break-before`,
   `break-after` and `break-inside` (and the `page-break-*` names). Print queries support
-  `width`, `height`, `color` (8 bits per channel) and `resolution` (300 dpi),
+  `width`, `height`, `aspect-ratio` (width over height), `color` (8 bits per channel) and `resolution` (300 dpi),
   including their `min-`, `max-` and range forms such as `(400px < width <= 900px)`.
   They also support `orientation` and `prefers-color-scheme` (light). Conditions use
   the requested paper size (Letter by default), before CSS page overrides.
@@ -487,9 +490,10 @@ rule can set the named section's size, margins and margin boxes independently.
 Combine names with `:first`, `:left`, `:right` and `:blank`. Page selectors may
 change geometry when the printable width stays the same. In Chromium pagination,
 the printable width may also change between pages. A paragraph that crosses
-the break reflows its remaining text at the new width. `break-before: left`
-and `break-before: right` insert a
-blank page when needed, and `:blank` styles that page.
+the break reflows its remaining text at the new width. Chromium pagination
+treats `left`, `right`, `recto` and `verso` as forced page breaks without
+inserting a blank page. In smart pagination, `break-before` with a requested
+side inserts a blank page when needed, and `:blank` styles that page.
 
 For section numbering, set `counter-reset: page` with its initial number in the
 named `@page` rule. Use `counter(page, lower-roman)` in front matter and an optional

@@ -902,18 +902,19 @@ fn paint_text(surface: &mut Surface, node: &Node, bounds: Bounds, tags: &mut Tag
     let frame = &node.frame;
     let origin_x = bounds.x + frame.padding[LEFT] + frame.border[LEFT];
     let origin_y = bounds.y + frame.padding[TOP] + frame.border[TOP];
-    let (start_edge, end_edge) = tags.marker_bounds;
+    let (start_edge, end_edge) = tags.content_edges;
     let clip_marker = node.style.chromium_pagination
         && node.role == Some(Role::Label)
         && node.style.absolute
         && (bounds.x < start_edge || bounds.x + bounds.width > end_edge);
-    let clip_line = node.clips_line()
-        && node.lines.iter().any(|line| line.width + line.x > super::engine::text_width(node));
-    let (start_edge, end_edge) = if clip_line {
-        (origin_x, origin_x + super::engine::text_width(node))
-    } else {
-        (start_edge, end_edge)
-    };
+    let limits = node.line_clip(origin_x, tags.cuts.then_some(tags.content_edges));
+    let clip_line = limits.is_some_and(|(start, end)| {
+        node.lines.iter().any(|line| {
+            let left = origin_x + line.x;
+            left < start || left + line.width > end
+        })
+    });
+    let (start_edge, end_edge) = limits.unwrap_or(tags.content_edges);
     let clip_rows = node.clips_rows();
     let bottom = if clip_rows {
         // Snap the border to the same CSS pixel grid as the text baseline.
@@ -931,8 +932,8 @@ fn paint_text(surface: &mut Surface, node: &Node, bounds: Bounds, tags: &mut Tag
         polygon(&[
             (start_edge, 0.),
             (end_edge, 0.),
-            (end_edge, tags.page_height),
-            (start_edge, tags.page_height),
+            (end_edge, tags.page_height.max(tags.content_bottom)),
+            (start_edge, tags.page_height.max(tags.content_bottom)),
         ])
     } else {
         None
@@ -979,7 +980,7 @@ fn paint_text(surface: &mut Surface, node: &Node, bounds: Bounds, tags: &mut Tag
         // The last line kept of a text cut short stands for the rest of the text as well, so
         // extraction and assistive technology read the text whole.
         let ellipsis = line.ellipsis_text();
-        let actual_text = if clip_rows && baseline >= bottom {
+        let actual_text = if clip_line || (clip_rows && baseline >= bottom) {
             None
         } else if line.clamped {
             shaped.glyphs.get(line.glyphs.start).map(|first| &shaped.text[first.start as usize..])
@@ -1133,10 +1134,20 @@ fn paint_text(surface: &mut Surface, node: &Node, bounds: Bounds, tags: &mut Tag
                         .map_or(shaped.text.len(), |glyph| glyph.start as usize);
 
                     cut..shaped.text.len()
+                } else if clip_line {
+                    // Link labels and ActualText must exclude the clipped tail.
+                    // A right-to-left run emits its clusters in reverse order.
+                    let a = &drawn[0].text_range;
+                    let b = &drawn[drawn.len() - 1].text_range;
+                    a.start.min(b.start)..a.end.max(b.end)
                 } else {
                     slice[0].start as usize..slice[slice.len() - 1].end as usize
                 };
-                let read = if last_kept { shown.start..shaped.text.len() } else { shown.clone() };
+                let read = if last_kept && !clip_line {
+                    shown.start..shaped.text.len()
+                } else {
+                    shown.clone()
+                };
                 let actual = (order.is_some() || last_kept).then(|| &shaped.text[read]);
                 let identifier = surface
                     .start_tagged(ContentTag::Span(SpanTag::empty().with_actual_text(actual)));
@@ -1184,6 +1195,11 @@ fn paint_text(surface: &mut Surface, node: &Node, bounds: Bounds, tags: &mut Tag
                 surface.pop();
             }
 
+            let (link_start, link_end) = if clip_line {
+                (run_start.max(start_edge), pen.min(end_edge))
+            } else {
+                (run_start, pen)
+            };
             let link = if (tags.links_enabled || tagged_runs_needed)
                 && let Some(target) = span
                     .generated
@@ -1192,9 +1208,13 @@ fn paint_text(surface: &mut Surface, node: &Node, bounds: Bounds, tags: &mut Tag
                     .filter(|target| tags.footnote_positions.contains_key(target))
                     .map(LinkTarget::Footnote)
                     .or_else(|| span.href.as_ref().map(|href| LinkTarget::Href(href.clone())))
-                && let Some(rect) =
-                    Rect::from_xywh(run_start, origin_y + line.y, pen - run_start, line.height)
-                        .and_then(|rect| rect.transform(surface.cur_transform()))
+                && let Some(rect) = Rect::from_xywh(
+                    link_start,
+                    origin_y + line.y,
+                    link_end - link_start,
+                    line.height,
+                )
+                .and_then(|rect| rect.transform(surface.cur_transform()))
             {
                 Some((rect, target))
             } else {
@@ -1519,7 +1539,8 @@ pub struct Tags {
     /// The top of the content box of the page being painted, which whole-pixel baselines are
     /// counted from.
     content_top: f32,
-    marker_bounds: (f32, f32),
+    content_edges: (f32, f32),
+    cuts: bool,
     content_bottom: f32,
     /// The glyphs of the text run being painted, kept to reuse its allocation.
     glyphs: Vec<KrillaGlyph>,
@@ -1766,7 +1787,7 @@ fn paint_node(
         && matches!(node.style.inset[TOP], Some(Length::Points(offset)) if offset < 0.0)
         && (bounds.y < tags.content_top || bounds.y + bounds.height > tags.content_bottom)
     {
-        let (left, right) = tags.marker_bounds;
+        let (left, right) = tags.content_edges;
         let (top, bottom) = (tags.content_top, tags.content_bottom);
         polygon(&[(left, top), (right, top), (right, bottom), (left, bottom)])
     } else {
@@ -2196,7 +2217,8 @@ pub fn write(
         footnote_positions: footnote_positions(pages),
         page_content: None,
         content_top: 0.0,
-        marker_bounds: (0., 0.),
+        content_edges: (0., 0.),
+        cuts: false,
         content_bottom: 0.,
         glyphs: Vec::new(),
         shadows: ShadowCache::default(),
@@ -2215,9 +2237,8 @@ pub fn write(
         tags.page_index = index;
         tags.page_height = page.height;
         tags.content_top = page.content_origin().1;
-        let start = page.content_origin().0;
-        let end = page.width - page.node.frame.padding[RIGHT] - page.node.frame.border[RIGHT];
-        tags.marker_bounds = (start, start + (end - start) / page.scale);
+        tags.content_edges = page.content_edges();
+        tags.cuts = page.cuts;
         let bottom = page.height - page.node.frame.padding[BOTTOM] - page.node.frame.border[BOTTOM];
         tags.content_bottom = tags.content_top + (bottom - tags.content_top) / page.scale;
         tags.page_content =
