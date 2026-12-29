@@ -3085,13 +3085,25 @@ mod chromium_parity {
              body {{ font: 10pt/1.5 Archivo }} .chapter {{ break-before: right }}</style>
              <p>Front matter.</p><section class='chapter'><h1>Chapter</h1>{paragraphs}</section>"
         );
-        let pages = pages(&html);
+        let browser = pages(&html);
+        assert!(browser.len() >= 3, "{browser:#?}");
+        assert!(browser[1].iter().any(|line| line.contains("Chapter")), "{browser:#?}");
+        assert!(browser.iter().all(|page| !page.is_empty()), "{browser:#?}");
+        assert!(!browser.iter().flatten().any(|line| line.contains("Blank")), "{browser:#?}");
 
-        // Front matter on page 1, a blank page 2, then the chapter on pages 3 and following.
-        assert!(pages.len() >= 4, "{pages:#?}");
-        assert!(pages[1].iter().any(|line| line.contains("Blank")), "{pages:#?}");
-        for page in &pages[2..] {
-            assert!(!page.iter().any(|line| line.contains("Blank")), "{pages:#?}");
+        // Smart pagination keeps the facing page and styles it with :blank.
+        let request = json!({ "version": 1, "html": html, "pagination": "smart" });
+        let compiled =
+            pressjet_html::compile(request.as_object().unwrap(), &crate::font_families())
+                .expect("compiled");
+        let smart =
+            super::page_lines(compiled.body.get("layout"), compiled.body.get("fonts"), &LIMITS)
+                .expect("pages");
+        assert!(smart.len() >= 4, "{smart:#?}");
+        assert!(smart[1].iter().any(|line| line.contains("Blank")), "{smart:#?}");
+        assert!(smart[2].iter().any(|line| line.contains("Chapter")), "{smart:#?}");
+        for page in &smart[2..] {
+            assert!(!page.iter().any(|line| line.contains("Blank")), "{smart:#?}");
         }
     }
 

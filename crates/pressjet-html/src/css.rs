@@ -778,6 +778,7 @@ fn media_axis(axis: &str, paper: (f32, f32)) -> Option<f32> {
     match axis {
         "width" => Some(paper.0),
         "height" => Some(paper.1),
+        "aspect-ratio" => Some(paper.0 / paper.1),
         "resolution" => Some(300.),
         "color" => Some(8.),
         _ => None,
@@ -793,6 +794,15 @@ fn media_limit(axis: &str, value: &str) -> Option<f32> {
             number.parse::<f32>().ok()? * scale
         }
         "color" => value.parse::<u32>().ok()? as f32,
+        "aspect-ratio" => {
+            // A media ratio takes nonnegative numbers, never the sizing
+            // property's `auto`. A positive number over zero is infinite.
+            let number =
+                |s: &str| s.trim().parse::<f32>().ok().filter(|v| v.is_finite() && *v >= 0.);
+            let (w, h) = value.split_once('/').unwrap_or((value, "1"));
+            let ratio = number(w)? / number(h)?;
+            return (!ratio.is_nan()).then_some(ratio);
+        }
         "width" | "height" => {
             let Length::Points(points) = length(value, 12., 12.)? else { return None };
             points
@@ -802,19 +812,24 @@ fn media_limit(axis: &str, value: &str) -> Option<f32> {
     n.is_finite().then_some(n)
 }
 
+fn media_equal(axis: &str, a: f32, b: f32) -> bool {
+    // A tolerance intended for page dimensions is too wide for a ratio.
+    (a - b).abs() < if axis == "aspect-ratio" { 0.000001 } else { 0.001 }
+}
+
 fn media_range(feature: &str, paper: (f32, f32)) -> Option<bool> {
     fn split(s: &str) -> Option<(&str, &str, &str)> {
         let (left, rest) = s.split_at(s.find(['<', '>', '='])?);
         let (op, right) = rest.split_at(if rest.as_bytes().get(1) == Some(&b'=') { 2 } else { 1 });
         Some((left.trim(), op, right.trim()))
     }
-    fn compare(a: f32, op: &str, b: f32) -> Option<bool> {
+    fn compare(axis: &str, a: f32, op: &str, b: f32) -> Option<bool> {
         Some(match op {
             "<" => a < b,
             ">" => a > b,
             "<=" => a <= b,
             ">=" => a >= b,
-            "=" => (a - b).abs() < 0.001,
+            "=" => media_equal(axis, a, b),
             _ => return None,
         })
     }
@@ -825,14 +840,14 @@ fn media_range(feature: &str, paper: (f32, f32)) -> Option<bool> {
         }
         let actual = media_axis(axis, paper)?;
         return Some(
-            compare(media_limit(axis, left)?, op, actual)?
-                & compare(actual, second, media_limit(axis, end)?)?,
+            compare(axis, media_limit(axis, left)?, op, actual)?
+                & compare(axis, actual, second, media_limit(axis, end)?)?,
         );
     }
     if let Some(actual) = media_axis(left, paper) {
-        compare(actual, op, media_limit(left, right)?)
+        compare(left, actual, op, media_limit(left, right)?)
     } else {
-        compare(media_limit(right, left)?, op, media_axis(right, paper)?)
+        compare(right, media_limit(right, left)?, op, media_axis(right, paper)?)
     }
 }
 
@@ -858,7 +873,14 @@ fn media_feature(feature: &str, (width, height): (f32, f32)) -> Option<bool> {
             _ => None,
         };
     }
-    let (comparison, axis) = name.trim().split_once('-').unwrap_or(("equal", name.trim()));
+    let name = name.trim();
+    let (comparison, axis) = if let Some(axis) = name.strip_prefix("min-") {
+        ("min", axis)
+    } else if let Some(axis) = name.strip_prefix("max-") {
+        ("max", axis)
+    } else {
+        ("equal", name)
+    };
     if axis == "orientation" && comparison == "equal" {
         return match value {
             "portrait" => Some(width <= height),
@@ -871,7 +893,7 @@ fn media_feature(feature: &str, (width, height): (f32, f32)) -> Option<bool> {
     match comparison {
         "min" => Some(actual >= limit),
         "max" => Some(actual <= limit),
-        "equal" => Some((actual - limit).abs() < 0.001),
+        "equal" => Some(media_equal(axis, actual, limit)),
         _ => None,
     }
 }
@@ -2126,6 +2148,33 @@ pub fn inline(
 #[cfg(test)]
 mod tests {
     use super::resolve_viewport;
+
+    #[test]
+    fn print_ratios_use_the_requested_sheet() {
+        let matches = |q| super::media_query(q, (612., 792.));
+        for query in [
+            "(aspect-ratio: 34/44)",
+            "(min-aspect-ratio: 0)",
+            "(max-aspect-ratio: 1/0)",
+            "(1/2 < aspect-ratio <= 17/22)",
+            "(17/22 = aspect-ratio)",
+        ] {
+            assert_eq!(matches(query), Some(true), "{query}");
+        }
+        for query in ["(aspect-ratio: 0.773)", "(aspect-ratio > 17/22)", "(max-aspect-ratio: 3/4)"]
+        {
+            assert_eq!(matches(query), Some(false), "{query}");
+        }
+        for query in [
+            "(aspect-ratio: auto)",
+            "(aspect-ratio: 0/0)",
+            "(aspect-ratio: 1/-2)",
+            "(aspect-ratio: 1/2/3)",
+            "(aspect-ratio: 1px)",
+        ] {
+            assert_eq!(matches(query), None, "{query}");
+        }
+    }
 
     #[test]
     fn repeated_inline_styles_share_storage_but_pay_each_charge() {

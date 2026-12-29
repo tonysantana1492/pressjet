@@ -34,6 +34,10 @@ All notable changes are listed here. The format follows
 
 ### Fixed
 
+- Evaluate print media queries for `aspect-ratio` against the requested paper.
+  In Chromium pagination, honor side breaks without extra blank pages and
+  clip long nowrap lines at the printable edge after scaling.
+
 - Keep zero-size text out of PDF glyph coordinates. Preserve mandatory breaks
   in preformatted text and split rows sized by their cells across printed pages.
 - Keep option identity, nonbreaking spaces, empty group headings and the visible

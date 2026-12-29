@@ -3256,6 +3256,13 @@ impl LaidPage {
         (frame.padding[LEFT] + frame.border[LEFT], frame.padding[TOP] + frame.border[TOP])
     }
 
+    /// Printable horizontal edges in layout coordinates, before print scaling.
+    pub(super) fn content_edges(&self) -> (f32, f32) {
+        let start = self.content_origin().0;
+        let end = self.width - self.node.frame.padding[RIGHT] - self.node.frame.border[RIGHT];
+        (start, start + (end - start) / self.scale)
+    }
+
     /// Where a point laid out on the page is drawn.
     pub fn map(&self, x: f32, y: f32) -> (f32, f32) {
         let (left, top) = self.content_origin();

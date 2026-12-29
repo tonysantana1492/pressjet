@@ -846,7 +846,7 @@ fn opaque(node: &Node) -> bool {
 }
 
 /// The box of a node on its page, and for text the reach of its lines when they pass that box.
-fn ink(node: &Node, x: f32, y: f32) -> Rect {
+fn ink(node: &Node, x: f32, y: f32, page: Option<(f32, f32)>) -> Rect {
     let frame = &node.frame;
     let mut rect = Rect { left: x, top: y, right: x + frame.width, bottom: y + frame.height };
 
@@ -854,10 +854,11 @@ fn ink(node: &Node, x: f32, y: f32) -> Rect {
         let origin_x = x + frame.padding[LEFT] + frame.border[LEFT];
         let origin_y = y + frame.padding[TOP] + frame.border[TOP];
 
+        // Clip only line ink. The frame itself and vertical overflow are
+        // still checked, even when the text is intentionally cut at a margin.
+        let edge = node.line_clip(origin_x, page).map_or(f32::INFINITY, |(_, right)| right);
         for line in node.lines.iter() {
-            if !node.clips_line() {
-                rect.right = rect.right.max(origin_x + line.x + line.width);
-            }
+            rect.right = rect.right.max((origin_x + line.x + line.width).min(edge));
             if !node.clips_rows() {
                 rect.bottom = rect.bottom.max(origin_y + line.y + line.height);
             }
@@ -914,6 +915,7 @@ struct Inspector<'a> {
     read: HashSet<u32>,
     page: usize,
     sheet: Rect,
+    print_edges: Option<(f32, f32)>,
     /// The transforms of the ancestors of the node being visited, composed.
     matrix: [f32; 6],
     /// Barcodes and everything else that puts ink on the page being visited, by node id.
@@ -1384,7 +1386,7 @@ impl Inspector<'_> {
 
         self.table_row_columns(node);
         self.has_fills |= opaque(node);
-        let mut rect = ink(node, x, y).mapped(self.matrix);
+        let mut rect = ink(node, x, y, self.print_edges).mapped(self.matrix);
         // Outside list labels are clipped horizontally at paint time. Report
         // the visible box, while retaining the normal vertical overflow checks.
         if node.style.chromium_pagination
@@ -1510,20 +1512,20 @@ impl Inspector<'_> {
                     y + frame.padding[TOP] + frame.border[TOP],
                 );
 
+                let (start, end) = node
+                    .line_clip(left, self.print_edges)
+                    .unwrap_or((f32::NEG_INFINITY, f32::INFINITY));
                 for line in node.lines.iter().filter(|line| line.width > 0.0) {
                     let line_box = Rect {
-                        left: left + line.x,
+                        left: (left + line.x).max(start),
                         top: top + line.y,
-                        right: left
-                            + if node.clips_line() {
-                                super::engine::text_width(node).min(line.x + line.width)
-                            } else {
-                                line.x + line.width
-                            },
+                        right: (left + line.x + line.width).min(end),
                         bottom: top + line.y + line.height,
                     };
 
-                    self.marks.push((line_box.mapped(self.matrix), node.id));
+                    if line_box.right > line_box.left {
+                        self.marks.push((line_box.mapped(self.matrix), node.id));
+                    }
                 }
             }
             Kind::Image => {
@@ -1615,16 +1617,15 @@ impl Inspector<'_> {
             let top = y + node.frame.padding[TOP] + node.frame.border[TOP];
             let shaped = node.text.as_ref().unwrap().shaped();
             let mut covered = 0;
+            let (start_edge, end_edge) = node
+                .line_clip(left, self.print_edges)
+                .unwrap_or((f32::NEG_INFINITY, f32::INFINITY));
             for line in node.lines.iter() {
                 let mut pen = left + line.x;
                 let rect = Rect {
-                    left: pen,
+                    left: pen.max(start_edge),
                     top: top + line.y,
-                    right: if node.clips_line() {
-                        (pen + line.width).min(left + super::engine::text_width(node))
-                    } else {
-                        pen + line.width
-                    },
+                    right: (pen + line.width).min(end_edge),
                     bottom: top + line.y + line.height,
                 }
                 .mapped(base);
@@ -1657,6 +1658,8 @@ impl Inspector<'_> {
                                 Rect { left: gx + l, top: gy + t, right: gx + r, bottom: gy + b }
                                     .mapped(base);
                             if r > l
+                                && gx + r > start_edge
+                                && gx + l < end_edge
                                 && b > t
                                 && fills.iter().any(|f| ink.beyond(f).iter().all(|&v| v <= 0.))
                             {
@@ -1803,6 +1806,7 @@ fn inspect(
         source,
         read: HashSet::new(),
         page: 0,
+        print_edges: None,
         sheet: Rect { left: 0.0, top: 0.0, right: 0.0, bottom: 0.0 },
         matrix: IDENTITY,
         barcodes: Vec::new(),
@@ -1830,6 +1834,7 @@ fn inspect(
         inspector.page = number;
         inspector.sheet = Rect { left: 0.0, top: 0.0, right: page.width, bottom: page.height };
         inspector.page_content = page.content_matrix();
+        inspector.print_edges = page.cuts.then(|| page.content_edges());
         inspector.visit(&page.node, (0.0, 0.0), None, [false; 4], false);
         std::mem::swap(&mut inspector.previous_rows, &mut inspector.current_rows);
         inspector.current_rows.clear();

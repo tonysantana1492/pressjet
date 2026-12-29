@@ -514,13 +514,6 @@ class PrintParity(unittest.TestCase):
                     body = json.dumps(dict(version=1, html=html, forms=mode,
                                            pagination="chromium")).encode()
                     info = json.loads(self.post("check", body))
-                    codes = {item["code"] for item in info["diagnostics"]}
-                    # Four intentionally over-wide, unbreakable lines must
-                    # still fail layout validation. Never drop their diagnostic.
-                    if case.startswith(("ws-nowrap-6-", "ws-nowrap-12-")):
-                        self.assertFalse(info["ok"])
-                        self.assertIn("outside_page", codes)
-                        continue
                     self.assertTrue(info["ok"], info["diagnostics"])
                     pdf = self.post("html", body)
                     actual = printed_pages(pdf)
@@ -529,20 +522,71 @@ class PrintParity(unittest.TestCase):
                         self.assertFalse(doc.is_repaired)
                         for page in doc:
                             self.assertNotIn(b"NaN", page.read_contents())
-                    # The documented facing-page policy and an unsupported
-                    # media feature differ from Chrome. Assert both contracts.
-                    if case == "break-4":
-                        self.assertEqual(actual, [expected[0], [], expected[1]])
-                    elif case == "media-13":
-                        self.assertIn("ignored_css", codes)
-                        self.assertEqual(actual, [["Anchor"]])
-                        self.assertEqual(expected, [["Anchor", "Matched"]])
-                    else:
-                        self.assertEqual(actual, expected)
+                    self.assertEqual(actual, expected)
                     if mode == "fillable" and case.startswith(("ta-", "tacss-")):
                         field = PdfReader(BytesIO(pdf)).get_fields()["t"]
                         self.assertEqual(field.get("/V", "").replace("\r", "\n"),
                                          self.page.locator("textarea").input_value())
+
+    def test_print_aspect_ratio(self):
+        for query in ["(aspect-ratio)", "(aspect-ratio: 17 / 22)", "(aspect-ratio: 0.773)",
+                      "(min-aspect-ratio: 3/4)", "(max-aspect-ratio: 2/3)",
+                      "(aspect-ratio >= 17/22)", "(17/22 = aspect-ratio)",
+                      "(1/2 < aspect-ratio < 1)", "(1 >= aspect-ratio > 4/5)"]:
+            with self.subTest(query=query):
+                self.compare('<div>Paper</div><div id=t>Matched</div>',
+                             '@page{size:480pt 300pt}#t{display:none}@media ' + query +
+                             '{#t{display:block}}', forms=True)
+        self.compare('<div>Paper</div><div id=t>Landscape</div>',
+                     '#t{display:none}@media (aspect-ratio:22/17){#t{display:block}}',
+                     options={"landscape": True}, forms=True)
+
+    def test_side_breaks_in_print(self):
+        for side in ("right", "left", "recto", "verso"):
+            for edge in ("before", "after"):
+                with self.subTest(side=side, edge=edge):
+                    # Require a break after both odd and even pages.
+                    selector = "div + div" if edge == "before" else "div"
+                    self.compare("<div>First</div><div>Second</div><div>Third</div>",
+                                 f"{selector}{{break-{edge}:{side}}}", forms=True)
+
+    def test_nowrap_print_edge(self):
+        def check_edge(chrome, actual):
+            for page in (chrome, actual):
+                edge = page.rect.width - 36
+                # The line extends past the narrow element but stops at the
+                # printable edge. The following line shrinks with the page.
+                last = page.get_text("words")[-2]
+                self.assertAlmostEqual(last[2], edge, delta=6)
+                margin = page.get_pixmap(clip=pymupdf.Rect(edge + 1, 0, edge + 35, 100),
+                                         colorspace=pymupdf.csGRAY)
+                self.assertEqual(min(margin.samples), 255)
+            self.near_text("End")(chrome, actual)
+
+        self.compare('<div class=t>' + 'PartA PartB PartC PartD PartE PartF ' * 6 +
+                     '<span>HiddenTail</span></div><div>End</div>',
+                     '@page{size:480pt 300pt}body{line-height:16pt}'
+                     '.t{width:80pt;white-space:nowrap}', forms=True, verify=check_edge)
+
+    def test_nowrap_links_and_overflow_checks(self):
+        line = "PartA PartB PartC PartD PartE PartF " * 6 + "HiddenTail"
+        html = ('<style>@page{size:480pt 300pt;margin:36pt}body{margin:0;font:12pt Arial}'
+                'div{width:100pt;white-space:nowrap}</style>'
+                f'<div><a href="https://example.com/">{line}</a></div>')
+        def request(mode, source):
+            return json.dumps(dict(version=1, html=source, pagination=mode)).encode()
+
+        pdf = self.post("html", request("chromium", html), strict=True)
+        with pymupdf.open(stream=pdf, filetype="pdf") as doc:
+            link, = doc[0].get_links()
+            self.assertAlmostEqual(link["from"].x1, doc[0].rect.width - 36, delta=0.5)
+            self.assertNotIn("HiddenTail", doc[0].get_text())
+        # Keep diagnostics for an oversized box and for unchecked line
+        # overflow in smart pagination.
+        for mode, source in [("chromium", html.replace("100pt", "1050pt")), ("smart", html)]:
+            report = json.loads(self.post("check", request(mode, source)))
+            self.assertFalse(report["ok"])
+            self.assertIn("outside_page", {item["code"] for item in report["diagnostics"]})
 
     def test_zero_em_and_nested_runs(self):
         for body in ['<div style="font-size:0">Word</div><div>End</div>',
