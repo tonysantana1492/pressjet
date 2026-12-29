@@ -788,9 +788,29 @@ export interface FieldNode {
     placeholder?: string;
     /** The placeholder's RGB colour, 0 to 1 each; grey (#757575) when omitted. */
     placeholderColor?: readonly [number, number, number];
+    appearance?: {
+      fontFamily?: "Helvetica" | "Courier";
+      fontSize?: number;
+      lineHeight?: number;
+      baseline?: number;
+      paddingLeft?: number;
+      paddingTop?: number;
+      paddingRight?: number;
+      wrapText?: boolean;
+    };
     style: Style & { width: number; height: number };
   } & (
-    | { kind: "text"; value?: string }
+    | { kind: "text" | "multiline"; value?: string }
+    | {
+        kind: "dropdown" | "listbox";
+        options: readonly (
+          string | { value: string; label: string; groupLabel?: string; skipRows?: number }
+        )[];
+        multiple?: boolean;
+        value?: string | readonly string[];
+        selectedIndices?: readonly number[];
+        listRows?: readonly (number | string | null)[];
+      }
     | { kind: "checkbox"; value?: boolean }
     | { kind: "radio"; option: string; optionLabel?: string; value?: boolean; defaultValue?: boolean }
   );

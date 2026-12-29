@@ -12,7 +12,7 @@ Properties left unset are omitted from the node, never sent as ``null``.
 import base64
 import math
 from collections.abc import Iterator, Sequence
-from typing import Literal, TypeAlias, cast
+from typing import Any, Literal, TypeAlias, cast
 
 from ._types import (
     AssociatedFile,
@@ -159,12 +159,17 @@ def page(
 
 
 def field(
-    kind: Literal["text", "checkbox"],
+    kind: Literal["text", "multiline", "checkbox", "dropdown", "listbox"],
     name: str,
     label: str,
     *,
     style: Style,
-    value: str | bool | None = None,
+    value: str | bool | list[str] | None = None,
+    options: list[str | dict[str, str | int]] | None = None,
+    selected_indices: list[int] | None = None,
+    list_rows: list[int | str | None] | None = None,
+    multiple: bool | None = None,
+    appearance: dict[str, Any] | None = None,
     read_only: bool | None = None,
     required: bool | None = None,
 ) -> FieldNode:
@@ -172,6 +177,16 @@ def field(
     properties: FieldProperties = {"kind": kind, "name": name, "label": label, "style": style}
     if value is not None:
         properties["value"] = value
+    if options is not None:
+        properties["options"] = options
+    if selected_indices is not None:
+        properties["selectedIndices"] = selected_indices
+    if list_rows is not None:
+        properties["listRows"] = list_rows
+    if multiple is not None:
+        properties["multiple"] = multiple
+    if appearance is not None:
+        properties["appearance"] = appearance
     if read_only is not None:
         properties["readOnly"] = read_only
     if required is not None:

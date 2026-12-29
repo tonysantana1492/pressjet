@@ -7,7 +7,7 @@ use lopdf::{Dictionary, Document, Object, ObjectId, dictionary, text_string};
 use serde_json::{Map, Value};
 
 use super::form_appearance::{
-    Appearance, BoxSize, ChoiceOption, FieldFont, Marks, appearance, color, display_text,
+    Appearance, BoxSize, ChoiceOption, FieldFont, ListRow, Marks, appearance, color, display_text,
 };
 use super::paginate::LaidPage;
 use super::tree::Node;
@@ -54,6 +54,7 @@ enum Kind {
         combo: bool,
         multiple: bool,
         options: Vec<ChoiceOption>,
+        rows: Vec<ListRow>,
         value: Vec<usize>,
         default: Vec<usize>,
     },
@@ -160,6 +161,8 @@ impl Field {
             ("optionLabel", kind == "radio"),
             ("options", matches!(kind, "dropdown" | "listbox")),
             ("multiple", kind == "listbox"),
+            ("selectedIndices", matches!(kind, "dropdown" | "listbox")),
+            ("listRows", kind == "listbox"),
         ] {
             if properties.contains_key(property) && !applicable {
                 return Err("a field property does not apply to its kind");
@@ -180,7 +183,7 @@ impl Field {
                     value.map_or(Ok(String::new()), |value| {
                         let value = value.as_str().ok_or("field value needs text")?;
                         let value = value.replace("\r\n", "\n").replace('\r', "\n");
-                        if value.chars().count() > 200 || !display_text(&value, multiline) {
+                        if value.chars().count() > 200 || !display_text(&value.replace('\t'," "), multiline) {
                             return Err("field value needs up to 200 WinAnsi characters, with newlines only in multiline fields");
                         }
                         Ok(value)
@@ -192,10 +195,10 @@ impl Field {
                         let text = value.as_str().filter(|text| {
                             !text.is_empty()
                                 && text.chars().count() <= 200
-                                && display_text(text, false)
+                                && display_text(&text.replace('\t'," "), multiline)
                         });
                         let text = text.ok_or(
-                            "field placeholder needs one line of up to 200 WinAnsi characters",
+                            "field placeholder needs up to 200 WinAnsi characters, with newlines only in multiline fields",
                         )?;
                         let color = match properties.get("placeholderColor") {
                             None => PLACEHOLDER_GREY,
@@ -244,16 +247,17 @@ impl Field {
                 }
             }
             "dropdown" | "listbox" => {
-                let options = parse_options(properties.get("options"))?;
+                let indices = properties.get("selectedIndices");
+                let options = parse_options(properties.get("options"), indices.is_some())?;
                 let multiple = flag("multiple")?;
-                let selection = |value| select(&options, multiple, value);
-                Kind::Choice {
-                    combo: kind == "dropdown",
-                    multiple,
-                    value: selection(initial)?,
-                    default: selection(default)?,
-                    options,
-                }
+                let value = select(&options, multiple, initial, indices)?;
+                let default = if default == initial {
+                    value.clone()
+                } else {
+                    select(&options, multiple, default, None)?
+                };
+                let rows = ListRow::parse(&options, properties.get("listRows"))?;
+                Kind::Choice { combo: kind == "dropdown", multiple, value, default, rows, options }
             }
             "signature" if initial.is_none() => Kind::Signature,
             "signature" => return Err("a signature field starts empty"),
@@ -280,9 +284,8 @@ impl Field {
     }
 }
 
-fn parse_options(value: Option<&Value>) -> Result<Vec<ChoiceOption>, &'static str> {
-    let invalid =
-        "choice fields need 1 to 100 options with unique values and printable WinAnsi labels";
+fn parse_options(value: Option<&Value>, indexed: bool) -> Result<Vec<ChoiceOption>, &'static str> {
+    let invalid = "choice fields need 1 to 100 options with printable WinAnsi labels and selectedIndices for repeated values";
     let items = value
         .and_then(Value::as_array)
         .filter(|items| (1..=100).contains(&items.len()))
@@ -323,8 +326,8 @@ fn parse_options(value: Option<&Value>) -> Result<Vec<ChoiceOption>, &'static st
             };
             if value.chars().count() > 200
                 || value.chars().any(char::is_control)
-                || !values.insert(value)
-                || label.trim().is_empty()
+                || (!indexed && !values.insert(value))
+                || label.is_empty()
                 || label.chars().count() > 200
                 || !display_text(label, false)
             {
@@ -344,18 +347,33 @@ fn select(
     options: &[ChoiceOption],
     multiple: bool,
     value: Option<&Value>,
+    indices: Option<&Value>,
 ) -> Result<Vec<usize>, &'static str> {
     let invalid = "choice selection must name distinct configured options";
-    let Some(value) = value else { return Ok(Vec::new()) };
+    let indices = indices.map(|v| v.as_array().ok_or(invalid)).transpose()?;
+    let Some(value) = value else {
+        return if indices.is_none_or(Vec::is_empty) { Ok(Vec::new()) } else { Err(invalid) };
+    };
     let values = if multiple {
         value.as_array().filter(|values| values.len() <= options.len()).ok_or(invalid)?.as_slice()
     } else {
         std::slice::from_ref(value)
     };
     let mut selected = Vec::new();
-    for value in values {
+    if indices.is_some_and(|a| a.len() != values.len()) {
+        return Err(invalid);
+    }
+    for (at, value) in values.iter().enumerate() {
         let value = value.as_str().ok_or(invalid)?;
-        let index = options.iter().position(|option| option.value == value).ok_or(invalid)?;
+        let index = if let Some(indices) = indices {
+            indices[at]
+                .as_u64()
+                .and_then(|n| usize::try_from(n).ok())
+                .filter(|&i| options.get(i).is_some_and(|o| o.value == value))
+                .ok_or(invalid)?
+        } else {
+            options.iter().position(|option| option.value == value).ok_or(invalid)?
+        };
         if selected.contains(&index) {
             return Err(invalid);
         }
@@ -679,7 +697,7 @@ pub(super) fn add_widgets(
                     states.set(option.as_str(), appearance(document, Marks::Radio)?);
                     Object::Dictionary(states)
                 }
-                Kind::Choice { combo, multiple, options, value, default } => {
+                Kind::Choice { combo, multiple, options, value, default, rows } => {
                     widget.set("FT", name("Ch"));
                     widget.set("DA", look_style.default_appearance());
                     widget.set(
@@ -707,7 +725,14 @@ pub(super) fn add_widgets(
                     );
                     set_selection(&mut widget, "V", options, value, *multiple);
                     set_selection(&mut widget, "DV", options, default, *multiple);
-                    if *multiple && !value.is_empty() {
+                    if !value.is_empty()
+                        && (*multiple
+                            || options
+                                .iter()
+                                .filter(|o| o.value == options[value[0]].value)
+                                .count()
+                                > 1)
+                    {
                         widget.set(
                             "I",
                             value
@@ -726,7 +751,15 @@ pub(super) fn add_widgets(
                             false,
                         )
                     } else {
-                        Marks::Options(options, value)
+                        let top = look_style.first_visible(rows, value, height);
+                        if top > 0 {
+                            let first = ListRow::expand(rows)
+                                .take(top)
+                                .filter(|r| matches!(r, ListRow::Option(_)))
+                                .count();
+                            widget.set("TI", first as i64);
+                        }
+                        Marks::Options(options, value, rows)
                     };
                     appearance(document, marks)?
                 }
@@ -777,4 +810,22 @@ pub(super) fn add_widgets(
         tags.finish(document)?;
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod choice_tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn repeated_export_values_require_matching_indices() {
+        let entries = json!([{"label":"A","value":"x"},{"label":"B","value":"x"},"z"]);
+        assert!(parse_options(Some(&entries), false).is_err());
+        let options = parse_options(Some(&entries), true).unwrap();
+        let value = json!(["x", "x"]);
+        for indices in [json!([0]), json!([0, 0]), json!([0, 2]), json!([1, 3]), json!([1, -1])] {
+            assert!(select(&options, true, Some(&value), Some(&indices)).is_err());
+        }
+        assert_eq!(select(&options, true, Some(&value), Some(&json!([0, 1]))).unwrap(), [0, 1]);
+    }
 }

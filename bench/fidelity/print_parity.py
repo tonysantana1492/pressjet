@@ -500,6 +500,103 @@ class PrintParity(unittest.TestCase):
                 self.compare(body, style + f"header{{position:fixed;top:{y}pt}}",
                              verify=self.near_text("Contract"))
 
+    def test_chromium_boundary_matrix(self):
+        from print_matrix import documents
+
+        samples = documents()
+        self.assertEqual(len(samples), 286)
+        for case, html in samples.items():
+            self.page.set_content(html)
+            reference = self.page.pdf(print_background=True, prefer_css_page_size=True)
+            expected = printed_pages(reference)
+            for mode in ("static", "fillable"):
+                with self.subTest(case=case, mode=mode):
+                    body = json.dumps(dict(version=1, html=html, forms=mode,
+                                           pagination="chromium")).encode()
+                    info = json.loads(self.post("check", body))
+                    codes = {item["code"] for item in info["diagnostics"]}
+                    # Four intentionally over-wide, unbreakable lines must
+                    # still fail layout validation. Never drop their diagnostic.
+                    if case.startswith(("ws-nowrap-6-", "ws-nowrap-12-")):
+                        self.assertFalse(info["ok"])
+                        self.assertIn("outside_page", codes)
+                        continue
+                    self.assertTrue(info["ok"], info["diagnostics"])
+                    pdf = self.post("html", body)
+                    actual = printed_pages(pdf)
+                    self.assertEqual(info["pageCount"], len(actual))
+                    with pymupdf.open(stream=pdf, filetype="pdf") as doc:
+                        self.assertFalse(doc.is_repaired)
+                        for page in doc:
+                            self.assertNotIn(b"NaN", page.read_contents())
+                    # The documented facing-page policy and an unsupported
+                    # media feature differ from Chrome. Assert both contracts.
+                    if case == "break-4":
+                        self.assertEqual(actual, [expected[0], [], expected[1]])
+                    elif case == "media-13":
+                        self.assertIn("ignored_css", codes)
+                        self.assertEqual(actual, [["Anchor"]])
+                        self.assertEqual(expected, [["Anchor", "Matched"]])
+                    else:
+                        self.assertEqual(actual, expected)
+                    if mode == "fillable" and case.startswith(("ta-", "tacss-")):
+                        field = PdfReader(BytesIO(pdf)).get_fields()["t"]
+                        self.assertEqual(field.get("/V", "").replace("\r", "\n"),
+                                         self.page.locator("textarea").input_value())
+
+    def test_zero_em_and_nested_runs(self):
+        for body in ['<div style="font-size:0">Word</div><div>End</div>',
+                     '<div style="font-size:0"><span style="font-size:12pt">Left</span> '
+                     '<span style="font-size:12pt">Right</span></div>']:
+            for pagination in ("chromium", "smart"):
+                for mode in ("static", "fillable"):
+                    with self.subTest(body=body, pagination=pagination, mode=mode):
+                        payload = json.dumps(dict(version=1, html=body, forms=mode,
+                                                  pagination=pagination)).encode()
+                        pdf = self.post("html", payload, strict=True)
+                        with pymupdf.open(stream=pdf, filetype="pdf") as doc:
+                            self.assertNotIn(b"NaN", doc[0].read_contents())
+                            self.assertNotIn("Word", doc[0].get_text())
+                            self.assertIn("Right" if "Left" in body else "End", doc[0].get_text())
+
+    def test_selected_option_identity_and_viewport(self):
+        for attrs, options, value, extra in [
+            ("", "<option value=1>Alpha<option selected value=1>Beta", "1", {"/I": [1]}),
+            ("multiple size=2", "<option selected value=x>A<option selected value=x>B",
+             ["x", "x"], {"/I": [0, 1]}),
+            ("", "<option>New York<option selected>New&nbsp;York", "New\xa0York", {}),
+            ("", "<option>Port&nbsp;&nbsp;A", "Port\xa0\xa0A", {}),
+            ("", "<option selected disabled>Old<option selected>New", "New", {}),
+            ("size=2", "<option>A<option>B<option>C<option selected>D", "D", {"/TI": 2}),
+            ("size=4", "<optgroup label=First></optgroup><option>Other", None, {}),
+        ]:
+            with self.subTest(options=options):
+                body = f'<select name=f {attrs}>{options}</select>'
+                self.compare(body, forms=True, fields={"f": value}, readonly=set())
+                payload = json.dumps(dict(version=1, html=body, forms="fillable",
+                                          pagination="chromium")).encode()
+                reader = PdfReader(BytesIO(self.post("html", payload)))
+                widget = reader.pages[0]["/Annots"][0].get_object()
+                for key, expected in extra.items():
+                    self.assertEqual(widget[key], expected)
+        self.compare('<select size=4><optgroup label=First></optgroup></select>',
+                     forms=True, fields={})
+
+    def test_multiline_value_and_placeholder_positions(self):
+        def separate_lines(chrome, actual):
+            for page in (chrome, actual):
+                words = {w[4]: w[1] for w in page.get_text("words")}
+                self.assertGreater(words["beta"] - words["alpha"], 8)
+
+        self.compare('<textarea name=t placeholder="alpha&#10;beta"></textarea>',
+                     forms=True, fields={"t": ""}, verify=separate_lines)
+        self.compare('<input name=t value="Left&#9;Right">', forms=True,
+                     fields={"t": "Left\tRight"})
+        value = "One two three four five six seven"
+        self.compare(f'<textarea name=t rows=4 cols=9>{value}</textarea>',
+                     forms=True, fields={"t": value})
+        self.compare('<button style="width:45pt">Save this copy</button>', forms=True)
+
     def test_multipage_invoice(self):
         rows = "".join(f"<tr><td>TX{i:04}</td><td>USD {i}.00</td></tr>" for i in range(1, 101))
         self.compare("<table><thead><tr><th>Ref</th><th>Price</th></tr></thead>"

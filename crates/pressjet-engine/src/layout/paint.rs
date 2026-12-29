@@ -1041,7 +1041,12 @@ fn paint_text(surface: &mut Surface, node: &Node, bounds: Bounds, tags: &mut Tag
                 pen += advance;
                 // Ink entirely in the print margin must not survive as
                 // selectable text. Keep the partially intersecting glyphs.
-                if (clip_marker || clip_line) && (pen <= start_edge || pen - advance >= end_edge) {
+                // A zero-size span can still carry spacing. Advance the pen above,
+                // but never normalize glyph coordinates by a zero em size.
+                if span.size <= 0.0
+                    || ((clip_marker || clip_line)
+                        && (pen <= start_edge || pen - advance >= end_edge))
+                {
                     if drawn.is_empty() {
                         run_start = pen;
                     }
@@ -1088,6 +1093,7 @@ fn paint_text(surface: &mut Surface, node: &Node, bounds: Bounds, tags: &mut Tag
             }
 
             if line.leader_fill > 0.0
+                && span.size > 0.0
                 && span.is_leader()
                 && let [glyph] = slice
                 && glyph.advance > 0.0

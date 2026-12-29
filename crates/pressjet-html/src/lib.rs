@@ -73,7 +73,8 @@ thread_local! {
     static QUIRKS: StyleSheet<'static> = StyleSheet::parse(css::QUIRKS);
     /// Browser defaults for the additional static controls in Chromium mode.
     static PRINT_CONTROLS: StyleSheet<'static> = StyleSheet::parse(
-        "button, input { font-size: 10pt; font-family: Arial }
+        "button, input, select { font-size: 10pt; font-family: Arial }
+         select, button { box-sizing:border-box }
          button, input[type=reset], input[type=button], input[type=submit] { text-align: center; background-color:#efefef;
             border: 1px solid #767676; border-radius:2px }"
     );

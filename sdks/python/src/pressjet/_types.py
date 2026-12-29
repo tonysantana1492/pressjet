@@ -817,11 +817,16 @@ TableCell: TypeAlias = str | int | float | BlockNode | None
 
 
 class FieldProperties(TypedDict, total=False):
-    kind: Required[Literal["text", "checkbox"]]
+    kind: Required[Literal["text", "multiline", "checkbox", "dropdown", "listbox"]]
+    options: list[str | dict[str, str | int]]
+    selectedIndices: list[int]
+    listRows: list[int | str | None]
+    multiple: bool
+    appearance: dict[str, Any]
     name: Required[str]
     label: Required[str]
     style: Required[Style]
-    value: str | bool
+    value: str | bool | list[str]
     readOnly: bool
     required: bool
     placeholder: str

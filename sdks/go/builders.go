@@ -268,7 +268,12 @@ type Properties struct {
 	// Placeholder is drawn in a text field while it is empty; never the field's value.
 	Placeholder string `json:"placeholder,omitempty"`
 	// PlaceholderColor is the placeholder's RGB colour, 0 to 1 each; grey (#757575) when nil.
-	PlaceholderColor []float64 `json:"placeholderColor,omitempty"`
+	PlaceholderColor []float64      `json:"placeholderColor,omitempty"`
+	Options          []any          `json:"options,omitempty"`
+	SelectedIndices  []int          `json:"selectedIndices,omitzero"`
+	ListRows         []any          `json:"listRows,omitempty"`
+	Multiple         bool           `json:"multiple,omitempty"`
+	Appearance       map[string]any `json:"appearance,omitempty"`
 	// Size applies to a page.
 	Size  PageSize `json:"size,omitempty"`
 	Style *Style   `json:"style,omitempty"`
@@ -590,7 +595,7 @@ type FieldProps struct {
 	Name  string
 	Label string
 	Style *Style
-	// Value is a string for text fields or a bool for checkboxes.
+	// Value is text, a checkbox state or the selected export value(s).
 	Value    any
 	ReadOnly bool
 	Required bool
@@ -598,6 +603,11 @@ type FieldProps struct {
 	Placeholder string
 	// PlaceholderColor is the placeholder's RGB colour, 0 to 1 each; grey (#757575) when nil.
 	PlaceholderColor []float64
+	Options          []any
+	SelectedIndices  []int
+	ListRows         []any
+	Multiple         bool
+	Appearance       map[string]any
 }
 
 // DocumentProps are the properties of [Document].
@@ -864,7 +874,7 @@ func Page(props PageProps, nodes ...any) *Node {
 	}
 }
 
-// Field places an interactive text field or checkbox directly on a page.
+// Field places an interactive widget directly on a page.
 func Field(props FieldProps) *Node {
 	return &Node{
 		Type: "field",
@@ -872,6 +882,8 @@ func Field(props FieldProps) *Node {
 			Kind: props.Kind, Name: props.Name, Label: props.Label,
 			Style: props.Style, FieldValue: props.Value, ReadOnly: props.ReadOnly, Required: props.Required,
 			Placeholder: props.Placeholder, PlaceholderColor: props.PlaceholderColor,
+			Options: props.Options, SelectedIndices: props.SelectedIndices, ListRows: props.ListRows,
+			Multiple: props.Multiple, Appearance: props.Appearance,
 		},
 	}
 }

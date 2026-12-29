@@ -680,12 +680,18 @@ the widget is clipped in its initial appearance.
 | `text`, `multiline` | String of up to 200 characters. Multiline accepts line breaks. |
 | `checkbox` | Boolean. |
 | `radio` | Boolean per widget. Use the same name, group `label` and flags. Give each widget a distinct `option` identifier and use `optionLabel` to name it for assistive technology. At most one widget can be selected and at most one can be the default. |
-| `dropdown`, `listbox` | An option's export string. A listbox with `multiple: true` takes an array of distinct export strings. Supply 1 to 100 `options` as strings or objects with `value` and `label` keys. For list boxes, optional `skipRows` (0–1000) leaves empty rows before the option in the initial appearance without adding selectable entries. An optional `groupLabel` prints a group heading before the indented option. Use an empty string to continue that group. |
+| `dropdown`, `listbox` | An option's export string. A listbox with `multiple: true` takes an array of export strings. Supply 1 to 100 `options` as strings or objects with `value` and `label` keys. For list boxes, optional `skipRows` (0–1000) leaves empty rows before the option in the initial appearance without adding selectable entries. An optional `groupLabel` prints a group heading before the indented option. Use an empty string to continue that group. |
 | `signature` | Omit the value. A compatible PDF reader can sign the field. |
+
+If export strings repeat, set `selectedIndices` to the zero-based option indices corresponding
+to the initial values, including for single selection. Without indices, use unique export strings.
+For an explicit list viewport, `listRows` contains each option index once in order, interleaved
+with headings (strings) or blank rows (null). Headings never become selectable PDF options.
+The initial viewport scrolls far enough to show the last selected option.
 
 Set `readOnly` and `required` to apply reader flags. `defaultValue` sets the reset
 value independently from `value`. Supplying just one uses it for both.
-A text or multiline field can carry a `placeholder`, one line drawn while the field is empty,
+A text or multiline field can carry a `placeholder` drawn while the field is empty,
 in `placeholderColor` (three RGB components, grey `#757575` by default); it is never the
 field's value. The HTML compiler writes an input's `placeholder` attribute, and the mask
 Chromium prints in an empty date or time control (`mm/dd/yyyy`), in the text colour.
@@ -697,7 +703,10 @@ and drawn with a white check mark, and a checked radio button's ring and dot are
 `lineHeight` and `baseline`, the text is set as lines of that height with the baseline that far
 below the top of each: a one-line field's line is centred in the field, and a multiline field's
 lines and a list's options, each one line tall, start `paddingTop` below its top. The HTML
-compiler sets these as Chromium draws its controls.
+compiler sets these as Chromium draws its controls. The optional `paddingRight` reserves
+space on the right of the text appearance. For multiline Courier appearances, `wrapText`
+enables soft line breaks. The PDF value retains tabs and explicit line breaks.
+Multiline placeholders can span several lines.
 On each page, positive `tabIndex` values sort widgets before unordered widgets. Pages
 with explicit tab order use PDF 2.0 annotation-array order. A field with `alignSelf: "baseline"`
 in a row aligned on baselines has its baseline where Chromium puts a control's: a one-line

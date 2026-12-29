@@ -736,9 +736,9 @@ With `"pagination": "chromium"`, reset, submit, button, color, file and range in
 print as static controls. File pickers show the English empty-state caption and
 never print a supplied path. Buttons also print generated text. A list box omits
 hidden options from its appearance and PDF choices. A list with no visible choices
-prints an empty box. A collapsed dropdown can still show a selected hidden option.
+can still show its group headings. A collapsed dropdown can still show a selected hidden option.
 List boxes show group labels as headings in the initial appearance. An empty
-option label falls back to its text. A selected disabled option keeps its
+option label falls back to its text. A spaces-only label stays blank. A selected disabled option keeps its
 value. PDF choice fields have no per-option disabled flag, so a list containing
 disabled rows or a dropdown showing a disabled selection becomes read-only.
 A disabled fieldset makes its controls read-only except in its first legend.
@@ -775,7 +775,11 @@ a textarea as its `cols` and `rows` with room for a scroll bar, a dropdown as it
 option, a list box as its widest option and four options (or `size`) of 17 px, a checkbox or
 radio button 13 px, and a date input 124 px. An inline control sits on the baseline of its line
 of text as in Chromium, and keeps its width; its text is drawn in Chromium's place, a textarea's
-in Courier. A checkbox has Chromium's rounded corners and a radio button is round; checked, they
+in Courier. In Chromium pagination, textareas respect `rows`, `cols`, `wrap="off"`,
+line height, font size, padding and multiline placeholders. Soft wrapping preserves the
+logical value. A select can contain repeated export values. Its selected index identifies
+the displayed label. List boxes scroll to the initial selection and retain empty group headings.
+A checkbox has Chromium's rounded corners and a radio button is round; checked, they
 are drawn in Chromium's blue, or in the `accent-color` CSS sets. In a radio group the last
 checked button is the checked one, and buttons without a `value`, or with the same one, each
 get an option of their own. A `fieldset` draws its `legend` on its top border, as Chromium does. The PDF carries form values and

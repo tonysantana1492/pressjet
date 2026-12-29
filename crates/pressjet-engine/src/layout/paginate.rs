@@ -817,7 +817,10 @@ fn plan_child(child: &Node, height: f32, content_area: f32, above: Above) -> (Cu
                 && child.style.chromium_pagination
                 && !child.keep_together
                 && !child.breaks_inside
-                && matches!(child.style.min_height, Some(Length::Points(h)) if h > available)
+                && (matches!(child.style.min_height, Some(Length::Points(h)) if h > available)
+                    || children.iter().any(|cell| {
+                        matches!(cell.style.min_height, Some(Length::Points(h)) if h > available)
+                    }))
                 && available > 0.0
                 && !children.is_empty()
                 && children.iter().all(|cell| simple_cell_fits(cell, available))
@@ -851,7 +854,7 @@ fn simple_cell_fits(cell: &Node, room: f32) -> bool {
         || cell.style.absolute
         || cell.columns.is_some()
         || has_set_height(cell)
-        || cell.style.min_height.is_some()
+        || matches!(cell.style.min_height, Some(Length::Fraction(_)))
     {
         return false;
     }

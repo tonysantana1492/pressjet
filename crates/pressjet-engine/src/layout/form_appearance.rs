@@ -19,6 +19,70 @@ pub(crate) struct ChoiceOption {
     pub group_label: Option<String>,
 }
 
+/// Visible list rows can include non-selectable headings and hidden slots.
+/// The option indices, rather than row numbers, are used by /Opt and /I.
+#[derive(Clone, Debug)]
+pub(super) enum ListRow {
+    Option(usize),
+    Header(String),
+    Blank(usize),
+}
+
+impl ListRow {
+    // Keep long runs of legacy skipRows compact, even when the layout
+    // engine clones a field while measuring a fragmented table.
+    pub(super) fn expand(rows: &[Self]) -> impl Iterator<Item = &Self> {
+        rows.iter().flat_map(|row| {
+            std::iter::repeat_n(
+                row,
+                match row {
+                    Self::Blank(n) => *n,
+                    _ => 1,
+                },
+            )
+        })
+    }
+
+    pub(super) fn parse(
+        options: &[ChoiceOption],
+        rows: Option<&Value>,
+    ) -> Result<Vec<Self>, &'static str> {
+        let invalid = "listRows must contain each option index once in order, with optional headings or blank rows";
+        let mut result = Vec::new();
+        if let Some(rows) = rows {
+            let mut next = 0;
+            for row in rows.as_array().filter(|a| a.len() <= 1000).ok_or(invalid)? {
+                if row.is_null() {
+                    result.push(Self::Blank(1));
+                } else if row.as_u64() == Some(next as u64) {
+                    result.push(Self::Option(next));
+                    next += 1;
+                } else if let Some(title) =
+                    row.as_str().filter(|s| s.chars().count() <= 200 && display_text(s, false))
+                {
+                    result.push(Self::Header(title.to_owned()));
+                } else {
+                    return Err(invalid);
+                }
+            }
+            if next != options.len() {
+                return Err(invalid);
+            }
+        } else {
+            for (index, option) in options.iter().enumerate() {
+                if option.skip_rows > 0 {
+                    result.push(Self::Blank(option.skip_rows));
+                }
+                if let Some(title) = option.group_label.as_ref().filter(|s| !s.is_empty()) {
+                    result.push(Self::Header(title.clone()));
+                }
+                result.push(Self::Option(index));
+            }
+        }
+        Ok(result)
+    }
+}
+
 /// The standard font a field's text is drawn in, and its name in the form's resources.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum FieldFont {
@@ -50,6 +114,8 @@ pub(super) struct Appearance {
     /// From the left edge to the text; `None` keeps the first appearances' 3 points, at any scale.
     padding_left: Option<f32>,
     padding_top: f32,
+    padding_right: Option<f32>,
+    wrap_text: bool,
     pub(super) border_width: f32,
     pub(super) background: Option<[f32; 3]>,
     pub(super) border: [f32; 3],
@@ -62,7 +128,7 @@ pub(super) struct Appearance {
 }
 
 pub(super) fn display_text(value: &str, multiline: bool) -> bool {
-    value.split('\n').all(|line| {
+    value.replace('\u{a0}', " ").split('\n').all(|line| {
         line.chars().all(|ch| !ch.is_control())
             && WIN_ANSI
                 .bytes_to_string(&WIN_ANSI.string_to_bytes(line))
@@ -71,6 +137,16 @@ pub(super) fn display_text(value: &str, multiline: bool) -> bool {
 }
 
 impl Appearance {
+    pub(super) fn first_visible(&self, rows: &[ListRow], selected: &[usize], height: f32) -> usize {
+        let Some(&last) = selected.last() else { return 0 };
+        let (step, padding) =
+            self.line.map_or((self.font_size + 3., 0.), |line| (line.height, self.padding_top));
+        let capacity = ((height - padding) / step).floor().max(1.) as usize;
+        ListRow::expand(rows)
+            .position(|r| matches!(r, ListRow::Option(i) if *i == last))
+            .map_or(0, |i| (i + 1).saturating_sub(capacity))
+    }
+
     pub(super) fn parse(value: Option<&Value>) -> Result<Self, &'static str> {
         let empty = Map::new();
         let properties = match value {
@@ -89,6 +165,8 @@ impl Appearance {
                 "baseline",
                 "paddingLeft",
                 "paddingTop",
+                "paddingRight",
+                "wrapText",
                 "borderRadius",
                 "accentColor",
             ]
@@ -145,6 +223,13 @@ impl Appearance {
                 .then(|| number("paddingLeft", 0.0, 50.0, 3.0))
                 .transpose()?,
             padding_top: number("paddingTop", 0.0, 50.0, 2.0)?,
+            padding_right: properties
+                .contains_key("paddingRight")
+                .then(|| number("paddingRight", 0., 50., 0.))
+                .transpose()?,
+            wrap_text: properties
+                .get("wrapText")
+                .map_or(Ok(false), |v| v.as_bool().ok_or("wrapText must be boolean"))?,
             border_width: number("borderWidth", 0.0, 5.0, 1.0)?,
             background: rgb("backgroundColor")?,
             border: rgb("borderColor")?.unwrap_or([0.0; 3]),
@@ -165,6 +250,7 @@ impl Appearance {
             }),
             padding_left: self.padding_left.map(|padding| padding * scale),
             padding_top: self.padding_top * scale,
+            padding_right: self.padding_right.map(|n| n * scale),
             radius: self.radius * scale,
             ..self.clone()
         }
@@ -184,7 +270,12 @@ impl Appearance {
     /// an appearance made again when the form is filled sets its text the same way. `None` for
     /// a field that sets its text as the first appearances did, whose widget is unchanged.
     pub(super) fn text_layout(&self) -> Option<Dictionary> {
-        if self.line.is_none() && self.padding_left.is_none() && self.padding_top == 2.0 {
+        if self.line.is_none()
+            && self.padding_left.is_none()
+            && self.padding_top == 2.0
+            && self.padding_right.is_none()
+            && !self.wrap_text
+        {
             return None;
         }
         let mut layout = dictionary! { "PaddingTop" => self.padding_top };
@@ -194,6 +285,12 @@ impl Appearance {
         }
         if let Some(padding) = self.padding_left {
             layout.set("PaddingLeft", padding);
+        }
+        if self.wrap_text {
+            layout.set("WrapText", true);
+        }
+        if let Some(right) = self.padding_right {
+            layout.set("PaddingRight", right);
         }
         Some(layout)
     }
@@ -218,7 +315,7 @@ pub(super) enum Marks<'a> {
     Placeholder(&'a str, [f32; 3], bool),
     Check,
     Radio,
-    Options(&'a [ChoiceOption], &'a [usize]),
+    Options(&'a [ChoiceOption], &'a [usize], &'a [ListRow]),
     Empty,
 }
 
@@ -294,6 +391,13 @@ pub(super) fn appearance(
         operations.push(Operation::new("S", vec![]));
     }
     operations.push(Operation::new("BMC", vec![name("Tx")]));
+    let placeholder_style;
+    let (marks, style) = if let Marks::Placeholder(text, color, top) = marks {
+        placeholder_style = Appearance { text: color, ..style.clone() };
+        (Marks::Lines(text.split('\n').collect(), top), &placeholder_style)
+    } else {
+        (marks, style)
+    };
     match marks {
         Marks::Check => {
             let size = width.min(height);
@@ -364,7 +468,22 @@ pub(super) fn appearance(
         }
         Marks::Lines(lines, top) => {
             let (start, step) = first_line(style, height, top);
-            for (i, line) in lines.into_iter().enumerate() {
+            let right = width - style.padding_right.unwrap_or(0.);
+            let available = (right - style.padding_left.unwrap_or(3.)).max(0.);
+            if style.padding_right.is_some() {
+                operations.extend([
+                    Operation::new(
+                        "re",
+                        vec![0.into(), 0.into(), right.max(0.).into(), height.into()],
+                    ),
+                    Operation::new("W", vec![]),
+                    Operation::new("n", vec![]),
+                ]);
+            }
+            let lines =
+                lines.into_iter().flat_map(|line| visual_lines(line, style, available, top));
+            for (i, line) in lines.enumerate() {
+                let line = line.as_str();
                 let y = start - i as f32 * step;
                 if y + style.font_size < 0.0 {
                     break;
@@ -386,31 +505,28 @@ pub(super) fn appearance(
                 draw_text(&mut operations, line, y, style);
             }
         }
-        Marks::Placeholder(text, color, top) => {
-            let (y, _) = first_line(style, height, top);
-            draw_text(&mut operations, text, y, &Appearance { text: color, ..style.clone() });
-        }
-        Marks::Options(options, selected) => {
+        Marks::Placeholder(..) => unreachable!("placeholder uses the same lines as a value"),
+        Marks::Options(options, selected, rows) => {
             // Rows of a set line height start below the top padding, their text on its baseline.
             let (row, first, text_at) = match style.line {
                 Some(line) => (line.height, style.padding_top, line.height - line.baseline),
                 None => (style.font_size + 3.0, 0.0, 2.0),
             };
-            let mut rows = 0;
-            for (index, option) in options.iter().enumerate() {
-                rows += 1 + option.skip_rows;
-                if let Some(title) = option.group_label.as_deref().filter(|s| !s.is_empty()) {
-                    let y = height - first - rows as f32 * row;
-                    if y < 0. {
-                        break;
-                    }
-                    draw_text(&mut operations, title, y + text_at, style);
-                    rows += 1;
-                }
-                let y = height - first - rows as f32 * row;
-                if y < 0.0 {
+            let start = style.first_visible(rows, selected, height);
+            for (n, entry) in ListRow::expand(rows).skip(start).enumerate() {
+                let y = height - first - (n + 1) as f32 * row;
+                if y < 0. {
                     break;
                 }
+                let index = match entry {
+                    ListRow::Blank(_) => continue,
+                    ListRow::Header(title) => {
+                        draw_text(&mut operations, title, y + text_at, style);
+                        continue;
+                    }
+                    ListRow::Option(i) => *i,
+                };
+                let option = &options[index];
                 if selected.contains(&index) {
                     operations.extend([
                         Operation::new("rg", color([0.82, 0.90, 1.0])),
@@ -589,13 +705,71 @@ fn draw_partial_row(
     }
 }
 
+// Keep the logical field value intact. Tab stops, soft breaks and the
+// viewport affect only the appearance, including after filling the PDF.
+fn visual_lines(line: &str, style: &Appearance, width: f32, top: bool) -> Vec<String> {
+    let mut expanded = String::with_capacity(line.len());
+    let mut column = 0;
+    for ch in line.chars() {
+        if ch == '\t' {
+            let spaces = 8 - column % 8;
+            expanded.extend(std::iter::repeat_n(' ', spaces));
+            column += spaces;
+        } else {
+            expanded.push(ch);
+            column += 1;
+        }
+    }
+    if !top || !style.wrap_text || style.font != FieldFont::Courier {
+        if style.padding_right.is_some() {
+            let fonts = crate::fonts::fonts();
+            let face = fonts.face(fonts.resolve(crate::fonts::Family::HELVETICA, 400., false).0);
+            let mut x = 0.;
+            let end = expanded.char_indices().find(|(_, c)| {
+                let outside = x >= width;
+                x += if style.font == FieldFont::Courier {
+                    0.6 * style.font_size
+                } else {
+                    face.character_width(*c, style.font_size)
+                };
+                outside
+            });
+            if let Some((end, _)) = end {
+                expanded.truncate(end);
+            }
+        }
+        return vec![expanded];
+    }
+    // Browser monospace at the default size is just over six points.
+    let limit = (width / (style.font_size * 0.602)).floor().max(1.) as usize;
+    let mut lines = Vec::new();
+    let mut rest = expanded.as_str();
+    while let Some((end, _)) = rest.char_indices().nth(limit) {
+        let cut = if rest[end..].starts_with(' ') {
+            end
+        } else {
+            rest[..end].rfind(' ').filter(|&at| at > 0).unwrap_or(end)
+        };
+        lines.push(rest[..cut].trim_end_matches(' ').to_owned());
+        rest = rest[cut..].trim_start_matches(' ');
+        if rest.is_empty() {
+            return lines;
+        }
+    }
+    lines.push(rest.to_owned());
+    lines
+}
+
 fn draw_text(operations: &mut Vec<Operation>, value: &str, y: f32, style: &Appearance) {
     operations.extend([
         Operation::new("rg", color(style.text)),
         Operation::new("BT", vec![]),
         Operation::new("Tf", vec![name(style.font.name()), style.font_size.into()]),
         Operation::new("Td", vec![style.padding_left.map_or(3.into(), Object::from), y.into()]),
-        Operation::new("Tj", vec![Object::string_literal(WIN_ANSI.string_to_bytes(value))]),
+        Operation::new(
+            "Tj",
+            vec![Object::string_literal(WIN_ANSI.string_to_bytes(&value.replace('\u{a0}', " ")))],
+        ),
         Operation::new("ET", vec![]),
     ]);
 }
@@ -731,6 +905,11 @@ pub(crate) fn refresh_appearance(
         line,
         padding_left: measure(b"PaddingLeft")?,
         padding_top: measure(b"PaddingTop")?.unwrap_or(2.0),
+        padding_right: measure(b"PaddingRight")?,
+        wrap_text: layout
+            .and_then(|d| d.get(b"WrapText").ok())
+            .and_then(|v| v.as_bool().ok())
+            .unwrap_or(false),
         border_width,
         text,
         border: rgb(b"BC")?.unwrap_or([0.0; 3]),
@@ -738,9 +917,10 @@ pub(crate) fn refresh_appearance(
         radius: 0.0,
         accent: None,
     };
+    let rows;
     let marks = match value {
         VariableValue::Text(text, multiline) => {
-            if !display_text(text, *multiline) {
+            if !display_text(&text.replace('\t', " "), *multiline) {
                 return Err(FormError::InvalidValues);
             }
             Marks::Lines(text.split('\n').collect(), *multiline)
@@ -755,7 +935,8 @@ pub(crate) fn refresh_appearance(
                     false,
                 )
             } else {
-                Marks::Options(options, indices)
+                rows = ListRow::parse(options, None).map_err(|_| unsupported)?;
+                Marks::Options(options, indices, &rows)
             }
         }
     };
@@ -772,6 +953,38 @@ pub(crate) fn refresh_appearance(
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn list_slots_are_ordered_and_only_options_are_selectable() {
+        let option = ChoiceOption {
+            value: "x".into(),
+            label: "X".into(),
+            skip_rows: 1000,
+            group_label: None,
+        };
+        let options = [option.clone(), option];
+        let legacy = ListRow::parse(&options, None).unwrap();
+        assert_eq!(legacy.len(), 4);
+        assert_eq!(ListRow::expand(&legacy).count(), 2002);
+        for bad in
+            [json!([0]), json!([1, 0]), json!([0, 0, 1]), json!([0, 1, 2]), json!([false, 0, 1])]
+        {
+            assert!(ListRow::parse(&options, Some(&bad)).is_err());
+        }
+        let rows = ListRow::parse(&options, Some(&json!(["A", null, 0, "B", 1]))).unwrap();
+        let style = Appearance::parse(None).unwrap();
+        assert_eq!(style.first_visible(&rows, &[1], 26.), 3);
+    }
+
+    #[test]
+    fn soft_wrap_keeps_empty_lines_and_only_expands_tabs_for_display() {
+        let style =
+            Appearance::parse(Some(&json!({"fontFamily":"Courier","wrapText":true}))).unwrap();
+        assert_eq!(visual_lines("", &style, 60., true), [""]);
+        assert_eq!(visual_lines("abc\tde", &style, 60., true), ["abc", "de"]);
+        assert_eq!(visual_lines("abcdefghijk", &style, 60., true), ["abcdefghi", "jk"]);
+        assert_eq!(visual_lines("one two three", &style, 60., true), ["one two", "three"]);
+    }
 
     #[test]
     fn courier_clip_metrics_match_the_bundled_face() {
