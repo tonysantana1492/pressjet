@@ -168,24 +168,45 @@ pub(crate) fn printed(mut field: Map<String, Value>) -> Value {
     let value = field.get("value").unwrap_or(&Value::Null);
     let mut text = value.as_str().unwrap_or_default().to_owned();
     if let Some(options) = field.get("options").and_then(Value::as_array) {
-        text = options
-            .iter()
-            .filter(|o| kind == "listbox" || o["value"] == *value)
-            .filter_map(|o| {
-                let label = o["label"].as_str()?;
-                let gaps = o["skipRows"].as_u64().unwrap_or(0) as usize;
-                let mut row = "\n".repeat(gaps);
-                if let Some(group) = o["groupLabel"].as_str() {
-                    if !group.is_empty() {
-                        row.push_str(group);
-                        row.push('\n');
-                    }
-                    row.push_str("\u{a0}\u{a0}\u{a0}\u{a0}\u{a0}");
-                }
-                Some(row + label)
-            })
-            .collect::<Vec<_>>()
-            .join("\n");
+        let indices = field.get("selectedIndices").and_then(Value::as_array);
+        let selected = indices
+            .and_then(|a| a.last())
+            .and_then(Value::as_u64)
+            .map(|v| v as usize)
+            .or_else(|| options.iter().position(|o| o["value"] == *value));
+        if kind == "listbox" {
+            let rows = field.get("listRows").and_then(Value::as_array);
+            let count = rows.map_or(options.len(), Vec::len);
+            let index = |i: usize| match rows {
+                Some(rows) => rows[i].as_u64().map(|v| v as usize),
+                None => Some(i),
+            };
+            let capacity = (style["height"].as_f64().unwrap_or(12.75)
+                / look["lineHeight"].as_f64().unwrap_or(12.75))
+            .floor()
+            .max(1.) as usize;
+            let start = selected
+                .and_then(|choice| (0..count).find(|&i| index(i) == Some(choice)))
+                .map_or(0, |i| (i + 1).saturating_sub(capacity));
+            text = (start..count)
+                .take(capacity)
+                .map(|row| {
+                    let Some(i) = index(row) else {
+                        return rows.and_then(|a| a[row].as_str()).unwrap_or_default().to_string();
+                    };
+                    let prefix = if options[i].get("groupLabel").is_some() {
+                        "\u{a0}\u{a0}\u{a0}\u{a0}\u{a0}"
+                    } else {
+                        ""
+                    };
+                    prefix.to_string() + options[i]["label"].as_str().unwrap_or_default()
+                })
+                .collect::<Vec<_>>()
+                .join("\n");
+        } else {
+            text =
+                selected.and_then(|i| options[i]["label"].as_str()).unwrap_or_default().to_owned();
+        }
     }
     if text.is_empty()
         && let Some(hint) = field.get("placeholder")
@@ -213,6 +234,17 @@ pub(crate) fn printed(mut field: Map<String, Value>) -> Value {
         if kind == "caption" && style.get("textAlign").is_some_and(|v| v == "center") {
             let left = style.get("paddingLeft").cloned().unwrap_or(json!(0));
             style.entry("paddingRight").or_insert(left);
+        }
+        if kind == "caption" && !style.contains_key("height") {
+            // Let the text layout at the final width determine the button height.
+            return node(
+                "text",
+                Map::from_iter([
+                    ("style".into(), Value::Object(style)),
+                    ("wrap".into(), json!(false)),
+                ]),
+                vec![Value::String(text)],
+            );
         }
         let lines = if kind == "caption" {
             text.lines().count().clamp(1, 1000)

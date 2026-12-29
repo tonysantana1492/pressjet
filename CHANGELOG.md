@@ -34,6 +34,12 @@ All notable changes are listed here. The format follows
 
 ### Fixed
 
+- Keep zero-size text out of PDF glyph coordinates. Preserve mandatory breaks
+  in preformatted text and split rows sized by their cells across printed pages.
+- Keep option identity, nonbreaking spaces, empty group headings and the visible
+  selection in printed controls. Wrap button captions and multiline fields,
+  preserve tabs and placeholder lines, and respect control dimensions and clips.
+
 - Keep private print content hidden across inline CSS comments and escapes,
   and resolve generated text, custom properties and print media conditions
   before rendering receipts and invoices.

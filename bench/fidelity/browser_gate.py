@@ -126,9 +126,11 @@ def print_server(binary):
     service = subprocess.Popen([binary.resolve()], env=env, stdout=subprocess.DEVNULL)
     base = f"http://127.0.0.1:{port}"
 
-    def post(path, data):
+    def post(path, data, *, strict=False):
         request = urllib.request.Request(f"{base}/v1/{path}", data, headers={
             "Content-Type": "application/json", "Authorization": f"Bearer {key}"})
+        if strict:
+            request.add_header("X-PressJet-Strict", "true")
         with urllib.request.urlopen(request, timeout=60) as response:
             if path == "html" and response.getheader("X-PressJet-Layout") != "ok":
                 raise ValueError("Missing or failed X-PressJet-Layout")

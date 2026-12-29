@@ -1418,7 +1418,7 @@ fn text_style(computed: &Computed, parent: Option<&Computed>, native: &mut Nativ
     // `white-space: nowrap` keeps the words on one line, unless an ellipsis already clamps the
     // text to one; `pre` keeps its own line breaks and is written apart.
     let no_wrap = |style: &Computed| {
-        style.get("white-space") == Some("nowrap")
+        matches!(style.get("white-space"), Some("nowrap" | "pre"))
             && style.get("text-overflow").map(str::trim) != Some("ellipsis")
     };
     if parent.is_none_or(|parent| no_wrap(parent) != no_wrap(computed))
@@ -4247,7 +4247,24 @@ impl<'a> Context<'a> {
             Inline::Text(text) => {
                 let text =
                     transform_in(self.computed[source].get("text-transform"), &text, word_start);
-                let text = if preserve { text } else { collapse(&text, last_space) };
+                let text = if self.computed[source].get("white-space") == Some("pre-line") {
+                    let mut result = String::new();
+                    for (n, part) in text.split('\n').enumerate() {
+                        if n != 0 {
+                            if result.ends_with(' ') {
+                                result.pop();
+                            }
+                            result.push('\n');
+                            *last_space = true;
+                        }
+                        result.push_str(&collapse(part, last_space));
+                    }
+                    result
+                } else if preserve {
+                    text
+                } else {
+                    collapse(&text, last_space)
+                };
 
                 (!text.is_empty()).then_some(Value::String(text))
             }
@@ -4698,8 +4715,7 @@ impl<'a> Context<'a> {
                 .map(|option| {
                     let el = &self.elements[*option];
                     let text = element_text(self.elements, *option);
-                    let label =
-                        el.attribute("label").filter(|v| !v.trim().is_empty()).unwrap_or(&text);
+                    let label = el.attribute("label").filter(|v| !v.is_empty()).unwrap_or(&text);
                     let width = arial_width(label, 13.333);
                     if kind == "listbox"
                         && !self.smart_pagination
@@ -4730,6 +4746,49 @@ impl<'a> Context<'a> {
             _ => None,
         };
         let caption = caption.map(|value| self.transform(index, &value));
+        // A textarea reserves two character cells in addition to cols. CSS
+        // dimensions are content-box unless the author requests border-box.
+        let area = kind == "multiline" && !self.smart_pagination;
+        let font = f64::from(computed.font_size).clamp(4., 42.);
+        let normal = ((font / 0.75 * 0.93).round() + (font / 0.75 * 0.236).round()) * 0.75;
+        let leading = if computed.get("line-height").is_none_or(|v| v == "normal") {
+            normal
+        } else {
+            f64::from(line_height(computed))
+        }
+        .clamp(4., 100.);
+        let wrap_area = attr("wrap").is_none_or(|v| !v.eq_ignore_ascii_case("off"))
+            && !matches!(computed.get("white-space"), Some("nowrap" | "pre"));
+        let inset = |key: &str| style.get(key).and_then(Value::as_f64).unwrap_or(1.5) + 0.75;
+        let (left, right, top, bottom) = (
+            inset("paddingLeft"),
+            inset("paddingRight"),
+            inset("paddingTop"),
+            inset("paddingBottom"),
+        );
+        if area {
+            if style.get("boxSizing").is_some_and(|v| v == "content-box") {
+                for (key, padding) in [("width", left + right), ("height", top + bottom)] {
+                    if let Some(n) = style.get(key).and_then(Value::as_f64) {
+                        style.insert(key.into(), json!(n + padding));
+                    }
+                }
+                style.remove("boxSizing");
+            }
+            style.insert("lineHeight".into(), json!(format!("{leading}pt")));
+            style.entry("paddingRight").or_insert(json!(right - 0.75));
+            // Liberation Mono advances by 0.6001 em, the browser's DejaVu
+            // Sans Mono by 0.6021 em. Keep the same wrap boundary at cols.
+            if self.static_forms
+                && style.get("letterSpacing").and_then(Value::as_f64).unwrap_or_default() == 0.
+            {
+                style.insert("letterSpacing".into(), json!(font * 0.002));
+            }
+            if !wrap_area {
+                style.insert("whiteSpace".into(), json!("nowrap"));
+                style.insert("overflowWrap".into(), json!("normal"));
+            }
+        }
         let (width, height) = match kind {
             "file" => (pixels(253), pixels(21)),
             "password" => (pixels(8 * count("size", 20) + 25), pixels(21)),
@@ -4748,6 +4807,12 @@ impl<'a> Context<'a> {
             "color" => (pixels(50), pixels(27)),
             "range" => (pixels(129), pixels(16)),
             // A text area has room for its scroll bar, 15 px.
+            "multiline" if area => (
+                f64::from(count("cols", 20) + 2) * (font * 0.602 / 0.75).round() * 0.75
+                    + left
+                    + right,
+                leading * f64::from(count("rows", 2)) + top + bottom,
+            ),
             "multiline" => (pixels(8 * count("cols", 20) + 22), pixels(15 * count("rows", 2) + 6)),
             // A list shows `size` options of 17 px, four by default, with room for its scroll
             // bar beside the widest.
@@ -4816,10 +4881,28 @@ impl<'a> Context<'a> {
         } else {
             height
         };
+        let auto_button =
+            !self.smart_pagination && element.name == "button" && !style.contains_key("height");
+        let text_content_width = !self.smart_pagination
+            && !self.static_forms
+            && kind == "text"
+            && style.get("width").is_some_and(Value::is_number)
+            && style.get("boxSizing").is_some_and(|v| v == "content-box");
+        if text_content_width && let Some(w) = style.get("width").and_then(Value::as_f64) {
+            style.insert("width".into(), json!(w + 6.));
+        }
         style.entry("width").or_insert(json!(width));
-        style.entry("height").or_insert(json!(height));
+        if auto_button {
+            style.entry("paddingBottom").or_insert(json!(1.5));
+            style.entry("paddingRight").or_insert(json!(5.25));
+        } else {
+            style.entry("height").or_insert(json!(height));
+        }
         // Keep the layout box without ever materializing a hidden value or widget.
-        if computed.get("visibility") == Some("hidden") {
+        if computed.get("visibility") == Some("hidden")
+            || (computed.font_size == 0.
+                && matches!(kind, "text" | "multiline" | "password" | "dropdown" | "listbox"))
+        {
             return node("view", with_style(style), Vec::new());
         }
         if kind == "color" {
@@ -4905,7 +4988,16 @@ impl<'a> Context<'a> {
             "dropdown" => Some(line(11.25, 3.75, 0.75)),
             "listbox" => Some(line(12.75, 2.25, 0.75)),
             "multiline" => {
-                let mut look = line(11.25, 2.25, 2.25);
+                let mut look = if area {
+                    let mut look = line(leading, left.min(50.), top.min(50.));
+                    look["fontSize"] = json!(font);
+                    look["baseline"] = json!((normal * 0.8 + (leading - normal) / 2.).min(leading));
+                    look["wrapText"] = json!(wrap_area);
+                    look["paddingRight"] = json!(right.min(50.));
+                    look
+                } else {
+                    line(11.25, 2.25, 2.25)
+                };
                 if !self.smart_pagination && self.static_forms {
                     style.insert("textOverflow".into(), json!("clip"));
                 }
@@ -4951,6 +5043,19 @@ impl<'a> Context<'a> {
             if let Ok(color) = csscolorparser::parse(&accent) {
                 let channel = |value: f32| (f64::from(value) * 1000.0).round() / 1000.0;
                 look["accentColor"] = json!([channel(color.r), channel(color.g), channel(color.b)]);
+            }
+        }
+        if text_content_width && let Some(look) = look.as_mut() {
+            look["paddingRight"] = json!(3.);
+        }
+        if !self.smart_pagination && kind == "dropdown" {
+            if let Some(look) = look.as_mut() {
+                look["paddingRight"] = json!(13.5);
+            }
+            if self.static_forms {
+                style.entry("paddingRight").or_insert(json!(12.75));
+                style.insert("whiteSpace".into(), json!("nowrap"));
+                style.insert("textOverflow".into(), json!("clip"));
             }
         }
         if let Some(look) = look {
@@ -5005,11 +5110,14 @@ impl<'a> Context<'a> {
             "multiline" => {
                 let value = element_text(self.elements, index);
                 if value.is_empty()
-                    && let Some(placeholder) = placeholder(
-                        attr("placeholder").filter(|_| !self.computed[index].placeholder_hidden),
-                    )
+                    && !self.computed[index].placeholder_hidden
+                    && let Some(hint) = attr("placeholder").filter(|s| !s.is_empty())
                 {
-                    properties.insert("placeholder".into(), json!(placeholder));
+                    let hint = hint.replace("\r\n", "\n").replace('\r', "\n");
+                    properties.insert(
+                        "placeholder".into(),
+                        json!(hint.chars().take(200).collect::<String>()),
+                    );
                 }
                 properties.insert("value".into(), Value::String(value));
             }
@@ -5033,8 +5141,21 @@ impl<'a> Context<'a> {
             "dropdown" | "listbox" => {
                 let mut options = Vec::new();
                 let mut selected = Vec::new();
-                let mut skipped = 0u32;
-                let mut group_label = None;
+
+                let mut rows = Vec::new();
+                let mut values = HashSet::default();
+                let mut duplicate = false;
+                let multiple = attr("multiple").is_some();
+                // In a single select the last selected attribute wins, even
+                // if an earlier option was disabled.
+                let effective = (!multiple && !self.smart_pagination)
+                    .then(|| {
+                        self.options(index)
+                            .into_iter()
+                            .rev()
+                            .find(|&i| self.elements[i].attribute("selected").is_some())
+                    })
+                    .flatten();
                 let mut first_enabled = None;
                 let mut children: Vec<_> = element.children.iter().rev().collect();
                 while let Some(child) = children.pop() {
@@ -5057,12 +5178,7 @@ impl<'a> Context<'a> {
                                 .split_whitespace()
                                 .collect::<Vec<_>>()
                                 .join(" ");
-                            if !visible(*index) || title.is_empty() {
-                                skipped = (skipped + 1).min(1000);
-                                group_label = None;
-                            } else {
-                                group_label = Some(title);
-                            }
+                            rows.push(if visible(*index) { json!(title) } else { Value::Null });
                         }
                         children.extend(option.children.iter().rev());
                     } else if option.name == "option" {
@@ -5072,54 +5188,79 @@ impl<'a> Context<'a> {
                             .filter(|p| p.name == "optgroup");
                         let disabled = option.attribute("disabled").is_some()
                             || group.is_some_and(|g| g.attribute("disabled").is_some());
-                        let chosen = option.attribute("selected").is_some();
+                        let chosen = effective.map_or_else(
+                            || option.attribute("selected").is_some(),
+                            |i| i == *index,
+                        );
                         if disabled && (self.smart_pagination || (kind == "dropdown" && !chosen)) {
                             continue;
                         }
                         // visibility:hidden occupies a row without exposing
                         // a label or a selectable value. display:none does not.
                         if !visible(*index) {
-                            skipped = (skipped + 1).min(1000);
+                            rows.push(Value::Null);
                             continue;
                         }
                         let content = element_text(self.elements, *index);
-                        let text = content.split_whitespace().collect::<Vec<_>>().join(" ");
+                        let text = content
+                            .split(is_collapsible_space)
+                            .filter(|s| !s.is_empty())
+                            .collect::<Vec<_>>()
+                            .join(" ");
                         let value = option.attribute("value").unwrap_or(&text);
-                        let label = option
-                            .attribute("label")
-                            .filter(|v| !v.trim().is_empty())
-                            .unwrap_or(&text);
+                        let label =
+                            option.attribute("label").filter(|v| !v.is_empty()).unwrap_or(&text);
+                        let label = label
+                            .split(is_collapsible_space)
+                            .filter(|s| !s.is_empty())
+                            .collect::<Vec<_>>()
+                            .join(" ");
+                        // A nonempty spaces-only label suppresses the text fallback.
+                        let label = if label.is_empty() { " " } else { &label };
                         if disabled {
                             // AcroForm has no per-option disabled bit. Preserve
                             // the printed rows and prevent invalid selections.
                             properties.insert("readOnly".into(), json!(true));
                         } else if first_enabled.is_none() {
-                            first_enabled = Some(value.to_owned());
+                            first_enabled = Some(options.len());
                         }
                         if chosen {
-                            selected.push(value.to_owned());
+                            selected.push(options.len());
                         }
+                        duplicate |= !values.insert(value.to_owned());
                         let mut item = json!({ "value": value, "label": label });
-                        if !self.smart_pagination && kind == "listbox" && group.is_some() {
-                            item["groupLabel"] = json!(group_label.take().unwrap_or_default());
-                        }
-                        if skipped != 0 {
-                            item["skipRows"] = json!(skipped);
-                            skipped = 0;
+                        if !self.smart_pagination && kind == "listbox" {
+                            if group.is_some() {
+                                item["groupLabel"] = json!("");
+                            }
+                            rows.push(json!(options.len()));
                         }
                         options.push(item);
                     }
                 }
-                if attr("multiple").is_some() {
+                if multiple {
                     properties.insert("multiple".into(), Value::Bool(true));
                     properties.insert(
                         "value".into(),
-                        Value::Array(selected.into_iter().map(Value::String).collect()),
+                        Value::Array(
+                            selected.iter().map(|&i| options[i]["value"].clone()).collect(),
+                        ),
                     );
-                } else if let Some(value) = selected.pop().map(Value::String).or_else(|| {
-                    (kind == "dropdown").then_some(first_enabled).flatten().map(Value::String)
-                }) {
-                    properties.insert("value".into(), value);
+                } else {
+                    selected = selected
+                        .pop()
+                        .or_else(|| (kind == "dropdown").then_some(first_enabled).flatten())
+                        .into_iter()
+                        .collect();
+                    if let Some(&i) = selected.first() {
+                        properties.insert("value".into(), options[i]["value"].clone());
+                    }
+                }
+                if duplicate || self.static_forms {
+                    properties.insert("selectedIndices".into(), json!(selected));
+                }
+                if rows.len() > options.len() {
+                    properties.insert("listRows".into(), Value::Array(rows));
                 }
                 let empty_list = !self.smart_pagination && options.is_empty();
                 properties.insert("options".into(), Value::Array(options));
