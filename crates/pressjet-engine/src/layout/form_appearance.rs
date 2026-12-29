@@ -705,6 +705,28 @@ fn draw_partial_row(
     }
 }
 
+// Liberation Sans Regular advances in 2048 units per em, indexed by
+// WinAnsi byte. Resolving the font catalog here would embed every
+// printer font in the standalone form editor. The test below checks
+// these advances against the same face used by static printing.
+const SANS_ADVANCE: [u16; 256] = [
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    569, 569, 727, 1139, 1139, 1821, 1366, 391, 682, 682, 797, 1196, 569, 682, 569, 569, 1139,
+    1139, 1139, 1139, 1139, 1139, 1139, 1139, 1139, 1139, 569, 569, 1196, 1196, 1196, 1139, 2079,
+    1366, 1366, 1479, 1479, 1366, 1251, 1593, 1479, 569, 1024, 1366, 1139, 1706, 1479, 1593, 1366,
+    1593, 1479, 1366, 1251, 1479, 1366, 1933, 1366, 1366, 1251, 569, 569, 569, 961, 1139, 682,
+    1139, 1139, 1024, 1139, 1139, 569, 1139, 1139, 455, 455, 1024, 455, 1706, 1139, 1139, 1139,
+    1139, 682, 1024, 569, 1139, 1024, 1479, 1024, 1024, 1024, 684, 532, 684, 1196, 717, 1139, 717,
+    455, 1139, 682, 2048, 1139, 1139, 682, 2048, 1366, 682, 2048, 717, 1251, 717, 717, 455, 455,
+    682, 682, 717, 1139, 2048, 682, 2048, 1024, 682, 1933, 717, 1024, 1366, 569, 682, 1139, 1139,
+    1139, 1139, 532, 1139, 682, 1509, 758, 1139, 1196, 682, 1509, 1131, 819, 1124, 682, 682, 682,
+    1180, 1100, 682, 682, 682, 748, 1139, 1708, 1708, 1708, 1251, 1366, 1366, 1366, 1366, 1366,
+    1366, 2048, 1479, 1366, 1366, 1366, 1366, 569, 569, 569, 569, 1479, 1479, 1593, 1593, 1593,
+    1593, 1593, 1196, 1593, 1479, 1479, 1479, 1479, 1366, 1366, 1251, 1139, 1139, 1139, 1139, 1139,
+    1139, 1821, 1024, 1139, 1139, 1139, 1139, 569, 569, 569, 569, 1139, 1139, 1139, 1139, 1139,
+    1139, 1139, 1124, 1251, 1139, 1139, 1139, 1139, 1024, 1139, 1024,
+];
+
 // Keep the logical field value intact. Tab stops, soft breaks and the
 // viewport affect only the appearance, including after filling the PDF.
 fn visual_lines(line: &str, style: &Appearance, width: f32, top: bool) -> Vec<String> {
@@ -722,18 +744,21 @@ fn visual_lines(line: &str, style: &Appearance, width: f32, top: bool) -> Vec<St
     }
     if !top || !style.wrap_text || style.font != FieldFont::Courier {
         if style.padding_right.is_some() {
-            let fonts = crate::fonts::fonts();
-            let face = fonts.face(fonts.resolve(crate::fonts::Family::HELVETICA, 400., false).0);
+            let bytes = WIN_ANSI.string_to_bytes(&expanded.replace('\u{a0}', " "));
             let mut x = 0.;
-            let end = expanded.char_indices().find(|(_, c)| {
-                let outside = x >= width;
-                x += if style.font == FieldFont::Courier {
-                    0.6 * style.font_size
-                } else {
-                    face.character_width(*c, style.font_size)
-                };
-                outside
-            });
+            let end = expanded
+                .char_indices()
+                .zip(bytes)
+                .find(|(_, byte)| {
+                    let outside = x >= width;
+                    x += if style.font == FieldFont::Courier {
+                        0.6 * style.font_size
+                    } else {
+                        f32::from(SANS_ADVANCE[usize::from(*byte)]) * style.font_size / 2048.
+                    };
+                    outside
+                })
+                .map(|(pos, _)| pos);
             if let Some((end, _)) = end {
                 expanded.truncate(end);
             }
@@ -984,6 +1009,21 @@ mod tests {
         assert_eq!(visual_lines("abc\tde", &style, 60., true), ["abc", "de"]);
         assert_eq!(visual_lines("abcdefghijk", &style, 60., true), ["abcdefghi", "jk"]);
         assert_eq!(visual_lines("one two three", &style, 60., true), ["one two", "three"]);
+    }
+
+    #[test]
+    fn sans_clip_advances_match_the_bundled_face() {
+        use crate::fonts::{Family, fonts};
+        let fonts = fonts();
+        let face = fonts.face(fonts.resolve(Family::HELVETICA, 400., false).0);
+        let advances: [u16; 256] = std::array::from_fn(|byte| {
+            WIN_ANSI
+                .bytes_to_string(&[byte as u8])
+                .ok()
+                .and_then(|text| text.chars().next())
+                .map_or(0, |ch| face.character_width(ch, 2048.) as u16)
+        });
+        assert_eq!(advances, SANS_ADVANCE);
     }
 
     #[test]
