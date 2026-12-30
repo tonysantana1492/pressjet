@@ -840,7 +840,7 @@ fn media_limit(axis: &str, value: &str) -> Option<MediaNumber> {
                 |s: &str| s.trim().parse::<f64>().ok().filter(|v| v.is_finite() && *v >= 0.);
             let (w, h) = value.split_once('/').unwrap_or((value, "1"));
             let (w, h) = (number(w)?, number(h)?);
-            return (w != 0. || h != 0.).then_some(MediaNumber(w.into(), h.into()));
+            return (w != 0. || h != 0.).then_some(MediaNumber(w, h));
         }
         "width" | "height" => {
             let Length::Points(points) = length(value, 12., 12.)? else { return None };

@@ -640,6 +640,11 @@ class PrintParity(unittest.TestCase):
                                       or case.startswith("mask-") and "Token" not in positions)
                             if hidden:
                                 self.assertFalse(list(page.widgets()))
+                                if case.startswith("mask-"):
+                                    # Even clipped text must not survive in the PDF stream.
+                                    trace = "".join(chr(ch[0]) for run in page.get_texttrace()
+                                                    for ch in run["chars"])
+                                    self.assertNotIn("Token", trace)
                         if geometry:
                             actual = unique_positions(doc)
                             for word, (i, x, y) in points.items():
