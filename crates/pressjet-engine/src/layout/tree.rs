@@ -1084,13 +1084,25 @@ impl Node {
             && self.style.text_overflow == Some(super::style::TextOverflow::Clip)
     }
 
+    /// Invert horizontal translation and scale, including shrink-to-fit and ancestors.
+    /// A rotated or skewed line cannot be clipped by a single horizontal interval.
+    pub(super) fn local_edges((l, r): (f32, f32), sx: f32, kx: f32, tx: f32) -> Option<(f32, f32)> {
+        if kx != 0. || sx == 0. {
+            return None;
+        }
+        let (a, b) = ((l - tx) / sx, (r - tx) / sx);
+        Some((a.min(b), a.max(b)))
+    }
+
     /// Controls clip at their own edges. Ordinary nowrap text may overflow its
     /// box, but a browser print job cuts it at the page after shrink-to-fit.
     pub(super) fn line_clip(&self, x: f32, page: Option<(f32, f32)>) -> Option<(f32, f32)> {
         if self.clips_line() {
-            Some((x, x + super::engine::text_width(self)))
+            let right = x + super::engine::text_width(self);
+            Some(page.map_or((x, right), |(l, r)| (x.max(l), right.min(r))))
         } else if self.style.chromium_pagination
-            && self.style.no_wrap == Some(true)
+            && (self.style.no_wrap == Some(true)
+                || self.text.as_ref().is_some_and(|t| t.spans().iter().any(|span| span.no_wrap)))
             && !self.page_margin
             && !self.clips_rows()
         {

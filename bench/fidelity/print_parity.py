@@ -500,6 +500,54 @@ class PrintParity(unittest.TestCase):
                 self.compare(body, style + f"header{{position:fixed;top:{y}pt}}",
                              verify=self.near_text("Contract"))
 
+    def test_print_edges(self):
+        from print_edges import documents
+
+        inputs = documents()
+        self.assertEqual(len(inputs), 813)
+        for case, (_, html, options) in inputs.items():
+            self.page.set_content(html)
+            settings = {("page_ranges" if k == "pageRanges" else k): v
+                        for k, v in options.items()}
+            reference = self.page.pdf(print_background=True, prefer_css_page_size=True, **settings)
+            expected = printed_pages(reference)
+            with pymupdf.open(stream=reference, filetype="pdf") as ref:
+                paper = [(p.rect.width, p.rect.height) for p in ref]
+            for mode in ("static", "fillable"):
+                with self.subTest(case=case, mode=mode):
+                    body = dict(version=1, html=html, forms=mode, pagination="chromium")
+                    if options:
+                        body["options"] = dict(options, preferCSSPageSize=True, printBackground=True)
+                    payload = json.dumps(body).encode()
+                    info = json.loads(self.post("check", payload))
+                    self.assertTrue(info["ok"], info["diagnostics"])
+                    pdf = self.post("html", payload)
+                    with pymupdf.open(stream=pdf, filetype="pdf") as doc:
+                        self.assertFalse(doc.is_repaired)
+                        self.assertEqual(len(doc), info["pageCount"])
+                        self.assertEqual(len(doc), len(paper))
+                        for page, (width, height) in zip(doc, paper):
+                            self.assertAlmostEqual(page.rect.width, width, delta=1)
+                            self.assertAlmostEqual(page.rect.height, height, delta=1)
+                            self.assertNotRegex(page.read_contents(), rb"\b(?:NaN|[+-]?inf)\b")
+                        if case in ("control-0-7", "control-2-7", "control-3-7"):
+                            # Transparent foreground must not turn black in an annotation.
+                            page = doc[0]
+                            for x, y, right, bottom, word, *_ in page.get_text("words"):
+                                if word not in ("Before", "After"):
+                                    region = pymupdf.Rect(x+1, y+2, right-1, bottom-2)
+                                    self.assertGreater(min(page.get_pixmap(clip=region).samples), 120)
+                    self.assertEqual(printed_pages(pdf), expected)
+                    if mode == "fillable":
+                        values = {"fields-10-0": ["X", "Z"], "control-0-1": "Hello World Again",
+                                  "control-0-2": "Hello World Again", "control-2-1": "one",
+                                  "control-0-7": "Hello World Again"}
+                        if case in values:
+                            fields = PdfReader(BytesIO(pdf)).get_fields()
+                            self.assertEqual(fields["x"]["/V"], values[case])
+                        if case.startswith(("hide-9-", "hide-11-")):
+                            self.assertFalse(PdfReader(BytesIO(pdf)).get_fields())
+
     def test_chromium_boundary_matrix(self):
         from print_matrix import documents
 

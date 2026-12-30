@@ -706,7 +706,9 @@ lines and a list's options, each one line tall, start `paddingTop` below its top
 compiler sets these as Chromium draws its controls. The optional `paddingRight` reserves
 space on the right of the text appearance. For multiline Courier appearances, `wrapText`
 enables soft line breaks. The PDF value retains tabs and explicit line breaks.
-Multiline placeholders can span several lines.
+Multiline placeholders can span several lines. `letterSpacing` sets the spacing in points
+and `textTransform` accepts `uppercase` and `lowercase` for the appearance. Setting
+`transparentText` to true hides the ink while keeping the text and value in the PDF.
 On each page, positive `tabIndex` values sort widgets before unordered widgets. Pages
 with explicit tab order use PDF 2.0 annotation-array order. A field with `alignSelf: "baseline"`
 in a row aligned on baselines has its baseline where Chromium puts a control's: a one-line

@@ -442,6 +442,11 @@ pub fn compute(
                 value
             };
 
+            if name == "clip-path" && empty_inset(value) {
+                values.insert(name.clone(), value.to_owned());
+                budget.charge(cost(name, value));
+                continue;
+            }
             if !KNOWN.contains(&name.as_str()) && !HARMLESS.contains(&name.as_str()) {
                 // A text clamp may still read the overflow; it is reported after that.
                 if OVERFLOW.contains(&name.as_str()) {
@@ -572,7 +577,21 @@ pub fn compute(
             (false, false)
         };
 
-        if !used_overflow {
+        // A one-line viewport has a real right edge even without an ellipsis.
+        let hides_x =
+            overflow_x(&declared[index]).is_some_and(|v| v.eq_ignore_ascii_case("hidden"));
+        let clips_line =
+            hides_x && !clamp && values.get("white-space").is_some_and(|v| v == "nowrap");
+        let clips_height = declared[index]
+            .get("overflow")
+            .is_some_and(|v| v.value.eq_ignore_ascii_case("hidden"))
+            && values.get("height").is_some_and(|v| {
+                matches!(css::length(v, parent_font.points, root_size), Some(Length::Points(0.)))
+            });
+        if clips_line || clips_height {
+            values.insert("overflow".into(), "hidden".into());
+        }
+        if !used_overflow && !clips_line && !clips_height {
             for name in overflow_ignored {
                 if !ignored.contains(name) {
                     ignored.push(name.clone());
@@ -1157,6 +1176,36 @@ fn opacity(computed: &Computed) -> f32 {
         .unwrap_or(1.0)
 }
 
+// Inset percentages are resolved relative to the reference box. Crossing
+// opposite sides leaves an empty clip regardless of the final dimensions.
+fn empty_inset(value: &str) -> bool {
+    let value = css::keyword(value);
+    let Some(parts) = value.strip_prefix("inset(").and_then(|p| p.strip_suffix(')')) else {
+        return false;
+    };
+    let mut widths = [0.; 4];
+    let mut count = 0;
+    for part in parts.split_whitespace() {
+        let Some(n) =
+            part.strip_suffix('%').and_then(|v| v.parse::<f32>().ok()).filter(|n| n.is_finite())
+        else {
+            return false;
+        };
+        if count == 4 {
+            return false;
+        }
+        widths[count] = n;
+        count += 1;
+    }
+    match &widths[..count] {
+        [a] => *a >= 50.,
+        [a, b] => *a >= 50. || *b >= 50.,
+        [a, b, c] => a + c >= 100. || *b >= 50.,
+        [a, b, c, d] => a + c >= 100. || b + d >= 100.,
+        _ => false,
+    }
+}
+
 // Unlike visibility, the group opacity of an ancestor cannot be overridden
 // by a visible descendant. Do this after resolving custom checkbox marks.
 pub(crate) fn suppress_invisible(elements: &[Element], styles: &mut [Computed]) {
@@ -1164,6 +1213,17 @@ pub(crate) fn suppress_invisible(elements: &[Element], styles: &mut [Computed]) 
     for (i, (element, style)) in elements.iter().zip(styles).enumerate() {
         if element.parent.is_some_and(|p| suppressed[p])
             || style.get("content-visibility") == Some("hidden")
+            || style.get("clip-path").is_some_and(empty_inset)
+            || (style.get("overflow") == Some("hidden")
+                && style.get("height").is_some_and(|h| {
+                    matches!(
+                        css::length(h, style.font_size, style.font_size),
+                        Some(Length::Points(0.))
+                    )
+                })
+                && !["padding", "padding-top", "padding-bottom", "min-height"]
+                    .iter()
+                    .any(|key| style.get(key).is_some()))
             || style.get("opacity").is_some_and(transparent)
         {
             suppressed[i] = true;
@@ -4879,7 +4939,14 @@ impl<'a> Context<'a> {
             }
             _ => (180.0, 22.0),
         };
-        let height = if self.static_forms
+        // A list box reserves a full row for each visible option at the
+        // computed font size. A button's automatic height follows its line.
+        let row = (normal + 1.5).max(12.75);
+        let height = if !self.smart_pagination && kind == "listbox" {
+            row * f64::from(count("size", 4)) + 1.5
+        } else if !self.smart_pagination && matches!(kind, "text" | "password") && normal > 11.25 {
+            height.max(normal + 4.5)
+        } else if self.static_forms
             && kind == "text"
             && style.get("lineHeight").is_some_and(|height| height != "normal")
         {
@@ -5050,6 +5117,43 @@ impl<'a> Context<'a> {
             if let Ok(color) = csscolorparser::parse(&accent) {
                 let channel = |value: f32| (f64::from(value) * 1000.0).round() / 1000.0;
                 look["accentColor"] = json!([channel(color.r), channel(color.g), channel(color.b)]);
+            }
+        }
+        if !self.smart_pagination
+            && let Some(look) = look.as_mut()
+            && !matches!(kind, "checkbox" | "radio")
+        {
+            if let Some(case @ ("uppercase" | "lowercase")) = computed.get("text-transform") {
+                look["textTransform"] = json!(case);
+            }
+            if computed
+                .get("color")
+                .is_some_and(|v| csscolorparser::parse(v).is_ok_and(|c| c.a == 0.))
+            {
+                look["transparentText"] = json!(true);
+            }
+            if let Some(tracking) = style
+                .get("letterSpacing")
+                .and_then(Value::as_f64)
+                .filter(|v| v.abs() <= 100. && *v != 0.)
+            {
+                look["letterSpacing"] = json!(tracking);
+                // Chrome sends hundredths of a CSS pixel to the PDF backend.
+                let size = (font * 100. / 0.75).floor() * 0.75 / 100.;
+                style.insert("fontSize".into(), json!(size.max(4.)));
+                look["fontSize"] = json!(size.max(4.));
+            }
+            if !area && look.get("fontSize").is_none() {
+                if (font - 10.).abs() > 0.01 {
+                    look["fontSize"] = json!(font);
+                    let line = if kind == "listbox" { row } else { normal };
+                    look["lineHeight"] = json!(line);
+                    look["baseline"] = json!((normal * 0.8).min(line));
+                }
+                if computed.get("font-family").is_some_and(|f| f.eq_ignore_ascii_case("monospace"))
+                {
+                    look["fontFamily"] = json!("Courier");
+                }
             }
         }
         if text_content_width && let Some(look) = look.as_mut() {
@@ -5734,7 +5838,15 @@ impl<'a> Context<'a> {
         let mut style = self.block_style(index);
         let computed = &self.computed[index];
         let flex = matches!(display, "flex" | "inline-flex");
-        let clamp = text_clamp(computed);
+        let mut clamp = text_clamp(computed);
+        if !self.smart_pagination
+            && clamp.is_empty()
+            && computed.get("overflow") == Some("hidden")
+            && computed.get("white-space") == Some("nowrap")
+        {
+            clamp.insert("maxLines".into(), json!(1));
+            clamp.insert("textOverflow".into(), json!("clip"));
+        }
         // A box with a formatting context of its own, in a document with floats: it sits beside
         // the floats outside it and holds those inside it (float.rs).
         // Columns inside columns are one column, but still keep their margins and floats in.

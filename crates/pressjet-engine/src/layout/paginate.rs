@@ -788,6 +788,27 @@ fn plan_split(child: &Node, height: f32, content_area: f32, above: Above) -> (Cu
     split
 }
 
+// A single automatic track has no parallel items to keep together.
+// Its fixed-height items can fragment through unused space just like a column.
+fn auto_column(node: &Node) -> bool {
+    node.style.chromium_pagination
+        && node.style.display == Display::Grid
+        && node.table_grid.is_none()
+        && node.style.height.is_none()
+        && node.style.grid.as_ref().is_none_or(|g| {
+            g.flow == super::grid::GridFlow::Row
+                && g.columns.len() <= 1
+                && g.rows.is_empty()
+                && g.auto_rows.is_none()
+        })
+        && node.children.iter().all(|item| {
+            item.style.grid.as_ref().is_none_or(|g| g.column.is_none() && g.row.is_none())
+                && matches!(item.style.height, Some(Length::Points(_)))
+                && !item.style.absolute
+                && !item.is_fixed()
+        })
+}
+
 /// [`plan_split`], but for what later pages do with the child.
 fn plan_child(child: &Node, height: f32, content_area: f32, above: Above) -> (Cut, bool) {
     match child.kind {
@@ -799,7 +820,11 @@ fn plan_child(child: &Node, height: f32, content_area: f32, above: Above) -> (Cu
         Kind::View if child.columns.is_some() => {
             (plan_columns(child, height, content_area, above), false)
         }
-        Kind::View if child.style.display == Display::Grid && child.table_grid.is_none() => {
+        Kind::View
+            if child.style.display == Display::Grid
+                && child.table_grid.is_none()
+                && !auto_column(child) =>
+        {
             (plan_grid(child, height, content_area, above), false)
         }
         _ => {
@@ -2626,7 +2651,7 @@ fn cut_view(mut node: Node, available: f32, plan: Plan) -> (Node, Node) {
 /// does.
 fn split_flex_margin(column: &mut Node, available: f32, cut: bool, scan: &mut ChildScan) {
     let style = &column.style;
-    if !style.split_flex_margins || style.display != Display::Flex {
+    if !style.split_flex_margins || (style.display != Display::Flex && !auto_column(column)) {
         return;
     }
     if style.is_row() {
@@ -2638,6 +2663,17 @@ fn split_flex_margin(column: &mut Node, available: f32, cut: bool, scan: &mut Ch
     let parent = column.style.clone();
     let mut flowing = column.children.iter_mut().filter(|child| flows(child));
     let Some(first) = flowing.next() else { return };
+    // A fragment boundary consumes the inter-item gutter. A real margin
+    // continues, but a partial gap must not displace all subsequent items.
+    let gutter = if !cut && parent.chromium_pagination && !starts_with_forced_break(first) {
+        match parent.row_gap {
+            Length::Points(gap) => gap.min((first.frame.top - available).max(0.)),
+            _ => 0.,
+        }
+    } else {
+        0.
+    };
+    let available = available + gutter;
     // The items after the first keep at least the places they had, less the room used above
     // the cut (see `lift_to_floors`).
     for item in flowing {
@@ -3263,6 +3299,14 @@ impl LaidPage {
         (start, start + (end - start) / self.scale)
     }
 
+    /// Printable edges in the physical coordinate system of the PDF.
+    pub(super) fn print_edges(&self) -> (f32, f32) {
+        (
+            self.content_origin().0,
+            self.width - self.node.frame.padding[RIGHT] - self.node.frame.border[RIGHT],
+        )
+    }
+
     /// Where a point laid out on the page is drawn.
     pub fn map(&self, x: f32, y: f32) -> (f32, f32) {
         let (left, top) = self.content_origin();
@@ -3298,6 +3342,93 @@ pub(crate) fn paginate_with(
     crate::inspect::span(crate::inspect::Phase::Pagination, || {
         paginate_untimed(source, first_page_number, maximum_pages, reach)
     })
+}
+
+// A row grid normally stays together. At a print cut through simple, sized
+// rows we already know the column widths and row heights. Freeze those
+// tracks and let the ordinary table-row fragmenter consume the minimum
+// heights. Only the first fragment of a spanning cell carries its content.
+fn fragment_spans(node: &mut Node, bottom: f32) {
+    if !node.has_table_grid || node.is_fixed() || node.keep_together {
+        return;
+    }
+    let room = bottom - node.frame.top;
+    if room <= 0. || room + SAFETY_THRESHOLD >= node.frame.height {
+        return;
+    }
+    let Some(grid) = node.table_grid.as_ref() else {
+        for child in node.children.iter_mut().take(node.window_end) {
+            fragment_spans(child, room);
+        }
+        return;
+    };
+    if grid.rows.len() < 2
+        || node.style.row_gap != Length::ZERO
+        || node.style.column_gap != Length::ZERO
+        || node.children.iter().any(|row| {
+            row.keep_together
+                || row.page_break
+                || row.children.is_empty()
+                || row.children.iter().any(|cell| {
+                    cell.kind != Kind::View
+                        || !simple_cell_fits(cell, row.frame.height)
+                        || !matches!(cell.style.min_height, Some(Length::Points(_)))
+                })
+        })
+    {
+        return;
+    }
+    // If even the first line must move, retain the original grid intact.
+    let first = &node.children[0];
+    if !first.children.iter().all(|cell| simple_cell_fits(cell, room)) {
+        return;
+    }
+    let mut carried: Vec<(usize, Node)> = Vec::new();
+    for (i, row) in node.children.iter_mut().enumerate() {
+        let mut cells = std::mem::take(&mut row.children);
+        for (cell, slot) in cells.iter_mut().zip(&grid.rows[i]) {
+            let style = &mut cell.style;
+            style.width = Some(Length::Points(cell.frame.width));
+            style.min_width = None;
+            style.content_box = false;
+            style.flex_shrink = 0.;
+            style.min_height = Some(Length::Points(row.frame.height));
+            if slot.height > 1 {
+                let mut empty = cell.clone();
+                empty.children.clear();
+                empty.window_end = 0;
+                empty.child_scan = ChildScan::of(&empty.children, &empty.style);
+                open_top(&mut empty);
+                carried.push((i + usize::from(slot.height), empty));
+                open_bottom(cell);
+                cell.style.justify_content = Align::Start;
+                cell.frame.height = row.frame.height;
+            }
+        }
+        for (end, cell) in &carried {
+            if cell.frame.top == 0. && *end > i && !cells.iter().any(|c| c.id == cell.id) {
+                let mut part = cell.clone();
+                part.frame.height = row.frame.height;
+                part.style.min_height = Some(Length::Points(row.frame.height));
+                if *end > i + 1 {
+                    open_bottom(&mut part);
+                }
+                cells.push_back(part);
+            }
+        }
+        carried.retain(|(end, _)| *end > i + 1);
+        cells.make_contiguous().sort_by(|a, b| a.frame.left.total_cmp(&b.frame.left));
+        row.style.display = Display::Flex;
+        row.style.direction = super::style::Direction::Row;
+        row.children = cells;
+        row.window_end = row.children.len();
+        row.child_scan = ChildScan::of(&row.children, &row.style);
+    }
+    node.table_grid = None;
+    node.has_table_grid = false;
+    node.style.display = Display::Block;
+    node.wrap = true;
+    node.child_scan = ChildScan::of(&node.children, &node.style);
 }
 
 // Chromium repeats header and footer groups only up to a quarter of
@@ -3445,6 +3576,7 @@ fn paginate_untimed(
         let content_area = height - padding_bottom - padding_top;
         if page.style.chromium_pagination {
             limit_table_repeats(&mut page, content_area);
+            fragment_spans(&mut page, wrap_area);
         }
         let (mut plan, area) = if let Some(template) = &template {
             plan_with_footnotes(&page, width, height, template)?

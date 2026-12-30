@@ -168,7 +168,9 @@ The server admits up to one in-flight binary upload or render per worker.
   one scale no smaller than two thirds. The page size, margins and `@page` margin boxes stay as they are.
   In Chromium pagination, a `white-space: nowrap` line can extend beyond its element.
   If it still exceeds the printable area after scaling, only glyphs intersecting
-  that area are printed. The check still reports boxes outside the sheet.
+  that area are printed. Horizontal translations and scaling apply before the cut.
+  A single nowrap line with `overflow: hidden` also clips to its own width.
+  The check still reports boxes outside the sheet.
 - **`calc()`, `min()`, `max()` and `clamp()`.** They are worked out in widths, heights and their
   limits, margins, padding, border widths, the offsets of positioned boxes, `flex-basis`, `gap`,
   `font-size`, `line-height`, `letter-spacing`, `word-spacing` and `text-indent`: numbers, lengths
@@ -281,7 +283,8 @@ The server admits up to one in-flight binary upload or render per worker.
   `break-after` and `break-inside` (and the `page-break-*` names). Print queries support
   `width`, `height`, `aspect-ratio` (width over height), `color` (8 bits per channel) and `resolution` (300 dpi),
   including their `min-`, `max-` and range forms such as `(400px < width <= 900px)`.
-  They also support `orientation` and `prefers-color-scheme` (light). Conditions use
+  They also support `orientation`, `prefers-color-scheme` (light), `monochrome` (0),
+  `color-gamut` (sRGB) and `prefers-reduced-motion` (no preference). Conditions use
   the requested paper size (Letter by default), before CSS page overrides.
   Unsupported media conditions are skipped with an `ignored_css` warning.
 - **Fonts and images.** `@font-face` with an embedded `data:` URL or an attached file; images
@@ -533,8 +536,9 @@ when the table width is automatic. A table with `width: 100%` fills the availabl
 A word wider than the table overflows it, and the page shrinks to fit.
 A table with `rowspan` is sized so too, and its columns line up in every row, also when some
 columns have a stated width; only the part of a table beside a float, which Chromium moves
-below it, has other columns than the part under the float. Rows joined by a `rowspan` stay
-together, so a group of them taller than the page is refused. A `table-layout: fixed` table with a
+below it, has other columns than the part under the float. In Chromium pagination, simple rows with specified cell heights and collapsed
+borders can split at the page edge, keeping the spanning cell's content on its first
+fragment. Other groups joined by a `rowspan` stay together and must fit on one page. A `table-layout: fixed` table with a
 width takes its column widths from its `col` elements and its first row, and shares what they
 leave equally among the other columns, as Chromium does; a word wider than its column passes it.
 Other tables (percentage columns in a table that has a width or a `rowspan`) estimate a shared width from text
@@ -748,6 +752,10 @@ disabled rows or a dropdown showing a disabled selection becomes read-only.
 A disabled fieldset makes its controls read-only except in its first legend.
 A fully transparent control reserves its space without creating a widget.
 Remove sensitive values from the input before printing.
+
+In Chromium pagination, uppercase and lowercase text transformations apply to the printed
+appearance. The editable value retains its original case. A transparent foreground can
+still be selected or read from a PDF field. Remove sensitive data before printing.
 
 Password inputs print a static mask in either form mode.
 The mask reveals the character count (up to 1,024), never the original value.

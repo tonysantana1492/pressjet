@@ -781,6 +781,7 @@ fn media_axis(axis: &str, paper: (f32, f32)) -> Option<f32> {
         "aspect-ratio" => Some(paper.0 / paper.1),
         "resolution" => Some(300.),
         "color" => Some(8.),
+        "monochrome" => Some(0.),
         _ => None,
     }
 }
@@ -793,7 +794,7 @@ fn media_limit(axis: &str, value: &str) -> Option<f32> {
                 .find_map(|(suffix, scale)| Some((value.strip_suffix(suffix)?, scale)))?;
             number.parse::<f32>().ok()? * scale
         }
-        "color" => value.parse::<u32>().ok()? as f32,
+        "color" | "monochrome" => value.parse::<u32>().ok()? as f32,
         "aspect-ratio" => {
             // A media ratio takes nonnegative numbers, never the sizing
             // property's `auto`. A positive number over zero is infinite.
@@ -812,9 +813,21 @@ fn media_limit(axis: &str, value: &str) -> Option<f32> {
     n.is_finite().then_some(n)
 }
 
-fn media_equal(axis: &str, a: f32, b: f32) -> bool {
-    // A tolerance intended for page dimensions is too wide for a ratio.
-    (a - b).abs() < if axis == "aspect-ratio" { 0.000001 } else { 0.001 }
+fn media_compare(axis: &str, a: f32, op: &str, b: f32, height: f32) -> Option<bool> {
+    // Blink compares the cross-products to within one layout unit (1/64 CSS px).
+    // For a decimal ratio this tolerance scales inversely with the paper height.
+    let ratio = axis == "aspect-ratio";
+    let equal =
+        a == b || if ratio { (a - b).abs() * height < 0.75 / 64. } else { (a - b).abs() < 0.001 };
+    let close = ratio && equal;
+    Some(match op {
+        "<" => a < b && !close,
+        ">" => a > b && !close,
+        "<=" => a <= b || close,
+        ">=" => a >= b || close,
+        "=" => equal,
+        _ => return None,
+    })
 }
 
 fn media_range(feature: &str, paper: (f32, f32)) -> Option<bool> {
@@ -823,16 +836,7 @@ fn media_range(feature: &str, paper: (f32, f32)) -> Option<bool> {
         let (op, right) = rest.split_at(if rest.as_bytes().get(1) == Some(&b'=') { 2 } else { 1 });
         Some((left.trim(), op, right.trim()))
     }
-    fn compare(axis: &str, a: f32, op: &str, b: f32) -> Option<bool> {
-        Some(match op {
-            "<" => a < b,
-            ">" => a > b,
-            "<=" => a <= b,
-            ">=" => a >= b,
-            "=" => media_equal(axis, a, b),
-            _ => return None,
-        })
-    }
+    let compare = |axis: &str, a, op: &str, b| media_compare(axis, a, op, b, paper.1);
     let (left, op, right) = split(feature)?;
     if let Some((axis, second, end)) = split(right) {
         if op == "=" || op.as_bytes()[0] != second.as_bytes()[0] {
@@ -858,14 +862,21 @@ fn media_feature(feature: &str, (width, height): (f32, f32)) -> Option<bool> {
     while let Some(nested) = inner.strip_prefix('(').and_then(|s| s.strip_suffix(')')) {
         inner = nested.trim();
     }
-    if media_axis(inner, (width, height)).is_some() {
-        return Some(true);
+    if let Some(value) = media_axis(inner, (width, height)) {
+        return Some(value != 0.);
     }
     if inner.contains(['<', '>', '=']) {
         return media_range(inner, (width, height));
     }
     let (name, value) = inner.split_once(':')?;
     let value = value.trim();
+    match (name.trim(), value) {
+        ("color-gamut", "srgb") | ("prefers-reduced-motion", "no-preference") => return Some(true),
+        ("color-gamut", "p3" | "rec2020") | ("prefers-reduced-motion", "reduce") => {
+            return Some(false);
+        }
+        _ => {}
+    }
     if name.trim() == "prefers-color-scheme" {
         return match value {
             "light" => Some(true),
@@ -891,9 +902,9 @@ fn media_feature(feature: &str, (width, height): (f32, f32)) -> Option<bool> {
     let actual = media_axis(axis, (width, height))?;
     let limit = media_limit(axis, value)?;
     match comparison {
-        "min" => Some(actual >= limit),
-        "max" => Some(actual <= limit),
-        "equal" => Some(media_equal(axis, actual, limit)),
+        "min" => media_compare(axis, actual, ">=", limit, height),
+        "max" => media_compare(axis, actual, "<=", limit, height),
+        "equal" => media_compare(axis, actual, "=", limit, height),
         _ => None,
     }
 }
@@ -1294,12 +1305,19 @@ pub fn expand(name: &str, value: &str) -> Vec<(String, String)> {
         "text-decoration" | "text-decoration-line" => {
             vec![("text-decoration-line".into(), value.to_owned())]
         }
+        // Validate before aliasing so invalid declarations cannot mask earlier rules.
+        "break-before" | "break-after" if keyword(value) == "always" => Vec::new(),
         "page-break-before" | "page-break-after" | "page-break-inside" => {
             let kind = &name["page-".len()..];
             let value = match value {
-                _ if value.eq_ignore_ascii_case("always") => "page",
-                // The older names do not take the values of columns.
-                "column" | "avoid-column" => return Vec::new(),
+                _ if matches!(
+                    keyword(value).as_str(),
+                    "column" | "avoid-column" | "page" | "avoid-page" | "recto" | "verso"
+                ) =>
+                {
+                    return Vec::new();
+                }
+                _ if value.eq_ignore_ascii_case("always") && kind != "break-inside" => "page",
                 other => other,
             };
 

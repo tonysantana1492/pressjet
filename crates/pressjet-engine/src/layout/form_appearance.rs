@@ -116,6 +116,9 @@ pub(super) struct Appearance {
     padding_top: f32,
     padding_right: Option<f32>,
     wrap_text: bool,
+    tracking: f32,
+    transparent_text: bool,
+    case: Option<LetterCase>,
     pub(super) border_width: f32,
     pub(super) background: Option<[f32; 3]>,
     pub(super) border: [f32; 3],
@@ -136,14 +139,28 @@ pub(super) fn display_text(value: &str, multiline: bool) -> bool {
     }) && (multiline || !value.contains('\n'))
 }
 
+#[derive(Clone, Copy, Debug)]
+enum LetterCase {
+    Upper,
+    Lower,
+}
+
 impl Appearance {
+    fn display<'a>(&self, text: &'a str) -> std::borrow::Cow<'a, str> {
+        match self.case {
+            Some(LetterCase::Upper) => text.to_uppercase().into(),
+            Some(LetterCase::Lower) => text.to_lowercase().into(),
+            None => text.into(),
+        }
+    }
+
     pub(super) fn first_visible(&self, rows: &[ListRow], selected: &[usize], height: f32) -> usize {
-        let Some(&last) = selected.last() else { return 0 };
+        let Some(&first) = selected.first() else { return 0 };
         let (step, padding) =
             self.line.map_or((self.font_size + 3., 0.), |line| (line.height, self.padding_top));
         let capacity = ((height - padding) / step).floor().max(1.) as usize;
         ListRow::expand(rows)
-            .position(|r| matches!(r, ListRow::Option(i) if *i == last))
+            .position(|r| matches!(r, ListRow::Option(i) if *i == first))
             .map_or(0, |i| (i + 1).saturating_sub(capacity))
     }
 
@@ -167,6 +184,9 @@ impl Appearance {
                 "paddingTop",
                 "paddingRight",
                 "wrapText",
+                "textTransform",
+                "transparentText",
+                "letterSpacing",
                 "borderRadius",
                 "accentColor",
             ]
@@ -227,6 +247,16 @@ impl Appearance {
                 .contains_key("paddingRight")
                 .then(|| number("paddingRight", 0., 50., 0.))
                 .transpose()?,
+            tracking: number("letterSpacing", -100., 100., 0.)?,
+            transparent_text: properties
+                .get("transparentText")
+                .map_or(Ok(false), |v| v.as_bool().ok_or("transparentText must be boolean"))?,
+            case: match properties.get("textTransform") {
+                None => None,
+                Some(v) if v == "uppercase" => Some(LetterCase::Upper),
+                Some(v) if v == "lowercase" => Some(LetterCase::Lower),
+                _ => return Err("field appearance textTransform is uppercase or lowercase"),
+            },
             wrap_text: properties
                 .get("wrapText")
                 .map_or(Ok(false), |v| v.as_bool().ok_or("wrapText must be boolean"))?,
@@ -243,6 +273,7 @@ impl Appearance {
     pub(super) fn scaled(&self, scale: f32) -> Self {
         Self {
             font_size: self.font_size * scale,
+            tracking: self.tracking * scale,
             border_width: self.border_width * scale,
             line: self.line.map(|line| TextLine {
                 height: line.height * scale,
@@ -275,6 +306,9 @@ impl Appearance {
             && self.padding_top == 2.0
             && self.padding_right.is_none()
             && !self.wrap_text
+            && self.tracking == 0.
+            && !self.transparent_text
+            && self.case.is_none()
         {
             return None;
         }
@@ -291,6 +325,15 @@ impl Appearance {
         }
         if let Some(right) = self.padding_right {
             layout.set("PaddingRight", right);
+        }
+        if self.tracking != 0. {
+            layout.set("Tracking", self.tracking);
+        }
+        if self.transparent_text {
+            layout.set("TransparentText", true);
+        }
+        if let Some(case) = self.case {
+            layout.set("Uppercase", matches!(case, LetterCase::Upper));
         }
         Some(layout)
     }
@@ -480,8 +523,9 @@ pub(super) fn appearance(
                     Operation::new("n", vec![]),
                 ]);
             }
-            let lines =
-                lines.into_iter().flat_map(|line| visual_lines(line, style, available, top));
+            let lines = lines
+                .into_iter()
+                .flat_map(|line| visual_lines(&style.display(line), style, available, top));
             for (i, line) in lines.enumerate() {
                 let line = line.as_str();
                 let y = start - i as f32 * step;
@@ -521,7 +565,7 @@ pub(super) fn appearance(
                 let index = match entry {
                     ListRow::Blank(_) => continue,
                     ListRow::Header(title) => {
-                        draw_text(&mut operations, title, y + text_at, style);
+                        draw_text(&mut operations, &style.display(title), y + text_at, style);
                         continue;
                     }
                     ListRow::Option(i) => *i,
@@ -540,9 +584,14 @@ pub(super) fn appearance(
                 if option.group_label.is_some() {
                     let mut indented = style.clone();
                     indented.padding_left = Some(style.padding_left.unwrap_or(3.) + 13.5);
-                    draw_text(&mut operations, &option.label, y + text_at, &indented);
+                    draw_text(
+                        &mut operations,
+                        &style.display(&option.label),
+                        y + text_at,
+                        &indented,
+                    );
                 } else {
-                    draw_text(&mut operations, &option.label, y + text_at, style);
+                    draw_text(&mut operations, &style.display(&option.label), y + text_at, style);
                 }
             }
         }
@@ -751,11 +800,12 @@ fn visual_lines(line: &str, style: &Appearance, width: f32, top: bool) -> Vec<St
                 .zip(bytes)
                 .find(|(_, byte)| {
                     let outside = x >= width;
-                    x += if style.font == FieldFont::Courier {
-                        0.6 * style.font_size
-                    } else {
-                        f32::from(SANS_ADVANCE[usize::from(*byte)]) * style.font_size / 2048.
-                    };
+                    x += style.tracking
+                        + if style.font == FieldFont::Courier {
+                            0.6 * style.font_size
+                        } else {
+                            f32::from(SANS_ADVANCE[usize::from(*byte)]) * style.font_size / 2048.
+                        };
                     outside
                 })
                 .map(|(pos, _)| pos);
@@ -766,7 +816,8 @@ fn visual_lines(line: &str, style: &Appearance, width: f32, top: bool) -> Vec<St
         return vec![expanded];
     }
     // Browser monospace at the default size is just over six points.
-    let limit = (width / (style.font_size * 0.602)).floor().max(1.) as usize;
+    let limit =
+        (width / (style.font_size * 0.602 + style.tracking).max(0.01)).floor().max(1.) as usize;
     let mut lines = Vec::new();
     let mut rest = expanded.as_str();
     while let Some((end, _)) = rest.char_indices().nth(limit) {
@@ -790,13 +841,44 @@ fn draw_text(operations: &mut Vec<Operation>, value: &str, y: f32, style: &Appea
         Operation::new("rg", color(style.text)),
         Operation::new("BT", vec![]),
         Operation::new("Tf", vec![name(style.font.name()), style.font_size.into()]),
-        Operation::new("Td", vec![style.padding_left.map_or(3.into(), Object::from), y.into()]),
-        Operation::new(
-            "Tj",
-            vec![Object::string_literal(WIN_ANSI.string_to_bytes(&value.replace('\u{a0}', " ")))],
-        ),
-        Operation::new("ET", vec![]),
     ]);
+    if style.transparent_text {
+        operations.push(Operation::new("Tr", vec![3.into()]));
+    }
+    operations.push(Operation::new(
+        "Td",
+        vec![style.padding_left.map_or(3.into(), Object::from), y.into()],
+    ));
+    let bytes = WIN_ANSI.string_to_bytes(&value.replace('\u{a0}', " "));
+    if style.tracking != 0. && style.font == FieldFont::Helvetica && !bytes.is_empty() {
+        // Explicit origins keep kerning and fractional tracking identical
+        // across viewers with different standard Helvetica substitutes.
+        use crate::fonts::{Family, fonts};
+        let faces = fonts();
+        let face = faces.resolve(Family::HELVETICA, 400., false).0;
+        let run = faces.shape_run(face, value, false, None, &[]);
+        let advances = run.glyph_positions();
+        let size = (style.font_size * 64. / 0.75).floor() * 0.75 / 64.;
+        let mut offset = 0.0_f32;
+        for (i, &byte) in bytes.iter().enumerate() {
+            if i > 0 {
+                operations.push(Operation::new("Td", vec![offset.into(), 0.into()]));
+            }
+            operations.push(Operation::new("Tj", vec![Object::string_literal(vec![byte])]));
+            let units = if advances.len() == bytes.len() {
+                advances[i].x_advance as f32
+            } else {
+                f32::from(SANS_ADVANCE[usize::from(byte)])
+            };
+            offset = units * size / 2048. + style.tracking;
+        }
+    } else {
+        if style.tracking != 0. {
+            operations.push(Operation::new("Tc", vec![style.tracking.into()]));
+        }
+        operations.push(Operation::new("Tj", vec![Object::string_literal(bytes)]));
+    }
+    operations.push(Operation::new("ET", vec![]));
 }
 
 pub(crate) enum VariableValue<'a> {
@@ -931,6 +1013,19 @@ pub(crate) fn refresh_appearance(
         padding_left: measure(b"PaddingLeft")?,
         padding_top: measure(b"PaddingTop")?.unwrap_or(2.0),
         padding_right: measure(b"PaddingRight")?,
+        case: layout
+            .and_then(|d| d.get(b"Uppercase").ok())
+            .and_then(|v| v.as_bool().ok())
+            .map(|upper| if upper { LetterCase::Upper } else { LetterCase::Lower }),
+        transparent_text: layout
+            .and_then(|d| d.get(b"TransparentText").ok())
+            .and_then(|v| v.as_bool().ok())
+            .unwrap_or(false),
+        tracking: layout
+            .and_then(|d| d.get(b"Tracking").ok())
+            .and_then(|v| v.as_float().ok())
+            .filter(|v| v.abs() <= 750.)
+            .unwrap_or_default(),
         wrap_text: layout
             .and_then(|d| d.get(b"WrapText").ok())
             .and_then(|v| v.as_bool().ok())

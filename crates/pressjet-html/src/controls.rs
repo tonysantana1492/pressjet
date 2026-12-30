@@ -170,7 +170,7 @@ pub(crate) fn printed(mut field: Map<String, Value>) -> Value {
     if let Some(options) = field.get("options").and_then(Value::as_array) {
         let indices = field.get("selectedIndices").and_then(Value::as_array);
         let selected = indices
-            .and_then(|a| a.last())
+            .and_then(|a| a.first())
             .and_then(Value::as_u64)
             .map(|v| v as usize)
             .or_else(|| options.iter().position(|o| o["value"] == *value));
@@ -215,6 +215,9 @@ pub(crate) fn printed(mut field: Map<String, Value>) -> Value {
         if !field.contains_key("placeholderColor") {
             style.insert("color".into(), json!("#757575"));
         }
+    }
+    if let Some(case) = look["textTransform"].as_str() {
+        text = crate::build::transform(Some(case), &text);
     }
     if !text.is_empty() {
         style.entry("fontSize").or_insert(json!(10));
