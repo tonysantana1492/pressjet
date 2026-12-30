@@ -820,6 +820,13 @@ class PrintParity(unittest.TestCase):
                             self.assertNotIn("Word", doc[0].get_text())
                             self.assertIn("Right" if "Left" in body else "End", doc[0].get_text())
 
+    def test_print_list_group_width(self):
+        for label in ("Empty", "Unassigned Options"):
+            with self.subTest(label=label):
+                self.compare(f'<select name=f size=5><optgroup label="{label}"></optgroup>'
+                             '<optgroup label=Next><option>A</option></optgroup></select> End',
+                             forms=True, fields={"f": None}, verify=self.near_text("End"))
+
     def test_selected_option_identity_and_viewport(self):
         for attrs, options, value, extra in [
             ("", "<option value=1>Alpha<option selected value=1>Beta", "1", {"/I": [1]}),
