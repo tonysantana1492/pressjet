@@ -595,7 +595,18 @@ fn tears_row(row: &Node, cut: &Cut) -> bool {
     }
 
     let flows = |node: &Node| !node.is_fixed() && !node.style.absolute;
-    let cells = row.children.iter().filter(|cell| flows(cell) && has_content(cell)).count();
+    // Empty continuations of a rowspan contribute borders but no lines.
+    // Count them consistently on both sides of the tear test.
+    let content = |cell: &Node| {
+        has_content(cell)
+            && (!row.style.chromium_pagination
+                || row.role != Some(super::tree::Role::Row)
+                || cell.kind != Kind::View
+                || !cell.children.is_empty()
+                || cell.style.min_height.is_some()
+                || has_set_height(cell))
+    };
+    let cells = row.children.iter().filter(|cell| flows(cell) && content(cell)).count();
 
     let staying = plan
         .fates
@@ -604,7 +615,7 @@ fn tears_row(row: &Node, cut: &Cut) -> bool {
         .filter(|(fate, cell)| {
             flows(cell)
                 && match fate {
-                    Fate::Stays => has_content(cell),
+                    Fate::Stays => content(cell),
                     Fate::Cut(cut) if row.role == Some(super::tree::Role::Row) => {
                         shows_content(cell, cut)
                     }
@@ -848,12 +859,23 @@ fn plan_child(child: &Node, height: f32, content_area: f32, above: Above) -> (Cu
                     }))
                 && available > 0.0
                 && !children.is_empty()
-                && children.iter().all(|cell| simple_cell_fits(cell, available))
             {
                 let mut plan = Plan::new(false);
-                plan.fates.resize_with(children.len(), || Fate::Stays);
-                split_table_cell_boxes(child, available, &mut plan);
-                return (Cut::View { available, plan }, false);
+                if children.iter().all(|cell| simple_cell_fits(cell, available)) {
+                    plan.fates.resize_with(children.len(), || Fate::Stays);
+                    split_table_cell_boxes(child, available, &mut plan);
+                    return (Cut::View { available, plan }, false);
+                }
+                // A previously fragmented span can cross another page.
+                // An empty cell alone cannot start the next row when no
+                // actual line fits. Move its full minimum to the next sheet.
+                if above.flow && child.frame.height <= content_area
+                    && children.iter().any(|cell| cell.children.is_empty())
+                    && children.iter().all(|cell| simple_cell_fits(cell, child.frame.height)
+                        && (cell.children.is_empty() || !simple_cell_fits(cell, available)))
+                {
+                    return (Cut::View { available, plan }, false);
+                }
             }
             let mut plan = if table_row {
                 let mut plan =
@@ -2617,6 +2639,10 @@ fn cut_view(mut node: Node, available: f32, plan: Plan) -> (Node, Node) {
             staying.children[i].style.margin[TOP] = Length::Points(0.);
         }
     }
+    if auto_column(&node) {
+        // An automatic row must not stretch to fill unused space at a break.
+        staying.style.height = None;
+    }
     split_flex_margin(&mut node, available, first_cut, &mut scan);
     // The part of a flex column without a height of its own that stays is as tall as the room
     // to the cut, which its items are not shrunk to fit, as Chromium lays out each part of a
@@ -2651,7 +2677,8 @@ fn cut_view(mut node: Node, available: f32, plan: Plan) -> (Node, Node) {
 /// does.
 fn split_flex_margin(column: &mut Node, available: f32, cut: bool, scan: &mut ChildScan) {
     let style = &column.style;
-    if !style.split_flex_margins || (style.display != Display::Flex && !auto_column(column)) {
+    let grid = auto_column(column);
+    if !style.split_flex_margins || (style.display != Display::Flex && !grid) {
         return;
     }
     if style.is_row() {
@@ -2667,7 +2694,10 @@ fn split_flex_margin(column: &mut Node, available: f32, cut: bool, scan: &mut Ch
     // continues, but a partial gap must not displace all subsequent items.
     let gutter = if !cut && parent.chromium_pagination && !starts_with_forced_break(first) {
         match parent.row_gap {
-            Length::Points(gap) => gap.min((first.frame.top - available).max(0.)),
+            Length::Points(gap) => {
+                let before = first.frame.top - available - first.frame.margin[TOP];
+                if grid && before > gap { 0. } else { gap.min(before.max(0.)) }
+            }
             _ => 0.,
         }
     } else {
@@ -2692,7 +2722,8 @@ fn split_flex_margin(column: &mut Node, available: f32, cut: bool, scan: &mut Ch
     if cut {
         drop_margins_at_cut(first);
     } else {
-        first.style.margin[TOP] = Length::Points((first.frame.top - available).max(0.0));
+        let minimum = if grid { first.frame.margin[TOP] } else { 0. };
+        first.style.margin[TOP] = Length::Points((first.frame.top - available).max(minimum));
     }
     first.measured = false;
     scan.restack(before, ChildScan::counts(first, &parent));
@@ -3283,6 +3314,8 @@ pub struct LaidPage {
     /// Whether content past the page's edges is cut there, as a browser prints it, and a form
     /// field with it, which any other document refuses.
     pub cuts: bool,
+    // Physical margin before rounding the layout area to CSS pixels.
+    print_right: Option<f32>,
 }
 
 impl LaidPage {
@@ -3301,15 +3334,8 @@ impl LaidPage {
 
     /// Printable edges in the physical coordinate system of the PDF.
     pub(super) fn print_edges(&self) -> (f32, f32) {
-        // Layout rounds the available width up to a CSS pixel. The
-        // extra fraction of the final pixel is outside the print clip.
-        let right = self.node.frame.padding[RIGHT] + self.node.frame.border[RIGHT];
-        let margin = if self.node.style.chromium_pagination {
-            (right / 0.75 - 0.001).ceil() * 0.75
-        } else {
-            right
-        };
-        (self.content_origin().0, self.width - margin)
+        let right = self.print_right.unwrap_or(self.node.frame.padding[RIGHT]);
+        (self.content_origin().0, self.width - right - self.node.frame.border[RIGHT])
     }
 
     /// Where a point laid out on the page is drawn.
@@ -3353,7 +3379,7 @@ pub(crate) fn paginate_with(
 // rows we already know the column widths and row heights. Freeze those
 // tracks and let the ordinary table-row fragmenter consume the minimum
 // heights. Only the first fragment of a spanning cell carries its content.
-fn fragment_spans(node: &mut Node, bottom: f32) {
+fn fragment_spans(node: &mut Node, bottom: f32, area: f32) {
     if !node.has_table_grid || node.is_fixed() || node.keep_together {
         return;
     }
@@ -3363,7 +3389,7 @@ fn fragment_spans(node: &mut Node, bottom: f32) {
     }
     let Some(grid) = node.table_grid.as_ref() else {
         for child in node.children.iter_mut().take(node.window_end) {
-            fragment_spans(child, room);
+            fragment_spans(child, room, area);
         }
         return;
     };
@@ -3383,9 +3409,12 @@ fn fragment_spans(node: &mut Node, bottom: f32) {
     {
         return;
     }
-    // If even the first line must move, retain the original grid intact.
-    let first = &node.children[0];
-    if !first.children.iter().all(|cell| simple_cell_fits(cell, room)) {
+    // Move the original grid as a unit when its first line cannot start
+    // here. A taller-than-page group must be made breakable before the
+    // planner decides whether it can move to a fresh page.
+    if node.frame.height <= area
+        && !node.children[0].children.iter().all(|cell| simple_cell_fits(cell, room))
+    {
         return;
     }
     let mut carried: Vec<(usize, Node)> = Vec::new();
@@ -3394,7 +3423,6 @@ fn fragment_spans(node: &mut Node, bottom: f32) {
         // An empty continuation of a spanning cell alone cannot start a
         // row. If none of its lines fit, carry the entire minimum forward.
         if remaining > 0.
-            && !carried.is_empty()
             && !row
                 .children
                 .iter()
@@ -3547,7 +3575,14 @@ fn paginate_untimed(
             blank.child_scan = ChildScan::of(&blank.children, &blank.style);
             blank.resolve_page_numbers(page_number, page_number, false);
             layout_page(&mut blank, width, height, Some(height))?;
-            pages.push(LaidPage { width, height, node: blank, scale: 1.0, cuts: false });
+            pages.push(LaidPage {
+                width,
+                height,
+                node: blank,
+                scale: 1.0,
+                cuts: false,
+                print_right: None,
+            });
             if pages.len() >= maximum_pages {
                 return Err("PDF page budget exceeded".into());
             }
@@ -3556,11 +3591,17 @@ fn paginate_untimed(
 
         let (width, height) = super::paged::apply_geometry(&mut page, page_number, base_geometry);
 
+        let mut print_right = None;
         if page.style.chromium_pagination
             && let (Length::Points(left), Length::Points(right)) =
                 (page.style.padding[LEFT], page.style.padding[RIGHT])
         {
             let printable = width - left - right;
+            if printable > 0. && left >= 0. && right >= 0. {
+                print_right = Some(right);
+                let snapped = (printable / 0.75 - 0.01).ceil() * 0.75;
+                page.style.padding[RIGHT] = Length::Points((width - left - snapped).max(0.));
+            }
             if last_width.replace(printable).is_some_and(|old| (printable - old).abs() > 0.01) {
                 reflow_continuations(&mut page);
             }
@@ -3573,7 +3614,14 @@ fn paginate_untimed(
         if !page.wrap {
             page.resolve_page_numbers(page_number, page_number, false);
             layout_page(&mut page, width, height, Some(height))?;
-            pages.push(LaidPage { width, height, node: page, scale: 1.0, cuts: false });
+            pages.push(LaidPage {
+                width,
+                height,
+                node: page,
+                scale: 1.0,
+                cuts: false,
+                print_right,
+            });
 
             break;
         }
@@ -3595,7 +3643,7 @@ fn paginate_untimed(
         let content_area = height - padding_bottom - padding_top;
         if page.style.chromium_pagination {
             limit_table_repeats(&mut page, content_area);
-            fragment_spans(&mut page, wrap_area);
+            fragment_spans(&mut page, wrap_area, content_area);
         }
         let (mut plan, area) = if let Some(template) = &template {
             plan_with_footnotes(&page, width, height, template)?
@@ -3633,7 +3681,7 @@ fn paginate_untimed(
         } else {
             None
         };
-        pages.push(LaidPage { width, height, node: current, scale: 1.0, cuts: false });
+        pages.push(LaidPage { width, height, node: current, scale: 1.0, cuts: false, print_right });
 
         if let Some(mut note) = continuation {
             let template = template.as_ref().ok_or("Missing footnote area")?;
@@ -3671,6 +3719,7 @@ fn paginate_untimed(
                     width,
                     height,
                     node: continuation_page,
+                    print_right: None,
                     scale: 1.0,
                     cuts: false,
                 });

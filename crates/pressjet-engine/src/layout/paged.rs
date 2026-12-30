@@ -724,10 +724,19 @@ fn widest_content(page: &LaidPage) -> f32 {
                 edge = edge.max(inner + line.x + line.width);
             }
         }
-        *right = right.max(edge);
         for child in &node.children {
-            reach(child, left, right);
+            reach(child, left, &mut edge);
         }
+        // CSS transforms can extend the scrollable overflow used by
+        // shrink-to-fit. Scaling down does not reduce the layout bounds.
+        if node.style.chromium_pagination
+            && let Some([sx, 0., 0., _, tx, _]) =
+                node.style.transform_matrix(left, 0., node.frame.width, node.frame.height)
+            && sx > 0.
+        {
+            edge = edge.max(edge * sx + tx);
+        }
+        *right = right.max(edge);
     }
 
     let frame = &page.node.frame;

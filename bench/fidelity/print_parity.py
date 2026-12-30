@@ -576,6 +576,52 @@ class PrintParity(unittest.TestCase):
                         self.assertEqual(field.get("/V", "").replace("\r", "\n"),
                                          self.page.locator("textarea").input_value())
 
+    def test_print_fragments(self):
+        from print_fragments import cases
+
+        inputs = cases()
+        self.assertEqual(len(inputs), 786)
+        self.assertEqual(len(set(inputs.values())), len(inputs))
+        for case, html in inputs.items():
+            self.page.set_content(html)
+            reference = self.page.pdf(print_background=True, prefer_css_page_size=True)
+            expected = printed_pages(reference)
+            with pymupdf.open(stream=reference, filetype="pdf") as ref:
+                paper = [p.rect for p in ref]
+                origins = [{w[4]: w[:2] for w in p.get_text("words")} for p in ref]
+            # An enlarged box genuinely extends past the sheet. Require
+            # the diagnostic as well as the clipped PDF in permissive mode.
+            outside = "scaleX(1.2)" in html
+            for mode in ("static", "fillable"):
+                with self.subTest(case=case, mode=mode):
+                    body = json.dumps(dict(version=1, html=html, forms=mode,
+                                           pagination="chromium")).encode()
+                    info = json.loads(self.post("check", body))
+                    self.assertEqual(info["ok"], not outside, info["diagnostics"])
+                    if outside:
+                        self.assertEqual({d["code"] for d in info["diagnostics"]
+                                          if d["severity"] == "error"}, {"outside_page"})
+                    pdf = self.post("html", body, expected_layout="error" if outside else "ok")
+                    self.assertEqual(printed_pages(pdf), expected)
+                    with pymupdf.open(stream=pdf, filetype="pdf") as doc:
+                        self.assertFalse(doc.is_repaired)
+                        self.assertEqual(len(doc), info["pageCount"])
+                        self.assertEqual(len(doc), len(paper))
+                        for page, rect, positions in zip(doc, paper, origins):
+                            self.assertAlmostEqual(page.rect.width, rect.width, delta=1)
+                            self.assertAlmostEqual(page.rect.height, rect.height, delta=1)
+                            if case.startswith("stack-"):
+                                for x, y, _, _, word, *_ in page.get_text("words"):
+                                    ox, oy = positions[word]
+                                    self.assertAlmostEqual(x, ox, delta=6, msg=word)
+                                    self.assertAlmostEqual(y, oy, delta=6, msg=word)
+                            if case.startswith("visibility-") and "Marker" not in positions:
+                                self.assertFalse(list(page.widgets()))
+                        if case.startswith("form-") and mode == "fillable":
+                            value = self.page.locator("[name=x]").input_value()
+                            self.assertEqual([(w.field_name, w.field_value) for w in doc[0].widgets()],
+                                             [("x", value)])
+
     def test_print_aspect_ratio(self):
         for query in ["(aspect-ratio)", "(aspect-ratio: 17 / 22)", "(aspect-ratio: 0.773)",
                       "(min-aspect-ratio: 3/4)", "(max-aspect-ratio: 2/3)",

@@ -511,7 +511,10 @@ pub(super) fn appearance(
         }
         Marks::Lines(lines, top) => {
             let (start, step) = first_line(style, height, top);
-            let right = width - style.padding_right.unwrap_or(0.);
+            // Chromium snaps a control's viewport to CSS pixels.
+            let right = style
+                .padding_right
+                .map_or(width, |padding| (width / 0.75).round() * 0.75 - padding);
             let available = (right - style.padding_left.unwrap_or(3.)).max(0.);
             if style.padding_right.is_some() {
                 operations.extend([
@@ -692,6 +695,49 @@ const MONO_INK: [[i16; 3]; 256] = [
     [185, 1403, 1055], [66, 1460, 1161], [185, 1484, 1090], [66, 1403, 1161],
 ];
 
+// Control clip metrics for printable ASCII, in 2048 units/em. Chromium
+// on Linux uses DejaVu Sans Mono for the default textarea. We draw with
+// Liberation Mono (or Standard Courier on refill) but need the original
+// ink extents to decide which characters intersect the viewport.
+const MONO_TOP: [i16; 95] = [
+    0, 1493, 1493, 1470, 1556, 1432, 1520, 1493, 1554, 1554, 1520, 1171, 303, 643, 305, 1493, 1520,
+    1493, 1520, 1520, 1493, 1493, 1520, 1493, 1520, 1520, 1063, 1063, 1143, 930, 1143, 1520, 1395,
+    1493, 1493, 1520, 1493, 1493, 1493, 1520, 1493, 1493, 1493, 1493, 1493, 1493, 1493, 1520, 1493,
+    1520, 1493, 1520, 1493, 1493, 1493, 1493, 1493, 1493, 1493, 1556, 1493, 1556, 1493, -403, 1638,
+    1147, 1556, 1147, 1556, 1147, 1556, 1147, 1556, 1556, 1556, 1556, 1567, 1147, 1147, 1147, 1147,
+    1143, 1147, 1147, 1438, 1118, 1120, 1120, 1120, 1120, 1122, 1556, 1565, 1556, 780,
+];
+const MONO_LEFT: [i16; 95] = [
+    0, 516, 338, 2, 190, 33, 57, 528, 426, 348, 166, 88, 403, 356, 489, 102, 133, 246, 152, 137,
+    102, 143, 133, 139, 131, 127, 489, 403, 88, 88, 88, 244, 27, 37, 166, 139, 137, 197, 233, 102,
+    137, 201, 109, 137, 215, 86, 139, 117, 197, 117, 143, 139, 47, 147, 57, 0, 18, 37, 156, 463,
+    102, 346, 72, 0, 279, 133, 193, 195, 123, 123, 195, 123, 195, 178, 186, 236, 160, 109, 195,
+    137, 190, 137, 362, 213, 131, 195, 100, 0, 76, 104, 203, 221, 530, 221, 88,
+];
+const SANS_LEFT: [i16; 95] = [
+    0, 185, 87, 9, 22, 73, 72, 104, 127, 12, 33, 100, 184, 91, 187, 0, 80, 156, 103, 78, 47, 82,
+    104, 105, 89, 96, 187, 184, 101, 100, 101, 84, 161, 4, 168, 104, 168, 168, 168, 103, 168, 189,
+    32, 168, 168, 168, 168, 97, 168, 97, 168, 93, 46, 158, 9, 9, 46, 45, 65, 146, 0, 16, 10, -31,
+    106, 87, 132, 87, 86, 87, 29, 86, 142, 137, -50, 138, 138, 136, 136, 86, 132, 86, 136, 57, 31,
+    133, 7, -3, 23, 5, 83, 34, 183, 34, 92,
+];
+
+fn ascii_metric(metrics: &[i16; 95], ch: char, size: f32) -> Option<f32> {
+    let index = (ch as usize).checked_sub(32)?;
+    Some(f32::from(*metrics.get(index)?) * size / 2048.)
+}
+
+pub(super) fn mono_left(ch: char, size: f32) -> Option<f32> {
+    ascii_metric(&MONO_LEFT, ch, size)
+}
+
+pub(super) fn row_ink(ch: char, size: f32, height: f32) -> Option<f32> {
+    let ascent = (size * 0.93 / 0.75).round();
+    let descent = (size * 0.236 / 0.75).round();
+    let baseline = ((height / 0.75 + ascent - descent) / 2.).floor() * 0.75;
+    Some(baseline - ascii_metric(&MONO_TOP, ch, size)?)
+}
+
 /// Intersect a monospace row with the widget's inner box, including on
 /// refill. Keep the complete value in /V, never in hidden appearance text.
 fn draw_partial_row(
@@ -707,6 +753,7 @@ fn draw_partial_row(
     // the same font and pixel metrics as a static textarea. Full rows
     // keep their configured baseline when the value changes.
     let Some(metrics) = style.line else { return };
+    let row_top = y + metrics.baseline;
     let y = y + metrics.baseline - metrics.height
         + crate::fonts::inline_descent_for_metrics(
             (1705., -615.),
@@ -726,7 +773,9 @@ fn draw_partial_row(
         }
         let [left, ascent, right] =
             MONO_INK[usize::from(byte)].map(|units| f32::from(units) * style.font_size / 2048.);
-        if y + ascent > edge && x + left < width - edge && x + right > edge {
+        let ink_top = row_ink(ch, style.font_size, metrics.height)
+            .map_or(y + ascent, |inset| row_top - inset);
+        if ink_top > edge && x + left < width - edge && x + right > edge {
             if !clipped {
                 operations.extend([
                     Operation::new(
@@ -750,7 +799,7 @@ fn draw_partial_row(
                 &Appearance { padding_left: Some(x), ..style.clone() },
             );
         }
-        x += style.font_size * 0.6;
+        x += style.font_size * 0.602 + style.tracking;
     }
 }
 
@@ -850,22 +899,21 @@ fn visual_lines(line: &str, style: &Appearance, width: f32, top: bool) -> Vec<St
         if style.padding_right.is_some() {
             let bytes = WIN_ANSI.string_to_bytes(&expanded.replace('\u{a0}', " "));
             let mut x = 0.;
-            let end = expanded
-                .char_indices()
-                .zip(bytes)
-                .find(|(_, byte)| {
-                    let outside = x >= width;
-                    x += style.tracking
-                        + if style.font == FieldFont::Courier {
-                            0.6 * style.font_size
-                        } else {
-                            f32::from(SANS_ADVANCE[usize::from(*byte)]) * style.font_size / 2048.
-                        };
-                    outside
-                })
-                .map(|(pos, _)| pos);
-            if let Some((end, _)) = end {
-                expanded.truncate(end);
+            for ((pos, ch), (i, &byte)) in expanded.char_indices().zip(bytes.iter().enumerate()) {
+                let left = if style.font == FieldFont::Courier {
+                    mono_left(ch, style.font_size)
+                } else {
+                    ascii_metric(&SANS_LEFT, ch, style.font_size)
+                };
+                if x + left.unwrap_or(0.) >= width {
+                    expanded.truncate(pos);
+                    break;
+                }
+                x += if style.font == FieldFont::Courier {
+                    style.font_size * 0.602 + style.tracking
+                } else {
+                    sans_step(style, &bytes, i, byte)
+                };
             }
         }
         return vec![expanded];
@@ -891,6 +939,14 @@ fn visual_lines(line: &str, style: &Appearance, width: f32, top: bool) -> Vec<St
     lines
 }
 
+// Clip and draw at the same origins, including kerning before the last visible glyph.
+fn sans_step(style: &Appearance, bytes: &[u8], i: usize, byte: u8) -> f32 {
+    let size = (style.font_size * 64. / 0.75).floor() * 0.75 / 64.;
+    let kern = bytes.get(i + 1).map_or(0, |next| sans_kerning(byte, *next));
+    let units = f32::from(SANS_ADVANCE[usize::from(byte)]) + f32::from(kern);
+    units * size / 2048. + style.tracking
+}
+
 fn draw_text(operations: &mut Vec<Operation>, value: &str, y: f32, style: &Appearance) {
     operations.extend([
         Operation::new("rg", color(style.text)),
@@ -905,19 +961,19 @@ fn draw_text(operations: &mut Vec<Operation>, value: &str, y: f32, style: &Appea
         vec![style.padding_left.map_or(3.into(), Object::from), y.into()],
     ));
     let bytes = WIN_ANSI.string_to_bytes(&value.replace('\u{a0}', " "));
-    if style.tracking != 0. && style.font == FieldFont::Helvetica && !bytes.is_empty() {
+    if (style.tracking != 0. || style.padding_right.is_some())
+        && style.font == FieldFont::Helvetica
+        && !bytes.is_empty()
+    {
         // Explicit origins keep kerning and fractional tracking identical
         // across viewers with different standard Helvetica substitutes.
-        let size = (style.font_size * 64. / 0.75).floor() * 0.75 / 64.;
         let mut offset = 0.0_f32;
         for (i, &byte) in bytes.iter().enumerate() {
             if i > 0 {
                 operations.push(Operation::new("Td", vec![offset.into(), 0.into()]));
             }
             operations.push(Operation::new("Tj", vec![Object::string_literal(vec![byte])]));
-            let kern = bytes.get(i + 1).map_or(0, |next| sans_kerning(byte, *next));
-            let units = f32::from(SANS_ADVANCE[usize::from(byte)]) + f32::from(kern);
-            offset = units * size / 2048. + style.tracking;
+            offset = sans_step(style, &bytes, i, byte);
         }
     } else {
         if style.tracking != 0. {
@@ -1166,6 +1222,14 @@ mod tests {
                 .map_or(0, |ch| face.character_width(ch, 2048.) as u16)
         });
         assert_eq!(advances, SANS_ADVANCE);
+        assert_eq!(
+            SANS_LEFT,
+            std::array::from_fn(|index| {
+                face.glyph((index as u8 + 32) as char)
+                    .and_then(|id| face.ink_bounds(id, 2048.))
+                    .map_or(0, |b| b[0] as i16)
+            })
+        );
     }
 
     #[test]

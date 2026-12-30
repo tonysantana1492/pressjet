@@ -582,13 +582,15 @@ pub fn compute(
             overflow_x(&declared[index]).is_some_and(|v| v.eq_ignore_ascii_case("hidden"));
         let clips_line =
             hides_x && !clamp && values.get("white-space").is_some_and(|v| v == "nowrap");
-        let clips_height = declared[index]
-            .get("overflow")
-            .is_some_and(|v| v.value.eq_ignore_ascii_case("hidden"))
+        let clips_height = overflow_axis(&declared[index], "overflow-y")
+            .is_some_and(|v| v.eq_ignore_ascii_case("hidden"))
             && values.get("height").is_some_and(|v| {
                 matches!(css::length(v, parent_font.points, root_size), Some(Length::Points(0.)))
             });
-        if clips_line || clips_height {
+        if clips_height {
+            values.insert("overflow-y".into(), "hidden".into());
+        }
+        if clips_line {
             values.insert("overflow".into(), "hidden".into());
         }
         if !used_overflow && !clips_line && !clips_height {
@@ -888,11 +890,18 @@ fn clamp_text(
 
 /// The first word of the `overflow` that wins the cascade for the horizontal axis.
 fn overflow_x(declared: &HashMap<String, Declared>) -> Option<&str> {
+    overflow_axis(declared, "overflow-x")
+}
+
+fn overflow_axis<'a>(declared: &'a HashMap<String, Declared>, axis: &str) -> Option<&'a str> {
     [
-        declared
-            .get("overflow")
-            .and_then(|value| value.value.split_whitespace().next().map(|word| (value.rank, word))),
-        declared.get("overflow-x").map(|value| (value.rank, value.value.as_str())),
+        declared.get("overflow").and_then(|value| {
+            let mut words = value.value.split_whitespace();
+            let first = words.next()?;
+            let word = if axis == "overflow-y" { words.next().unwrap_or(first) } else { first };
+            Some((value.rank, word))
+        }),
+        declared.get(axis).map(|value| (value.rank, value.value.as_str())),
     ]
     .into_iter()
     .flatten()
@@ -1185,11 +1194,35 @@ fn empty_inset(value: &str) -> bool {
     };
     let mut widths = [0.; 4];
     let mut count = 0;
-    for part in parts.split_whitespace() {
-        let Some(n) =
-            part.strip_suffix('%').and_then(|v| v.parse::<f32>().ok()).filter(|n| n.is_finite())
-        else {
-            return false;
+    let mut tokens = parts.split_whitespace();
+    while let Some(part) = tokens.next() {
+        if part == "round" {
+            // Rounding cannot give an empty inset area. Still reject
+            // malformed radii so an invalid clip never hides real content.
+            let mut radii = 0;
+            let mut slash = false;
+            for radius in tokens {
+                if radius == "/" && !slash && radii > 0 {
+                    slash = true;
+                    radii = 0;
+                    continue;
+                }
+                if !matches!(css::length(radius, 1., 1.), Some(Length::Points(n) | Length::Percent(n)) if n >= 0.)
+                    || radii == 4
+                {
+                    return false;
+                }
+                radii += 1;
+            }
+            if radii == 0 {
+                return false;
+            }
+            break;
+        }
+        let n = match part.strip_suffix('%').and_then(|v| v.parse::<f32>().ok()) {
+            Some(n) if n.is_finite() => n,
+            None if matches!(css::length(part, 1., 1.), Some(Length::Points(0.))) => 0.,
+            _ => return false,
         };
         if count == 4 {
             return false;
@@ -1214,16 +1247,21 @@ pub(crate) fn suppress_invisible(elements: &[Element], styles: &mut [Computed]) 
         if element.parent.is_some_and(|p| suppressed[p])
             || style.get("content-visibility") == Some("hidden")
             || style.get("clip-path").is_some_and(empty_inset)
-            || (style.get("overflow") == Some("hidden")
+            || (style.get("overflow-y") == Some("hidden")
                 && style.get("height").is_some_and(|h| {
                     matches!(
                         css::length(h, style.font_size, style.font_size),
                         Some(Length::Points(0.))
                     )
                 })
-                && !["padding", "padding-top", "padding-bottom", "min-height"]
-                    .iter()
-                    .any(|key| style.get(key).is_some()))
+                && ["padding-top", "padding-bottom", "min-height"].iter().all(|key| {
+                    style.get(key).is_none_or(|value| {
+                        matches!(
+                            css::length(value, style.font_size, style.font_size),
+                            Some(Length::Points(0.) | Length::Percent(0.))
+                        )
+                    })
+                }))
             || style.get("opacity").is_some_and(transparent)
         {
             suppressed[i] = true;
@@ -4936,7 +4974,12 @@ impl<'a> Context<'a> {
         // A list box reserves a full row for each visible option at the
         // computed font size. A button's automatic height follows its line.
         let row = (normal + 1.5).max(12.75);
-        let height = if !self.smart_pagination && kind == "listbox" {
+        let height = if !self.smart_pagination && kind == "dropdown" {
+            // A native select reserves four CSS pixels around a single
+            // line. Round the sans ascender and descender separately.
+            let pixels = font / 0.75;
+            ((pixels * 1854. / 2048.).round() + (pixels * 434. / 2048.).round() + 4.) * 0.75
+        } else if !self.smart_pagination && kind == "listbox" {
             row * f64::from(count("size", 4)) + 1.5
         } else if !self.smart_pagination
             && matches!(kind, "text" | "password")
@@ -4975,6 +5018,10 @@ impl<'a> Context<'a> {
             || (computed.font_size == 0.
                 && matches!(kind, "text" | "multiline" | "password" | "dropdown" | "listbox"))
         {
+            if auto_button {
+                // There is no caption to supply the button's intrinsic height.
+                style.insert("height".into(), json!(leading + 4.5));
+            }
             return node("view", with_style(style), Vec::new());
         }
         if kind == "color" {
@@ -5141,9 +5188,11 @@ impl<'a> Context<'a> {
                 style.insert("fontSize".into(), json!(size.max(4.)));
                 look["fontSize"] = json!(size.max(4.));
             }
-            if !area && look.get("fontSize").is_none() {
+            if !area && (look.get("fontSize").is_none() || kind == "dropdown") {
                 if (font - 10.).abs() > 0.01 {
-                    look["fontSize"] = json!(font);
+                    if look.get("fontSize").is_none() {
+                        look["fontSize"] = json!(font);
+                    }
                     let line = if kind == "listbox" { row } else { normal };
                     look["lineHeight"] = json!(line);
                     look["baseline"] = json!((normal * 0.8).min(line));
@@ -5164,10 +5213,11 @@ impl<'a> Context<'a> {
         }
         if !self.smart_pagination && kind == "dropdown" {
             if let Some(look) = look.as_mut() {
-                look["paddingRight"] = json!(13.5);
+                // Four pixels to the label plus the native arrow and border.
+                look["paddingRight"] = json!(12.75);
             }
             if self.static_forms {
-                style.entry("paddingRight").or_insert(json!(12.75));
+                style.entry("paddingRight").or_insert(json!(12.));
                 style.insert("whiteSpace".into(), json!("nowrap"));
                 style.insert("textOverflow".into(), json!("clip"));
             }
