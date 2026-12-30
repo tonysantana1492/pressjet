@@ -241,3 +241,57 @@ def invoices(alternate=False):
             f"<main>{cells}</main><div>Total</div></body></html>"
         )
     return items
+
+
+def receipts():
+    """Combine repeating headers and spanning cells with hidden form content."""
+    inputs = {}
+    for i, (rule, control, query, rows, columns) in enumerate(
+        product(
+            (
+                "clip-path:circle(0 at 25% 30%)",
+                "clip-path:ellipse(12pt 0 at center)",
+                "scale:1 0",
+                "transform:scale(0,100%) rotate(30deg)",
+                "transform:matrix(1,1,1,1,0,0)",
+            ),
+            (
+                "<input name=secret value=Token>",
+                "<span>Token</span>",
+                "<button>Token</button>",
+                "<input type=password name=secret value=Token>",
+            ),
+            (
+                "(color-index < 1) and (not (update))",
+                "print and ((grid) or (orientation:portrait))",
+                "not print and ((color) or (grid))",
+            ),
+            (6, 12),
+            (2, 3),
+        )
+    ):
+        span = 2
+        cells = ""
+        for n in range(rows):
+            group = (
+                f'<td rowspan="{min(rows-n,span)}">Lot{n:02}</td>'
+                if n % span == 0
+                else ""
+            )
+            value = (
+                f'<td colspan="{columns-1}">Cost{n:02}</td>'
+                if n % 3 == 0
+                else "".join(f"<td>Col{j}Row{n:02}</td>" for j in range(1, columns))
+            )
+            cells += f"<tr>{group}{value}</tr>"
+        header = "".join(f"<th>Title{j}</th>" for j in range(columns))
+        inputs[f"mask-receipt-{i}"] = (
+            "<!doctype html><html lang=en><meta charset=utf-8><title>Receipt</title>"
+            f"<style>@page{{size:500pt 378pt;margin:23pt}}body{{margin:0;font:12pt/16pt Arial}}"
+            f"aside{{{rule}}}header{{display:none}}@media {query}{{header{{display:block}}}}"
+            "table{border-collapse:collapse;width:100%}td,th{border:1pt solid;padding:0}"
+            f"td{{height:31pt}}th{{height:22pt}}</style><body><div>Summary</div>"
+            f"<header>Paid</header><aside>{control}</aside><table><thead><tr>{header}</tr></thead>"
+            f"<tbody>{cells}</tbody></table><div>Subtotal</div></body></html>"
+        )
+    return inputs

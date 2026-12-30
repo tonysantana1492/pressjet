@@ -611,6 +611,13 @@ class PrintParity(unittest.TestCase):
                 self.assertEqual(len(inputs), 144)
                 self.compare_fragments(inputs, geometry=True)
 
+    def test_print_receipts(self):
+        from print_combinations import receipts
+
+        inputs = receipts()
+        self.assertEqual(len(inputs), 240)
+        self.compare_fragments(inputs, geometry=True)
+
     def compare_fragments(self, inputs, *, geometry=False):
         def unique_positions(doc):
             # Repeated table headers and duplicate labels cannot be matched
