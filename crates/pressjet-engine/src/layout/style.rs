@@ -85,6 +85,8 @@ pub enum TransformStep {
     Translate(Length, Length),
     /// Radians along each axis.
     Skew(f32, f32),
+    /// CSS matrix with translation in CSS pixels.
+    Matrix([f32; 6]),
 }
 
 /// How a view lays out its children.
@@ -1062,11 +1064,11 @@ impl Style {
                 }
             }
             "objectPosition" => self.apply_object_position(value, container),
-            "transform" => {
-                self.transform = transform(text.unwrap_or_default(), container)
-                    .ok_or("transform is a list of rotate, scale, translate and skew functions")?
-                    .into_boxed_slice()
-            }
+            "transform" => self.transform = transform(text.unwrap_or_default(), container)
+                .ok_or(
+                    "transform is a list of rotate, scale, translate, skew and matrix functions",
+                )?
+                .into_boxed_slice(),
             "transformOrigin" => {
                 let parts = parts(value);
                 let resolve =
@@ -1317,6 +1319,31 @@ impl Style {
     /// y' = b·x + d·y + f) on the page, about the origin of the box at `x`, `y` sized `width` by
     /// `height`; `None` without a transform. Painting and the layout report share it.
     pub fn transform_matrix(&self, x: f32, y: f32, width: f32, height: f32) -> Option<[f32; 6]> {
+        // A singular matrix is not a valid PDF graphics transformation.
+        if self.collapsed_matrix() {
+            return None;
+        }
+        self.composed_matrix(x, y, width, height)
+    }
+
+    fn collapsed_matrix(&self) -> bool {
+        matches!(self.transform.as_ref(), [TransformStep::Matrix([a,b,c,d,_,_])] if a*d == b*c)
+    }
+
+    /// Non-invertible CSS transforms suppress paint but the transformed
+    /// border box still contributes to both axes of print overflow.
+    pub(super) fn collapsed_extent(&self, width: f32, height: f32) -> Option<(f32, f32)> {
+        if !self.chromium_pagination || !self.collapsed_matrix() {
+            return None;
+        }
+        let [a, b, c, d, e, f] = self.composed_matrix(0., 0., width, height)?;
+        Some((
+            a.max(0.) * width + c.max(0.) * height + e,
+            b.max(0.) * width + d.max(0.) * height + f,
+        ))
+    }
+
+    fn composed_matrix(&self, x: f32, y: f32, width: f32, height: f32) -> Option<[f32; 6]> {
         if self.transform.is_empty() {
             return None;
         }
@@ -1342,6 +1369,7 @@ impl Style {
 
         for step in &self.transform {
             let next = match *step {
+                TransformStep::Matrix([a, b, c, d, e, f]) => [a, b, c, d, e * 0.75, f * 0.75],
                 TransformStep::Rotate(angle) => {
                     let (sin, cos) = angle.sin_cos();
                     [cos, sin, -sin, cos, 0.0, 0.0]
@@ -1428,6 +1456,14 @@ fn transform(text: &str, container: Container) -> Option<Vec<TransformStep>> {
             |index: usize| arguments.get(index).and_then(|part| length_text(part, container));
 
         steps.push(match (name, arguments.len()) {
+            ("matrix", 6) => TransformStep::Matrix([
+                number(0)?,
+                number(1)?,
+                number(2)?,
+                number(3)?,
+                number(4)?,
+                number(5)?,
+            ]),
             ("rotate", 1) => TransformStep::Rotate(angle(arguments[0])?),
             ("scale", 1) => TransformStep::Scale(number(0)?, number(0)?),
             ("scale", 2) => TransformStep::Scale(number(0)?, number(1)?),
@@ -1597,6 +1633,17 @@ mod tests {
     fn resolve(style: serde_json::Value) -> Style {
         Style::resolve(style.as_object(), Container { width: 600.0, height: 800.0 })
             .expect("a valid style")
+    }
+
+    #[test]
+    fn css_matrix_keeps_overflow_separate_from_paint() {
+        let mut style = resolve(json!({"transform":"matrix(1,2,2,4,4,8)"}));
+        assert_eq!(style.collapsed_extent(100., 20.), None);
+        style.chromium_pagination = true;
+        assert_eq!(style.collapsed_extent(100., 20.), Some((123., 156.)));
+        assert_eq!(style.transform_matrix(5., 0., 100., 20.), None);
+        let translated = resolve(json!({"transform":"matrix(1,0,0,1,4,8)"}));
+        assert_eq!(translated.transform_matrix(5., 0., 100., 20.), Some([1., 0., 0., 1., 3., 6.]));
     }
 
     #[test]

@@ -818,7 +818,7 @@ fn media_axis(axis: &str, paper: (f32, f32)) -> Option<MediaNumber> {
         "aspect-ratio" => return Some(MediaNumber(paper.0.into(), paper.1.into())),
         "resolution" => 300.,
         "color" => 8.,
-        "monochrome" => 0.,
+        "monochrome" | "color-index" => 0.,
         _ => return None,
     };
     Some(MediaNumber(value.into(), 1.))
@@ -832,7 +832,7 @@ fn media_limit(axis: &str, value: &str) -> Option<MediaNumber> {
                 .find_map(|(suffix, scale)| Some((value.strip_suffix(suffix)?, scale)))?;
             number.parse::<f32>().ok()? * scale
         }
-        "color" | "monochrome" => value.parse::<u32>().ok()? as f32,
+        "color" | "monochrome" | "color-index" => value.parse::<u32>().ok()? as f32,
         "aspect-ratio" => {
             // A media ratio takes nonnegative numbers, never the sizing
             // property's `auto`. A positive number over zero is infinite.
@@ -893,10 +893,7 @@ fn media_range(feature: &str, paper: (f32, f32)) -> Option<bool> {
 /// Print media features use the requested paper, before @page changes the
 /// content box. Unknown conditions must not become unconditional print rules.
 fn media_feature(feature: &str, (width, height): (f32, f32)) -> Option<bool> {
-    let mut inner = feature.strip_prefix('(')?.strip_suffix(')')?.trim();
-    while let Some(nested) = inner.strip_prefix('(').and_then(|s| s.strip_suffix(')')) {
-        inner = nested.trim();
-    }
+    let inner = feature.strip_prefix('(')?.strip_suffix(')')?.trim();
     if let Some(value) = media_axis(inner, (width, height)) {
         return Some(value.0 != 0.);
     }
@@ -904,8 +901,24 @@ fn media_feature(feature: &str, (width, height): (f32, f32)) -> Option<bool> {
         return media_range(inner, (width, height));
     }
     match inner {
-        "color-gamut" | "hover" | "pointer" | "any-hover" | "any-pointer" => return Some(true),
-        "prefers-reduced-motion" | "forced-colors" => return Some(false),
+        "color-gamut"
+        | "hover"
+        | "pointer"
+        | "any-hover"
+        | "any-pointer"
+        | "orientation"
+        | "prefers-color-scheme"
+        | "overflow-block"
+        | "scripting"
+        | "display-mode"
+        | "dynamic-range" => return Some(true),
+        "prefers-reduced-motion"
+        | "forced-colors"
+        | "prefers-contrast"
+        | "prefers-reduced-transparency"
+        | "overflow-inline"
+        | "update"
+        | "grid" => return Some(false),
         _ => {}
     }
     let (name, value) = inner.split_once(':')?;
@@ -915,7 +928,7 @@ fn media_feature(feature: &str, (width, height): (f32, f32)) -> Option<bool> {
         | ("update" | "overflow-inline", "none")
         | ("overflow-block", "paged")
         | ("scripting", "enabled")
-        | ("color-index" | "grid", "0")
+        | ("grid", "0")
         | ("display-mode", "browser")
         | ("dynamic-range", "standard")
         | ("hover" | "any-hover", "hover")
@@ -972,7 +985,41 @@ fn media_feature(feature: &str, (width, height): (f32, f32)) -> Option<bool> {
     }
 }
 
+// Each pair of parentheses starts a fresh condition. Keep the recursion
+// bounded and reject mixed operators at one level (Media Queries 4 §3).
+fn media_operand(token: &str, paper: (f32, f32), depth: u8) -> Option<bool> {
+    let inner = token.strip_prefix('(')?.strip_suffix(')')?.trim();
+    if inner.starts_with('(') || crate::paged::tokens(inner).next() == Some("not") {
+        return media_condition(inner, paper, depth.checked_sub(1)?);
+    }
+    media_feature(token, paper)
+}
+
+fn media_condition(query: &str, paper: (f32, f32), depth: u8) -> Option<bool> {
+    let mut tokens = crate::paged::tokens(query);
+    let first = tokens.next()?;
+    if first == "not" {
+        let value = media_operand(tokens.next()?, paper, depth)?;
+        return tokens.next().is_none().then_some(!value);
+    }
+    let mut value = media_operand(first, paper, depth)?;
+    let mut operator = None;
+    while let Some(join) = tokens.next() {
+        if join != *operator.get_or_insert(join) {
+            return None;
+        }
+        let next = media_operand(tokens.next()?, paper, depth)?;
+        match join {
+            "and" => value &= next,
+            "or" => value |= next,
+            _ => return None,
+        }
+    }
+    Some(value)
+}
+
 fn media_query(query: &str, paper: (f32, f32)) -> Option<bool> {
+    const DEPTH: u8 = 32;
     let mut tokens = crate::paged::tokens(query);
     let mut first = tokens.next()?;
     let negate = first == "not";
@@ -982,13 +1029,13 @@ fn media_query(query: &str, paper: (f32, f32)) -> Option<bool> {
     let mut matches = match first {
         "print" | "all" => true,
         "screen" | "speech" => false,
-        feature => media_feature(feature, paper)?,
+        _ => return media_condition(query, paper, DEPTH),
     };
     while let Some(join) = tokens.next() {
         if join != "and" {
             return None;
         }
-        matches &= media_feature(tokens.next()?, paper)?;
+        matches &= media_operand(tokens.next()?, paper, DEPTH)?;
     }
     Some(matches != negate)
 }
@@ -2248,6 +2295,17 @@ mod tests {
             assert_eq!(values["break-before"].value, expected);
             assert_eq!(values["break-after"].value, "right");
         }
+    }
+
+    #[test]
+    fn media_conditions_keep_operators_scoped_and_nesting_bounded() {
+        let matches = |q| super::media_query(q, (420., 300.));
+        assert_eq!(matches("print and ((width > 500pt) or (color-index = 0))"), Some(true));
+        assert_eq!(matches("not print and ((color) and (not (grid)))"), Some(false));
+        assert_eq!(matches("(grid) or (color) and (width)"), None);
+        assert_eq!(matches("print or (width)"), None);
+        assert_eq!(matches("not print and (unknown-feature)"), None);
+        assert_eq!(matches(&format!("{}color{}", "(".repeat(64), ")".repeat(64))), None);
     }
 
     #[test]

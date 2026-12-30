@@ -518,7 +518,7 @@ pub(super) fn appearance(
                 .padding_right
                 .map_or(width, |padding| (width / 0.75).round() * 0.75 - padding);
             // Wrapping uses the layout width before the paint clip snaps.
-            let measure = if top && style.wrap_text && style.font != FieldFont::Courier {
+            let measure = if top && style.wrap_text {
                 width - style.padding_right.unwrap_or(0.)
             } else {
                 right

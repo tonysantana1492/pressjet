@@ -3622,6 +3622,18 @@ fn paginate_untimed(
     }
     let mut pages = Vec::new();
     let mut pending = Some(node);
+    fn transformed_bottom(node: &Node, top: f32) -> f32 {
+        if node.is_fixed() || node.page_margin {
+            return 0.;
+        }
+        let y = top + node.frame.top;
+        let bottom = node
+            .style
+            .collapsed_extent(node.frame.width, node.frame.height)
+            .map_or(0., |(_, h)| y + h);
+        node.children.iter().map(|child| transformed_bottom(child, y)).fold(bottom, f32::max)
+    }
+    let mut overflow_pages = 0;
     let mut last_width: Option<f32> = None;
 
     while let Some(mut page) = pending.take() {
@@ -3752,6 +3764,16 @@ fn paginate_untimed(
         } else {
             None
         };
+        if page.style.chromium_pagination && content_area > 0. {
+            let bottom = transformed_bottom(&current, -padding_top);
+            if bottom > content_area {
+                let sheets = ((bottom - 0.01) / content_area).ceil() as usize;
+                overflow_pages = overflow_pages.max(pages.len().saturating_add(sheets));
+                if overflow_pages > maximum_pages {
+                    return Err("PDF page budget exceeded".into());
+                }
+            }
+        }
         pages.push(LaidPage { width, height, node: current, scale: 1.0, cuts: false, print_right });
 
         if let Some(mut note) = continuation {
@@ -3799,7 +3821,11 @@ fn paginate_untimed(
             }
         }
 
-        if !moving.is_empty() && !moving.iter().all(Node::is_fixed) {
+        // The regular continuation path repeats fixed headers and
+        // applies page-specific geometry, even after the flow ends.
+        if pages.len() < overflow_pages
+            || (!moving.is_empty() && !moving.iter().all(Node::is_fixed))
+        {
             page.children = moving;
             page.child_scan = scan;
             super::float::recount(&mut page);

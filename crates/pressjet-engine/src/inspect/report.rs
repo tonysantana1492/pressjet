@@ -769,6 +769,9 @@ fn align(value: Align) -> &'static str {
 fn transform(steps: &[TransformStep]) -> String {
     let degrees = |radians: f32| round(radians.to_degrees());
     let step = |step: &TransformStep| match *step {
+        TransformStep::Matrix(m) => {
+            format!("matrix({})", m.map(|v| round(v).to_string()).join(", "))
+        }
         TransformStep::Rotate(angle) => format!("rotate({}deg)", degrees(angle)),
         TransformStep::Scale(x, y) => format!("scale({}, {})", round(x), round(y)),
         TransformStep::Translate(x, y) => {

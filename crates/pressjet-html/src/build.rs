@@ -444,7 +444,9 @@ pub fn compute(
                 value
             };
 
-            if name == "clip-path" && empty_inset(value) {
+            if (name == "clip-path" && empty_clip(value))
+                || (name == "scale" && collapsed_axes(value))
+            {
                 values.insert(name.clone(), value.to_owned());
                 budget.charge(cost(name, value));
                 continue;
@@ -1258,23 +1260,167 @@ fn empty_inset(value: &str) -> bool {
     }
 }
 
-fn collapsed_scale(value: &str) -> bool {
+// A zero radius collapses the clipping region even when its center
+// is elsewhere. Unknown shapes must not suppress their descendants.
+fn empty_clip(value: &str) -> bool {
+    if empty_inset(value) {
+        return true;
+    }
     let value = css::keyword(value);
-    let Some((func, args)) = value.strip_suffix(')').and_then(|v| v.split_once('(')) else {
+    let Some((name, args)) = value.strip_suffix(')').and_then(|v| v.split_once('(')) else {
         return false;
     };
-    let zero = |s: &str| s.trim().parse::<f32>() == Ok(0.);
-    match func {
-        "scalex" | "scaley" => zero(args),
-        "scale" => args.split_once(',').map_or_else(
-            || zero(args),
-            |(a, b)| {
-                (zero(a) && b.trim().parse::<f32>().is_ok())
-                    || (zero(b) && a.trim().parse::<f32>().is_ok())
-            },
-        ),
+    let radius = |part: &str| match css::length(part, 1., 1.) {
+        Some(Length::Points(n) | Length::Percent(n)) if n >= 0. => Some(n),
+        _ => None,
+    };
+    let mut words = args.split_whitespace();
+    let zero = match name {
+        "circle" => words.next().and_then(radius) == Some(0.),
+        "ellipse" => words
+            .next()
+            .and_then(radius)
+            .zip(words.next().and_then(radius))
+            .is_some_and(|(x, y)| x == 0. || y == 0.),
+        _ => false,
+    };
+    if !zero {
+        return false;
+    }
+    match words.next() {
+        None => true,
+        Some("at") => {
+            let length = |v: &str| {
+                matches!(css::length(v, 1., 1.), Some(Length::Points(_) | Length::Percent(_)))
+            };
+            let x = |v: &str| matches!(v, "left" | "right" | "center");
+            let y = |v: &str| matches!(v, "top" | "bottom" | "center");
+            match (words.next(), words.next(), words.next(), words.next(), words.next()) {
+                (Some(a), None, None, None, None) => x(a) || y(a) || length(a),
+                (Some(a), Some(b), None, None, None) => {
+                    (x(a) || length(a)) && (y(b) || length(b)) || y(a) && x(b)
+                }
+                (Some(a), Some(b), Some(c), Some(d), None) => {
+                    a != "center"
+                        && c != "center"
+                        && (x(a) && y(c) || y(a) && x(c))
+                        && length(b)
+                        && length(d)
+                }
+                _ => false,
+            }
+        }
         _ => false,
     }
+}
+
+fn factor(value: &str) -> Option<f64> {
+    let value = value.trim();
+    let (raw, denom) = value.strip_suffix('%').map_or((value, 1.), |v| (v, 100.));
+    raw.parse::<f64>().ok().filter(|v| v.is_finite()).map(|v| v / denom)
+}
+
+fn collapsed_axes(value: &str) -> bool {
+    let mut axes = value.split_whitespace();
+    let Some(x) = axes.next().and_then(factor) else {
+        return false;
+    };
+    let Some(y) = axes.next() else {
+        return x == 0.;
+    };
+    let Some(y) = factor(y) else {
+        return false;
+    };
+    let z = axes.next().map_or(Some(1.), factor);
+    axes.next().is_none() && z.is_some_and(|z| x == 0. || y == 0. || z == 0.)
+}
+
+// The product of a list of planar transforms is singular if any
+// component is singular. Validate the whole list before dropping ink.
+#[derive(PartialEq)]
+enum Mapping {
+    Identity,
+    Singular,
+    Other,
+}
+
+fn scaling(x: f64, y: f64) -> Mapping {
+    if x == 0. || y == 0. {
+        Mapping::Singular
+    } else if x == 1. && y == 1. {
+        Mapping::Identity
+    } else {
+        Mapping::Other
+    }
+}
+
+fn mapping(value: &str) -> Option<Mapping> {
+    let value = css::keyword(value);
+    let mut result = Mapping::Identity;
+    for token in crate::paged::tokens(&value) {
+        let (name, args) = token.strip_suffix(')')?.split_once('(')?;
+        let mut args = args.split(',').map(str::trim);
+        let a = args.next()?;
+        let b = args.next();
+        let component = match (name, b) {
+            ("scale" | "scalex", None) => scaling(factor(a)?, 1.),
+            ("scaley", None) => scaling(1., factor(a)?),
+            ("scale", Some(b)) => scaling(factor(a)?, factor(b)?),
+            ("scale3d", Some(b)) => {
+                let (x, y, z) = (factor(a)?, factor(b)?, factor(args.next()?)?);
+                if z == 0. { Mapping::Singular } else { scaling(x, y) }
+            }
+            ("matrix", Some(b)) => {
+                let number = |v: &str| v.parse::<f64>().ok().filter(|n| n.is_finite());
+                let (a, b, c, d, e, f) = (
+                    number(a)?,
+                    number(b)?,
+                    number(args.next()?)?,
+                    number(args.next()?)?,
+                    number(args.next()?)?,
+                    number(args.next()?)?,
+                );
+                if a * d - b * c == 0. {
+                    Mapping::Singular
+                } else if (a, b, c, d, e, f) == (1., 0., 0., 1., 0., 0.) {
+                    Mapping::Identity
+                } else {
+                    Mapping::Other
+                }
+            }
+            ("translate" | "translatex" | "translatey", None)
+                if matches!(
+                    css::length(a, 1., 1.),
+                    Some(Length::Percent(_) | Length::Points(_))
+                ) =>
+            {
+                Mapping::Other
+            }
+            ("translate", Some(b))
+                if [a, b].iter().all(|v| {
+                    matches!(css::length(v, 1., 1.), Some(Length::Percent(_) | Length::Points(_)))
+                }) =>
+            {
+                Mapping::Other
+            }
+            ("rotate" | "skewx" | "skewy", None)
+                if matches!(
+                    css::dimension(a),
+                    Some((_, "deg" | "rad" | "grad" | "turn") | (0., ""))
+                ) =>
+            {
+                Mapping::Other
+            }
+            _ => return None,
+        };
+        if args.next().is_some() {
+            return None;
+        }
+        if result == Mapping::Identity || component == Mapping::Singular {
+            result = component;
+        }
+    }
+    Some(result)
 }
 
 // Unlike visibility, the group opacity of an ancestor cannot be overridden
@@ -1282,10 +1428,23 @@ fn collapsed_scale(value: &str) -> bool {
 pub(crate) fn suppress_invisible(elements: &[Element], styles: &mut [Computed]) {
     let mut suppressed = vec![false; elements.len()];
     for (i, (element, style)) in elements.iter().zip(styles).enumerate() {
+        let transform = style.get("transform").and_then(mapping);
+        // A collapsed matrix can still enlarge the scrollable overflow.
+        let matrix = transform == Some(Mapping::Singular)
+            && style
+                .get("transform")
+                .is_some_and(|v| v.starts_with("matrix(") && v.matches('(').count() == 1);
+        if transform == Some(Mapping::Identity) || (transform == Some(Mapping::Singular) && !matrix)
+        {
+            // Identity needs no PDF transform. For a singular transform the
+            // visibility pass below retains the box but emits no widget.
+            style.values.remove("transform");
+        }
         if element.parent.is_some_and(|p| suppressed[p])
             || style.get("content-visibility") == Some("hidden")
-            || style.get("clip-path").is_some_and(empty_inset)
-            || style.get("transform").is_some_and(collapsed_scale)
+            || style.get("clip-path").is_some_and(empty_clip)
+            || style.get("scale").is_some_and(collapsed_axes)
+            || transform == Some(Mapping::Singular)
             || (style.get("overflow-y") == Some("hidden")
                 && ["height", "max-height"].iter().any(|key| {
                     style.get(key).is_some_and(|h| {
@@ -5054,6 +5213,7 @@ impl<'a> Context<'a> {
             style.insert("width".into(), json!(w + 6.));
         }
         style.entry("width").or_insert(json!(width));
+        let auto_text = !self.smart_pagination && kind == "text" && !style.contains_key("height");
         if auto_button {
             style.entry("paddingBottom").or_insert(json!(1.5));
             style.entry("paddingRight").or_insert(json!(5.25));
@@ -5068,6 +5228,17 @@ impl<'a> Context<'a> {
             if auto_button {
                 // There is no caption to supply the button's intrinsic height.
                 style.insert("height".into(), json!(leading + 4.5));
+            }
+            // A placeholder has no text to establish its inline strut. Keep
+            // at least the containing line, rounded out to a CSS pixel.
+            if auto_text
+                && computed.display().starts_with("inline")
+                && is_in_flow(computed)
+                && let Some(parent) = element.parent.map(|p| self.style_of(p))
+                && matches!(parent.display(), "block" | "inline" | "flow-root")
+            {
+                let strut = (f64::from(line_height(parent)) / 0.75).ceil() * 0.75;
+                style.insert("height".into(), json!(height.max(strut)));
             }
             return node("view", with_style(style), Vec::new());
         }
@@ -8738,6 +8909,36 @@ mod tests {
         list_numbers, node,
     };
     use crate::dom::{Child, MAXIMUM_ELEMENTS, parse};
+    #[test]
+    fn invalid_shapes_and_transforms_do_not_suppress_visible_content() {
+        use super::{Mapping, collapsed_axes, empty_clip, mapping};
+        for value in [
+            "scale(0) bogus(1)",
+            "scale(1,0,1)",
+            "scale(0, NaN)",
+            "matrix(0,1,2)",
+            "rotate(12) scaleY(0)",
+        ] {
+            assert!(mapping(value).is_none(), "{value}");
+        }
+        for value in ["0 1 invalid", "1 0 1 0", "0px", "0 1% NaN"] {
+            assert!(!collapsed_axes(value), "{value}");
+        }
+        for value in [
+            "circle(0 at bogus)",
+            "ellipse(0 10px at top top)",
+            "ellipse(0)",
+            "circle(0 1px)",
+            "ellipse(0 -1px)",
+            "circle(1px)",
+        ] {
+            assert!(!empty_clip(value), "{value}");
+        }
+        assert!(matches!(mapping("matrix(1,0,0,1,0,0)"), Some(Mapping::Identity)));
+        assert!(matches!(mapping("rotate(20deg) scale(0%,1)"), Some(Mapping::Singular)));
+        assert!(matches!(mapping("scale(1) translateX(4pt)"), Some(Mapping::Other)));
+    }
+
     #[test]
     fn shared_cell_styles_keep_sources_hints_and_logical_costs() {
         use super::{Declared, Diagnostics, HashMap, HashMapExt, StyleBudget, compute, css};
