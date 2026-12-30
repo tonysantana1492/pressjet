@@ -1037,8 +1037,8 @@ fn paint_text(surface: &mut Surface, node: &Node, bounds: Bounds, tags: &mut Tag
             }
 
             let span = &line.spans(shaped)[run.span];
-            let baseline = baseline - span.baseline_shift;
             let face = fonts.face(run.face);
+            let baseline = baseline - span.baseline_offset(&face, line);
             let mono = (clip_line || clip_rows) && fonts.family_name(face.family) == "Courier";
             let mut run_start = pen;
             let slice = &glyphs[start..end];

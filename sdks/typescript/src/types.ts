@@ -261,6 +261,8 @@ export interface Style {
   lineHeight?: NumberOrShorthand;
   /** Horizontal alignment of text lines. */
   textAlign?: "left" | "right" | "center" | "justify";
+  textAlignLast?: "auto" | "left" | "right" | "center" | "justify";
+  verticalAlign?: "baseline" | "top" | "bottom";
   /** Inherited paragraph direction. Omit for automatic direction. */
   textDirection?: "ltr" | "rtl";
   /**

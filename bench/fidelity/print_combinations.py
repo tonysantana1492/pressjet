@@ -295,3 +295,50 @@ def receipts():
             f"<tbody>{cells}</tbody></table><div>Subtotal</div></body></html>"
         )
     return inputs
+
+
+def alignments(alternate=False):
+    """Measure final-line alignment, inline edges and percentage column boxes."""
+    items = {}
+
+    def add(k, body, style):
+        items[k] = (
+            "<!doctype html><html lang=en><meta charset=utf-8><title>Alignment</title>"
+            "<style>@page{size:450pt 340pt;margin:24pt}body{margin:0;font:12pt/1.4 Arial}"
+            f"{style}</style><body>{body}</body></html>"
+        )
+
+    for base, last, w in product(
+        ("left", "justify", "center"),
+        ("auto", "left", "right", "center", "justify", "end"),
+        (178, 231) if alternate else (150, 212),
+    ):
+        add(
+            f"last-{base}-{last}-{w}",
+            "<div>Early stop<br>Now other words flow over a few short lines with distinct names for every token.</div>",
+            f"div{{text-align:{base};text-align-last:{last};width:{w}pt}}",
+        )
+    for edge, fs, small in product(
+        ("top", "bottom"), (15, 23) if alternate else (16, 24), (8, 10, 12)
+    ):
+        add(
+            f"inline-{edge}-{fs}-{small}",
+            "<div>Before <span>Here</span> After</div><div>End</div>",
+            f"body{{font-size:{fs}pt}}span{{font-size:{small}pt;vertical-align:{edge}}}",
+        )
+    for width, part, pad in product(
+        (68, 89) if alternate else (60, 97), (28, 36, 40), (4, 6, 9)
+    ):
+        add(
+            f"track-{width}-{part}-{pad}",
+            "<table><tr><td>First</td><td>Second</td><td>Third</td></tr></table>",
+            f"table{{width:{width}%;border-collapse:collapse}}td{{padding:4pt {pad}pt;border:1pt solid}}td:first-child{{width:{part}%}}td:last-child{{width:50pt}}",
+        )
+    for size, n in product((3, 5) if alternate else (2, 4), (2, 4, 6)):
+        options = "".join(f"<option>Item{j:02}</option>" for j in range(n))
+        add(
+            f"list-{size}-{n}",
+            f"<div>From <select multiple size={size}>{options}</select> Until</div>",
+            "",
+        )
+    return items

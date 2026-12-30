@@ -14,7 +14,7 @@ use super::{BreakEntry, Decision, FontSource, FontUse, Recording};
 use crate::fonts::Fonts;
 use crate::layout::style::{
     Align, BOTTOM, BorderStyle, Clear, Color, Direction, Display, Float, Length, LineHeight,
-    ObjectFit, Style, TOP, TextAlign, TransformStep, Wrap,
+    ObjectFit, Style, TOP, TextAlign, TransformStep, VerticalAlign, Wrap,
 };
 use crate::layout::tree::{Frame, Kind, Node, NodePaths};
 use crate::layout::{LaidPage, Rendered};
@@ -1018,14 +1018,22 @@ fn style(out: &mut Vec<u8>, style: &Style, default: &Style, fonts: &Fonts, frame
             }
         }
     }
+    let alignment = |value| match value {
+        TextAlign::Left => "left",
+        TextAlign::Center => "center",
+        TextAlign::Right => "right",
+        TextAlign::Justify => "justify",
+    };
     if let Some(value) = style.text_align {
-        let name = match value {
-            TextAlign::Left => "left",
-            TextAlign::Center => "center",
-            TextAlign::Right => "right",
-            TextAlign::Justify => "justify",
-        };
-        put.text("textAlign", name);
+        put.text("textAlign", alignment(value));
+    }
+    if let Some(last) = style.text_align_last {
+        put.text("textAlignLast", last.map_or("auto", alignment));
+    }
+    match style.vertical_align {
+        VerticalAlign::Top => put.text("verticalAlign", "top"),
+        VerticalAlign::Bottom => put.text("verticalAlign", "bottom"),
+        VerticalAlign::Baseline => (),
     }
     if let Some(opacity) = style.opacity {
         // As `paint` draws it.

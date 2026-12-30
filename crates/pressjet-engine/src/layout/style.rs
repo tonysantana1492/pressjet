@@ -169,6 +169,15 @@ pub enum TextAlign {
     Justify,
 }
 
+/// Whether a text span aligns with the containing line or the text baseline.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub enum VerticalAlign {
+    #[default]
+    Baseline,
+    Top,
+    Bottom,
+}
+
 /// How text breaks into lines, as CSS `text-wrap`.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum TextWrap {
@@ -466,6 +475,9 @@ pub struct Style {
     /// as in CSS, so each text resolves it against its own font size.
     pub line_height: Option<LineHeight>,
     pub text_align: Option<TextAlign>,
+    /// Outer None inherits, inner None explicitly restores auto.
+    pub text_align_last: Option<Option<TextAlign>>,
+    pub vertical_align: VerticalAlign,
     pub paragraph_rtl: Option<bool>,
     pub text_wrap: Option<TextWrap>,
     pub hyphens: Option<Hyphens>,
@@ -578,6 +590,8 @@ impl Default for Style {
             tab_size: None,
             line_height: None,
             text_align: None,
+            text_align_last: None,
+            vertical_align: VerticalAlign::Baseline,
             paragraph_rtl: None,
             text_wrap: None,
             hyphens: None,
@@ -950,13 +964,28 @@ impl Style {
                     _ => None,
                 }
             }
-            "textAlign" => {
-                self.text_align = match text {
+            "verticalAlign" => {
+                self.vertical_align = match text {
+                    Some("top") => VerticalAlign::Top,
+                    Some("bottom") => VerticalAlign::Bottom,
+                    Some("baseline") => VerticalAlign::Baseline,
+                    _ => return Err("verticalAlign must be baseline, top or bottom".into()),
+                }
+            }
+            "textAlign" | "textAlignLast" => {
+                let alignment = match text {
                     Some("left") => Some(TextAlign::Left),
                     Some("center") => Some(TextAlign::Center),
                     Some("right") => Some(TextAlign::Right),
                     Some("justify") => Some(TextAlign::Justify),
+                    Some("auto") if key == "textAlignLast" => None,
+                    _ if key == "textAlignLast" => return Err("invalid textAlignLast".into()),
                     _ => None,
+                };
+                if key == "textAlignLast" {
+                    self.text_align_last = Some(alignment);
+                } else {
+                    self.text_align = alignment;
                 }
             }
             "textWrap" => {
@@ -1262,6 +1291,7 @@ impl Style {
         self.letter_spacing = self.letter_spacing.or(parent.letter_spacing);
         self.line_height = self.line_height.or(parent.line_height);
         self.text_align = self.text_align.or(parent.text_align);
+        self.text_align_last = self.text_align_last.or(parent.text_align_last);
         self.paragraph_rtl = self.paragraph_rtl.or(parent.paragraph_rtl);
         self.text_wrap = self.text_wrap.or(parent.text_wrap);
         self.hyphens = self.hyphens.or(parent.hyphens);

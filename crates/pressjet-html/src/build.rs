@@ -20,7 +20,7 @@ use crate::grid;
 use crate::{chart, paint};
 
 /// Properties every element takes from its parent unless it sets its own, with [`TYPOGRAPHY`].
-const INHERITED: [&str; 23] = [
+const INHERITED: [&str; 24] = [
     "color",
     "accent-color",
     "word-spacing",
@@ -34,6 +34,7 @@ const INHERITED: [&str; 23] = [
     "font-weight",
     "line-height",
     "text-align",
+    "text-align-last",
     "letter-spacing",
     "text-transform",
     "white-space",
@@ -78,7 +79,7 @@ fn group(name: &str) -> Group {
 }
 
 /// Properties the compiler reads; any other is reported once as ignored.
-const KNOWN: [&str; 127] = [
+const KNOWN: [&str; 128] = [
     "accent-color",
     "text-indent",
     "word-spacing",
@@ -148,6 +149,7 @@ const KNOWN: [&str; 127] = [
     "font-weight",
     "line-height",
     "text-align",
+    "text-align-last",
     "letter-spacing",
     "text-transform",
     "white-space",
@@ -503,6 +505,7 @@ pub fn compute(
                 | "text-transform"
                 | "white-space"
                 | "text-align"
+                | "text-align-last"
                 | "list-style-position"
                 | "break-before"
                 | "break-after"
@@ -1792,6 +1795,22 @@ fn text_style(computed: &Computed, parent: Option<&Computed>, native: &mut Nativ
     }
     if changed("text-align") || changed("direction") {
         native.set("textAlign", json!(text_align(computed)));
+    }
+
+    if (changed("text-align-last") || changed("direction"))
+        && let Some(last @ ("auto" | "left" | "right" | "center" | "start" | "end" | "justify")) =
+            computed.get("text-align-last")
+    {
+        let rtl = computed.get("direction") == Some("rtl");
+        native.set(
+            "textAlignLast",
+            json!(match last {
+                "start" if rtl => "right",
+                "end" if !rtl => "right",
+                "start" | "end" => "left",
+                _ => last,
+            }),
+        );
     }
 
     if changed("tab-size")
@@ -4026,7 +4045,9 @@ impl<'a> Context<'a> {
 
         text_style(computed, parent, &mut native);
 
-        if let Some(shift) = baseline_shift(computed, parent, self.root_size) {
+        if let Some(edge @ ("top" | "bottom")) = computed.get("vertical-align") {
+            native.set("verticalAlign", json!(edge));
+        } else if let Some(shift) = baseline_shift(computed, parent, self.root_size) {
             native.set("baselineShift", json!(round(shift)));
         }
 
@@ -5014,7 +5035,8 @@ impl<'a> Context<'a> {
                 && self.elements[at].parent.is_none_or(|i| self.style_of(i).display() != "none")
         };
         let widest = || {
-            self.options(index)
+            let rows = self
+                .options(index)
                 .iter()
                 .filter(|&&option| visible(option))
                 .map(|option| {
@@ -5024,16 +5046,31 @@ impl<'a> Context<'a> {
                     let width = arial_width(label, 13.333);
                     if kind == "listbox"
                         && !self.smart_pagination
-                        && let Some(group) =
-                            el.parent.map(|p| &self.elements[p]).filter(|p| p.name == "optgroup")
+                        && el.parent.is_some_and(|p| self.elements[p].name == "optgroup")
                     {
-                        (width + 18.)
-                            .max(arial_width(group.attribute("label").unwrap_or(""), 13.333))
+                        width + 18.
                     } else {
                         width
                     }
                 })
-                .fold(0.0_f32, f32::max)
+                .fold(0.0_f32, f32::max);
+            if self.smart_pagination || kind != "listbox" {
+                return rows;
+            }
+            // A visible group heading occupies a row even without options.
+            // Measure it once in bold, independently of its children.
+            element
+                .children
+                .iter()
+                .filter_map(|child| {
+                    let Child::Element(i) = child else { return None };
+                    let group = &self.elements[*i];
+                    if group.name != "optgroup" || !visible(*i) {
+                        return None;
+                    }
+                    Some(label_width(group.attribute("label")?, 13.333, &BOLD_WIDTHS))
+                })
+                .fold(rows, f32::max)
         };
         let caption = match kind {
             // A file picker always starts empty. Never use a supplied path.
@@ -5119,10 +5156,14 @@ impl<'a> Context<'a> {
                 leading * f64::from(count("rows", 2)) + top + bottom,
             ),
             "multiline" => (pixels(8 * count("cols", 20) + 22), pixels(15 * count("rows", 2) + 6)),
-            // A list shows `size` options of 17 px, four by default, with room for its scroll
-            // bar beside the widest.
+            // Print omits the screen scrollbar. Only the horizontal option
+            // padding (4px) and two 1px borders surround the widest label.
             "listbox" => (
-                f64::from(((widest() + 21.0) * 0.75 * 100.0).round() / 100.0),
+                f64::from(
+                    ((widest() + if self.smart_pagination { 21. } else { 6. }) * 0.75 * 100.0)
+                        .round()
+                        / 100.0,
+                ),
                 pixels(17 * count("size", 4) + 2),
             ),
             "text"
@@ -7299,6 +7340,11 @@ impl<'a> Context<'a> {
                     && let Some(width) = &widths[column.min(columns - 1)]
                 {
                     size.insert("width".into(), width.clone());
+                    // An automatic column's percentage sizes the entire track.
+                    // Adding cell padding outside it steals room from its neighbours.
+                    if !fixed_layout && width.is_string() {
+                        size.insert("boxSizing".into(), json!("border-box"));
+                    }
                     // As in Chromium, a stated width is the least of an automatic table's
                     // column: content that cannot be narrower, such as a table of a set
                     // width, widens it.
@@ -8256,15 +8302,27 @@ const ARIAL_WIDTHS: [u16; 95] = [
     222, 833, 556, 556, 556, 556, 333, 500, 278, 556, 500, 722, 500, 500, 500, 334, 260, 334, 584,
 ];
 
+/// Printable ASCII advances from the bundled Liberation Sans Bold, in thousandths of an em.
+const BOLD_WIDTHS: [u16; 95] = [
+    278, 333, 474, 556, 556, 889, 722, 238, 333, 333, 389, 584, 278, 333, 278, 278, 556, 556, 556,
+    556, 556, 556, 556, 556, 556, 556, 333, 333, 584, 584, 584, 611, 975, 722, 722, 722, 722, 667,
+    611, 778, 722, 278, 556, 722, 611, 833, 722, 778, 667, 778, 722, 667, 611, 722, 667, 944, 667,
+    667, 611, 333, 278, 333, 584, 556, 333, 556, 611, 556, 611, 556, 333, 611, 611, 278, 278, 556,
+    278, 889, 611, 611, 611, 611, 389, 556, 333, 611, 556, 778, 556, 556, 500, 389, 280, 389, 584,
+];
+
 /// The width of `text` set in Arial at `size` CSS pixels, in pixels: what Chromium sizes a
 /// dropdown by. Characters past ASCII count as a digit does.
 fn arial_width(text: &str, size: f32) -> f32 {
+    label_width(text, size, &ARIAL_WIDTHS)
+}
+fn label_width(text: &str, size: f32, widths: &[u16; 95]) -> f32 {
     let text = text.split_whitespace().collect::<Vec<_>>().join(" ");
     let thousandths: u32 = text
         .chars()
         .map(|character| {
             let code = character as usize;
-            u32::from(if (32..127).contains(&code) { ARIAL_WIDTHS[code - 32] } else { 556 })
+            u32::from(if (32..127).contains(&code) { widths[code - 32] } else { 556 })
         })
         .sum();
     thousandths as f32 * size / 1000.0

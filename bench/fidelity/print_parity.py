@@ -618,6 +618,64 @@ class PrintParity(unittest.TestCase):
         self.assertEqual(len(inputs), 240)
         self.compare_fragments(inputs, geometry=True)
 
+    def test_print_alignment(self):
+        from print_combinations import alignments
+
+        for alternate in (False, True):
+            inputs = alignments(alternate)
+            self.assertEqual(len(inputs), 72)
+            inline = {k: v for k, v in inputs.items() if k.startswith(("inline-", "list-"))}
+            self.assertEqual(len(inline), 18)
+            self.compare_fragments({k: v for k, v in inputs.items() if k not in inline},
+                                   geometry=True)
+            # Glyph bounding boxes depend on the embedded font's ascender.
+            # For runs of different sizes read the stream in order and check
+            # the actual baseline of each run, including the following line.
+            def origins(doc, choices):
+                spans = [span for block in doc[0].get_text("rawdict")["blocks"]
+                         for line in block["lines"] for span in line["spans"]]
+                runs = []
+                for span in spans:
+                    chars = [c for c in span["chars"] if not c["c"].isspace()]
+                    if chars:
+                        runs.append(("".join(c["c"] for c in chars), *chars[0]["origin"]))
+                # Widget appearances are a separate stream after the labels.
+                # Compare columns left to right, preserving option order.
+                return sorted(runs, key=lambda r: r[1]) if choices else runs
+
+            for case, html in inline.items():
+                self.page.set_content(html)
+                reference = self.page.pdf(print_background=True, prefer_css_page_size=True)
+                with pymupdf.open(stream=reference, filetype="pdf") as ref:
+                    choices = case.startswith("list-")
+                    expected = origins(ref, choices)
+                    if choices:
+                        _, size, count = case.split("-")
+                        items = [f"Item{i:02}" for i in range(min(int(size), int(count)))]
+                        labels = ["From", *items, "Until"]
+                    else:
+                        labels = ["Before", "Here", "After", "End"]
+                    self.assertEqual([r[0] for r in expected], labels)
+                    paper = ref[0].rect
+                for mode in ("static", "fillable"):
+                    with self.subTest(case=case, mode=mode):
+                        body = json.dumps(dict(version=1, html=html, forms=mode,
+                                               pagination="chromium")).encode()
+                        info = json.loads(self.post("check", body))
+                        self.assertTrue(info["ok"], info["diagnostics"])
+                        self.assertEqual(info["pageCount"], 1)
+                        with pymupdf.open(stream=self.post("html", body), filetype="pdf") as doc:
+                            self.assertEqual(len(doc), 1)
+                            self.assertFalse(doc.is_repaired)
+                            self.assertAlmostEqual(doc[0].rect.width, paper.width, delta=1)
+                            self.assertAlmostEqual(doc[0].rect.height, paper.height, delta=1)
+                            actual = origins(doc, choices)
+                            self.assertEqual(len(expected), len(actual))
+                            for (text, x, y), (word, ax, ay) in zip(expected, actual):
+                                self.assertEqual(text, word)
+                                self.assertAlmostEqual(x, ax, delta=1, msg=word)
+                                self.assertAlmostEqual(y, ay, delta=3 if choices else 1, msg=word)
+
     def compare_fragments(self, inputs, *, geometry=False):
         def unique_positions(doc):
             # Repeated table headers and duplicate labels cannot be matched
@@ -761,6 +819,13 @@ class PrintParity(unittest.TestCase):
                             self.assertNotIn(b"NaN", doc[0].read_contents())
                             self.assertNotIn("Word", doc[0].get_text())
                             self.assertIn("Right" if "Left" in body else "End", doc[0].get_text())
+
+    def test_print_list_group_width(self):
+        for label in ("Empty", "Unassigned Options"):
+            with self.subTest(label=label):
+                self.compare(f'<select name=f size=5><optgroup label="{label}"></optgroup>'
+                             '<optgroup label=Next><option>A</option></optgroup></select> End',
+                             forms=True, fields={"f": None}, verify=self.near_text("End"))
 
     def test_selected_option_identity_and_viewport(self):
         for attrs, options, value, extra in [

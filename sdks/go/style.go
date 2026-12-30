@@ -263,6 +263,15 @@ const (
 	TextDirectionRTL TextDirection = "rtl"
 )
 
+// VerticalAlign places an inline run relative to its containing line.
+type VerticalAlign string
+
+const (
+	VerticalAlignBaseline VerticalAlign = "baseline"
+	VerticalAlignTop      VerticalAlign = "top"
+	VerticalAlignBottom   VerticalAlign = "bottom"
+)
+
 // TextAlign aligns lines of text.
 type TextAlign string
 
@@ -495,6 +504,8 @@ type Style struct {
 	// Use Len("normal") to reset inherited line height to the font's natural metrics.
 	LineHeight     *Length        `json:"lineHeight,omitempty"`
 	TextAlign      TextAlign      `json:"textAlign,omitempty"`
+	TextAlignLast  TextAlign      `json:"textAlignLast,omitempty"`
+	VerticalAlign  VerticalAlign  `json:"verticalAlign,omitempty"`
 	TextDirection  TextDirection  `json:"textDirection,omitempty"`
 	TextDecoration TextDecoration `json:"textDecoration,omitempty"`
 	// TextWrap decides how text breaks into lines; it is inherited.
