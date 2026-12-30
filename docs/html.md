@@ -379,8 +379,9 @@ In them:
   nothing, and is reported.
 - A `page` name on a block that spans the columns, or inside one, starts that page, which lasts
   until the next such block, as in Chromium. In a column it does nothing.
-- `break-before: always` is not a CSS value, and does nothing in columns, as in Chromium. Outside
-  them PressJet reads it as `page`.
+- Chromium pagination ignores `break-before: always` and `break-after: always`. Use `page`
+  with these properties, or `always` with the legacy `page-break-before` and
+  `page-break-after` aliases. Smart pagination still accepts `always` outside columns.
 - `break-inside` and `break-after: avoid` or `avoid-column` keep a box in one column, or with the
   next one. `avoid-page` does nothing in columns, as in Chromium.
 

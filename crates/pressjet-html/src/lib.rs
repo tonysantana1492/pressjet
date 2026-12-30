@@ -681,16 +681,40 @@ fn compile_within(
     let element_index = css::ElementIndex::new(&elements);
 
     USER_AGENT.with(|sheet| {
-        css::cascade(sheet, 0, &element_index, &mut declared, &mut order, &mut budget)
+        css::cascade(
+            smart_pagination,
+            sheet,
+            0,
+            &element_index,
+            &mut declared,
+            &mut order,
+            &mut budget,
+        )
     });
     if !smart_pagination {
         PRINT_CONTROLS.with(|sheet| {
-            css::cascade(sheet, 0, &element_index, &mut declared, &mut order, &mut budget)
+            css::cascade(
+                smart_pagination,
+                sheet,
+                0,
+                &element_index,
+                &mut declared,
+                &mut order,
+                &mut budget,
+            )
         });
     }
     if quirks {
         QUIRKS.with(|sheet| {
-            css::cascade(sheet, 0, &element_index, &mut declared, &mut order, &mut budget)
+            css::cascade(
+                smart_pagination,
+                sheet,
+                0,
+                &element_index,
+                &mut declared,
+                &mut order,
+                &mut budget,
+            )
         });
     }
 
@@ -704,7 +728,15 @@ fn compile_within(
     let mut sheet_ends = Vec::new();
     for sheet in &rewritten {
         sheets::apply(&sheet.element, |sheet| {
-            css::cascade(sheet, 1, &element_index, &mut declared, &mut order, &mut budget)
+            css::cascade(
+                smart_pagination,
+                sheet,
+                1,
+                &element_index,
+                &mut declared,
+                &mut order,
+                &mut budget,
+            )
         });
         sheet_ends.push(order);
         for (rules, declared) in [
@@ -717,13 +749,21 @@ fn compile_within(
         ] {
             if !rules.is_empty() {
                 sheets::apply(rules, |sheet| {
-                    css::cascade(sheet, 1, &element_index, declared, &mut order, &mut budget)
+                    css::cascade(
+                        smart_pagination,
+                        sheet,
+                        1,
+                        &element_index,
+                        declared,
+                        &mut order,
+                        &mut budget,
+                    )
                 });
             }
         }
     }
 
-    css::inline_styles(&elements, &mut declared, &mut order, &mut budget);
+    css::inline_styles(smart_pagination, &elements, &mut declared, &mut order, &mut budget);
 
     if budget.spent() {
         too_many_styles(&mut diagnostics);
@@ -1183,7 +1223,15 @@ fn compile_within(
             };
             if !rules.is_empty() {
                 sheets::apply(rules, |sheet| {
-                    css::cascade(sheet, 1, &element_index, &mut declarations, &mut order, budget)
+                    css::cascade(
+                        smart_pagination,
+                        sheet,
+                        1,
+                        &element_index,
+                        &mut declarations,
+                        &mut order,
+                        budget,
+                    )
                 });
             }
         }

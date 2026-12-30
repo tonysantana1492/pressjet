@@ -128,6 +128,7 @@ type Rank = (bool, u8, [u8; 3], usize);
 
 #[derive(Debug)]
 struct Pending {
+    smart_pagination: bool,
     name: String,
     value: String,
 }
@@ -152,7 +153,7 @@ impl Declared {
     ) -> Option<Cow<'_, str>> {
         let value = if let Some(pending) = &self.pending {
             let value = variables.resolve_once(&pending.value, resolutions, budget)?;
-            expand(&pending.name, &value)
+            expand_declaration(&pending.name, &value, pending.smart_pagination)
                 .into_iter()
                 .find_map(|(key, value)| (key == name).then_some(Cow::Owned(value)))?
         } else if self.value.contains("var(") {
@@ -463,7 +464,20 @@ fn valid_display(value: &str) -> bool {
     if list { matches!(inner, None | Some("flow" | "flow-root")) } else { outer || inner.is_some() }
 }
 
+// The smart paginator historically accepts "always" as an extension outside
+// columns. Keep it distinct from "page" so a column can still ignore it.
+fn expand_declaration(name: &str, value: &str, smart_pagination: bool) -> Vec<(String, String)> {
+    if smart_pagination
+        && matches!(name, "break-before" | "break-after")
+        && keyword(value) == "always"
+    {
+        return vec![(name.to_owned(), value.to_owned())];
+    }
+    expand(name, value)
+}
+
 fn declare(
+    smart_pagination: bool,
     declared: &mut HashMap<String, Declared>,
     name: &str,
     value: &str,
@@ -492,8 +506,9 @@ fn declare(
             _ => {}
         }
     }
-    let pending = (!name.starts_with("--") && value.contains("var("))
-        .then(|| Rc::new(Pending { name: name.clone(), value: value.to_owned() }));
+    let pending = (!name.starts_with("--") && value.contains("var(")).then(|| {
+        Rc::new(Pending { smart_pagination, name: name.clone(), value: value.to_owned() })
+    });
 
     if pending.is_some() {
         budget.charge(name.len() + value.len());
@@ -504,7 +519,7 @@ fn declare(
         (Some(_), "list-style") => "disc",
         _ => value,
     };
-    for (name, value) in expand(&name, expansion) {
+    for (name, value) in expand_declaration(&name, expansion, smart_pagination) {
         let mut next = Declared::new(value, rank);
         next.pending = pending.clone();
         if let Some(existing) = declared.get_mut(&name) {
@@ -2055,6 +2070,7 @@ impl Element for CandidateProbe<'_, '_> {
 /// Applies a style sheet: `declared[index]` gets each longhand set on that element. Stops once
 /// the budget is spent.
 pub fn cascade(
+    smart_pagination: bool,
     sheet: &StyleSheet<'_>,
     origin: u8,
     index: &ElementIndex<'_>,
@@ -2089,6 +2105,7 @@ pub fn cascade(
                 for (offset, declaration) in rule.declarations.iter().enumerate() {
                     let rank = (declaration.important, origin, specificity, start + 1 + offset);
                     declare(
+                        smart_pagination,
                         &mut declared[i],
                         declaration.name,
                         declaration.value.trim(),
@@ -2113,6 +2130,7 @@ pub fn cascade(
 /// Inline declarations on different nodes never compete with each other.
 /// Reuse the result only when both the exact style and its input agree.
 pub fn inline_styles(
+    smart_pagination: bool,
     elements: &[crate::dom::Element],
     declared: &mut [Shared<Declared>],
     order: &mut usize,
@@ -2132,7 +2150,7 @@ pub fn inline_styles(
         }
         let input = (seen.len() < 512 && Rc::strong_count(&map.0) > 1).then(|| map.clone());
         let remaining = budget.remaining;
-        inline(style, map, order, budget);
+        inline(smart_pagination, style, map, order, budget);
         if let Some(input) = input {
             seen.insert(key, (input, map.clone(), remaining - budget.remaining));
         }
@@ -2141,6 +2159,7 @@ pub fn inline_styles(
 
 /// Applies an element's `style` attribute, which outranks every rule but an important one.
 pub fn inline(
+    smart_pagination: bool,
     text: &str,
     declared: &mut HashMap<String, Declared>,
     order: &mut usize,
@@ -2159,13 +2178,29 @@ pub fn inline(
         *order += 1;
 
         let rank = (important, 2, [255, 255, 255], *order);
-        declare(declared, &name, value, rank, budget);
+        declare(smart_pagination, declared, &name, value, rank, budget);
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::resolve_viewport;
+
+    #[test]
+    fn smart_break_extension_does_not_mask_valid_chromium_declarations() {
+        for (smart, expected) in [(true, "always"), (false, "left")] {
+            let mut values = std::collections::HashMap::new();
+            super::inline(
+                smart,
+                "break-before:left;break-before:always;break-after:right;page-break-after:recto",
+                &mut values,
+                &mut 0,
+                &mut super::StyleBudget::new(10000),
+            );
+            assert_eq!(values["break-before"].value, expected);
+            assert_eq!(values["break-after"].value, "right");
+        }
+    }
 
     #[test]
     fn print_ratios_use_the_requested_sheet() {
@@ -2201,7 +2236,7 @@ mod tests {
         let mut maps = vec![super::Shared::default(); elements.len()];
         let mut budget = super::StyleBudget::new(10000);
         let mut single = budget.remaining;
-        super::inline_styles(&elements, &mut maps, &mut 0, &mut budget);
+        super::inline_styles(false, &elements, &mut maps, &mut 0, &mut budget);
         let indices: Vec<_> = elements
             .iter()
             .enumerate()
@@ -2210,7 +2245,7 @@ mod tests {
             .collect();
         assert!(std::rc::Rc::ptr_eq(&maps[indices[0]].0, &maps[indices[1]].0));
         let mut one = super::StyleBudget::new(single);
-        super::inline("color:red", &mut super::Shared::default(), &mut 0, &mut one);
+        super::inline(false, "color:red", &mut super::Shared::default(), &mut 0, &mut one);
         single -= one.remaining;
         assert!(single > 0);
         assert_eq!(10000 - budget.remaining, 2 * single);

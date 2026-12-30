@@ -3390,6 +3390,18 @@ fn fragment_spans(node: &mut Node, bottom: f32) {
     }
     let mut carried: Vec<(usize, Node)> = Vec::new();
     for (i, row) in node.children.iter_mut().enumerate() {
+        let remaining = room - row.frame.top;
+        // An empty continuation of a spanning cell alone cannot start a
+        // row. If none of its lines fit, carry the entire minimum forward.
+        if remaining > 0.
+            && !carried.is_empty()
+            && !row
+                .children
+                .iter()
+                .any(|cell| !cell.children.is_empty() && simple_cell_fits(cell, remaining))
+        {
+            row.keep_together = true;
+        }
         let mut cells = std::mem::take(&mut row.children);
         let previous = carried.len();
         for (cell, slot) in cells.iter_mut().zip(&grid.rows[i]) {
