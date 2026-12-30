@@ -718,6 +718,9 @@ fn widest_content(page: &LaidPage) -> f32 {
         }
         let left = x + node.frame.left;
         let mut edge = left + node.frame.width;
+        if let Some((right, _)) = node.style.collapsed_extent(node.frame.width, node.frame.height) {
+            edge = edge.max(left + right);
+        }
         if node.kind == Kind::Text && !node.clips_line() {
             let inner = left + node.frame.padding[LEFT] + node.frame.border[LEFT];
             for line in node.lines.iter() {
