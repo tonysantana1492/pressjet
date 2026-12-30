@@ -1136,6 +1136,17 @@
                   "type": "number", "minimum": 0, "maximum": 50,
                   "description": "Reserve this many points at the right of the appearance."
                 },
+                "textTransform": {
+                  "enum": ["uppercase", "lowercase"],
+                  "description": "Change the displayed case only, preserving the field value."
+                },
+                "letterSpacing": {
+                  "type": "number", "minimum": -100, "maximum": 100, "default": 0
+                },
+                "transparentText": {
+                  "type": "boolean", "default": false,
+                  "description": "Use invisible PDF text for the appearance. The value remains readable."
+                },
                 "wrapText": {
                   "type": "boolean", "default": false,
                   "description": "Soft-wrap multiline Courier text at the available width without changing the value."

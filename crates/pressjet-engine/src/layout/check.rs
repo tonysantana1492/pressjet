@@ -1386,7 +1386,10 @@ impl Inspector<'_> {
 
         self.table_row_columns(node);
         self.has_fills |= opaque(node);
-        let mut rect = ink(node, x, y, self.print_edges).mapped(self.matrix);
+        let local_edges = self.print_edges.and_then(|edges| {
+            Node::local_edges(edges, self.matrix[0], self.matrix[2], self.matrix[4])
+        });
+        let mut rect = ink(node, x, y, local_edges).mapped(self.matrix);
         // Outside list labels are clipped horizontally at paint time. Report
         // the visible box, while retaining the normal vertical overflow checks.
         if node.style.chromium_pagination
@@ -1512,9 +1515,8 @@ impl Inspector<'_> {
                     y + frame.padding[TOP] + frame.border[TOP],
                 );
 
-                let (start, end) = node
-                    .line_clip(left, self.print_edges)
-                    .unwrap_or((f32::NEG_INFINITY, f32::INFINITY));
+                let (start, end) =
+                    node.line_clip(left, local_edges).unwrap_or((f32::NEG_INFINITY, f32::INFINITY));
                 for line in node.lines.iter().filter(|line| line.width > 0.0) {
                     let line_box = Rect {
                         left: (left + line.x).max(start),
@@ -1618,7 +1620,11 @@ impl Inspector<'_> {
             let shaped = node.text.as_ref().unwrap().shaped();
             let mut covered = 0;
             let (start_edge, end_edge) = node
-                .line_clip(left, self.print_edges)
+                .line_clip(
+                    left,
+                    self.print_edges
+                        .and_then(|edges| Node::local_edges(edges, base[0], base[2], base[4])),
+                )
                 .unwrap_or((f32::NEG_INFINITY, f32::INFINITY));
             for line in node.lines.iter() {
                 let mut pen = left + line.x;
@@ -1834,7 +1840,7 @@ fn inspect(
         inspector.page = number;
         inspector.sheet = Rect { left: 0.0, top: 0.0, right: page.width, bottom: page.height };
         inspector.page_content = page.content_matrix();
-        inspector.print_edges = page.cuts.then(|| page.content_edges());
+        inspector.print_edges = page.cuts.then(|| page.print_edges());
         inspector.visit(&page.node, (0.0, 0.0), None, [false; 4], false);
         std::mem::swap(&mut inspector.previous_rows, &mut inspector.current_rows);
         inspector.current_rows.clear();

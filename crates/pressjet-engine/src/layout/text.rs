@@ -863,6 +863,15 @@ impl Shaped {
             match align {
                 TextAlign::Left => {}
                 TextAlign::Center => line.x += free * 0.5,
+                TextAlign::Right
+                    if self
+                        .spans
+                        .first()
+                        .is_some_and(|s| s.paragraph_rtl == Some(true) && s.no_wrap) =>
+                {
+                    // The inline start of an overflowing RTL line stays at the right edge.
+                    line.x += width - inset - line.width;
+                }
                 TextAlign::Right => line.x += free,
                 TextAlign::Justify => {
                     let ends_paragraph = index + 1 == count || self.ends_with_newline(&line.glyphs);
@@ -1231,6 +1240,13 @@ fn shape_segment(
         context,
         span.features.as_deref().unwrap_or_default(),
     );
+    // Blink uses layout units for glyph advances, but keeps letter spacing
+    // in CSS pixels. The emitted font size may have a different precision.
+    let advance_size = if span.pixel_metrics && span.letter_spacing != 0. {
+        (span.size * 64. / 0.75).floor() * 0.75 / 64.
+    } else {
+        span.size
+    };
     let scale = span.size / face.units_per_em;
     let infos = shaped.glyph_infos();
     let positions = shaped.glyph_positions();
@@ -1258,7 +1274,7 @@ fn shape_segment(
                 0.0
             } else {
                 let separator = matches!(character, ' ' | '\u{a0}' | '\u{1361}');
-                position.x_advance as f32 * scale
+                position.x_advance as f32 * (advance_size / face.units_per_em)
                     + span.letter_spacing
                     + if separator { span.word_spacing } else { 0.0 }
             },

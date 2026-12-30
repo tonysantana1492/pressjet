@@ -128,6 +128,7 @@ type Rank = (bool, u8, [u8; 3], usize);
 
 #[derive(Debug)]
 struct Pending {
+    smart_pagination: bool,
     name: String,
     value: String,
 }
@@ -152,7 +153,7 @@ impl Declared {
     ) -> Option<Cow<'_, str>> {
         let value = if let Some(pending) = &self.pending {
             let value = variables.resolve_once(&pending.value, resolutions, budget)?;
-            expand(&pending.name, &value)
+            expand_declaration(&pending.name, &value, pending.smart_pagination)
                 .into_iter()
                 .find_map(|(key, value)| (key == name).then_some(Cow::Owned(value)))?
         } else if self.value.contains("var(") {
@@ -463,7 +464,20 @@ fn valid_display(value: &str) -> bool {
     if list { matches!(inner, None | Some("flow" | "flow-root")) } else { outer || inner.is_some() }
 }
 
+// The smart paginator historically accepts "always" as an extension outside
+// columns. Keep it distinct from "page" so a column can still ignore it.
+fn expand_declaration(name: &str, value: &str, smart_pagination: bool) -> Vec<(String, String)> {
+    if smart_pagination
+        && matches!(name, "break-before" | "break-after")
+        && keyword(value) == "always"
+    {
+        return vec![(name.to_owned(), value.to_owned())];
+    }
+    expand(name, value)
+}
+
 fn declare(
+    smart_pagination: bool,
     declared: &mut HashMap<String, Declared>,
     name: &str,
     value: &str,
@@ -492,8 +506,9 @@ fn declare(
             _ => {}
         }
     }
-    let pending = (!name.starts_with("--") && value.contains("var("))
-        .then(|| Rc::new(Pending { name: name.clone(), value: value.to_owned() }));
+    let pending = (!name.starts_with("--") && value.contains("var(")).then(|| {
+        Rc::new(Pending { smart_pagination, name: name.clone(), value: value.to_owned() })
+    });
 
     if pending.is_some() {
         budget.charge(name.len() + value.len());
@@ -504,7 +519,7 @@ fn declare(
         (Some(_), "list-style") => "disc",
         _ => value,
     };
-    for (name, value) in expand(&name, expansion) {
+    for (name, value) in expand_declaration(&name, expansion, smart_pagination) {
         let mut next = Declared::new(value, rank);
         next.pending = pending.clone();
         if let Some(existing) = declared.get_mut(&name) {
@@ -781,6 +796,7 @@ fn media_axis(axis: &str, paper: (f32, f32)) -> Option<f32> {
         "aspect-ratio" => Some(paper.0 / paper.1),
         "resolution" => Some(300.),
         "color" => Some(8.),
+        "monochrome" => Some(0.),
         _ => None,
     }
 }
@@ -793,7 +809,7 @@ fn media_limit(axis: &str, value: &str) -> Option<f32> {
                 .find_map(|(suffix, scale)| Some((value.strip_suffix(suffix)?, scale)))?;
             number.parse::<f32>().ok()? * scale
         }
-        "color" => value.parse::<u32>().ok()? as f32,
+        "color" | "monochrome" => value.parse::<u32>().ok()? as f32,
         "aspect-ratio" => {
             // A media ratio takes nonnegative numbers, never the sizing
             // property's `auto`. A positive number over zero is infinite.
@@ -812,9 +828,21 @@ fn media_limit(axis: &str, value: &str) -> Option<f32> {
     n.is_finite().then_some(n)
 }
 
-fn media_equal(axis: &str, a: f32, b: f32) -> bool {
-    // A tolerance intended for page dimensions is too wide for a ratio.
-    (a - b).abs() < if axis == "aspect-ratio" { 0.000001 } else { 0.001 }
+fn media_compare(axis: &str, a: f32, op: &str, b: f32, height: f32) -> Option<bool> {
+    // Blink compares the cross-products to within one layout unit (1/64 CSS px).
+    // For a decimal ratio this tolerance scales inversely with the paper height.
+    let ratio = axis == "aspect-ratio";
+    let equal =
+        a == b || if ratio { (a - b).abs() * height < 0.75 / 64. } else { (a - b).abs() < 0.001 };
+    let close = ratio && equal;
+    Some(match op {
+        "<" => a < b && !close,
+        ">" => a > b && !close,
+        "<=" => a <= b || close,
+        ">=" => a >= b || close,
+        "=" => equal,
+        _ => return None,
+    })
 }
 
 fn media_range(feature: &str, paper: (f32, f32)) -> Option<bool> {
@@ -823,16 +851,7 @@ fn media_range(feature: &str, paper: (f32, f32)) -> Option<bool> {
         let (op, right) = rest.split_at(if rest.as_bytes().get(1) == Some(&b'=') { 2 } else { 1 });
         Some((left.trim(), op, right.trim()))
     }
-    fn compare(axis: &str, a: f32, op: &str, b: f32) -> Option<bool> {
-        Some(match op {
-            "<" => a < b,
-            ">" => a > b,
-            "<=" => a <= b,
-            ">=" => a >= b,
-            "=" => media_equal(axis, a, b),
-            _ => return None,
-        })
-    }
+    let compare = |axis: &str, a, op: &str, b| media_compare(axis, a, op, b, paper.1);
     let (left, op, right) = split(feature)?;
     if let Some((axis, second, end)) = split(right) {
         if op == "=" || op.as_bytes()[0] != second.as_bytes()[0] {
@@ -858,14 +877,21 @@ fn media_feature(feature: &str, (width, height): (f32, f32)) -> Option<bool> {
     while let Some(nested) = inner.strip_prefix('(').and_then(|s| s.strip_suffix(')')) {
         inner = nested.trim();
     }
-    if media_axis(inner, (width, height)).is_some() {
-        return Some(true);
+    if let Some(value) = media_axis(inner, (width, height)) {
+        return Some(value != 0.);
     }
     if inner.contains(['<', '>', '=']) {
         return media_range(inner, (width, height));
     }
     let (name, value) = inner.split_once(':')?;
     let value = value.trim();
+    match (name.trim(), value) {
+        ("color-gamut", "srgb") | ("prefers-reduced-motion", "no-preference") => return Some(true),
+        ("color-gamut", "p3" | "rec2020") | ("prefers-reduced-motion", "reduce") => {
+            return Some(false);
+        }
+        _ => {}
+    }
     if name.trim() == "prefers-color-scheme" {
         return match value {
             "light" => Some(true),
@@ -891,9 +917,9 @@ fn media_feature(feature: &str, (width, height): (f32, f32)) -> Option<bool> {
     let actual = media_axis(axis, (width, height))?;
     let limit = media_limit(axis, value)?;
     match comparison {
-        "min" => Some(actual >= limit),
-        "max" => Some(actual <= limit),
-        "equal" => Some(media_equal(axis, actual, limit)),
+        "min" => media_compare(axis, actual, ">=", limit, height),
+        "max" => media_compare(axis, actual, "<=", limit, height),
+        "equal" => media_compare(axis, actual, "=", limit, height),
         _ => None,
     }
 }
@@ -1294,12 +1320,19 @@ pub fn expand(name: &str, value: &str) -> Vec<(String, String)> {
         "text-decoration" | "text-decoration-line" => {
             vec![("text-decoration-line".into(), value.to_owned())]
         }
+        // Validate before aliasing so invalid declarations cannot mask earlier rules.
+        "break-before" | "break-after" if keyword(value) == "always" => Vec::new(),
         "page-break-before" | "page-break-after" | "page-break-inside" => {
             let kind = &name["page-".len()..];
             let value = match value {
-                _ if value.eq_ignore_ascii_case("always") => "page",
-                // The older names do not take the values of columns.
-                "column" | "avoid-column" => return Vec::new(),
+                _ if matches!(
+                    keyword(value).as_str(),
+                    "column" | "avoid-column" | "page" | "avoid-page" | "recto" | "verso"
+                ) =>
+                {
+                    return Vec::new();
+                }
+                _ if value.eq_ignore_ascii_case("always") && kind != "break-inside" => "page",
                 other => other,
             };
 
@@ -2037,6 +2070,7 @@ impl Element for CandidateProbe<'_, '_> {
 /// Applies a style sheet: `declared[index]` gets each longhand set on that element. Stops once
 /// the budget is spent.
 pub fn cascade(
+    smart_pagination: bool,
     sheet: &StyleSheet<'_>,
     origin: u8,
     index: &ElementIndex<'_>,
@@ -2071,6 +2105,7 @@ pub fn cascade(
                 for (offset, declaration) in rule.declarations.iter().enumerate() {
                     let rank = (declaration.important, origin, specificity, start + 1 + offset);
                     declare(
+                        smart_pagination,
                         &mut declared[i],
                         declaration.name,
                         declaration.value.trim(),
@@ -2095,6 +2130,7 @@ pub fn cascade(
 /// Inline declarations on different nodes never compete with each other.
 /// Reuse the result only when both the exact style and its input agree.
 pub fn inline_styles(
+    smart_pagination: bool,
     elements: &[crate::dom::Element],
     declared: &mut [Shared<Declared>],
     order: &mut usize,
@@ -2114,7 +2150,7 @@ pub fn inline_styles(
         }
         let input = (seen.len() < 512 && Rc::strong_count(&map.0) > 1).then(|| map.clone());
         let remaining = budget.remaining;
-        inline(style, map, order, budget);
+        inline(smart_pagination, style, map, order, budget);
         if let Some(input) = input {
             seen.insert(key, (input, map.clone(), remaining - budget.remaining));
         }
@@ -2123,6 +2159,7 @@ pub fn inline_styles(
 
 /// Applies an element's `style` attribute, which outranks every rule but an important one.
 pub fn inline(
+    smart_pagination: bool,
     text: &str,
     declared: &mut HashMap<String, Declared>,
     order: &mut usize,
@@ -2141,13 +2178,29 @@ pub fn inline(
         *order += 1;
 
         let rank = (important, 2, [255, 255, 255], *order);
-        declare(declared, &name, value, rank, budget);
+        declare(smart_pagination, declared, &name, value, rank, budget);
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::resolve_viewport;
+
+    #[test]
+    fn smart_break_extension_does_not_mask_valid_chromium_declarations() {
+        for (smart, expected) in [(true, "always"), (false, "left")] {
+            let mut values = super::HashMap::default();
+            super::inline(
+                smart,
+                "break-before:left;break-before:always;break-after:right;page-break-after:recto",
+                &mut values,
+                &mut 0,
+                &mut super::StyleBudget::new(10000),
+            );
+            assert_eq!(values["break-before"].value, expected);
+            assert_eq!(values["break-after"].value, "right");
+        }
+    }
 
     #[test]
     fn print_ratios_use_the_requested_sheet() {
@@ -2183,7 +2236,7 @@ mod tests {
         let mut maps = vec![super::Shared::default(); elements.len()];
         let mut budget = super::StyleBudget::new(10000);
         let mut single = budget.remaining;
-        super::inline_styles(&elements, &mut maps, &mut 0, &mut budget);
+        super::inline_styles(false, &elements, &mut maps, &mut 0, &mut budget);
         let indices: Vec<_> = elements
             .iter()
             .enumerate()
@@ -2192,7 +2245,7 @@ mod tests {
             .collect();
         assert!(std::rc::Rc::ptr_eq(&maps[indices[0]].0, &maps[indices[1]].0));
         let mut one = super::StyleBudget::new(single);
-        super::inline("color:red", &mut super::Shared::default(), &mut 0, &mut one);
+        super::inline(false, "color:red", &mut super::Shared::default(), &mut 0, &mut one);
         single -= one.remaining;
         assert!(single > 0);
         assert_eq!(10000 - budget.remaining, 2 * single);

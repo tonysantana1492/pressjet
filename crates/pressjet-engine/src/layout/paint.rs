@@ -907,7 +907,12 @@ fn paint_text(surface: &mut Surface, node: &Node, bounds: Bounds, tags: &mut Tag
         && node.role == Some(Role::Label)
         && node.style.absolute
         && (bounds.x < start_edge || bounds.x + bounds.width > end_edge);
-    let limits = node.line_clip(origin_x, tags.cuts.then_some(tags.content_edges));
+    let matrix = surface.cur_transform();
+    let edges = tags
+        .cuts
+        .then_some(tags.print_edges)
+        .and_then(|edges| Node::local_edges(edges, matrix.sx(), matrix.kx(), matrix.tx()));
+    let limits = node.line_clip(origin_x, edges);
     let clip_line = limits.is_some_and(|(start, end)| {
         node.lines.iter().any(|line| {
             let left = origin_x + line.x;
@@ -1047,6 +1052,12 @@ fn paint_text(surface: &mut Surface, node: &Node, bounds: Bounds, tags: &mut Tag
                 if span.size <= 0.0
                     || ((clip_marker || clip_line)
                         && (pen <= start_edge || pen - advance >= end_edge))
+                    || (clip_line
+                        && pen > end_edge
+                        && !glyph.whitespace
+                        && face.ink_bounds(glyph.id, span.size).is_some_and(|[left, _, _, _]| {
+                            pen - advance + glyph.x_offset + left >= end_edge
+                        }))
                 {
                     if drawn.is_empty() {
                         run_start = pen;
@@ -1075,9 +1086,15 @@ fn paint_text(surface: &mut Surface, node: &Node, bounds: Bounds, tags: &mut Tag
                 // A line break has no shape of its own; drawing it would show the missing-glyph box.
                 let id = if glyph.control { face.space_glyph() } else { u32::from(glyph.id) };
 
+                let residual = if span.pixel_metrics && span.letter_spacing != 0. && !glyph.control
+                {
+                    face.pdf_advance_residual(glyph.id)
+                } else {
+                    0.
+                };
                 drawn.push(KrillaGlyph::new(
                     GlyphId::new(id),
-                    (advance + skipped) / span.size,
+                    (advance + skipped) / span.size + residual,
                     if glyph.control { 0. } else { (glyph.x_offset + skipped) / span.size },
                     glyph.y_offset / span.size,
                     0.0,
@@ -1540,6 +1557,7 @@ pub struct Tags {
     /// counted from.
     content_top: f32,
     content_edges: (f32, f32),
+    print_edges: (f32, f32),
     cuts: bool,
     content_bottom: f32,
     /// The glyphs of the text run being painted, kept to reuse its allocation.
@@ -2218,6 +2236,7 @@ pub fn write(
         page_content: None,
         content_top: 0.0,
         content_edges: (0., 0.),
+        print_edges: (0., 0.),
         cuts: false,
         content_bottom: 0.,
         glyphs: Vec::new(),
@@ -2238,6 +2257,7 @@ pub fn write(
         tags.page_height = page.height;
         tags.content_top = page.content_origin().1;
         tags.content_edges = page.content_edges();
+        tags.print_edges = page.print_edges();
         tags.cuts = page.cuts;
         let bottom = page.height - page.node.frame.padding[BOTTOM] - page.node.frame.border[BOTTOM];
         tags.content_bottom = tags.content_top + (bottom - tags.content_top) / page.scale;
