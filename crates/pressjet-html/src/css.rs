@@ -2189,7 +2189,7 @@ mod tests {
     #[test]
     fn smart_break_extension_does_not_mask_valid_chromium_declarations() {
         for (smart, expected) in [(true, "always"), (false, "left")] {
-            let mut values = std::collections::HashMap::new();
+            let mut values = super::HashMap::default();
             super::inline(
                 smart,
                 "break-before:left;break-before:always;break-after:right;page-break-after:recto",
