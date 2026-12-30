@@ -100,11 +100,11 @@
       "tree": "ec71692a48eff1052b83f361ed97c7262f2009fbf25543d92d7e386b72a46a3f"
     },
     "intake": {
-      "baseline": "bacd85a",
-      "pdf": "4dbd5980ced3369e301bf818bf324b0cb9c9ee045ab39aecf6172b2ea718e24b",
-      "baseline_pdf": "4dbd5980ced3369e301bf818bf324b0cb9c9ee045ab39aecf6172b2ea718e24b",
-      "reason": "Checkboxes and radio buttons drawn round and in Chromium's blue when checked",
-      "tree": "2339c2848e51fe17fd2e60adca9fdeebfaaba73da314f1f1897ff2edbbb154c2"
+      "baseline": "26ed6926bd7b6114c19598ad7c0c6f208841098d",
+      "pdf": "46e2c4f18b9a135925962999e957836b66b55a6ccf3c50d602d02cc9a9e57251",
+      "baseline_pdf": "46e2c4f18b9a135925962999e957836b66b55a6ccf3c50d602d02cc9a9e57251",
+      "reason": "Exclude the scrollbar from printed list boxes. Maximum word offset falls from 11.015 to 5.133 pt.",
+      "tree": "391916b648d8db95880d429daae90a043b2cea896822c7a4cf71c5571bfc7827"
     },
     "simple-invoice": {
       "baseline": "0bcd755",
@@ -114,11 +114,11 @@
       "tree": "b0118680519236465d310e4b531aafeedb395cebdb19035d3fecf474a038fb10"
     },
     "table-auto-widths": {
-      "baseline": "f3cd20d",
-      "pdf": "d744f172d58389e390ad42acb136a5339a14915375c74c62af77914e1987ba35",
-      "baseline_pdf": "d744f172d58389e390ad42acb136a5339a14915375c74c62af77914e1987ba35",
-      "reason": "Automatic table columns sized from their content together, as in Chromium; tolerant distance 1.87% to 1.50%",
-      "tree": "d0d57e45dc416479821a05bf42ab7fd7b171af431212c7792382dc1e6f3a4ccb"
+      "baseline": "26ed6926bd7b6114c19598ad7c0c6f208841098d",
+      "pdf": "8a941e5a941b22f13324bfd6458a29048602a8ea948cf20ba652925bb342df92",
+      "baseline_pdf": "8a941e5a941b22f13324bfd6458a29048602a8ea948cf20ba652925bb342df92",
+      "reason": "Include padding in percentage tracks. Maximum word offset falls from 77.502 to 0.751 pt.",
+      "tree": "022729ca30b4eacb267a176b117ed75b67f01ae29bbfbed505d608c82101e1e5"
     },
     "table-rowspan": {
       "baseline": "da69296",
@@ -135,11 +135,11 @@
       "tree": "c4f1dae40fd9f0c9b40c6d57e755c6ab32889633a73194c412179e0ec5991999"
     },
     "mixed-font-baseline": {
-      "baseline": "f3cd20d",
-      "pdf": "8eb2d34d0067eaadc72d321ae2756f19f00bcf8a18d343f33f48048fd2e565ef",
-      "baseline_pdf": "8eb2d34d0067eaadc72d321ae2756f19f00bcf8a18d343f33f48048fd2e565ef",
-      "reason": "Sub and sup raised and lowered as in Chromium; tolerant distance 1.65% to 0.64%",
-      "tree": "1e2fffaef820ae080f9ba9c5111bb69c47718fce7ede5b661b8cc255f4b4b694"
+      "baseline": "26ed6926bd7b6114c19598ad7c0c6f208841098d",
+      "pdf": "dda1ebcbc27e40ab45fa39eb6a87f589f22b892e0f5f1102be5d2da593f0f791",
+      "baseline_pdf": "dda1ebcbc27e40ab45fa39eb6a87f589f22b892e0f5f1102be5d2da593f0f791",
+      "reason": "Align top and bottom runs to their line box. Maximum word offset falls from 7.074 to 4.746 pt.",
+      "tree": "a04a203b8fefb8051b161599c1d350d3922377632f3211a0a5785f678477238d"
     },
     "inline-image": {
       "baseline": "43c88cc",
@@ -177,11 +177,11 @@
       "tree": "6871d687a3e43b5e947bd9c207ab4e0066b684fd17515a7c4fad38bd09d06ee8"
     },
     "justify-hyphenate": {
-      "baseline": "da69296",
-      "pdf": "5598ae788cf105f018881667c374d04efd381f24198c0b5d4d9f42bf8b2ee2f7",
-      "baseline_pdf": "5598ae788cf105f018881667c374d04efd381f24198c0b5d4d9f42bf8b2ee2f7",
-      "reason": "Margins collapse through a parent's edge, and the page corner, borders and half leading sit on whole CSS pixels, as in Chromium",
-      "tree": "9f4239a72520b26e0b1eb2356503f4d5ab51e5201010726fc47a957c01304ab8"
+      "baseline": "26ed6926bd7b6114c19598ad7c0c6f208841098d",
+      "pdf": "03cf41beb87e322266b4b16c8180ac79f65d9ee8ca886e17a0e71a33018995d1",
+      "baseline_pdf": "03cf41beb87e322266b4b16c8180ac79f65d9ee8ca886e17a0e71a33018995d1",
+      "reason": "Honor the last line alignment. Worst page word mean falls from 7.072 to 2.674 pt.",
+      "tree": "85f307e3015f32b9a8c8672d5217448a75e7e0b051c6264685b6a2b7e77611b1"
     },
     "rtl-arabic-hebrew": {
       "baseline": "79899f00c65dec8d37b45a10c4a0f15f037be68d",
