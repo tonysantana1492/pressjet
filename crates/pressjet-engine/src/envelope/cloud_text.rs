@@ -40,6 +40,8 @@ fn shape(text: &str, family: &str) -> Option<Shaped> {
         no_wrap: false,
         word_spacing: 0.0,
         baseline_shift: 0.0,
+        vertical_align: Default::default(),
+        align_last: None,
         word_break: crate::layout::style::WordBreak::Normal,
         tab_size: Default::default(),
         paragraph_rtl: None,

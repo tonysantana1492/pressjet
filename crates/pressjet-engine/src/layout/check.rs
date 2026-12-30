@@ -248,9 +248,7 @@ fn style_advice(key: &str) -> String {
             "Nothing is clipped. Size the content so it fits, or cut text short with maxLines."
         }
         "zIndex" => "Nodes are painted in the order written; write the one on top last.",
-        "verticalAlign" | "textAlignVertical" => {
-            "Use justifyContent or alignItems on the parent view."
-        }
+        "textAlignVertical" => "Use justifyContent or alignItems on the parent view.",
         "alignContent" => "Use alignItems on the view, or alignSelf on a child.",
         "whiteSpace" | "wordBreak" | "wordWrap" => {
             "Line breaking is not configurable. Use \"\\n\" in a string for a forced break."
@@ -395,6 +393,8 @@ fn keywords(key: &str) -> Option<&'static [&'static str]> {
         }
         "alignItems" | "alignSelf" => &["flex-start", "flex-end", "center", "stretch", "baseline"],
         "textAlign" => &["left", "right", "center", "justify"],
+        "textAlignLast" => &["auto", "left", "right", "center", "justify"],
+        "verticalAlign" => &["baseline", "top", "bottom"],
         "textDirection" => &["ltr", "rtl"],
         "textWrap" => &["wrap", "pretty", "balance"],
         "hyphens" => &["manual", "auto"],
@@ -1659,7 +1659,9 @@ impl Inspector<'_> {
                             && let Some([l, t, r, b]) = face.ink_bounds(g.id, span.size)
                         {
                             let gx = pen + g.x_offset;
-                            let gy = top + line.y + line.ascent - span.baseline_shift - g.y_offset;
+                            let gy = top + line.y + line.ascent
+                                - span.baseline_offset(&face, line)
+                                - g.y_offset;
                             let ink =
                                 Rect { left: gx + l, top: gy + t, right: gx + r, bottom: gy + b }
                                     .mapped(base);

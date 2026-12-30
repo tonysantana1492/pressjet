@@ -20,7 +20,7 @@ use crate::grid;
 use crate::{chart, paint};
 
 /// Properties every element takes from its parent unless it sets its own, with [`TYPOGRAPHY`].
-const INHERITED: [&str; 23] = [
+const INHERITED: [&str; 24] = [
     "color",
     "accent-color",
     "word-spacing",
@@ -34,6 +34,7 @@ const INHERITED: [&str; 23] = [
     "font-weight",
     "line-height",
     "text-align",
+    "text-align-last",
     "letter-spacing",
     "text-transform",
     "white-space",
@@ -78,7 +79,7 @@ fn group(name: &str) -> Group {
 }
 
 /// Properties the compiler reads; any other is reported once as ignored.
-const KNOWN: [&str; 127] = [
+const KNOWN: [&str; 128] = [
     "accent-color",
     "text-indent",
     "word-spacing",
@@ -148,6 +149,7 @@ const KNOWN: [&str; 127] = [
     "font-weight",
     "line-height",
     "text-align",
+    "text-align-last",
     "letter-spacing",
     "text-transform",
     "white-space",
@@ -503,6 +505,7 @@ pub fn compute(
                 | "text-transform"
                 | "white-space"
                 | "text-align"
+                | "text-align-last"
                 | "list-style-position"
                 | "break-before"
                 | "break-after"
@@ -1792,6 +1795,22 @@ fn text_style(computed: &Computed, parent: Option<&Computed>, native: &mut Nativ
     }
     if changed("text-align") || changed("direction") {
         native.set("textAlign", json!(text_align(computed)));
+    }
+
+    if (changed("text-align-last") || changed("direction"))
+        && let Some(last @ ("auto" | "left" | "right" | "center" | "start" | "end" | "justify")) =
+            computed.get("text-align-last")
+    {
+        let rtl = computed.get("direction") == Some("rtl");
+        native.set(
+            "textAlignLast",
+            json!(match last {
+                "start" if rtl => "right",
+                "end" if !rtl => "right",
+                "start" | "end" => "left",
+                _ => last,
+            }),
+        );
     }
 
     if changed("tab-size")
@@ -4026,7 +4045,9 @@ impl<'a> Context<'a> {
 
         text_style(computed, parent, &mut native);
 
-        if let Some(shift) = baseline_shift(computed, parent, self.root_size) {
+        if let Some(edge @ ("top" | "bottom")) = computed.get("vertical-align") {
+            native.set("verticalAlign", json!(edge));
+        } else if let Some(shift) = baseline_shift(computed, parent, self.root_size) {
             native.set("baselineShift", json!(round(shift)));
         }
 
@@ -5119,10 +5140,14 @@ impl<'a> Context<'a> {
                 leading * f64::from(count("rows", 2)) + top + bottom,
             ),
             "multiline" => (pixels(8 * count("cols", 20) + 22), pixels(15 * count("rows", 2) + 6)),
-            // A list shows `size` options of 17 px, four by default, with room for its scroll
-            // bar beside the widest.
+            // Print omits the screen scrollbar. Only the horizontal option
+            // padding (4px) and two 1px borders surround the widest label.
             "listbox" => (
-                f64::from(((widest() + 21.0) * 0.75 * 100.0).round() / 100.0),
+                f64::from(
+                    ((widest() + if self.smart_pagination { 21. } else { 6. }) * 0.75 * 100.0)
+                        .round()
+                        / 100.0,
+                ),
                 pixels(17 * count("size", 4) + 2),
             ),
             "text"
@@ -7299,6 +7324,11 @@ impl<'a> Context<'a> {
                     && let Some(width) = &widths[column.min(columns - 1)]
                 {
                     size.insert("width".into(), width.clone());
+                    // An automatic column's percentage sizes the entire track.
+                    // Adding cell padding outside it steals room from its neighbours.
+                    if !fixed_layout && width.is_string() {
+                        size.insert("boxSizing".into(), json!("border-box"));
+                    }
                     // As in Chromium, a stated width is the least of an automatic table's
                     // column: content that cannot be narrower, such as a table of a set
                     // width, widens it.

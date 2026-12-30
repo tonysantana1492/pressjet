@@ -89,7 +89,7 @@ where they are otherwise 60, the tallest column that share leaves. The HTML comp
   the first line is broken and drawn in it, and the rest of the text after it as before.
 - **`text`** children are strings, or nested `text` nodes that act as spans with their own style
   (bold words in a sentence). Text inherits `color`, `fontFamily`, `fontSize`, `fontWeight`,
-  `tabSize`, `letterSpacing`, `lineHeight`, `textAlign`, `textDirection`, `textWrap`, `hyphens`, `fontFeatureSettings`,
+  `tabSize`, `letterSpacing`, `lineHeight`, `textAlign`, `textAlignLast`, `textDirection`, `textWrap`, `hyphens`, `fontFeatureSettings`,
   `fontVariantNumeric`, `opacity`, `visibility`, `overflowWrap`, `whiteSpace`, `wordSpacing`, `wordBreak` and
   `textIndent` from its ancestors. `textIndent` moves a text's first line in by a length or a
   percentage of the text's width, or out when negative. `baselineShift` raises a nested text
@@ -429,7 +429,12 @@ gradient header, a blurred shadow and an SVG logo with a gradient fill.
 inherited as a multiple, as in CSS; a length such as `14pt` is absolute; the extra height is
 shared above and below the glyphs), `textAlign` (`left`, `right`, `center`, `justify`),
 `textDirection` (`ltr`, `rtl`), `orphans`, `widows`. The inherited `textDirection` sets the base
-direction of each paragraph independently of alignment. Without it, the first strong character
+direction of each paragraph independently of alignment.
+The inherited `textAlignLast` aligns a paragraph's final line and lines before forced breaks.
+It takes the same values as `textAlign` or `auto` (the default), which follows the paragraph's
+alignment but leaves the last line of a justified paragraph unstretched.
+An inline text span may set `verticalAlign` to `top` or `bottom` to align its line box with
+that edge of the containing line. The default is `baseline`. Without it, the first strong character
 determines the base direction. For example, a left-aligned RTL paragraph keeps a final period
 on the left even when the entire sentence is in English.
 

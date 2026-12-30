@@ -327,6 +327,14 @@
             "justify"
           ]
         },
+        "textAlignLast": {
+          "type": "string",
+          "enum": ["auto", "left", "right", "center", "justify"]
+        },
+        "verticalAlign": {
+          "type": "string",
+          "enum": ["baseline", "top", "bottom"]
+        },
         "textDirection": {
           "type": "string",
           "enum": [

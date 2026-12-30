@@ -174,6 +174,8 @@ class Style(TypedDict, total=False):
     letterSpacing: Length
     lineHeight: float | str
     """A factor, an absolute length, or ``normal`` for the font's natural line height."""
+    textAlignLast: Literal["auto", "left", "right", "center", "justify"]
+    verticalAlign: Literal["baseline", "top", "bottom"]
     textAlign: Literal["left", "right", "center", "justify"]
     textDirection: Literal["ltr", "rtl"]
     textWrap: Literal["wrap", "pretty", "balance"]

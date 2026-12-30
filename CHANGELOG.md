@@ -34,6 +34,14 @@ All notable changes are listed here. The format follows
 
 ### Fixed
 
+- Chromium pagination now evaluates nested media conditions and handles hidden
+  form controls, collapsed transforms and editable textarea wrapping. Empty
+  clips do not expose form values in a widget or text layer.
+- Automatic tables with a specified width include cell padding and borders in
+  percentage tracks. Inline text supports top and bottom alignment and paragraphs
+  can set the final line alignment separately through `verticalAlign` and
+  `textAlignLast` in native styles, or the corresponding CSS properties.
+
 - Evaluate print media queries for `aspect-ratio` against the requested paper.
   In Chromium pagination, honor side breaks without extra blank pages and
   clip long nowrap lines at the printable edge after scaling.

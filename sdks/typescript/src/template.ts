@@ -214,6 +214,8 @@ const STYLE_KEYS: ReadonlySet<string> = new Set<keyof Style>([
   "letterSpacing",
   "lineHeight",
   "textAlign",
+  "textAlignLast",
+  "verticalAlign",
   "textDirection",
   "textWrap",
   "hyphens",

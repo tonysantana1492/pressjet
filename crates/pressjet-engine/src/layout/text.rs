@@ -44,6 +44,8 @@ pub struct Span {
     pub word_spacing: f32,
     /// How far the glyphs sit above the line's baseline, in points; negative is below.
     pub baseline_shift: f32,
+    pub vertical_align: super::style::VerticalAlign,
+    pub align_last: Option<TextAlign>,
     pub word_break: crate::layout::style::WordBreak,
     pub paragraph_rtl: Option<bool>,
     pub letter_spacing: f32,
@@ -487,6 +489,7 @@ impl Shaped {
         // How far text raised or lowered off the baseline (`baselineShift`) reaches above and
         // below it, when the line holds any: the line grows to hold it, as CSS sizes a line box
         // around shifted inline boxes.
+        let mut edge_height = 0_f32;
         let mut shifted: Option<(f32, f32)> = None;
 
         let anchor = if glyphs.is_empty() {
@@ -503,26 +506,11 @@ impl Shaped {
 
             let span = &self.spans[run.span];
             let face = fonts.face(run.face);
-            // As in CSS, the leading (the line height less the glyphs' ascent and descent) is
-            // shared equally above and below the glyphs. The font's own metrics keep their exact
-            // arithmetic, so documents without `lineMetrics` lay out to the same bytes. Pixel
-            // metrics put a whole number of CSS pixels above the glyphs, rounded down, as Chromium
-            // does.
-            let (line_height, above, face_ascent) = if span.pixel_metrics {
-                let (face_ascent, face_descent, gap) = pixel_metrics(&face, span.size);
-                let line_height =
-                    span.line_height.map_or(face_ascent + face_descent + gap, |set| {
-                        floor_to_fraction(set, LAYOUT_UNITS)
-                    });
-                let leading = line_height - (face_ascent + face_descent);
-                (line_height, floor_to_fraction(leading / 2.0, 1.0), face_ascent)
-            } else {
-                let natural = (face.line_gap + face.ascent - face.descent) * span.size;
-                let line_height = span.line_height.unwrap_or(natural);
-                let leading = line_height - (face.ascent - face.descent) * span.size;
-                (line_height, leading / 2.0, face.ascent * span.size)
-            };
-
+            let (line_height, above, face_ascent) = span.line_metrics(&face);
+            if span.vertical_align != super::style::VerticalAlign::Baseline {
+                edge_height = edge_height.max(line_height);
+                continue;
+            }
             if span.baseline_shift == 0.0 {
                 height = height.max(line_height);
                 ascent = ascent.max(above + face_ascent);
@@ -542,7 +530,7 @@ impl Shaped {
             height = ascent + below;
         }
 
-        (height, ascent)
+        (height.max(edge_height), ascent)
     }
 
     /// Breaks the text into lines no wider than `width` and positions them.
@@ -860,7 +848,10 @@ impl Shaped {
                     continue;
                 }
             }
-            match align {
+            let last = index + 1 == count || self.ends_with_newline(&line.glyphs);
+            let explicit = if last { self.spans.first().and_then(|s| s.align_last) } else { None };
+            line.align = explicit.unwrap_or(align);
+            match line.align {
                 TextAlign::Left => {}
                 TextAlign::Center => line.x += free * 0.5,
                 TextAlign::Right
@@ -874,11 +865,10 @@ impl Shaped {
                 }
                 TextAlign::Right => line.x += free,
                 TextAlign::Justify => {
-                    let ends_paragraph = index + 1 == count || self.ends_with_newline(&line.glyphs);
                     let (glyphs, _, range) = line.content(self);
                     let spaces = inner_spaces(&glyphs[range]);
 
-                    if !ends_paragraph && spaces > 0 {
+                    if (!last || explicit.is_some()) && spaces > 0 {
                         line.space_stretch = free / spaces as f32;
                     }
                 }
@@ -1435,6 +1425,39 @@ pub fn measure(text: &str, face_id: FaceId, size: f32) -> f32 {
     units as f32 * size / face.units_per_em
 }
 
+impl Span {
+    fn line_metrics(&self, face: &crate::fonts::Face) -> (f32, f32, f32) {
+        // As in CSS, the leading (the line height less the glyphs' ascent and descent) is
+        // shared equally above and below the glyphs. The font's own metrics keep their exact
+        // arithmetic, so documents without `lineMetrics` lay out to the same bytes. Pixel
+        // metrics put a whole number of CSS pixels above the glyphs, rounded down, as Chromium
+        // does.
+        if self.pixel_metrics {
+            let (face_ascent, face_descent, gap) = pixel_metrics(face, self.size);
+            let line_height = self.line_height.map_or(face_ascent + face_descent + gap, |set| {
+                floor_to_fraction(set, LAYOUT_UNITS)
+            });
+            let leading = line_height - (face_ascent + face_descent);
+            (line_height, floor_to_fraction(leading / 2.0, 1.0), face_ascent)
+        } else {
+            let natural = (face.line_gap + face.ascent - face.descent) * self.size;
+            let line_height = self.line_height.unwrap_or(natural);
+            let leading = line_height - (face.ascent - face.descent) * self.size;
+            (line_height, leading / 2.0, face.ascent * self.size)
+        }
+    }
+    pub(super) fn baseline_offset(&self, face: &crate::fonts::Face, line: &Line) -> f32 {
+        use super::style::VerticalAlign;
+        if self.vertical_align == VerticalAlign::Baseline {
+            return self.baseline_shift;
+        }
+        let (height, leading, ascent) = self.line_metrics(face);
+        let top =
+            if self.vertical_align == VerticalAlign::Bottom { line.height - height } else { 0. };
+        line.ascent - top - leading - ascent + self.baseline_shift
+    }
+}
+
 #[cfg(test)]
 pub(super) mod tests {
     use std::rc::Rc;
@@ -1465,6 +1488,8 @@ pub(super) mod tests {
             no_wrap: false,
             word_spacing: 0.0,
             baseline_shift: 0.0,
+            vertical_align: Default::default(),
+            align_last: None,
             word_break: crate::layout::style::WordBreak::Normal,
             tab_size: Default::default(),
             paragraph_rtl: None,
