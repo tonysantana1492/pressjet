@@ -1052,8 +1052,12 @@ fn paint_text(surface: &mut Surface, node: &Node, bounds: Bounds, tags: &mut Tag
                 if span.size <= 0.0
                     || ((clip_marker || clip_line)
                         && (pen <= start_edge || pen - advance >= end_edge))
-                    || (clip_line && pen > end_edge && !glyph.whitespace
-                        && face.ink_bounds(glyph.id,span.size).is_some_and(|[left,_,_,_]|pen-advance+glyph.x_offset+left>=end_edge))
+                    || (clip_line
+                        && pen > end_edge
+                        && !glyph.whitespace
+                        && face.ink_bounds(glyph.id, span.size).is_some_and(|[left, _, _, _]| {
+                            pen - advance + glyph.x_offset + left >= end_edge
+                        }))
                 {
                     if drawn.is_empty() {
                         run_start = pen;
@@ -1082,9 +1086,15 @@ fn paint_text(surface: &mut Surface, node: &Node, bounds: Bounds, tags: &mut Tag
                 // A line break has no shape of its own; drawing it would show the missing-glyph box.
                 let id = if glyph.control { face.space_glyph() } else { u32::from(glyph.id) };
 
+                let residual = if span.pixel_metrics && span.letter_spacing != 0. && !glyph.control
+                {
+                    face.pdf_advance_residual(glyph.id)
+                } else {
+                    0.
+                };
                 drawn.push(KrillaGlyph::new(
                     GlyphId::new(id),
-                    (advance + skipped) / span.size,
+                    (advance + skipped) / span.size + residual,
                     if glyph.control { 0. } else { (glyph.x_offset + skipped) / span.size },
                     glyph.y_offset / span.size,
                     0.0,

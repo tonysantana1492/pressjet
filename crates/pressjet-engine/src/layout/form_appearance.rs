@@ -776,6 +776,61 @@ const SANS_ADVANCE: [u16; 256] = [
     1139, 1139, 1124, 1251, 1139, 1139, 1139, 1139, 1024, 1139, 1024,
 ];
 
+// WinAnsi pairs from the same regular face. Keep the editor independent
+// of the printer font catalog, including when refreshing tracked fields.
+fn sans_kerning(first: u8, next: u8) -> i16 {
+    match (first, next) {
+        (b' ', b'A') => -113,
+        (b' ', b'T' | b'Y') => -37,
+        (b'1', b'1') => -152,
+        (b'A', b'T' | b'V' | b'Y' | 0x92) => -152,
+        (b'A', b' ') => -113,
+        (b'A', b'W') => -76,
+        (b'A', b'v' | b'w' | b'y') => -37,
+        (b'F', b',' | b'.') => -227,
+        (b'F', b'A') => -113,
+        (b'L', b'T' | b'V' | b'W' | b'Y') => -152,
+        (b'L', 0x92) => -113,
+        (b'L', b' ' | b'y') => -76,
+        (b'P', b',' | b'.') => -264,
+        (b'P', b'A') => -152,
+        (b'P', b' ') => -37,
+        (b'R', b'T' | b'V' | b'W' | b'Y') => -37,
+        (b'T', b',' | b'.' | b':' | b';' | b'a' | b'c' | b'e' | b'o' | b's') => -227,
+        (b'T', b'A') => -152,
+        (b'T', b'-' | b'w' | b'y') => -113,
+        (b'T', b'i' | b'r' | b'u') => -76,
+        (b'T', b' ' | b'O') => -37,
+        (b'V', b',' | b'.') => -188,
+        (b'V', b'A' | b'a') => -152,
+        (b'V', b'-' | b'e' | b'o') => -113,
+        (b'V', b':' | b';' | b'r' | b'u' | b'y') => -76,
+        (b'V', b'i') => -37,
+        (b'W', b',' | b'.') => -113,
+        (b'W', b'A' | b'a') => -76,
+        (b'W', b'-' | b':' | b';' | b'e' | b'o' | b'r' | b'u') => -37,
+        (b'W', b'y') => -18,
+        (b'Y', b',' | b'.') => -264,
+        (b'Y', b'-' | b'e' | b'o' | b'q') => -188,
+        (b'Y', b'A' | b'a' | b'p') => -152,
+        (b'Y', b';') => -133,
+        (b'Y', b':' | b'u' | b'v') => -113,
+        (b'Y', b'i') => -76,
+        (b'Y', b' ') => -37,
+        (b'f', b'f') => -37,
+        (b'f', 0x92) => 37,
+        (b'r', b',' | b'.') => -113,
+        (b'r', 0x92) => 76,
+        (b'v', b',' | b'.') => -152,
+        (b'w', b',' | b'.') => -113,
+        (b'y', b',' | b'.') => -152,
+        (0x91, 0x91) => -37,
+        (0x92, b' ') => -76,
+        (0x92, b's' | 0x92) => -37,
+        _ => 0,
+    }
+}
+
 // Keep the logical field value intact. Tab stops, soft breaks and the
 // viewport affect only the appearance, including after filling the PDF.
 fn visual_lines(line: &str, style: &Appearance, width: f32, top: bool) -> Vec<String> {
@@ -853,11 +908,6 @@ fn draw_text(operations: &mut Vec<Operation>, value: &str, y: f32, style: &Appea
     if style.tracking != 0. && style.font == FieldFont::Helvetica && !bytes.is_empty() {
         // Explicit origins keep kerning and fractional tracking identical
         // across viewers with different standard Helvetica substitutes.
-        use crate::fonts::{Family, fonts};
-        let faces = fonts();
-        let face = faces.resolve(Family::HELVETICA, 400., false).0;
-        let run = faces.shape_run(face, value, false, None, &[]);
-        let advances = run.glyph_positions();
         let size = (style.font_size * 64. / 0.75).floor() * 0.75 / 64.;
         let mut offset = 0.0_f32;
         for (i, &byte) in bytes.iter().enumerate() {
@@ -865,11 +915,8 @@ fn draw_text(operations: &mut Vec<Operation>, value: &str, y: f32, style: &Appea
                 operations.push(Operation::new("Td", vec![offset.into(), 0.into()]));
             }
             operations.push(Operation::new("Tj", vec![Object::string_literal(vec![byte])]));
-            let units = if advances.len() == bytes.len() {
-                advances[i].x_advance as f32
-            } else {
-                f32::from(SANS_ADVANCE[usize::from(byte)])
-            };
+            let kern = bytes.get(i + 1).map_or(0, |next| sans_kerning(byte, *next));
+            let units = f32::from(SANS_ADVANCE[usize::from(byte)]) + f32::from(kern);
             offset = units * size / 2048. + style.tracking;
         }
     } else {
@@ -1153,6 +1200,29 @@ mod tests {
         let object = appearance(&mut document, &Dictionary::new(), &size, &style, marks).unwrap();
         let stream = document.get_object(object.as_reference().unwrap()).unwrap();
         String::from_utf8(stream.as_stream().unwrap().content.clone()).unwrap()
+    }
+
+    #[test]
+    fn field_text_styles_apply_to_the_appearance_and_survive_scaling() {
+        let look = json!({"textTransform": "uppercase", "transparentText": true});
+        let content = drawn(look, Marks::Lines(vec!["Ab"], false));
+        assert!(content.contains("3 Tr") && content.contains("(AB) Tj"), "{content}");
+        let style = Appearance::parse(Some(&json!({
+            "textTransform":"lowercase", "transparentText":true, "letterSpacing":1.5
+        })))
+        .unwrap()
+        .scaled(0.5);
+        let layout = style.text_layout().unwrap();
+        assert_eq!(layout.get(b"Tracking").unwrap().as_float().unwrap(), 0.75);
+        assert!(layout.get(b"TransparentText").unwrap().as_bool().unwrap());
+        assert!(!layout.get(b"Uppercase").unwrap().as_bool().unwrap());
+        for value in [
+            json!({"textTransform":"invalid"}),
+            json!({"transparentText":1}),
+            json!({"letterSpacing":101}),
+        ] {
+            assert!(Appearance::parse(Some(&value)).is_err());
+        }
     }
 
     #[test]

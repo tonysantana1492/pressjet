@@ -4844,13 +4844,7 @@ impl<'a> Context<'a> {
             }
             style.insert("lineHeight".into(), json!(format!("{leading}pt")));
             style.entry("paddingRight").or_insert(json!(right - 0.75));
-            // Liberation Mono advances by 0.6001 em, the browser's DejaVu
-            // Sans Mono by 0.6021 em. Keep the same wrap boundary at cols.
-            if self.static_forms
-                && style.get("letterSpacing").and_then(Value::as_f64).unwrap_or_default() == 0.
-            {
-                style.insert("letterSpacing".into(), json!(font * 0.002));
-            }
+
             if !wrap_area {
                 style.insert("whiteSpace".into(), json!("nowrap"));
                 style.insert("overflowWrap".into(), json!("normal"));
@@ -4944,7 +4938,11 @@ impl<'a> Context<'a> {
         let row = (normal + 1.5).max(12.75);
         let height = if !self.smart_pagination && kind == "listbox" {
             row * f64::from(count("size", 4)) + 1.5
-        } else if !self.smart_pagination && matches!(kind, "text" | "password") && normal > 11.25 {
+        } else if !self.smart_pagination
+            && matches!(kind, "text" | "password")
+            && computed.get("line-height").is_none_or(|v| v == "normal")
+            && normal > 11.25
+        {
             height.max(normal + 4.5)
         } else if self.static_forms
             && kind == "text"
@@ -5155,6 +5153,11 @@ impl<'a> Context<'a> {
                     look["fontFamily"] = json!("Courier");
                 }
             }
+        }
+        if area && self.static_forms {
+            let spacing = style.get("letterSpacing").and_then(Value::as_f64).unwrap_or_default();
+            // Match the advance of DejaVu Sans Mono with Liberation Mono.
+            style.insert("letterSpacing".into(), json!(spacing + font * 0.002));
         }
         if text_content_width && let Some(look) = look.as_mut() {
             look["paddingRight"] = json!(3.);

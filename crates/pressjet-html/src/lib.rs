@@ -7801,6 +7801,20 @@ mod tests {
         }
     }
 
+    #[test]
+    fn legacy_page_breaks_do_not_accept_modern_values() {
+        for edge in ["before", "after"] {
+            for value in ["page", "RECTO", "verso", "avoid-page", "column"] {
+                assert!(expand(&format!("page-break-{edge}"), value).is_empty());
+            }
+            assert!(expand(&format!("break-{edge}"), "always").is_empty());
+            assert_eq!(
+                expand(&format!("page-break-{edge}"), "always"),
+                vec![(format!("break-{edge}"), "page".to_owned())]
+            );
+        }
+    }
+
     /// Columns change no break outside them, in a document with columns or without.
     #[test]
     fn a_break_to_a_side_outside_columns_is_as_before() {

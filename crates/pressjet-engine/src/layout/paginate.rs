@@ -3301,10 +3301,15 @@ impl LaidPage {
 
     /// Printable edges in the physical coordinate system of the PDF.
     pub(super) fn print_edges(&self) -> (f32, f32) {
-        (
-            self.content_origin().0,
-            self.width - self.node.frame.padding[RIGHT] - self.node.frame.border[RIGHT],
-        )
+        // Layout rounds the available width up to a CSS pixel. The
+        // extra fraction of the final pixel is outside the print clip.
+        let right = self.node.frame.padding[RIGHT] + self.node.frame.border[RIGHT];
+        let margin = if self.node.style.chromium_pagination {
+            (right / 0.75 - 0.001).ceil() * 0.75
+        } else {
+            right
+        };
+        (self.content_origin().0, self.width - margin)
     }
 
     /// Where a point laid out on the page is drawn.
@@ -3386,13 +3391,14 @@ fn fragment_spans(node: &mut Node, bottom: f32) {
     let mut carried: Vec<(usize, Node)> = Vec::new();
     for (i, row) in node.children.iter_mut().enumerate() {
         let mut cells = std::mem::take(&mut row.children);
+        let previous = carried.len();
         for (cell, slot) in cells.iter_mut().zip(&grid.rows[i]) {
             let style = &mut cell.style;
             style.width = Some(Length::Points(cell.frame.width));
             style.min_width = None;
             style.content_box = false;
             style.flex_shrink = 0.;
-            style.min_height = Some(Length::Points(row.frame.height));
+            style.min_height = None;
             if slot.height > 1 {
                 let mut empty = cell.clone();
                 empty.children.clear();
@@ -3405,19 +3411,20 @@ fn fragment_spans(node: &mut Node, bottom: f32) {
                 cell.frame.height = row.frame.height;
             }
         }
-        for (end, cell) in &carried {
-            if cell.frame.top == 0. && *end > i && !cells.iter().any(|c| c.id == cell.id) {
-                let mut part = cell.clone();
-                part.frame.height = row.frame.height;
-                part.style.min_height = Some(Length::Points(row.frame.height));
-                if *end > i + 1 {
-                    open_bottom(&mut part);
-                }
-                cells.push_back(part);
+        for (end, cell) in &carried[..previous] {
+            let mut part = cell.clone();
+            part.frame.height = row.frame.height;
+            part.style.min_height = None;
+            if *end > i + 1 {
+                open_bottom(&mut part);
             }
+            cells.push_back(part);
         }
         carried.retain(|(end, _)| *end > i + 1);
         cells.make_contiguous().sort_by(|a, b| a.frame.left.total_cmp(&b.frame.left));
+        // Consume the measured minimum once, on the row. A minimum on
+        // each cell would expand both fragments back to the full height.
+        row.style.min_height = Some(Length::Points(row.frame.height));
         row.style.display = Display::Flex;
         row.style.direction = super::style::Direction::Row;
         row.children = cells;
