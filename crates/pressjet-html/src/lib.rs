@@ -1544,7 +1544,7 @@ fn compile_within(
 
         let mut style = Map::from_iter([
             ("paddingTop".into(), json!(page.margins[0])),
-            ("paddingRight".into(), json!(page.margins[1])),
+            ("paddingRight".into(), json!(page.print_padding(smart_pagination)[1])),
             ("paddingBottom".into(), json!(page.margins[2])),
             ("paddingLeft".into(), json!(page.margins[3])),
             ("display".into(), json!("block")),
@@ -1808,12 +1808,30 @@ struct PageBox {
     width: f32,
     height: f32,
     margins: [f32; 4],
+    clip_width: f32,
+}
+
+impl PageBox {
+    // Layout uses whole CSS pixels, but the print clip retains the
+    // fractional width. Send the unsnapped trailing inset to the paginator.
+    fn print_padding(&self, smart: bool) -> [f32; 4] {
+        let mut padding = self.margins;
+        if !smart && self.clip_width > 0. {
+            padding[1] = (self.width - padding[3] - self.clip_width).max(0.);
+        }
+        padding
+    }
 }
 
 fn page_box(pages: &[&css::PageRule], root_size: f32, diagnostics: &mut Diagnostics) -> PageBox {
     // Chromium's default print margins: 1 cm, which its print settings keep in whole points.
-    let mut page =
-        PageBox { size: "LETTER".into(), width: 612.0, height: 792.0, margins: [28.0; 4] };
+    let mut page = PageBox {
+        size: "LETTER".into(),
+        width: 612.0,
+        height: 792.0,
+        margins: [28.0; 4],
+        clip_width: 0.,
+    };
 
     // Expand shorthands in cascade order so each side keeps its own priority.
     for priority in [false, true] {
@@ -1849,6 +1867,7 @@ fn page_box(pages: &[&css::PageRule], root_size: f32, diagnostics: &mut Diagnost
         }
     }
 
+    page.clip_width = page.width - page.margins[1] - page.margins[3];
     snap_margins(&mut page);
 
     page
@@ -2063,7 +2082,7 @@ fn selected_margin_boxes(
                     "mask": mask,
                     "width": geometry.width,
                     "height": geometry.height,
-                    "padding": geometry.margins,
+                    "padding": geometry.print_padding(context.smart_pagination),
                 }));
             }
         }

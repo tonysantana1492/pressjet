@@ -1357,6 +1357,11 @@ impl Style {
         }
 
         matrix = multiply(matrix, [1.0, 0.0, 0.0, 1.0, -origin_x, -origin_y]);
+        // A scaled print layer starts at a pixel-snapped box origin. An
+        // ordinary translation retains the fractional offset of its text.
+        if self.chromium_pagination && matrix[0] != 1. && matrix[1] == 0. && matrix[2] == 0. {
+            matrix[4] += (x / 0.75).round() * 0.75 - x;
+        }
 
         Some(matrix)
     }

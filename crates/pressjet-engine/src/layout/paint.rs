@@ -912,7 +912,13 @@ fn paint_text(surface: &mut Surface, node: &Node, bounds: Bounds, tags: &mut Tag
         .cuts
         .then_some(tags.print_edges)
         .and_then(|edges| Node::local_edges(edges, matrix.sx(), matrix.kx(), matrix.tx()));
-    let limits = node.line_clip(origin_x, edges);
+    let limits = node.line_clip(origin_x, edges).map(|(start, end)| {
+        if node.clips_line() && end < edges.map_or(f32::INFINITY, |(_, r)| r) {
+            (start, start + ((end - start) / 0.75).round() * 0.75)
+        } else {
+            (start, end)
+        }
+    });
     let clip_line = limits.is_some_and(|(start, end)| {
         node.lines.iter().any(|line| {
             let left = origin_x + line.x;
@@ -1029,6 +1035,7 @@ fn paint_text(surface: &mut Surface, node: &Node, bounds: Bounds, tags: &mut Tag
             let span = &line.spans(shaped)[run.span];
             let baseline = baseline - span.baseline_shift;
             let face = fonts.face(run.face);
+            let mono = (clip_line || clip_rows) && fonts.family_name(face.family) == "Courier";
             let mut run_start = pen;
             let slice = &glyphs[start..end];
             // The last run of the last line kept stands for the text left out as well. When it
@@ -1049,6 +1056,7 @@ fn paint_text(surface: &mut Surface, node: &Node, bounds: Bounds, tags: &mut Tag
                 // selectable text. Keep the partially intersecting glyphs.
                 // A zero-size span can still carry spacing. Advance the pen above,
                 // but never normalize glyph coordinates by a zero em size.
+                let mut offset = glyph.x_offset;
                 if span.size <= 0.0
                     || ((clip_marker || clip_line)
                         && (pen <= start_edge || pen - advance >= end_edge))
@@ -1056,7 +1064,20 @@ fn paint_text(surface: &mut Surface, node: &Node, bounds: Bounds, tags: &mut Tag
                         && pen > end_edge
                         && !glyph.whitespace
                         && face.ink_bounds(glyph.id, span.size).is_some_and(|[left, _, _, _]| {
-                            pen - advance + glyph.x_offset + left >= end_edge
+                            // Align the ink of a partially visible substitute
+                            // glyph with the original monospace bearing.
+                            if mono
+                                && node.clips_line()
+                                && let Some(ch) = shaped
+                                    .text
+                                    .get(glyph.start as usize..)
+                                    .and_then(|s| s.chars().next())
+                                && let Some(bearing) =
+                                    super::form_appearance::mono_left(ch, span.size)
+                            {
+                                offset += bearing - left;
+                            }
+                            pen - advance + offset + left >= end_edge
                         }))
                 {
                     if drawn.is_empty() {
@@ -1071,9 +1092,24 @@ fn paint_text(surface: &mut Surface, node: &Node, bounds: Bounds, tags: &mut Tag
                     && baseline >= bottom
                     && (glyph.control
                         || glyph.whitespace
-                        || face
-                            .ink_bounds(glyph.id, span.size)
-                            .is_none_or(|[_, top, _, _]| baseline - glyph.y_offset + top >= bottom))
+                        || face.ink_bounds(glyph.id, span.size).is_none_or(|[_, top, _, _]| {
+                            if mono
+                                && let Some(inset) = shaped
+                                    .text
+                                    .get(glyph.start as usize..)
+                                    .and_then(|t| t.chars().next())
+                                    .and_then(|ch| {
+                                        super::form_appearance::row_ink(ch, span.size, line.height)
+                                    })
+                            {
+                                let start = origin_y + line.y;
+                                return ((start - tags.content_top) / 0.75).round() * 0.75
+                                    + tags.content_top
+                                    + inset
+                                    >= bottom;
+                            }
+                            baseline - glyph.y_offset + top >= bottom
+                        }))
                 {
                     if drawn.is_empty() {
                         run_start = pen;
@@ -1095,7 +1131,7 @@ fn paint_text(surface: &mut Surface, node: &Node, bounds: Bounds, tags: &mut Tag
                 drawn.push(KrillaGlyph::new(
                     GlyphId::new(id),
                     (advance + skipped) / span.size + residual,
-                    if glyph.control { 0. } else { (glyph.x_offset + skipped) / span.size },
+                    if glyph.control { 0. } else { (offset + skipped) / span.size },
                     glyph.y_offset / span.size,
                     0.0,
                     glyph.start as usize..glyph.end as usize,

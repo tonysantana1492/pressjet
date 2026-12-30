@@ -473,6 +473,23 @@ fn expand_declaration(name: &str, value: &str, smart_pagination: bool) -> Vec<(S
     {
         return vec![(name.to_owned(), value.to_owned())];
     }
+    // Break aliases share a cascade slot. Reject invalid literals before
+    // they displace earlier declarations, but defer a pending substitution.
+    if !value.contains("var(")
+        && matches!(name, "break-before" | "break-after" | "page-break-before" | "page-break-after")
+    {
+        let legacy = name.starts_with("page-");
+        let valid = match keyword(value).as_str() {
+            "inherit" | "initial" | "unset" | "revert" | "revert-layer" | "auto" | "avoid"
+            | "left" | "right" => true,
+            "always" => legacy,
+            "page" | "avoid-page" | "column" | "avoid-column" | "recto" | "verso" => !legacy,
+            _ => false,
+        };
+        if !valid {
+            return Vec::new();
+        }
+    }
     expand(name, value)
 }
 
@@ -789,19 +806,25 @@ pub fn author_stylesheet(mut text: &str) -> StyleSheet<'_> {
 }
 
 // The default headless print device reports 300 dpi and light mode.
-fn media_axis(axis: &str, paper: (f32, f32)) -> Option<f32> {
-    match axis {
-        "width" => Some(paper.0),
-        "height" => Some(paper.1),
-        "aspect-ratio" => Some(paper.0 / paper.1),
-        "resolution" => Some(300.),
-        "color" => Some(8.),
-        "monochrome" => Some(0.),
-        _ => None,
-    }
+// Keep both terms of a ratio until comparison. Blink applies its layout
+// tolerance to the cross products, not to the normalized quotient.
+#[derive(Clone, Copy)]
+struct MediaNumber(f64, f64);
+
+fn media_axis(axis: &str, paper: (f32, f32)) -> Option<MediaNumber> {
+    let value = match axis {
+        "width" => paper.0,
+        "height" => paper.1,
+        "aspect-ratio" => return Some(MediaNumber(paper.0.into(), paper.1.into())),
+        "resolution" => 300.,
+        "color" => 8.,
+        "monochrome" => 0.,
+        _ => return None,
+    };
+    Some(MediaNumber(value.into(), 1.))
 }
 
-fn media_limit(axis: &str, value: &str) -> Option<f32> {
+fn media_limit(axis: &str, value: &str) -> Option<MediaNumber> {
     let n = match axis {
         "resolution" => {
             let (number, scale) = [("dpi", 1.), ("dpcm", 2.54), ("dppx", 96.), ("x", 96.)]
@@ -816,8 +839,8 @@ fn media_limit(axis: &str, value: &str) -> Option<f32> {
             let number =
                 |s: &str| s.trim().parse::<f32>().ok().filter(|v| v.is_finite() && *v >= 0.);
             let (w, h) = value.split_once('/').unwrap_or((value, "1"));
-            let ratio = number(w)? / number(h)?;
-            return (!ratio.is_nan()).then_some(ratio);
+            let (w, h) = (number(w)?, number(h)?);
+            return (w != 0. || h != 0.).then_some(MediaNumber(w.into(), h.into()));
         }
         "width" | "height" => {
             let Length::Points(points) = length(value, 12., 12.)? else { return None };
@@ -825,15 +848,13 @@ fn media_limit(axis: &str, value: &str) -> Option<f32> {
         }
         _ => return None,
     };
-    n.is_finite().then_some(n)
+    n.is_finite().then_some(MediaNumber(n.into(), 1.))
 }
 
-fn media_compare(axis: &str, a: f32, op: &str, b: f32, height: f32) -> Option<bool> {
-    // Blink compares the cross-products to within one layout unit (1/64 CSS px).
-    // For a decimal ratio this tolerance scales inversely with the paper height.
+fn media_compare(axis: &str, a: MediaNumber, op: &str, b: MediaNumber) -> Option<bool> {
     let ratio = axis == "aspect-ratio";
-    let equal =
-        a == b || if ratio { (a - b).abs() * height < 0.75 / 64. } else { (a - b).abs() < 0.001 };
+    let (a, b) = (a.0 * b.1, b.0 * a.1);
+    let equal = (a - b).abs() < if ratio { 0.75 / 64. } else { 0.001 };
     let close = ratio && equal;
     Some(match op {
         "<" => a < b && !close,
@@ -851,7 +872,6 @@ fn media_range(feature: &str, paper: (f32, f32)) -> Option<bool> {
         let (op, right) = rest.split_at(if rest.as_bytes().get(1) == Some(&b'=') { 2 } else { 1 });
         Some((left.trim(), op, right.trim()))
     }
-    let compare = |axis: &str, a, op: &str, b| media_compare(axis, a, op, b, paper.1);
     let (left, op, right) = split(feature)?;
     if let Some((axis, second, end)) = split(right) {
         if op == "=" || op.as_bytes()[0] != second.as_bytes()[0] {
@@ -859,14 +879,14 @@ fn media_range(feature: &str, paper: (f32, f32)) -> Option<bool> {
         }
         let actual = media_axis(axis, paper)?;
         return Some(
-            compare(axis, media_limit(axis, left)?, op, actual)?
-                & compare(axis, actual, second, media_limit(axis, end)?)?,
+            media_compare(axis, media_limit(axis, left)?, op, actual)?
+                & media_compare(axis, actual, second, media_limit(axis, end)?)?,
         );
     }
     if let Some(actual) = media_axis(left, paper) {
-        compare(left, actual, op, media_limit(left, right)?)
+        media_compare(left, actual, op, media_limit(left, right)?)
     } else {
-        compare(right, media_limit(right, left)?, op, media_axis(right, paper)?)
+        media_compare(right, media_limit(right, left)?, op, media_axis(right, paper)?)
     }
 }
 
@@ -878,16 +898,29 @@ fn media_feature(feature: &str, (width, height): (f32, f32)) -> Option<bool> {
         inner = nested.trim();
     }
     if let Some(value) = media_axis(inner, (width, height)) {
-        return Some(value != 0.);
+        return Some(value.0 != 0.);
     }
     if inner.contains(['<', '>', '=']) {
         return media_range(inner, (width, height));
     }
+    match inner {
+        "color-gamut" | "hover" | "pointer" => return Some(true),
+        "prefers-reduced-motion" | "forced-colors" => return Some(false),
+        _ => {}
+    }
     let (name, value) = inner.split_once(':')?;
     let value = value.trim();
     match (name.trim(), value) {
-        ("color-gamut", "srgb") | ("prefers-reduced-motion", "no-preference") => return Some(true),
-        ("color-gamut", "p3" | "rec2020") | ("prefers-reduced-motion", "reduce") => {
+        ("hover", "hover")
+        | ("pointer", "fine")
+        | ("forced-colors", "none")
+        | ("color-gamut", "srgb")
+        | ("prefers-reduced-motion", "no-preference") => return Some(true),
+        ("hover", "none")
+        | ("pointer", "none" | "coarse")
+        | ("forced-colors", "active")
+        | ("color-gamut", "p3" | "rec2020")
+        | ("prefers-reduced-motion", "reduce") => {
             return Some(false);
         }
         _ => {}
@@ -917,9 +950,9 @@ fn media_feature(feature: &str, (width, height): (f32, f32)) -> Option<bool> {
     let actual = media_axis(axis, (width, height))?;
     let limit = media_limit(axis, value)?;
     match comparison {
-        "min" => media_compare(axis, actual, ">=", limit, height),
-        "max" => media_compare(axis, actual, "<=", limit, height),
-        "equal" => media_compare(axis, actual, "=", limit, height),
+        "min" => media_compare(axis, actual, ">=", limit),
+        "max" => media_compare(axis, actual, "<=", limit),
+        "equal" => media_compare(axis, actual, "=", limit),
         _ => None,
     }
 }
@@ -2214,8 +2247,14 @@ mod tests {
         ] {
             assert_eq!(matches(query), Some(true), "{query}");
         }
-        for query in ["(aspect-ratio: 0.773)", "(aspect-ratio > 17/22)", "(max-aspect-ratio: 3/4)"]
-        {
+        for query in [
+            "(aspect-ratio: 77274/100000)",
+            "(max-aspect-ratio: 77272/100000)",
+            "(aspect-ratio: 17.0001/22)",
+            "(aspect-ratio: 0.773)",
+            "(aspect-ratio > 17/22)",
+            "(max-aspect-ratio: 3/4)",
+        ] {
             assert_eq!(matches(query), Some(false), "{query}");
         }
         for query in [
