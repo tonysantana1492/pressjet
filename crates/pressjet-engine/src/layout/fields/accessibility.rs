@@ -106,13 +106,18 @@ struct EmbeddedFont {
 static FORM_FONT: OnceLock<Result<EmbeddedFont, &'static str>> = OnceLock::new();
 static MONO_FORM_FONT: OnceLock<Result<EmbeddedFont, &'static str>> = OnceLock::new();
 
-/// The embedded face fields draw in, in a tagged document: Liberation Sans, or Liberation Mono for
-/// fields drawn in Courier.
-pub(super) fn embed_font(pdf: &mut Document, mono: bool) -> Result<ObjectId, String> {
-    let (cell, bytes, base) = if mono {
-        (&MONO_FORM_FONT, MONO_FONT, "LiberationMono")
-    } else {
-        (&FORM_FONT, FONT, "LiberationSans")
+static BOLD_FORM_FONT: OnceLock<Result<EmbeddedFont, &'static str>> = OnceLock::new();
+
+/// Embed the corresponding Liberation face in a tagged document.
+pub(super) fn embed_font(pdf: &mut Document, face: super::FieldFont) -> Result<ObjectId, String> {
+    let (cell, bytes, base) = match face {
+        super::FieldFont::Bold => (
+            &BOLD_FORM_FONT,
+            include_bytes!("../../../fonts/LiberationSans-Bold.ttf").as_slice(),
+            "LiberationSans-Bold",
+        ),
+        super::FieldFont::Courier => (&MONO_FORM_FONT, MONO_FONT, "LiberationMono"),
+        super::FieldFont::Helvetica => (&FORM_FONT, FONT, "LiberationSans"),
     };
     let data =
         cell.get_or_init(|| EmbeddedFont::new(bytes, base)).as_ref().map_err(|error| *error)?;

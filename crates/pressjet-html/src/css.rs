@@ -837,7 +837,7 @@ fn media_limit(axis: &str, value: &str) -> Option<MediaNumber> {
             // A media ratio takes nonnegative numbers, never the sizing
             // property's `auto`. A positive number over zero is infinite.
             let number =
-                |s: &str| s.trim().parse::<f32>().ok().filter(|v| v.is_finite() && *v >= 0.);
+                |s: &str| s.trim().parse::<f64>().ok().filter(|v| v.is_finite() && *v >= 0.);
             let (w, h) = value.split_once('/').unwrap_or((value, "1"));
             let (w, h) = (number(w)?, number(h)?);
             return (w != 0. || h != 0.).then_some(MediaNumber(w.into(), h.into()));
@@ -904,20 +904,35 @@ fn media_feature(feature: &str, (width, height): (f32, f32)) -> Option<bool> {
         return media_range(inner, (width, height));
     }
     match inner {
-        "color-gamut" | "hover" | "pointer" => return Some(true),
+        "color-gamut" | "hover" | "pointer" | "any-hover" | "any-pointer" => return Some(true),
         "prefers-reduced-motion" | "forced-colors" => return Some(false),
         _ => {}
     }
     let (name, value) = inner.split_once(':')?;
     let value = value.trim();
     match (name.trim(), value) {
-        ("hover", "hover")
-        | ("pointer", "fine")
+        ("prefers-contrast" | "prefers-reduced-transparency", "no-preference")
+        | ("update" | "overflow-inline", "none")
+        | ("overflow-block", "paged")
+        | ("scripting", "enabled")
+        | ("color-index" | "grid", "0")
+        | ("display-mode", "browser")
+        | ("dynamic-range", "standard")
+        | ("hover" | "any-hover", "hover")
+        | ("pointer" | "any-pointer", "fine")
         | ("forced-colors", "none")
         | ("color-gamut", "srgb")
         | ("prefers-reduced-motion", "no-preference") => return Some(true),
-        ("hover", "none")
-        | ("pointer", "none" | "coarse")
+        ("overflow-block", "none" | "scroll")
+        | ("overflow-inline", "scroll")
+        | ("update", "fast" | "slow")
+        | ("prefers-reduced-transparency", "reduce")
+        | ("prefers-contrast", "more" | "less" | "custom")
+        | ("dynamic-range", "high")
+        | ("scripting", "none" | "initial-only")
+        | ("display-mode", "fullscreen" | "standalone" | "minimal-ui")
+        | ("hover" | "any-hover", "none")
+        | ("pointer" | "any-pointer", "none" | "coarse")
         | ("forced-colors", "active")
         | ("color-gamut", "p3" | "rec2020")
         | ("prefers-reduced-motion", "reduce") => {

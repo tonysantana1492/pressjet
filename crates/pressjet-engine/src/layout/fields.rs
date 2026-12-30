@@ -279,7 +279,19 @@ impl Field {
             kind,
             flags: i64::from(flag("readOnly")?) | (i64::from(flag("required")?) << 1),
             tab_index,
-            appearance: Appearance::parse(properties.get("appearance"))?,
+            appearance: {
+                let mut look = Appearance::parse(properties.get("appearance"))?;
+                if look.font == FieldFont::Helvetica
+                    && properties
+                        .get("style")
+                        .and_then(|v| v.get("fontWeight"))
+                        .and_then(Value::as_f64)
+                        .is_some_and(|n| n >= 600.)
+                {
+                    look.font = FieldFont::Bold;
+                }
+                look
+            },
         })
     }
 }
@@ -528,7 +540,7 @@ pub(super) fn add_widgets(
         document.trailer.get(b"Root").and_then(Object::as_reference).map_err(|_| invalid())?;
     let font = |document: &mut Document, face: FieldFont| -> Result<ObjectId, String> {
         if tagged {
-            accessibility::embed_font(document, face == FieldFont::Courier)
+            accessibility::embed_font(document, face)
         } else {
             Ok(document.add_object(dictionary! {
                 "Type" => name("Font"), "Subtype" => name("Type1"), "BaseFont" => name(face.name()),
@@ -538,12 +550,17 @@ pub(super) fn add_widgets(
     };
     let helvetica = font(document, FieldFont::Helvetica)?;
     let mut faces = dictionary! { "Helvetica" => helvetica };
-    // Courier joins the form's fonts only for a form whose fields use it.
+    // Only include the optional faces used by this form.
     let mut courier = false;
+    let mut bold = false;
     for page in pages {
         let mut widgets = Vec::new();
         placed(&page.node, 0.0, 0.0, false, &mut widgets)?;
+        bold |= widgets.iter().any(|placed| placed.field.appearance.font == FieldFont::Bold);
         courier |= widgets.iter().any(|placed| placed.field.appearance.font == FieldFont::Courier);
+    }
+    if bold {
+        faces.set(FieldFont::Bold.name(), font(document, FieldFont::Bold)?);
     }
     if courier {
         faces.set("Courier", font(document, FieldFont::Courier)?);

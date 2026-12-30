@@ -1892,7 +1892,14 @@ fn snap_margins(page: &mut PageBox) {
 
         (start, (((length - start - content) * 1000.0).round() / 1000.0).max(0.0))
     };
-    let (top, bottom) = snapped(page.height, top, bottom);
+    // Blink converts the page and its CSS insets to layout units before
+    // rounding the fragmentainer up to a whole pixel. Fractional margins
+    // can leave one extra unit and therefore one extra pixel per page.
+    const UNIT: f32 = PIXEL / 64.;
+    let extent = (page.height / UNIT).round() * UNIT;
+    let (top, bottom) =
+        snapped(extent, (top / UNIT).floor() * UNIT, (bottom / UNIT).floor() * UNIT);
+    let bottom = (bottom + page.height - extent).max(0.);
     let (left, right) = snapped(page.width, left, right);
 
     page.margins = [top, right, bottom, left];

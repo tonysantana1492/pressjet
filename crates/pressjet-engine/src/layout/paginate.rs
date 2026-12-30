@@ -820,6 +820,12 @@ fn auto_column(node: &Node) -> bool {
         })
 }
 
+fn crosses_margin(n: &Node, available: f32) -> bool {
+    let bottom = n.frame.top + n.frame.height;
+    bottom <= available + SAFETY_THRESHOLD
+        && bottom + n.frame.margin[BOTTOM] > available + SAFETY_THRESHOLD
+}
+
 /// [`plan_split`], but for what later pages do with the child.
 fn plan_child(child: &Node, height: f32, content_area: f32, above: Above) -> (Cut, bool) {
     match child.kind {
@@ -841,6 +847,25 @@ fn plan_child(child: &Node, height: f32, content_area: f32, above: Above) -> (Cu
         _ => {
             let available = height - child.frame.top;
             let (children, end) = (&child.children, child.window_end);
+            // When a page ends in a flex item's trailing margin the
+            // following gap has no break opportunity on this sheet.
+            // Retry the column on a fresh page at most once.
+            if above.flow
+                && !above.in_columns
+                && child.style.chromium_pagination
+                && child.style.split_flex_margins
+                && child.style.display == Display::Flex
+                && !child.style.is_row()
+                && available < content_area - above.repeats - SAFETY_THRESHOLD
+                && matches!(child.style.row_gap, Length::Points(g) if g>0.)
+                && children
+                    .iter()
+                    .take(end.saturating_sub(1))
+                    .any(|n| flows(n) && crosses_margin(n, available))
+                && !child.breaks_inside
+            {
+                return (Cut::View { available, plan: Plan::new(false) }, false);
+            }
             let above = Above { beside: child.style.is_row(), ..above };
             // A table row contains parallel flows, not consecutive blocks (CSS Break 3
             // §2.1). A keep-with-next chain cannot cross the boundary of a table cell.
@@ -1022,8 +1047,30 @@ fn plan_grid(grid: &Node, height: f32, content_area: f32, above: Above) -> Cut {
     };
     let (top, bottom) = extent(first).expect("a band that crosses the cut has items");
 
+    // Fixed-height auto rows can break through the empty remainder
+    // of each item after all of its line boxes have fitted.
+    let may_split = grid.style.chromium_pagination
+        && grid.style.grid.as_ref().is_some_and(|s| {
+            s.rows.is_empty() && s.auto_rows.is_none() && s.flow == super::grid::GridFlow::Row
+        })
+        && grid.children.range(bands[first].clone()).all(|item| {
+            !item.keep_together
+                && !item.breaks_inside
+                && matches!(item.style.height, Some(Length::Points(_)))
+                && item.kind == Kind::Text
+                && item.lines.last().is_some_and(|l| {
+                    item.frame.top
+                        + item.frame.padding[TOP]
+                        + item.frame.border[TOP]
+                        + l.y
+                        + l.height
+                        <= available + SAFETY_THRESHOLD
+                })
+        });
     if top + SAFETY_THRESHOLD >= available
-        || (bottom - top <= content_area + SAFETY_THRESHOLD && (first > 0 || can_move))
+        || (!may_split
+            && bottom - top <= content_area + SAFETY_THRESHOLD
+            && (first > 0 || can_move))
     {
         // The cut moves up before the band, and before the bands that keep with it.
         let keeps = |band: usize| {
@@ -1045,7 +1092,12 @@ fn plan_grid(grid: &Node, height: f32, content_area: f32, above: Above) -> Cut {
         let reason =
             if Some(first) == crossing { Reason::RowKeptWhole } else { Reason::KeepWithNext };
         plan.note(bands[first].start, reason, available - band_top, bottom - band_top);
-        return Cut::View { available: band_top, plan };
+        // The gutter follows the margin. If the break is still inside
+        // the last margin, none of the gutter has been consumed.
+        let in_margin = grid.style.chromium_pagination
+            && first > 0
+            && grid.children.range(bands[first - 1].clone()).any(|n| crosses_margin(n, available));
+        return Cut::View { available: if in_margin { available } else { band_top }, plan };
     }
 
     // The band is cut through its items, the bands above it staying whole.
@@ -2227,7 +2279,9 @@ fn rebase_rest(
         {
             cells.push(index);
         }
-        if flows(child) && has_content(child) {
+        // Empty continuations of a sized text block still occupy room.
+        // Rebase the next column at the cut, not at the next line of text.
+        if flows(child) && (has_content(child) || column_remainder(child)) {
             start = start.min(starts);
         }
     }
@@ -2345,9 +2399,16 @@ pub(super) fn in_order(node: &Node) -> bool {
     })
 }
 
+fn column_remainder(node: &Node) -> bool {
+    node.style.chromium_pagination
+        && node.kind == Kind::Text
+        && node.lines.is_empty()
+        && matches!(node.style.height,Some(Length::Points(h)) if h>SAFETY_THRESHOLD)
+}
+
 /// Whether a list of children holds content to fill a column with, in the flow or out of it.
 pub(super) fn holds_content(nodes: &VecDeque<Node>) -> bool {
-    nodes.iter().any(|child| shown(child) && has_content(child))
+    nodes.iter().any(|child| shown(child) && (has_content(child) || column_remainder(child)))
 }
 
 /// Whether what a cut leaves of a column's content makes another column: content, as
@@ -2359,7 +2420,7 @@ pub(super) fn goes_on(nodes: &VecDeque<Node>) -> bool {
             Kind::View if child.style.height.is_none() && !child.children.is_empty() => {
                 child.children.iter().any(|child| !child.is_fixed() && left(child))
             }
-            _ => has_content(child),
+            _ => has_content(child) || column_remainder(child),
         }
     }
 
@@ -2656,6 +2717,16 @@ fn cut_view(mut node: Node, available: f32, plan: Plan) -> (Node, Node) {
     }
     if let Some(cut) = grid_cut {
         super::grid::split(&mut staying, &mut node, cut);
+        if node.style.chromium_pagination
+            && cut.band_top.is_finite()
+            && cut.band_top > available
+            && let Some(item) = node.children.front()
+        {
+            let carry = cut.band_top - available - item.frame.margin[TOP];
+            if carry > 0. {
+                node.style.padding[TOP] = Length::Points(carry);
+            }
+        }
     } else if !raised.is_empty() {
         scan = put_first(&mut node, &raised);
     }
@@ -3393,7 +3464,7 @@ fn fragment_spans(node: &mut Node, bottom: f32, area: f32) {
         }
         return;
     };
-    if grid.rows.len() < 2
+    if grid.rows.is_empty()
         || node.style.row_gap != Length::ZERO
         || node.style.column_gap != Length::ZERO
         || node.children.iter().any(|row| {

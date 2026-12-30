@@ -78,7 +78,7 @@ fn group(name: &str) -> Group {
 }
 
 /// Properties the compiler reads; any other is reported once as ignored.
-const KNOWN: [&str; 125] = [
+const KNOWN: [&str; 127] = [
     "accent-color",
     "text-indent",
     "word-spacing",
@@ -140,6 +140,8 @@ const KNOWN: [&str; 125] = [
     "color",
     "opacity",
     "content-visibility",
+    "contain-intrinsic-size",
+    "contain-intrinsic-height",
     "font-family",
     "font-size",
     "font-style",
@@ -582,10 +584,22 @@ pub fn compute(
             overflow_x(&declared[index]).is_some_and(|v| v.eq_ignore_ascii_case("hidden"));
         let clips_line =
             hides_x && !clamp && values.get("white-space").is_some_and(|v| v == "nowrap");
-        let clips_height = overflow_axis(&declared[index], "overflow-y")
-            .is_some_and(|v| v.eq_ignore_ascii_case("hidden"))
-            && values.get("height").is_some_and(|v| {
-                matches!(css::length(v, parent_font.points, root_size), Some(Length::Points(0.)))
+        // A visible axis computes to auto when its partner scrolls or clips
+        // with hidden. A zero scrollport exposes none of its children's ink.
+        let scrolls =
+            |value: &str| matches!(css::keyword(value).as_str(), "hidden" | "auto" | "scroll");
+        let vertical = overflow_axis(&declared[index], "overflow-y").unwrap_or("visible");
+        let clips_height = (scrolls(vertical)
+            || vertical.eq_ignore_ascii_case("clip")
+            || (vertical.eq_ignore_ascii_case("visible")
+                && overflow_x(&declared[index]).is_some_and(scrolls)))
+            && ["height", "max-height"].iter().any(|key| {
+                values.get(*key).is_some_and(|v| {
+                    matches!(
+                        css::length(v, parent_font.points, root_size),
+                        Some(Length::Points(0.))
+                    )
+                })
             });
         if clips_height {
             values.insert("overflow-y".into(), "hidden".into());
@@ -1192,7 +1206,7 @@ fn empty_inset(value: &str) -> bool {
     let Some(parts) = value.strip_prefix("inset(").and_then(|p| p.strip_suffix(')')) else {
         return false;
     };
-    let mut widths = [0.; 4];
+    let mut widths = [(0., 0.); 4];
     let mut count = 0;
     let mut tokens = parts.split_whitespace();
     while let Some(part) = tokens.next() {
@@ -1220,8 +1234,11 @@ fn empty_inset(value: &str) -> bool {
             break;
         }
         let n = match part.strip_suffix('%').and_then(|v| v.parse::<f32>().ok()) {
-            Some(n) if n.is_finite() => n,
-            None if matches!(css::length(part, 1., 1.), Some(Length::Points(0.))) => 0.,
+            Some(n) if n.is_finite() => (n, 0.),
+            None => match css::length(part, 1., 1.) {
+                Some(Length::Points(points)) => (0., points),
+                _ => return false,
+            },
             _ => return false,
         };
         if count == 4 {
@@ -1230,11 +1247,32 @@ fn empty_inset(value: &str) -> bool {
         widths[count] = n;
         count += 1;
     }
+    // Only suppress if an entire axis is empty regardless of the box size.
+    let empty = |a: &(f32, f32), b: &(f32, f32)| a.0 + b.0 >= 100. && a.1 >= 0. && b.1 >= 0.;
     match &widths[..count] {
-        [a] => *a >= 50.,
-        [a, b] => *a >= 50. || *b >= 50.,
-        [a, b, c] => a + c >= 100. || *b >= 50.,
-        [a, b, c, d] => a + c >= 100. || b + d >= 100.,
+        [a] => empty(a, a),
+        [a, b] => empty(a, a) || empty(b, b),
+        [a, b, c] => empty(a, c) || empty(b, b),
+        [a, b, c, d] => empty(a, c) || empty(b, d),
+        _ => false,
+    }
+}
+
+fn collapsed_scale(value: &str) -> bool {
+    let value = css::keyword(value);
+    let Some((func, args)) = value.strip_suffix(')').and_then(|v| v.split_once('(')) else {
+        return false;
+    };
+    let zero = |s: &str| s.trim().parse::<f32>() == Ok(0.);
+    match func {
+        "scalex" | "scaley" => zero(args),
+        "scale" => args.split_once(',').map_or_else(
+            || zero(args),
+            |(a, b)| {
+                (zero(a) && b.trim().parse::<f32>().is_ok())
+                    || (zero(b) && a.trim().parse::<f32>().is_ok())
+            },
+        ),
         _ => false,
     }
 }
@@ -1247,14 +1285,17 @@ pub(crate) fn suppress_invisible(elements: &[Element], styles: &mut [Computed]) 
         if element.parent.is_some_and(|p| suppressed[p])
             || style.get("content-visibility") == Some("hidden")
             || style.get("clip-path").is_some_and(empty_inset)
+            || style.get("transform").is_some_and(collapsed_scale)
             || (style.get("overflow-y") == Some("hidden")
-                && style.get("height").is_some_and(|h| {
-                    matches!(
-                        css::length(h, style.font_size, style.font_size),
-                        Some(Length::Points(0.))
-                    )
+                && ["height", "max-height"].iter().any(|key| {
+                    style.get(key).is_some_and(|h| {
+                        matches!(
+                            css::length(h, style.font_size, style.font_size),
+                            Some(Length::Points(0.))
+                        )
+                    })
                 })
-                && ["padding-top", "padding-bottom", "min-height"].iter().all(|key| {
+                && ["padding-bottom", "min-height"].iter().all(|key| {
                     style.get(key).is_none_or(|value| {
                         matches!(
                             css::length(value, style.font_size, style.font_size),
@@ -4871,6 +4912,12 @@ impl<'a> Context<'a> {
             inset("paddingTop"),
             inset("paddingBottom"),
         );
+        let mono = computed.get("font-family").is_some_and(|f| {
+            matches!(
+                family_list(f).to_ascii_lowercase().split(',').next(),
+                Some("monospace" | "courier" | "courier new")
+            )
+        });
         if area {
             if style.get("boxSizing").is_some_and(|v| v == "content-box") {
                 for (key, padding) in [("width", left + right), ("height", top + bottom)] {
@@ -4987,7 +5034,7 @@ impl<'a> Context<'a> {
             && normal > 11.25
         {
             height.max(normal + 4.5)
-        } else if self.static_forms
+        } else if (self.static_forms || !self.smart_pagination)
             && kind == "text"
             && style.get("lineHeight").is_some_and(|height| height != "normal")
         {
@@ -5120,7 +5167,9 @@ impl<'a> Context<'a> {
                 if !self.smart_pagination && self.static_forms {
                     style.insert("textOverflow".into(), json!("clip"));
                 }
-                look["fontFamily"] = json!("Courier");
+                if !area || mono {
+                    look["fontFamily"] = json!("Courier");
+                }
                 Some(look)
             }
             "checkbox" | "radio" => Some(json!({})),
@@ -5203,7 +5252,7 @@ impl<'a> Context<'a> {
                 }
             }
         }
-        if area && self.static_forms {
+        if (area || kind == "dropdown") && self.static_forms && mono {
             let spacing = style.get("letterSpacing").and_then(Value::as_f64).unwrap_or_default();
             // Match the advance of DejaVu Sans Mono with Liberation Mono.
             style.insert("letterSpacing".into(), json!(spacing + font * 0.002));
@@ -5678,9 +5727,19 @@ impl<'a> Context<'a> {
         }
 
         if !self.smart_pagination && style.get("content-visibility") == Some("hidden") {
-            // Skipped contents do not contribute an intrinsic block height.
-            let style = box_style(style, self.root_size, None);
-            return Some((node("view", with_style(style), Vec::new()), break_after));
+            // Skipped contents use the fallback intrinsic block dimension.
+            let mut native = box_style(style, self.root_size, None);
+            if !native.contains_key("height")
+                && let Some(value) = style
+                    .get("contain-intrinsic-height")
+                    .or_else(|| style.get("contain-intrinsic-size"))
+                && let Some(last) = value.split_whitespace().last()
+                && let Some(Length::Points(n)) = css::length(last, style.font_size, self.root_size)
+                && n >= 0.
+            {
+                native.insert("height".into(), json!(round(n)));
+            }
+            return Some((node("view", with_style(native), Vec::new()), break_after));
         }
         if self.elements[index].is_image() {
             return self.image(index).map(|mut image| {
