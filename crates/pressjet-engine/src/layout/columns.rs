@@ -24,7 +24,7 @@ use serde_json::Value;
 
 use super::engine::{ChildScan, Page};
 use super::paginate;
-use super::style::{BOTTOM, Border, DEFAULT_FONT_SIZE, Display, LEFT, RIGHT, Style, TOP};
+use super::style::{BOTTOM, Border, DEFAULT_FONT_SIZE, Display, LEFT, Length, RIGHT, Style, TOP};
 use super::tree::{Frame, Kind, Node};
 
 /// The most columns a view has, whether its `count` names them or its `width` fits them.
@@ -870,12 +870,16 @@ pub(super) fn balanced_height(content: &Node, count: usize, copies: &Rc<Copies>)
     // line at the break. With fixed-height blocks, moving that line
     // into an earlier column also changes the next column's start.
     // Test the resulting height before searching for a tighter fit.
-    if even
-        && low > 0.
+    let sized = even
         && content.children.iter().all(|n| {
             n.style.chromium_pagination
                 && n.kind == Kind::Text
-                && !n.keep_together
+                && matches!(n.style.height, Some(Length::Points(_)))
+        });
+    if sized
+        && low > 0.
+        && content.children.iter().all(|n| {
+            !n.keep_together
                 && !n.page_break
                 && n.lines.len() <= 1
                 && n.frame.margin[TOP] == 0.
@@ -919,7 +923,10 @@ pub(super) fn balanced_height(content: &Node, count: usize, copies: &Rc<Copies>)
         }
     }
 
-    if even { high } else { found.unwrap_or(high) }
+    // A fixed-height block can leave an empty continuation below its
+    // last line. Reducing to the ink edge can force another column.
+    // Ordinary paragraphs still end at the height of the tallest piece.
+    if sized { high } else { found.unwrap_or(high) }
 }
 
 /// How far the top margin of the first block in laid-out content and the bottom margin of its
