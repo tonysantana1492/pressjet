@@ -24,7 +24,7 @@ use serde_json::Value;
 
 use super::engine::{ChildScan, Page};
 use super::paginate;
-use super::style::{BOTTOM, Border, DEFAULT_FONT_SIZE, Display, LEFT, RIGHT, Style, TOP};
+use super::style::{BOTTOM, Border, DEFAULT_FONT_SIZE, Display, LEFT, Length, RIGHT, Style, TOP};
 use super::tree::{Frame, Kind, Node};
 
 /// The most columns a view has, whether its `count` names them or its `width` fits them.
@@ -866,6 +866,47 @@ pub(super) fn balanced_height(content: &Node, count: usize, copies: &Rc<Copies>)
         return if even { low } else { tallest };
     }
 
+    // Blink stretches an even share by the space missing for a
+    // line at the break. With fixed-height blocks, moving that line
+    // into an earlier column also changes the next column's start.
+    // Test the resulting height before searching for a tighter fit.
+    let sized = even
+        && content.children.iter().all(|n| {
+            n.style.chromium_pagination
+                && n.kind == Kind::Text
+                && matches!(n.style.height, Some(Length::Points(_)))
+        });
+    if sized
+        && low > 0.
+        && content.children.iter().all(|n| {
+            !n.keep_together
+                && !n.page_break
+                && n.lines.len() <= 1
+                && n.frame.margin[TOP] == 0.
+                && n.frame.margin[BOTTOM] == 0.
+        })
+    {
+        let mut height = low;
+        for _ in 1..count.min(4) {
+            let mut deficit = f32::INFINITY;
+            for n in &content.children {
+                let Some(line) = n.lines.first() else { continue };
+                let end =
+                    n.frame.top + n.frame.padding[TOP] + n.frame.border[TOP] + line.y + line.height;
+                let cut = ((n.frame.top / height).floor() + 1.) * height;
+                if end > cut + SLACK {
+                    deficit = deficit.min(end - cut);
+                }
+            }
+            if !deficit.is_finite() || height + deficit >= total {
+                break;
+            }
+            height += deficit + ROUNDING;
+            if fits(height).is_some() {
+                return height;
+            }
+        }
+    }
     let mut high = total;
     let mut found = None;
     for _ in 1..MAXIMUM_CUTS {
@@ -882,7 +923,10 @@ pub(super) fn balanced_height(content: &Node, count: usize, copies: &Rc<Copies>)
         }
     }
 
-    found.unwrap_or(high)
+    // A fixed-height block can leave an empty continuation below its
+    // last line. Reducing to the ink edge can force another column.
+    // Ordinary paragraphs still end at the height of the tallest piece.
+    if sized { high } else { found.unwrap_or(high) }
 }
 
 /// How far the top margin of the first block in laid-out content and the bottom margin of its

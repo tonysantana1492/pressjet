@@ -1881,9 +1881,7 @@ fn snap_margins(page: &mut PageBox) {
     const SLACK: f32 = 0.01;
 
     let [top, right, bottom, left] = page.margins;
-    let snapped = |length: f32, start: f32, end: f32| {
-        let content = length - start - end;
-
+    let snapped = |length: f32, start: f32, end: f32, content: f32| {
         if start < 0.0 || end < 0.0 || content <= 0.0 {
             return (start, end);
         }
@@ -1892,8 +1890,16 @@ fn snap_margins(page: &mut PageBox) {
 
         (start, (((length - start - content) * 1000.0).round() / 1000.0).max(0.0))
     };
-    let (top, bottom) = snapped(page.height, top, bottom);
-    let (left, right) = snapped(page.width, left, right);
+    // Blink converts the page and its CSS insets to layout units before
+    // rounding the fragmentainer up to a whole pixel. Fractional margins
+    // can leave one extra unit and therefore one extra pixel per page.
+    const UNIT: f32 = PIXEL / 64.;
+    let extent = (page.height / UNIT).round() * UNIT;
+    // Snap the available space only. Resolve the trailing inset against
+    // the physical page, so filling a fractional sheet leaves zero padding.
+    let height = extent - (top / UNIT).floor() * UNIT - (bottom / UNIT).floor() * UNIT;
+    let (top, bottom) = snapped(page.height, top, bottom, height);
+    let (left, right) = snapped(page.width, left, right, page.width - left - right);
 
     page.margins = [top, right, bottom, left];
 }
@@ -3012,6 +3018,13 @@ mod tests {
             for (found, expected) in found.iter().zip(pixels) {
                 assert!((found - expected).abs() < 0.01, "{page}: {found} {expected}");
             }
+        }
+        // A fractional CSS pixel of remaining space rounds up at a page break.
+        for (height, content) in [(263., 213.75), (326., 276.75)] {
+            let rule = crate::css::page_rule(&format!("size:392pt {height}pt; margin:25pt"));
+            let page = crate::page_box(&[&rule], 12., &mut Default::default());
+            let [top, _, bottom, _] = page.margins;
+            assert_eq!(page.height - top - bottom, content);
         }
         // Content that fills the page stays in it.
         let (body, _) = compiled("<style>@page { size: A4; margin: 0 }</style><p>Text</p>");

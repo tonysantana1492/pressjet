@@ -914,7 +914,11 @@ fn paint_text(surface: &mut Surface, node: &Node, bounds: Bounds, tags: &mut Tag
         .and_then(|edges| Node::local_edges(edges, matrix.sx(), matrix.kx(), matrix.tx()));
     let limits = node.line_clip(origin_x, edges).map(|(start, end)| {
         if node.clips_line() && end < edges.map_or(f32::INFINITY, |(_, r)| r) {
-            (start, start + ((end - start) / 0.75).round() * 0.75)
+            if matrix.sx() == 1. {
+                (start, (end / 0.75).round() * 0.75)
+            } else {
+                (start, start + ((end - start) / 0.75).round() * 0.75)
+            }
         } else {
             (start, end)
         }
@@ -1077,7 +1081,15 @@ fn paint_text(surface: &mut Surface, node: &Node, bounds: Bounds, tags: &mut Tag
                             {
                                 offset += bearing - left;
                             }
-                            pen - advance + offset + left >= end_edge
+                            // Allow half a subpixel at the transformed print
+                            // boundary for the quantization of glyph origins.
+                            let tolerance =
+                                if pixel_baselines && !node.clips_line() && matrix.sx() != 1. {
+                                    0.75 / 16.
+                                } else {
+                                    0.
+                                };
+                            pen - advance + offset + left >= end_edge + tolerance
                         }))
                 {
                     if drawn.is_empty() {

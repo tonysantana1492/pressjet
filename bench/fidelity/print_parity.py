@@ -581,6 +581,25 @@ class PrintParity(unittest.TestCase):
 
         inputs = cases()
         self.assertEqual(len(inputs), 786)
+        self.compare_fragments(inputs)
+
+    def test_print_boundaries(self):
+        from print_boundaries import cases
+
+        inputs = cases()
+        self.assertEqual(len(inputs), 1512)
+        self.compare_fragments(inputs, geometry=True)
+
+    def compare_fragments(self, inputs, *, geometry=False):
+        def unique_positions(doc):
+            # Repeated table headers and duplicate labels cannot be matched
+            # unambiguously by text. Still check their page and reading order.
+            positions = {}
+            for i, page in enumerate(doc):
+                for x, y, _, _, word, *_ in page.get_text("words"):
+                    positions[word] = None if word in positions else (i, x, y)
+            return {key: point for key, point in positions.items() if point is not None}
+
         self.assertEqual(len(set(inputs.values())), len(inputs))
         for case, html in inputs.items():
             self.page.set_content(html)
@@ -589,9 +608,11 @@ class PrintParity(unittest.TestCase):
             with pymupdf.open(stream=reference, filetype="pdf") as ref:
                 paper = [p.rect for p in ref]
                 origins = [{w[4]: w[:2] for w in p.get_text("words")} for p in ref]
+                if geometry:
+                    points = unique_positions(ref)
             # An enlarged box genuinely extends past the sheet. Require
             # the diagnostic as well as the clipped PDF in permissive mode.
-            outside = "scaleX(1.2)" in html
+            outside = "scaleX(1.2)" in html or "scaleX(1.12)" in html
             for mode in ("static", "fillable"):
                 with self.subTest(case=case, mode=mode):
                     body = json.dumps(dict(version=1, html=html, forms=mode,
@@ -615,12 +636,28 @@ class PrintParity(unittest.TestCase):
                                     ox, oy = positions[word]
                                     self.assertAlmostEqual(x, ox, delta=6, msg=word)
                                     self.assertAlmostEqual(y, oy, delta=6, msg=word)
-                            if case.startswith("visibility-") and "Marker" not in positions:
+                            hidden = (case.startswith("visibility-") and "Marker" not in positions
+                                      or case.startswith("mask-") and "Token" not in positions)
+                            if hidden:
                                 self.assertFalse(list(page.widgets()))
-                        if case.startswith("form-") and mode == "fillable":
-                            value = self.page.locator("[name=x]").input_value()
+                                if case.startswith("mask-"):
+                                    # Even clipped text must not survive in the PDF stream.
+                                    trace = "".join(chr(ch[0]) for run in page.get_texttrace()
+                                                    for ch in run["chars"])
+                                    self.assertNotIn("Token", trace)
+                        if geometry:
+                            actual = unique_positions(doc)
+                            for word, (i, x, y) in points.items():
+                                self.assertIn(word, actual)
+                                j, ax, ay = actual[word]
+                                self.assertEqual(i, j, word)
+                                self.assertAlmostEqual(ax, x, delta=6, msg=word)
+                                self.assertAlmostEqual(ay, y, delta=6, msg=word)
+                        if case.startswith(("form-", "field-")) and mode == "fillable":
+                            name = "x" if case.startswith("form-") else "q"
+                            value = self.page.locator(f"[name={name}]").input_value()
                             self.assertEqual([(w.field_name, w.field_value) for w in doc[0].widgets()],
-                                             [("x", value)])
+                                             [(name, value)])
 
     def test_print_aspect_ratio(self):
         for query in ["(aspect-ratio)", "(aspect-ratio: 17 / 22)", "(aspect-ratio: 0.773)",

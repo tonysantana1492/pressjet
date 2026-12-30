@@ -87,6 +87,7 @@ impl ListRow {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum FieldFont {
     Helvetica,
+    Bold,
     Courier,
 }
 
@@ -94,6 +95,7 @@ impl FieldFont {
     pub(crate) fn name(self) -> &'static str {
         match self {
             Self::Helvetica => "Helvetica",
+            Self::Bold => "Helvetica-Bold",
             Self::Courier => "Courier",
         }
     }
@@ -515,7 +517,13 @@ pub(super) fn appearance(
             let right = style
                 .padding_right
                 .map_or(width, |padding| (width / 0.75).round() * 0.75 - padding);
-            let available = (right - style.padding_left.unwrap_or(3.)).max(0.);
+            // Wrapping uses the layout width before the paint clip snaps.
+            let measure = if top && style.wrap_text && style.font != FieldFont::Courier {
+                width - style.padding_right.unwrap_or(0.)
+            } else {
+                right
+            };
+            let available = (measure - style.padding_left.unwrap_or(3.)).max(0.);
             if style.padding_right.is_some() {
                 operations.extend([
                     Operation::new(
@@ -714,6 +722,13 @@ const MONO_LEFT: [i16; 95] = [
     102, 346, 72, 0, 279, 133, 193, 195, 123, 123, 195, 123, 195, 178, 186, 236, 160, 109, 195,
     137, 190, 137, 362, 213, 131, 195, 100, 0, 76, 104, 203, 221, 530, 221, 88,
 ];
+const BOLD_LEFT: [i16; 95] = [
+    0, 193, 135, 35, 27, 51, 90, 109, 102, 2, 6, 86, 139, 80, 139, 20, 81, 129, 71, 47, 31, 63, 75,
+    88, 65, 71, 197, 195, 86, 85, 86, 94, 117, 51, 137, 84, 137, 137, 137, 84, 137, 137, 31, 137,
+    137, 137, 137, 84, 137, 84, 137, 59, 23, 123, 14, 2, 18, 35, 61, 115, 21, 25, 45, -20, 66, 60,
+    135, 80, 84, 80, 35, 84, 143, 143, -32, 143, 143, 135, 135, 80, 135, 84, 135, 72, 25, 127, 8,
+    -6, 14, 16, 82, 33, 156, 43, 81,
+];
 const SANS_LEFT: [i16; 95] = [
     0, 185, 87, 9, 22, 73, 72, 104, 127, 12, 33, 100, 184, 91, 187, 0, 80, 156, 103, 78, 47, 82,
     104, 105, 89, 96, 187, 184, 101, 100, 101, 84, 161, 4, 168, 104, 168, 168, 168, 103, 168, 189,
@@ -807,6 +822,23 @@ fn draw_partial_row(
 // WinAnsi byte. Resolving the font catalog here would embed every
 // printer font in the standalone form editor. The test below checks
 // these advances against the same face used by static printing.
+const BOLD_ADVANCE: [u16; 256] = [
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    569, 682, 971, 1139, 1139, 1821, 1479, 487, 682, 682, 797, 1196, 569, 682, 569, 569, 1139,
+    1139, 1139, 1139, 1139, 1139, 1139, 1139, 1139, 1139, 682, 682, 1196, 1196, 1196, 1251, 1997,
+    1479, 1479, 1479, 1479, 1366, 1251, 1593, 1479, 569, 1139, 1479, 1251, 1706, 1479, 1593, 1366,
+    1593, 1479, 1366, 1251, 1479, 1366, 1933, 1366, 1366, 1251, 682, 569, 682, 1196, 1139, 682,
+    1139, 1251, 1139, 1251, 1139, 682, 1251, 1251, 569, 569, 1139, 569, 1821, 1251, 1251, 1251,
+    1251, 797, 1139, 682, 1251, 1139, 1593, 1139, 1139, 1024, 797, 573, 797, 1196, 717, 1139, 717,
+    569, 1139, 1024, 2048, 1139, 1139, 682, 2048, 1366, 682, 2048, 717, 1251, 717, 717, 569, 569,
+    1024, 1024, 717, 1139, 2048, 682, 2048, 1139, 682, 1933, 717, 1024, 1366, 569, 682, 1139, 1139,
+    1139, 1139, 573, 1139, 682, 1509, 758, 1139, 1196, 682, 1509, 1131, 819, 1124, 682, 682, 682,
+    1180, 1139, 682, 682, 682, 748, 1139, 1708, 1708, 1708, 1251, 1479, 1479, 1479, 1479, 1479,
+    1479, 2048, 1479, 1366, 1366, 1366, 1366, 569, 569, 569, 569, 1479, 1479, 1593, 1593, 1593,
+    1593, 1593, 1196, 1593, 1479, 1479, 1479, 1479, 1366, 1366, 1251, 1139, 1139, 1139, 1139, 1139,
+    1139, 1821, 1139, 1139, 1139, 1139, 1139, 569, 569, 569, 569, 1251, 1251, 1251, 1251, 1251,
+    1251, 1251, 1124, 1251, 1251, 1251, 1251, 1251, 1139, 1251, 1139,
+];
 const SANS_ADVANCE: [u16; 256] = [
     0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
     569, 569, 727, 1139, 1139, 1821, 1366, 391, 682, 682, 797, 1196, 569, 682, 569, 569, 1139,
@@ -895,13 +927,18 @@ fn visual_lines(line: &str, style: &Appearance, width: f32, top: bool) -> Vec<St
             column += 1;
         }
     }
-    if !top || !style.wrap_text || style.font != FieldFont::Courier {
+    if top && style.wrap_text && style.font != FieldFont::Courier {
+        return wrap_proportional(&expanded, style, width);
+    }
+    if !top || !style.wrap_text {
         if style.padding_right.is_some() {
             let bytes = WIN_ANSI.string_to_bytes(&expanded.replace('\u{a0}', " "));
             let mut x = 0.;
             for ((pos, ch), (i, &byte)) in expanded.char_indices().zip(bytes.iter().enumerate()) {
                 let left = if style.font == FieldFont::Courier {
                     mono_left(ch, style.font_size)
+                } else if style.font == FieldFont::Bold {
+                    ascii_metric(&BOLD_LEFT, ch, style.font_size)
                 } else {
                     ascii_metric(&SANS_LEFT, ch, style.font_size)
                 };
@@ -939,11 +976,46 @@ fn visual_lines(line: &str, style: &Appearance, width: f32, top: bool) -> Vec<St
     lines
 }
 
+// Keep rendering and re-filling on the same proportional line breaks.
+// Field text has already passed WinAnsi validation. Always take one glyph
+// when even the first one exceeds the available measure.
+fn wrap_proportional(line: &str, style: &Appearance, width: f32) -> Vec<String> {
+    let bytes = WIN_ANSI.string_to_bytes(&line.replace('\u{a0}', " "));
+    let mut lines = Vec::new();
+    let mut start = 0;
+    while start < bytes.len() {
+        let mut x = 0.;
+        let mut end = start;
+        let mut last = None;
+        while end < bytes.len() {
+            if bytes[end] == b' ' && end > start {
+                last = Some(end);
+            }
+            x += sans_step(style, &bytes, end, bytes[end]);
+            if x > width + 0.001 && end > start {
+                end = last.unwrap_or(end);
+                break;
+            }
+            end += 1;
+        }
+        lines.push(WIN_ANSI.bytes_to_string(&bytes[start..end]).unwrap_or_default());
+        start = end;
+        while bytes.get(start) == Some(&b' ') {
+            start += 1;
+        }
+    }
+    if lines.is_empty() {
+        lines.push(String::new());
+    }
+    lines
+}
+
 // Clip and draw at the same origins, including kerning before the last visible glyph.
 fn sans_step(style: &Appearance, bytes: &[u8], i: usize, byte: u8) -> f32 {
     let size = (style.font_size * 64. / 0.75).floor() * 0.75 / 64.;
     let kern = bytes.get(i + 1).map_or(0, |next| sans_kerning(byte, *next));
-    let units = f32::from(SANS_ADVANCE[usize::from(byte)]) + f32::from(kern);
+    let advances = if style.font == FieldFont::Bold { &BOLD_ADVANCE } else { &SANS_ADVANCE };
+    let units = f32::from(advances[usize::from(byte)]) + f32::from(kern);
     units * size / 2048. + style.tracking
 }
 
@@ -962,7 +1034,7 @@ fn draw_text(operations: &mut Vec<Operation>, value: &str, y: f32, style: &Appea
     ));
     let bytes = WIN_ANSI.string_to_bytes(&value.replace('\u{a0}', " "));
     if (style.tracking != 0. || style.padding_right.is_some())
-        && style.font == FieldFont::Helvetica
+        && style.font != FieldFont::Courier
         && !bytes.is_empty()
     {
         // Explicit origins keep kerning and fractional tracking identical
@@ -1023,6 +1095,7 @@ pub(crate) fn refresh_appearance(
     };
     let field_font = match name {
         "/Helvetica" => FieldFont::Helvetica,
+        "/Helvetica-Bold" => FieldFont::Bold,
         "/Courier" => FieldFont::Courier,
         _ => return Err(unsupported),
     };
@@ -1032,6 +1105,7 @@ pub(crate) fn refresh_appearance(
         .map_err(|_| unsupported)?;
     let faces: &[&[u8]] = match field_font {
         FieldFont::Helvetica => &[b"Helvetica", b"LiberationSans"],
+        FieldFont::Bold => &[b"Helvetica-Bold", b"LiberationSans-Bold"],
         FieldFont::Courier => &[b"Courier", b"LiberationMono"],
     };
     if !font.get(b"BaseFont").and_then(Object::as_name).is_ok_and(|name| faces.contains(&name))
@@ -1213,23 +1287,27 @@ mod tests {
     fn sans_clip_advances_match_the_bundled_face() {
         use crate::fonts::{Family, fonts};
         let fonts = fonts();
-        let face = fonts.face(fonts.resolve(Family::HELVETICA, 400., false).0);
-        let advances: [u16; 256] = std::array::from_fn(|byte| {
-            WIN_ANSI
-                .bytes_to_string(&[byte as u8])
-                .ok()
-                .and_then(|text| text.chars().next())
-                .map_or(0, |ch| face.character_width(ch, 2048.) as u16)
-        });
-        assert_eq!(advances, SANS_ADVANCE);
-        assert_eq!(
-            SANS_LEFT,
-            std::array::from_fn(|index| {
-                face.glyph((index as u8 + 32) as char)
-                    .and_then(|id| face.ink_bounds(id, 2048.))
-                    .map_or(0, |b| b[0] as i16)
-            })
-        );
+        for (weight, widths, left) in
+            [(400., SANS_ADVANCE, SANS_LEFT), (700., BOLD_ADVANCE, BOLD_LEFT)]
+        {
+            let face = fonts.face(fonts.resolve(Family::HELVETICA, weight, false).0);
+            let advances: [u16; 256] = std::array::from_fn(|byte| {
+                WIN_ANSI
+                    .bytes_to_string(&[byte as u8])
+                    .ok()
+                    .and_then(|text| text.chars().next())
+                    .map_or(0, |ch| face.character_width(ch, 2048.) as u16)
+            });
+            assert_eq!(advances, widths);
+            assert_eq!(
+                left,
+                std::array::from_fn(|index| {
+                    face.glyph((index as u8 + 32) as char)
+                        .and_then(|id| face.ink_bounds(id, 2048.))
+                        .map_or(0, |b| b[0] as i16)
+                })
+            );
+        }
     }
 
     #[test]
