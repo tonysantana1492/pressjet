@@ -3855,6 +3855,12 @@ impl<'a> Context<'a> {
         {
             field["$textareaBaseline"] = json!(true);
         }
+        if !self.smart_pagination
+            && matches!(self.control_kind(index), Some("radio" | "checkbox" | "dropdown"))
+            && matches!(self.style_of(index).get("vertical-align"), None | Some("baseline"))
+        {
+            field["$controlBaseline"] = json!(self.control_kind(index));
+        }
         Some(field)
     }
 
@@ -4336,6 +4342,38 @@ impl<'a> Context<'a> {
                                 reserve_strut(&mut image, &self.computed[parent]);
                             }
                         }
+                        if let Some(kind) =
+                            image.as_object_mut().and_then(|v| v.shift_remove("$controlBaseline"))
+                            && !has_text
+                        {
+                            let parent_style = &self.computed[parent];
+                            let line = line_height(parent_style);
+                            let style = &image["properties"]["style"];
+                            let points = |key: &str| {
+                                style.get(key).and_then(Value::as_f64).unwrap_or_default() as f32
+                            };
+                            if kind == "dropdown" {
+                                let missing = line
+                                    - points("height")
+                                    - points("marginTop")
+                                    - points("marginBottom");
+                                if missing > 0. && points("height") > 0. {
+                                    add_margin(&mut image, "marginTop", missing);
+                                }
+                            } else {
+                                // The checkbox bottom edge is on the baseline. The
+                                // parent text descent and the bottom margin overlap.
+                                let size = parent_style.font_size / 0.75;
+                                let ascent = (size * 0.905).round();
+                                let descent = (size * 0.212).round();
+                                let above =
+                                    ascent + ((line / 0.75 - ascent - descent) * 0.5).floor();
+                                let missing = line - above * 0.75 - points("marginBottom");
+                                if missing > 0. {
+                                    add_margin(&mut image, "marginBottom", missing);
+                                }
+                            }
+                        }
                         let ends_with_space = ends_with_space(&text);
                         let before = pieces.len();
                         self.flush(parent, &mut text, &mut pieces);
@@ -4421,6 +4459,7 @@ impl<'a> Context<'a> {
                     let count = pieces.len();
                     for piece in pieces.iter_mut().take(count - 1) {
                         if piece["type"] == "text"
+                            && piece["properties"]["style"].get("maxLines").is_none()
                             && piece["properties"]["style"]["width"].is_number()
                             && let Some(Value::String(text)) =
                                 piece["children"].as_array_mut().and_then(|c| c.last_mut())
@@ -5070,7 +5109,7 @@ impl<'a> Context<'a> {
         let mut style = box_style(computed, self.root_size, None);
         // A pure translation preserves an axis-aligned widget. Resolve it
         // as a relative offset so both the appearance and hit box move.
-        if !self.static_forms
+        if (!self.static_forms || !self.smart_pagination)
             && !["left", "right", "top", "bottom", "position"]
                 .iter()
                 .any(|key| style.contains_key(*key))
@@ -5081,6 +5120,10 @@ impl<'a> Context<'a> {
             style.shift_remove("transformOrigin");
             style.insert("left".into(), json!(round(x)));
             style.insert("top".into(), json!(round(y)));
+        }
+        if !self.smart_pagination && matches!(kind, "checkbox" | "radio") {
+            // Native checkboxes and radio buttons ignore padding.
+            style.retain(|key, _| !key.starts_with("padding"));
         }
         // Chromium's sizes, in CSS pixels, for its default control fonts (Arial's and DejaVu Sans
         // Mono's metrics at 13.33 px, whose average glyph is 8 px wide): a text input is `size`
@@ -5568,7 +5611,15 @@ impl<'a> Context<'a> {
         if !self.smart_pagination && kind == "dropdown" {
             if let Some(look) = look.as_mut() {
                 // Four pixels to the label plus the native arrow and border.
-                look["paddingRight"] = json!(12.75);
+                let left = style.get("paddingLeft").and_then(Value::as_f64).unwrap_or_default();
+                let right = style.get("paddingRight").and_then(Value::as_f64).unwrap_or_default();
+                let top = style.get("paddingTop").and_then(Value::as_f64).unwrap_or_default();
+                look["paddingRight"] = json!((12.75 + right).min(50.));
+                look["paddingLeft"] = json!((3.75 + left).min(50.));
+                if self.static_forms {
+                    style.insert("paddingLeft".into(), json!(left + 3.));
+                    style.insert("paddingTop".into(), json!(top + 0.75));
+                }
             }
             if self.static_forms {
                 style.entry("paddingRight").or_insert(json!(12.));

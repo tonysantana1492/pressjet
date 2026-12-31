@@ -71,19 +71,32 @@ def exercise(test):
                 distance, marker = compare(test, reference, pdf)
                 # Keep the precise result in CI even for sub-point drift.
                 print("print-edge", name, mode, len(reference), distance, marker)
-                if family in (
-                    "inline",
-                    "wrap",
-                    "columns",
-                    "anchor",
-                    "multicol",
-                    "strut",
-                    "cliparea",
-                    "colspan",
-                    "spacing",
-                    "hyphens",
+                # Bound the baseline and track regressions independently
+                # of the coarser one-point page geometry check.
+                limit = {
+                    "colspan": 0.125,
+                    "strut": 0.375,
+                    "cliparea": 0.5,
+                    "spacing": 0.5,
+                    "inline": 0.5,
+                    "wrap": 0.5,
+                    "hyphens": 0.25,
+                    "columns": 0.25,
+                    "anchor": 0.125,
+                    "position": 0.125,
+                    "multicol": 0.5,
+                    "edgearea": 0.5,
+                    "subpixel": 0.75,
+                    "mixedarea": 1.5,
+                    "breaks": 0.125,
+                    "ledger": 0.25,
+                }.get(family)
+                if family in ("widget", "hidden") and (
+                    "<select" in html or 'type="checkbox"' in html or 'type="radio"' in html
                 ):
-                    test.assertLessEqual(distance, 1, marker)
+                    limit = 3 if mode == "fillable" and "<select" in html else 0.125
+                if limit is not None:
+                    test.assertLessEqual(distance, limit, marker)
                 if family in ("wrap", "coupons") or (family == "strut" and len(reference) == 1):
                     smart = json.dumps(
                         {"version": 1, "html": html, "forms": mode, "pagination": "smart"}

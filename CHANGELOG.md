@@ -40,9 +40,9 @@ All notable changes are listed here. The format follows
   page when a forced break occurs inside the flow.
 - Follow RTL direction for flex rows, grids and newspaper columns. Respect
   print clipping, translated field rectangles and select padding.
-- In Chromium pagination, use manual break opportunities for HTML text as
-  in headless Linux Chrome without a hyphenation dictionary. Smart pagination
-  retains dictionary breaks. Preserve soft hyphens in the printed text layer.
+- In Chromium pagination, use manual breaks for ragged HTML text as
+  in headless Linux Chrome without a hyphenation dictionary. Justified text and
+  smart pagination retain dictionary breaks. Preserve soft hyphens in the printed text layer.
 
 - PDF font descriptors now use the face's selected ascent and descent for
   text selection and reading order. HTML sizes automatic table cells in CSS

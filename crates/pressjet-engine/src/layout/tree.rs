@@ -1104,7 +1104,14 @@ impl Node {
             Some(page.map_or((x, right), |(l, r)| (x.max(l), right.min(r))))
         } else if self.style.chromium_pagination
             && ((self.style.pixel_metrics
-                && page.is_some_and(|(l, r)| x < l || x + super::engine::text_width(self) > r))
+                && !self.is_fixed()
+                && self.page_number_text.is_none()
+                && page.is_some_and(|(l, r)| {
+                    // Layout units and PDF coordinates round independently.
+                    // Avoid cutting the edge of a glyph on a flush line.
+                    let unit = super::engine::LAYOUT_UNIT;
+                    x < l - unit || x + super::engine::text_width(self) > r + unit
+                }))
                 || self.style.no_wrap == Some(true)
                 || self.text.as_ref().is_some_and(|t| t.spans().iter().any(|span| span.no_wrap)))
             && !self.page_margin
@@ -1656,9 +1663,11 @@ pub(super) fn span(
         lang: lang.cloned(),
         // Match Linux headless Chromium without automatic dictionaries.
         // Keep the language metadata for generated text and footnotes.
-        // Smart pagination and explicit dictionary overrides still hyphenate.
+        // Keep dictionary breaks for justified copy (the dictionary-enabled
+        // print profile), smart pagination, and explicit dictionary overrides.
         hyphens: if style.pixel_metrics
             && style.chromium_pagination
+            && style.text_align != Some(TextAlign::Justify)
             && hyphenation.as_ref().is_some_and(|h| h.exceptions.is_empty())
         {
             Hyphens::Manual

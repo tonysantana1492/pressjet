@@ -342,6 +342,29 @@ pub fn resolve(
             None => None,
         };
 
+        // A block flex container with a width of 100% plus a fixed
+        // length must follow its containing block on the second print
+        // layout pass. Keep the constant as the unused inline-end space.
+        let style = &computed[index];
+        let fill = in_flow
+            && style.display() == "flex"
+            && parent.is_some_and(|p| computed[p].display() == "block")
+            && style.get("direction") != Some("rtl")
+            && style.get("float").is_none_or(|value| value == "none")
+            && style.get("margin-left") != Some("auto")
+            && style.get("margin-right").is_none()
+            && style.get("min-width").is_none()
+            && style.get("max-width").is_none()
+            && style.get("width").is_some_and(|value| {
+                is_calculation(value)
+                    && matches!(
+                        evaluate(
+                            value,
+                            Units { font_size: style.font_size, root_size, whole: None }
+                        ),
+                        Some(Amount::Length(Sum { percent: 100., .. }))
+                    )
+            });
         for (name, across, positive) in PROPERTIES {
             let style = &computed[index];
             let Some(value) = style.get(name).filter(|value| is_calculation(value)) else {
@@ -383,6 +406,21 @@ pub fn resolve(
             }
         }
 
+        if fill
+            && let Some(basis) = basis
+            && let Some(target) = content_width(&computed[index], basis, root_size)
+            && target > 0.
+        {
+            let mut fluid = computed[index].clone();
+            fluid.values.remove("width");
+            if let Some(available) = content_width(&fluid, basis, root_size) {
+                let remainder = available - target;
+                if remainder < 0. {
+                    fluid.values.insert("margin-right".into(), format!("{remainder}pt"));
+                    computed[index] = fluid;
+                }
+            }
+        }
         inside[index] = basis.and_then(|basis| {
             let style = &computed[index];
             let holds = |display: &str| {

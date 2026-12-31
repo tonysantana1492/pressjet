@@ -50,7 +50,9 @@ a break and only in words of 5 letters or more; words with digits or author soft
 whole. For `en` and `en-US`, the TeX Users Group's US English exception list takes
 precedence over generic patterns. A document's `hyphenationExceptions` override both.
 With smart pagination, HTML maps a printed automatic hyphen to U+2010 for text extraction.
-The Chromium print profile matches Linux headless Chrome without platform dictionaries.
+For ragged HTML text the Chromium profile follows Linux headless Chrome without
+platform dictionaries. Justified paragraphs and explicit dictionary overrides
+retain automatic breaks when requested, as on dictionary-enabled Chromium.
 It keeps authored U+00AD characters in extracted text and adds U+2010 at a selected break.
 Use smart pagination for automatic dictionary breaks. Explicit newlines are
 respected. Trailing spaces do not contribute to the line width, an overlong token can break at a
