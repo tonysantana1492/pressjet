@@ -1042,6 +1042,9 @@ fn paint_text(surface: &mut Surface, node: &Node, bounds: Bounds, tags: &mut Tag
             let mono = (clip_line || clip_rows) && fonts.family_name(face.family) == "Courier";
             let mut run_start = pen;
             let slice = &glyphs[start..end];
+            // A discretionary hyphen has its own run. Only a selected
+            // automatic break contributes U+2010 to the PDF text.
+            let visible_hyphen = slice[0].automatic_hyphen;
             // The last run of the last line kept stands for the text left out as well. When it
             // is the ellipsis, its glyphs index the ellipsis text and it stands for that alone.
             let last_kept = line.clamped && Some(logical_slot) == last_slot;
@@ -1146,7 +1149,11 @@ fn paint_text(surface: &mut Surface, node: &Node, bounds: Bounds, tags: &mut Tag
                     if glyph.control { 0. } else { (offset + skipped) / span.size },
                     glyph.y_offset / span.size,
                     0.0,
-                    glyph.start as usize..glyph.end as usize,
+                    if visible_hyphen {
+                        0.."‐".len()
+                    } else {
+                        glyph.start as usize..glyph.end as usize
+                    },
                     None,
                 ));
             };
@@ -1251,7 +1258,7 @@ fn paint_text(surface: &mut Surface, node: &Node, bounds: Bounds, tags: &mut Tag
                 Point::from_xy(run_start, baseline),
                 &drawn,
                 face.font.clone(),
-                ellipsis.unwrap_or(&shaped.text),
+                if visible_hyphen { "‐" } else { ellipsis.unwrap_or(&shaped.text) },
                 span.size,
                 false,
             );

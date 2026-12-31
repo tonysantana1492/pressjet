@@ -2,22 +2,26 @@
   "poppler": "25.03.0",
   "fixtures": {
     "spec-invoice": {
-      "baseline": "7ed026a",
-      "pdf": "f26e5bc5a6445c62bd320232faad5b16c757db5c94a6050314e3d3a7a0f18fd6"
+      "baseline": "33c5b738d578fcc52d721287d0044ecf5e4c38b5",
+      "pdf": "48c9a107459ee9683df338180c054df598d431120782b4e39bb32b020d57d2db",
+      "baseline_pdf": "48c9a107459ee9683df338180c054df598d431120782b4e39bb32b020d57d2db",
+      "reason": "Use the selected OpenType ascent/descent for PDF text bounds. Identical page rasters at 144 dpi."
     },
     "spec-lease": {
       "baseline": "7ed026a",
       "pdf": "c1c96cac1122088e0ca17209bd988f2f0eb1946a912132ef481b3d65b0b2f882"
     },
     "spec-verified": {
-      "baseline": "7ed026a",
-      "pdf": "4afafc86ebd276ff3b4e62890769d3cce975b5648ba77f8d2cb18c474e46c29d"
+      "baseline": "33c5b738d578fcc52d721287d0044ecf5e4c38b5",
+      "pdf": "e6a20d58aed8a5fce11666d95e5e1f1b641963fd56ffc4d8bdd310254d54d452",
+      "baseline_pdf": "e6a20d58aed8a5fce11666d95e5e1f1b641963fd56ffc4d8bdd310254d54d452",
+      "reason": "Use the selected OpenType ascent/descent for PDF text bounds. Identical page rasters at 144 dpi."
     },
     "spec-defects": {
-      "baseline": "4659fc9",
-      "pdf": "2bda3e1daa00c3853ea99eb02f275529c291cbf82ef664b1a4f9703025eabc1c",
-      "baseline_pdf": "2bda3e1daa00c3853ea99eb02f275529c291cbf82ef664b1a4f9703025eabc1c",
-      "reason": "defects fixture gains hyphens_without_language and loose_line samples"
+      "baseline": "33c5b738d578fcc52d721287d0044ecf5e4c38b5",
+      "pdf": "2d64f1e6fe29b6aa9159b53077618e62bfd2521ac367bf3f666541e3796d6178",
+      "baseline_pdf": "2d64f1e6fe29b6aa9159b53077618e62bfd2521ac367bf3f666541e3796d6178",
+      "reason": "Use the selected OpenType ascent/descent for PDF text bounds. Identical page rasters at 144 dpi."
     },
     "invoice-1": {
       "baseline": "7ed026a",
@@ -40,8 +44,10 @@
       "pdf": "73f2637f858f1971e5a2a1962fb8c04f34329c0892b1f7ed04b097c43146f7c8"
     },
     "invoice-template": {
-      "baseline": "7ed026a",
-      "pdf": "96e4d30b47e54b269a0d540f7214011d356bd3c4dfb564666947d9666ad6183f"
+      "baseline": "33c5b738d578fcc52d721287d0044ecf5e4c38b5",
+      "pdf": "785ba2d404069134094be0f79ebe36f16d35d3042e7f3fe50889e73db5efc4b4",
+      "baseline_pdf": "785ba2d404069134094be0f79ebe36f16d35d3042e7f3fe50889e73db5efc4b4",
+      "reason": "Use the selected OpenType ascent/descent for PDF text bounds. Identical page rasters at 144 dpi."
     },
     "notice": {
       "baseline": "da69296",
@@ -58,25 +64,25 @@
       "tree": "013aca9cd01e9edfb960a1d4114b7855d5019faebff54493aedfecffddd679a7"
     },
     "lease10": {
-      "baseline": "da69296",
-      "pdf": "22971f58d36339832be24011ec16e97b6770267a56f529ce0db08129f88ddcde",
-      "baseline_pdf": "22971f58d36339832be24011ec16e97b6770267a56f529ce0db08129f88ddcde",
-      "reason": "Margins collapse through a parent's edge, and the page corner, borders and half leading sit on whole CSS pixels, as in Chromium",
-      "tree": "12a09df1f3949cff6ff0e33c572456f7ab36789ef9e4b95c759b7a827087be5e"
+      "baseline": "33c5b738d578fcc52d721287d0044ecf5e4c38b5",
+      "pdf": "92fd0987ba218f7dc2ee6a4c15d805e38041b90d9cfbea05d2da880dcb086a42",
+      "baseline_pdf": "92fd0987ba218f7dc2ee6a4c15d805e38041b90d9cfbea05d2da880dcb086a42",
+      "reason": "Exclude the fixed external border from proportional column weights. Text and page counts match Chromium with closer word bounds.",
+      "tree": "cdf7dfdf391ca75401cf7b507e817f440a4f4a5d65847e2fa0beaa3304c3ad17"
     },
     "lease20": {
-      "baseline": "da69296",
-      "pdf": "f70b357523c77fbe5272f7f11b36193504f79554681549e131bbd5f0d217d3a1",
-      "baseline_pdf": "f70b357523c77fbe5272f7f11b36193504f79554681549e131bbd5f0d217d3a1",
-      "reason": "Margins collapse through a parent's edge, and the page corner, borders and half leading sit on whole CSS pixels, as in Chromium",
-      "tree": "fab46a54143493398a4aec1e658f8c4b740352690839b02b2372aa9fd3dfe425"
+      "baseline": "33c5b738d578fcc52d721287d0044ecf5e4c38b5",
+      "pdf": "61c229f2066f2534f96afccbde05b6c055100a6b072ac628817cc9186943f11d",
+      "baseline_pdf": "61c229f2066f2534f96afccbde05b6c055100a6b072ac628817cc9186943f11d",
+      "reason": "Exclude the fixed external border from proportional column weights. Text and page counts match Chromium with closer word bounds.",
+      "tree": "42642b0ba784ca742faab0d502b9e45c124bfcb5b30a6a685fc29e596989786a"
     },
     "lease50": {
-      "baseline": "da69296",
-      "pdf": "05dc18212f7537332b9ac254c33c830996f4c0a85dd1552222050a60e2c18ad8",
-      "baseline_pdf": "05dc18212f7537332b9ac254c33c830996f4c0a85dd1552222050a60e2c18ad8",
-      "reason": "Margins collapse through a parent's edge, and the page corner, borders and half leading sit on whole CSS pixels, as in Chromium",
-      "tree": "fb44021abfa43e0e4faf7e2ed2f26f31d407529ba27f7b878ede7c6b08e58510"
+      "baseline": "33c5b738d578fcc52d721287d0044ecf5e4c38b5",
+      "pdf": "88dee0d270ab7e08d5aab816e56ab7fb496bdfc2ce75ff0b15c42a18fd7269d5",
+      "baseline_pdf": "88dee0d270ab7e08d5aab816e56ab7fb496bdfc2ce75ff0b15c42a18fd7269d5",
+      "reason": "Exclude the fixed external border from proportional column weights. Text and page counts match Chromium with closer word bounds.",
+      "tree": "ad485ea1468c1181f8da9e5bbbb5c296ee1b98a30676a95edbb0d0d9ef4dce35"
     },
     "table-80-rows": {
       "baseline": "da69296",
@@ -93,25 +99,25 @@
       "tree": "4d9c6a2cea8a6653baaefb4cd0dd6da989f7a00013fd92efdfa143572b40733d"
     },
     "statement": {
-      "baseline": "da69296",
-      "pdf": "283eefc8bed3c6a6763e7ab98566ef5b2c86f0aa1500a8221c2e2620f7fe94ef",
-      "baseline_pdf": "283eefc8bed3c6a6763e7ab98566ef5b2c86f0aa1500a8221c2e2620f7fe94ef",
-      "reason": "Margins collapse through a parent's edge, and the page corner, borders and half leading sit on whole CSS pixels, as in Chromium",
-      "tree": "ec71692a48eff1052b83f361ed97c7262f2009fbf25543d92d7e386b72a46a3f"
+      "baseline": "33c5b738d578fcc52d721287d0044ecf5e4c38b5",
+      "pdf": "6f95c5541bac8b9825faf7cfffe8d7a5150abed04fd311bb19e33520b600a2fc",
+      "baseline_pdf": "6f95c5541bac8b9825faf7cfffe8d7a5150abed04fd311bb19e33520b600a2fc",
+      "reason": "Use the selected OpenType ascent/descent for PDF text bounds. Identical page rasters at 144 dpi.",
+      "tree": "3556ad522deb3f405127e7a0c9b73a41d336d0a07deb1ae43b337be89f6f339d"
     },
     "intake": {
-      "baseline": "26ed6926bd7b6114c19598ad7c0c6f208841098d",
-      "pdf": "46e2c4f18b9a135925962999e957836b66b55a6ccf3c50d602d02cc9a9e57251",
-      "baseline_pdf": "46e2c4f18b9a135925962999e957836b66b55a6ccf3c50d602d02cc9a9e57251",
-      "reason": "Exclude the scrollbar from printed list boxes. Maximum word offset falls from 11.015 to 5.133 pt.",
+      "baseline": "33c5b738d578fcc52d721287d0044ecf5e4c38b5",
+      "pdf": "b47a136a5ea488e5a293b5c6147eb955ede0a33133157ae80798ed9f22380176",
+      "baseline_pdf": "b47a136a5ea488e5a293b5c6147eb955ede0a33133157ae80798ed9f22380176",
+      "reason": "Use the selected OpenType ascent/descent for PDF text bounds. Identical page rasters at 144 dpi.",
       "tree": "391916b648d8db95880d429daae90a043b2cea896822c7a4cf71c5571bfc7827"
     },
     "simple-invoice": {
-      "baseline": "0bcd755",
-      "pdf": "065369e0d8aacd755466fa2d49d1e0ec71d98e2e08877e8a6cb380de6f79c138",
-      "baseline_pdf": "065369e0d8aacd755466fa2d49d1e0ec71d98e2e08877e8a6cb380de6f79c138",
-      "reason": "Default page margin is Chromium's 28 pt instead of 28.8 pt; tolerant distance 0.71% to 0.25%",
-      "tree": "b0118680519236465d310e4b531aafeedb395cebdb19035d3fecf474a038fb10"
+      "baseline": "33c5b738d578fcc52d721287d0044ecf5e4c38b5",
+      "pdf": "93b1dda90d87c0ab3d070ee9415e9687f2b05ed19473f06e0161ec06726be644",
+      "baseline_pdf": "93b1dda90d87c0ab3d070ee9415e9687f2b05ed19473f06e0161ec06726be644",
+      "reason": "Use the selected OpenType ascent/descent for PDF text bounds. Identical page rasters at 144 dpi.",
+      "tree": "ff0879076b774633fd5dfd58e42079a38789f563cc08b1bddef01c03901353c7"
     },
     "table-auto-widths": {
       "baseline": "26ed6926bd7b6114c19598ad7c0c6f208841098d",
@@ -121,11 +127,11 @@
       "tree": "022729ca30b4eacb267a176b117ed75b67f01ae29bbfbed505d608c82101e1e5"
     },
     "table-rowspan": {
-      "baseline": "da69296",
-      "pdf": "9a032bfe92102961780e9d601b458509cfc963c38d3079d62557037931fa5298",
-      "baseline_pdf": "9a032bfe92102961780e9d601b458509cfc963c38d3079d62557037931fa5298",
-      "reason": "Margins collapse through a parent's edge, and the page corner, borders and half leading sit on whole CSS pixels, as in Chromium",
-      "tree": "fb36abe4fca6ac40eff9010d13ea6032673e08bbd054b2682264c645a7c6a448"
+      "baseline": "33c5b738d578fcc52d721287d0044ecf5e4c38b5",
+      "pdf": "4acf0b20a02e103061552707aea363cf0c73c648b8601b49514ee484f115920e",
+      "baseline_pdf": "4acf0b20a02e103061552707aea363cf0c73c648b8601b49514ee484f115920e",
+      "reason": "Use the selected OpenType ascent/descent for PDF text bounds. Identical page rasters at 144 dpi. Default reading order now matches Chromium.",
+      "tree": "91e97315c3db2b3652b43fb97a95f7ce14394bfce5f604654eec37e9180515b1"
     },
     "table-page-break": {
       "baseline": "da69296",
@@ -135,10 +141,10 @@
       "tree": "c4f1dae40fd9f0c9b40c6d57e755c6ab32889633a73194c412179e0ec5991999"
     },
     "mixed-font-baseline": {
-      "baseline": "26ed6926bd7b6114c19598ad7c0c6f208841098d",
-      "pdf": "dda1ebcbc27e40ab45fa39eb6a87f589f22b892e0f5f1102be5d2da593f0f791",
-      "baseline_pdf": "dda1ebcbc27e40ab45fa39eb6a87f589f22b892e0f5f1102be5d2da593f0f791",
-      "reason": "Align top and bottom runs to their line box. Maximum word offset falls from 7.074 to 4.746 pt.",
+      "baseline": "33c5b738d578fcc52d721287d0044ecf5e4c38b5",
+      "pdf": "b9f392fefe6a21f3384546c78acd21eff92271cfeee1ab0d9c9cf4bcc30046cf",
+      "baseline_pdf": "b9f392fefe6a21f3384546c78acd21eff92271cfeee1ab0d9c9cf4bcc30046cf",
+      "reason": "Use the selected OpenType ascent/descent for PDF text bounds. Identical page rasters at 144 dpi.",
       "tree": "a04a203b8fefb8051b161599c1d350d3922377632f3211a0a5785f678477238d"
     },
     "inline-image": {
@@ -156,18 +162,18 @@
       "tree": "c653239a89e64e369b8c248c2fe1c69bd6c8734103c046c656b0e8516c251bed"
     },
     "floats": {
-      "baseline": "da69296",
-      "pdf": "18486b50318de253feb6f2835f40cd09f1e59d7fb3acd0ec843ded4e9030e315",
-      "baseline_pdf": "18486b50318de253feb6f2835f40cd09f1e59d7fb3acd0ec843ded4e9030e315",
-      "reason": "Margins collapse through a parent's edge, and the page corner, borders and half leading sit on whole CSS pixels, as in Chromium",
-      "tree": "d6d7284c30b183ed522009ac0b236527ff18689d2d6c909f5d73edcd809f0135"
+      "baseline": "33c5b738d578fcc52d721287d0044ecf5e4c38b5",
+      "pdf": "352c95cdf5ee7318bedfe039e5e68189c7df1b9035859980f8f52687efa73f67",
+      "baseline_pdf": "352c95cdf5ee7318bedfe039e5e68189c7df1b9035859980f8f52687efa73f67",
+      "reason": "Use the selected OpenType ascent/descent for PDF text bounds. Identical page rasters at 144 dpi.",
+      "tree": "3e4df8a0cf0ca3d2d9bf1f000f53ef669012c7d3747a6dd390a374d75aeb4cd2"
     },
     "margin-boxes": {
-      "baseline": "da69296",
-      "pdf": "118d8870e61c2b7e48ac15b349d2b1a79a8a47df782962a8bf2b4f5f598b1931",
-      "baseline_pdf": "118d8870e61c2b7e48ac15b349d2b1a79a8a47df782962a8bf2b4f5f598b1931",
-      "reason": "Margins collapse through a parent's edge, and the page corner, borders and half leading sit on whole CSS pixels, as in Chromium",
-      "tree": "013f8833838c1ea5875b0080042475a2c5c73f4fc9b143a0fc62caf52995b806"
+      "baseline": "33c5b738d578fcc52d721287d0044ecf5e4c38b5",
+      "pdf": "789c241757b5ef72d438bde52ee5d2c40a3d00a25cb671d9c2e0838a59dc3280",
+      "baseline_pdf": "789c241757b5ef72d438bde52ee5d2c40a3d00a25cb671d9c2e0838a59dc3280",
+      "reason": "Use the selected OpenType ascent/descent for PDF text bounds. Identical page rasters at 144 dpi.",
+      "tree": "8e2d2e8eed0ac0d617d7f0e072ce5ea561bd6cee4d608111243c22eee3711a95"
     },
     "lists-nested": {
       "baseline": "79899f00c65dec8d37b45a10c4a0f15f037be68d",
@@ -177,25 +183,25 @@
       "tree": "6871d687a3e43b5e947bd9c207ab4e0066b684fd17515a7c4fad38bd09d06ee8"
     },
     "justify-hyphenate": {
-      "baseline": "26ed6926bd7b6114c19598ad7c0c6f208841098d",
-      "pdf": "03cf41beb87e322266b4b16c8180ac79f65d9ee8ca886e17a0e71a33018995d1",
-      "baseline_pdf": "03cf41beb87e322266b4b16c8180ac79f65d9ee8ca886e17a0e71a33018995d1",
-      "reason": "Honor the last line alignment. Worst page word mean falls from 7.072 to 2.674 pt.",
+      "baseline": "33c5b738d578fcc52d721287d0044ecf5e4c38b5",
+      "pdf": "fcae9e0e721e4b9d9187bdd1146dd51fbeb20a39d14500365b3ba58d0ec08b7b",
+      "baseline_pdf": "fcae9e0e721e4b9d9187bdd1146dd51fbeb20a39d14500365b3ba58d0ec08b7b",
+      "reason": "Map selected automatic breaks to U+2010, apply US TeX exceptions and correct font bounds. Exact plain text and lower raster difference against Chromium.",
       "tree": "85f307e3015f32b9a8c8672d5217448a75e7e0b051c6264685b6a2b7e77611b1"
     },
     "rtl-arabic-hebrew": {
-      "baseline": "79899f00c65dec8d37b45a10c4a0f15f037be68d",
-      "pdf": "099f4e961c28ca6fb166fab3f00531e5824a898198742c321f2e658ca11e6a96",
-      "baseline_pdf": "099f4e961c28ca6fb166fab3f00531e5824a898198742c321f2e658ca11e6a96",
-      "reason": "RTL tables place the first cell on the right and terminal punctuation follows the paragraph base direction. Verified physical words and amount position against Chromium.",
+      "baseline": "33c5b738d578fcc52d721287d0044ecf5e4c38b5",
+      "pdf": "a38ac30d0d6d1aacb8126ac161fc578d1b9658bf00510e57a260f3af30fff72a",
+      "baseline_pdf": "a38ac30d0d6d1aacb8126ac161fc578d1b9658bf00510e57a260f3af30fff72a",
+      "reason": "Use the selected OpenType ascent/descent for PDF text bounds. Identical page rasters at 144 dpi.",
       "tree": "604ab7e575932507a3e4305020ef3f5f2253ecf3de377d44c32fa784e33fdada"
     },
     "borders-radius-backgrounds": {
-      "baseline": "a2e1d41",
-      "pdf": "bedaa98070b09634b4a9f158a354b65818eb64c52652e6e72a715eae9e15011b",
-      "baseline_pdf": "bedaa98070b09634b4a9f158a354b65818eb64c52652e6e72a715eae9e15011b",
-      "reason": "Lines and tables laid out closer to Chromium; tolerant distance 1.61% to 1.16%, mean word offset 1.98 pt to 0.18 pt",
-      "tree": "e2286c590d5ba75ffd41fd78d8bb05b6cd2154afad082c8365fc61428f35db69"
+      "baseline": "33c5b738d578fcc52d721287d0044ecf5e4c38b5",
+      "pdf": "bbd5c10a7334a7b8ab2a2638df6044e61fb8f1375457a46070ee3f045580ba08",
+      "baseline_pdf": "bbd5c10a7334a7b8ab2a2638df6044e61fb8f1375457a46070ee3f045580ba08",
+      "reason": "Use the bundled font space advance between inline boxes. Reading order and all word bounds now match Chromium within 0.5 pt.",
+      "tree": "356d887f70ff69b8a504e020a85faea97cb53346527b2d7bb55b4ca53c047219"
     },
     "gradient-card": {
       "baseline": "da69296",
@@ -212,88 +218,88 @@
       "tree": "3569068c4fc0352875b28c731cbcdf9bf9e688d4333082a253cfb37ca9f2e515"
     },
     "line-height-normal": {
-      "baseline": "f3cd20d",
-      "pdf": "5757dc99d5d583192b790b0bb46e9d9b8dce2a60fb9b173827d8cf47c813ec99",
-      "baseline_pdf": "5757dc99d5d583192b790b0bb46e9d9b8dce2a60fb9b173827d8cf47c813ec99",
-      "reason": "DejaVu Sans resolves to the bundled font; tolerant distance 2.36% to 1.38%",
-      "tree": "579707437a6b04990a4fc189070f505bffad034c0a99507c5f252d9a9765d89f"
+      "baseline": "33c5b738d578fcc52d721287d0044ecf5e4c38b5",
+      "pdf": "fb4edf26987b27f6bfe7a82eb03b3a52e86b4ce3865d32787a7cd0df8fa4728e",
+      "baseline_pdf": "fb4edf26987b27f6bfe7a82eb03b3a52e86b4ce3865d32787a7cd0df8fa4728e",
+      "reason": "Use the selected OpenType ascent/descent for PDF text bounds. Identical page rasters at 144 dpi.",
+      "tree": "e05fe3b98f0fa1381d230bcdc8ed12c458454aea0b0ab6877247e8a2f61cae04"
     },
     "table-quirks-font": {
-      "baseline": "da69296",
-      "pdf": "8f1df5a6caa391acdb1f1577437f948857e224a124797bb32254244f2bfe0b1c",
-      "baseline_pdf": "8f1df5a6caa391acdb1f1577437f948857e224a124797bb32254244f2bfe0b1c",
-      "reason": "Margins collapse through a parent's edge, and the page corner, borders and half leading sit on whole CSS pixels, as in Chromium",
-      "tree": "68f67171538971db9a810928c9d239552be1ba9996fa8363f7b99d0bfbe1713d"
+      "baseline": "33c5b738d578fcc52d721287d0044ecf5e4c38b5",
+      "pdf": "680802906e8dc0c8937cc2ff9be5d0e7622dd7c7e8dc8a41b67f10207653e513",
+      "baseline_pdf": "680802906e8dc0c8937cc2ff9be5d0e7622dd7c7e8dc8a41b67f10207653e513",
+      "reason": "Exclude the fixed external border from proportional column weights. Text and page counts match Chromium with closer word bounds. Use the selected OpenType ascent and descent in the embedded PDF.",
+      "tree": "ebb107b6bff1cb55454f2789516a4b43616f8841eb57d89393289c3529463e10"
     },
     "table-auto-min-max": {
-      "baseline": "f3cd20d",
-      "pdf": "bb15f15f395a131206ccf057230956379327a358f3b460fba15f904124e66e87",
-      "baseline_pdf": "bb15f15f395a131206ccf057230956379327a358f3b460fba15f904124e66e87",
-      "reason": "Automatic table as wide as its columns' content together; tolerant distance 6.01% to 2.40%",
-      "tree": "c4cfe6dc4f9e10e2d81e0a77627432036b77d9d1b9fd8b8b3e00863586c61bec"
+      "baseline": "33c5b738d578fcc52d721287d0044ecf5e4c38b5",
+      "pdf": "c735bc2d0e43ba7a9b2b36eb208074b0f01691e7174233e0db1c9d08ddd49281",
+      "baseline_pdf": "c735bc2d0e43ba7a9b2b36eb208074b0f01691e7174233e0db1c9d08ddd49281",
+      "reason": "Exclude the fixed external border from proportional column weights. Text and page counts match Chromium with closer word bounds. Use the selected OpenType ascent and descent in the embedded PDF.",
+      "tree": "e7eb17731f6462614fbb27f78cb33c45a17fa692a6ef9c6f2f50481c23a51e32"
     },
     "table-long-cells": {
-      "baseline": "f3cd20d",
-      "pdf": "5ec77d04274ab8532f584647ef4fd063d802bdf6bc04b6ea9850ec2b1162ebc2",
-      "baseline_pdf": "5ec77d04274ab8532f584647ef4fd063d802bdf6bc04b6ea9850ec2b1162ebc2",
-      "reason": "Automatic table columns no longer depend on cell padding; tolerant distance 6.08% to 4.08%",
-      "tree": "ae0a26a29a143b792db6d1ae1c35d81be8d44f4e6cd053f9b0307c3a5da9980a"
+      "baseline": "33c5b738d578fcc52d721287d0044ecf5e4c38b5",
+      "pdf": "40a90721e070e550de99e914a94d069d51d31165996d8005752b557ae642c343",
+      "baseline_pdf": "40a90721e070e550de99e914a94d069d51d31165996d8005752b557ae642c343",
+      "reason": "Use the selected OpenType ascent/descent and outward-rounded intrinsic table widths. All words match the Chromium reference within 0.5 pt.",
+      "tree": "66261efe09566c60b8049d95fffbc84e4d35da7d78ea48c33622be89ab300427"
     },
     "break-hyphen-digit": {
-      "baseline": "f3cd20d",
-      "pdf": "2605c1d49acfcbd37e90b92720fa3fa391e5453729362eb6c5618d96bff8c3fb",
-      "baseline_pdf": "2605c1d49acfcbd37e90b92720fa3fa391e5453729362eb6c5618d96bff8c3fb",
-      "reason": "White space beside an inline box takes no margin; tolerant distance 3.41% to 2.01%",
-      "tree": "0398692eba4440eea743e21421efa01a3b21db77998042240aa759e78248ee6c"
+      "baseline": "33c5b738d578fcc52d721287d0044ecf5e4c38b5",
+      "pdf": "470da31b0b5ac0d968906cd6068a8eea44df0ef8c2f9f8251c8d25e2b92266b1",
+      "baseline_pdf": "470da31b0b5ac0d968906cd6068a8eea44df0ef8c2f9f8251c8d25e2b92266b1",
+      "reason": "Use the selected OpenType ascent/descent for PDF text bounds. Identical page rasters at 144 dpi.",
+      "tree": "ca002493a3f9f941e3a6c80924f0759df09e2fdc5ef3e460b404116a231e51d9"
     },
     "grid-tracks": {
-      "baseline": "da69296",
-      "pdf": "1809a022d167b279c42833a1b420ab7dd14e8f5e7220a2b62de8575811ce8f5d",
-      "baseline_pdf": "1809a022d167b279c42833a1b420ab7dd14e8f5e7220a2b62de8575811ce8f5d",
-      "reason": "Margins collapse through a parent's edge, and the page corner, borders and half leading sit on whole CSS pixels, as in Chromium",
-      "tree": "b5737ab348e5da490b4962dfeaecdc17c3e2d3d2d67a05b3696b50a2b0e19b20"
+      "baseline": "33c5b738d578fcc52d721287d0044ecf5e4c38b5",
+      "pdf": "c2bb9fd26c50a040d4a82c14a085337748c309854283e692007cafbb6f7246f2",
+      "baseline_pdf": "c2bb9fd26c50a040d4a82c14a085337748c309854283e692007cafbb6f7246f2",
+      "reason": "Use the selected OpenType ascent/descent for PDF text bounds. Identical page rasters at 144 dpi.",
+      "tree": "5f73f959d49304f9127b2a6ea34ddc1c5adda989bc418458b01ad202204a243e"
     },
     "grid-areas": {
-      "baseline": "da69296",
-      "pdf": "27cab03b887f1c28c05dd7a211aac6ef0fd10eae1ffc4870f9ebfff8a1043b62",
-      "baseline_pdf": "27cab03b887f1c28c05dd7a211aac6ef0fd10eae1ffc4870f9ebfff8a1043b62",
-      "reason": "Margins collapse through a parent's edge, and the page corner, borders and half leading sit on whole CSS pixels, as in Chromium",
-      "tree": "e892ef9604677a7043f18f303589f38f7443e5417fa5dfe777a7ad4c65137bfb"
+      "baseline": "33c5b738d578fcc52d721287d0044ecf5e4c38b5",
+      "pdf": "6fa6eba3614732866a495e76554ff31dcb75ae54de175dfe0a1b189ef34123b1",
+      "baseline_pdf": "6fa6eba3614732866a495e76554ff31dcb75ae54de175dfe0a1b189ef34123b1",
+      "reason": "Use the selected OpenType ascent/descent for PDF text bounds. Identical page rasters at 144 dpi.",
+      "tree": "b0aa5ad982ca913fffeaae53b2ee3f449410cde47800c47a5f1ed0b68ea2457a"
     },
     "grid-page-break": {
-      "baseline": "da69296",
-      "pdf": "62c21d64e7c57a725a3a62894bc3a5b4a16a3247b19efea9a3bc2067e6a627af",
-      "baseline_pdf": "62c21d64e7c57a725a3a62894bc3a5b4a16a3247b19efea9a3bc2067e6a627af",
-      "reason": "Margins collapse through a parent's edge, and the page corner, borders and half leading sit on whole CSS pixels, as in Chromium",
-      "tree": "3f0704d2c7224eed239bc1ff63189a0dfc940b7fb68fb5da937b466177a92bc4"
+      "baseline": "33c5b738d578fcc52d721287d0044ecf5e4c38b5",
+      "pdf": "86ed6b0896b97b1d3ed67eb9e84a5a2e0e90c293266ad280889be6ebcca9bd25",
+      "baseline_pdf": "86ed6b0896b97b1d3ed67eb9e84a5a2e0e90c293266ad280889be6ebcca9bd25",
+      "reason": "Use the selected OpenType ascent/descent for PDF text bounds. Identical page rasters at 144 dpi.",
+      "tree": "457ee7b24dd96d90dc3c9b494eecf42ce5ea508d83fb5d6b2ae3448216e55689"
     },
     "float-wrap": {
-      "baseline": "da69296",
-      "pdf": "068bd480a6403e9f970b1863bbecbe9f9e72249cec7165593ce6ad367727417b",
-      "baseline_pdf": "068bd480a6403e9f970b1863bbecbe9f9e72249cec7165593ce6ad367727417b",
-      "reason": "Margins collapse through a parent's edge, and the page corner, borders and half leading sit on whole CSS pixels, as in Chromium",
-      "tree": "0ad6a35358efd70e5412678d6d640361666ba44a720b1c2421a899f269e82006"
+      "baseline": "33c5b738d578fcc52d721287d0044ecf5e4c38b5",
+      "pdf": "cd8687067aa921abf57ca3ce43925abf2699b7433c7c2233a3a18898181c0902",
+      "baseline_pdf": "cd8687067aa921abf57ca3ce43925abf2699b7433c7c2233a3a18898181c0902",
+      "reason": "Use the selected OpenType ascent/descent for PDF text bounds. Identical page rasters at 144 dpi.",
+      "tree": "b3f1e1dca68e551630aadf91eef84d9e8da01904b55e4a3ea0d5138c63d8868c"
     },
     "float-clear": {
-      "baseline": "da69296",
-      "pdf": "db0df317df61862150f5292b66bcbf70227239d482260a317e29b65748b86999",
-      "baseline_pdf": "db0df317df61862150f5292b66bcbf70227239d482260a317e29b65748b86999",
-      "reason": "Margins collapse through a parent's edge, and the page corner, borders and half leading sit on whole CSS pixels, as in Chromium",
-      "tree": "0b739739c96954fe0db49f983bc29a5321e7db5209bb82c404172fe63f602380"
+      "baseline": "33c5b738d578fcc52d721287d0044ecf5e4c38b5",
+      "pdf": "03008e520490b09fbf4c16b912632aa7e995eb2dee18628b77ed1ce3178512a9",
+      "baseline_pdf": "03008e520490b09fbf4c16b912632aa7e995eb2dee18628b77ed1ce3178512a9",
+      "reason": "Use the selected OpenType ascent/descent for PDF text bounds. Identical page rasters at 144 dpi. Default reading order now matches Chromium.",
+      "tree": "f4167de3772df710c9ee27125de79663e2be04bcc91bd5a95decded61de4309f"
     },
     "multicol-balance": {
-      "baseline": "da69296",
-      "pdf": "32cb9160ed46ce2e6dedeeb6de9866ee803b081b6b4760826e0f6db436fd4043",
-      "baseline_pdf": "32cb9160ed46ce2e6dedeeb6de9866ee803b081b6b4760826e0f6db436fd4043",
-      "reason": "Margins collapse through a parent's edge, and the page corner, borders and half leading sit on whole CSS pixels, as in Chromium",
-      "tree": "e222f34f4c5b7dff5a6e4ab9eda2413b46583a16a15da758c68dc9d55320ba42"
+      "baseline": "33c5b738d578fcc52d721287d0044ecf5e4c38b5",
+      "pdf": "4ae233a4f24b1f86867c5dc536b53a40c5566554e57e1138fbce9c17af9ea719",
+      "baseline_pdf": "4ae233a4f24b1f86867c5dc536b53a40c5566554e57e1138fbce9c17af9ea719",
+      "reason": "Use the selected OpenType ascent/descent for PDF text bounds. Identical page rasters at 144 dpi.",
+      "tree": "4978d7e1c6c7659b3ac491079ac9133628514b9529556f73a499046dae14ac3e"
     },
     "multicol-page-break": {
-      "baseline": "da69296",
-      "pdf": "20110092d0e79d976061d266f4c1a2a6eeac3944b378ec7f909cdd6d3a3bb8c1",
-      "baseline_pdf": "20110092d0e79d976061d266f4c1a2a6eeac3944b378ec7f909cdd6d3a3bb8c1",
-      "reason": "Margins collapse through a parent's edge, and the page corner, borders and half leading sit on whole CSS pixels, as in Chromium",
-      "tree": "e167f0e50a9c0ad3cff4f188165237474ebd01cfad1f3efdf39065212cb5e092"
+      "baseline": "33c5b738d578fcc52d721287d0044ecf5e4c38b5",
+      "pdf": "7809a7dd1bfcdc2a53aa1fca96ceb85bfa1d5e801bf12da1c239bfa46d8aa8b4",
+      "baseline_pdf": "7809a7dd1bfcdc2a53aa1fca96ceb85bfa1d5e801bf12da1c239bfa46d8aa8b4",
+      "reason": "Use the selected OpenType ascent/descent for PDF text bounds. Identical page rasters at 144 dpi.",
+      "tree": "9c3fc084354da1ad45fb4ecfafd895d14413096022d15118a7b14771d6b9c030"
     }
   }
 }

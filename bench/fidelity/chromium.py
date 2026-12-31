@@ -398,6 +398,13 @@ class Gate:
             try:
                 score = score_pdfs(candidate, reference, self.poppler)
                 mismatch = check_content(name, candidate, reference, self.poppler)
+                # Physical layout can match even when columns are read out of
+                # order or automatic hyphens have the wrong Unicode mapping.
+                if not score["text"] and name in {
+                    "table-rowspan", "table-long-cells", "table-auto-min-max",
+                    "float-clear", "borders-radius-backgrounds", "justify-hyphenate",
+                }:
+                    mismatch = mismatch or "plain text differs from Chromium"
                 if mismatch:
                     self.review(fixture)
                     yield fixture, None, None, "fail", mismatch

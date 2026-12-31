@@ -138,6 +138,9 @@ pub struct Glyph {
     /// it stays, as CSS keeps it.
     pub no_break: bool,
     pub discretionary: bool,
+    /// An inserted HTML break prints a visible hyphen without changing the
+    /// source ranges used for wrapping or an author's explicit soft hyphen.
+    pub automatic_hyphen: bool,
     /// Stands for a control or bidi formatting character: painted as a space, with no advance.
     pub control: bool,
     unsafe_to_break: bool,
@@ -382,6 +385,7 @@ impl Shaped {
                 BidiInfo::new(&text, base)
             });
         let default = Level::ltr();
+        let mut inserted = 0;
 
         for (index, span) in spans.iter().enumerate() {
             let source = source_of(index);
@@ -419,8 +423,17 @@ impl Shaped {
                     }
                     segment_start = offset + character.len_utf8();
                     let first = glyphs.len();
-                    let face = fonts.face_for(span.face, '-').unwrap_or(span.face);
-                    shape_segment("-", base + offset, face, span, level, None, &mut glyphs);
+                    let original = base + offset - inserted * character.len_utf8();
+                    let automatic = hyphens.get(inserted) == Some(&original);
+                    inserted += usize::from(automatic);
+                    let visible = automatic && span.pixel_metrics;
+                    let (face, mark) = if visible && fonts.face(span.face).covers('‐') {
+                        (span.face, "‐")
+                    } else {
+                        (fonts.face_for(span.face, '-').unwrap_or(span.face), "-")
+                    };
+                    shape_segment(mark, base + offset, face, span, level, None, &mut glyphs);
+                    glyphs[first].automatic_hyphen = visible;
                     glyphs[first].end = (base + segment_start) as u32;
                     glyphs[first].discretionary = true;
                     runs.push(Run { span: index, face, glyphs: first..glyphs.len(), level });
@@ -1281,6 +1294,7 @@ fn shape_segment(
             whitespace: character.is_whitespace(),
             no_break: matches!(character, '\u{a0}' | '\u{2007}' | '\u{202f}'),
             discretionary: false,
+            automatic_hyphen: false,
             control,
             unsafe_to_break: info.unsafe_to_break(),
         });

@@ -19,6 +19,9 @@ Fonts compiled into the engine:
   The subset contains the Transport and Map Symbols block in COLRv1 format.
 
 Code taken from other projects:
+- The US English hyphenation exceptions in crates/pressjet-engine/src/layout/hyphenate/us.rs
+  are adapted from hyphenex/ushyphex.tex, Copyright 2021 TeX Users Group.
+  You may freely use, modify and/or distribute this file.
 - The PDF417 codeword patterns in crates/pressjet-engine/src/barcode/patterns.rs come from the
   pdf417 crate (https://github.com/Sofiman/pdf417), Copyright (c) 2023 Sofiane, under the MIT
   License, whose full text is in that file.

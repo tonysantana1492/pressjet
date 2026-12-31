@@ -47,7 +47,9 @@ that keeps its line count. Both fall back to First Fit where a paragraph has too
 opportunities or a float is beside it. `hyphens: "auto"` adds break opportunities inside words
 from the hyphenation patterns of the text's language, with at least 2 letters before and 3 after
 a break and only in words of 5 letters or more; words with digits or author soft hyphens stay
-whole, and the document's `hyphenationExceptions` override the patterns. Explicit newlines are
+whole. For `en` and `en-US`, the TeX Users Group's US English exception list takes
+precedence over generic patterns. A document's `hyphenationExceptions` override both.
+HTML maps a printed automatic hyphen to U+2010 for text extraction. Explicit newlines are
 respected. Trailing spaces do not contribute to the line width, an overlong token can break at a
 shaping cluster boundary, and U+00AD displays a hyphen only at a chosen break. Justification
 expands eligible spaces on non-final lines. `maxLines` keeps the first lines of a paragraph, and

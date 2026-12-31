@@ -34,6 +34,15 @@ All notable changes are listed here. The format follows
 
 ### Fixed
 
+- PDF font descriptors now use the face's selected ascent and descent for
+  text selection and reading order. HTML sizes automatic table cells in CSS
+  layout units, excludes the outside collapsed border from proportional
+  column weights and accounts for font advances between inline boxes.
+  A line with a textarea retains the parent's ascent and descent.
+- English hyphenation honors US dictionary exceptions for `en` and `en-US`.
+  Visible automatic breaks in HTML now extract as U+2010. Author-supplied
+  soft hyphens keep their mapping.
+
 - Chromium pagination now evaluates nested media conditions and handles hidden
   form controls, collapsed transforms and editable textarea wrapping. Empty
   clips do not expose form values in a widget or text layer.

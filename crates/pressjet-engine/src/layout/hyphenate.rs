@@ -8,6 +8,9 @@
 //! author placed) are left whole. Without the `hyphenation` feature no word breaks, though
 //! exceptions are still validated.
 
+#[cfg(feature = "hyphenation")]
+mod us;
+
 use std::collections::BTreeMap;
 use std::rc::Rc;
 
@@ -103,11 +106,27 @@ pub fn points(word: &str, lang: &str, exceptions: &Exceptions) -> Vec<usize> {
     {
         return Vec::new();
     }
-    if let Some(breaks) = exceptions.words.get(&folded(word)) {
+    let key = folded(word);
+    if let Some(breaks) = exceptions.words.get(&key) {
         let offsets: Vec<usize> = word.char_indices().map(|(offset, _)| offset).collect();
         return breaks.iter().map(|&letters| offsets[letters]).collect();
     }
 
+    // The document takes precedence over the US dictionary, which in turn
+    // corrects the generic TeX patterns. Use the same defaults on wasm.
+    #[cfg(feature = "hyphenation")]
+    if (lang.eq_ignore_ascii_case("en") || lang.eq_ignore_ascii_case("en-US"))
+        && word.is_ascii()
+        && let Ok(index) = us::WORDS
+            .binary_search_by(|entry| entry.bytes().filter(|&b| b != b'-').cmp(key.bytes()))
+    {
+        return us::WORDS[index]
+            .match_indices('-')
+            .enumerate()
+            .map(|(count, (at, _))| at - count)
+            .filter(|&at| at >= MINIMUM_BEFORE && word.len() - at >= MINIMUM_AFTER)
+            .collect();
+    }
     patterns(word, lang)
 }
 
@@ -204,11 +223,25 @@ pub(super) fn text_points(text: &str, lang: &str, exceptions: &Exceptions) -> Ve
 mod tests {
     use super::{Exceptions, points, text_points};
 
+    #[cfg(feature = "hyphenation")]
+    #[test]
+    fn us_dictionary_respects_language_limits_and_author_overrides() {
+        let none = Exceptions::default();
+        assert_eq!(points("Notwithstanding", "en-us", &none), [3, 7, 12]);
+        assert_eq!(points("academy", "en", &none), [4]);
+        assert_eq!(points("notwithstanding", "en-GB", &none), [7, 12]);
+        let custom = Exceptions::parse(&["notwithstanding".into()]).unwrap();
+        assert!(points("notwithstanding", "en", &custom).is_empty());
+        let keys = super::us::WORDS.iter().map(|s| s.replace('-', ""));
+        assert!(keys.is_sorted_by(|a, b| a < b));
+    }
+
     #[test]
     #[cfg_attr(not(feature = "hyphenation"), ignore = "needs the hyphenation patterns")]
     fn english_and_spanish_words_break_at_syllables() {
         let none = Exceptions::default();
-        assert_eq!(points("hyphenation", "en", &none), vec![2, 6]); // hy-phen-ation
+        assert_eq!(points("hyphenation", "en", &none), vec![2, 6, 7]); // hy-phen-a-tion
+        assert_eq!(points("hyphenation", "en-GB", &none), vec![2, 6]); // hy-phen-ation
         // a-rren-da-mien-to: 1 is under MINIMUM_BEFORE and 11 leaves two letters, under MINIMUM_AFTER.
         assert_eq!(points("arrendamiento", "es-MX", &none), vec![5, 7]);
         // pe-que-ñí-si-mo: the minimums count letters, the offsets are bytes.
@@ -219,11 +252,13 @@ mod tests {
     #[cfg_attr(not(feature = "hyphenation"), ignore = "needs the hyphenation patterns")]
     fn the_words_of_a_text_break_without_their_punctuation() {
         let none = Exceptions::default();
-        assert_eq!(text_points("(hyphenation), into", "en", &none), vec![3, 7]);
+        assert_eq!(text_points("(hyphenation), into", "en", &none), vec![3, 7, 8]);
+        assert_eq!(text_points("(hyphenation), into", "en-GB", &none), vec![3, 7]);
         assert!(text_points("hy\u{ad}phen\u{ad}ation", "en", &none).is_empty());
         // The author's soft hyphen keeps "ordinary" from breaking at or-di-nary on its own.
         assert!(text_points("extra\u{ad}ordinary", "en", &none).is_empty());
-        assert_eq!(text_points("extra\u{ad}ordinary hyphenation", "en", &none), vec![18, 22]);
+        assert_eq!(text_points("extra\u{ad}ordinary hyphenation", "en", &none), vec![18, 22, 23]);
+        assert_eq!(text_points("extra\u{ad}ordinary hyphenation", "en-GB", &none), vec![18, 22]);
     }
 
     #[test]
