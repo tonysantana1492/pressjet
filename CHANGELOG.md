@@ -34,6 +34,16 @@ All notable changes are listed here. The format follows
 
 ### Fixed
 
+- Preserve a collapsed space between inline boxes only on the same line.
+  Align a textarea with adjacent text using its bottom edge and count the
+  parent line height once. Keep absolutely placed overlays on the initial
+  page when a forced break occurs inside the flow.
+- Follow RTL direction for flex rows, grids and newspaper columns. Respect
+  print clipping, translated field rectangles and select padding.
+- In Chromium pagination, use manual breaks for HTML that inherits the
+  document language, as in Linux headless Chrome without a dictionary.
+  Locally tagged text and smart pagination retain dictionary breaks. Preserve soft hyphens in the printed text layer.
+
 - PDF font descriptors now use the face's selected ascent and descent for
   text selection and reading order. HTML sizes automatic table cells in CSS
   layout units, excludes the outside collapsed border from proportional

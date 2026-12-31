@@ -46,6 +46,11 @@ pub(super) fn leading_frame(table: &Node) -> f32 {
             for cell in row.children.iter() {
                 let Some(col) = cell.shared_column else { return 0. };
                 let [_, right, _, left] = cell.style.border_width;
+                let (left, right) = if row.style.direction == super::style::Direction::RowReverse {
+                    (right, left)
+                } else {
+                    (left, right)
+                };
                 if !cell.style.pixel_metrics
                     || right <= 0.
                     || left != if col == 0 { right } else { 0. }
@@ -142,12 +147,20 @@ pub(super) fn columns(table: &Node) -> Rc<[(f32, f32)]> {
 
     let stated_widths = stated_widths(table);
     let stated = stated(table);
+    let constrained = matches!(table.style.width, Some(Length::Points(_) | Length::Fraction(_)));
     let measured = |cell: &Node| {
         // For HTML cells whose edges already fall on the CSS layout grid,
         // round intrinsic contributions outwards before sharing a colspan.
         // Keep sub-unit padding/borders fractional until track distribution
         // so rounding the whole box never promotes a partial edge to content.
-        let on_grid = cell.style.pixel_metrics && edges(cell) % super::engine::LAYOUT_UNIT == 0.;
+        // Fractional font sizes produce fractional advances. In a
+        // shrink-to-fit table keep their precision until the table's
+        // width is known, instead of rounding every column twice.
+        let whole_pixels = cell.style.font_size.is_some_and(|size| size % 0.75 == 0.);
+        let on_grid = cell.style.pixel_metrics
+            && (constrained || whole_pixels)
+            && edges(cell) > 0.
+            && edges(cell) % super::engine::LAYOUT_UNIT == 0.;
         let width = |space| {
             let value = cell_width(cell, space);
             let unit = super::engine::LAYOUT_UNIT;

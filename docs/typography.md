@@ -49,7 +49,13 @@ from the hyphenation patterns of the text's language, with at least 2 letters be
 a break and only in words of 5 letters or more; words with digits or author soft hyphens stay
 whole. For `en` and `en-US`, the TeX Users Group's US English exception list takes
 precedence over generic patterns. A document's `hyphenationExceptions` override both.
-HTML maps a printed automatic hyphen to U+2010 for text extraction. Explicit newlines are
+With smart pagination, HTML maps a printed automatic hyphen to U+2010 for text extraction.
+For HTML that inherits the document language, the Chromium profile follows
+Linux headless Chrome without platform dictionaries. Explicitly setting
+`lang` on the text block or span, or supplying dictionary exceptions, keeps
+automatic breaks when requested, as on dictionary-enabled Chromium.
+It keeps authored U+00AD characters in extracted text and adds U+2010 at a selected break.
+Use smart pagination for automatic dictionary breaks. Explicit newlines are
 respected. Trailing spaces do not contribute to the line width, an overlong token can break at a
 shaping cluster boundary, and U+00AD displays a hyphen only at a chosen break. Justification
 expands eligible spaces on non-final lines. `maxLines` keeps the first lines of a paragraph, and

@@ -938,6 +938,9 @@ struct Native<'a> {
 impl Native<'_> {
     fn length(&self, value: &str) -> Option<Value> {
         match css::length(value, self.computed.font_size, self.root_size)? {
+            // Preserve exact layout-unit boundaries. Rounding to thousandths
+            // of a point can move a line just below its required width.
+            Length::Points(points) if points % (0.75 / 64.) == 0. => Some(json!(points)),
             Length::Points(points) => Some(json!(round(points))),
             Length::Percent(percent) => Some(Value::String(format!("{}%", round(percent)))),
             Length::Auto => Some(json!("auto")),
@@ -1568,6 +1571,13 @@ fn box_style(computed: &Computed, root: f32, parent: Option<&Computed>) -> Map<S
         ("border-bottom-right-radius", "borderBottomRightRadius"),
         ("border-bottom-left-radius", "borderBottomLeftRadius"),
     ] {
+        // Printed pages have no scrolling viewport. Sticky boxes keep
+        // their normal-flow position, without the sticky insets.
+        if computed.get("position") == Some("sticky")
+            && matches!(css, "top" | "right" | "bottom" | "left")
+        {
+            continue;
+        }
         native.set_length(css, key);
     }
 
@@ -3840,31 +3850,19 @@ impl<'a> Context<'a> {
             _ => "flex-end",
         };
         set_style(&mut field, Map::from_iter([("alignSelf".into(), json!(align))]));
-        // A textarea's bottom margin edge is its baseline. Even on a line
-        // without text the parent strut extends below it. Leave this space
-        // outside the control so it cannot expose another row or grow the
-        // widget's annotation rectangle.
+        // Defer the parent strut until the inline run is known. Adjacent text
+        // already contributes that ascent and descent to the line.
         if !self.smart_pagination
             && self.control_kind(index) == Some("multiline")
             && matches!(self.style_of(index).get("vertical-align"), None | Some("baseline"))
-            && let Some(parent) = self.elements[index].parent.map(|p| self.style_of(p))
-            && matches!(parent.display(), "block" | "inline" | "flow-root")
         {
-            let height = line_height(parent);
-            let size = parent.font_size / 0.75;
-            let ascent = (size * 0.905).round();
-            let descent = (size * 0.212).round();
-            let above = ascent + ((height / 0.75 - ascent - descent) * 0.5).floor();
-            let style = &field["properties"]["style"];
-            if let Some(box_height) = style.get("height").and_then(Value::as_f64) {
-                let margin = |key: &str| style.get(key).and_then(Value::as_f64).unwrap_or(0.);
-                let before = above * 0.75
-                    - (box_height + margin("marginTop") + margin("marginBottom")) as f32;
-                if before > 0. {
-                    add_margin(&mut field, "marginTop", before);
-                }
-            }
-            add_margin(&mut field, "marginBottom", (height - above * 0.75).max(0.));
+            field["$textareaBaseline"] = json!(true);
+        }
+        if !self.smart_pagination
+            && matches!(self.control_kind(index), Some("radio" | "checkbox" | "dropdown"))
+            && matches!(self.style_of(index).get("vertical-align"), None | Some("baseline"))
+        {
+            field["$controlBaseline"] = json!(self.control_kind(index));
         }
         Some(field)
     }
@@ -4277,7 +4275,21 @@ impl<'a> Context<'a> {
             // The gap that opens an inline element, and the piece it goes before.
             let mut opening: Option<(usize, f32)> = None;
 
-            for item in lift_boxes(items, false) {
+            let items = lift_boxes(items, false);
+            let has_text = items.iter().any(has_line_text);
+            // Uniform collapsed spaces belong between the boxes on each line.
+            // A flex gap, unlike a trailing margin, disappears at a line break.
+            let gaps = items.len() >= 3 && items.len() % 2 == 1 && items.iter().enumerate().all(|(i, item)| {
+                if i % 2 == 0 {
+                    matches!(item, Inline::Image(_))
+                } else {
+                    matches!(item, Inline::Text(text) if !text.is_empty() && text.chars().all(is_collapsible_space))
+                }
+            });
+            for item in items {
+                if gaps && matches!(item, Inline::Text(_)) {
+                    continue;
+                }
                 match item {
                     Inline::Gap(points) => {
                         let ends_with_space = ends_with_space(&text);
@@ -4319,6 +4331,52 @@ impl<'a> Context<'a> {
                         }
                     }
                     Inline::Image(mut image) => {
+                        if image
+                            .as_object_mut()
+                            .and_then(|v| v.shift_remove("$textareaBaseline"))
+                            .is_some()
+                        {
+                            if has_text {
+                                set_style(
+                                    &mut image,
+                                    Map::from_iter([("alignSelf".into(), json!("baseline"))]),
+                                );
+                            } else {
+                                reserve_strut(&mut image, &self.computed[parent]);
+                            }
+                        }
+                        if let Some(kind) =
+                            image.as_object_mut().and_then(|v| v.shift_remove("$controlBaseline"))
+                            && !has_text
+                        {
+                            let parent_style = &self.computed[parent];
+                            let line = line_height(parent_style);
+                            let style = &image["properties"]["style"];
+                            let points = |key: &str| {
+                                style.get(key).and_then(Value::as_f64).unwrap_or_default() as f32
+                            };
+                            if kind == "dropdown" {
+                                let missing = line
+                                    - points("height")
+                                    - points("marginTop")
+                                    - points("marginBottom");
+                                if missing > 0. && points("height") > 0. {
+                                    add_margin(&mut image, "marginTop", missing);
+                                }
+                            } else {
+                                // The checkbox bottom edge is on the baseline. The
+                                // parent text descent and the bottom margin overlap.
+                                let size = parent_style.font_size / 0.75;
+                                let ascent = (size * 0.905).round();
+                                let descent = (size * 0.212).round();
+                                let above =
+                                    ascent + ((line / 0.75 - ascent - descent) * 0.5).floor();
+                                let missing = line - above * 0.75 - points("marginBottom");
+                                if missing > 0. {
+                                    add_margin(&mut image, "marginBottom", missing);
+                                }
+                            }
+                        }
                         let ends_with_space = ends_with_space(&text);
                         let before = pieces.len();
                         self.flush(parent, &mut text, &mut pieces);
@@ -4398,6 +4456,38 @@ impl<'a> Context<'a> {
                 ]
                 .into_iter()
                 .collect();
+                if gaps {
+                    // Keep the source separator in the text layer even
+                    // when the label fills its entire inline box.
+                    let count = pieces.len();
+                    for piece in pieces.iter_mut().take(count - 1) {
+                        if piece["type"] == "text"
+                            && piece["properties"]["style"].get("maxLines").is_none()
+                            && piece["properties"]["style"]["width"].is_number()
+                            && let Some(Value::String(text)) =
+                                piece["children"].as_array_mut().and_then(|c| c.last_mut())
+                        {
+                            text.push(' ');
+                        }
+                    }
+                    // Blink floors the inline box width to a layout unit
+                    // and rounds the intervening text run outwards.
+                    // These fractions accumulate on long, tight lines.
+                    const UNIT: f32 = 0.75 / 64.;
+                    for piece in &mut pieces {
+                        let style = &mut piece["properties"]["style"];
+                        if style["flex"] == "0 0 auto"
+                            && style.get("maxLines").is_none()
+                            && let Some(width) = style["width"].as_f64()
+                            && width >= f64::from(UNIT)
+                        {
+                            let unit = f64::from(UNIT);
+                            style["width"] = json!((width / unit).floor() * unit);
+                        }
+                    }
+                    let gap = (space / UNIT).ceil() * UNIT;
+                    style.insert("gap".to_owned(), json!(format!("0 {gap}")));
+                }
                 match text_align(&self.computed[parent]) {
                     "center" => style.insert("justifyContent".into(), json!("center")),
                     "right" => style.insert("justifyContent".into(), json!("flex-end")),
@@ -5036,6 +5126,24 @@ impl<'a> Context<'a> {
         };
         let computed = &self.computed[index];
         let mut style = box_style(computed, self.root_size, None);
+        // A pure translation preserves an axis-aligned widget. Resolve it
+        // as a relative offset so both the appearance and hit box move.
+        if (!self.static_forms || !self.smart_pagination)
+            && !["left", "right", "top", "bottom", "position"]
+                .iter()
+                .any(|key| style.contains_key(*key))
+            && let Some(value) = computed.get("transform")
+            && let Some((x, y)) = translation(value, computed.font_size, self.root_size)
+        {
+            style.shift_remove("transform");
+            style.shift_remove("transformOrigin");
+            style.insert("left".into(), json!(round(x)));
+            style.insert("top".into(), json!(round(y)));
+        }
+        if !self.smart_pagination && matches!(kind, "checkbox" | "radio") {
+            // Native checkboxes and radio buttons ignore padding.
+            style.retain(|key, _| !key.starts_with("padding"));
+        }
         // Chromium's sizes, in CSS pixels, for its default control fonts (Arial's and DejaVu Sans
         // Mono's metrics at 13.33 px, whose average glyph is 8 px wide): a text input is `size`
         // glyphs wide, a text area `cols` glyphs by `rows` lines.
@@ -5127,12 +5235,23 @@ impl<'a> Context<'a> {
         .clamp(4., 100.);
         let wrap_area = attr("wrap").is_none_or(|v| !v.eq_ignore_ascii_case("off"))
             && !matches!(computed.get("white-space"), Some("nowrap" | "pre"));
-        let inset = |key: &str| style.get(key).and_then(Value::as_f64).unwrap_or(1.5) + 0.75;
+        let inset = |key: &str, edge: &str| {
+            let border = match computed.get(&format!("border-{edge}-style")) {
+                None => 0.75,
+                Some("none" | "hidden") => 0.,
+                Some(_) => f64::from(border_width(
+                    computed.get(&format!("border-{edge}-width")).unwrap_or("medium"),
+                    computed,
+                    self.root_size,
+                )),
+            };
+            style.get(key).and_then(Value::as_f64).unwrap_or(1.5) + border
+        };
         let (left, right, top, bottom) = (
-            inset("paddingLeft"),
-            inset("paddingRight"),
-            inset("paddingTop"),
-            inset("paddingBottom"),
+            inset("paddingLeft", "left"),
+            inset("paddingRight", "right"),
+            inset("paddingTop", "top"),
+            inset("paddingBottom", "bottom"),
         );
         let mono = computed.get("font-family").is_some_and(|f| {
             matches!(
@@ -5251,7 +5370,10 @@ impl<'a> Context<'a> {
             // A native select reserves four CSS pixels around a single
             // line. Round the sans ascender and descender separately.
             let pixels = font / 0.75;
+            let padding = |side: &str| style.get(side).and_then(Value::as_f64).unwrap_or_default();
             ((pixels * 1854. / 2048.).round() + (pixels * 434. / 2048.).round() + 4.) * 0.75
+                + padding("paddingTop")
+                + padding("paddingBottom")
         } else if !self.smart_pagination && kind == "listbox" {
             row * f64::from(count("size", 4)) + 1.5
         } else if !self.smart_pagination
@@ -5397,7 +5519,14 @@ impl<'a> Context<'a> {
                     look["fontSize"] = json!(font);
                     look["baseline"] = json!((normal * 0.8 + (leading - normal) / 2.).min(leading));
                     look["wrapText"] = json!(wrap_area);
-                    look["paddingRight"] = json!(right.min(50.));
+                    // A scrollable, unwrapped row paints through the end
+                    // padding and clips at the inside of the border.
+                    let clip = if wrap_area {
+                        right
+                    } else {
+                        right - style.get("paddingRight").and_then(Value::as_f64).unwrap_or(1.5)
+                    };
+                    look["paddingRight"] = json!(clip.min(50.));
                     look
                 } else {
                     line(11.25, 2.25, 2.25)
@@ -5501,7 +5630,15 @@ impl<'a> Context<'a> {
         if !self.smart_pagination && kind == "dropdown" {
             if let Some(look) = look.as_mut() {
                 // Four pixels to the label plus the native arrow and border.
-                look["paddingRight"] = json!(12.75);
+                let left = style.get("paddingLeft").and_then(Value::as_f64).unwrap_or_default();
+                let right = style.get("paddingRight").and_then(Value::as_f64).unwrap_or_default();
+                let top = style.get("paddingTop").and_then(Value::as_f64).unwrap_or_default();
+                look["paddingRight"] = json!((12.75 + right).min(50.));
+                look["paddingLeft"] = json!((3.75 + left).min(50.));
+                if self.static_forms {
+                    style.insert("paddingLeft".into(), json!(left + 3.));
+                    style.insert("paddingTop".into(), json!(top + 0.75));
+                }
             }
             if self.static_forms {
                 style.entry("paddingRight").or_insert(json!(12.));
@@ -6206,6 +6343,11 @@ impl<'a> Context<'a> {
 
         if flex {
             let direction = computed.get("flex-direction").unwrap_or("row");
+            let direction = match (computed.get("direction"), direction) {
+                (Some("rtl"), "row") => "row-reverse",
+                (Some("rtl"), "row-reverse") => "row",
+                _ => direction,
+            };
 
             style.insert("flexDirection".into(), json!(direction));
 
@@ -8847,7 +8989,8 @@ fn inline_space(style: &Computed, root: f32) -> f32 {
         }
         "liberation sans" | "arial" | "helvetica" | "sans-serif" | "system-ui" => 569. / 2048.,
         "liberation serif" | "times" | "times new roman" | "times-roman" | "serif" => 0.25,
-        "liberation mono" | "courier" | "courier new" | "monospace" => 1229. / 2048.,
+        "liberation mono" | "courier" | "courier new" => 1229. / 2048.,
+        "dejavu sans mono" | "monospace" => 1233. / 2048.,
         "dejavu sans" => 651. / 2048.,
         _ => 0.28,
     };
@@ -8856,6 +8999,48 @@ fn inline_space(style: &Computed, root: f32) -> f32 {
         _ => 0.,
     };
     style.font_size * em + spacing("word-spacing") + spacing("letter-spacing")
+}
+
+fn translation(value: &str, size: f32, root: f32) -> Option<(f32, f32)> {
+    let (name, args) = value.strip_suffix(')')?.split_once('(')?;
+    let points = |v: &str| match css::length(v.trim(), size, root)? {
+        Length::Points(n) if n.is_finite() => Some(n),
+        _ => None,
+    };
+    match (name, args.split_once(',')) {
+        ("translate", Some((x, y))) => Some((points(x)?, points(y)?)),
+        ("translate" | "translateX", None) => Some((points(args)?, 0.)),
+        ("translateY", None) => Some((0., points(args)?)),
+        _ => None,
+    }
+}
+
+fn has_line_text(item: &Inline) -> bool {
+    match item {
+        Inline::Text(text) => !text.trim_matches(is_collapsible_space).is_empty(),
+        Inline::Span { children, .. } => children.iter().any(has_line_text),
+        _ => false,
+    }
+}
+
+fn reserve_strut(field: &mut Value, parent: &Computed) {
+    if matches!(parent.display(), "block" | "inline" | "flow-root") {
+        let height = line_height(parent);
+        let size = parent.font_size / 0.75;
+        let ascent = (size * 0.905).round();
+        let descent = (size * 0.212).round();
+        let above = ascent + ((height / 0.75 - ascent - descent) * 0.5).floor();
+        let style = &field["properties"]["style"];
+        if let Some(box_height) = style.get("height").and_then(Value::as_f64) {
+            let margin = |key: &str| style.get(key).and_then(Value::as_f64).unwrap_or(0.);
+            let before =
+                above * 0.75 - (box_height + margin("marginTop") + margin("marginBottom")) as f32;
+            if before > 0. {
+                add_margin(field, "marginTop", before);
+            }
+        }
+        add_margin(field, "marginBottom", (height - above * 0.75).max(0.));
+    }
 }
 
 /// Adds to a margin of a box in a line.

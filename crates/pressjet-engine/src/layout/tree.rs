@@ -1103,7 +1103,16 @@ impl Node {
             let right = x + super::engine::text_width(self);
             Some(page.map_or((x, right), |(l, r)| (x.max(l), right.min(r))))
         } else if self.style.chromium_pagination
-            && (self.style.no_wrap == Some(true)
+            && ((self.style.pixel_metrics
+                && !self.is_fixed()
+                && self.page_number_text.is_none()
+                && page.is_some_and(|(l, r)| {
+                    // Layout units and PDF coordinates round independently.
+                    // Avoid cutting the edge of a glyph on a flush line.
+                    let unit = super::engine::LAYOUT_UNIT;
+                    x < l - unit || x + super::engine::text_width(self) > r + unit
+                }))
+                || self.style.no_wrap == Some(true)
                 || self.text.as_ref().is_some_and(|t| t.spans().iter().any(|span| span.no_wrap)))
             && !self.page_margin
             && !self.clips_rows()
@@ -1652,7 +1661,19 @@ pub(super) fn span(
         background,
         href: href.cloned(),
         lang: lang.cloned(),
-        hyphens: style.hyphens.unwrap_or_default(),
+        // Headless Chromium on Linux normally has no dictionary. Preserve
+        // automatic hyphenation for explicitly language-tagged runs and
+        // dictionary overrides. A document default still supplies metadata
+        // to generated text, without changing the chosen line breaks.
+        hyphens: if style.pixel_metrics
+            && style.chromium_pagination
+            && lang.is_none()
+            && hyphenation.as_ref().is_some_and(|h| h.exceptions.is_empty())
+        {
+            Hyphens::Manual
+        } else {
+            style.hyphens.unwrap_or_default()
+        },
         hyphenation,
         features: style.features(),
         pixel_metrics: style.pixel_metrics,
@@ -2514,13 +2535,16 @@ impl<'a> Builder<'a> {
                 let mut spans = Vec::with_capacity(strings);
 
                 let href = properties.get("href").and_then(Value::as_str).map(Rc::from);
+                let local_language = outer_language.as_ref().and(self.language.clone());
                 self.spans(
                     children,
                     &InlineStyle {
                         style: &node.style,
                         background: None,
                         href: href.as_ref(),
-                        lang: None,
+                        // Distinguish the text node's language from the
+                        // document default when selecting a dictionary.
+                        lang: local_language.as_ref(),
                     },
                     depth,
                     &mut spans,
