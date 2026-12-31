@@ -190,10 +190,10 @@
       "tree": "85f307e3015f32b9a8c8672d5217448a75e7e0b051c6264685b6a2b7e77611b1"
     },
     "rtl-arabic-hebrew": {
-      "baseline": "33c5b738d578fcc52d721287d0044ecf5e4c38b5",
-      "pdf": "a38ac30d0d6d1aacb8126ac161fc578d1b9658bf00510e57a260f3af30fff72a",
-      "baseline_pdf": "a38ac30d0d6d1aacb8126ac161fc578d1b9658bf00510e57a260f3af30fff72a",
-      "reason": "Use the selected OpenType ascent/descent for PDF text bounds. Identical page rasters at 144 dpi.",
+      "baseline": "d2e75764b1588bf2af2de15bfa2e4b8eb731f486",
+      "pdf": "3de5fb252a9a46e04d8af056c7ac62c0a06eb1b2491992b22a592c0892ef14bf",
+      "baseline_pdf": "3de5fb252a9a46e04d8af056c7ac62c0a06eb1b2491992b22a592c0892ef14bf",
+      "reason": "Place the collapsed outside border on the leading edge of RTL rows. Chromium text and page count are preserved, close words rise from 60 to 64 and the pixel difference falls from 1.09576% to 0.99385% with Poppler 26.05.",
       "tree": "604ab7e575932507a3e4305020ef3f5f2253ecf3de377d44c32fa784e33fdada"
     },
     "borders-radius-backgrounds": {
