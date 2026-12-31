@@ -37,7 +37,10 @@ def generate():
             ),
         )
     for align, mode, rows, wrap in product(
-        ("block", "inline-block"), ("content-box", "border-box"), (1, 2, 4), ("soft", "off")
+        ("block", "inline-block"),
+        ("content-box", "border-box"),
+        (1, 2, 4),
+        ("soft", "off"),
     ):
         v = "Northwind express 219\nHarbor 52\nSouthbound 314\nFinal"
         yield (
@@ -79,10 +82,16 @@ def generate():
             ),
         )
     for face, space, letter, width, kind in product(
-        ("Arial", "serif", "monospace"), (-1, 0, 2), (-0.25, 1), (155, 168, 217), ("space", "break")
+        ("Arial", "serif", "monospace"),
+        (-1, 0, 2),
+        (-0.25, 1),
+        (155, 168, 217),
+        ("space", "break"),
     ):
         sep = " " if kind == "space" else "\n   "
-        bits = sep.join(f"<span>{v}</span>" for v in ["A01", "B02", "C03", "D04", "E05", "F06"])
+        bits = sep.join(
+            f"<span>{v}</span>" for v in ["A01", "B02", "C03", "D04", "E05", "F06"]
+        )
         yield (
             "inline",
             html(
@@ -167,7 +176,8 @@ def generate():
         ("serif", "Arial"), ("p", "div"), (7, 8, 9, 11), ("avoid", "auto")
     ):
         units = "".join(
-            f'<{group} class="piece">Entry{i}<br>Detail{i}</{group}>' for i in range(rows)
+            f'<{group} class="piece">Entry{i}<br>Detail{i}</{group}>'
+            for i in range(rows)
         )
         yield (
             "breaks",
@@ -176,7 +186,9 @@ def generate():
                 f"h2{{font-size:13pt;margin:0 0 7pt}}.piece{{font:10.5pt/15.5pt {family};break-inside:{keep};margin:5.25pt 0;orphans:1;widows:1}}",
             ),
         )
-    for size, columns, direction, rule in product((9, 12), (2, 3), ("ltr", "rtl"), (0, 1, 2)):
+    for size, columns, direction, rule in product(
+        (9, 12), (2, 3), ("ltr", "rtl"), (0, 1, 2)
+    ):
         body = " ".join(f"word{i:02}" for i in range(1, 58))
         yield (
             "multicol",
@@ -242,7 +254,9 @@ def generate():
             ),
         )
 
-    for face, size, leading, rows in product(("Arial", "serif"), (11, 14), (1.5, 2.1), (1, 2)):
+    for face, size, leading, rows in product(
+        ("Arial", "serif"), (11, 14), (1.5, 2.1), (1, 2)
+    ):
         for left in (50, 54, 58, 62, 66, 70, 74, 78, 82, 86, 90, 94):
             yield (
                 "strut",
@@ -251,8 +265,14 @@ def generate():
                     f"header{{height:{216 - left}pt}}section{{font:{size}pt/{leading} {face}}}",
                 ),
             )
-    for face, ws, ls, count in product(("serif", "Arial", "monospace"), (0, 2), (0.5, 1), (3, 4)):
-        adv = {"serif": 3, "Arial": 569 / 2048 * 12, "monospace": 1229 / 2048 * 12}[face] + ws + ls
+    for face, ws, ls, count in product(
+        ("serif", "Arial", "monospace"), (0, 2), (0.5, 1), (3, 4)
+    ):
+        adv = (
+            {"serif": 3, "Arial": 569 / 2048 * 12, "monospace": 1229 / 2048 * 12}[face]
+            + ws
+            + ls
+        )
         fit = 48 * count + adv * (count - 1)
         for residual in (-0.25, 0.125, 1, 2, 3, 4, 6, 9):
             w = round(fit + residual, 4)
@@ -335,4 +355,69 @@ def long_cases():
                     f"<section><span>R{i:04}</span> <span>Fee</span> <span>Unit</span> <span>Sum</span></section>"
                     for i in range(n)
                 )
-            yield k + "-" + str(n), html(body + "<p>Closed</p>", rule, height=792, width=612)
+            yield (
+                k + "-" + str(n),
+                html(body + "<p>Closed</p>", rule, height=792, width=612),
+            )
+
+
+def fractional_cases():
+    for count, face, wordspace, offset in product(
+        (5, 7),
+        ("serif", "Arial", "monospace"),
+        (0, 1.25),
+        (-0.5, -0.015625, 0.015625, 0.5),
+    ):
+        space = {"serif": 3, "Arial": 569 / 2048 * 12, "monospace": 1229 / 2048 * 12}[
+            face
+        ] + wordspace
+        width = 32 * count + space * (count - 1) + offset
+        tags = " ".join(f"<span>W{i}</span>" for i in range(count * 2))
+        yield (
+            "fit",
+            html(
+                "<header>First</header><section>" + tags + "</section><p>Last</p>",
+                f"header{{height:163pt}}section{{width:{width:.6f}pt;font:12pt/17pt {face};word-spacing:{wordspace}pt}}span{{display:inline-block;width:32pt;vertical-align:top}}",
+            ),
+        )
+    for size, lh, rows, left in product(
+        (10, 13.25), (1.2, 2.25), (1, 3), (40, 50, 60, 70)
+    ):
+        yield (
+            "note",
+            html(
+                f'<div>First</div><section>A <textarea rows="{rows}" cols="7" name="area">Text</textarea> B</section><p>Last</p>',
+                f"div{{height:{216 - left}pt}}section{{font:{size}pt/{lh} Arial}}",
+            ),
+        )
+    for value, align, w in product(
+        ("auto", "manual", "none"), ("left", "justify"), (60, 88, 121, 167)
+    ):
+        yield (
+            "copy",
+            html(
+                "<div>Independent internationalisation considerations under review.</div><p>Last</p>",
+                f"div{{width:{w}pt;hyphens:{value};text-align:{align};font:11pt/14pt serif}}",
+            ),
+        )
+    for width, direction, size, span in product(
+        (189.375, 271.5, 340), ("rtl", "ltr"), (1, 2), (1, 2)
+    ):
+        cells = (
+            "<td colspan=2>Final cost</td><td>12</td>"
+            if span == 2
+            else "<td>Tax</td><td>Local</td><td>12</td>"
+        )
+        yield (
+            "invoice",
+            html(
+                f"<table><tr><td>Ref</td><td>Service</td><td>Price</td></tr><tr>{cells}</tr></table><p>Total</p>",
+                f"table{{border-collapse:collapse;width:{width}pt;direction:{direction}}}td{{border:{size}px solid;padding:2.25pt 3pt}}",
+            ),
+        )
+
+
+def additional_cases():
+    out = {f"{f}-{i:03}": x for i, (f, x) in enumerate(fractional_cases(), 1)}
+    assert len(set(out.values())) == len(out) == 128
+    return out

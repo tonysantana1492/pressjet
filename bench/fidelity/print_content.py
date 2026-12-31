@@ -66,7 +66,8 @@ class PrintContent(unittest.TestCase):
                 self.assertEqual(self.render(html), chromium)
 
     def test_collapsed_space_between_inline_boxes(self):
-        for family, em in [("Archivo", .209), ("serif", .25), ("monospace", 1229 / 2048),
+        for family, em in [("Archivo", .209), ("serif", .25), ("monospace", 1233 / 2048),
+                           ("Courier", 1229 / 2048),
                            ("sans-serif", 569 / 2048)]:
             with self.subTest(family=family):
                 self.render(f'<div style="font:16pt {family};word-spacing:2pt">'

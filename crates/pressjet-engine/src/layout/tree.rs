@@ -1661,13 +1661,13 @@ pub(super) fn span(
         background,
         href: href.cloned(),
         lang: lang.cloned(),
-        // Match Linux headless Chromium without automatic dictionaries.
-        // Keep the language metadata for generated text and footnotes.
-        // Keep dictionary breaks for justified copy (the dictionary-enabled
-        // print profile), smart pagination, and explicit dictionary overrides.
+        // Headless Chromium on Linux normally has no dictionary. Preserve
+        // automatic hyphenation for explicitly language-tagged runs and
+        // dictionary overrides. A document default still supplies metadata
+        // to generated text, without changing the chosen line breaks.
         hyphens: if style.pixel_metrics
             && style.chromium_pagination
-            && style.text_align != Some(TextAlign::Justify)
+            && lang.is_none()
             && hyphenation.as_ref().is_some_and(|h| h.exceptions.is_empty())
         {
             Hyphens::Manual
@@ -2535,13 +2535,16 @@ impl<'a> Builder<'a> {
                 let mut spans = Vec::with_capacity(strings);
 
                 let href = properties.get("href").and_then(Value::as_str).map(Rc::from);
+                let local_language = outer_language.as_ref().and(self.language.clone());
                 self.spans(
                     children,
                     &InlineStyle {
                         style: &node.style,
                         background: None,
                         href: href.as_ref(),
-                        lang: None,
+                        // Distinguish the text node's language from the
+                        // document default when selecting a dictionary.
+                        lang: local_language.as_ref(),
                     },
                     depth,
                     &mut spans,

@@ -938,6 +938,9 @@ struct Native<'a> {
 impl Native<'_> {
     fn length(&self, value: &str) -> Option<Value> {
         match css::length(value, self.computed.font_size, self.root_size)? {
+            // Preserve exact layout-unit boundaries. Rounding to thousandths
+            // of a point can move a line just below its required width.
+            Length::Points(points) if points % (0.75 / 64.) == 0. => Some(json!(points)),
             Length::Points(points) => Some(json!(round(points))),
             Length::Percent(percent) => Some(Value::String(format!("{}%", round(percent)))),
             Length::Auto => Some(json!("auto")),
@@ -4467,7 +4470,23 @@ impl<'a> Context<'a> {
                             text.push(' ');
                         }
                     }
-                    style.insert("gap".to_owned(), json!(format!("0 {}", round(space))));
+                    // Blink floors the inline box width to a layout unit
+                    // and rounds the intervening text run outwards.
+                    // These fractions accumulate on long, tight lines.
+                    const UNIT: f32 = 0.75 / 64.;
+                    for piece in &mut pieces {
+                        let style = &mut piece["properties"]["style"];
+                        if style["flex"] == "0 0 auto"
+                            && style.get("maxLines").is_none()
+                            && let Some(width) = style["width"].as_f64()
+                            && width >= f64::from(UNIT)
+                        {
+                            let unit = f64::from(UNIT);
+                            style["width"] = json!((width / unit).floor() * unit);
+                        }
+                    }
+                    let gap = (space / UNIT).ceil() * UNIT;
+                    style.insert("gap".to_owned(), json!(format!("0 {gap}")));
                 }
                 match text_align(&self.computed[parent]) {
                     "center" => style.insert("justifyContent".into(), json!("center")),
@@ -8970,7 +8989,8 @@ fn inline_space(style: &Computed, root: f32) -> f32 {
         }
         "liberation sans" | "arial" | "helvetica" | "sans-serif" | "system-ui" => 569. / 2048.,
         "liberation serif" | "times" | "times new roman" | "times-roman" | "serif" => 0.25,
-        "liberation mono" | "courier" | "courier new" | "monospace" => 1229. / 2048.,
+        "liberation mono" | "courier" | "courier new" => 1229. / 2048.,
+        "dejavu sans mono" | "monospace" => 1233. / 2048.,
         "dejavu sans" => 651. / 2048.,
         _ => 0.28,
     };
