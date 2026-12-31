@@ -40,6 +40,52 @@ class PrintContent(unittest.TestCase):
                                        "--pagination", "chromium"], timeout=30)
         return [d["code"] for d in json.loads(raw)["diagnostics"]]
 
+    def test_pdf_text_metrics(self):
+        # Liberation Sans uses hhea for line metrics. The OS/2 typographic
+        # values would move the top of each extracted word by over 2 pt.
+        self.render('<p>Regular <strong>Bold</strong></p>')
+        fonts = PdfReader(self.pdf).pages[0]["/Resources"]["/Font"]
+        self.assertEqual(len(fonts), 2)
+        for font in fonts.values():
+            descendant = font.get_object()["/DescendantFonts"][0].get_object()
+            descriptor = descendant["/FontDescriptor"]
+            self.assertAlmostEqual(float(descriptor["/Ascent"]), 1854 * 1000 / 2048, places=3)
+            self.assertAlmostEqual(float(descriptor["/Descent"]), -434 * 1000 / 2048, places=3)
+
+    def test_visible_and_authored_hyphens(self):
+        for width, expected in [
+            (33, ["not‐", "with‐", "stand‐", "ing", "co\xad", "operate", "author‐", "mark", "acad‐", "emy"]),
+            (280, ["notwithstanding", "cooperate", "author‐mark", "academy"]),
+        ]:
+            with self.subTest(width=width):
+                html = (f'<style>p{{width:{width}pt;hyphens:auto;font:11pt serif}}</style>'
+                        '<p>notwithstanding</p><p>co&shy;operate</p><p>author‐mark</p><p>academy</p>')
+                self.assertEqual(self.render(html), expected)
+
+    def test_collapsed_space_between_inline_boxes(self):
+        for family, em in [("Archivo", .209), ("serif", .25), ("monospace", 1229 / 2048),
+                           ("sans-serif", 569 / 2048)]:
+            with self.subTest(family=family):
+                self.render(f'<div style="font:16pt {family};word-spacing:2pt">'
+                            '<span style="display:inline-block;width:42pt">A</span>   '
+                            '<span style="display:inline-block;width:42pt">B</span></div>')
+                a, b = self.pages[0]
+                self.assertEqual((a[4], b[4]), ("A", "B"))
+                self.assertAlmostEqual(b[0] - a[0], 42 + 16 * em + 2, delta=.02)
+
+    def test_authored_running_headers_survive_pagination(self):
+        for mode in ("smart", "chromium"):
+            with self.subTest(mode=mode):
+                self.render('<style>@page{@top-left{content:element(label)}'
+                            '@top-right{content:string(title)}}'
+                            'header{position:running(label)}h2{string-set:title content()}'
+                            'section{break-before:page}</style><header>Ledger</header>'
+                            '<h2>Alpha</h2><section><h2>Beta</h2></section>', pagination=mode)
+                self.assertEqual(len(self.pages), 2)
+                for page, title in zip(self.pages, ["Alpha", "Beta"]):
+                    self.assertCountEqual([w[4] for w in page], ["Ledger", title, title])
+                    self.assertCountEqual([w[4] for w in page if w[1] < 32], ["Ledger", title])
+
     def test_print_keywords(self):
         for rule in ["display:NONE", "visibility:Hidden", "--Flow:NoNe;display:var(--Flow)"]:
             with self.subTest(rule=rule):

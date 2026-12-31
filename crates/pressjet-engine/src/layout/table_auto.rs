@@ -114,8 +114,18 @@ pub(super) fn columns(table: &Node) -> Rc<[(f32, f32)]> {
     let stated_widths = stated_widths(table);
     let stated = stated(table);
     let measured = |cell: &Node| {
-        let least = cell_width(cell, AvailableSpace::MinContent);
-        (least, cell_width(cell, AvailableSpace::MaxContent).max(least))
+        // For HTML cells whose edges already fall on the CSS layout grid,
+        // round intrinsic contributions outwards before sharing a colspan.
+        // Keep sub-unit padding/borders fractional until track distribution
+        // so rounding the whole box never promotes a partial edge to content.
+        let on_grid = cell.style.pixel_metrics && edges(cell) % super::engine::LAYOUT_UNIT == 0.;
+        let width = |space| {
+            let value = cell_width(cell, space);
+            let unit = super::engine::LAYOUT_UNIT;
+            if on_grid { (value / unit).ceil() * unit } else { value }
+        };
+        let least = width(AvailableSpace::MinContent);
+        (least, width(AvailableSpace::MaxContent).max(least))
     };
     let mut widen = |column: usize, (least, most): (f32, f32)| {
         if columns.len() <= column {

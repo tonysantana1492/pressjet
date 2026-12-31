@@ -1498,7 +1498,7 @@ fn intrinsic_text_width(width: f32) -> f32 {
 }
 
 /// Blink's layout unit, 1/64 of a CSS pixel, in points.
-const LAYOUT_UNIT: f32 = 3.0 / 256.0;
+pub(super) const LAYOUT_UNIT: f32 = 3.0 / 256.0;
 
 /// The size of a text node, its lines beside the floats `around` describes. A pass that only
 /// `measures` leaves out the item it goes on from, which it measures too.

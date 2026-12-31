@@ -278,17 +278,10 @@ impl FontInfo {
         let num_glyphs = font_ref.glyph_names().num_glyphs();
 
         let metrics = font_ref.metrics(Size::unscaled(), &location);
-        let os_2 = font_ref.os2().ok();
-        let ascent = FiniteF32::new(
-            os_2.as_ref()
-                .map(|s| s.s_typo_ascender() as f32)
-                .unwrap_or(metrics.ascent),
-        )?;
-        let descent = FiniteF32::new(
-            os_2.as_ref()
-                .map(|s| s.s_typo_descender() as f32)
-                .unwrap_or(metrics.descent),
-        )?;
+        // Match the line metrics used for layout and text extraction. Skrifa
+        // honors USE_TYPO_METRICS, hhea fallback and variation deltas here.
+        let ascent = FiniteF32::new(metrics.ascent)?;
+        let descent = FiniteF32::new(metrics.descent)?;
         let is_monospaced = metrics.is_monospace;
         let cap_height = metrics.cap_height.map(|n| FiniteF32::new(n).unwrap());
         let italic_angle = FiniteF32::new(metrics.italic_angle).unwrap();

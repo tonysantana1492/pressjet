@@ -3840,6 +3840,23 @@ impl<'a> Context<'a> {
             _ => "flex-end",
         };
         set_style(&mut field, Map::from_iter([("alignSelf".into(), json!(align))]));
+        // A textarea's bottom margin edge is its baseline. Even on a line
+        // without text the parent strut extends below it. Leave this space
+        // outside the control so it cannot expose another row or grow the
+        // widget's annotation rectangle.
+        if !self.smart_pagination
+            && self.control_kind(index) == Some("multiline")
+            && matches!(self.style_of(index).get("vertical-align"), None | Some("baseline"))
+            && let Some(parent) = self.elements[index].parent.map(|p| self.style_of(p))
+            && matches!(parent.display(), "block" | "inline" | "flow-root")
+        {
+            let height = line_height(parent);
+            let size = parent.font_size / 0.75;
+            let ascent = (size * 0.905).round();
+            let descent = (size * 0.212).round();
+            let above = ascent + ((height / 0.75 - ascent - descent) * 0.5).floor();
+            add_margin(&mut field, "marginBottom", (height - above * 0.75).max(0.));
+        }
         Some(field)
     }
 
@@ -4242,7 +4259,7 @@ impl<'a> Context<'a> {
             // A space between text and a box in the line goes on the text as a no-break space,
             // so it is as wide as the font's, since each piece of text is trimmed at its ends; a
             // space between two boxes is kept as a margin on the first.
-            let space = self.computed[parent].font_size * 0.28;
+            let space = inline_space(&self.computed[parent], self.root_size);
             // Whether the space since the last box is already placed after it.
             let mut spaced = false;
             let mut last_box: Option<usize> = None;
@@ -8790,6 +8807,46 @@ fn zero_auto_margins(piece: &mut Value) {
     if let Some(style) = piece["properties"].get_mut("style").and_then(Value::as_object_mut) {
         style.retain(|name, value| !(name.starts_with("margin") && value == "auto"));
     }
+}
+
+/// Advance of a collapsed space between atomic inline boxes. No text run
+/// survives here for the shaper to measure. Use the bundled faces' U+0020
+/// advances in ems, retaining the estimate for a custom face.
+fn inline_space(style: &Computed, root: f32) -> f32 {
+    let family = style
+        .get("font-family")
+        .unwrap_or_default()
+        .split(',')
+        .next()
+        .unwrap_or_default()
+        .trim()
+        .trim_matches(['"', '\''])
+        .to_ascii_lowercase();
+    let em = match family.as_str() {
+        "archivo" => {
+            let weight = match style.get("font-weight").unwrap_or("normal") {
+                "bold" | "bolder" => 700.,
+                value => css::font_weight_number(value).unwrap_or(400.),
+            };
+            if weight > 600. {
+                0.196
+            } else if weight > 500. {
+                0.200
+            } else {
+                0.209
+            }
+        }
+        "liberation sans" | "arial" | "helvetica" | "sans-serif" | "system-ui" => 569. / 2048.,
+        "liberation serif" | "times" | "times new roman" | "times-roman" | "serif" => 0.25,
+        "liberation mono" | "courier" | "courier new" | "monospace" => 1229. / 2048.,
+        "dejavu sans" => 651. / 2048.,
+        _ => 0.28,
+    };
+    let spacing = |key| match style.get(key).and_then(|v| css::length(v, style.font_size, root)) {
+        Some(Length::Points(value)) => value,
+        _ => 0.,
+    };
+    style.font_size * em + spacing("word-spacing") + spacing("letter-spacing")
 }
 
 /// Adds to a margin of a box in a line.
