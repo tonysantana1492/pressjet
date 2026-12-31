@@ -610,6 +610,11 @@ class PrintParity(unittest.TestCase):
                         self.assertEqual(field.get("/V", "").replace("\r", "\n"),
                                          self.page.locator("textarea").input_value())
 
+    def test_print_precision(self):
+        from print_precision import exercise
+
+        exercise(self)
+
     def test_print_fragments(self):
         from print_fragments import cases
 

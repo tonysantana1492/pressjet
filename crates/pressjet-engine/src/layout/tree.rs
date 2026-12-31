@@ -1103,7 +1103,9 @@ impl Node {
             let right = x + super::engine::text_width(self);
             Some(page.map_or((x, right), |(l, r)| (x.max(l), right.min(r))))
         } else if self.style.chromium_pagination
-            && (self.style.no_wrap == Some(true)
+            && ((self.style.pixel_metrics
+                && page.is_some_and(|(l, r)| x < l || x + super::engine::text_width(self) > r))
+                || self.style.no_wrap == Some(true)
                 || self.text.as_ref().is_some_and(|t| t.spans().iter().any(|span| span.no_wrap)))
             && !self.page_margin
             && !self.clips_rows()
@@ -1652,7 +1654,17 @@ pub(super) fn span(
         background,
         href: href.cloned(),
         lang: lang.cloned(),
-        hyphens: style.hyphens.unwrap_or_default(),
+        // Match Linux headless Chromium without automatic dictionaries.
+        // Keep the language metadata for generated text and footnotes.
+        // Smart pagination and explicit dictionary overrides still hyphenate.
+        hyphens: if style.pixel_metrics
+            && style.chromium_pagination
+            && hyphenation.as_ref().is_some_and(|h| h.exceptions.is_empty())
+        {
+            Hyphens::Manual
+        } else {
+            style.hyphens.unwrap_or_default()
+        },
         hyphenation,
         features: style.features(),
         pixel_metrics: style.pixel_metrics,

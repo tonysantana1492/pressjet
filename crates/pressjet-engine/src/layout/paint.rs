@@ -1042,9 +1042,16 @@ fn paint_text(surface: &mut Surface, node: &Node, bounds: Bounds, tags: &mut Tag
             let mono = (clip_line || clip_rows) && fonts.family_name(face.family) == "Courier";
             let mut run_start = pen;
             let slice = &glyphs[start..end];
-            // A discretionary hyphen has its own run. Only a selected
-            // automatic break contributes U+2010 to the PDF text.
-            let visible_hyphen = slice[0].automatic_hyphen;
+            // A selected author break is both the source soft hyphen and
+            // the visible mark in Chromium's printed text layer.
+            let hyphen = if slice[0].automatic_hyphen {
+                Some("‐")
+            } else if slice[0].discretionary && node.style.chromium_pagination && span.pixel_metrics
+            {
+                Some("\u{ad}‐")
+            } else {
+                None
+            };
             // The last run of the last line kept stands for the text left out as well. When it
             // is the ellipsis, its glyphs index the ellipsis text and it stands for that alone.
             let last_kept = line.clamped && Some(logical_slot) == last_slot;
@@ -1149,10 +1156,25 @@ fn paint_text(surface: &mut Surface, node: &Node, bounds: Bounds, tags: &mut Tag
                     if glyph.control { 0. } else { (offset + skipped) / span.size },
                     glyph.y_offset / span.size,
                     0.0,
-                    if visible_hyphen {
-                        0.."‐".len()
+                    if let Some(mark) = hyphen {
+                        0..mark.len()
                     } else {
-                        glyph.start as usize..glyph.end as usize
+                        // An unused author soft hyphen has no ink. Preserve
+                        // its source character in the previous cluster.
+                        let to = glyph.end as usize;
+                        let extra = if node.style.chromium_pagination
+                            && span.pixel_metrics
+                            && shaped.text.get(to..).is_some_and(|t| t.starts_with('\u{ad}'))
+                            && glyphs
+                                .get(end)
+                                .is_some_and(|g| g.discretionary && !g.automatic_hyphen)
+                            && end + 1 < range.end
+                        {
+                            '\u{ad}'.len_utf8()
+                        } else {
+                            0
+                        };
+                        glyph.start as usize..to + extra
                     },
                     None,
                 ));
@@ -1258,7 +1280,7 @@ fn paint_text(surface: &mut Surface, node: &Node, bounds: Bounds, tags: &mut Tag
                 Point::from_xy(run_start, baseline),
                 &drawn,
                 face.font.clone(),
-                if visible_hyphen { "‐" } else { ellipsis.unwrap_or(&shaped.text) },
+                hyphen.or(ellipsis).unwrap_or(&shaped.text),
                 span.size,
                 false,
             );

@@ -43,6 +43,10 @@ pub struct Exceptions {
 }
 
 impl Exceptions {
+    pub(super) fn is_empty(&self) -> bool {
+        self.words.is_empty()
+    }
+
     /// Reads `hyphenationExceptions`: words of letters with a `-` at each break, such as
     /// `"Press-jet"`; a word without one never breaks.
     pub fn parse(list: &[String]) -> Result<Exceptions, String> {

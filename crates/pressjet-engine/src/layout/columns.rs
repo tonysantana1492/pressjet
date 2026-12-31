@@ -971,7 +971,13 @@ fn trim(node: &mut Node) {
 
 /// Places the pieces side by side in the content box of their view, whose frame is `view`: each
 /// in its column `width` points wide, `gap` points from the one before.
-pub(super) fn place(view: &Frame, pieces: Vec<Node>, width: f32, gap: f32) -> VecDeque<Node> {
+pub(super) fn place(
+    view: &Frame,
+    pieces: Vec<Node>,
+    width: f32,
+    gap: f32,
+    rtl: bool,
+) -> VecDeque<Node> {
     let left = view.padding[LEFT] + view.border[LEFT];
     let top = view.padding[TOP] + view.border[TOP];
 
@@ -980,7 +986,12 @@ pub(super) fn place(view: &Frame, pieces: Vec<Node>, width: f32, gap: f32) -> Ve
         .enumerate()
         .map(|(index, mut piece)| {
             trim(&mut piece);
-            piece.frame.left = index as f32 * (width + gap) + left;
+            let advance = index as f32 * (width + gap);
+            piece.frame.left = if rtl {
+                view.width - view.padding[RIGHT] - view.border[RIGHT] - width - advance
+            } else {
+                left + advance
+            };
             piece.frame.top = top;
             piece.frame.width = width;
             piece

@@ -88,6 +88,11 @@ fn taffy_style(style: &Style) -> TaffyStyle {
             Flow::Block | Flow::FlowRoot => Display::Block,
             Flow::Grid => Display::Grid,
         },
+        direction: if style.paragraph_rtl == Some(true) && style.display == Flow::Grid {
+            taffy::style::Direction::Rtl
+        } else {
+            taffy::style::Direction::Ltr
+        },
         aspect_ratio: style.aspect_ratio,
         position: if style.absolute { Position::Absolute } else { Position::Relative },
         box_sizing: if style.content_box { BoxSizing::ContentBox } else { BoxSizing::BorderBox },
@@ -1454,6 +1459,11 @@ fn leaf_baseline(node: &Node, size: Size<f32>) -> Option<f32> {
     if node.kind != Kind::Text {
         return None;
     }
+    // A printed multiline control sits on its bottom border, just
+    // like its interactive counterpart, not on its first row of text.
+    if node.clips_rows() {
+        return Some(height);
+    }
     // The baseline the text's first line is drawn on.
     let width = size.width
         - points(style.padding[LEFT])
@@ -1751,7 +1761,7 @@ pub(super) fn unfilled_columns(view: &Node) -> VecDeque<Node> {
     let (pieces, _) =
         fill_all(laid.flow, view, columns.fill, count, (balanced, height), pitch, copies);
 
-    super::columns::place(frame, pieces, column, gap)
+    super::columns::place(frame, pieces, column, gap, view.style.paragraph_rtl == Some(true))
 }
 
 /// All the columns of a view that no page cuts: filled first to last in a set `height`, or else
@@ -1861,7 +1871,13 @@ fn assign_columns(node: &mut Node, id: NodeId, reached: &mut Reached) {
     let em = node.style.font_size.unwrap_or(DEFAULT_FONT_SIZE);
     let (count, column, gap) = super::columns::used(&view, width, em);
     let place = |node: &mut Node, pieces: Vec<Node>| {
-        node.children = super::columns::place(&frame, pieces, column, gap);
+        node.children = super::columns::place(
+            &frame,
+            pieces,
+            column,
+            gap,
+            node.style.paragraph_rtl == Some(true),
+        );
         node.child_scan = ChildScan::of(&node.children, &node.style);
         node.window_end = node.children.len();
     };

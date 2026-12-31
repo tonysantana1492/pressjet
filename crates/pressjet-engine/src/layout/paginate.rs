@@ -765,7 +765,13 @@ fn plan_columns(view: &Node, height: f32, content_area: f32, above: Above) -> Cu
     let (filled, holds_all) =
         super::columns::fill_copy(laid, count, Room { height: room, next }, columns.copies());
 
-    let pieces = super::columns::place(&view.frame, filled.pieces, column, gap);
+    let pieces = super::columns::place(
+        &view.frame,
+        filled.pieces,
+        column,
+        gap,
+        view.style.paragraph_rtl == Some(true),
+    );
 
     cut(pieces, holds_all, Some(filled.charge))
 }
@@ -1870,6 +1876,20 @@ fn plan_fits(
 
                 plan.note(index, reason, remaining, node_height);
                 plan.fates.push(fate);
+                // A break inside the last in-flow box does not move a later
+                // overlay whose position is independent of that flow.
+                if !beside
+                    && !in_columns
+                    && index + 1 < end
+                    && nodes
+                        .iter()
+                        .take(end)
+                        .skip(index + 1)
+                        .all(|item| item.style.absolute && !follows_flow(item, parent))
+                {
+                    cut_above = true;
+                    continue;
+                }
                 plan.repeated_after = repeated_from(index + 1);
 
                 return plan;
@@ -2891,7 +2911,13 @@ fn cut_columns(mut view: Node, cut: ColumnsCut) -> (Node, Option<Node>) {
         drop((balanced, columns.charge));
         let super::columns::Filled { pieces, rest, charge, .. } =
             super::columns::fill(flow, count, Room { height: room, next: cut.next }, &copies);
-        let pieces = super::columns::place(&view.frame, pieces, column, gap);
+        let pieces = super::columns::place(
+            &view.frame,
+            pieces,
+            column,
+            gap,
+            view.style.paragraph_rtl == Some(true),
+        );
         (pieces, rest, charge)
     };
 
