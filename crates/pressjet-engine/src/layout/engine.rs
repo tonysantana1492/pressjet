@@ -1019,7 +1019,14 @@ impl<'a> Pass<'a> {
                         };
                         self.add_row(node, child, holds, (gaps, most), |cell, style| {
                             let stated = stated.as_deref().unwrap_or_default();
-                            super::table_auto::size_cell(cell, columns, stated, measures, style);
+                            super::table_auto::size_cell(
+                                cell,
+                                columns,
+                                stated,
+                                measures,
+                                super::table_auto::leading_frame(node),
+                                style,
+                            );
                             super::table_auto::cover_gaps(cell, columns, stated, gap, fits, style);
                             // Measured at its widest, a table is as wide as its columns' widest
                             // content together, as in a browser, however its rows share that

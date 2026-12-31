@@ -25,9 +25,38 @@ pub(super) struct AutoTable {
     /// [`width`]).
     least: OnceCell<f32>,
     most: OnceCell<f32>,
+    /// Fixed outer edge excluded from proportional column weights.
+    frame: OnceCell<f32>,
     /// The content width its groups of joined rows had in the last pass, which the next one
     /// sizes their columns for.
     pub(super) room: Cell<Option<f32>>,
+}
+
+/// In uniform collapsed rows the compiler paints the leading border once
+/// on the first cell, and a trailing border on every cell. The two outside
+/// halves are part of the box but take no share of extra column width.
+pub(super) fn leading_frame(table: &Node) -> f32 {
+    let Some(auto) = table.auto_table.as_ref() else { return 0. };
+    *auto.frame.get_or_init(|| {
+        let mut frame = None;
+        for row in table.children.iter() {
+            if row.table_grid.is_some() || gap(row) != 0. {
+                return 0.;
+            }
+            for cell in row.children.iter() {
+                let Some(col) = cell.shared_column else { return 0. };
+                let [_, right, _, left] = cell.style.border_width;
+                if !cell.style.pixel_metrics
+                    || right <= 0.
+                    || left != if col == 0 { right } else { 0. }
+                    || *frame.get_or_insert(right) != right
+                {
+                    return 0.;
+                }
+            }
+        }
+        frame.unwrap_or_default()
+    })
 }
 
 /// What the cells of a column state for its width.
@@ -204,6 +233,7 @@ pub(super) fn columns(table: &Node) -> Rc<[(f32, f32)]> {
 
     // A cell over several columns of joined rows widens them, the narrowest cells first, where
     // together they are narrower than its content: each by its share of their widest content.
+    let frame = leading_frame(table).min(columns.first().map_or(0., |c| c.1));
     spanning.sort_by_key(|(sized, ..)| sized.len());
     for (sized, least, most) in spanning {
         if sized.iter().any(|column| is_share(&stated, *column)) {
@@ -229,9 +259,14 @@ pub(super) fn columns(table: &Node) -> Rc<[(f32, f32)]> {
         let (narrowest, widest) = sized.iter().fold((0.0, 0.0), |sums, column| {
             (sums.0 + columns[*column].0, sums.1 + columns[*column].1)
         });
-        for column in &sized {
-            let column = &mut columns[*column];
-            let share = if widest > EMPTY { column.1 / widest } else { 1.0 / sized.len() as f32 };
+        let weight = widest - if sized.contains(&0) { frame } else { 0. };
+        for &index in &sized {
+            let column = &mut columns[index];
+            let share = if weight > EMPTY {
+                (column.1 - if index == 0 { frame } else { 0. }).max(0.) / weight
+            } else {
+                1.0 / sized.len() as f32
+            };
             column.0 += (least - narrowest).max(0.0) * share;
             column.1 = (column.1 + (most - widest).max(0.0) * share).max(column.0);
         }
@@ -372,6 +407,7 @@ pub(super) fn size_cell(
     columns: &[(f32, f32)],
     stated: &[Stated],
     measures: bool,
+    frame: f32,
     style: &mut taffy::Style,
 ) {
     let Some((least, most)) = spanned(cell, columns) else { return };
@@ -417,6 +453,8 @@ pub(super) fn size_cell(
         usize::from(cell.span).min(columns.len().saturating_sub(first)) as f32
     } else if fixed && others {
         0.0
+    } else if first == 0 {
+        (most - frame).max(0.)
     } else {
         most
     };

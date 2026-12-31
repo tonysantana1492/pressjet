@@ -5,6 +5,7 @@ python bench/fidelity/print_parity.py ./pressjet /usr/bin/google-chrome
 """
 from base64 import b64encode
 from io import BytesIO
+from itertools import product
 import json
 from pathlib import Path
 import sys
@@ -181,6 +182,39 @@ class PrintParity(unittest.TestCase):
         self.compare('<div>Before</div><input name=ref style="width:48pt" '
                      'value="A long field with extra words"><div>After</div>',
                      "body{line-height:16pt}", forms=True, verify=self.near_text("field"))
+
+    def test_print_coordinates(self):
+        # Each label appears exactly once. Compare word origins as well as the
+        # page tokens, including the editable appearance of a one-row control.
+        def verify(chrome, actual):
+            def origins(page):
+                return {word[4]: word[:2] for word in page.get_text("words")}
+            want, got = origins(chrome), origins(actual)
+            self.assertTrue(want)
+            self.assertEqual(want.keys(), got.keys())
+            for word in want:
+                for a, b in zip(want[word], got[word]):
+                    self.assertAlmostEqual(a, b, delta=1, msg=word)
+
+        sheet = "@page{size:540pt 320pt;margin:30pt}"
+        for size, height, rows in product((9, 10.5, 12, 14), (1, 1.35, 1.7, 2), (1, 2, 3, 5)):
+            with self.subTest(size=size, height=height, rows=rows):
+                self.compare(f'<main style="font:{size}pt/{height} Arial"><div>Before</div>'
+                             f'<textarea rows="{rows}" name="item">Value</textarea><div>After</div></main>',
+                             sheet, forms=True, verify=verify, fields={"item": "Value"})
+        for family, size, width, gap in product(("serif", "Arial", "monospace"), (9, 11, 13, 15),
+                                                (41, 53), (0, 2)):
+            with self.subTest(family=family, size=size, width=width, gap=gap):
+                boxes = " ".join(f'<span style="display:inline-block;width:{width}pt">{c}</span>'
+                                 for c in "ABCD")
+                self.compare(f'<main style="font:{size}pt {family};word-spacing:{gap}pt">{boxes}</main>',
+                             sheet, forms=True, verify=verify)
+        for width, padding, size in product((180, 250, 400, 440), (1, 2, 5, 7), (10, 11, 12)):
+            with self.subTest(width=width, padding=padding, size=size):
+                self.compare('<table><tr><td>First</td><td>Last</td><td>Sum</td></tr>'
+                             '<tr><td colspan=2>Blue almonds</td><td>42</td></tr></table>',
+                             sheet + f'table{{width:{width}pt;border-collapse:collapse;font:{size}px Arial}}'
+                             f'td{{border:1px solid;padding:{padding}px}}', forms=True, verify=verify)
 
     def test_textarea_visible_rows_and_full_value(self):
         # Keep partially visible ascenders at their original positions, but

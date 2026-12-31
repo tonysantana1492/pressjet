@@ -3855,6 +3855,15 @@ impl<'a> Context<'a> {
             let ascent = (size * 0.905).round();
             let descent = (size * 0.212).round();
             let above = ascent + ((height / 0.75 - ascent - descent) * 0.5).floor();
+            let style = &field["properties"]["style"];
+            if let Some(box_height) = style.get("height").and_then(Value::as_f64) {
+                let margin = |key: &str| style.get(key).and_then(Value::as_f64).unwrap_or(0.);
+                let before = above * 0.75
+                    - (box_height + margin("marginTop") + margin("marginBottom")) as f32;
+                if before > 0. {
+                    add_margin(&mut field, "marginTop", before);
+                }
+            }
             add_margin(&mut field, "marginBottom", (height - above * 0.75).max(0.));
         }
         Some(field)
