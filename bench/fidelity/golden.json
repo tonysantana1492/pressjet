@@ -106,10 +106,10 @@
       "tree": "3556ad522deb3f405127e7a0c9b73a41d336d0a07deb1ae43b337be89f6f339d"
     },
     "intake": {
-      "baseline": "bee56ccdbfa967efc736fce973989d4097f96175",
-      "pdf": "2e7e36a97a6f1d5d29464f4e0adc8a46ee088837aaa37823cac078e3eaa664cb",
-      "baseline_pdf": "2e7e36a97a6f1d5d29464f4e0adc8a46ee088837aaa37823cac078e3eaa664cb",
-      "reason": "Use Chromium's DejaVu Sans Mono in editable textarea appearances and retain the font on refill. Against the unchanged Chromium reference, 144dpi Poppler tolerant error falls from 1.0657% to 1.0029%, strict error from 1.3485% to 1.2722% and close words rise from 12 to 16.",
+      "baseline": "92f4bb3e7092846dc7f35c3ba33e12ced6ab7309",
+      "pdf": "84b07d448fba38112581cbd752fc08a9f43a6a06b0a406db4de3d5a50e706f46",
+      "baseline_pdf": "84b07d448fba38112581cbd752fc08a9f43a6a06b0a406db4de3d5a50e706f46",
+      "reason": "Embed the print fonts used for editable inputs and textareas and retain them on refill. Against the unchanged Chromium reference, 144dpi Poppler tolerant error falls from 1.0657% to 0.9636%, strict error from 1.3485% to 1.2283% and close words rise from 12 to 19.",
       "tree": "391916b648d8db95880d429daae90a043b2cea896822c7a4cf71c5571bfc7827"
     },
     "simple-invoice": {
