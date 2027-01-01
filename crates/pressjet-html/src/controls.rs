@@ -165,7 +165,7 @@ pub(crate) fn printed(mut field: Map<String, Value>) -> Value {
             json!(format!("{border} solid {}", rgb(&look["borderColor"]))),
         );
     }
-    if kind == "multiline"
+    if matches!(kind, "multiline" | "text")
         && let Some(radius) = look.get("borderRadius")
     {
         style.insert("borderRadius".into(), radius.clone());

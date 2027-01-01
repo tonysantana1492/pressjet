@@ -533,8 +533,17 @@ def stress_inputs():
             f"table{{width:{width}pt;border-collapse:collapse;font:10.25pt/14pt Arial}}td{{border:{border}px solid #345;padding:{pad}pt}}",
         )
 
+    # Intrinsic input widths and kerning of the adjacent space.
+    for kind, size in product(
+        ("text", "email", "url", "tel", "search"), ("", ' size="10"')
+    ):
+        yield "intrinsic", html(
+            f'<section>Label <input type="{kind}" name="ref"{size} value="Name"> After</section>',
+            "section{font:12pt/18pt serif}",
+        )
+
 
 def stress_cases():
     a = {f"{name}-{i:03}": s for i, (name, s) in enumerate(stress_inputs(), 1)}
-    assert len(a) == len(set(a.values())) == 192
+    assert len(a) == len(set(a.values())) == 202
     return a

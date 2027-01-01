@@ -5344,7 +5344,10 @@ impl<'a> Context<'a> {
                     "text" | "email" | "password" | "search" | "tel" | "url"
                 ) =>
             {
-                (pixels(8 * count("size", 20) + 24), pixels(21))
+                // Chromium's intrinsic width includes 25 CSS pixels of
+                // fixed space, shared with password controls.
+                let fixed = if self.smart_pagination { 24 } else { 25 };
+                (pixels(8 * count("size", 20) + fixed), pixels(21))
             }
             "text" if !self.smart_pagination && control == "number" => (pixels(185), pixels(21)),
             "text"
@@ -5585,12 +5588,15 @@ impl<'a> Context<'a> {
                     color_of(computed.get("border-top-color").unwrap_or("currentcolor"), computed),
                 ),
             };
-            if area
+            let text_input = !self.smart_pagination
+                && kind == "text"
+                && matches!(control.as_str(), "text" | "email" | "search" | "tel" | "url");
+            if (area || text_input)
                 && computed.get("border-top-style").is_none()
                 && computed.get("border-radius").is_none()
                 && !style.keys().any(|k| k.ends_with("Radius"))
             {
-                // The UA textarea has a two-pixel radius at the centre
+                // The UA text control has a two-pixel radius at the centre
                 // of its one-pixel stroke. Our radii are outside radii.
                 look["borderRadius"] = json!(1.875);
             }

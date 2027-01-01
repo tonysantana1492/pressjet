@@ -513,7 +513,11 @@ fn placed<'a>(
         output.push(Placed {
             id: node.id,
             field,
-            inline_area,
+            inline_area: inline_area
+                || (node.style.chromium_pagination
+                    && node.style.align_self == Some(super::style::Align::Baseline)
+                    && matches!(field.kind, Kind::Text { multiline: false, .. })
+                    && field.appearance.radius > 0.),
             x,
             top,
             size: BoxSize { width: node.frame.width, height: node.frame.height },

@@ -800,13 +800,20 @@ fn paint_borders(surface: &mut Surface, node: &Node, bounds: Bounds) {
     // Shared column edges are painted on the CSS pixel grid. Snap
     // endpoints independently so neighbouring cells share the seam.
     let snap = |v: f32| (v / 0.75).round() * 0.75;
-    let bounds = if node.clips_rows() && style.align_self == Some(super::style::Align::Baseline) {
+    let bounds = if (node.clips_rows()
+        || (node.clips_line() && corner_radii(node, bounds) != [0.; 4]))
+        && style.align_self == Some(super::style::Align::Baseline)
+    {
         Bounds {
             x: snap(bounds.x + 0.75 / 64.),
             y: if node.inline_middle.is_none() { snap(bounds.y) } else { bounds.y },
             ..bounds
         }
-    } else if style.pixel_metrics && style.chromium_pagination && node.shared_column.is_some() {
+    } else if style.pixel_metrics
+        && style.chromium_pagination
+        && node.shared_column.is_some()
+        && (widths[LEFT] > 0. || widths[RIGHT] > 0.)
+    {
         let x = snap(bounds.x);
         Bounds { x, width: snap(bounds.x + bounds.width) - x, ..bounds }
     } else {

@@ -103,7 +103,7 @@ def exercise(test):
     test.assertEqual((len(short), len(long)), (1372, 12))
     cases = short | long | additional_cases() | additional_boundaries()
     cases.update(stress_cases())
-    test.assertEqual(len(cases), 1800)
+    test.assertEqual(len(cases), 1810)
     test.assertEqual(len(set(cases.values())), len(cases))
     test.assertTrue(PIXEL_LIMITS.keys() <= cases.keys())
     # Reprint the archived dictionary fixture on today's dictionary-free
@@ -184,6 +184,14 @@ def exercise(test):
                     or 'type="radio"' in html
                 ):
                     limit = 3 if mode == "fillable" and "<select" in html else 0.125
+                if family == "intrinsic":
+                    # The next label tests both the control width and the
+                    # kerning pair between the trailing space and A.
+                    test.assertAlmostEqual(
+                        words(pdf)[0][1]["After"][0][0],
+                        reference[0][1]["After"][0][0],
+                        delta=0.01,
+                    )
                 if name in PIXEL_LIMITS:
                     pixels = differing_pixels(test, original, pdf)
                     print("print-raster", name, mode, pixels)

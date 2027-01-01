@@ -1260,14 +1260,21 @@ fn shape_segment(
     glyphs: &mut Vec<Glyph>,
 ) {
     let face = fonts().face(face_id);
-    // HTML inline boxes keep their preceding collapsible space as a
-    // trailing NBSP to protect it from trimming. Shape it like a space
-    // for pair kerning. All cluster starts stay at the same byte offsets.
-    let spaced;
-    let run = if span.pixel_metrics
-        && let Some(prefix) = text.strip_suffix('\u{a0}')
-    {
-        spaced = format!("{prefix} ");
+    // HTML uses NBSP to protect a collapsible space next to an atomic
+    // inline from trimming. Shape both edges as spaces for pair kerning.
+    // Keep the original bytes and no-break flags for line breaking.
+    let leading = span.pixel_metrics && text.starts_with('\u{a0}');
+    let trailing = span.pixel_metrics && text.ends_with('\u{a0}');
+    let mut spaced;
+    let run = if leading || trailing {
+        spaced = text.to_owned();
+        if trailing {
+            spaced.pop();
+            spaced.push(' ');
+        }
+        if leading && spaced.starts_with('\u{a0}') {
+            spaced.replace_range(..'\u{a0}'.len_utf8(), " ");
+        }
         &spaced
     } else {
         text
@@ -1292,7 +1299,9 @@ fn shape_segment(
     let first = glyphs.len();
 
     for (info, position) in infos.iter().zip(positions) {
-        let start = info.cluster as usize;
+        // Leading U+00A0 occupied two bytes before shaping. Restore the
+        // byte offset of every subsequent cluster, including in RTL runs.
+        let start = info.cluster as usize + usize::from(leading && info.cluster != 0);
         let character = text[start..].chars().next().unwrap_or(' ');
         let control = invisible_control(character);
 
