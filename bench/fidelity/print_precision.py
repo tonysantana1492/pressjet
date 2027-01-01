@@ -136,7 +136,7 @@ def compare(test, reference, pdf):
     return largest, marker, edge
 
 
-def exercise(test):
+def exercise(test, pixel_page=None):
     short = short_cases()
     long = dict(long_cases())
     test.assertEqual((len(short), len(long)), (1372, 12))
@@ -162,6 +162,15 @@ def exercise(test):
         test.page.evaluate("document.fonts.ready")
         original = test.page.pdf(print_background=True, prefer_css_page_size=True)
         reference = words(original)
+        raster_reference = original
+        if pixel_page is not None and pixel_page is not test.page and any(
+            (name, mode) in RAW_LIMITS for mode in ("static", "fillable")
+        ):
+            pixel_page.set_content(html)
+            pixel_page.evaluate("document.fonts.ready")
+            raster_reference = pixel_page.pdf(
+                print_background=True, prefer_css_page_size=True
+            )
         for mode in ("static", "fillable"):
             with test.subTest(case=name, forms=mode):
                 data = json.dumps(
@@ -255,7 +264,10 @@ def exercise(test):
                     print("print-field-edges", name, mode, edge)
                     test.assertLessEqual(edge, 0.04)
                 if (name, mode) in RAW_LIMITS:
-                    raw = differing_pixels(test, original, pdf, threshold=0)
+                    if raster_reference is not original:
+                        live = differing_pixels(test, original, pdf, threshold=0)
+                        print("print-live-pixels", name, mode, live)
+                    raw = differing_pixels(test, raster_reference, pdf, threshold=0)
                     print("print-all-pixels", name, mode, raw)
                     test.assertLessEqual(raw, RAW_LIMITS[name, mode])
                 if name in PIXEL_LIMITS:

@@ -3454,6 +3454,23 @@ pub struct LaidPage {
 }
 
 impl LaidPage {
+    /// Convert whole-point paper dimensions to the print device's 300 dpi
+    /// grid only when writing PDF coordinates. Clipping and pagination
+    /// use the original CSS viewport, including its fractional margins.
+    pub(super) fn media_size(&self) -> (f32, f32) {
+        let dimension = |length: f32| {
+            if self.node.style.chromium_pagination
+                && self.node.style.pixel_metrics
+                && length.fract() == 0.
+            {
+                ((length * 25. / 6. - 0.5).ceil() * 6.) / 25.
+            } else {
+                length
+            }
+        };
+        (dimension(self.width), dimension(self.height))
+    }
+
     /// The corner of the page's content box, which a shrunk page scales about.
     pub(crate) fn content_origin(&self) -> (f32, f32) {
         let frame = &self.node.frame;

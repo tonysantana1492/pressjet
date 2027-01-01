@@ -572,19 +572,6 @@ fn generate_output(
             lay_out(pages, limits)?
         };
         drop(pointers);
-        let mut laid = laid;
-        // The print backend converts whole point paper dimensions to
-        // units of 1/300 inch after fitting content. Keep the CSS layout
-        // area unchanged, including any fractional margins.
-        for page in &mut laid.pages {
-            if page.node.style.chromium_pagination && page.node.style.pixel_metrics {
-                for length in [&mut page.width, &mut page.height] {
-                    if length.fract() == 0. {
-                        *length = ((*length * 25. / 6. - 0.5).ceil() * 6.) / 25.;
-                    }
-                }
-            }
-        }
         paint_document(document, &laid, limits)
     })?;
 

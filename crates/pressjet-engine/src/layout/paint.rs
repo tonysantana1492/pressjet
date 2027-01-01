@@ -2482,7 +2482,8 @@ pub fn write(
 
     let mut tagged_annotations = Vec::new();
     for (index, page) in pages.iter().enumerate() {
-        let settings = PageSettings::from_wh(page.width, page.height).ok_or("Invalid page size")?;
+        let (width, height) = page.media_size();
+        let settings = PageSettings::from_wh(width, height).ok_or("Invalid page size")?;
         let mut pdf_page = document.start_page_with(settings);
         let mut surface = pdf_page.surface();
 

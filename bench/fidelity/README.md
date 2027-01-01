@@ -597,3 +597,27 @@ was 0.9543 on `print-grid`. The two pagination modes produced different
 text on pages 2 and 3 of `avoid-section-tail` and `avoid-sibling-chain`.
 These numbers describe the checked-in corpus only. The feature examples
 are synthetic and the upstream print tests retain their original sources.
+
+### Browser print precision
+
+The PDF reader job prints every HTML case in the installed Google Chrome.
+The precision matrix on Linux uses the repository fonts via
+`print-fonts.conf`. Its page, content, layout and existing contrast checks
+continue to use the installed browser. For the 27 all-channel RGB limits,
+CI additionally renders the same HTML in Linux Chromium 158.0.8127.0,
+the build used to measure the pre-regression limits. The log records both
+`print-live-pixels` and `print-all-pixels`. Only the latter counts against
+these absolute limits, since native control painting varies between builds.
+The helper verifies the package and decompressed executable before launch.
+
+Reproduce the CI comparison on Linux x86-64 with the PDF reader dependencies,
+Node, curl and the server executable available.
+
+```sh
+tmp=$(mktemp -d)
+bash bench/fidelity/precision-browser.sh "$tmp"
+PRESSJET_PIXEL_BROWSER="$tmp/chromium" python3 bench/fidelity/print_parity.py \
+    ./pressjet "$(command -v google-chrome)" PrintParity.test_print_precision
+```
+
+Without the optional variable the selected browser supplies both measurements.

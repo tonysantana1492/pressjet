@@ -675,7 +675,7 @@ pub(super) fn add_widgets(
             }
             let size = BoxSize { width: width.max(1.0), height: height.max(1.0) };
             let BoxSize { width, height } = size;
-            let y = page.height - top - height;
+            let y = page.media_size().1 - top - height;
             let appearance = |document: &mut Document, marks| {
                 appearance(document, &resources, &size, &look_style, marks)
             };

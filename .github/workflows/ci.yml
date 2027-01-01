@@ -447,7 +447,9 @@ jobs:
           chmod +x pressjet
           py="$RUNNER_TEMP/pdf-readers/bin/python"
           "$py" bench/fidelity/print_content.py ./pressjet
-          "$py" bench/fidelity/print_parity.py ./pressjet "$(command -v google-chrome)"
+          bash bench/fidelity/precision-browser.sh "$RUNNER_TEMP/precision"
+          PRESSJET_PIXEL_BROWSER="$RUNNER_TEMP/precision/chromium" \
+            "$py" bench/fidelity/print_parity.py ./pressjet "$(command -v google-chrome)"
           "$py" bench/pdf-profiles/check-native.py ./pressjet --artifacts "$RUNNER_TEMP/recipient-input"
           "$py" scripts/check-pdf-readers.py ./pressjet --check-nss \
             --certify-input "$RUNNER_TEMP/recipient-input/ua2-native.pdf" --artifacts "$RUNNER_TEMP/recipient-output"

@@ -7,6 +7,7 @@ from base64 import b64encode
 from io import BytesIO
 from itertools import product
 import json
+import os
 from pathlib import Path
 import sys
 import unittest
@@ -39,7 +40,7 @@ class PrintParity(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.post = staticmethod(cls.enterClassContext(print_server(CLI)))
-        driver = sync_playwright().start()
+        driver = cls.driver = sync_playwright().start()
         cls.addClassCleanup(driver.stop)
         browser = driver.chromium.launch(executable_path=CHROME)
         cls.addClassCleanup(browser.close)
@@ -628,7 +629,25 @@ class PrintParity(unittest.TestCase):
     def test_print_precision(self):
         from print_precision import exercise
 
-        exercise(self)
+        # Keep the live Chrome checks. Give precision measurements the same
+        # installed fonts on different Linux distributions. Only the raw
+        # RGB ceiling is tied to the version used to capture that ceiling.
+        env = os.environ.copy()
+        if sys.platform.startswith("linux"):
+            env["FONTCONFIG_FILE"] = str(Path(__file__).with_name("print-fonts.conf").resolve())
+
+        def printer(executable):
+            browser = self.driver.chromium.launch(executable_path=executable, env=env)
+            self.addCleanup(browser.close)
+            page = browser.new_page(locale="en-US")
+            page.route("**/*", lambda route: route.abort())
+            page.emulate_media(media="print")
+            print("Precision reference", browser.version, flush=True)
+            return page
+
+        self.page = printer(CHROME)
+        pinned = os.environ.get("PRESSJET_PIXEL_BROWSER")
+        exercise(self, printer(pinned) if pinned else self.page)
 
     def test_print_fragments(self):
         from print_fragments import cases
