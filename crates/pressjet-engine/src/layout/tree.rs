@@ -1689,6 +1689,7 @@ pub(super) fn span(
         hyphenation,
         features: style.features(),
         pixel_metrics: style.pixel_metrics,
+        print_hyphens: style.chromium_pagination && style.hyphens.is_some(),
     }
 }
 

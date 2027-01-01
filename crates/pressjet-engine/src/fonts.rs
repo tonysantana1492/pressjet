@@ -673,7 +673,7 @@ const PRINT_SERIF_FACE: FaceId = 6;
 const TRANSPORT_FACE: FaceId = 19;
 const PRINT_MONO: Family = Family(6);
 const PRINT_MONO_FACE: FaceId = 20;
-const ARABIC_FACE: FaceId = 21;
+pub(crate) const ARABIC_FACE: FaceId = 21;
 
 /// Reuse the lazily loaded browser asset for editable form dictionaries.
 pub(crate) fn print_serif_bytes() -> &'static [u8] {

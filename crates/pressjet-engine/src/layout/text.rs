@@ -64,6 +64,8 @@ pub struct Span {
     /// Lines of this span take its face's ascent, descent and gap rounded to whole CSS pixels,
     /// as Chromium does: the document's `lineMetrics: "pixel"`.
     pub pixel_metrics: bool,
+    /// Explicit CSS hyphenation modes share the same measurement grid in print.
+    pub(crate) print_hyphens: bool,
 }
 
 impl Span {
@@ -72,6 +74,7 @@ impl Span {
     pub(super) fn layout_unit_advances(&self) -> bool {
         self.pixel_metrics
             && (self.letter_spacing != 0.
+                || self.print_hyphens
                 || (self.hyphens == Hyphens::Manual && self.hyphenation.is_some()))
     }
 
@@ -1295,6 +1298,9 @@ fn shape_segment(
     } else {
         span.size
     };
+    // Linux print hints the bundled Arabic fallback on whole CSS pixels.
+    // Retain the shaped offsets, including marks with zero advance.
+    let hinted = span.pixel_metrics && face_id == crate::fonts::ARABIC_FACE;
     let scale = span.size / face.units_per_em;
     let infos = shaped.glyph_infos();
     let positions = shaped.glyph_positions();
@@ -1324,9 +1330,9 @@ fn shape_segment(
                 0.0
             } else {
                 let separator = matches!(character, ' ' | '\u{a0}' | '\u{1361}');
-                position.x_advance as f32 * (advance_size / face.units_per_em)
-                    + span.letter_spacing
-                    + if separator { span.word_spacing } else { 0.0 }
+                let advance = position.x_advance as f32 * (advance_size / face.units_per_em);
+                let width = if hinted { (advance / 0.75).round() * 0.75 } else { advance };
+                width + span.letter_spacing + if separator { span.word_spacing } else { 0.0 }
             },
             // A control has no ink offset. Use its spare offset for the
             // minimum tab advance (CSS Text 3) without growing every glyph.
@@ -1563,6 +1569,7 @@ pub(super) mod tests {
             hyphenation: None,
             features: None,
             pixel_metrics: false,
+            print_hyphens: false,
         }
     }
 
