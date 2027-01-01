@@ -452,6 +452,9 @@ pub(super) fn appearance(
         operations.push(Operation::new("S", vec![]));
     }
     operations.push(Operation::new("BMC", vec![name("Tx")]));
+    // Keep an unstyled placeholder as one text-show operation. It is
+    // a hint in the appearance, separate from the editable value.
+    let input_value = matches!(marks, Marks::Lines(..));
     let placeholder_style;
     let (marks, style) = if let Marks::Placeholder(text, color, top) = marks {
         placeholder_style = Appearance { text: color, ..style.clone() };
@@ -575,7 +578,7 @@ pub(super) fn appearance(
                     }
                     continue;
                 }
-                draw_line(&mut operations, line, y, style, true);
+                draw_line(&mut operations, line, y, style, input_value);
             }
         }
         Marks::Placeholder(..) => unreachable!("placeholder uses the same lines as a value"),
