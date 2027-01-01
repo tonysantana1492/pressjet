@@ -575,7 +575,7 @@ pub(super) fn appearance(
                     }
                     continue;
                 }
-                draw_text(&mut operations, line, y, style);
+                draw_line(&mut operations, line, y, style, true);
             }
         }
         Marks::Placeholder(..) => unreachable!("placeholder uses the same lines as a value"),
@@ -1074,6 +1074,16 @@ fn proportional_step(style: &Appearance, bytes: &[u8], i: usize, byte: u8) -> f3
 }
 
 fn draw_text(operations: &mut Vec<Operation>, value: &str, y: f32, style: &Appearance) {
+    draw_line(operations, value, y, style, false);
+}
+
+fn draw_line(
+    operations: &mut Vec<Operation>,
+    value: &str,
+    y: f32,
+    style: &Appearance,
+    text_input: bool,
+) {
     operations.extend([
         Operation::new("rg", color(style.text)),
         Operation::new("BT", vec![]),
@@ -1087,7 +1097,13 @@ fn draw_text(operations: &mut Vec<Operation>, value: &str, y: f32, style: &Appea
         vec![style.padding_left.map_or(3.into(), Object::from), y.into()],
     ));
     let bytes = WIN_ANSI.string_to_bytes(&value.replace('\u{a0}', " "));
-    if (style.tracking != 0. || style.padding_right.is_some())
+    // Auto-width HTML inputs have a CSS line box even when no right
+    // padding is specified. PDF text-show operators do not kern pairs.
+    let kerned = text_input
+        && style.line.is_some()
+        && style.font == FieldFont::Helvetica
+        && bytes.windows(2).any(|pair| sans_kerning(pair[0], pair[1]) != 0);
+    if (style.tracking != 0. || style.padding_right.is_some() || kerned)
         && (!style.font.mono() || style.date_gap > 0.)
         && !bytes.is_empty()
     {

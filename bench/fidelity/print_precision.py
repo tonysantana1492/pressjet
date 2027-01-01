@@ -209,7 +209,7 @@ def exercise(test, pixel_page=None):
                     "charge": 0.06,
                     "entry": 0.25,
                     "locale": 0.05,
-                    "flex": 0.76,
+                    "flex": 0.025,
                     "local": 0.04,
                     "inset": 0.01,
                     "forms": 0.04,
@@ -239,7 +239,7 @@ def exercise(test, pixel_page=None):
                     "position": 0.125,
                     "multicol": 0.5,
                     "edgearea": 0.5,
-                    "subpixel": 0.75,
+                    "subpixel": 0.025,
                     "mixedarea": 1.5,
                     "breaks": 0.125,
                     "ledger": 0.25,
@@ -272,8 +272,17 @@ def exercise(test, pixel_page=None):
                     )
                 if family == "entry" and 'type="date"' in html:
                     test.assertLessEqual(edge, 0.25)
-                if family == "author":
+                if family in ("flex", "subpixel", "hidden", "author"):
                     test.assertLessEqual(edge, 0.04)
+                if family in ("flex", "subpixel"):
+                    # A row can remain wider than the reflowed viewport.
+                    # Reserve one point at the clip for antialiasing.
+                    with pymupdf.open(stream=pdf, filetype="pdf") as document:
+                        page = document[0]
+                        margin = page.rect
+                        margin.x0 = margin.x1 - 17
+                        ink = page.get_pixmap(clip=margin, alpha=False)
+                        test.assertEqual(min(ink.samples), 255)
                 if name in FIELD_EDGES and mode == "fillable":
                     print("print-field-edges", name, mode, edge)
                     test.assertLessEqual(edge, 0.04)

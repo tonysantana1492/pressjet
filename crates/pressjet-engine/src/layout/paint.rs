@@ -830,7 +830,8 @@ fn paint_borders(surface: &mut Surface, node: &Node, bounds: Bounds, content_top
         Bounds { x: snap(bounds.x + 0.75 / 64.), y: snap(bounds.y), ..bounds }
     } else if style.pixel_metrics
         && style.chromium_pagination
-        && node.shared_column.is_some()
+        && (node.shared_column.is_some()
+            || (style.is_row() && node.role.is_none() && node.kind == Kind::View))
         && (widths[LEFT] > 0. || widths[RIGHT] > 0.)
     {
         let x = snap(bounds.x);
@@ -850,7 +851,21 @@ fn paint_borders(surface: &mut Surface, node: &Node, bounds: Bounds, content_top
 
     // Square corners: each side is its own trapezoid, mitred where it meets a neighbouring border,
     // so nothing is clipped and a side without a border paints nothing at all.
-    if radii == [0.0; 4] {
+    // A solid flex outline is one stroke in the browser's print PDF.
+    // Four independent fills can leave antialiased seams at its corners.
+    let flex_outline = radii == [0.; 4]
+        && style.is_row()
+        && node.role.is_none()
+        && node.kind == Kind::View
+        && style.pixel_metrics
+        && style.chromium_pagination
+        && widths[TOP] > 0.
+        && widths == [widths[TOP]; 4]
+        && style.border_style == [BorderStyle::Solid; 4]
+        && style.border_color == [style.border_color[TOP]; 4]
+        && bounds.width > widths[TOP]
+        && bounds.height > widths[TOP];
+    if radii == [0.0; 4] && !flex_outline {
         paint_square_borders(surface, node, bounds, widths);
 
         return;
@@ -871,10 +886,10 @@ fn paint_borders(surface: &mut Surface, node: &Node, bounds: Bounds, content_top
         // widget appearance. Two filled contours rasterize differently.
         let width = widths[TOP];
         let half = width / 2.;
-        if (node.clips_rows() || node.clips_line())
+        if (flex_outline || node.clips_rows() || node.clips_line())
             && width > 0.
             && widths == [width; 4]
-            && radii.iter().all(|r| *r >= half)
+            && (flex_outline || radii.iter().all(|r| *r >= half))
             && bounds.width > width
             && bounds.height > width
             && let Some(path) = rounded_path(
@@ -884,7 +899,7 @@ fn paint_borders(surface: &mut Surface, node: &Node, bounds: Bounds, content_top
                     width: bounds.width - width,
                     height: bounds.height - width,
                 },
-                radii.map(|v| v - half),
+                radii.map(|v| (v - half).max(0.)),
             )
         {
             let paint = fill(color, paint_opacity(color, node));
@@ -1879,9 +1894,32 @@ fn paint_decorations(
             background.y = snap(bounds.y);
             background.height = snap(bounds.y + bounds.height) - background.y;
         }
+        // Reflow can leave the border beyond the physical print
+        // rectangle. Clip its ink without changing the flex tracks.
+        let (left, right) = tags.content_edges;
+        let clip = if tags.cuts
+            && node.style.chromium_pagination
+            && node.style.pixel_metrics
+            && node.style.is_row()
+            && node.role.is_none()
+            && node.kind == Kind::View
+            && bounds.x + bounds.width > right
+        {
+            let top = tags.content_top;
+            let bottom = tags.content_bottom;
+            polygon(&[(left, top), (right, top), (right, bottom), (left, bottom)])
+        } else {
+            None
+        };
+        if let Some(path) = &clip {
+            surface.push_clip_path(path, &FillRule::NonZero);
+        }
         paint_background(surface, node, background);
         if !node.frame.border.iter().all(|width| *width <= 0.0) {
             paint_borders(surface, node, bounds, tags.content_top);
+        }
+        if clip.is_some() {
+            surface.pop();
         }
 
         if marking {
