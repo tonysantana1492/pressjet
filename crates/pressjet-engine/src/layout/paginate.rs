@@ -1708,7 +1708,10 @@ fn plan_fits(
             // A cut through the shared bottom rule of a collapsed row
             // would strand a border-only fragment under the next header.
             // Move the row only if it fits below the repeated content.
+            // Sized rows, including fragments of a rowspan, consume
+            // their minimum across pages even when a rule crosses the cut.
             let cut_through_rule = child.style.chromium_pagination
+                && child.style.min_height.is_none()
                 && !in_columns
                 && child.role == Some(super::tree::Role::Row)
                 && !child.breaks_inside

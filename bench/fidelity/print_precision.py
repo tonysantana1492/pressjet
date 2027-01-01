@@ -237,7 +237,7 @@ def exercise(test, pixel_page=None):
                     "columns": 0.25,
                     "anchor": 0.125,
                     "position": 0.125,
-                    "multicol": 0.5,
+                    "multicol": 0.025,
                     "edgearea": 0.5,
                     "subpixel": 0.025,
                     "mixedarea": 1.5,

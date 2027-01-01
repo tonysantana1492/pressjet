@@ -776,9 +776,37 @@ fn paint_column_rules(
         let paint = fill(rule.color, paint_opacity(rule.color, node));
 
         if !matches!(rule.style, BorderStyle::Dashed | BorderStyle::Dotted) {
-            let (left, right) = (x - band / 2.0, x + band / 2.0);
+            let (mut left, mut right) = (x - band / 2.0, x + band / 2.0);
+            let mut bottom = top + height;
+            let mut top = top;
+            // A fractional gap needs its own paint rounding. Preserve
+            // whole-pixel gutters and their position relative to the page.
+            if node.style.chromium_pagination
+                && node.style.pixel_metrics
+                && band >= 0.75
+                && node
+                    .columns
+                    .as_ref()
+                    .and_then(|c| c.gap)
+                    .is_some_and(|g| (g / 0.75).fract() != 0.)
+            {
+                let snap = |v: f32| (v / 0.75).round() * 0.75;
+                // On an exact half pixel the rule belongs on the
+                // preceding side in the column progression direction.
+                let horizontal = |x: f32| {
+                    if node.style.paragraph_rtl == Some(true) {
+                        (x / 0.75 - 0.5).ceil() * 0.75
+                    } else {
+                        snap(x)
+                    }
+                };
+                left = horizontal(left);
+                right = horizontal(right);
+                top = snap(top);
+                bottom = snap(bottom);
+            }
             if let Some(path) =
-                polygon(&[(left, top), (right, top), (right, top + height), (left, top + height)])
+                polygon(&[(left, top), (right, top), (right, bottom), (left, bottom)])
             {
                 surface.set_fill(Some(paint));
                 surface.draw_path(&path);
