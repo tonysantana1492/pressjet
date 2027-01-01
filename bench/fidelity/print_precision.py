@@ -270,6 +270,15 @@ def exercise(test, pixel_page=None):
                     test.assertEqual(text_order(pdf, spatial=True), text_order(original, spatial=True))
                     print("print-order", name, text_order(pdf) == text_order(original))
                 print("print-bounds", name, mode, edge)
+                if family == "dictionary" and mode == "static":
+                    # Compare line origins, including any accumulated vertical drift.
+                    for (_, expected), (_, actual) in zip(reference, words(pdf), strict=True):
+                        seen = set()
+                        for label, boxes in expected.items():
+                            if len(boxes) != 1 or boxes[0][1] in seen:
+                                continue
+                            seen.add(boxes[0][1])
+                            print("print-line", label, boxes[0][:2], actual[label][0][:2])
                 # Keep the precise result in CI even for sub-point drift.
                 print("print-edge", name, mode, len(reference), distance, marker)
                 # Bound the baseline and track regressions independently

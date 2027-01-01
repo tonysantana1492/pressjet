@@ -1298,9 +1298,6 @@ fn shape_segment(
     } else {
         span.size
     };
-    // Linux print hints the bundled Arabic fallback on whole CSS pixels.
-    // Retain the shaped offsets, including marks with zero advance.
-    let hinted = span.pixel_metrics && face_id == crate::fonts::ARABIC_FACE;
     let scale = span.size / face.units_per_em;
     let infos = shaped.glyph_infos();
     let positions = shaped.glyph_positions();
@@ -1330,9 +1327,9 @@ fn shape_segment(
                 0.0
             } else {
                 let separator = matches!(character, ' ' | '\u{a0}' | '\u{1361}');
-                let advance = position.x_advance as f32 * (advance_size / face.units_per_em);
-                let width = if hinted { (advance / 0.75).round() * 0.75 } else { advance };
-                width + span.letter_spacing + if separator { span.word_spacing } else { 0.0 }
+                position.x_advance as f32 * (advance_size / face.units_per_em)
+                    + span.letter_spacing
+                    + if separator { span.word_spacing } else { 0.0 }
             },
             // A control has no ink offset. Use its spare offset for the
             // minimum tab advance (CSS Text 3) without growing every glyph.
