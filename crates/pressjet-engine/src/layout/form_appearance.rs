@@ -578,6 +578,15 @@ pub(super) fn appearance(
                     }
                     continue;
                 }
+                // Browser textareas paint the first baseline on a CSS pixel. Snap each
+                // subsequent offset independently so fractional line heights do not drift.
+                let y = if top && style.font == FieldFont::PrintMono && style.line.is_some() {
+                    let first = ((height - start) / 0.75).round();
+                    let offset = (i as f32 * step / 0.75).round();
+                    height - (first + offset) * 0.75
+                } else {
+                    y
+                };
                 draw_line(&mut operations, line, y, style, input_value);
             }
         }

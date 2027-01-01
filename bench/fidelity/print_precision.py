@@ -225,7 +225,7 @@ def exercise(test, pixel_page=None):
                     "direction": 0.05,
                     "colspan": 0.125,
                     "strut": 0.375,
-                    "cliparea": 0.5,
+                    "cliparea": 0.08,
                     "spacing": 0.5,
                     "inline": 0.5,
                     "fit": 0.5,
@@ -260,6 +260,8 @@ def exercise(test, pixel_page=None):
                 if family == "widget" and "<input" in html:
                     # Includes the password placeholder and segmented date controls.
                     limit = 0.25 if limit is None else min(0.25, limit)
+                if family == "cliparea":
+                    test.assertLessEqual(edge, 0.08)
                 if family == "unicode":
                     limit = 0.06
                 if family == "intrinsic":
