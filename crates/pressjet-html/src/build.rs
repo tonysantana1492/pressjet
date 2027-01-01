@@ -5451,6 +5451,7 @@ impl<'a> Context<'a> {
                 "text" | "email" | "tel" | "url" | "number" | "date" | "password"
             );
         let mut height = height;
+        let mut serif_inset = None;
         if auto_input {
             let inset = |key: &str, fallback| {
                 style.get(key).and_then(Value::as_f64).map_or(fallback, |v| v + 1.5)
@@ -5471,6 +5472,7 @@ impl<'a> Context<'a> {
             {
                 // Blink rounds the ascent, descent and line gap independently
                 // in CSS pixels for the default serif face.
+                serif_inset = Some(y);
                 let px = font / 0.75;
                 height = ((px * 1825. / 2048.).round()
                     + (px * 443. / 2048.).round()
@@ -5777,6 +5779,12 @@ impl<'a> Context<'a> {
                 let left = style.get("paddingLeft").and_then(Value::as_f64).unwrap_or_default();
                 let right = style.get("paddingRight").and_then(Value::as_f64).unwrap_or_default();
                 let top = style.get("paddingTop").and_then(Value::as_f64).unwrap_or_default();
+                if computed.get("font-family") == Some("serif")
+                    && computed.get("height").is_none_or(|v| v == "auto")
+                    && computed.get("line-height").is_none_or(|v| v == "normal")
+                {
+                    serif_inset = Some(top + 1.5);
+                }
                 look["paddingRight"] = json!((12.75 + right).min(50.));
                 look["paddingLeft"] = json!((3.75 + left).min(50.));
                 if self.static_forms {
@@ -5789,6 +5797,21 @@ impl<'a> Context<'a> {
                 style.insert("whiteSpace".into(), json!("nowrap"));
                 style.insert("textOverflow".into(), json!("clip"));
             }
+        }
+        if !self.static_forms
+            && kind != "password"
+            && let Some(inset) = serif_inset
+            && let Some(look) = look.as_mut()
+            && let Some(line) = look["lineHeight"].as_f64()
+        {
+            // Editable fields centre their line box. Offset its baseline to
+            // match the static control's top inset and rounded serif metrics.
+            let px = font / 0.75;
+            let ascent = (px * 1825. / 2048.).round();
+            let descent = (px * 443. / 2048.).round();
+            let above = ((line / 0.75 + ascent - descent) / 2.).floor() * 0.75;
+            let baseline = inset + above - (height - line) / 2.;
+            look["baseline"] = json!(baseline.clamp(0., line));
         }
         if let Some(look) = look {
             properties.insert("appearance".into(), look);
