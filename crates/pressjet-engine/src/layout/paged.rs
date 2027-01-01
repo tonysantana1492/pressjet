@@ -631,9 +631,20 @@ pub(super) fn lay_out(sources: Vec<PageSource>, limits: &Limits) -> Result<Laid,
     }
 
     let mut first = lay_out_unscaled(sources.clone(), limits)?;
-    let widest = first.pages.iter().map(widest_content).fold(1.0_f32, f32::max);
+    let mut widest = 1.0_f32;
+    let mut viewport = 1.0_f32;
+    let mut border_overflow = false;
+    for page in &first.pages {
+        let (physical, layout, overflow) = widest_content(page);
+        widest = widest.max(physical);
+        viewport = viewport.max(layout);
+        border_overflow |= overflow;
+    }
     let scale = (1.0 / widest).clamp(LEAST_SHRINK, 1.0);
-    if scale > 0.999 {
+    let layout_scale = (1.0 / viewport).clamp(LEAST_SHRINK, 1.0);
+    // Even a fraction of a CSS pixel of overflow on a flex border
+    // can add a whole pixel to the second layout pass.
+    if scale > 0.999 && !border_overflow {
         for (page, source) in first.pages.iter_mut().zip(&first.sources) {
             page.cuts = sources[*source].shrink_to_fit;
         }
@@ -647,7 +658,17 @@ pub(super) fn lay_out(sources: Vec<PageSource>, limits: &Limits) -> Result<Laid,
         .into_iter()
         .map(|mut source| {
             let [top, right, bottom, left] = page_margins(&source.node);
-            source.width = left + right + (source.width - left - right) / scale;
+            // Blink quantizes scaled paper and both margins separately
+            // in 1/64 CSS px. Rounding their difference only once loses
+            // the last unit, which changes the viewport's pixel ceiling.
+            let widened =
+                if source.node.style.chromium_pagination && source.node.style.pixel_metrics {
+                    let units = |v: f32| (v / 0.75 / layout_scale * 64.).floor();
+                    (units(source.width) - units(left) - units(right)) * 0.75 / 64.
+                } else {
+                    (source.width - left - right) / scale
+                };
+            source.width = left + right + widened;
             source.height = top + bottom + (source.height - top - bottom) / scale;
             source
         })
@@ -711,13 +732,31 @@ fn page_margins(page: &Node) -> [f32; 4] {
 
 /// How many times wider than its content box the widest content of a page reaches, measured
 /// from the box's left edge: 1 or less when everything fits.
-fn widest_content(page: &LaidPage) -> f32 {
-    fn reach(node: &Node, x: f32, right: &mut f32) {
+/// Return the physical ratio, the CSS viewport ratio and whether a
+/// painted row or column crosses the printable edge.
+fn widest_content(page: &LaidPage) -> (f32, f32, bool) {
+    fn reach(node: &Node, x: f32, right: &mut f32, border: &mut f32, physical: &mut f32) {
         if node.style.chromium_pagination && node.role == Some(Role::Label) && node.style.absolute {
             return;
         }
         let left = x + node.frame.left;
         let mut edge = left + node.frame.width;
+        if node.style.chromium_pagination
+            && node.style.pixel_metrics
+            && node.style.is_row()
+            && node.frame.border[RIGHT] > 0.
+            && node.kind == Kind::View
+        {
+            // Layout resolves each inset to 1/64 px before addition.
+            // Keep the actual painted extent for the physical scale.
+            *physical = physical.max(edge);
+            for inset in
+                [node.frame.margin[LEFT], node.frame.padding[LEFT], node.frame.padding[RIGHT]]
+            {
+                edge += (inset * 64. / 0.75).trunc() * 0.75 / 64. - inset;
+            }
+            *border = border.max(edge);
+        }
         if let Some((right, _)) = node.style.collapsed_extent(node.frame.width, node.frame.height) {
             edge = edge.max(left + right);
         }
@@ -728,7 +767,15 @@ fn widest_content(page: &LaidPage) -> f32 {
             }
         }
         for child in &node.children {
-            reach(child, left, &mut edge);
+            reach(child, left, &mut edge, border, physical);
+        }
+        if node.style.chromium_pagination
+            && node.style.pixel_metrics
+            && node.columns.as_ref().and_then(|c| c.gap).is_some_and(|g| (g / 0.75).fract() != 0.)
+        {
+            // The final column may extend one layout unit beyond the
+            // container. Chromium then lays out on a wider viewport.
+            *border = border.max(edge);
         }
         // CSS transforms can extend the scrollable overflow used by
         // shrink-to-fit. Scaling down does not reduce the layout bounds.
@@ -746,10 +793,20 @@ fn widest_content(page: &LaidPage) -> f32 {
     let start = frame.padding[LEFT] + frame.border[LEFT];
     let content = page.width - start - frame.padding[RIGHT] - frame.border[RIGHT];
     let mut right = start;
+    let mut physical = start;
+    let mut border = start;
     for child in &page.node.children {
-        reach(child, 0.0, &mut right);
+        reach(child, 0.0, &mut right, &mut border, &mut physical);
     }
-    if content <= 0.0 { 1.0 } else { (right - start) / content }
+    if content <= 0.0 {
+        (1., 1., false)
+    } else {
+        (
+            (right.max(physical) - start) / content,
+            (right - start) / content,
+            border > start + content + 0.75 / 128.,
+        )
+    }
 }
 
 /// Discard an outside label entirely outside the printable area.

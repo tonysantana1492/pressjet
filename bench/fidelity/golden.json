@@ -106,10 +106,10 @@
       "tree": "3556ad522deb3f405127e7a0c9b73a41d336d0a07deb1ae43b337be89f6f339d"
     },
     "intake": {
-      "baseline": "66578854ca7f5c22519f6b7b3d6cf6dcf0b21de0",
-      "pdf": "721dd9e9c7f01e68f98f521c4ab290ae7097a5d946b93870c8265f828d2c109c",
-      "baseline_pdf": "721dd9e9c7f01e68f98f521c4ab290ae7097a5d946b93870c8265f828d2c109c",
-      "reason": "Match Chromium's 185px intrinsic text input and inline textarea frame. The next label moves 0.75pt to the browser position. Paired 144dpi Poppler comparison against the unchanged Chromium PDF improves tolerant error from 1.1352% to 1.0657% and close words from 10 to 12.",
+      "baseline": "99a3163e70a44aadfc23ccc2581c541173c72d06",
+      "pdf": "84b07d448fba38112581cbd752fc08a9f43a6a06b0a406db4de3d5a50e706f46",
+      "baseline_pdf": "84b07d448fba38112581cbd752fc08a9f43a6a06b0a406db4de3d5a50e706f46",
+      "reason": "Embed the print fonts used for editable inputs and textareas and retain them on refill. Against the unchanged Chromium reference, 144dpi Poppler tolerant error falls from 1.0657% to 0.9636% and strict error from 1.3485% to 1.2283%. Close words before and after are 12 and 19.",
       "tree": "391916b648d8db95880d429daae90a043b2cea896822c7a4cf71c5571bfc7827"
     },
     "simple-invoice": {
@@ -232,10 +232,10 @@
       "tree": "ebb107b6bff1cb55454f2789516a4b43616f8841eb57d89393289c3529463e10"
     },
     "table-auto-min-max": {
-      "baseline": "33c5b738d578fcc52d721287d0044ecf5e4c38b5",
-      "pdf": "c735bc2d0e43ba7a9b2b36eb208074b0f01691e7174233e0db1c9d08ddd49281",
-      "baseline_pdf": "c735bc2d0e43ba7a9b2b36eb208074b0f01691e7174233e0db1c9d08ddd49281",
-      "reason": "Exclude the fixed external border from proportional column weights. Text and page counts match Chromium with closer word bounds. Use the selected OpenType ascent and descent in the embedded PDF.",
+      "baseline": "99a3163e70a44aadfc23ccc2581c541173c72d06",
+      "pdf": "74b7e303dd48b3aa396ccb2f2ac659874e096ef665257f9bfc8f5b9c69537d10",
+      "baseline_pdf": "74b7e303dd48b3aa396ccb2f2ac659874e096ef665257f9bfc8f5b9c69537d10",
+      "reason": "Match collapsed table border rectangles and use layout units for cell padding under fixed line heights. Against the unchanged Chromium reference, 144dpi Poppler tolerant error falls from 2.3572% to 2.1105% and strict error from 4.1833% to 3.5691%. Close words before and after are 273 and 273.",
       "tree": "e7eb17731f6462614fbb27f78cb33c45a17fa692a6ef9c6f2f50481c23a51e32"
     },
     "table-long-cells": {

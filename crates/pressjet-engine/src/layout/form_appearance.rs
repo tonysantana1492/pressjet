@@ -83,20 +83,28 @@ impl ListRow {
     }
 }
 
-/// The standard font a field's text is drawn in, and its name in the form's resources.
+/// The face a field uses for both the initial appearance and later edits.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum FieldFont {
     Helvetica,
     Bold,
     Courier,
+    PrintMono,
+    PrintSerif,
 }
 
 impl FieldFont {
+    fn mono(self) -> bool {
+        matches!(self, Self::Courier | Self::PrintMono)
+    }
+
     pub(crate) fn name(self) -> &'static str {
         match self {
             Self::Helvetica => "Helvetica",
             Self::Bold => "Helvetica-Bold",
             Self::Courier => "Courier",
+            Self::PrintMono => "DejaVuSansMono",
+            Self::PrintSerif => "LiberationSerif",
         }
     }
 }
@@ -119,6 +127,7 @@ pub(super) struct Appearance {
     padding_right: Option<f32>,
     wrap_text: bool,
     tracking: f32,
+    date_gap: f32,
     transparent_text: bool,
     case: Option<LetterCase>,
     pub(super) border_width: f32,
@@ -189,6 +198,7 @@ impl Appearance {
                 "textTransform",
                 "transparentText",
                 "letterSpacing",
+                "dateSegmentPadding",
                 "borderRadius",
                 "accentColor",
             ]
@@ -250,6 +260,7 @@ impl Appearance {
                 .then(|| number("paddingRight", 0., 50., 0.))
                 .transpose()?,
             tracking: number("letterSpacing", -100., 100., 0.)?,
+            date_gap: number("dateSegmentPadding", 0., 50., 0.)?,
             transparent_text: properties
                 .get("transparentText")
                 .map_or(Ok(false), |v| v.as_bool().ok_or("transparentText must be boolean"))?,
@@ -276,6 +287,7 @@ impl Appearance {
         Self {
             font_size: self.font_size * scale,
             tracking: self.tracking * scale,
+            date_gap: self.date_gap * scale,
             border_width: self.border_width * scale,
             line: self.line.map(|line| TextLine {
                 height: line.height * scale,
@@ -309,6 +321,7 @@ impl Appearance {
             && self.padding_right.is_none()
             && !self.wrap_text
             && self.tracking == 0.
+            && self.date_gap == 0.
             && !self.transparent_text
             && self.case.is_none()
         {
@@ -330,6 +343,9 @@ impl Appearance {
         }
         if self.tracking != 0. {
             layout.set("Tracking", self.tracking);
+        }
+        if self.date_gap != 0. {
+            layout.set("DateGap", self.date_gap);
         }
         if self.transparent_text {
             layout.set("TransparentText", true);
@@ -436,6 +452,9 @@ pub(super) fn appearance(
         operations.push(Operation::new("S", vec![]));
     }
     operations.push(Operation::new("BMC", vec![name("Tx")]));
+    // Keep an unstyled placeholder as one text-show operation. It is
+    // a hint in the appearance, separate from the editable value.
+    let input_value = matches!(marks, Marks::Lines(..));
     let placeholder_style;
     let (marks, style) = if let Marks::Placeholder(text, color, top) = marks {
         placeholder_style = Appearance { text: color, ..style.clone() };
@@ -544,11 +563,13 @@ pub(super) fn appearance(
                     break;
                 }
                 if top && style.line.is_some() && y < style.border_width {
-                    if style.font == FieldFont::Courier {
+                    if style.font.mono() {
                         let standard = resources
                             .get_deref(b"Font", document)
                             .and_then(Object::as_dict)
-                            .and_then(|fonts| fonts.get_deref(b"Courier", document))
+                            .and_then(|fonts| {
+                                fonts.get_deref(style.font.name().as_bytes(), document)
+                            })
                             .and_then(Object::as_dict)
                             .and_then(|font| font.get(b"BaseFont"))
                             .and_then(Object::as_name)
@@ -557,7 +578,7 @@ pub(super) fn appearance(
                     }
                     continue;
                 }
-                draw_text(&mut operations, line, y, style);
+                draw_line(&mut operations, line, y, style, input_value);
             }
         }
         Marks::Placeholder(..) => unreachable!("placeholder uses the same lines as a value"),
@@ -728,6 +749,30 @@ const BOLD_LEFT: [i16; 95] = [
     137, 137, 137, 84, 137, 84, 137, 59, 23, 123, 14, 2, 18, 35, 61, 115, 21, 25, 45, -20, 66, 60,
     135, 80, 84, 80, 35, 84, 143, 143, -32, 143, 143, 135, 135, 80, 135, 84, 135, 72, 25, 127, 8,
     -6, 14, 16, 82, 33, 156, 43, 81,
+];
+const SERIF_ADVANCE: [u16; 256] = [
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    512, 682, 836, 1024, 1024, 1706, 1593, 369, 682, 682, 1024, 1155, 512, 682, 512, 569, 1024,
+    1024, 1024, 1024, 1024, 1024, 1024, 1024, 1024, 1024, 569, 569, 1155, 1155, 1155, 909, 1886,
+    1479, 1366, 1366, 1479, 1251, 1139, 1479, 1479, 682, 797, 1479, 1251, 1821, 1479, 1479, 1139,
+    1479, 1366, 1139, 1251, 1479, 1479, 1933, 1479, 1479, 1251, 682, 569, 682, 961, 1024, 682, 909,
+    1024, 909, 1024, 909, 682, 1024, 1024, 569, 569, 1024, 569, 1593, 1024, 1024, 1024, 1024, 682,
+    797, 569, 1024, 1024, 1479, 1024, 1024, 909, 983, 410, 983, 1108, 717, 1024, 717, 682, 1024,
+    909, 2048, 1024, 1024, 682, 2048, 1139, 682, 1821, 717, 1251, 717, 717, 682, 682, 909, 909,
+    717, 1024, 2048, 682, 2007, 797, 682, 1479, 717, 909, 1479, 512, 682, 1024, 1024, 1024, 1024,
+    410, 1024, 682, 1556, 565, 1024, 1155, 682, 1556, 1024, 819, 1124, 614, 614, 682, 1180, 928,
+    682, 682, 614, 635, 1024, 1536, 1536, 1536, 909, 1479, 1479, 1479, 1479, 1479, 1479, 1821,
+    1366, 1251, 1251, 1251, 1251, 682, 682, 682, 682, 1479, 1479, 1479, 1479, 1479, 1479, 1479,
+    1155, 1479, 1479, 1479, 1479, 1479, 1479, 1139, 1024, 909, 909, 909, 909, 909, 909, 1366, 909,
+    909, 909, 909, 909, 569, 569, 569, 569, 1024, 1024, 1024, 1024, 1024, 1024, 1024, 1124, 1024,
+    1024, 1024, 1024, 1024, 1024, 1024, 1024,
+];
+const SERIF_LEFT: [i16; 95] = [
+    0, 219, 127, 37, 88, 70, 78, 86, 90, 66, 100, 102, 78, 76, 135, 0, 78, 180, 90, 98, 40, 119,
+    88, 135, 78, 66, 162, 106, 102, 102, 104, 106, 109, 20, 59, 84, 59, 59, 59, 84, 59, 74, 43, 59,
+    59, 59, 59, 84, 59, 84, 59, 137, 37, 43, 23, 2, 45, 23, 98, 152, 0, 74, 29, -16, 119, 72, 0,
+    78, 74, 80, 63, 88, 20, 43, -59, 39, 41, 43, 47, 78, 33, 74, 41, 84, 20, 27, 0, 2, 18, 25, 55,
+    186, 154, 186, 57,
 ];
 const SANS_LEFT: [i16; 95] = [
     0, 185, 87, 9, 22, 73, 72, 104, 127, 12, 33, 100, 184, 91, 187, 0, 80, 156, 103, 78, 47, 82,
@@ -927,7 +972,7 @@ fn visual_lines(line: &str, style: &Appearance, width: f32, top: bool) -> Vec<St
             column += 1;
         }
     }
-    if top && style.wrap_text && style.font != FieldFont::Courier {
+    if top && style.wrap_text && !style.font.mono() {
         return wrap_proportional(&expanded, style, width);
     }
     if !top || !style.wrap_text {
@@ -935,8 +980,10 @@ fn visual_lines(line: &str, style: &Appearance, width: f32, top: bool) -> Vec<St
             let bytes = WIN_ANSI.string_to_bytes(&expanded.replace('\u{a0}', " "));
             let mut x = 0.;
             for ((pos, ch), (i, &byte)) in expanded.char_indices().zip(bytes.iter().enumerate()) {
-                let left = if style.font == FieldFont::Courier {
+                let left = if style.font.mono() {
                     mono_left(ch, style.font_size)
+                } else if style.font == FieldFont::PrintSerif {
+                    ascii_metric(&SERIF_LEFT, ch, style.font_size)
                 } else if style.font == FieldFont::Bold {
                     ascii_metric(&BOLD_LEFT, ch, style.font_size)
                 } else {
@@ -946,10 +993,10 @@ fn visual_lines(line: &str, style: &Appearance, width: f32, top: bool) -> Vec<St
                     expanded.truncate(pos);
                     break;
                 }
-                x += if style.font == FieldFont::Courier {
-                    style.font_size * 0.602 + style.tracking
+                x += if style.font.mono() {
+                    style.font_size * 0.602 + style.tracking + digit_gap(style, &bytes, i)
                 } else {
-                    sans_step(style, &bytes, i, byte)
+                    proportional_step(style, &bytes, i, byte)
                 };
             }
         }
@@ -991,7 +1038,7 @@ fn wrap_proportional(line: &str, style: &Appearance, width: f32) -> Vec<String> 
             if bytes[end] == b' ' && end > start {
                 last = Some(end);
             }
-            x += sans_step(style, &bytes, end, bytes[end]);
+            x += proportional_step(style, &bytes, end, bytes[end]);
             if x > width + 0.001 && end > start {
                 end = last.unwrap_or(end);
                 break;
@@ -1011,15 +1058,35 @@ fn wrap_proportional(line: &str, style: &Appearance, width: f32) -> Vec<String> 
 }
 
 // Clip and draw at the same origins, including kerning before the last visible glyph.
-fn sans_step(style: &Appearance, bytes: &[u8], i: usize, byte: u8) -> f32 {
+fn digit_gap(style: &Appearance, bytes: &[u8], i: usize) -> f32 {
+    if bytes[i] == b'/' || bytes.get(i + 1) == Some(&b'/') { style.date_gap } else { 0. }
+}
+
+fn proportional_step(style: &Appearance, bytes: &[u8], i: usize, byte: u8) -> f32 {
+    let extra = style.tracking + digit_gap(style, bytes, i);
     let size = (style.font_size * 64. / 0.75).floor() * 0.75 / 64.;
+    if style.font == FieldFont::PrintSerif {
+        // Liberation Serif kern table, in 2048 units per em.
+        let pair = if byte == b'1' && bytes.get(i + 1) == Some(&b'1') { -76. } else { 0. };
+        return (f32::from(SERIF_ADVANCE[usize::from(byte)]) + pair) * size / 2048. + extra;
+    }
     let kern = bytes.get(i + 1).map_or(0, |next| sans_kerning(byte, *next));
     let advances = if style.font == FieldFont::Bold { &BOLD_ADVANCE } else { &SANS_ADVANCE };
     let units = f32::from(advances[usize::from(byte)]) + f32::from(kern);
-    units * size / 2048. + style.tracking
+    units * size / 2048. + extra
 }
 
 fn draw_text(operations: &mut Vec<Operation>, value: &str, y: f32, style: &Appearance) {
+    draw_line(operations, value, y, style, false);
+}
+
+fn draw_line(
+    operations: &mut Vec<Operation>,
+    value: &str,
+    y: f32,
+    style: &Appearance,
+    text_input: bool,
+) {
     operations.extend([
         Operation::new("rg", color(style.text)),
         Operation::new("BT", vec![]),
@@ -1033,8 +1100,14 @@ fn draw_text(operations: &mut Vec<Operation>, value: &str, y: f32, style: &Appea
         vec![style.padding_left.map_or(3.into(), Object::from), y.into()],
     ));
     let bytes = WIN_ANSI.string_to_bytes(&value.replace('\u{a0}', " "));
-    if (style.tracking != 0. || style.padding_right.is_some())
-        && style.font != FieldFont::Courier
+    // Auto-width HTML inputs have a CSS line box even when no right
+    // padding is specified. PDF text-show operators do not kern pairs.
+    let kerned = text_input
+        && style.line.is_some()
+        && style.font == FieldFont::Helvetica
+        && bytes.windows(2).any(|pair| sans_kerning(pair[0], pair[1]) != 0);
+    if (style.tracking != 0. || style.padding_right.is_some() || kerned)
+        && (!style.font.mono() || style.date_gap > 0.)
         && !bytes.is_empty()
     {
         // Explicit origins keep kerning and fractional tracking identical
@@ -1045,7 +1118,11 @@ fn draw_text(operations: &mut Vec<Operation>, value: &str, y: f32, style: &Appea
                 operations.push(Operation::new("Td", vec![offset.into(), 0.into()]));
             }
             operations.push(Operation::new("Tj", vec![Object::string_literal(vec![byte])]));
-            offset = sans_step(style, &bytes, i, byte);
+            offset = if style.font.mono() {
+                style.font_size * 0.602 + style.tracking + digit_gap(style, &bytes, i)
+            } else {
+                proportional_step(style, &bytes, i, byte)
+            };
         }
     } else {
         if style.tracking != 0. {
@@ -1097,6 +1174,8 @@ pub(crate) fn refresh_appearance(
         "/Helvetica" => FieldFont::Helvetica,
         "/Helvetica-Bold" => FieldFont::Bold,
         "/Courier" => FieldFont::Courier,
+        "/DejaVuSansMono" => FieldFont::PrintMono,
+        "/LiberationSerif" => FieldFont::PrintSerif,
         _ => return Err(unsupported),
     };
     let font = fonts
@@ -1107,6 +1186,8 @@ pub(crate) fn refresh_appearance(
         FieldFont::Helvetica => &[b"Helvetica", b"LiberationSans"],
         FieldFont::Bold => &[b"Helvetica-Bold", b"LiberationSans-Bold"],
         FieldFont::Courier => &[b"Courier", b"LiberationMono"],
+        FieldFont::PrintMono => &[b"DejaVuSansMono"],
+        FieldFont::PrintSerif => &[b"LiberationSerif"],
     };
     if !font.get(b"BaseFont").and_then(Object::as_name).is_ok_and(|name| faces.contains(&name))
         || !font
@@ -1198,6 +1279,7 @@ pub(crate) fn refresh_appearance(
             .and_then(|d| d.get(b"TransparentText").ok())
             .and_then(|v| v.as_bool().ok())
             .unwrap_or(false),
+        date_gap: measure(b"DateGap")?.unwrap_or_default(),
         tracking: layout
             .and_then(|d| d.get(b"Tracking").ok())
             .and_then(|v| v.as_float().ok())
@@ -1284,13 +1366,15 @@ mod tests {
     }
 
     #[test]
-    fn sans_clip_advances_match_the_bundled_face() {
+    fn proportional_clip_metrics_match_the_bundled_faces() {
         use crate::fonts::{Family, fonts};
         let fonts = fonts();
-        for (weight, widths, left) in
-            [(400., SANS_ADVANCE, SANS_LEFT), (700., BOLD_ADVANCE, BOLD_LEFT)]
-        {
-            let face = fonts.face(fonts.resolve(Family::HELVETICA, weight, false).0);
+        for (family, weight, widths, left) in [
+            (Family::HELVETICA, 400., SANS_ADVANCE, SANS_LEFT),
+            (Family::HELVETICA, 700., BOLD_ADVANCE, BOLD_LEFT),
+            (Family::from_name("serif").unwrap(), 400., SERIF_ADVANCE, SERIF_LEFT),
+        ] {
+            let face = fonts.face(fonts.resolve(family, weight, false).0);
             let advances: [u16; 256] = std::array::from_fn(|byte| {
                 WIN_ANSI
                     .bytes_to_string(&[byte as u8])

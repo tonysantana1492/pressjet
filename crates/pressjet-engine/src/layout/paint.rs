@@ -669,11 +669,34 @@ fn paint_square_borders(surface: &mut Surface, node: &Node, bounds: Bounds, widt
         }
 
         if style == BorderStyle::Solid {
-            let corners = match edge {
-                TOP => [(x, y), (right, y), (inner.2, inner.1), (inner.0, inner.1)],
-                RIGHT => [(right, y), (right, bottom), (inner.2, inner.3), (inner.2, inner.1)],
-                BOTTOM => [(right, bottom), (x, bottom), (inner.0, inner.3), (inner.2, inner.3)],
-                _ => [(x, bottom), (x, y), (inner.0, inner.1), (inner.0, inner.3)],
+            // Chromium paints opaque collapsed rules as rectangles. A
+            // mitre leaves a diagonal antialiased seam between equal fills.
+            let square = node.shared_column.is_some()
+                && node.style.pixel_metrics
+                && node.style.chromium_pagination
+                && color.alpha == 1.
+                && node.style.opacity.unwrap_or(1.) == 1.
+                && (0..4).all(|other| {
+                    widths[other] == 0.
+                        || (node.style.border_style[other] == BorderStyle::Solid
+                            && node.style.border_color[other] == color)
+                });
+            let corners = if square {
+                match edge {
+                    TOP => [(x, y), (right, y), (right, inner.1), (x, inner.1)],
+                    RIGHT => [(right, y), (right, bottom), (inner.2, bottom), (inner.2, y)],
+                    BOTTOM => [(right, bottom), (x, bottom), (x, inner.3), (right, inner.3)],
+                    _ => [(x, bottom), (x, y), (inner.0, y), (inner.0, bottom)],
+                }
+            } else {
+                match edge {
+                    TOP => [(x, y), (right, y), (inner.2, inner.1), (inner.0, inner.1)],
+                    RIGHT => [(right, y), (right, bottom), (inner.2, inner.3), (inner.2, inner.1)],
+                    BOTTOM => {
+                        [(right, bottom), (x, bottom), (inner.0, inner.3), (inner.2, inner.3)]
+                    }
+                    _ => [(x, bottom), (x, y), (inner.0, inner.1), (inner.0, inner.3)],
+                }
             };
 
             if let Some(path) = polygon(&corners) {
@@ -753,9 +776,37 @@ fn paint_column_rules(
         let paint = fill(rule.color, paint_opacity(rule.color, node));
 
         if !matches!(rule.style, BorderStyle::Dashed | BorderStyle::Dotted) {
-            let (left, right) = (x - band / 2.0, x + band / 2.0);
+            let (mut left, mut right) = (x - band / 2.0, x + band / 2.0);
+            let mut bottom = top + height;
+            let mut top = top;
+            // A fractional gap needs its own paint rounding. Preserve
+            // whole-pixel gutters and their position relative to the page.
+            if node.style.chromium_pagination
+                && node.style.pixel_metrics
+                && band >= 0.75
+                && node
+                    .columns
+                    .as_ref()
+                    .and_then(|c| c.gap)
+                    .is_some_and(|g| (g / 0.75).fract() != 0.)
+            {
+                let snap = |v: f32| (v / 0.75).round() * 0.75;
+                // On an exact half pixel the rule belongs on the
+                // preceding side in the column progression direction.
+                let horizontal = |x: f32| {
+                    if node.style.paragraph_rtl == Some(true) {
+                        (x / 0.75 - 0.5).ceil() * 0.75
+                    } else {
+                        snap(x)
+                    }
+                };
+                left = horizontal(left);
+                right = horizontal(right);
+                top = snap(top);
+                bottom = snap(bottom);
+            }
             if let Some(path) =
-                polygon(&[(left, top), (right, top), (right, top + height), (left, top + height)])
+                polygon(&[(left, top), (right, top), (right, bottom), (left, bottom)])
             {
                 surface.set_fill(Some(paint));
                 surface.draw_path(&path);
@@ -793,7 +844,7 @@ fn paint_column_rules(
 }
 
 #[cfg_attr(target_family = "wasm", inline(never))]
-fn paint_borders(surface: &mut Surface, node: &Node, bounds: Bounds) {
+fn paint_borders(surface: &mut Surface, node: &Node, bounds: Bounds, content_top: f32) {
     let widths = node.frame.border;
 
     let style = &node.style;
@@ -804,18 +855,21 @@ fn paint_borders(surface: &mut Surface, node: &Node, bounds: Bounds) {
         || (node.clips_line() && corner_radii(node, bounds) != [0.; 4]))
         && style.align_self == Some(super::style::Align::Baseline)
     {
-        Bounds {
-            x: snap(bounds.x + 0.75 / 64.),
-            y: if node.inline_middle.is_none() { snap(bounds.y) } else { bounds.y },
-            ..bounds
-        }
+        Bounds { x: snap(bounds.x + 0.75 / 64.), y: snap(bounds.y), ..bounds }
     } else if style.pixel_metrics
         && style.chromium_pagination
-        && node.shared_column.is_some()
+        && (node.shared_column.is_some()
+            || (style.is_row() && node.role.is_none() && node.kind == Kind::View))
         && (widths[LEFT] > 0. || widths[RIGHT] > 0.)
     {
         let x = snap(bounds.x);
-        Bounds { x, width: snap(bounds.x + bounds.width) - x, ..bounds }
+        // Align adjoining rows on the same grid when the two halves
+        // form a full CSS pixel. Preserve subpixel hairlines.
+        let aligned = widths[TOP].max(widths[BOTTOM]) >= 0.375;
+        let vertical = |v: f32| content_top + snap(v - content_top);
+        let y = if aligned { vertical(bounds.y) } else { bounds.y };
+        let height = if aligned { vertical(bounds.y + bounds.height) - y } else { bounds.height };
+        Bounds { x, y, width: snap(bounds.x + bounds.width) - x, height }
     } else {
         bounds
     };
@@ -825,7 +879,21 @@ fn paint_borders(surface: &mut Surface, node: &Node, bounds: Bounds) {
 
     // Square corners: each side is its own trapezoid, mitred where it meets a neighbouring border,
     // so nothing is clipped and a side without a border paints nothing at all.
-    if radii == [0.0; 4] {
+    // A solid flex outline is one stroke in the browser's print PDF.
+    // Four independent fills can leave antialiased seams at its corners.
+    let flex_outline = radii == [0.; 4]
+        && style.is_row()
+        && node.role.is_none()
+        && node.kind == Kind::View
+        && style.pixel_metrics
+        && style.chromium_pagination
+        && widths[TOP] > 0.
+        && widths == [widths[TOP]; 4]
+        && style.border_style == [BorderStyle::Solid; 4]
+        && style.border_color == [style.border_color[TOP]; 4]
+        && bounds.width > widths[TOP]
+        && bounds.height > widths[TOP];
+    if radii == [0.0; 4] && !flex_outline {
         paint_square_borders(surface, node, bounds, widths);
 
         return;
@@ -842,6 +910,41 @@ fn paint_borders(surface: &mut Surface, node: &Node, bounds: Bounds) {
     if one_paint {
         // The ring is exactly the border area, whatever the widths: fill it without a clip.
         let color = style.border_color[drawn[0]];
+        // Native rounded controls use a centered stroke, just like a
+        // widget appearance. Two filled contours rasterize differently.
+        let width = widths[TOP];
+        let half = width / 2.;
+        if (flex_outline || node.clips_rows() || node.clips_line())
+            && width > 0.
+            && widths == [width; 4]
+            && (flex_outline || radii.iter().all(|r| *r >= half))
+            && bounds.width > width
+            && bounds.height > width
+            && let Some(path) = rounded_path(
+                Bounds {
+                    x: bounds.x + half,
+                    y: bounds.y + half,
+                    width: bounds.width - width,
+                    height: bounds.height - width,
+                },
+                radii.map(|v| (v - half).max(0.)),
+            )
+        {
+            let paint = fill(color, paint_opacity(color, node));
+            surface.set_fill(None);
+            surface.set_stroke(Some(Stroke {
+                paint: paint.paint,
+                width,
+                miter_limit: 10.,
+                line_cap: LineCap::Butt,
+                line_join: LineJoin::Miter,
+                opacity: paint.opacity,
+                dash: None,
+            }));
+            surface.draw_path(&path);
+            surface.set_stroke(None);
+            return;
+        }
         let mut ring_fill = fill(color, paint_opacity(color, node));
 
         ring_fill.rule = FillRule::EvenOdd;
@@ -1006,6 +1109,13 @@ fn paint_text(surface: &mut Surface, node: &Node, bounds: Bounds, tags: &mut Tag
             baseline = if shifted {
                 let line_top = origin_y + line.y;
                 top + ((line_top - top) / PIXEL + 0.001).floor() * PIXEL + line.ascent
+            } else if let Some((reference, offset)) = tags.middle_baseline
+                && (baseline - reference).abs() < 0.01
+                && !clip_rows
+            {
+                let unit = PIXEL / 64.;
+                top + ((reference - offset - top) / PIXEL).round() * PIXEL
+                    + (offset / unit).round() * unit
             } else {
                 top + ((baseline - top) / PIXEL + 0.501).floor() * PIXEL
             };
@@ -1061,9 +1171,26 @@ fn paint_text(surface: &mut Surface, node: &Node, bounds: Bounds, tags: &mut Tag
             let span = &line.spans(shaped)[run.span];
             let face = fonts.face(run.face);
             let baseline = baseline - span.baseline_offset(&face, line);
-            let mono = (clip_line || clip_rows) && fonts.family_name(face.family) == "Courier";
+            let mono = (clip_line || clip_rows)
+                && matches!(fonts.family_name(face.family), "Courier" | "DejaVu Sans Mono");
             let mut run_start = pen;
-            let slice = &glyphs[start..end];
+            // A hanging separator at a soft wrap returns to the paragraph
+            // direction (UAX #9 L1). Reversing it with the preceding RTL
+            // word adds a leading space to the visual line.
+            let mut slice = &glyphs[start..end];
+            if span.pixel_metrics
+                && run.level.is_rtl()
+                && end == range.end
+                && end < glyphs.len()
+                && span.paragraph_rtl != Some(true)
+            {
+                while slice.last().is_some_and(|glyph| glyph.hangs()) {
+                    slice = &slice[..slice.len() - 1];
+                }
+                if slice.is_empty() {
+                    continue;
+                }
+            }
             // A selected author break is both the source soft hyphen and
             // the visible mark in Chromium's printed text layer.
             let hyphen = if slice[0].automatic_hyphen {
@@ -1660,6 +1787,9 @@ pub struct Tags {
     /// The top of the content box of the page being painted, which whole-pixel baselines are
     /// counted from.
     content_top: f32,
+    // Offset below a middle-aligned control's snapped centre, for
+    // neighbouring text on the baseline defined by that control.
+    middle_baseline: Option<(f32, f32)>,
     content_edges: (f32, f32),
     print_edges: (f32, f32),
     cuts: bool,
@@ -1777,9 +1907,47 @@ fn paint_decorations(
         {
             paint_shadows(surface, node, bounds, box_shadow, tags);
         }
-        paint_background(surface, node, bounds);
+        // Snap the painted top and bottom of an atomic inline box
+        // independently, without moving the following line.
+        let mut background = bounds;
+        if node.style.pixel_metrics
+            && node.style.chromium_pagination
+            && node.frame.border.iter().all(|v| *v == 0.)
+            && node.style.align_self.is_some()
+            && node.style.flex_basis.is_some()
+            && corner_radii(node, bounds) == [0.; 4]
+            && node.style.background.is_some()
+        {
+            let snap = |v: f32| (v / 0.75).round() * 0.75;
+            background.y = snap(bounds.y);
+            background.height = snap(bounds.y + bounds.height) - background.y;
+        }
+        // Reflow can leave the border beyond the physical print
+        // rectangle. Clip its ink without changing the flex tracks.
+        let (left, right) = tags.content_edges;
+        let clip = if tags.cuts
+            && node.style.chromium_pagination
+            && node.style.pixel_metrics
+            && node.style.is_row()
+            && node.role.is_none()
+            && node.kind == Kind::View
+            && bounds.x + bounds.width > right
+        {
+            let top = tags.content_top;
+            let bottom = tags.content_bottom;
+            polygon(&[(left, top), (right, top), (right, bottom), (left, bottom)])
+        } else {
+            None
+        };
+        if let Some(path) = &clip {
+            surface.push_clip_path(path, &FillRule::NonZero);
+        }
+        paint_background(surface, node, background);
         if !node.frame.border.iter().all(|width| *width <= 0.0) {
-            paint_borders(surface, node, bounds);
+            paint_borders(surface, node, bounds, tags.content_top);
+        }
+        if clip.is_some() {
+            surface.pop();
         }
 
         if marking {
@@ -2012,6 +2180,31 @@ fn paint_node(
             let hoisting = node.holds_float && (!decorated || table_decorated);
             let carried = (decorated && !table_decorated) || node.holds_float;
             let mut hoisted = !hoisting;
+            let old_middle = tags.middle_baseline.take();
+            if node.style.chromium_pagination && node.style.pixel_metrics {
+                tags.middle_baseline = children.iter().find_map(|child| {
+                    let half = child.inline_middle?;
+                    if !child.clips_rows() && child.field.is_none() {
+                        return None;
+                    }
+                    // A one-line control participates in the normal inline
+                    // strut. A taller control can establish its own baseline.
+                    let line = child
+                        .style
+                        .line_height
+                        .and_then(|h| h.points(child.style.font_size.unwrap_or(10.)))?;
+                    let strut = node
+                        .style
+                        .line_height
+                        .and_then(|h| h.points(node.style.font_size.unwrap_or(10.)))
+                        .unwrap_or(0.);
+                    if child.frame.height < 2. * line || child.frame.height <= strut {
+                        return None;
+                    }
+                    let offset = child.frame.height * 0.5 + half;
+                    Some((bounds.y + child.frame.top + offset, offset))
+                });
+            }
             for child in children {
                 if !hoisted && paint_key(child).0 > 0 {
                     hoist_all(surface, node, bounds, content.as_ref(), tags, marking);
@@ -2028,6 +2221,7 @@ fn paint_node(
                     surface.pop();
                 }
             }
+            tags.middle_baseline = old_middle;
             if !hoisted {
                 hoist_all(surface, node, bounds, content.as_ref(), tags, marking);
             }
@@ -2339,6 +2533,7 @@ pub fn write(
         footnote_positions: footnote_positions(pages),
         page_content: None,
         content_top: 0.0,
+        middle_baseline: None,
         content_edges: (0., 0.),
         print_edges: (0., 0.),
         cuts: false,
@@ -2353,7 +2548,8 @@ pub fn write(
 
     let mut tagged_annotations = Vec::new();
     for (index, page) in pages.iter().enumerate() {
-        let settings = PageSettings::from_wh(page.width, page.height).ok_or("Invalid page size")?;
+        let (width, height) = page.media_size();
+        let settings = PageSettings::from_wh(width, height).ok_or("Invalid page size")?;
         let mut pdf_page = document.start_page_with(settings);
         let mut surface = pdf_page.surface();
 

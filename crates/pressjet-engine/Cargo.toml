@@ -13,7 +13,7 @@ homepage.workspace = true
 documentation = "https://pressjet.dev/docs/document-format/"
 keywords = ["pdf", "pdf-generation", "layout", "pdf-a", "acroform"]
 categories = ["rendering", "rendering::engine"]
-include = ["src/**/*.rs", "fonts/*", "README.md", "../../LICENSE.md"]
+include = ["src/**/*.rs", "fonts/*", "fonts/browser/*.ttf", "README.md", "../../LICENSE.md"]
 
 [dependencies]
 barcoders = { version = "2", default-features = false }

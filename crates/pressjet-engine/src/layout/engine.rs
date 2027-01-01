@@ -1871,6 +1871,24 @@ fn assign_columns(node: &mut Node, id: NodeId, reached: &mut Reached) {
     let em = node.style.font_size.unwrap_or(DEFAULT_FONT_SIZE);
     let (count, column, gap) = super::columns::used(&view, width, em);
     let place = |node: &mut Node, pieces: Vec<Node>| {
+        // A two-column gutter can straddle an odd layout unit. Resolve
+        // the track and the second column's origin independently.
+        let (column, gap) = if node.style.chromium_pagination
+            && node.style.pixel_metrics
+            && node.style.paragraph_rtl != Some(true)
+            && count == 2
+            && width > gap
+            && (gap / 0.75).fract() != 0.
+        {
+            let unit = 0.75 / 64.;
+            let extent = (width / unit).round();
+            let space = gap / unit;
+            let track = ((extent - space.floor()) / 2.).floor() * unit;
+            let next = ((extent + space.round()) / 2.).ceil() * unit;
+            (track, next - track)
+        } else {
+            (column, gap)
+        };
         node.children = super::columns::place(
             &frame,
             pieces,

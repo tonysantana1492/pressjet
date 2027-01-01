@@ -271,6 +271,45 @@ pub(crate) fn printed(mut field: Map<String, Value>) -> Value {
     properties.insert("wrap".into(), json!(false));
     if text.is_empty() {
         node("view", properties, vec![])
+    } else if let Some(gap) = look["dateSegmentPadding"].as_f64() {
+        let tracking = properties["style"]["letterSpacing"].as_f64().unwrap_or_default();
+        let mut spans = Vec::new();
+        // Reserve space on *both* sides of the separator. A single
+        // double-width gap can be extracted as a spurious word break.
+        for part in text.split_inclusive('/') {
+            if let Some(segment) = part.strip_suffix('/')
+                && let Some((index, _)) = segment.char_indices().next_back()
+            {
+                if index > 0 {
+                    // Separating the final digit also splits a kerning
+                    // pair. Retain the bundled serif face's digit kern.
+                    let style = &properties["style"];
+                    if segment.ends_with("11")
+                        && style.get("fontFamily").unwrap_or(&Value::Null) == "serif"
+                    {
+                        let kern = -76. / 2048. * style["fontSize"].as_f64().unwrap_or(10.);
+                        spans.push(node(
+                            "text",
+                            Map::from_iter([(
+                                "style".into(),
+                                json!({"letterSpacing":tracking+kern}),
+                            )]),
+                            vec![json!(&part[..index])],
+                        ));
+                    } else {
+                        spans.push(json!(&part[..index]));
+                    }
+                }
+                spans.push(node(
+                    "text",
+                    Map::from_iter([("style".into(), json!({"letterSpacing":tracking+gap}))]),
+                    vec![json!(&part[index..])],
+                ));
+            } else {
+                spans.push(json!(part));
+            }
+        }
+        node("text", properties, spans)
     } else {
         node("text", properties, vec![Value::String(text)])
     }

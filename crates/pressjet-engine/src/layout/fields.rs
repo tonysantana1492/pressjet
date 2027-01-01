@@ -281,6 +281,17 @@ impl Field {
             tab_index,
             appearance: {
                 let mut look = Appearance::parse(properties.get("appearance"))?;
+                if look.font == FieldFont::Courier
+                    && style.get("fontFamily").and_then(Value::as_str) == Some("DejaVu Sans Mono")
+                {
+                    look.font = FieldFont::PrintMono;
+                }
+                if look.font == FieldFont::Helvetica
+                    && look.line.is_some()
+                    && style.get("fontFamily").and_then(Value::as_str) == Some("serif")
+                {
+                    look.font = FieldFont::PrintSerif;
+                }
                 if look.font == FieldFont::Helvetica
                     && properties
                         .get("style")
@@ -505,11 +516,7 @@ fn placed<'a>(
             && node.style.chromium_pagination
             && node.style.align_self == Some(super::style::Align::Baseline)
             && matches!(field.kind, Kind::Text { multiline: true, .. });
-        let top = if inline_area && node.inline_middle.is_none() {
-            (top / 0.75).round() * 0.75
-        } else {
-            top
-        };
+        let top = if inline_area { (top / 0.75).round() * 0.75 } else { top };
         output.push(Placed {
             id: node.id,
             field,
@@ -556,32 +563,47 @@ pub(super) fn add_widgets(
     let mut tags = tagged.then(|| accessibility::WidgetTags::new(document)).transpose()?;
     let catalog =
         document.trailer.get(b"Root").and_then(Object::as_reference).map_err(|_| invalid())?;
-    let font = |document: &mut Document, face: FieldFont| -> Result<ObjectId, String> {
-        if tagged {
-            accessibility::embed_font(document, face)
-        } else {
-            Ok(document.add_object(dictionary! {
-                "Type" => name("Font"), "Subtype" => name("Type1"), "BaseFont" => name(face.name()),
-                "Encoding" => name("WinAnsiEncoding")
-            }))
-        }
-    };
-    let helvetica = font(document, FieldFont::Helvetica)?;
-    let mut faces = dictionary! { "Helvetica" => helvetica };
-    // Only include the optional faces used by this form.
-    let mut courier = false;
-    let mut bold = false;
+    // Embed a face only once and only for text-bearing controls.
+    // Standard 14 substitutes have reader-dependent ascents and descents.
+    let mut faces = Dictionary::new();
+    let mut used = Vec::new();
+    let mut print_sans = false;
     for page in pages {
         let mut widgets = Vec::new();
         placed(&page.node, 0.0, 0.0, false, &mut widgets)?;
-        bold |= widgets.iter().any(|placed| placed.field.appearance.font == FieldFont::Bold);
-        courier |= widgets.iter().any(|placed| placed.field.appearance.font == FieldFont::Courier);
+        for placed in widgets {
+            let face = placed.field.appearance.font;
+            if !used.contains(&face) {
+                used.push(face);
+            }
+            print_sans |= page.node.style.chromium_pagination
+                && face == FieldFont::Helvetica
+                && placed.field.appearance.line.is_some();
+        }
     }
-    if bold {
-        faces.set(FieldFont::Bold.name(), font(document, FieldFont::Bold)?);
-    }
-    if courier {
-        faces.set("Courier", font(document, FieldFont::Courier)?);
+    // Keep resource order stable. Helvetica is the AcroForm default.
+    for face in [
+        FieldFont::Helvetica,
+        FieldFont::Bold,
+        FieldFont::Courier,
+        FieldFont::PrintMono,
+        FieldFont::PrintSerif,
+    ] {
+        if face != FieldFont::Helvetica && !used.contains(&face) {
+            continue;
+        }
+        let font = if tagged
+            || (face == FieldFont::Helvetica && print_sans)
+            || matches!(face, FieldFont::PrintMono | FieldFont::PrintSerif)
+        {
+            accessibility::embed_font(document, face)?
+        } else {
+            document.add_object(dictionary! {
+                "Type" => name("Font"), "Subtype" => name("Type1"), "BaseFont" => name(face.name()),
+                "Encoding" => name("WinAnsiEncoding")
+            })
+        };
+        faces.set(face.name(), font);
     }
     let resources = dictionary! { "Font" => faces };
     let mut fields = Vec::new();
@@ -653,7 +675,7 @@ pub(super) fn add_widgets(
             }
             let size = BoxSize { width: width.max(1.0), height: height.max(1.0) };
             let BoxSize { width, height } = size;
-            let y = page.height - top - height;
+            let y = page.media_size().1 - top - height;
             let appearance = |document: &mut Document, marks| {
                 appearance(document, &resources, &size, &look_style, marks)
             };

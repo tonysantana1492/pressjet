@@ -547,3 +547,154 @@ def stress_cases():
     a = {f"{name}-{i:03}": s for i, (name, s) in enumerate(stress_inputs(), 1)}
     assert len(a) == len(set(a.values())) == 202
     return a
+
+
+def fractional_inputs():
+    for lang, text, w, align in product(
+        ("en", "en-GB", "es", "de"),
+        (
+            "Internationalisation and hyphenation of longer words.",
+            "Publicación extra&shy;ordinaria de documentos internacionales.",
+        ),
+        (96.5, 147.25, 185.875),
+        ("left", "justify"),
+    ):
+        yield "nested", html(
+            f'<article><p lang="{lang}">{text}</p></article><div>Tail</div>',
+            f"article{{width:{w}pt;font:10.75pt/14.25pt serif;hyphens:auto;text-align:{align}}}",
+        )
+    for direction, width, lines, edge in product(
+        ("ltr", "rtl"), (201.125, 249.375, 305.625), (2, 5), (1, 2)
+    ):
+        entries = "".join(
+            f"<tr><td>K{i}</td><td>Part {i}</td><td>{20+i}.50</td></tr>"
+            for i in range(lines)
+        )
+        yield "subtotal", html(
+            f'<table><tbody>{entries}<tr><td colspan="2">Final amount</td><td>USD</td></tr></tbody></table><p>Signed</p>',
+            f"table{{direction:{direction};width:{width}pt;border-collapse:collapse;font:10.5pt/13.5pt Arial}}td{{border:{edge}px solid #567;padding:1.875pt}}",
+        )
+    for prefix, rows, size, offset in product(
+        ("A", "Yes", "To"), (1, 2), (10.75, 13.125), (0.25, 0.625)
+    ):
+        yield "field", html(
+            f'<header>Ref</header><section>{prefix} <textarea name="comment" rows="{rows}" cols="12">Checked</textarea> End</section><p>Final</p>',
+            f"header{{height:{153+offset}pt}}section{{font:{size}pt/1.6 Arial}}",
+        )
+    for face, boxes, delta, lh in product(
+        ("serif", "Arial"), (3, 5), (-0.125, 0.125), (15.25, 16.5)
+    ):
+        space = 3 if face == "serif" else 3.33984375
+        width = boxes * 39.75 + (boxes - 1) * space + delta
+        labels = "  ".join(f"<span>L{i:02}</span>" for i in range(boxes * 3))
+        yield "breakpoint", html(
+            f"<header>Heading</header><section>{labels}</section><div>Signed</div>",
+            f"header{{height:162.25pt}}section{{width:{width}pt;font:12pt/{lh}pt {face}}}span{{display:inline-block;vertical-align:top;width:39.75pt}}",
+        )
+
+
+def widget_boundary_cases():
+    cases = {
+        f"{name}-{i:03}": raw for i, (name, raw) in enumerate(fractional_inputs(), 1)
+    }
+    assert len(cases) == len(set(cases.values())) == 112
+    return cases
+
+
+def additional_print_inputs():
+    for family, size, width, label in product(
+        ("Arial", "serif"), (10.125, 11.5, 13.375), (101.25, 138.75), ("Über", "Before")
+    ):
+        yield "region", html(
+            f'<header>{label}</header><div dir="auto">A شرق 15</div><div dir="auto">Delta שלום 2026</div><p>After</p>',
+            f"div{{font:{size}pt/1.4 {family};width:{width}pt}}",
+        )
+    for angle, size, rows, align in product(
+        ("Normal", "42"), (9.75, 11.125, 12.5), (1, 3), ("middle", "baseline")
+    ):
+        yield "forms", html(
+            f'<div>Start</div><article>{angle} <textarea name="status" rows="{rows}" cols="9">Café unit</textarea> End</article><p>Signed</p>',
+            f"article{{font:{size}pt/1.5 Arial}}textarea{{vertical-align:{align}}}",
+        )
+    for w, pad, kind, label in product(
+        (87.125, 131.5), (1, 3, 4), ("text", "email"), ("Order", "Region")
+    ):
+        yield "inset", html(
+            f'<header>Invoice</header><input type="{kind}" name="addr" value="{label}"><p>End</p>',
+            f"input{{width:{w}pt;padding:{pad}px 4px}}",
+        )
+    for lines, w, rate in product((2, 5, 9), (221.25, 302.75), (0.5, 0.75, 1, 1.5)):
+        rows = "".join(
+            f"<tr><td>{i}</td><td>Item{i}</td><td>{i*100}</td></tr>"
+            for i in range(lines)
+        )
+        yield "rules", html(
+            f'<table>{rows}<tr><td colspan="2">Total</td><td>USD</td></tr></table><p>Closed</p>',
+            f"table{{border-collapse:collapse;width:{w}pt}}td{{border:{rate}pt solid #253646;padding:1.25pt}}",
+        )
+
+
+def additional_print_cases():
+    cases = {
+        f"{family}-{i:03}": s
+        for i, (family, s) in enumerate(additional_print_inputs(), 1)
+    }
+    assert len(cases) == len(set(cases.values())) == 96
+    return cases
+
+
+def extended_inputs():
+    for w, pad, gap, mode in product(
+        (357, 408, 489),
+        (1.875, 2.75, 3.75),
+        (0.625, 0.75, 0.875),
+        ("100%", "calc(100% - 9pt)"),
+    ):
+        yield "flex", html(
+            "<main><i>First</i><b>Memo</b><span>End</span></main>",
+            f"main{{display:flex;justify-content:space-between;align-items:baseline;width:{mode};margin-left:{gap}pt;padding:{pad}pt;border:2px solid #345}}",
+            width=w,
+        )
+    for rows, sz, align, top in product(
+        (1, 2, 4), (10.75, 12.25, 13.25), ("middle", "baseline"), (32.25, 144.125)
+    ):
+        yield "author", html(
+            '<header>ID</header><section>Owner <textarea rows="%d" cols="12" name="o">Review</textarea> OK</section><div>End</div>'
+            % rows,
+            f"header{{height:{top}pt}}section{{font:{sz}pt/1.55 Arial}}textarea{{vertical-align:{align}}}",
+        )
+    for x, width, lang in product(
+        ("First شرق 42", "Plan שלום 12", "Café déjà vu"),
+        (107.25, 152.875),
+        ("ar", "en", "he"),
+    ):
+        yield "locale", html(
+            f'<section dir="auto">{x}</section><div>All</div>',
+            f"section{{font:11.375pt/13.5pt Arial;width:{width}pt}}",
+            lang=lang,
+        )
+    for n, b, p in product((6, 13, 25), (1, 2), (1.125, 1.375, 2.125)):
+        body = "".join(
+            f"<tr><td>N{i:03}</td><td>Item {i}</td><td>{i*4}.00</td></tr>"
+            for i in range(n)
+        )
+        yield "charge", html(
+            "<table><thead><tr><th>Order</th><th>Part</th><th>Price</th></tr></thead>"
+            + body
+            + "</table><p>Issued</p>",
+            f"table{{border-collapse:collapse;width:256.375pt;font:10.25pt/13pt Arial}}th,td{{padding:{p}pt;border:{b}px solid #567}}",
+        )
+    for k, size, pad in product(
+        ("password", "date", "text"), (9.75, 12.25, 13.5), (1.5, 2.5)
+    ):
+        v = "2026-11-28" if k == "date" else "Secret801" if k == "password" else "Order"
+        yield "entry", html(
+            f'<section><input name="doc" type="{k}" value="{v}"></section><div>Finish</div>',
+            f"input{{font:{size}pt serif;width:138.125pt;padding:{pad}px 3px}}",
+        )
+
+
+def extended_cases():
+    cases = {f"{f}-{i:03}": s for i, (f, s) in enumerate(extended_inputs())}
+    assert len(cases) == len(set(cases.values())) == 144
+    return cases

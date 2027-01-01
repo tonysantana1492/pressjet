@@ -1705,8 +1705,26 @@ fn plan_fits(
                 && child.role == Some(super::tree::Role::Row)
                 && child.keep_together
                 && node_height <= content_area - repeats + SAFETY_THRESHOLD;
+            // A cut through the shared bottom rule of a collapsed row
+            // would strand a border-only fragment under the next header.
+            // Move the row only if it fits below the repeated content.
+            // Sized rows, including fragments of a rowspan, consume
+            // their minimum across pages even when a rule crosses the cut.
+            let cut_through_rule = child.style.chromium_pagination
+                && child.style.min_height.is_none()
+                && !in_columns
+                && child.role == Some(super::tree::Role::Row)
+                && !child.breaks_inside
+                && node_height <= content_area - repeats + SAFETY_THRESHOLD
+                && !child.children.is_empty()
+                && child.children.iter().all(|cell| {
+                    cell.frame.border[TOP] == 0.
+                        && cell.frame.border[BOTTOM] > 0.
+                        && node_height - remaining <= cell.frame.border[BOTTOM]
+                });
             if can_move
                 && (keep_short
+                    || cut_through_rule
                     || keep_table_row
                     || (child.keep_together
                         && !(chained && has_internal_break(child))
@@ -3454,6 +3472,23 @@ pub struct LaidPage {
 }
 
 impl LaidPage {
+    /// Convert whole-point paper dimensions to the print device's 300 dpi
+    /// grid only when writing PDF coordinates. Clipping and pagination
+    /// use the original CSS viewport, including its fractional margins.
+    pub(super) fn media_size(&self) -> (f32, f32) {
+        let dimension = |length: f32| {
+            if self.node.style.chromium_pagination
+                && self.node.style.pixel_metrics
+                && length.fract() == 0.
+            {
+                ((length * 25. / 6. - 0.5).ceil() * 6.) / 25.
+            } else {
+                length
+            }
+        };
+        (dimension(self.width), dimension(self.height))
+    }
+
     /// The corner of the page's content box, which a shrunk page scales about.
     pub(crate) fn content_origin(&self) -> (f32, f32) {
         let frame = &self.node.frame;

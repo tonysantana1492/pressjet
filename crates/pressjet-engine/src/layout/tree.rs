@@ -2190,6 +2190,22 @@ impl<'a> Builder<'a> {
         }
 
         let flag = |name: &str| properties.get(name).and_then(Value::as_bool);
+        if style.pixel_metrics
+            && style.chromium_pagination
+            && (flag("keepTogether") == Some(true)
+                || (properties.contains_key("sharedColumn")
+                    && matches!(style.line_height, Some(super::style::LineHeight::Points(_)))))
+        {
+            // For unbreakable blocks and cells with a fixed line height,
+            // accumulate each padding length at layout-unit precision.
+            // Intrinsically sized rows keep their measured font metrics.
+            const UNIT: f32 = 0.75 / 64.;
+            for side in [TOP, BOTTOM] {
+                if let Length::Points(padding) = &mut style.padding[side] {
+                    *padding = (*padding / UNIT).floor() * UNIT;
+                }
+            }
+        }
         let level = properties.get("level").and_then(Value::as_u64).map(|level| level as u8);
         let role = properties
             .get("role")

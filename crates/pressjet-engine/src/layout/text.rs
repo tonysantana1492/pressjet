@@ -457,6 +457,8 @@ impl Shaped {
 
                 let face = if invisible_control(character) {
                     span.face
+                } else if span.pixel_metrics {
+                    fonts.print_face_for(span.face, character).unwrap_or(span.face)
                 } else {
                     fonts.face_for(span.face, character).unwrap_or(span.face)
                 };

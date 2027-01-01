@@ -74,6 +74,7 @@ thread_local! {
     /// Browser defaults for the additional static controls in Chromium mode.
     static PRINT_CONTROLS: StyleSheet<'static> = StyleSheet::parse(
         "button, input, select { font-size: 10pt; font-family: Arial }
+         input[type=date] { font-family:monospace }
          select, button { box-sizing:border-box }
          button, input[type=reset], input[type=button], input[type=submit] { text-align: center; background-color:#efefef;
             border: 1px solid #767676; border-radius:2px }"
@@ -84,7 +85,7 @@ thread_local! {
 }
 
 /// The keys an HTML request may carry.
-pub const REQUEST_KEYS: [&str; 19] = [
+pub const REQUEST_KEYS: [&str; 20] = [
     "version",
     "html",
     "stylesheets",
@@ -92,6 +93,7 @@ pub const REQUEST_KEYS: [&str; 19] = [
     "images",
     "forms",
     "pagination",
+    "browserMargins",
     "omitImages",
     "onMissingResource",
     "fontFamily",
@@ -385,6 +387,14 @@ fn compile_within(
                 "Invalid pagination".into(),
                 "Use smart or chromium.",
             );
+            return Err(diagnostics);
+        }
+    };
+    let browser_margins = match request.get("browserMargins") {
+        None => false,
+        Some(Value::Bool(value)) => *value,
+        _ => {
+            diagnostics_error(&mut diagnostics, "browserMargins must be a boolean".into());
             return Err(diagnostics);
         }
     };
@@ -835,6 +845,28 @@ fn compile_within(
         let virtual_styles = computed.split_off(elements.len());
         (computed, virtual_styles)
     };
+    // Chromium prints the source in flow and does not repeat it in
+    // margin boxes. Keep named strings and running elements by default.
+    if browser_margins {
+        for style in &mut computed {
+            if style.get("position").and_then(|value| paged::function(value, "running")).is_some() {
+                style.values.remove("position");
+            }
+            if style.get("string-set").is_some() {
+                style.values.remove("string-set");
+            }
+        }
+        for rule in splits.iter_mut().flat_map(|split| &mut split.pages) {
+            for (_, declarations) in &mut rule.boxes {
+                declarations.retain(|(key, value)| {
+                    let content = css::importance(value).0;
+                    key != "content"
+                        || (paged::function(content, "string").is_none()
+                            && paged::function(content, "element").is_none())
+                });
+            }
+        }
+    }
     for (style, rules) in computed.iter_mut().zip(placeholders) {
         if rules.get("visibility").is_some_and(|d| d.value.eq_ignore_ascii_case("hidden")) {
             style.placeholder_hidden = true;

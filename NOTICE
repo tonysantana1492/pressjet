@@ -10,10 +10,13 @@ Fonts compiled into the engine:
 - Liberation Sans, Serif and Mono, Copyright Red Hat, Inc. and Google Corporation, under the SIL
   Open Font License 1.1 (crates/pressjet-engine/fonts/LIBERATION-COPYRIGHT.txt). "Liberation",
   "Arimo", "Tinos" and "Cousine" are Reserved Font Names; the fonts are shipped unmodified.
-- DejaVu Sans 2.37, under the Bitstream Vera Fonts license, Copyright 2003 Bitstream, Inc. and
+- DejaVu Sans and DejaVu Sans Mono 2.37, under the Bitstream Vera Fonts license, Copyright 2003 Bitstream, Inc. and
   2006 Tavmjong Bah, with DejaVu changes in the public domain
   (crates/pressjet-engine/fonts/DEJAVU-LICENSE.txt).
 
+- Noto Sans Arabic Regular, Copyright 2010, 2012-2020 Google Inc. and
+  2015-2020 Google LLC, under the SIL Open Font License 1.1
+  (crates/pressjet-engine/fonts/OFL.txt).
 - Transport.ttf, a subset of Noto Color Emoji (Copyright 2022 Google Inc.),
   under the SIL Open Font License 1.1 (crates/pressjet-engine/fonts/OFL.txt).
   The subset contains the Transport and Map Symbols block in COLRv1 format.

@@ -560,6 +560,32 @@ mod tests {
     }
 
     #[test]
+    fn print_mono_survives_refill_and_flattening() {
+        let limits = Limits::default();
+        let pdf = input(
+            json!({"kind":"multiline","appearance":{"fontFamily":"Courier","lineHeight":11.25,"baseline":9},
+            "style":{"width":162,"height":30,"fontFamily":"DejaVu Sans Mono"}}),
+        );
+        let update = json!({"version":1,"values":{"child":"Línea nueva\nDos"}});
+        let edited = import_form_values(&pdf, &update, &limits).unwrap();
+        assert_eq!(export_form_values(&edited, &limits).unwrap(), update);
+        let doc = load(&edited, &limits, true).unwrap();
+        assert_eq!(
+            doc.objects
+                .values()
+                .filter_map(|o| o.as_dict().ok())
+                .filter(|d| d
+                    .get(b"BaseFont")
+                    .and_then(Object::as_name)
+                    .is_ok_and(|name| name == b"DejaVuSansMono"))
+                .count(),
+            1
+        );
+        let flat = fill_and_flatten_form(&pdf, &update, &limits).unwrap();
+        assert!(super::form(&load(&flat, &limits, false).unwrap()).unwrap().is_none());
+    }
+
+    #[test]
     fn fills_using_widget_resources_and_a_color_before_the_font() {
         let limits = Limits::default();
         let mut doc = load(&input(json!({})), &limits, true).unwrap();
