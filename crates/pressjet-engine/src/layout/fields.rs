@@ -478,6 +478,7 @@ fn set_selection(
 struct Placed<'a> {
     id: u32,
     field: &'a Field,
+    inline_area: bool,
     x: f32,
     top: f32,
     size: BoxSize,
@@ -500,12 +501,11 @@ fn placed<'a>(
         // In a baseline-aligned inline textarea Chromium paints the
         // control on a whole CSS pixel, including its first text baseline.
         // Preserve the fractional line box for neighbouring runs.
-        let top = if node.style.pixel_metrics
+        let inline_area = node.style.pixel_metrics
             && node.style.chromium_pagination
-            && node.inline_middle.is_none()
             && node.style.align_self == Some(super::style::Align::Baseline)
-            && matches!(field.kind, Kind::Text { multiline: true, .. })
-        {
+            && matches!(field.kind, Kind::Text { multiline: true, .. });
+        let top = if inline_area && node.inline_middle.is_none() {
             (top / 0.75).round() * 0.75
         } else {
             top
@@ -513,6 +513,7 @@ fn placed<'a>(
         output.push(Placed {
             id: node.id,
             field,
+            inline_area,
             x,
             top,
             size: BoxSize { width: node.frame.width, height: node.frame.height },
@@ -605,12 +606,19 @@ pub(super) fn add_widgets(
             return Err("PDF/UA field tabIndex must follow the document reading order".into());
         }
         let mut annotations = annotations(document, id)?;
-        for Placed { id: node, field, x, top, size } in widgets {
+        for Placed { id: node, field, inline_area, x, top, size } in widgets {
             // On a shrunk page, the widget is where its box is drawn, at the same scale.
             let (mut x, mut top) = page.map(x, top);
             let mut size =
                 BoxSize { width: size.width * page.scale, height: size.height * page.scale };
             let mut look_style = field.appearance.scaled(page.scale);
+            // Snap the frame, keeping the actual text at its layout origin.
+            if inline_area && page.scale == 1. {
+                let edge = ((x / 0.75) + 1. / 64.).round() * 0.75;
+                look_style.padding_left =
+                    look_style.padding_left.map(|pad| (pad + x - edge).max(0.));
+                x = edge;
+            }
             // Match the centered, aspect-preserving static glyph. Use the
             // final widget bounds for both states, including an empty radio.
             if matches!(field.kind, Kind::Checkbox { .. } | Kind::Radio { .. }) {

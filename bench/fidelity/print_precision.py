@@ -5,8 +5,13 @@ from collections import Counter, defaultdict
 from pathlib import Path
 
 import pymupdf
-from print_edge_cases import additional_boundaries, additional_cases, long_cases, short_cases
-
+from print_edge_cases import (
+    additional_boundaries,
+    additional_cases,
+    long_cases,
+    short_cases,
+    stress_cases,
+)
 
 # Maximum number of pixels over 32/255 in any RGB channel, at 108 dpi.
 # These are upper bounds from the pre-regression prints, summed over
@@ -97,7 +102,8 @@ def exercise(test):
     long = dict(long_cases())
     test.assertEqual((len(short), len(long)), (1372, 12))
     cases = short | long | additional_cases() | additional_boundaries()
-    test.assertEqual(len(cases), 1608)
+    cases.update(stress_cases())
+    test.assertEqual(len(cases), 1800)
     test.assertEqual(len(set(cases.values())), len(cases))
     test.assertTrue(PIXEL_LIMITS.keys() <= cases.keys())
     # Reprint the archived dictionary fixture on today's dictionary-free
@@ -140,6 +146,12 @@ def exercise(test):
                 # Bound the baseline and track regressions independently
                 # of the coarser one-point page geometry check.
                 limit = {
+                    "local": 0.04,
+                    "bidi": 0.06,
+                    # Linux DejaVu Sans Mono and bundled Liberation Mono
+                    # have different ascenders, even at matching baselines.
+                    "threshold": 0.525,
+                    "control": 0.515,
                     "dictionary": 0.755,
                     "language": 0.125,
                     "rows": 0.4,

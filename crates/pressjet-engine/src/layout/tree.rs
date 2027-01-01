@@ -1616,10 +1616,25 @@ fn take_pixel_size(node: &mut Node, room: f32) {
 
 /// Half the x-height of the font of `parent`, for a node with `inlineMiddle` (see
 /// [`Node::inline_middle`]).
-fn inline_middle(set: Option<bool>, parent: &Style) -> Option<f32> {
+fn inline_middle(set: Option<bool>, parent: &Style, item: &Node) -> Option<f32> {
     (set == Some(true)).then(|| {
         let font = span(parent, String::new(), None, None, None, None);
-        fonts().face(font.face).x_height(font.size) / 2.0
+        let face = fonts().face(font.face);
+        let half = face.x_height(font.size) / 2.0;
+        // Linux monospace centres a textarea one CSS pixel lower in
+        // the parent strut. When the control itself sets the line
+        // height, keep its natural baseline and the adjacent text.
+        if parent.chromium_pagination
+            && parent.pixel_metrics
+            && (item.clips_rows() || item.field.is_some())
+            && let Some(Length::Points(height)) = item.style.height
+            && font.line_height.is_some_and(|line| line >= height + 1.5)
+            && fonts().family_name(face.family) == "Courier"
+        {
+            (half - 0.75).max(0.)
+        } else {
+            half
+        }
     })
 }
 
@@ -2515,13 +2530,13 @@ impl<'a> Builder<'a> {
                             .to_owned(),
                     })
                 });
-                node.inline_middle = inline_middle(flag("inlineMiddle"), parent_style);
+                node.inline_middle = inline_middle(flag("inlineMiddle"), parent_style, &node);
                 if flag("inlineBaseline") == Some(true) {
                     hang_below_baseline(&mut node, parent_style);
                 }
             }
             Kind::Text => {
-                node.inline_middle = inline_middle(flag("inlineMiddle"), parent_style);
+                node.inline_middle = inline_middle(flag("inlineMiddle"), parent_style, &node);
                 // Most texts are one string, one span each, and the spans are kept for as long as
                 // the text: room is reserved for the non-empty strings, each exactly one span. The
                 // children's count would over-reserve for empty strings and inline images.
@@ -2676,7 +2691,7 @@ impl<'a> Builder<'a> {
             }
             Kind::Page | Kind::View => {
                 if node.field.is_some() {
-                    node.inline_middle = inline_middle(flag("inlineMiddle"), parent_style);
+                    node.inline_middle = inline_middle(flag("inlineMiddle"), parent_style, &node);
                 }
                 // Each child is one node: room for exactly those, kept as long as the tree.
                 node.children.reserve_exact(children.len());

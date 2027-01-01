@@ -4505,6 +4505,15 @@ impl<'a> Context<'a> {
                     }
                     let gap = (space / UNIT).ceil() * UNIT;
                     style.insert("gap".to_owned(), json!(format!("0 {gap}")));
+                    // Blink lets an inline run fit up to one layout unit
+                    // past the line end. Give the wrapping row that room
+                    // once, without reducing any intervening gap.
+                    if !self.smart_pagination
+                        && text_align(&self.computed[parent]) == "left"
+                        && self.computed[parent].get("direction") != Some("rtl")
+                    {
+                        style.insert("marginRight".into(), json!(-UNIT));
+                    }
                 }
                 match text_align(&self.computed[parent]) {
                     "center" => style.insert("justifyContent".into(), json!("center")),
@@ -5576,6 +5585,15 @@ impl<'a> Context<'a> {
                     color_of(computed.get("border-top-color").unwrap_or("currentcolor"), computed),
                 ),
             };
+            if area
+                && computed.get("border-top-style").is_none()
+                && computed.get("border-radius").is_none()
+                && !style.keys().any(|k| k.ends_with("Radius"))
+            {
+                // The UA textarea has a two-pixel radius at the centre
+                // of its one-pixel stroke. Our radii are outside radii.
+                look["borderRadius"] = json!(1.875);
+            }
             look["borderWidth"] = json!(round(width));
             if width > 0.0
                 && let Ok(color) = csscolorparser::parse(&color)

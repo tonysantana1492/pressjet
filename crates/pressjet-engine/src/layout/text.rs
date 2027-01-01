@@ -75,6 +75,13 @@ impl Span {
                 || (self.hyphens == Hyphens::Manual && self.hyphenation.is_some()))
     }
 
+    /// At an exact layout size the PDF's native advances already
+    /// preserve the spacing of an untracked run.
+    pub(super) fn correct_pdf_advances(&self) -> bool {
+        self.layout_unit_advances()
+            && (self.letter_spacing != 0. || (self.size * 64. / 0.75).fract() != 0.)
+    }
+
     /// The span as the first line of its text shows it: the properties `over` sets, from a
     /// `::first-line` style, in place of its own.
     pub(crate) fn on_first_line(&self, over: &crate::layout::style::Style) -> Span {

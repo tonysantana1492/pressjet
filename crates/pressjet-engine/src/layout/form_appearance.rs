@@ -114,7 +114,7 @@ pub(super) struct Appearance {
     pub(super) font: FieldFont,
     pub(super) line: Option<TextLine>,
     /// From the left edge to the text; `None` keeps the first appearances' 3 points, at any scale.
-    padding_left: Option<f32>,
+    pub(super) padding_left: Option<f32>,
     padding_top: f32,
     padding_right: Option<f32>,
     wrap_text: bool,

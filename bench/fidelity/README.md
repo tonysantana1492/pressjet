@@ -301,7 +301,7 @@ The corpus records that capability with `dictionary: true`. Both gates keep
 Chromium pagination and the original reference, selecting the bundled
 dictionary on binaries that expose the switch. The live Linux print suite
 also checks the identical HTML without a dictionary, including local
-`lang` tags. The 1,608 synthetic inputs run in both form modes. For the
+`lang` tags. The 1,800 synthetic inputs run in both form modes. For the
 13 raster regression samples the suite counts all pixels differing by
 more than 32 in any RGB channel across all pages at 108 dpi.
 
