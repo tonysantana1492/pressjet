@@ -1,6 +1,7 @@
 """Measure page membership and word origins, including changes below the CI margins."""
 
 import json
+from itertools import product
 from collections import Counter, defaultdict
 from pathlib import Path
 from zipfile import ZipFile
@@ -138,7 +139,33 @@ def compare(test, reference, pdf):
     return largest, marker, edge
 
 
+def check_textarea_rows(test):
+    # Exercise fractional control origins and non-integral line advances independently.
+    for size, step, pad, before in product(
+        (10, 11, 12), (14, 14.25, 15, 15.5, 16, 16.25, 17, 18), (3, 3.25), (15, 15.375)
+    ):
+        html = (
+            '<!DOCTYPE html><style>@page{size:408pt 252pt;margin:18pt}'
+            f'body{{margin:0;font:11pt/{before}pt Arial}}'
+            f'textarea{{display:block;width:106pt;padding:{pad}pt 7pt;'
+            f'border:2px solid #245;font:{size}pt/{step}pt monospace}}</style>'
+            '<div>Before</div><textarea rows="4" wrap="off" name="report">'
+            'First\nNext\nThird\nFinal</textarea><div>After</div>'
+        )
+        with test.subTest(size=size, step=step, padding=pad, before=before):
+            rows = []
+            for mode in ("static", "fillable"):
+                data = dict(version=1, html=html, forms=mode, pagination="chromium")
+                pdf = test.post("html", json.dumps(data).encode())
+                pages = words(pdf)
+                test.assertEqual(len(pages), 1)
+                rows.append([pages[0][1][w][0][1] for w in ("First", "Next", "Third", "Final")])
+            for fixed, editable in zip(*rows, strict=True):
+                test.assertAlmostEqual(fixed, editable, delta=0.01)
+
+
 def exercise(test, pixel_page=None):
+    check_textarea_rows(test)
     short = short_cases()
     long = dict(long_cases())
     test.assertEqual((len(short), len(long)), (1372, 12))
@@ -225,7 +252,7 @@ def exercise(test, pixel_page=None):
                     "direction": 0.05,
                     "colspan": 0.125,
                     "strut": 0.375,
-                    "cliparea": 0.5,
+                    "cliparea": 0.08,
                     "spacing": 0.5,
                     "inline": 0.5,
                     "fit": 0.5,
@@ -260,6 +287,8 @@ def exercise(test, pixel_page=None):
                 if family == "widget" and "<input" in html:
                     # Includes the password placeholder and segmented date controls.
                     limit = 0.25 if limit is None else min(0.25, limit)
+                if family == "cliparea":
+                    test.assertLessEqual(edge, 0.08)
                 if family == "unicode":
                     limit = 0.06
                 if family == "intrinsic":

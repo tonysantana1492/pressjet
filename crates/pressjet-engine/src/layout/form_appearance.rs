@@ -124,6 +124,8 @@ pub(super) struct Appearance {
     /// From the left edge to the text; `None` keeps the first appearances' 3 points, at any scale.
     pub(super) padding_left: Option<f32>,
     padding_top: f32,
+    /// Offset of an unscaled browser textarea within the page's CSS pixel grid.
+    pub(super) pixel_phase: Option<f32>,
     padding_right: Option<f32>,
     wrap_text: bool,
     tracking: f32,
@@ -254,6 +256,7 @@ impl Appearance {
                 .contains_key("paddingLeft")
                 .then(|| number("paddingLeft", 0.0, 50.0, 3.0))
                 .transpose()?,
+            pixel_phase: None,
             padding_top: number("paddingTop", 0.0, 50.0, 2.0)?,
             padding_right: properties
                 .contains_key("paddingRight")
@@ -334,6 +337,9 @@ impl Appearance {
         }
         if let Some(padding) = self.padding_left {
             layout.set("PaddingLeft", padding);
+        }
+        if let Some(phase) = self.pixel_phase {
+            layout.set("PixelPhase", phase);
         }
         if self.wrap_text {
             layout.set("WrapText", true);
@@ -578,6 +584,16 @@ pub(super) fn appearance(
                     }
                     continue;
                 }
+                // Keep clipping in layout coordinates. For full rows, paint each
+                // baseline on the page grid, including after a form refill.
+                let y = if let Some(phase) = style.pixel_phase {
+                    let step_px = (step / 0.75 * 64.).round() / 64.;
+                    let first = mono_baseline(style.font_size, step_px * 0.75);
+                    let top_px = (phase + style.padding_top + first) / 0.75;
+                    height + phase - (top_px + i as f32 * step_px + 0.501).floor() * 0.75
+                } else {
+                    y
+                };
                 draw_line(&mut operations, line, y, style, input_value);
             }
         }
@@ -791,10 +807,14 @@ pub(super) fn mono_left(ch: char, size: f32) -> Option<f32> {
     ascii_metric(&MONO_LEFT, ch, size)
 }
 
-pub(super) fn row_ink(ch: char, size: f32, height: f32) -> Option<f32> {
+fn mono_baseline(size: f32, height: f32) -> f32 {
     let ascent = (size * 0.93 / 0.75).round();
     let descent = (size * 0.236 / 0.75).round();
-    let baseline = ((height / 0.75 + ascent - descent) / 2.).floor() * 0.75;
+    ((height / 0.75 + ascent - descent) / 2.).floor() * 0.75
+}
+
+pub(super) fn row_ink(ch: char, size: f32, height: f32) -> Option<f32> {
+    let baseline = mono_baseline(size, height);
     Some(baseline - ascii_metric(&MONO_TOP, ch, size)?)
 }
 
@@ -1269,6 +1289,7 @@ pub(crate) fn refresh_appearance(
         font: field_font,
         line,
         padding_left: measure(b"PaddingLeft")?,
+        pixel_phase: measure(b"PixelPhase")?.filter(|v| *v < 0.75),
         padding_top: measure(b"PaddingTop")?.unwrap_or(2.0),
         padding_right: measure(b"PaddingRight")?,
         case: layout

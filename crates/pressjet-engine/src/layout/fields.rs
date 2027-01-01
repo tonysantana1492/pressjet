@@ -633,11 +633,20 @@ pub(super) fn add_widgets(
         }
         let mut annotations = annotations(document, id)?;
         for Placed { id: node, field, inline_area, x, top, size } in widgets {
+            let phase = top.rem_euclid(0.75);
             // On a shrunk page, the widget is where its box is drawn, at the same scale.
             let (mut x, mut top) = page.map(x, top);
             let mut size =
                 BoxSize { width: size.width * page.scale, height: size.height * page.scale };
             let mut look_style = field.appearance.scaled(page.scale);
+            if page.scale == 1.
+                && page.node.style.chromium_pagination
+                && look_style.font == FieldFont::PrintMono
+                && look_style.line.is_some()
+                && matches!(field.kind, Kind::Text { multiline: true, .. })
+            {
+                look_style.pixel_phase = Some(phase);
+            }
             // Snap the frame, keeping the actual text at its layout origin.
             if inline_area && page.scale == 1. {
                 let edge = ((x / 0.75) + 1. / 64.).round() * 0.75;
