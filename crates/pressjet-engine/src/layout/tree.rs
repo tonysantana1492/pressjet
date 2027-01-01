@@ -1692,7 +1692,8 @@ pub(super) fn span(
         print_advances: style.chromium_pagination
             && (style.hyphens.is_some()
                 || (style.text_align.is_some_and(|align| align != TextAlign::Left)
-                    && fonts().family_name(family) == "Times-Roman")),
+                    && fonts().family_name(family) == "Times-Roman"
+                    && (size * 64. / 0.75).fract() != 0.)),
     }
 }
 
