@@ -647,6 +647,21 @@ pub(super) fn add_widgets(
             {
                 look_style.pixel_phase = Some(phase);
             }
+            // Snap the final control text after placement. The adjusted
+            // baseline travels with the widget for subsequent refills.
+            if page.scale == 1.
+                && page.node.style.chromium_pagination
+                && look_style.font == FieldFont::PrintSerif
+                && matches!(
+                    field.kind,
+                    Kind::Text { multiline: false, .. } | Kind::Choice { combo: true, .. }
+                )
+                && let Some(line) = &mut look_style.line
+            {
+                let y = phase + (size.height - line.height) / 2. + line.baseline;
+                let shift = (y / 0.75 + 0.501).floor() * 0.75 - y;
+                line.baseline = (line.baseline + shift).clamp(0., line.height);
+            }
             // Snap the frame, keeping the actual text at its layout origin.
             if inline_area && page.scale == 1. {
                 let edge = ((x / 0.75) + 1. / 64.).round() * 0.75;

@@ -144,6 +144,35 @@ def text_order(pdf):
         return [page.get_text().split() for page in doc]
 
 
+def check_serif_fields(test):
+    controls = (
+        ('<input type="text" name="ans" value="Alpha">', "Alpha"),
+        ('<input type="date" name="ans" value="2026-03-15">', "03/15/2026"),
+        ('<select name="ans"><option>Yes</option><option selected>No</option></select>', "No"),
+    )
+    for (control, label), size, before, padding in product(
+        controls,
+        (9, 10, 10.5, 11, 12, 12.25, 13.5, 14, 15, 16, 17, 18),
+        (15, 15.375),
+        ("", "padding:2px 3px"),
+    ):
+        html = (
+            '<!DOCTYPE html><style>@page{size:408pt 252pt;margin:18pt}'
+            f'body{{margin:0;font:11pt/{before}pt Arial}}p{{margin:0}}'
+            f'input,select{{width:80pt;font:{size}pt serif;{padding}}}</style>'
+            f'<p>Before</p>{control}<div>After</div>'
+        )
+        with test.subTest(field=label, size=size, padding=padding, before=before):
+            positions = []
+            for mode in ("static", "fillable"):
+                data = dict(version=1, html=html, forms=mode, pagination="chromium")
+                pdf = test.post("html", json.dumps(data).encode())
+                pages = words(pdf)
+                test.assertEqual(len(pages), 1)
+                positions.append(pages[0][1][label][0][1])
+            test.assertAlmostEqual(*positions, delta=0.01)
+
+
 def check_textarea_rows(test):
     # Exercise fractional control origins and non-integral line advances independently.
     for size, step, pad, before in product(
@@ -171,6 +200,7 @@ def check_textarea_rows(test):
 
 def exercise(test, pixel_page=None):
     check_textarea_rows(test)
+    check_serif_fields(test)
     short = short_cases()
     long = dict(long_cases())
     test.assertEqual((len(short), len(long)), (1372, 12))
@@ -296,6 +326,8 @@ def exercise(test, pixel_page=None):
                     limit = 0.25 if limit is None else min(0.25, limit)
                 if family == "cliparea":
                     test.assertLessEqual(edge, 0.08)
+                if family == "widget" and "font:14pt serif" in html:
+                    test.assertLessEqual(edge, 0.04)
                 if family == "unicode":
                     limit = 0.06
                 if family == "intrinsic":
