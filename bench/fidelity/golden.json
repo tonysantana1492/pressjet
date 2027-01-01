@@ -106,10 +106,10 @@
       "tree": "3556ad522deb3f405127e7a0c9b73a41d336d0a07deb1ae43b337be89f6f339d"
     },
     "intake": {
-      "baseline": "66578854ca7f5c22519f6b7b3d6cf6dcf0b21de0",
-      "pdf": "721dd9e9c7f01e68f98f521c4ab290ae7097a5d946b93870c8265f828d2c109c",
-      "baseline_pdf": "721dd9e9c7f01e68f98f521c4ab290ae7097a5d946b93870c8265f828d2c109c",
-      "reason": "Match Chromium's 185px intrinsic text input and inline textarea frame. The next label moves 0.75pt to the browser position. Paired 144dpi Poppler comparison against the unchanged Chromium PDF improves tolerant error from 1.1352% to 1.0657% and close words from 10 to 12.",
+      "baseline": "bee56ccdbfa967efc736fce973989d4097f96175",
+      "pdf": "2e7e36a97a6f1d5d29464f4e0adc8a46ee088837aaa37823cac078e3eaa664cb",
+      "baseline_pdf": "2e7e36a97a6f1d5d29464f4e0adc8a46ee088837aaa37823cac078e3eaa664cb",
+      "reason": "Use Chromium's DejaVu Sans Mono in editable textarea appearances and retain the font on refill. Against the unchanged Chromium reference, 144dpi Poppler tolerant error falls from 1.0657% to 1.0029%, strict error from 1.3485% to 1.2722% and close words rise from 12 to 16.",
       "tree": "391916b648d8db95880d429daae90a043b2cea896822c7a4cf71c5571bfc7827"
     },
     "simple-invoice": {
