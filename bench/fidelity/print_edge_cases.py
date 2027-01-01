@@ -599,3 +599,45 @@ def widget_boundary_cases():
     }
     assert len(cases) == len(set(cases.values())) == 112
     return cases
+
+
+def additional_print_inputs():
+    for family, size, width, label in product(
+        ("Arial", "serif"), (10.125, 11.5, 13.375), (101.25, 138.75), ("Über", "Before")
+    ):
+        yield "region", html(
+            f'<header>{label}</header><div dir="auto">A شرق 15</div><div dir="auto">Delta שלום 2026</div><p>After</p>',
+            f"div{{font:{size}pt/1.4 {family};width:{width}pt}}",
+        )
+    for angle, size, rows, align in product(
+        ("Normal", "42"), (9.75, 11.125, 12.5), (1, 3), ("middle", "baseline")
+    ):
+        yield "forms", html(
+            f'<div>Start</div><article>{angle} <textarea name="status" rows="{rows}" cols="9">Café unit</textarea> End</article><p>Signed</p>',
+            f"article{{font:{size}pt/1.5 Arial}}textarea{{vertical-align:{align}}}",
+        )
+    for w, pad, kind, label in product(
+        (87.125, 131.5), (1, 3, 4), ("text", "email"), ("Order", "Region")
+    ):
+        yield "inset", html(
+            f'<header>Invoice</header><input type="{kind}" name="addr" value="{label}"><p>End</p>',
+            f"input{{width:{w}pt;padding:{pad}px 4px}}",
+        )
+    for lines, w, rate in product((2, 5, 9), (221.25, 302.75), (0.5, 0.75, 1, 1.5)):
+        rows = "".join(
+            f"<tr><td>{i}</td><td>Item{i}</td><td>{i*100}</td></tr>"
+            for i in range(lines)
+        )
+        yield "rules", html(
+            f'<table>{rows}<tr><td colspan="2">Total</td><td>USD</td></tr></table><p>Closed</p>',
+            f"table{{border-collapse:collapse;width:{w}pt}}td{{border:{rate}pt solid #253646;padding:1.25pt}}",
+        )
+
+
+def additional_print_cases():
+    cases = {
+        f"{family}-{i:03}": s
+        for i, (family, s) in enumerate(additional_print_inputs(), 1)
+    }
+    assert len(cases) == len(set(cases.values())) == 96
+    return cases

@@ -61,14 +61,18 @@ for (const name of names) {
 }
 if (missing?.size) throw new Error("Missing languages " + [...missing]);
 writeFileSync(resolve(assets, "patterns.json"), JSON.stringify(names));
-for (const name of readdirSync(fonts).sort()) {
-  if (name.endsWith(".ttf")) {
-    const bytes = readFileSync(resolve(fonts, name));
-    manifest[name] = [bytes.length, createHash("sha256").update(bytes).digest("hex")];
-    copy(resolve(fonts, name), resolve(assets, "fonts", name));
-  } else if (name.endsWith(".txt")) {
-    copy(resolve(fonts, name), resolve(assets, "fonts", name));
-    copy(resolve(fonts, name), resolve(pkg, "licenses", name));
+// Browser fallback assets are separate from the faces installed in the
+// pinned Chromium reference image. Both sets use flat names at runtime.
+for (const directory of [fonts, resolve(fonts, "browser")]) {
+  for (const name of readdirSync(directory).sort()) {
+    if (name.endsWith(".ttf")) {
+      const bytes = readFileSync(resolve(directory, name));
+      manifest[name] = [bytes.length, createHash("sha256").update(bytes).digest("hex")];
+      copy(resolve(directory, name), resolve(assets, "fonts", name));
+    } else if (name.endsWith(".txt")) {
+      copy(resolve(directory, name), resolve(assets, "fonts", name));
+      copy(resolve(directory, name), resolve(pkg, "licenses", name));
+    }
   }
 }
 for (const path of ["LICENSE.md", "NOTICE", "THIRD-PARTY-LICENSES.txt", "LICENSES/Apache-2.0.txt"]) {

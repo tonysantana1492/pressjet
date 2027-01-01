@@ -8,6 +8,7 @@ import pymupdf
 from print_edge_cases import (
     additional_boundaries,
     additional_cases,
+    additional_print_cases,
     widget_boundary_cases,
     long_cases,
     short_cases,
@@ -142,7 +143,8 @@ def exercise(test):
     cases = short | long | additional_cases() | additional_boundaries()
     cases.update(stress_cases())
     cases.update(widget_boundary_cases())
-    test.assertEqual(len(cases), 1922)
+    cases.update(additional_print_cases())
+    test.assertEqual(len(cases), 2018)
     test.assertEqual(len(FIELD_EDGES), 93)
     test.assertEqual(len(RAW_LIMITS), 27)
     test.assertTrue(FIELD_EDGES <= cases.keys())
@@ -190,6 +192,10 @@ def exercise(test):
                 # of the coarser one-point page geometry check.
                 limit = {
                     "local": 0.04,
+                    "inset": 0.01,
+                    "forms": 0.325,
+                    "region": 0.025,
+                    "rules": 0.75,
                     "bidi": 0.06,
                     "threshold": 0.525,
                     "control": 0.515,
@@ -225,6 +231,18 @@ def exercise(test):
                     or 'type="radio"' in html
                 ):
                     limit = 3 if mode == "fillable" and "<select" in html else 0.125
+                if family == "ledger" and name not in long:
+                    for (paper, _), (printed, _) in zip(
+                        reference, words(pdf), strict=True
+                    ):
+                        test.assertAlmostEqual(
+                            paper.height, printed.height, delta=0.0001
+                        )
+                if family == "widget" and "<input" in html:
+                    # Includes the password placeholder and segmented date controls.
+                    limit = 0.25 if limit is None else min(0.25, limit)
+                if family == "unicode":
+                    limit = 0.06
                 if family == "intrinsic":
                     # The next label tests both the control width and the
                     # kerning pair between the trailing space and A.

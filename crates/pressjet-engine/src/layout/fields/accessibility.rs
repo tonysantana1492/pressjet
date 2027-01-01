@@ -104,6 +104,7 @@ struct EmbeddedFont {
 }
 
 static FORM_FONT: OnceLock<Result<EmbeddedFont, &'static str>> = OnceLock::new();
+static PRINT_SERIF: OnceLock<Result<EmbeddedFont, &'static str>> = OnceLock::new();
 static PRINT_MONO: OnceLock<Result<EmbeddedFont, &'static str>> = OnceLock::new();
 static MONO_FORM_FONT: OnceLock<Result<EmbeddedFont, &'static str>> = OnceLock::new();
 
@@ -117,6 +118,9 @@ pub(super) fn embed_font(pdf: &mut Document, face: super::FieldFont) -> Result<O
             include_bytes!("../../../fonts/LiberationSans-Bold.ttf").as_slice(),
             "LiberationSans-Bold",
         ),
+        super::FieldFont::PrintSerif => {
+            (&PRINT_SERIF, crate::fonts::print_serif_bytes(), "LiberationSerif")
+        }
         super::FieldFont::PrintMono => {
             (&PRINT_MONO, crate::fonts::print_mono_bytes(), "DejaVuSansMono")
         }

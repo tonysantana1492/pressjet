@@ -74,6 +74,7 @@ thread_local! {
     /// Browser defaults for the additional static controls in Chromium mode.
     static PRINT_CONTROLS: StyleSheet<'static> = StyleSheet::parse(
         "button, input, select { font-size: 10pt; font-family: Arial }
+         input[type=date] { font-family:monospace }
          select, button { box-sizing:border-box }
          button, input[type=reset], input[type=button], input[type=submit] { text-align: center; background-color:#efefef;
             border: 1px solid #767676; border-radius:2px }"

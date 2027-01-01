@@ -5428,13 +5428,16 @@ impl<'a> Context<'a> {
         // The UA height already includes padding and borders. Convert
         // an authored content width once for both widget representations.
         let text_content_width = !self.smart_pagination
-            && kind == "text"
+            && matches!(kind, "text" | "password")
             && style.get("width").is_some_and(Value::is_number)
             && style.get("boxSizing").is_some_and(|v| v == "content-box");
         let auto_input = text_content_width
             && !style.contains_key("height")
             && computed.get("border-top-style").is_none()
-            && matches!(control.as_str(), "text" | "email" | "tel" | "url" | "number" | "date");
+            && matches!(
+                control.as_str(),
+                "text" | "email" | "tel" | "url" | "number" | "date" | "password"
+            );
         let mut height = height;
         if auto_input {
             let inset = |key: &str, fallback| {
@@ -5451,19 +5454,23 @@ impl<'a> Context<'a> {
             if segment > 0. {
                 height = (height / 0.75).round() * 0.75;
             }
-            if control != "date"
-                && computed.get("font-family") == Some("serif")
+            if computed.get("font-family") == Some("serif")
                 && computed.get("line-height").is_none_or(|v| v == "normal")
             {
+                // Blink rounds the ascent, descent and line gap independently
+                // in CSS pixels for the default serif face.
                 let px = font / 0.75;
-                height = ((px * 1825. / 2048.).round() + (px * 443. / 2048.).round()) * 0.75
+                height = ((px * 1825. / 2048.).round()
+                    + (px * 443. / 2048.).round()
+                    + (px * 87. / 2048.).round())
+                    * 0.75
                     + y
                     + inset("paddingBottom", 2.25)
                     + segment;
             }
             style.insert("width".into(), json!(width));
             style.remove("boxSizing");
-            if self.static_forms {
+            if self.static_forms || kind == "password" {
                 style.insert("paddingLeft".into(), json!(x - 0.75));
                 style.insert("paddingRight".into(), json!(right - 0.75));
                 style.insert("paddingTop".into(), json!(y - 0.75));
@@ -5636,8 +5643,11 @@ impl<'a> Context<'a> {
                 ),
             };
             let text_input = !self.smart_pagination
-                && kind == "text"
-                && matches!(control.as_str(), "text" | "email" | "search" | "tel" | "url");
+                && matches!(kind, "text" | "password")
+                && matches!(
+                    control.as_str(),
+                    "text" | "email" | "search" | "tel" | "url" | "password"
+                );
             if (area || text_input)
                 && computed.get("border-top-style").is_none()
                 && computed.get("border-radius").is_none()
@@ -5706,6 +5716,16 @@ impl<'a> Context<'a> {
                 {
                     look["fontFamily"] = json!("Courier");
                 }
+            }
+        }
+        if auto_input && control == "date" && computed.get("font-family") == Some("monospace") {
+            // Date segment digits use the browser's fixed-width face.
+            style.insert("fontFamily".into(), json!("DejaVu Sans Mono"));
+            if let Some(look) = look.as_mut() {
+                look["fontFamily"] = json!("Courier");
+            }
+            if let Some(h) = style.get("height").and_then(Value::as_f64) {
+                style.insert("height".into(), json!((h / 0.75).round() * 0.75));
             }
         }
         if area && !self.smart_pagination && computed.get("font-family") == Some("monospace") {

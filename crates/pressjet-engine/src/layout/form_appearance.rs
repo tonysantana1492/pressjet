@@ -90,6 +90,7 @@ pub(crate) enum FieldFont {
     Bold,
     Courier,
     PrintMono,
+    PrintSerif,
 }
 
 impl FieldFont {
@@ -103,6 +104,7 @@ impl FieldFont {
             Self::Bold => "Helvetica-Bold",
             Self::Courier => "Courier",
             Self::PrintMono => "DejaVuSansMono",
+            Self::PrintSerif => "LiberationSerif",
         }
     }
 }
@@ -737,6 +739,30 @@ const BOLD_LEFT: [i16; 95] = [
     135, 80, 84, 80, 35, 84, 143, 143, -32, 143, 143, 135, 135, 80, 135, 84, 135, 72, 25, 127, 8,
     -6, 14, 16, 82, 33, 156, 43, 81,
 ];
+const SERIF_ADVANCE: [u16; 256] = [
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    512, 682, 836, 1024, 1024, 1706, 1593, 369, 682, 682, 1024, 1155, 512, 682, 512, 569, 1024,
+    1024, 1024, 1024, 1024, 1024, 1024, 1024, 1024, 1024, 569, 569, 1155, 1155, 1155, 909, 1886,
+    1479, 1366, 1366, 1479, 1251, 1139, 1479, 1479, 682, 797, 1479, 1251, 1821, 1479, 1479, 1139,
+    1479, 1366, 1139, 1251, 1479, 1479, 1933, 1479, 1479, 1251, 682, 569, 682, 961, 1024, 682, 909,
+    1024, 909, 1024, 909, 682, 1024, 1024, 569, 569, 1024, 569, 1593, 1024, 1024, 1024, 1024, 682,
+    797, 569, 1024, 1024, 1479, 1024, 1024, 909, 983, 410, 983, 1108, 717, 1024, 717, 682, 1024,
+    909, 2048, 1024, 1024, 682, 2048, 1139, 682, 1821, 717, 1251, 717, 717, 682, 682, 909, 909,
+    717, 1024, 2048, 682, 2007, 797, 682, 1479, 717, 909, 1479, 512, 682, 1024, 1024, 1024, 1024,
+    410, 1024, 682, 1556, 565, 1024, 1155, 682, 1556, 1024, 819, 1124, 614, 614, 682, 1180, 928,
+    682, 682, 614, 635, 1024, 1536, 1536, 1536, 909, 1479, 1479, 1479, 1479, 1479, 1479, 1821,
+    1366, 1251, 1251, 1251, 1251, 682, 682, 682, 682, 1479, 1479, 1479, 1479, 1479, 1479, 1479,
+    1155, 1479, 1479, 1479, 1479, 1479, 1479, 1139, 1024, 909, 909, 909, 909, 909, 909, 1366, 909,
+    909, 909, 909, 909, 569, 569, 569, 569, 1024, 1024, 1024, 1024, 1024, 1024, 1024, 1124, 1024,
+    1024, 1024, 1024, 1024, 1024, 1024, 1024,
+];
+const SERIF_LEFT: [i16; 95] = [
+    0, 219, 127, 37, 88, 70, 78, 86, 90, 66, 100, 102, 78, 76, 135, 0, 78, 180, 90, 98, 40, 119,
+    88, 135, 78, 66, 162, 106, 102, 102, 104, 106, 109, 20, 59, 84, 59, 59, 59, 84, 59, 74, 43, 59,
+    59, 59, 59, 84, 59, 84, 59, 137, 37, 43, 23, 2, 45, 23, 98, 152, 0, 74, 29, -16, 119, 72, 0,
+    78, 74, 80, 63, 88, 20, 43, -59, 39, 41, 43, 47, 78, 33, 74, 41, 84, 20, 27, 0, 2, 18, 25, 55,
+    186, 154, 186, 57,
+];
 const SANS_LEFT: [i16; 95] = [
     0, 185, 87, 9, 22, 73, 72, 104, 127, 12, 33, 100, 184, 91, 187, 0, 80, 156, 103, 78, 47, 82,
     104, 105, 89, 96, 187, 184, 101, 100, 101, 84, 161, 4, 168, 104, 168, 168, 168, 103, 168, 189,
@@ -945,6 +971,8 @@ fn visual_lines(line: &str, style: &Appearance, width: f32, top: bool) -> Vec<St
             for ((pos, ch), (i, &byte)) in expanded.char_indices().zip(bytes.iter().enumerate()) {
                 let left = if style.font.mono() {
                     mono_left(ch, style.font_size)
+                } else if style.font == FieldFont::PrintSerif {
+                    ascii_metric(&SERIF_LEFT, ch, style.font_size)
                 } else if style.font == FieldFont::Bold {
                     ascii_metric(&BOLD_LEFT, ch, style.font_size)
                 } else {
@@ -957,7 +985,7 @@ fn visual_lines(line: &str, style: &Appearance, width: f32, top: bool) -> Vec<St
                 x += if style.font.mono() {
                     style.font_size * 0.602 + style.tracking
                 } else {
-                    sans_step(style, &bytes, i, byte)
+                    proportional_step(style, &bytes, i, byte)
                 };
             }
         }
@@ -999,7 +1027,7 @@ fn wrap_proportional(line: &str, style: &Appearance, width: f32) -> Vec<String> 
             if bytes[end] == b' ' && end > start {
                 last = Some(end);
             }
-            x += sans_step(style, &bytes, end, bytes[end]);
+            x += proportional_step(style, &bytes, end, bytes[end]);
             if x > width + 0.001 && end > start {
                 end = last.unwrap_or(end);
                 break;
@@ -1019,8 +1047,11 @@ fn wrap_proportional(line: &str, style: &Appearance, width: f32) -> Vec<String> 
 }
 
 // Clip and draw at the same origins, including kerning before the last visible glyph.
-fn sans_step(style: &Appearance, bytes: &[u8], i: usize, byte: u8) -> f32 {
+fn proportional_step(style: &Appearance, bytes: &[u8], i: usize, byte: u8) -> f32 {
     let size = (style.font_size * 64. / 0.75).floor() * 0.75 / 64.;
+    if style.font == FieldFont::PrintSerif {
+        return f32::from(SERIF_ADVANCE[usize::from(byte)]) * size / 2048. + style.tracking;
+    }
     let kern = bytes.get(i + 1).map_or(0, |next| sans_kerning(byte, *next));
     let advances = if style.font == FieldFont::Bold { &BOLD_ADVANCE } else { &SANS_ADVANCE };
     let units = f32::from(advances[usize::from(byte)]) + f32::from(kern);
@@ -1053,7 +1084,7 @@ fn draw_text(operations: &mut Vec<Operation>, value: &str, y: f32, style: &Appea
                 operations.push(Operation::new("Td", vec![offset.into(), 0.into()]));
             }
             operations.push(Operation::new("Tj", vec![Object::string_literal(vec![byte])]));
-            offset = sans_step(style, &bytes, i, byte);
+            offset = proportional_step(style, &bytes, i, byte);
         }
     } else {
         if style.tracking != 0. {
@@ -1106,6 +1137,7 @@ pub(crate) fn refresh_appearance(
         "/Helvetica-Bold" => FieldFont::Bold,
         "/Courier" => FieldFont::Courier,
         "/DejaVuSansMono" => FieldFont::PrintMono,
+        "/LiberationSerif" => FieldFont::PrintSerif,
         _ => return Err(unsupported),
     };
     let font = fonts
@@ -1117,6 +1149,7 @@ pub(crate) fn refresh_appearance(
         FieldFont::Bold => &[b"Helvetica-Bold", b"LiberationSans-Bold"],
         FieldFont::Courier => &[b"Courier", b"LiberationMono"],
         FieldFont::PrintMono => &[b"DejaVuSansMono"],
+        FieldFont::PrintSerif => &[b"LiberationSerif"],
     };
     if !font.get(b"BaseFont").and_then(Object::as_name).is_ok_and(|name| faces.contains(&name))
         || !font
@@ -1294,13 +1327,15 @@ mod tests {
     }
 
     #[test]
-    fn sans_clip_advances_match_the_bundled_face() {
+    fn proportional_clip_metrics_match_the_bundled_faces() {
         use crate::fonts::{Family, fonts};
         let fonts = fonts();
-        for (weight, widths, left) in
-            [(400., SANS_ADVANCE, SANS_LEFT), (700., BOLD_ADVANCE, BOLD_LEFT)]
-        {
-            let face = fonts.face(fonts.resolve(Family::HELVETICA, weight, false).0);
+        for (family, weight, widths, left) in [
+            (Family::HELVETICA, 400., SANS_ADVANCE, SANS_LEFT),
+            (Family::HELVETICA, 700., BOLD_ADVANCE, BOLD_LEFT),
+            (Family::from_name("serif").unwrap(), 400., SERIF_ADVANCE, SERIF_LEFT),
+        ] {
+            let face = fonts.face(fonts.resolve(family, weight, false).0);
             let advances: [u16; 256] = std::array::from_fn(|byte| {
                 WIN_ANSI
                     .bytes_to_string(&[byte as u8])

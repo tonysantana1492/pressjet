@@ -614,15 +614,15 @@ const COURIER: Family = Family(2);
 const ARCHIVO: Family = Family(3);
 
 macro_rules! source {
-    ($family:expr, $weight:expr, $italic:expr, $file:literal, $metrics:expr) => {
+    ($family:expr, $weight:expr, $italic:expr, $file:literal, $metrics:expr $(, $prefix:literal)?) => {
         Source {
             family: $family,
             weight: $weight,
             italic: $italic,
             #[cfg(not(all(target_arch = "wasm32", feature = "wasm-font-assets")))]
-            data: include_bytes!(concat!("../fonts/", $file)),
+            data: include_bytes!(concat!("../fonts/", $($prefix,)? $file)),
             #[cfg(all(target_arch = "wasm32", feature = "wasm-font-assets"))]
-            asset: ($file, include_bytes!(concat!("../fonts/", $file)).len()),
+            asset: ($file, include_bytes!(concat!("../fonts/", $($prefix,)? $file)).len()),
             standard_metrics: $metrics,
         }
     };
@@ -657,8 +657,8 @@ static SOURCES: [Source; BUILT_IN_FACES] = [
     source!(TIMES, 400.0, true, "LiberationSerif-Italic.ttf", SERIF),
     source!(TIMES, 700.0, true, "LiberationSerif-BoldItalic.ttf", SERIF),
     source!(Family::TRANSPORT, 400.0, false, "Transport.ttf", SANS),
-    source!(PRINT_MONO, 400.0, false, "DejaVuSansMono.ttf", MONO),
-    source!(Family(7), 400.0, false, "NotoSansArabic-Regular.ttf", SANS),
+    source!(PRINT_MONO, 400.0, false, "DejaVuSansMono.ttf", MONO, "browser/"),
+    source!(Family(7), 400.0, false, "NotoSansArabic-Regular.ttf", SANS, "browser/"),
 ];
 
 /// An index into the faces of a document's catalog.
@@ -669,12 +669,17 @@ pub const ARCHIVO_REGULAR: FaceId = 0;
 pub const ARCHIVO_SEMIBOLD: FaceId = 1;
 /// DejaVu Sans, followed by the color face for Transport and Map Symbols.
 const SYMBOLS_FACE: FaceId = 8;
+const PRINT_SERIF_FACE: FaceId = 6;
 const TRANSPORT_FACE: FaceId = 19;
 const PRINT_MONO: Family = Family(6);
 const PRINT_MONO_FACE: FaceId = 20;
 const ARABIC_FACE: FaceId = 21;
 
 /// Reuse the lazily loaded browser asset for editable form dictionaries.
+pub(crate) fn print_serif_bytes() -> &'static [u8] {
+    BUILT_IN.face(PRINT_SERIF_FACE).faces.borrow_owner().as_ref()
+}
+
 pub(crate) fn print_mono_bytes() -> &'static [u8] {
     BUILT_IN.face(PRINT_MONO_FACE).faces.borrow_owner().as_ref()
 }
