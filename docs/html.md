@@ -17,6 +17,16 @@ Over HTTP, `POST /v1/html` takes `{ "version": 1, "html": "…" }` with optional
 `"conformance":["pdf-ua-2","pdf-a-4"]` with a document title, a language and a creation date. `POST /v1/check` takes the
 same body and answers with every finding at once. The server fetches nothing by default.
 
+## Matching browser headers
+
+Set `"browserMargins": true` on an HTML request to print running elements
+in their original position and omit margin content set by a single
+`element()` or `string()` function. Literal margin text and page counters
+still print. This matches browsers without running headers and works
+independently of pagination. Leave the option off to repeat the headings
+and named strings supported by Pressjet. Use the same option for checking
+and rendering the document.
+
 ## Choosing a pagination mode
 
 Set `pagination` at the top level of the HTML request. Use the same value

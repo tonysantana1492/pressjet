@@ -4050,24 +4050,13 @@ impl<'a> Context<'a> {
             None | Some("baseline") => "baseline",
             _ => "flex-end",
         };
-        // Generic monospace in Linux print uses DejaVu Sans Mono.
-        // Match its advance when the text is drawn with Liberation Mono.
-        let mut mono_spacing = None;
-        if !self.smart_pagination && computed.get("font-family") == Some("monospace") {
-            let spacing = computed
-                .get("letter-spacing")
-                .and_then(|v| css::length(v, computed.font_size, self.root_size));
-            let extra = if let Some(Length::Points(value)) = spacing { value } else { 0. };
-            // Don't expand runs the author explicitly condensed.
-            if extra >= 0. {
-                mono_spacing = Some(extra + (1233. - 1229.) * computed.font_size / 2048.);
-            }
-        }
+        let print_mono = !self.smart_pagination
+            && computed.get("font-family") == Some("monospace")
+            && computed.get("font-weight").is_none_or(|w| matches!(w, "400" | "normal"))
+            && computed.get("font-style").is_none_or(|s| s == "normal");
         let (mut value, _) = self.block(index)?;
-        if let Some(spacing) = mono_spacing
-            && value["type"] == "text"
-        {
-            value["properties"]["style"]["letterSpacing"] = json!(spacing);
+        if print_mono && value["type"] == "text" {
+            value["properties"]["style"]["fontFamily"] = json!("DejaVu Sans Mono");
         }
         zero_auto_margins(&mut value);
         set_style(
@@ -4551,6 +4540,19 @@ impl<'a> Context<'a> {
                     }
                 }
 
+                if !self.smart_pagination
+                    && self.computed[parent].get("font-family") == Some("monospace")
+                    && pieces.iter().any(|piece| {
+                        piece["properties"]["style"]["fontFamily"] == "DejaVu Sans Mono"
+                    })
+                {
+                    // The PDF backend receives hundredths of a CSS pixel.
+                    let size = (self.computed[parent].font_size / 0.75 * 100.).floor() * 0.0075;
+                    if size > 0. {
+                        style.insert("fontSize".into(), json!(size));
+                    }
+                    style.insert("fontFamily".into(), json!("DejaVu Sans Mono"));
+                }
                 let mut properties = with_style(style);
                 // A text too long for the room beside a box starts there all the same.
                 if pieces.iter().skip(1).any(|piece| piece["type"] == "text")
@@ -5423,12 +5425,57 @@ impl<'a> Context<'a> {
         };
         let auto_button =
             !self.smart_pagination && element.name == "button" && !style.contains_key("height");
+        // The UA height already includes padding and borders. Convert
+        // an authored content width once for both widget representations.
         let text_content_width = !self.smart_pagination
-            && !self.static_forms
             && kind == "text"
             && style.get("width").is_some_and(Value::is_number)
             && style.get("boxSizing").is_some_and(|v| v == "content-box");
-        if text_content_width && let Some(w) = style.get("width").and_then(Value::as_f64) {
+        let auto_input = text_content_width
+            && !style.contains_key("height")
+            && computed.get("border-top-style").is_none()
+            && matches!(control.as_str(), "text" | "email" | "tel" | "url" | "number" | "date");
+        let mut height = height;
+        if auto_input {
+            let inset = |key: &str, fallback| {
+                style.get(key).and_then(Value::as_f64).map_or(fallback, |v| v + 1.5)
+            };
+            // The date editor adds an inner pixel around its segments.
+            let segment =
+                if control == "date" && style.contains_key("paddingTop") { 0.75 } else { 0. };
+            let x = inset("paddingLeft", 3.) + segment;
+            let y = inset("paddingTop", 2.25) + segment;
+            let right = inset("paddingRight", 3.);
+            let width = style["width"].as_f64().unwrap_or_default() + x + right - segment;
+            height += y + inset("paddingBottom", 2.25) - 4.5 + segment;
+            if segment > 0. {
+                height = (height / 0.75).round() * 0.75;
+            }
+            if control != "date"
+                && computed.get("font-family") == Some("serif")
+                && computed.get("line-height").is_none_or(|v| v == "normal")
+            {
+                let px = font / 0.75;
+                height = ((px * 1825. / 2048.).round() + (px * 443. / 2048.).round()) * 0.75
+                    + y
+                    + inset("paddingBottom", 2.25)
+                    + segment;
+            }
+            style.insert("width".into(), json!(width));
+            style.remove("boxSizing");
+            if self.static_forms {
+                style.insert("paddingLeft".into(), json!(x - 0.75));
+                style.insert("paddingRight".into(), json!(right - 0.75));
+                style.insert("paddingTop".into(), json!(y - 0.75));
+            } else {
+                for key in ["paddingLeft", "paddingTop", "paddingRight", "paddingBottom"] {
+                    style.remove(key);
+                }
+            }
+        } else if text_content_width
+            && !self.static_forms
+            && let Some(w) = style.get("width").and_then(Value::as_f64)
+        {
             style.insert("width".into(), json!(w + 6.));
         }
         style.entry("width").or_insert(json!(width));
@@ -5661,12 +5708,28 @@ impl<'a> Context<'a> {
                 }
             }
         }
-        if (area || kind == "dropdown") && self.static_forms && mono {
+        if area && !self.smart_pagination && computed.get("font-family") == Some("monospace") {
+            style.insert("fontFamily".into(), json!("DejaVu Sans Mono"));
+        } else if (area || kind == "dropdown") && self.static_forms && mono {
             let spacing = style.get("letterSpacing").and_then(Value::as_f64).unwrap_or_default();
             // Match the advance of DejaVu Sans Mono with Liberation Mono.
             style.insert("letterSpacing".into(), json!(spacing + font * 0.002));
         }
-        if text_content_width && let Some(look) = look.as_mut() {
+        if text_content_width
+            && !self.static_forms
+            && let Some(look) = look.as_mut()
+        {
+            if auto_input {
+                look["paddingLeft"] = json!(
+                    (left
+                        + if control == "date" && computed.get("padding-left").is_some() {
+                            1.5
+                        } else {
+                            0.75
+                        })
+                    .min(50.)
+                );
+            }
             look["paddingRight"] = json!(3.);
         }
         if !self.smart_pagination && kind == "dropdown" {

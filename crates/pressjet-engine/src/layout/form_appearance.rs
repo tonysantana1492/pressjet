@@ -83,20 +83,26 @@ impl ListRow {
     }
 }
 
-/// The standard font a field's text is drawn in, and its name in the form's resources.
+/// The face a field uses for both the initial appearance and later edits.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum FieldFont {
     Helvetica,
     Bold,
     Courier,
+    PrintMono,
 }
 
 impl FieldFont {
+    fn mono(self) -> bool {
+        matches!(self, Self::Courier | Self::PrintMono)
+    }
+
     pub(crate) fn name(self) -> &'static str {
         match self {
             Self::Helvetica => "Helvetica",
             Self::Bold => "Helvetica-Bold",
             Self::Courier => "Courier",
+            Self::PrintMono => "DejaVuSansMono",
         }
     }
 }
@@ -544,11 +550,13 @@ pub(super) fn appearance(
                     break;
                 }
                 if top && style.line.is_some() && y < style.border_width {
-                    if style.font == FieldFont::Courier {
+                    if style.font.mono() {
                         let standard = resources
                             .get_deref(b"Font", document)
                             .and_then(Object::as_dict)
-                            .and_then(|fonts| fonts.get_deref(b"Courier", document))
+                            .and_then(|fonts| {
+                                fonts.get_deref(style.font.name().as_bytes(), document)
+                            })
                             .and_then(Object::as_dict)
                             .and_then(|font| font.get(b"BaseFont"))
                             .and_then(Object::as_name)
@@ -927,7 +935,7 @@ fn visual_lines(line: &str, style: &Appearance, width: f32, top: bool) -> Vec<St
             column += 1;
         }
     }
-    if top && style.wrap_text && style.font != FieldFont::Courier {
+    if top && style.wrap_text && !style.font.mono() {
         return wrap_proportional(&expanded, style, width);
     }
     if !top || !style.wrap_text {
@@ -935,7 +943,7 @@ fn visual_lines(line: &str, style: &Appearance, width: f32, top: bool) -> Vec<St
             let bytes = WIN_ANSI.string_to_bytes(&expanded.replace('\u{a0}', " "));
             let mut x = 0.;
             for ((pos, ch), (i, &byte)) in expanded.char_indices().zip(bytes.iter().enumerate()) {
-                let left = if style.font == FieldFont::Courier {
+                let left = if style.font.mono() {
                     mono_left(ch, style.font_size)
                 } else if style.font == FieldFont::Bold {
                     ascii_metric(&BOLD_LEFT, ch, style.font_size)
@@ -946,7 +954,7 @@ fn visual_lines(line: &str, style: &Appearance, width: f32, top: bool) -> Vec<St
                     expanded.truncate(pos);
                     break;
                 }
-                x += if style.font == FieldFont::Courier {
+                x += if style.font.mono() {
                     style.font_size * 0.602 + style.tracking
                 } else {
                     sans_step(style, &bytes, i, byte)
@@ -1034,7 +1042,7 @@ fn draw_text(operations: &mut Vec<Operation>, value: &str, y: f32, style: &Appea
     ));
     let bytes = WIN_ANSI.string_to_bytes(&value.replace('\u{a0}', " "));
     if (style.tracking != 0. || style.padding_right.is_some())
-        && style.font != FieldFont::Courier
+        && !style.font.mono()
         && !bytes.is_empty()
     {
         // Explicit origins keep kerning and fractional tracking identical
@@ -1097,6 +1105,7 @@ pub(crate) fn refresh_appearance(
         "/Helvetica" => FieldFont::Helvetica,
         "/Helvetica-Bold" => FieldFont::Bold,
         "/Courier" => FieldFont::Courier,
+        "/DejaVuSansMono" => FieldFont::PrintMono,
         _ => return Err(unsupported),
     };
     let font = fonts
@@ -1107,6 +1116,7 @@ pub(crate) fn refresh_appearance(
         FieldFont::Helvetica => &[b"Helvetica", b"LiberationSans"],
         FieldFont::Bold => &[b"Helvetica-Bold", b"LiberationSans-Bold"],
         FieldFont::Courier => &[b"Courier", b"LiberationMono"],
+        FieldFont::PrintMono => &[b"DejaVuSansMono"],
     };
     if !font.get(b"BaseFont").and_then(Object::as_name).is_ok_and(|name| faces.contains(&name))
         || !font

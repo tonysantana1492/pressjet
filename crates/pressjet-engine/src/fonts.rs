@@ -508,7 +508,11 @@ impl Face {
             .as_ref()
             .and_then(|os2| os2.sx_height())
             .filter(|height| *height > 0)
-            .map_or(0.5, |height| f32::from(height) / units_per_em);
+            // DejaVu Sans Mono lacks OS/2.sxHeight. Use its x outline
+            // for vertical-align:middle, including fractional line boxes.
+            .map_or(if family == PRINT_MONO { 1120. / 2048. } else { 0.5 }, |height| {
+                f32::from(height) / units_per_em
+            });
         let typographic = os2.as_ref().map(|os2| {
             (
                 f32::from(os2.s_typo_ascender()),
@@ -595,8 +599,16 @@ struct Source {
 
 /// The embedded family names, in the order of [`Family`] indices. Names match without regard
 /// to case.
-const BUILT_IN_FAMILIES: [&str; 6] =
-    ["Helvetica", "Times-Roman", "Courier", "Archivo", "Symbols", "PressJet Transport"];
+const BUILT_IN_FAMILIES: [&str; 8] = [
+    "Helvetica",
+    "Times-Roman",
+    "Courier",
+    "Archivo",
+    "Symbols",
+    "PressJet Transport",
+    "DejaVu Sans Mono",
+    "Noto Sans Arabic",
+];
 const TIMES: Family = Family(1);
 const COURIER: Family = Family(2);
 const ARCHIVO: Family = Family(3);
@@ -620,7 +632,7 @@ const SANS: Option<(f32, f32)> = Some((900.0, -200.0));
 const MONO: Option<(f32, f32)> = Some((900.0, -230.0));
 const SERIF: Option<(f32, f32)> = Some((900.0, -220.0));
 
-const BUILT_IN_FACES: usize = 20;
+const BUILT_IN_FACES: usize = 22;
 
 /// A static, not a constant, so every face reads the one copy of each file in the program.
 static SOURCES: [Source; BUILT_IN_FACES] = [
@@ -645,6 +657,8 @@ static SOURCES: [Source; BUILT_IN_FACES] = [
     source!(TIMES, 400.0, true, "LiberationSerif-Italic.ttf", SERIF),
     source!(TIMES, 700.0, true, "LiberationSerif-BoldItalic.ttf", SERIF),
     source!(Family::TRANSPORT, 400.0, false, "Transport.ttf", SANS),
+    source!(PRINT_MONO, 400.0, false, "DejaVuSansMono.ttf", MONO),
+    source!(Family(7), 400.0, false, "NotoSansArabic-Regular.ttf", SANS),
 ];
 
 /// An index into the faces of a document's catalog.
@@ -656,6 +670,14 @@ pub const ARCHIVO_SEMIBOLD: FaceId = 1;
 /// DejaVu Sans, followed by the color face for Transport and Map Symbols.
 const SYMBOLS_FACE: FaceId = 8;
 const TRANSPORT_FACE: FaceId = 19;
+const PRINT_MONO: Family = Family(6);
+const PRINT_MONO_FACE: FaceId = 20;
+const ARABIC_FACE: FaceId = 21;
+
+/// Reuse the lazily loaded browser asset for editable form dictionaries.
+pub(crate) fn print_mono_bytes() -> &'static [u8] {
+    BUILT_IN.face(PRINT_MONO_FACE).faces.borrow_owner().as_ref()
+}
 
 /// The faces one document renders with: the embedded ones, by their index in [`SOURCES`], then
 /// the installed faces and the document's own.
@@ -1035,6 +1057,19 @@ impl Fonts {
                     && self.loaded(TRANSPORT_FACE).covers(character))
                 .then_some(TRANSPORT_FACE)
             })
+    }
+
+    /// Linux sans-serif print uses Noto Sans Arabic for missing Arabic
+    /// glyphs. Respect an author-supplied face whenever it covers the text.
+    pub(crate) fn print_face_for(&self, face: FaceId, character: char) -> Option<FaceId> {
+        if matches!(character, '\u{0600}'..='\u{06ff}' | '\u{0750}'..='\u{077f}' | '\u{08a0}'..='\u{08ff}')
+            && !self.loaded(face).covers(character)
+            && self.loaded(ARABIC_FACE).covers(character)
+        {
+            Some(ARABIC_FACE)
+        } else {
+            self.face_for(face, character)
+        }
     }
 
     /// The weight the face was registered with.
@@ -2204,15 +2239,15 @@ mod tests {
         let cells: &'static super::BuiltIn = Box::leak(Box::new(super::BuiltIn::new()));
         let catalog = || super::Fonts::with_built_in(cells, Some(&installed), &[]).unwrap();
 
-        let first = crate::with_cache_scope(*b"tenant-a", catalog);
-        let second = crate::with_cache_scope(*b"tenant-b", catalog);
+        let first = crate::with_cache_scope(*b"instal-a", catalog);
+        let second = crate::with_cache_scope(*b"instal-b", catalog);
         assert!(Arc::ptr_eq(&first.added[0], &second.added[0]));
         assert!(Arc::ptr_eq(&first.added[0], &installed.faces()[0]));
 
         // The installed face never takes a place in the request-font cache of either scope.
         let family = first.added[0].family;
-        assert!(!crate::with_cache_scope(*b"tenant-a", || is_cached(&data, family)));
-        assert!(!crate::with_cache_scope(*b"tenant-b", || is_cached(&data, family)));
+        assert!(!crate::with_cache_scope(*b"instal-a", || is_cached(&data, family)));
+        assert!(!crate::with_cache_scope(*b"instal-b", || is_cached(&data, family)));
     }
 
     fn with_gpos(font: &[u8], gpos: &[u8]) -> Vec<u8> {

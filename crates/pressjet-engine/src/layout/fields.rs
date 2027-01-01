@@ -281,6 +281,11 @@ impl Field {
             tab_index,
             appearance: {
                 let mut look = Appearance::parse(properties.get("appearance"))?;
+                if look.font == FieldFont::Courier
+                    && style.get("fontFamily").and_then(Value::as_str) == Some("DejaVu Sans Mono")
+                {
+                    look.font = FieldFont::PrintMono;
+                }
                 if look.font == FieldFont::Helvetica
                     && properties
                         .get("style")
@@ -505,11 +510,7 @@ fn placed<'a>(
             && node.style.chromium_pagination
             && node.style.align_self == Some(super::style::Align::Baseline)
             && matches!(field.kind, Kind::Text { multiline: true, .. });
-        let top = if inline_area && node.inline_middle.is_none() {
-            (top / 0.75).round() * 0.75
-        } else {
-            top
-        };
+        let top = if inline_area { (top / 0.75).round() * 0.75 } else { top };
         output.push(Placed {
             id: node.id,
             field,
@@ -570,11 +571,14 @@ pub(super) fn add_widgets(
     let mut faces = dictionary! { "Helvetica" => helvetica };
     // Only include the optional faces used by this form.
     let mut courier = false;
+    let mut print_mono = false;
     let mut bold = false;
     for page in pages {
         let mut widgets = Vec::new();
         placed(&page.node, 0.0, 0.0, false, &mut widgets)?;
         bold |= widgets.iter().any(|placed| placed.field.appearance.font == FieldFont::Bold);
+        print_mono |=
+            widgets.iter().any(|placed| placed.field.appearance.font == FieldFont::PrintMono);
         courier |= widgets.iter().any(|placed| placed.field.appearance.font == FieldFont::Courier);
     }
     if bold {
@@ -582,6 +586,12 @@ pub(super) fn add_widgets(
     }
     if courier {
         faces.set("Courier", font(document, FieldFont::Courier)?);
+    }
+    if print_mono {
+        faces.set(
+            FieldFont::PrintMono.name(),
+            accessibility::embed_font(document, FieldFont::PrintMono)?,
+        );
     }
     let resources = dictionary! { "Font" => faces };
     let mut fields = Vec::new();

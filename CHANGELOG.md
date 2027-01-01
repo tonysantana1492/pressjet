@@ -8,6 +8,9 @@ All notable changes are listed here. The format follows
 
 ### Added
 
+- HTML requests accept `browserMargins: true` to keep running elements
+  in flow and print page counters without repeating named headers.
+
 - `POST /v1/edit-text` changes text an unsigned PDF already shows. The new text
   keeps the font, size and color of the old; the rest of the line and paragraph
   moves, and right-aligned, centered and justified text stays aligned. Text
@@ -33,6 +36,11 @@ All notable changes are listed here. The format follows
   refusing the document.
 
 ### Fixed
+
+- Match native text input dimensions and rounded frames at fractional
+  offsets. Use DejaVu Sans Mono for browser textareas, including edits,
+  and Noto Sans Arabic for missing Arabic glyphs in pixel-based layout.
+  Keep hanging spaces after RTL words out of the next visual position.
 
 - Preserve a collapsed space between inline boxes only on the same line.
   Align a textarea with adjacent text using its bottom edge and count the

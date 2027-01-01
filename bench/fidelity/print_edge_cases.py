@@ -547,3 +547,55 @@ def stress_cases():
     a = {f"{name}-{i:03}": s for i, (name, s) in enumerate(stress_inputs(), 1)}
     assert len(a) == len(set(a.values())) == 202
     return a
+
+
+def fractional_inputs():
+    for lang, text, w, align in product(
+        ("en", "en-GB", "es", "de"),
+        (
+            "Internationalisation and hyphenation of longer words.",
+            "Publicación extra&shy;ordinaria de documentos internacionales.",
+        ),
+        (96.5, 147.25, 185.875),
+        ("left", "justify"),
+    ):
+        yield "nested", html(
+            f'<article><p lang="{lang}">{text}</p></article><div>Tail</div>',
+            f"article{{width:{w}pt;font:10.75pt/14.25pt serif;hyphens:auto;text-align:{align}}}",
+        )
+    for direction, width, lines, edge in product(
+        ("ltr", "rtl"), (201.125, 249.375, 305.625), (2, 5), (1, 2)
+    ):
+        entries = "".join(
+            f"<tr><td>K{i}</td><td>Part {i}</td><td>{20+i}.50</td></tr>"
+            for i in range(lines)
+        )
+        yield "subtotal", html(
+            f'<table><tbody>{entries}<tr><td colspan="2">Final amount</td><td>USD</td></tr></tbody></table><p>Signed</p>',
+            f"table{{direction:{direction};width:{width}pt;border-collapse:collapse;font:10.5pt/13.5pt Arial}}td{{border:{edge}px solid #567;padding:1.875pt}}",
+        )
+    for prefix, rows, size, offset in product(
+        ("A", "Yes", "To"), (1, 2), (10.75, 13.125), (0.25, 0.625)
+    ):
+        yield "field", html(
+            f'<header>Ref</header><section>{prefix} <textarea name="comment" rows="{rows}" cols="12">Checked</textarea> End</section><p>Final</p>',
+            f"header{{height:{153+offset}pt}}section{{font:{size}pt/1.6 Arial}}",
+        )
+    for face, boxes, delta, lh in product(
+        ("serif", "Arial"), (3, 5), (-0.125, 0.125), (15.25, 16.5)
+    ):
+        space = 3 if face == "serif" else 3.33984375
+        width = boxes * 39.75 + (boxes - 1) * space + delta
+        labels = "  ".join(f"<span>L{i:02}</span>" for i in range(boxes * 3))
+        yield "breakpoint", html(
+            f"<header>Heading</header><section>{labels}</section><div>Signed</div>",
+            f"header{{height:162.25pt}}section{{width:{width}pt;font:12pt/{lh}pt {face}}}span{{display:inline-block;vertical-align:top;width:39.75pt}}",
+        )
+
+
+def widget_boundary_cases():
+    cases = {
+        f"{name}-{i:03}": raw for i, (name, raw) in enumerate(fractional_inputs(), 1)
+    }
+    assert len(cases) == len(set(cases.values())) == 112
+    return cases

@@ -804,11 +804,7 @@ fn paint_borders(surface: &mut Surface, node: &Node, bounds: Bounds) {
         || (node.clips_line() && corner_radii(node, bounds) != [0.; 4]))
         && style.align_self == Some(super::style::Align::Baseline)
     {
-        Bounds {
-            x: snap(bounds.x + 0.75 / 64.),
-            y: if node.inline_middle.is_none() { snap(bounds.y) } else { bounds.y },
-            ..bounds
-        }
+        Bounds { x: snap(bounds.x + 0.75 / 64.), y: snap(bounds.y), ..bounds }
     } else if style.pixel_metrics
         && style.chromium_pagination
         && node.shared_column.is_some()
@@ -842,6 +838,41 @@ fn paint_borders(surface: &mut Surface, node: &Node, bounds: Bounds) {
     if one_paint {
         // The ring is exactly the border area, whatever the widths: fill it without a clip.
         let color = style.border_color[drawn[0]];
+        // Native rounded controls use a centered stroke, just like a
+        // widget appearance. Two filled contours rasterize differently.
+        let width = widths[TOP];
+        let half = width / 2.;
+        if (node.clips_rows() || node.clips_line())
+            && width > 0.
+            && widths == [width; 4]
+            && radii.iter().all(|r| *r >= half)
+            && bounds.width > width
+            && bounds.height > width
+            && let Some(path) = rounded_path(
+                Bounds {
+                    x: bounds.x + half,
+                    y: bounds.y + half,
+                    width: bounds.width - width,
+                    height: bounds.height - width,
+                },
+                radii.map(|v| v - half),
+            )
+        {
+            let paint = fill(color, paint_opacity(color, node));
+            surface.set_fill(None);
+            surface.set_stroke(Some(Stroke {
+                paint: paint.paint,
+                width,
+                miter_limit: 10.,
+                line_cap: LineCap::Butt,
+                line_join: LineJoin::Miter,
+                opacity: paint.opacity,
+                dash: None,
+            }));
+            surface.draw_path(&path);
+            surface.set_stroke(None);
+            return;
+        }
         let mut ring_fill = fill(color, paint_opacity(color, node));
 
         ring_fill.rule = FillRule::EvenOdd;
@@ -1061,9 +1092,26 @@ fn paint_text(surface: &mut Surface, node: &Node, bounds: Bounds, tags: &mut Tag
             let span = &line.spans(shaped)[run.span];
             let face = fonts.face(run.face);
             let baseline = baseline - span.baseline_offset(&face, line);
-            let mono = (clip_line || clip_rows) && fonts.family_name(face.family) == "Courier";
+            let mono = (clip_line || clip_rows)
+                && matches!(fonts.family_name(face.family), "Courier" | "DejaVu Sans Mono");
             let mut run_start = pen;
-            let slice = &glyphs[start..end];
+            // A hanging separator at a soft wrap returns to the paragraph
+            // direction (UAX #9 L1). Reversing it with the preceding RTL
+            // word adds a leading space to the visual line.
+            let mut slice = &glyphs[start..end];
+            if span.pixel_metrics
+                && run.level.is_rtl()
+                && end == range.end
+                && end < glyphs.len()
+                && span.paragraph_rtl != Some(true)
+            {
+                while slice.last().is_some_and(|glyph| glyph.hangs()) {
+                    slice = &slice[..slice.len() - 1];
+                }
+                if slice.is_empty() {
+                    continue;
+                }
+            }
             // A selected author break is both the source soft hyphen and
             // the visible mark in Chromium's printed text layer.
             let hyphen = if slice[0].automatic_hyphen {

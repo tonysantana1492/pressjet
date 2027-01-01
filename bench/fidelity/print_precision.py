@@ -8,6 +8,7 @@ import pymupdf
 from print_edge_cases import (
     additional_boundaries,
     additional_cases,
+    widget_boundary_cases,
     long_cases,
     short_cases,
     stress_cases,
@@ -33,6 +34,41 @@ PIXEL_LIMITS = {
 }
 
 
+# Printed field edge regressions measured against cde74b8. Check all
+# four coordinates, even when only the bottom of the word moved.
+FIELD_EDGES = {
+    f"{family}-{index:03}"
+    for family, indices in {
+        "field": range(74, 97, 2),
+        "memo": range(82, 95, 4),
+        "strut": range(3, 193, 3),
+        "note": (49, 52, 56, 57, 60, 64, 65, 68, 72, 73, 76, 80),
+        "mixedarea": (104,),
+    }.items()
+    for index in indices
+}
+
+# Absolute count of differing RGB pixels before the regressions. Include
+# every channel change, even a difference of one at an antialiased edge.
+RAW_LIMITS = {
+    **{(f"edgearea-{i:03}", "static"): 1217 for i in range(2, 55, 4)},
+    **{
+        (f"mixedarea-{i:03}", mode): limit
+        for i in (60, 69)
+        for mode, limit in [("static", 1619), ("fillable", 1626)]
+    },
+    **{
+        (f"threshold-{i:03}", mode): 4992
+        for i in (79, 80)
+        for mode in ("static", "fillable")
+    },
+    **{
+        (f"widget-{i:03}", "static"): limit
+        for i, limit in [(17, 1639), (18, 2066), (20, 2212), (23, 1749), (24, 2177)]
+    },
+}
+
+
 def raster(pdf):
     with pymupdf.open(stream=pdf, filetype="pdf") as doc:
         for page in doc:
@@ -40,14 +76,14 @@ def raster(pdf):
             yield (image.width, image.height), image.samples
 
 
-def differing_pixels(test, reference, candidate):
+def differing_pixels(test, reference, candidate, *, threshold=32):
     total = 0
     for (a, left), (b, right) in zip(raster(reference), raster(candidate), strict=True):
         test.assertEqual(a, b)
         total += sum(
-            abs(left[i] - right[i]) > 32
-            or abs(left[i + 1] - right[i + 1]) > 32
-            or abs(left[i + 2] - right[i + 2]) > 32
+            abs(left[i] - right[i]) > threshold
+            or abs(left[i + 1] - right[i + 1]) > threshold
+            or abs(left[i + 2] - right[i + 2]) > threshold
             for i in range(0, len(left), 3)
         )
     return total
@@ -60,10 +96,10 @@ def words(pdf):
         result = []
         for page in doc:
             positions = defaultdict(list)
-            for x, y, _, _, label, *_ in page.get_text(
+            for x, y, right, bottom, label, *_ in page.get_text(
                 "words", delimiters="\u00a0\u202f\u2009"
             ):
-                positions[label].append((x, y))
+                positions[label].append((x, y, right, bottom))
             result.append((page.rect, positions))
     return result
 
@@ -71,7 +107,7 @@ def words(pdf):
 def compare(test, reference, pdf):
     actual = words(pdf)
     test.assertEqual(len(actual), len(reference))
-    largest = 0.0
+    edge = largest = 0.0
     marker = None
     for number, ((paper, expected), (size, got)) in enumerate(
         zip(reference, actual), 1
@@ -88,13 +124,15 @@ def compare(test, reference, pdf):
         # Compare unique markers. Repeated words can be emitted in a
         # different order by the two PDF writers.
         for word, points in expected.items():
+            for p, q in zip(sorted(points), sorted(got[word]), strict=True):
+                edge = max(edge, *(abs(a - b) for a, b in zip(p, q, strict=True)))
             if len(points) == 1:
-                x, y = points[0]
-                ax, ay = got[word][0]
+                x, y, *_ = points[0]
+                ax, ay, *_ = got[word][0]
                 error = max(abs(x - ax), abs(y - ay))
                 if error > largest:
                     largest, marker = error, (number, word)
-    return largest, marker
+    return largest, marker, edge
 
 
 def exercise(test):
@@ -103,7 +141,12 @@ def exercise(test):
     test.assertEqual((len(short), len(long)), (1372, 12))
     cases = short | long | additional_cases() | additional_boundaries()
     cases.update(stress_cases())
-    test.assertEqual(len(cases), 1810)
+    cases.update(widget_boundary_cases())
+    test.assertEqual(len(cases), 1922)
+    test.assertEqual(len(FIELD_EDGES), 93)
+    test.assertEqual(len(RAW_LIMITS), 27)
+    test.assertTrue(FIELD_EDGES <= cases.keys())
+    test.assertTrue({k for k, _ in RAW_LIMITS} <= cases.keys())
     test.assertEqual(len(set(cases.values())), len(cases))
     test.assertTrue(PIXEL_LIMITS.keys() <= cases.keys())
     # Reprint the archived dictionary fixture on today's dictionary-free
@@ -140,7 +183,7 @@ def exercise(test):
                 pdf = test.post(
                     "html", data, expected_layout="error" if outside else "ok"
                 )
-                distance, marker = compare(test, reference, pdf)
+                distance, marker, edge = compare(test, reference, pdf)
                 # Keep the precise result in CI even for sub-point drift.
                 print("print-edge", name, mode, len(reference), distance, marker)
                 # Bound the baseline and track regressions independently
@@ -148,8 +191,6 @@ def exercise(test):
                 limit = {
                     "local": 0.04,
                     "bidi": 0.06,
-                    # Linux DejaVu Sans Mono and bundled Liberation Mono
-                    # have different ascenders, even at matching baselines.
                     "threshold": 0.525,
                     "control": 0.515,
                     "dictionary": 0.755,
@@ -192,6 +233,13 @@ def exercise(test):
                         reference[0][1]["After"][0][0],
                         delta=0.01,
                     )
+                if name in FIELD_EDGES and mode == "fillable":
+                    print("print-field-edges", name, mode, edge)
+                    test.assertLessEqual(edge, 0.04)
+                if (name, mode) in RAW_LIMITS:
+                    raw = differing_pixels(test, original, pdf, threshold=0)
+                    print("print-all-pixels", name, mode, raw)
+                    test.assertLessEqual(raw, RAW_LIMITS[name, mode])
                 if name in PIXEL_LIMITS:
                     pixels = differing_pixels(test, original, pdf)
                     print("print-raster", name, mode, pixels)

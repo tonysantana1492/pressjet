@@ -104,11 +104,12 @@ struct EmbeddedFont {
 }
 
 static FORM_FONT: OnceLock<Result<EmbeddedFont, &'static str>> = OnceLock::new();
+static PRINT_MONO: OnceLock<Result<EmbeddedFont, &'static str>> = OnceLock::new();
 static MONO_FORM_FONT: OnceLock<Result<EmbeddedFont, &'static str>> = OnceLock::new();
 
 static BOLD_FORM_FONT: OnceLock<Result<EmbeddedFont, &'static str>> = OnceLock::new();
 
-/// Embed the corresponding Liberation face in a tagged document.
+/// Embed one WinAnsi face for the whole form, including future edits.
 pub(super) fn embed_font(pdf: &mut Document, face: super::FieldFont) -> Result<ObjectId, String> {
     let (cell, bytes, base) = match face {
         super::FieldFont::Bold => (
@@ -116,6 +117,9 @@ pub(super) fn embed_font(pdf: &mut Document, face: super::FieldFont) -> Result<O
             include_bytes!("../../../fonts/LiberationSans-Bold.ttf").as_slice(),
             "LiberationSans-Bold",
         ),
+        super::FieldFont::PrintMono => {
+            (&PRINT_MONO, crate::fonts::print_mono_bytes(), "DejaVuSansMono")
+        }
         super::FieldFont::Courier => (&MONO_FORM_FONT, MONO_FONT, "LiberationMono"),
         super::FieldFont::Helvetica => (&FORM_FONT, FONT, "LiberationSans"),
     };
@@ -174,7 +178,7 @@ impl EmbeddedFont {
             Stream::new(dictionary! { "Length1" => bytes.len() as i64 }, bytes.to_vec());
         program.compress().map_err(|_| FONT_ERROR)?;
         let descriptor = dictionary! {
-            "Type" => "FontDescriptor", "FontName" => base, "Flags" => if base == "LiberationMono" { 33 } else { 32 },
+            "Type" => "FontDescriptor", "FontName" => base, "Flags" => if base.ends_with("Mono") { 33 } else { 32 },
             "FontBBox" => vec![bounds.x_min.into(), bounds.y_min.into(), bounds.x_max.into(), bounds.y_max.into()],
             "Ascent" => metrics.ascent, "Descent" => metrics.descent,
             "CapHeight" => metrics.cap_height.unwrap_or(metrics.ascent), "ItalicAngle" => metrics.italic_angle,

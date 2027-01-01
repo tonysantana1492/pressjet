@@ -610,6 +610,21 @@ class PrintParity(unittest.TestCase):
                         self.assertEqual(field.get("/V", "").replace("\r", "\n"),
                                          self.page.locator("textarea").input_value())
 
+    def test_browser_margin_content(self):
+        root = Path(__file__).resolve().parents[2]
+        for path in ("docs/examples/files/statement.html",
+                     "bench/fidelity/fixtures/html/margin-boxes.html"):
+            html = (root / path).read_text(encoding="utf-8")
+            self.page.set_content(html)
+            self.page.evaluate("document.fonts.ready")
+            reference = self.page.pdf(print_background=True, prefer_css_page_size=True)
+            for mode in ("static", "fillable"):
+                with self.subTest(source=path, forms=mode):
+                    data = json.dumps(dict(version=1, html=html, forms=mode,
+                                           pagination="chromium", browserMargins=True)).encode()
+                    pdf = self.post("html", data)
+                    self.assertEqual(printed_pages(pdf), printed_pages(reference))
+
     def test_print_precision(self):
         from print_precision import exercise
 
