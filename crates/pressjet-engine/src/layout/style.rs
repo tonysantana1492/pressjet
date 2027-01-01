@@ -1312,6 +1312,14 @@ impl Style {
         self.split_flex_margins |= parent.split_flex_margins;
         self.even_column_share |= parent.even_column_share;
         self.chromium_pagination |= parent.chromium_pagination;
+        if self.pixel_metrics && self.chromium_pagination {
+            // Blink resolves an explicit computed line height to the nearest
+            // layout unit before accumulating lines in a block.
+            const UNIT: f32 = 0.75 / 64.;
+            if let Some(LineHeight::Points(height)) = &mut self.line_height {
+                *height = (*height / UNIT).round() * UNIT;
+            }
+        }
     }
 
     /// The lines a text in this style keeps; `None` when `maxLines` is not set, whatever

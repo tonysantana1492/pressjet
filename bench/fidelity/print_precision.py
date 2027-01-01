@@ -193,12 +193,12 @@ def exercise(test):
                 limit = {
                     "local": 0.04,
                     "inset": 0.01,
-                    "forms": 0.325,
+                    "forms": 0.04,
                     "region": 0.025,
-                    "rules": 0.75,
+                    "rules": 0.05,
                     "bidi": 0.06,
                     "threshold": 0.525,
-                    "control": 0.515,
+                    "control": 0.02,
                     "dictionary": 0.755,
                     "language": 0.125,
                     "rows": 0.4,
@@ -265,10 +265,9 @@ def exercise(test):
                     if family in ("spacing", "hyphens"):
                         limit = 0.01
                 if name in long:
-                    # Long documents snap each baseline to CSS pixels.
-                    # Hold them to the largest previously measured drift
-                    # (one CSS pixel plus the font metric difference).
-                    limit = 0.755
+                    # Explicit line heights and unbreakable block padding
+                    # must not accumulate a pixel of drift on long pages.
+                    limit = 0.055
                 if limit is not None:
                     test.assertLessEqual(distance, limit, marker)
                 if family in ("wrap", "fit", "coupons") or (
