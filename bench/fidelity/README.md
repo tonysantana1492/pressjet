@@ -605,9 +605,14 @@ The precision matrix on Linux uses the repository fonts via
 `print-fonts.conf`. Its page, content, layout and existing contrast checks
 continue to use the installed browser. For the 27 all-channel RGB limits,
 CI additionally renders the same HTML in Linux Chromium 158.0.8127.0,
-the build used to measure the pre-regression limits. The log records both
-`print-live-pixels` and `print-all-pixels`. Only the latter counts against
-these absolute limits, since native control painting varies between builds.
+the build used to measure the pre-regression limits. The log records two independent checks.
+`print-live-pixels` requires no increase relative to the 27 pre-regression
+PressJet PDFs in `pressjet-cde74b8.zip`, measured against the same installed
+Chrome. To rebuild the archive, render each case and mode in `RAW_LIMITS`
+at cde74b8 via the HTML endpoint with Chromium pagination and store each
+PDF as `{name}-{mode}.pdf`. The second check, `print-all-pixels`, enforces
+the original absolute limits against the pinned browser, since native
+control painting varies between builds.
 The helper verifies the package and decompressed executable before launch.
 
 Reproduce the CI comparison on Linux x86-64 with the PDF reader dependencies,

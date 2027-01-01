@@ -1705,8 +1705,23 @@ fn plan_fits(
                 && child.role == Some(super::tree::Role::Row)
                 && child.keep_together
                 && node_height <= content_area - repeats + SAFETY_THRESHOLD;
+            // A cut through the shared bottom rule of a collapsed row
+            // would strand a border-only fragment under the next header.
+            // Move the row only if it fits below the repeated content.
+            let cut_through_rule = child.style.chromium_pagination
+                && !in_columns
+                && child.role == Some(super::tree::Role::Row)
+                && !child.breaks_inside
+                && node_height <= content_area - repeats + SAFETY_THRESHOLD
+                && !child.children.is_empty()
+                && child.children.iter().all(|cell| {
+                    cell.frame.border[TOP] == 0.
+                        && cell.frame.border[BOTTOM] > 0.
+                        && node_height - remaining <= cell.frame.border[BOTTOM]
+                });
             if can_move
                 && (keep_short
+                    || cut_through_rule
                     || keep_table_row
                     || (child.keep_together
                         && !(chained && has_internal_break(child))

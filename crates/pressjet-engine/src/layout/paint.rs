@@ -1072,7 +1072,7 @@ fn paint_text(surface: &mut Surface, node: &Node, bounds: Bounds, tags: &mut Tag
             {
                 let unit = PIXEL / 64.;
                 top + ((reference - offset - top) / PIXEL).round() * PIXEL
-                    + (offset / unit).floor() * unit
+                    + (offset / unit).round() * unit
             } else {
                 top + ((baseline - top) / PIXEL + 0.501).floor() * PIXEL
             };

@@ -127,6 +127,7 @@ pub(super) struct Appearance {
     padding_right: Option<f32>,
     wrap_text: bool,
     tracking: f32,
+    date_gap: f32,
     transparent_text: bool,
     case: Option<LetterCase>,
     pub(super) border_width: f32,
@@ -197,6 +198,7 @@ impl Appearance {
                 "textTransform",
                 "transparentText",
                 "letterSpacing",
+                "dateSegmentPadding",
                 "borderRadius",
                 "accentColor",
             ]
@@ -258,6 +260,7 @@ impl Appearance {
                 .then(|| number("paddingRight", 0., 50., 0.))
                 .transpose()?,
             tracking: number("letterSpacing", -100., 100., 0.)?,
+            date_gap: number("dateSegmentPadding", 0., 50., 0.)?,
             transparent_text: properties
                 .get("transparentText")
                 .map_or(Ok(false), |v| v.as_bool().ok_or("transparentText must be boolean"))?,
@@ -284,6 +287,7 @@ impl Appearance {
         Self {
             font_size: self.font_size * scale,
             tracking: self.tracking * scale,
+            date_gap: self.date_gap * scale,
             border_width: self.border_width * scale,
             line: self.line.map(|line| TextLine {
                 height: line.height * scale,
@@ -317,6 +321,7 @@ impl Appearance {
             && self.padding_right.is_none()
             && !self.wrap_text
             && self.tracking == 0.
+            && self.date_gap == 0.
             && !self.transparent_text
             && self.case.is_none()
         {
@@ -338,6 +343,9 @@ impl Appearance {
         }
         if self.tracking != 0. {
             layout.set("Tracking", self.tracking);
+        }
+        if self.date_gap != 0. {
+            layout.set("DateGap", self.date_gap);
         }
         if self.transparent_text {
             layout.set("TransparentText", true);
@@ -983,7 +991,7 @@ fn visual_lines(line: &str, style: &Appearance, width: f32, top: bool) -> Vec<St
                     break;
                 }
                 x += if style.font.mono() {
-                    style.font_size * 0.602 + style.tracking
+                    style.font_size * 0.602 + style.tracking + digit_gap(style, &bytes, i)
                 } else {
                     proportional_step(style, &bytes, i, byte)
                 };
@@ -1047,15 +1055,22 @@ fn wrap_proportional(line: &str, style: &Appearance, width: f32) -> Vec<String> 
 }
 
 // Clip and draw at the same origins, including kerning before the last visible glyph.
+fn digit_gap(style: &Appearance, bytes: &[u8], i: usize) -> f32 {
+    if bytes[i] == b'/' || bytes.get(i + 1) == Some(&b'/') { style.date_gap } else { 0. }
+}
+
 fn proportional_step(style: &Appearance, bytes: &[u8], i: usize, byte: u8) -> f32 {
+    let extra = style.tracking + digit_gap(style, bytes, i);
     let size = (style.font_size * 64. / 0.75).floor() * 0.75 / 64.;
     if style.font == FieldFont::PrintSerif {
-        return f32::from(SERIF_ADVANCE[usize::from(byte)]) * size / 2048. + style.tracking;
+        // Liberation Serif kern table, in 2048 units per em.
+        let pair = if byte == b'1' && bytes.get(i + 1) == Some(&b'1') { -76. } else { 0. };
+        return (f32::from(SERIF_ADVANCE[usize::from(byte)]) + pair) * size / 2048. + extra;
     }
     let kern = bytes.get(i + 1).map_or(0, |next| sans_kerning(byte, *next));
     let advances = if style.font == FieldFont::Bold { &BOLD_ADVANCE } else { &SANS_ADVANCE };
     let units = f32::from(advances[usize::from(byte)]) + f32::from(kern);
-    units * size / 2048. + style.tracking
+    units * size / 2048. + extra
 }
 
 fn draw_text(operations: &mut Vec<Operation>, value: &str, y: f32, style: &Appearance) {
@@ -1073,7 +1088,7 @@ fn draw_text(operations: &mut Vec<Operation>, value: &str, y: f32, style: &Appea
     ));
     let bytes = WIN_ANSI.string_to_bytes(&value.replace('\u{a0}', " "));
     if (style.tracking != 0. || style.padding_right.is_some())
-        && !style.font.mono()
+        && (!style.font.mono() || style.date_gap > 0.)
         && !bytes.is_empty()
     {
         // Explicit origins keep kerning and fractional tracking identical
@@ -1084,7 +1099,11 @@ fn draw_text(operations: &mut Vec<Operation>, value: &str, y: f32, style: &Appea
                 operations.push(Operation::new("Td", vec![offset.into(), 0.into()]));
             }
             operations.push(Operation::new("Tj", vec![Object::string_literal(vec![byte])]));
-            offset = proportional_step(style, &bytes, i, byte);
+            offset = if style.font.mono() {
+                style.font_size * 0.602 + style.tracking + digit_gap(style, &bytes, i)
+            } else {
+                proportional_step(style, &bytes, i, byte)
+            };
         }
     } else {
         if style.tracking != 0. {
@@ -1241,6 +1260,7 @@ pub(crate) fn refresh_appearance(
             .and_then(|d| d.get(b"TransparentText").ok())
             .and_then(|v| v.as_bool().ok())
             .unwrap_or(false),
+        date_gap: measure(b"DateGap")?.unwrap_or_default(),
         tracking: layout
             .and_then(|d| d.get(b"Tracking").ok())
             .and_then(|v| v.as_float().ok())

@@ -3,6 +3,7 @@
 import json
 from collections import Counter, defaultdict
 from pathlib import Path
+from zipfile import ZipFile
 
 import pymupdf
 from print_edge_cases import (
@@ -10,6 +11,7 @@ from print_edge_cases import (
     additional_cases,
     additional_print_cases,
     widget_boundary_cases,
+    extended_cases,
     long_cases,
     short_cases,
     stress_cases,
@@ -144,7 +146,8 @@ def exercise(test, pixel_page=None):
     cases.update(stress_cases())
     cases.update(widget_boundary_cases())
     cases.update(additional_print_cases())
-    test.assertEqual(len(cases), 2018)
+    cases.update(extended_cases())
+    test.assertEqual(len(cases), 2162)
     test.assertEqual(len(FIELD_EDGES), 93)
     test.assertEqual(len(RAW_LIMITS), 27)
     test.assertTrue(FIELD_EDGES <= cases.keys())
@@ -163,8 +166,10 @@ def exercise(test, pixel_page=None):
         original = test.page.pdf(print_background=True, prefer_css_page_size=True)
         reference = words(original)
         raster_reference = original
-        if pixel_page is not None and pixel_page is not test.page and any(
-            (name, mode) in RAW_LIMITS for mode in ("static", "fillable")
+        if (
+            pixel_page is not None
+            and pixel_page is not test.page
+            and any((name, mode) in RAW_LIMITS for mode in ("static", "fillable"))
         ):
             pixel_page.set_content(html)
             pixel_page.evaluate("document.fonts.ready")
@@ -200,6 +205,11 @@ def exercise(test, pixel_page=None):
                 # Bound the baseline and track regressions independently
                 # of the coarser one-point page geometry check.
                 limit = {
+                    "author": 0.04,
+                    "charge": 0.06,
+                    "entry": 0.25,
+                    "locale": 0.05,
+                    "flex": 0.76,
                     "local": 0.04,
                     "inset": 0.01,
                     "forms": 0.04,
@@ -260,13 +270,24 @@ def exercise(test, pixel_page=None):
                         reference[0][1]["After"][0][0],
                         delta=0.01,
                     )
+                if family == "entry" and 'type="date"' in html:
+                    test.assertLessEqual(edge, 0.25)
+                if family == "author":
+                    test.assertLessEqual(edge, 0.04)
                 if name in FIELD_EDGES and mode == "fillable":
                     print("print-field-edges", name, mode, edge)
                     test.assertLessEqual(edge, 0.04)
                 if (name, mode) in RAW_LIMITS:
-                    if raster_reference is not original:
-                        live = differing_pixels(test, original, pdf, threshold=0)
-                        print("print-live-pixels", name, mode, live)
+                    # Use the same live browser on both sides of the
+                    # regression comparison, including on upgraded runners.
+                    with ZipFile(
+                        Path(__file__).with_name("pressjet-cde74b8.zip")
+                    ) as baseline:
+                        prior = baseline.read(f"{name}-{mode}.pdf")
+                    previous = differing_pixels(test, original, prior, threshold=0)
+                    live = differing_pixels(test, original, pdf, threshold=0)
+                    print("print-live-pixels", name, mode, live, "prior", previous)
+                    test.assertLessEqual(live, previous)
                     raw = differing_pixels(test, raster_reference, pdf, threshold=0)
                     print("print-all-pixels", name, mode, raw)
                     test.assertLessEqual(raw, RAW_LIMITS[name, mode])

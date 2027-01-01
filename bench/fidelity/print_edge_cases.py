@@ -641,3 +641,60 @@ def additional_print_cases():
     }
     assert len(cases) == len(set(cases.values())) == 96
     return cases
+
+
+def extended_inputs():
+    for w, pad, gap, mode in product(
+        (357, 408, 489),
+        (1.875, 2.75, 3.75),
+        (0.625, 0.75, 0.875),
+        ("100%", "calc(100% - 9pt)"),
+    ):
+        yield "flex", html(
+            "<main><i>First</i><b>Memo</b><span>End</span></main>",
+            f"main{{display:flex;justify-content:space-between;align-items:baseline;width:{mode};margin-left:{gap}pt;padding:{pad}pt;border:2px solid #345}}",
+            width=w,
+        )
+    for rows, sz, align, top in product(
+        (1, 2, 4), (10.75, 12.25, 13.25), ("middle", "baseline"), (32.25, 144.125)
+    ):
+        yield "author", html(
+            '<header>ID</header><section>Owner <textarea rows="%d" cols="12" name="o">Review</textarea> OK</section><div>End</div>'
+            % rows,
+            f"header{{height:{top}pt}}section{{font:{sz}pt/1.55 Arial}}textarea{{vertical-align:{align}}}",
+        )
+    for x, width, lang in product(
+        ("First شرق 42", "Plan שלום 12", "Café déjà vu"),
+        (107.25, 152.875),
+        ("ar", "en", "he"),
+    ):
+        yield "locale", html(
+            f'<section dir="auto">{x}</section><div>All</div>',
+            f"section{{font:11.375pt/13.5pt Arial;width:{width}pt}}",
+            lang=lang,
+        )
+    for n, b, p in product((6, 13, 25), (1, 2), (1.125, 1.375, 2.125)):
+        body = "".join(
+            f"<tr><td>N{i:03}</td><td>Item {i}</td><td>{i*4}.00</td></tr>"
+            for i in range(n)
+        )
+        yield "charge", html(
+            "<table><thead><tr><th>Order</th><th>Part</th><th>Price</th></tr></thead>"
+            + body
+            + "</table><p>Issued</p>",
+            f"table{{border-collapse:collapse;width:256.375pt;font:10.25pt/13pt Arial}}th,td{{padding:{p}pt;border:{b}px solid #567}}",
+        )
+    for k, size, pad in product(
+        ("password", "date", "text"), (9.75, 12.25, 13.5), (1.5, 2.5)
+    ):
+        v = "2026-11-28" if k == "date" else "Secret801" if k == "password" else "Order"
+        yield "entry", html(
+            f'<section><input name="doc" type="{k}" value="{v}"></section><div>Finish</div>',
+            f"input{{font:{size}pt serif;width:138.125pt;padding:{pad}px 3px}}",
+        )
+
+
+def extended_cases():
+    cases = {f"{f}-{i:03}": s for i, (f, s) in enumerate(extended_inputs())}
+    assert len(cases) == len(set(cases.values())) == 144
+    return cases

@@ -5718,6 +5718,13 @@ impl<'a> Context<'a> {
                 }
             }
         }
+        if auto_input
+            && control == "date"
+            && let Some(look) = look.as_mut()
+        {
+            // Native date controls inset each editable segment by one CSS pixel.
+            look["dateSegmentPadding"] = json!(0.75);
+        }
         if auto_input && control == "date" && computed.get("font-family") == Some("monospace") {
             // Date segment digits use the browser's fixed-width face.
             style.insert("fontFamily".into(), json!("DejaVu Sans Mono"));
