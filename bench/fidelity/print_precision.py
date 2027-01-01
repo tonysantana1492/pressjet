@@ -139,9 +139,9 @@ def compare(test, reference, pdf):
     return largest, marker, edge
 
 
-def text_order(pdf):
+def text_order(pdf, *, spatial=False):
     with pymupdf.open(stream=pdf, filetype="pdf") as doc:
-        return [page.get_text().split() for page in doc]
+        return [page.get_text(sort=spatial).split() for page in doc]
 
 
 def check_serif_fields(test):
@@ -264,6 +264,21 @@ def exercise(test, pixel_page=None):
                 distance, marker, edge = compare(test, reference, pdf)
                 if family in ("position", "widget") and "transform:" in html:
                     test.assertEqual(text_order(pdf), text_order(original))
+                if mode == "fillable" and ("<input" in html or "<textarea" in html or "<select" in html):
+                    # Annotations are enumerated separately from page content.
+                    # Check spatial extraction and retain the raw order result too.
+                    test.assertEqual(text_order(pdf, spatial=True), text_order(original, spatial=True))
+                    print("print-order", name, text_order(pdf) == text_order(original))
+                print("print-bounds", name, mode, edge)
+                if family == "dictionary" and mode == "static":
+                    # Compare line origins, including any accumulated vertical drift.
+                    for (_, expected), (_, actual) in zip(reference, words(pdf), strict=True):
+                        seen = set()
+                        for label, boxes in expected.items():
+                            if len(boxes) != 1 or boxes[0][1] in seen:
+                                continue
+                            seen.add(boxes[0][1])
+                            print("print-line", label, boxes[0][:2], actual[label][0][:2])
                 # Keep the precise result in CI even for sub-point drift.
                 print("print-edge", name, mode, len(reference), distance, marker)
                 # Bound the baseline and track regressions independently
@@ -328,8 +343,12 @@ def exercise(test, pixel_page=None):
                     test.assertLessEqual(edge, 0.08)
                 if family == "widget" and "font:14pt serif" in html:
                     test.assertLessEqual(edge, 0.04)
+                if family in ("hyphens", "language", "copy"):
+                    test.assertLessEqual(edge, 0.04)
                 if family == "unicode":
                     limit = 0.06
+                    if any("\u0600" <= ch <= "\u06ff" for ch in html):
+                        test.assertLessEqual(edge, 0.04)
                 if family == "intrinsic":
                     # The next label tests both the control width and the
                     # kerning pair between the trailing space and A.

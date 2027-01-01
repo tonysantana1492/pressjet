@@ -64,6 +64,8 @@ pub struct Span {
     /// Lines of this span take its face's ascent, descent and gap rounded to whole CSS pixels,
     /// as Chromium does: the document's `lineMetrics: "pixel"`.
     pub pixel_metrics: bool,
+    /// Explicit CSS hyphenation modes share the same measurement grid in print.
+    pub(crate) print_hyphens: bool,
 }
 
 impl Span {
@@ -72,6 +74,7 @@ impl Span {
     pub(super) fn layout_unit_advances(&self) -> bool {
         self.pixel_metrics
             && (self.letter_spacing != 0.
+                || self.print_hyphens
                 || (self.hyphens == Hyphens::Manual && self.hyphenation.is_some()))
     }
 
@@ -1563,6 +1566,7 @@ pub(super) mod tests {
             hyphenation: None,
             features: None,
             pixel_metrics: false,
+            print_hyphens: false,
         }
     }
 
