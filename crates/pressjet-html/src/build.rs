@@ -4050,7 +4050,25 @@ impl<'a> Context<'a> {
             None | Some("baseline") => "baseline",
             _ => "flex-end",
         };
+        // Generic monospace in Linux print uses DejaVu Sans Mono.
+        // Match its advance when the text is drawn with Liberation Mono.
+        let mut mono_spacing = None;
+        if !self.smart_pagination && computed.get("font-family") == Some("monospace") {
+            let spacing = computed
+                .get("letter-spacing")
+                .and_then(|v| css::length(v, computed.font_size, self.root_size));
+            let extra = if let Some(Length::Points(value)) = spacing { value } else { 0. };
+            // Don't expand runs the author explicitly condensed.
+            if extra >= 0. {
+                mono_spacing = Some(extra + (1233. - 1229.) * computed.font_size / 2048.);
+            }
+        }
         let (mut value, _) = self.block(index)?;
+        if let Some(spacing) = mono_spacing
+            && value["type"] == "text"
+        {
+            value["properties"]["style"]["letterSpacing"] = json!(spacing);
+        }
         zero_auto_margins(&mut value);
         set_style(
             &mut value,
@@ -8998,7 +9016,11 @@ fn inline_space(style: &Computed, root: f32) -> f32 {
         Some(Length::Points(value)) => value,
         _ => 0.,
     };
-    style.font_size * em + spacing("word-spacing") + spacing("letter-spacing")
+    // Quantize the font size before measuring the space. Spacing is
+    // applied separately, before the line builder rounds the total gap.
+    let unit = 0.75 / 64.;
+    let size = (style.font_size / unit).floor() * unit;
+    size * em + spacing("word-spacing") + spacing("letter-spacing")
 }
 
 fn translation(value: &str, size: f32, root: f32) -> Option<(f32, f32)> {

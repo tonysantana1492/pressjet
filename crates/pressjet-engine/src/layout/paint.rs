@@ -797,6 +797,16 @@ fn paint_borders(surface: &mut Surface, node: &Node, bounds: Bounds) {
     let widths = node.frame.border;
 
     let style = &node.style;
+    // Shared column edges are painted on the CSS pixel grid. Snap
+    // endpoints independently so neighbouring cells share the seam.
+    let bounds = if style.pixel_metrics && style.chromium_pagination && node.shared_column.is_some()
+    {
+        let snap = |v: f32| (v / 0.75).round() * 0.75;
+        let x = snap(bounds.x);
+        Bounds { x, width: snap(bounds.x + bounds.width) - x, ..bounds }
+    } else {
+        bounds
+    };
     let radii = corner_radii(node, bounds);
 
     surface.set_stroke(None);
@@ -1144,8 +1154,7 @@ fn paint_text(surface: &mut Surface, node: &Node, bounds: Bounds, tags: &mut Tag
                 // A line break has no shape of its own; drawing it would show the missing-glyph box.
                 let id = if glyph.control { face.space_glyph() } else { u32::from(glyph.id) };
 
-                let residual = if span.pixel_metrics && span.letter_spacing != 0. && !glyph.control
-                {
+                let residual = if span.layout_unit_advances() && !glyph.control {
                     face.pdf_advance_residual(glyph.id)
                 } else {
                     0.

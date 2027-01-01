@@ -40,13 +40,11 @@ pub(crate) struct Hyphenation {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Exceptions {
     words: BTreeMap<String, Vec<usize>>,
+    // An explicitly requested dictionary may have zero custom entries.
+    pub(super) configured: bool,
 }
 
 impl Exceptions {
-    pub(super) fn is_empty(&self) -> bool {
-        self.words.is_empty()
-    }
-
     /// Reads `hyphenationExceptions`: words of letters with a `-` at each break, such as
     /// `"Press-jet"`; a word without one never breaks.
     pub fn parse(list: &[String]) -> Result<Exceptions, String> {
@@ -83,7 +81,7 @@ impl Exceptions {
             }
         }
 
-        Ok(Exceptions { words })
+        Ok(Exceptions { words, configured: true })
     }
 }
 

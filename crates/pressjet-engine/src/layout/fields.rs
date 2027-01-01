@@ -497,6 +497,19 @@ fn placed<'a>(
         if restricted {
             return Err("PDF fields require untransformed, non-repeating containers".into());
         }
+        // In a baseline-aligned inline textarea Chromium paints the
+        // control on a whole CSS pixel, including its first text baseline.
+        // Preserve the fractional line box for neighbouring runs.
+        let top = if node.style.pixel_metrics
+            && node.style.chromium_pagination
+            && node.inline_middle.is_none()
+            && node.style.align_self == Some(super::style::Align::Baseline)
+            && matches!(field.kind, Kind::Text { multiline: true, .. })
+        {
+            (top / 0.75).round() * 0.75
+        } else {
+            top
+        };
         output.push(Placed {
             id: node.id,
             field,

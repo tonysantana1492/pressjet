@@ -67,6 +67,14 @@ pub struct Span {
 }
 
 impl Span {
+    /// Keep shaping and PDF cursor corrections on the same advance grid.
+    /// A dictionary-free auto run still has a language and shaping context.
+    pub(super) fn layout_unit_advances(&self) -> bool {
+        self.pixel_metrics
+            && (self.letter_spacing != 0.
+                || (self.hyphens == Hyphens::Manual && self.hyphenation.is_some()))
+    }
+
     /// The span as the first line of its text shows it: the properties `over` sets, from a
     /// `::first-line` style, in place of its own.
     pub(crate) fn on_first_line(&self, over: &crate::layout::style::Style) -> Span {
@@ -882,6 +890,15 @@ impl Shaped {
                     let spaces = inner_spaces(&glyphs[range]);
 
                     if (!last || explicit.is_some()) && spaces > 0 {
+                        // The available inline extent is floored and the
+                        // occupied extent rounded out before justification.
+                        let free = if self.spans.first().is_some_and(Span::layout_unit_advances) {
+                            let unit = 0.75 / 64.;
+                            (((width - inset) / unit).floor() - (line.width / unit).ceil()).max(0.)
+                                * unit
+                        } else {
+                            free
+                        };
                         line.space_stretch = free / spaces as f32;
                     }
                 }
@@ -1236,16 +1253,28 @@ fn shape_segment(
     glyphs: &mut Vec<Glyph>,
 ) {
     let face = fonts().face(face_id);
+    // HTML inline boxes keep their preceding collapsible space as a
+    // trailing NBSP to protect it from trimming. Shape it like a space
+    // for pair kerning. All cluster starts stay at the same byte offsets.
+    let spaced;
+    let run = if span.pixel_metrics
+        && let Some(prefix) = text.strip_suffix('\u{a0}')
+    {
+        spaced = format!("{prefix} ");
+        &spaced
+    } else {
+        text
+    };
     let shaped = fonts().shape_run(
         face_id,
-        text,
+        run,
         level.is_rtl(),
         context,
         span.features.as_deref().unwrap_or_default(),
     );
     // Blink uses layout units for glyph advances, but keeps letter spacing
     // in CSS pixels. The emitted font size may have a different precision.
-    let advance_size = if span.pixel_metrics && span.letter_spacing != 0. {
+    let advance_size = if span.layout_unit_advances() {
         (span.size * 64. / 0.75).floor() * 0.75 / 64.
     } else {
         span.size

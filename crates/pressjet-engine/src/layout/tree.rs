@@ -1661,14 +1661,11 @@ pub(super) fn span(
         background,
         href: href.cloned(),
         lang: lang.cloned(),
-        // Headless Chromium on Linux normally has no dictionary. Preserve
-        // automatic hyphenation for explicitly language-tagged runs and
-        // dictionary overrides. A document default still supplies metadata
-        // to generated text, without changing the chosen line breaks.
+        // A language tag identifies the text but does not install a dictionary
+        // in headless Chromium on Linux. Explicit exceptions still opt in.
         hyphens: if style.pixel_metrics
             && style.chromium_pagination
-            && lang.is_none()
-            && hyphenation.as_ref().is_some_and(|h| h.exceptions.is_empty())
+            && hyphenation.as_ref().is_some_and(|h| !h.exceptions.configured)
         {
             Hyphens::Manual
         } else {

@@ -2,9 +2,50 @@
 
 import json
 from collections import Counter, defaultdict
+from pathlib import Path
 
 import pymupdf
-from print_edge_cases import additional_cases, long_cases, short_cases
+from print_edge_cases import additional_boundaries, additional_cases, long_cases, short_cases
+
+
+# Maximum number of pixels over 32/255 in any RGB channel, at 108 dpi.
+# These are upper bounds from the pre-regression prints, summed over
+# every page (including the second page of each wrapped row sample).
+PIXEL_LIMITS = {
+    "colspan-006": 310,
+    "hyphens-018": 235,
+    "hyphens-019": 274,
+    "hyphens-058": 235,
+    "hyphens-059": 274,
+    "hyphens-098": 235,
+    "hyphens-099": 274,
+    "note-065": 630,
+    "note-068": 630,
+    "rows-029": 1570,
+    "rows-030": 1570,
+    "spacing-001": 206,
+    "spacing-003": 206,
+}
+
+
+def raster(pdf):
+    with pymupdf.open(stream=pdf, filetype="pdf") as doc:
+        for page in doc:
+            image = page.get_pixmap(matrix=pymupdf.Matrix(1.5, 1.5), alpha=False)
+            yield (image.width, image.height), image.samples
+
+
+def differing_pixels(test, reference, candidate):
+    total = 0
+    for (a, left), (b, right) in zip(raster(reference), raster(candidate), strict=True):
+        test.assertEqual(a, b)
+        total += sum(
+            abs(left[i] - right[i]) > 32
+            or abs(left[i + 1] - right[i + 1]) > 32
+            or abs(left[i + 2] - right[i + 2]) > 32
+            for i in range(0, len(left), 3)
+        )
+    return total
 
 
 def words(pdf):
@@ -55,15 +96,21 @@ def exercise(test):
     short = short_cases()
     long = dict(long_cases())
     test.assertEqual((len(short), len(long)), (1372, 12))
-    cases = short | long | additional_cases()
-    test.assertEqual(len(set(cases.values())), 1512)
+    cases = short | long | additional_cases() | additional_boundaries()
+    test.assertEqual(len(cases), 1608)
+    test.assertEqual(len(set(cases.values())), len(cases))
+    test.assertTrue(PIXEL_LIMITS.keys() <= cases.keys())
+    # Reprint the archived dictionary fixture on today's dictionary-free
+    # Linux Chromium as well as checking its original PDF in both gates.
+    cases["dictionary-linux"] = (
+        Path(__file__).parent / "fixtures/html/justify-hyphenate.html"
+    ).read_text(encoding="utf-8")
     for name, html in cases.items():
         family = name.split("-")[0]
         test.page.set_content(html)
         test.page.evaluate("document.fonts.ready")
-        reference = words(
-            test.page.pdf(print_background=True, prefer_css_page_size=True)
-        )
+        original = test.page.pdf(print_background=True, prefer_css_page_size=True)
+        reference = words(original)
         for mode in ("static", "fillable"):
             with test.subTest(case=name, forms=mode):
                 data = json.dumps(
@@ -93,6 +140,11 @@ def exercise(test):
                 # Bound the baseline and track regressions independently
                 # of the coarser one-point page geometry check.
                 limit = {
+                    "dictionary": 0.755,
+                    "language": 0.125,
+                    "rows": 0.4,
+                    "memo": 0.3,
+                    "direction": 0.05,
                     "colspan": 0.125,
                     "strut": 0.375,
                     "cliparea": 0.5,
@@ -120,6 +172,12 @@ def exercise(test):
                     or 'type="radio"' in html
                 ):
                     limit = 3 if mode == "fillable" and "<select" in html else 0.125
+                if name in PIXEL_LIMITS:
+                    pixels = differing_pixels(test, original, pdf)
+                    print("print-raster", name, mode, pixels)
+                    test.assertLessEqual(pixels, PIXEL_LIMITS[name])
+                    if family in ("spacing", "hyphens"):
+                        limit = 0.01
                 if name in long:
                     # Long documents snap each baseline to CSS pixels.
                     # Hold them to the largest previously measured drift

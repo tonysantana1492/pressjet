@@ -421,3 +421,43 @@ def additional_cases():
     out = {f"{f}-{i:03}": x for i, (f, x) in enumerate(fractional_cases(), 1)}
     assert len(set(out.values())) == len(out) == 128
     return out
+
+
+def boundary_cases():
+    for count, face, adv, offset in product(
+        (4, 6), ("serif", "monospace"), (0, 0.75), (-0.125, -0.03125, 0.03125, 0.125)
+    ):
+        gap = {"serif": 3, "monospace": 1233 / 2048 * 12}[face] + adv
+        width = count * 39 + (count - 1) * gap + offset
+        tags = "  \n ".join(f"<span>K{i:02}</span>" for i in range(count * 2))
+        yield "rows", html(
+            "<header>Intro</header><article>" + tags + "</article><p>Done</p>",
+            f"header{{height:162.5pt}}article{{width:{width}pt;font:12pt/17pt {face};letter-spacing:{adv}pt}}span{{width:39pt;display:inline-block;vertical-align:top}}",
+        )
+    for loc, join, w, align in product(
+        ("", ' lang="en"'), ("auto", "manual"), (77, 109, 142, 184), ("left", "justify")
+    ):
+        yield "language", html(
+            f"<p{loc}>Internationalisation requires careful consideration of unfamiliar terminology.</p><div>Closing</div>",
+            f"p{{width:{w}pt;hyphens:{join};text-align:{align};font:11pt/15pt serif}}",
+        )
+    for direction, kind, gap, flow in product(
+        ("ltr", "rtl"), ("grid", "flex"), (1.25, 6.75), ("space-between", "center")
+    ):
+        yield "direction", html(
+            "<section><div>Alpha</div><div>Beta</div><div>Gamma</div></section><p>Done</p>",
+            f"section{{width:257.25pt;display:{kind};direction:{direction};gap:{gap}pt;justify-content:{flow};grid-template-columns:repeat(3,43pt)}}div{{width:43pt}}",
+        )
+    for rows, face, left in product(
+        (1, 2), ("Arial", "serif"), (43.25, 51.25, 59.25, 67.25)
+    ):
+        yield "memo", html(
+            f'<header>Notes</header><section>Start <textarea name="n" rows="{rows}" cols="9">Memo</textarea> End</section><p>Next</p>',
+            f"header{{height:{216-left}pt}}section{{font:12.5pt/1.8 {face}}}",
+        )
+
+
+def additional_boundaries():
+    out = {f"{f}-{i:03}": x for i, (f, x) in enumerate(boundary_cases(), 1)}
+    assert len(set(out.values())) == len(out) == 96
+    return out

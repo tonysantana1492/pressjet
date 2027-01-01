@@ -296,6 +296,15 @@ discrepancy; for the defects what they leave and which rules fail them. `n/a`: n
 
 ## Gate B: no further from Chromium (`chromium.py`)
 
+The archived `justify-hyphenate` print contains automatic dictionary breaks.
+The corpus records that capability with `dictionary: true`. Both gates keep
+Chromium pagination and the original reference, selecting the bundled
+dictionary on binaries that expose the switch. The live Linux print suite
+also checks the identical HTML without a dictionary, including local
+`lang` tags. The 1,608 synthetic inputs run in both form modes. For the
+13 raster regression samples the suite counts all pixels differing by
+more than 32 in any RGB channel across all pages at 108 dpi.
+
 Gate B does not ask the engine to match Chromium; it records how far every HTML fixture is from
 Chromium's rendering and fails a change that moves a fixture further away.
 

@@ -226,6 +226,10 @@ def render(binary, fixture, target, *, pagination=None):
         command = [binary, "render", fixture["path"], "-o", str(target), "--quiet"]
         if pagination and fixture["kind"] == "html":
             command.extend(["--pagination", pagination])
+            # Older binaries already used a dictionary for locally tagged
+            # text. Reproduce that platform capability for archived prints.
+            if fixture.get("dictionary") and supports_dictionary(binary):
+                command.append("--dictionary-hyphens")
     result, error = run(binary, command)
     if error is None and not target.is_file():
         error = f"exit status {result.returncode}"
@@ -243,6 +247,12 @@ def run(binary, command):
         lines = result.stderr.decode(errors="replace").strip().splitlines()
         return result, lines[0] if lines else f"exit status {result.returncode}"
     return result, None
+
+
+@functools.lru_cache(maxsize=None)
+def supports_dictionary(binary):
+    result, error = run(binary, [str(pathlib.Path(binary).resolve()), "--help"])
+    return error is None and b"--dictionary-hyphens" in result.stdout
 
 
 @functools.lru_cache(maxsize=None)
