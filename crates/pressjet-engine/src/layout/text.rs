@@ -67,6 +67,21 @@ pub struct Span {
 }
 
 impl Span {
+    /// Keep shaping and PDF cursor corrections on the same advance grid.
+    /// A dictionary-free auto run still has a language and shaping context.
+    pub(super) fn layout_unit_advances(&self) -> bool {
+        self.pixel_metrics
+            && (self.letter_spacing != 0.
+                || (self.hyphens == Hyphens::Manual && self.hyphenation.is_some()))
+    }
+
+    /// At an exact layout size the PDF's native advances already
+    /// preserve the spacing of an untracked run.
+    pub(super) fn correct_pdf_advances(&self) -> bool {
+        self.layout_unit_advances()
+            && (self.letter_spacing != 0. || (self.size * 64. / 0.75).fract() != 0.)
+    }
+
     /// The span as the first line of its text shows it: the properties `over` sets, from a
     /// `::first-line` style, in place of its own.
     pub(crate) fn on_first_line(&self, over: &crate::layout::style::Style) -> Span {
@@ -882,6 +897,15 @@ impl Shaped {
                     let spaces = inner_spaces(&glyphs[range]);
 
                     if (!last || explicit.is_some()) && spaces > 0 {
+                        // The available inline extent is floored and the
+                        // occupied extent rounded out before justification.
+                        let free = if self.spans.first().is_some_and(Span::layout_unit_advances) {
+                            let unit = 0.75 / 64.;
+                            (((width - inset) / unit).floor() - (line.width / unit).ceil()).max(0.)
+                                * unit
+                        } else {
+                            free
+                        };
                         line.space_stretch = free / spaces as f32;
                     }
                 }
@@ -1236,16 +1260,35 @@ fn shape_segment(
     glyphs: &mut Vec<Glyph>,
 ) {
     let face = fonts().face(face_id);
+    // HTML uses NBSP to protect a collapsible space next to an atomic
+    // inline from trimming. Shape both edges as spaces for pair kerning.
+    // Keep the original bytes and no-break flags for line breaking.
+    let leading = span.pixel_metrics && text.starts_with('\u{a0}');
+    let trailing = span.pixel_metrics && text.ends_with('\u{a0}');
+    let mut spaced;
+    let run = if leading || trailing {
+        spaced = text.to_owned();
+        if trailing {
+            spaced.pop();
+            spaced.push(' ');
+        }
+        if leading && spaced.starts_with('\u{a0}') {
+            spaced.replace_range(..'\u{a0}'.len_utf8(), " ");
+        }
+        &spaced
+    } else {
+        text
+    };
     let shaped = fonts().shape_run(
         face_id,
-        text,
+        run,
         level.is_rtl(),
         context,
         span.features.as_deref().unwrap_or_default(),
     );
     // Blink uses layout units for glyph advances, but keeps letter spacing
     // in CSS pixels. The emitted font size may have a different precision.
-    let advance_size = if span.pixel_metrics && span.letter_spacing != 0. {
+    let advance_size = if span.layout_unit_advances() {
         (span.size * 64. / 0.75).floor() * 0.75 / 64.
     } else {
         span.size
@@ -1256,7 +1299,9 @@ fn shape_segment(
     let first = glyphs.len();
 
     for (info, position) in infos.iter().zip(positions) {
-        let start = info.cluster as usize;
+        // Leading U+00A0 occupied two bytes before shaping. Restore the
+        // byte offset of every subsequent cluster, including in RTL runs.
+        let start = info.cluster as usize + usize::from(leading && info.cluster != 0);
         let character = text[start..].chars().next().unwrap_or(' ');
         let control = invisible_control(character);
 

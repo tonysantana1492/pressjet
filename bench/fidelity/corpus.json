@@ -205,6 +205,7 @@
     },
     {
       "id": "justify-hyphenate",
+      "dictionary": true,
       "kind": "html",
       "path": "bench/fidelity/fixtures/html/justify-hyphenate.html",
       "data": null,

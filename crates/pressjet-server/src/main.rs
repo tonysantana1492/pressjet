@@ -104,6 +104,7 @@ Usage:
       --png <prefix>                Also write the pages as <prefix>-<page>.png, to look at them
       --scale <number>              Size of those images; 1 is 72 pixels per inch (default 1)
       --pages <list>                The pages to write as images, such as 1,3-5 (default: all)
+      --dictionary-hyphens          Use bundled dictionaries for automatic hyphenation in render
       --pagination <mode>           HTML pagination for render, check and inspect (smart or chromium)
       --quiet                       Do not print the layout report and page summary
       --text                        Also print every page's text on standard output (needs -o)
@@ -808,7 +809,11 @@ fn render(arguments: &[&str]) -> Result<(), String> {
     const WITH_VALUE: [&str; 7] =
         ["-o", "--output", "--operation", "--png", "--scale", "--pages", "--pagination"];
 
-    known_flags(arguments, &WITH_VALUE, &["--quiet", "--text", "--embedded-images-only"])?;
+    known_flags(
+        arguments,
+        &WITH_VALUE,
+        &["--quiet", "--text", "--embedded-images-only", "--dictionary-hyphens"],
+    )?;
 
     let inputs = positional(arguments, &WITH_VALUE);
     let [input] = inputs.as_slice() else {
@@ -849,7 +854,7 @@ fn render(arguments: &[&str]) -> Result<(), String> {
     }
 
     let limits = local_limits()?;
-    let (body, _) = read_request_recording(
+    let (mut body, _) = read_request_recording(
         input,
         arguments.contains(&"--embedded-images-only"),
         false,
@@ -857,6 +862,13 @@ fn render(arguments: &[&str]) -> Result<(), String> {
         None,
         option(arguments, &["--pagination"])?,
     )?;
+    if arguments.contains(&"--dictionary-hyphens") {
+        let properties = body
+            .pointer_mut("/layout/properties")
+            .and_then(Value::as_object_mut)
+            .ok_or("--dictionary-hyphens needs a document with properties")?;
+        properties.entry("hyphenationExceptions").or_insert_with(|| serde_json::json!([]));
+    }
     let subject = output.unwrap_or(input);
     let rendered = pressjet_engine::run(operation, body.to_string().as_bytes(), &limits, None);
 

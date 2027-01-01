@@ -467,6 +467,44 @@ fn keep_line_whole(row: &Node, cut: &mut Cut) {
     if !row.continues_text {
         return;
     }
+    // The compiler represents whitespace-separated atomic inlines as a
+    // wrapping row. At a page cut, count their visual lines, not the
+    // individual boxes. Move complete lines to satisfy widows only when
+    // enough lines remain for orphans.
+    if row.style.chromium_pagination
+        && row.style.column_gap != Length::ZERO
+        && row.style.wrap == Wrap::Multiple
+        && let Some(first) =
+            plan.fates.iter().position(|f| matches!(f, Fate::MovesOn { rearmed: false }))
+        && plan.fates[..first].iter().all(|f| matches!(f, Fate::Stays))
+        && plan.fates[first..].iter().all(|f| matches!(f, Fate::MovesOn { rearmed: false }))
+        && row.children.iter().all(|item| {
+            !item.style.absolute && item.follows.is_none() && !starts_with_forced_break(item)
+        })
+    {
+        let widows = row.style.widows.map_or(DEFAULT_WIDOWS, usize::from);
+        let orphans = row.style.orphans.map_or(DEFAULT_ORPHANS, usize::from).max(1);
+        let mut start = row.children.len();
+        for _ in 0..widows {
+            if start == 0 {
+                break;
+            }
+            start = super::adjust::line_start(row, start - 1);
+        }
+        if start < first {
+            let mut before = start;
+            for _ in 0..orphans {
+                if before == 0 {
+                    return;
+                }
+                before = super::adjust::line_start(row, before - 1);
+            }
+            for fate in &mut plan.fates[start..first] {
+                *fate = Fate::MovesOn { rearmed: false };
+            }
+        }
+        return;
+    }
     let moved = (1..plan.fates.len()).find(|index| {
         let text = &row.children[*index];
         text.follows.is_some()

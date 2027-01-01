@@ -2,6 +2,7 @@
 
 from collections import Counter
 from itertools import product
+import math
 
 
 def html(body, css="", height=252, width=408, lang="en"):
@@ -421,3 +422,128 @@ def additional_cases():
     out = {f"{f}-{i:03}": x for i, (f, x) in enumerate(fractional_cases(), 1)}
     assert len(set(out.values())) == len(out) == 128
     return out
+
+
+def boundary_cases():
+    for count, face, adv, offset in product(
+        (4, 6), ("serif", "monospace"), (0, 0.75), (-0.125, -0.03125, 0.03125, 0.125)
+    ):
+        gap = {"serif": 3, "monospace": 1233 / 2048 * 12}[face] + adv
+        width = count * 39 + (count - 1) * gap + offset
+        tags = "  \n ".join(f"<span>K{i:02}</span>" for i in range(count * 2))
+        yield "rows", html(
+            "<header>Intro</header><article>" + tags + "</article><p>Done</p>",
+            f"header{{height:162.5pt}}article{{width:{width}pt;font:12pt/17pt {face};letter-spacing:{adv}pt}}span{{width:39pt;display:inline-block;vertical-align:top}}",
+        )
+    for loc, join, w, align in product(
+        ("", ' lang="en"'), ("auto", "manual"), (77, 109, 142, 184), ("left", "justify")
+    ):
+        yield "language", html(
+            f"<p{loc}>Internationalisation requires careful consideration of unfamiliar terminology.</p><div>Closing</div>",
+            f"p{{width:{w}pt;hyphens:{join};text-align:{align};font:11pt/15pt serif}}",
+        )
+    for direction, kind, gap, flow in product(
+        ("ltr", "rtl"), ("grid", "flex"), (1.25, 6.75), ("space-between", "center")
+    ):
+        yield "direction", html(
+            "<section><div>Alpha</div><div>Beta</div><div>Gamma</div></section><p>Done</p>",
+            f"section{{width:257.25pt;display:{kind};direction:{direction};gap:{gap}pt;justify-content:{flow};grid-template-columns:repeat(3,43pt)}}div{{width:43pt}}",
+        )
+    for rows, face, left in product(
+        (1, 2), ("Arial", "serif"), (43.25, 51.25, 59.25, 67.25)
+    ):
+        yield "memo", html(
+            f'<header>Notes</header><section>Start <textarea name="n" rows="{rows}" cols="9">Memo</textarea> End</section><p>Next</p>',
+            f"header{{height:{216-left}pt}}section{{font:12.5pt/1.8 {face}}}",
+        )
+
+
+def additional_boundaries():
+    out = {f"{f}-{i:03}": x for i, (f, x) in enumerate(boundary_cases(), 1)}
+    assert len(set(out.values())) == len(out) == 96
+    return out
+
+
+def stress_inputs():
+    # 48: compare explicitly tagged and inherited runs and author soft hyphens.
+    for (loc, copy), width, align, breaks in product(
+        (
+            (
+                "en-US",
+                "Unexpected internationalisation and extra&shy;ordinary responsibilities.",
+            ),
+            ("es", "Internacionalización extraordinariamente cuidadosa y responsable."),
+            (
+                "de",
+                "Außergewöhnliche Versicherungsbedingungen nachvollziehbar erklärt.",
+            ),
+            ("fr", "Considérations particulièrement importantes et internationales."),
+        ),
+        (86.25, 133.5, 170.75),
+        ("left", "justify"),
+        ("auto", "manual"),
+    ):
+        yield "local", html(
+            f'<p lang="{loc}">{copy}</p><div>Approved</div>',
+            f"p{{width:{width}pt;text-align:{align};font:11.25pt/14.5pt serif;hyphens:{breaks}}}",
+        )
+    # 48: subpixel line-fitting boundaries at noninteger em sizes.
+    for (face, em), size, tracking, offset in product(
+        (("Arial", 569), ("monospace", 1233), ("serif", 512)),
+        (10.25, 12.625),
+        (-0.125, 0.375),
+        (-0.0625, -0.01171875, 0.01171875, 0.0625),
+    ):
+        unit = 0.75 / 64
+        width = (
+            5 * 36
+            + 4
+            * math.ceil((math.floor(size / unit) * unit * em / 2048 + tracking) / unit)
+            * unit
+            + offset
+        )
+        boxes = " \n ".join(f"<b>C{i:02}</b>" for i in range(15))
+        yield "threshold", html(
+            f"<header>Lead</header><section>{boxes}</section><div>After</div>",
+            f"header{{height:151pt}}section{{font:{size}pt/17pt {face};width:{width}pt;letter-spacing:{tracking}pt}}b{{display:inline-block;width:36pt;font-weight:normal;vertical-align:top}}",
+        )
+    # 48: a control immediately after a kernable letter near the page break.
+    for prefix, row, face, left, va in product(
+        ("A", "V", "Pay"),
+        (1, 2),
+        ("Arial", "serif"),
+        (42.5, 56.125),
+        ("baseline", "middle"),
+    ):
+        yield "control", html(
+            f'<header>Review</header><div>{prefix} <textarea rows="{row}" cols="8" name="remark">Notes</textarea> OK</div><p>Finish</p>',
+            f"header{{height:{216-left}pt}}div{{font:12.25pt/1.35 {face}}}textarea{{vertical-align:{va}}}",
+        )
+    # 48: nested direction and spans, fractional and odd borders.
+    for direction, width, border, span, pad in product(
+        ("ltr", "rtl"), (158.25, 213.125, 269.625), (1, 2), (1, 2), (0.75, 2.125)
+    ):
+        rest = (
+            '<td colspan="2">Outstanding due</td>'
+            if span == 2
+            else "<td>Amount</td><td>Due</td>"
+        )
+        yield "bidi", html(
+            f'<table dir="{direction}"><tr><td>Key</td><td>Owner</td><td>Price</td></tr><tr><td>R01</td>{rest}</tr></table><p>End</p>',
+            f"table{{width:{width}pt;border-collapse:collapse;font:10.25pt/14pt Arial}}td{{border:{border}px solid #345;padding:{pad}pt}}",
+        )
+
+    # Intrinsic input widths and kerning of the adjacent space.
+    for kind, size in product(
+        ("text", "email", "url", "tel", "search"), ("", ' size="10"')
+    ):
+        yield "intrinsic", html(
+            f'<section>Label <input type="{kind}" name="ref"{size} value="Name"> After</section>',
+            "section{font:12pt/18pt serif}",
+        )
+
+
+def stress_cases():
+    a = {f"{name}-{i:03}": s for i, (name, s) in enumerate(stress_inputs(), 1)}
+    assert len(a) == len(set(a.values())) == 202
+    return a

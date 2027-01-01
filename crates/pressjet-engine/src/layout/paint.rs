@@ -797,6 +797,28 @@ fn paint_borders(surface: &mut Surface, node: &Node, bounds: Bounds) {
     let widths = node.frame.border;
 
     let style = &node.style;
+    // Shared column edges are painted on the CSS pixel grid. Snap
+    // endpoints independently so neighbouring cells share the seam.
+    let snap = |v: f32| (v / 0.75).round() * 0.75;
+    let bounds = if (node.clips_rows()
+        || (node.clips_line() && corner_radii(node, bounds) != [0.; 4]))
+        && style.align_self == Some(super::style::Align::Baseline)
+    {
+        Bounds {
+            x: snap(bounds.x + 0.75 / 64.),
+            y: if node.inline_middle.is_none() { snap(bounds.y) } else { bounds.y },
+            ..bounds
+        }
+    } else if style.pixel_metrics
+        && style.chromium_pagination
+        && node.shared_column.is_some()
+        && (widths[LEFT] > 0. || widths[RIGHT] > 0.)
+    {
+        let x = snap(bounds.x);
+        Bounds { x, width: snap(bounds.x + bounds.width) - x, ..bounds }
+    } else {
+        bounds
+    };
     let radii = corner_radii(node, bounds);
 
     surface.set_stroke(None);
@@ -1059,6 +1081,9 @@ fn paint_text(surface: &mut Surface, node: &Node, bounds: Bounds, tags: &mut Tag
             drawn.clear();
 
             let mut gap = 0.;
+            // For exact-size text, keep native advances inside each
+            // word and settle the PDF cursor at the expansion space.
+            let mut word_error = 0.;
             let mut add = |glyph: &super::text::Glyph| {
                 if glyph.discretionary && Some(glyph.start) != selected_hyphen {
                     return;
@@ -1144,9 +1169,11 @@ fn paint_text(surface: &mut Surface, node: &Node, bounds: Bounds, tags: &mut Tag
                 // A line break has no shape of its own; drawing it would show the missing-glyph box.
                 let id = if glyph.control { face.space_glyph() } else { u32::from(glyph.id) };
 
-                let residual = if span.pixel_metrics && span.letter_spacing != 0. && !glyph.control
-                {
+                let residual = if span.correct_pdf_advances() && !glyph.control {
                     face.pdf_advance_residual(glyph.id)
+                } else if line.space_stretch > 0. && span.layout_unit_advances() && !glyph.control {
+                    word_error += face.pdf_advance_residual(glyph.id);
+                    if glyph.whitespace { std::mem::take(&mut word_error) } else { 0. }
                 } else {
                     0.
                 };

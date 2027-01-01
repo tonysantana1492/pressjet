@@ -165,6 +165,11 @@ pub(crate) fn printed(mut field: Map<String, Value>) -> Value {
             json!(format!("{border} solid {}", rgb(&look["borderColor"]))),
         );
     }
+    if matches!(kind, "multiline" | "text")
+        && let Some(radius) = look.get("borderRadius")
+    {
+        style.insert("borderRadius".into(), radius.clone());
+    }
     let value = field.get("value").unwrap_or(&Value::Null);
     let mut text = value.as_str().unwrap_or_default().to_owned();
     if let Some(options) = field.get("options").and_then(Value::as_array) {

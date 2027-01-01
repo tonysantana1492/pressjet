@@ -40,9 +40,11 @@ All notable changes are listed here. The format follows
   page when a forced break occurs inside the flow.
 - Follow RTL direction for flex rows, grids and newspaper columns. Respect
   print clipping, translated field rectangles and select padding.
-- In Chromium pagination, use manual breaks for HTML that inherits the
-  document language, as in Linux headless Chrome without a dictionary.
-  Locally tagged text and smart pagination retain dictionary breaks. Preserve soft hyphens in the printed text layer.
+- Match dictionary-free Linux Chromium for inherited and local language tags.
+  Keep authored soft hyphens and support dictionary-enabled prints with
+  `render --dictionary-hyphens` or smart pagination.
+- Align inline gaps, monospace advances, justified runs, shared table edges
+  and baseline-aligned textarea widgets more closely with Chromium print.
 
 - PDF font descriptors now use the face's selected ascent and descent for
   text selection and reading order. HTML sizes automatic table cells in CSS
