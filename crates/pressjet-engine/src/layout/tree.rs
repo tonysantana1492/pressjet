@@ -2187,9 +2187,13 @@ impl<'a> Builder<'a> {
 
         style.inherit(parent_style);
 
-        // Accumulate vertical paragraph margins on the same layout grid
+        // Accumulate justified paragraph margins on the same layout grid
         // as line heights, before rounding a baseline to a device pixel.
-        if style.pixel_metrics && style.chromium_pagination && matches!(kind, "view" | "text") {
+        if style.pixel_metrics
+            && style.chromium_pagination
+            && kind == "text"
+            && style.text_align == Some(TextAlign::Justify)
+        {
             const UNIT: f32 = 0.75 / 64.;
             for side in [TOP, BOTTOM] {
                 if let Length::Points(value) = &mut style.margin[side] {
