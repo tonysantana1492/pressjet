@@ -1613,11 +1613,16 @@ fn box_style(computed: &Computed, root: f32, parent: Option<&Computed>) -> Map<S
         native.set("position", json!("absolute"));
     }
 
-    // A positioned box takes its place among its siblings' layers by its z-index.
-    if computed.get("position").is_some_and(|position| position != "static")
+    // A transform creates a stacking context even when it can be reduced
+    // to a translation. Sticky boxes remain positioned in print.
+    let positioned = computed.get("position").is_some_and(|position| position != "static");
+    let transformed = computed.get("transform").is_some_and(|value| value != "none");
+    if (positioned || transformed)
         && let Some(index) = computed.get("z-index").and_then(|value| value.parse::<i32>().ok())
     {
         native.set("zIndex", json!(index));
+    } else if transformed || computed.get("position") == Some("sticky") {
+        native.set("zIndex", json!(0));
     }
 
     for (css, key) in [("transform", "transform"), ("transform-origin", "transformOrigin")] {
@@ -4513,6 +4518,13 @@ impl<'a> Context<'a> {
                     align_in_line(piece, on_baselines);
                 }
                 self.indent_line(parent, opens, &mut pieces);
+                // A synthetic row around a lone positioned inline must paint in the
+                // same layer as its child. Never lift unrelated siblings with it.
+                if let [piece] = pieces.as_slice()
+                    && let Some(layer) = piece.pointer("/properties/style/zIndex")
+                {
+                    style.insert("zIndex".into(), layer.clone());
+                }
                 // On the bottom of the line, an inline-block's bottom margin hangs below the line
                 // instead of lifting the text beside it: the deepest one is kept under the line.
                 if !on_baselines && pieces.len() > 1 {
