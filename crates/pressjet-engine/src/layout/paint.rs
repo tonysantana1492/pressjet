@@ -1109,13 +1109,13 @@ fn paint_text(surface: &mut Surface, node: &Node, bounds: Bounds, tags: &mut Tag
             baseline = if shifted {
                 let line_top = origin_y + line.y;
                 top + ((line_top - top) / PIXEL + 0.001).floor() * PIXEL + line.ascent
-            } else if let Some((reference, offset)) = tags.middle_baseline
+            } else if let Some((reference, origin, offset)) = tags.middle_baseline
                 && (baseline - reference).abs() < 0.01
                 && !clip_rows
             {
                 let unit = PIXEL / 64.;
-                top + ((reference - offset - top) / PIXEL).round() * PIXEL
-                    + (offset / unit).round() * unit
+                let snapped = top + ((origin - top) / PIXEL).round() * PIXEL;
+                snapped + (offset / unit).round() * unit
             } else {
                 top + ((baseline - top) / PIXEL + 0.501).floor() * PIXEL
             };
@@ -1787,9 +1787,9 @@ pub struct Tags {
     /// The top of the content box of the page being painted, which whole-pixel baselines are
     /// counted from.
     content_top: f32,
-    // Offset below a middle-aligned control's snapped centre, for
-    // neighbouring text on the baseline defined by that control.
-    middle_baseline: Option<(f32, f32)>,
+    // Layout baseline, control origin and paint offset for neighbouring
+    // text on the baseline defined by a middle-aligned control.
+    middle_baseline: Option<(f32, f32, f32)>,
     content_edges: (f32, f32),
     print_edges: (f32, f32),
     cuts: bool,
@@ -2187,22 +2187,28 @@ fn paint_node(
                     if !child.clips_rows() && child.field.is_none() {
                         return None;
                     }
-                    // A one-line control participates in the normal inline
-                    // strut. A taller control can establish its own baseline.
-                    let line = child
-                        .style
-                        .line_height
-                        .and_then(|h| h.points(child.style.font_size.unwrap_or(10.)))?;
+                    // Even a single row can establish the baseline when the
+                    // control fills the line and exceeds the parent strut.
                     let strut = node
                         .style
                         .line_height
                         .and_then(|h| h.points(node.style.font_size.unwrap_or(10.)))
                         .unwrap_or(0.);
-                    if child.frame.height < 2. * line || child.frame.height <= strut {
+                    if child.frame.height < node.frame.height || child.frame.height <= strut {
                         return None;
                     }
                     let offset = child.frame.height * 0.5 + half;
-                    Some((bounds.y + child.frame.top + offset, offset))
+                    let reference = bounds.y + child.frame.top + offset;
+                    // The browser monospace face lacks a declared x-height.
+                    // Its painted x occupies a whole number of CSS pixels.
+                    let fonts = fonts();
+                    let family = node.style.font_family.map(|family| fonts.family_name(family));
+                    let painted = if family == Some("DejaVu Sans Mono") {
+                        child.frame.height * 0.5 + (half / 0.375).ceil() * 0.375
+                    } else {
+                        offset
+                    };
+                    Some((reference, bounds.y + child.frame.top, painted))
                 });
             }
             for child in children {

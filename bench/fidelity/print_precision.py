@@ -139,6 +139,11 @@ def compare(test, reference, pdf):
     return largest, marker, edge
 
 
+def text_order(pdf):
+    with pymupdf.open(stream=pdf, filetype="pdf") as doc:
+        return [page.get_text().split() for page in doc]
+
+
 def check_textarea_rows(test):
     # Exercise fractional control origins and non-integral line advances independently.
     for size, step, pad, before in product(
@@ -227,6 +232,8 @@ def exercise(test, pixel_page=None):
                     "html", data, expected_layout="error" if outside else "ok"
                 )
                 distance, marker, edge = compare(test, reference, pdf)
+                if family in ("position", "widget") and "transform:" in html:
+                    test.assertEqual(text_order(pdf), text_order(original))
                 # Keep the precise result in CI even for sub-point drift.
                 print("print-edge", name, mode, len(reference), distance, marker)
                 # Bound the baseline and track regressions independently
@@ -267,7 +274,7 @@ def exercise(test, pixel_page=None):
                     "multicol": 0.025,
                     "edgearea": 0.5,
                     "subpixel": 0.025,
-                    "mixedarea": 1.5,
+                    "mixedarea": 0.04,
                     "breaks": 0.125,
                     "ledger": 0.25,
                 }.get(family)
