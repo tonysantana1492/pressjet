@@ -504,6 +504,7 @@ struct Placed<'a> {
     id: u32,
     field: &'a Field,
     inline_area: bool,
+    white_canvas: bool,
     x: f32,
     top: f32,
     size: BoxSize,
@@ -534,6 +535,13 @@ fn placed<'a>(
         output.push(Placed {
             id: node.id,
             field,
+            white_canvas: node.style.chromium_pagination
+                && matches!(field.kind, Kind::Text { multiline: true, .. })
+                && node.style.background.is_some_and(|color| {
+                    [color.red, color.green, color.blue] == [255; 3] && color.alpha == 1.
+                })
+                && node.style.opacity.unwrap_or(1.) == 1.
+                && node.style.extras.as_deref().is_none_or(|e| e.background_image.is_none()),
             inline_area: inline_area
                 || (node.style.chromium_pagination
                     && node.style.align_self == Some(super::style::Align::Baseline)
@@ -646,13 +654,14 @@ pub(super) fn add_widgets(
             return Err("PDF/UA field tabIndex must follow the document reading order".into());
         }
         let mut annotations = annotations(document, id)?;
-        for Placed { id: node, field, inline_area, x, top, size } in widgets {
+        for Placed { id: node, field, inline_area, white_canvas, x, top, size } in widgets {
             let phase = top.rem_euclid(0.75);
             // On a shrunk page, the widget is where its box is drawn, at the same scale.
             let (mut x, mut top) = page.map(x, top);
             let mut size =
                 BoxSize { width: size.width * page.scale, height: size.height * page.scale };
             let mut look_style = field.appearance.scaled(page.scale);
+            look_style.white_canvas = white_canvas && look_style.radius == 0.;
             if page.scale == 1.
                 && page.node.style.chromium_pagination
                 && look_style.font == FieldFont::PrintMono
