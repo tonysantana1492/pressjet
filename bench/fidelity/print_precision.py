@@ -398,6 +398,10 @@ def exercise(test, pixel_page=None):
                     # Explicit line heights and unbreakable block padding
                     # must not accumulate a pixel of drift on long pages.
                     limit = 0.055
+                if family == "paragraphs":
+                    # Bold inline runs must not shift the value that follows.
+                    test.assertLessEqual(edge, 0.04, marker)
+                    limit = 0.025
                 if limit is not None:
                     test.assertLessEqual(distance, limit, marker)
                 if family in ("wrap", "fit", "coupons") or (
