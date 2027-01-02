@@ -866,8 +866,7 @@ fn paint_borders(surface: &mut Surface, node: &Node, bounds: Bounds, content_top
         let width = snap(bounds.x + bounds.width) - x;
         let height = snap(bounds.y + bounds.height) - y;
         Bounds { x, y, width, height }
-    } else if (node.clips_rows()
-        || (node.clips_line() && corner_radii(node, bounds) != [0.; 4]))
+    } else if (node.clips_rows() || (node.clips_line() && corner_radii(node, bounds) != [0.; 4]))
         && style.align_self == Some(super::style::Align::Baseline)
     {
         Bounds { x: snap(bounds.x + 0.75 / 64.), y: snap(bounds.y), ..bounds }
