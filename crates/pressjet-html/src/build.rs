@@ -5700,11 +5700,13 @@ impl<'a> Context<'a> {
             if let Some(case @ ("uppercase" | "lowercase")) = computed.get("text-transform") {
                 look["textTransform"] = json!(case);
             }
-            if computed
-                .get("color")
-                .is_some_and(|v| csscolorparser::parse(v).is_ok_and(|c| c.a == 0.))
-            {
-                look["transparentText"] = json!(true);
+            if let Some(ink) = computed.get("color").and_then(|v| csscolorparser::parse(v).ok()) {
+                if ink.a == 0. {
+                    look["transparentText"] = json!(true);
+                } else if area && !self.static_forms && [ink.r, ink.g, ink.b] != [0.; 3] {
+                    let channel = |v: f32| (f64::from(v.clamp(0., 1.)) * 1000.).round() / 1000.;
+                    look["textColor"] = json!([channel(ink.r), channel(ink.g), channel(ink.b)]);
+                }
             }
             if let Some(tracking) = style
                 .get("letterSpacing")

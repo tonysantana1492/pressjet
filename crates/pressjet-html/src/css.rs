@@ -57,7 +57,7 @@ legend { padding-left: 2px; padding-right: 2px }
 input, textarea, select, button { letter-spacing: normal; word-spacing: normal; line-height: normal;
   text-transform: none; text-indent: 0; text-align: start }
 button { text-align: center }
-textarea { font-family: monospace; font-size: 13.3333px; white-space: pre-wrap; overflow-wrap: break-word }
+textarea { color: #000000; font-family: monospace; font-size: 13.3333px; white-space: pre-wrap; overflow-wrap: break-word }
 input[type=checkbox] { margin: 3px 3px 3px 4px }
 input[type=radio] { margin: 3px 3px 0 5px }
 center { text-align: center }

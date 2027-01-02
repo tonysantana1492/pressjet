@@ -1,6 +1,8 @@
 """Measure page membership and word origins, including changes below the CI margins."""
 
 import json
+import subprocess
+import unicodedata
 from itertools import product
 from collections import Counter, defaultdict
 from pathlib import Path
@@ -173,6 +175,43 @@ def check_serif_fields(test):
             test.assertAlmostEqual(*positions, delta=0.01)
 
 
+def poppler_words(pdf, layout):
+    options = ["-layout"] if layout else []
+    data = subprocess.check_output(
+        ["pdftotext", *options, "-", "-"], input=pdf, timeout=15
+    )
+    return unicodedata.normalize("NFKC", data.decode("utf-8")).split()
+
+
+def check_textarea_ink(test):
+    # Default text uses the control foreground. Author declarations can opt
+    # into the parent's foreground or request a different color.
+    for rule in ("", "color:inherit", "color:#098234"):
+        html = (
+            '<!doctype html><style>body{color:#ab1234}'
+            f'textarea{{{rule}}}</style><textarea name="t">Ink</textarea>'
+        )
+        test.page.set_content(html)
+        original = test.page.pdf(print_background=True, prefer_css_page_size=True)
+        request = dict(version=1, html=html, forms="static", pagination="chromium")
+        pdf = test.post("html", json.dumps(request).encode())
+
+        def ink(data):
+            with pymupdf.open(stream=data, filetype="pdf") as doc:
+                return [
+                    tuple(round(c * 255) for c in span["color"])
+                    for span in doc[0].get_texttrace()
+                    if span["chars"]
+                ]
+
+        expected = ink(original)
+        test.assertTrue(expected)
+        test.assertEqual(ink(pdf), expected, rule)
+        request["forms"] = "fillable"
+        editable = test.post("html", json.dumps(request).encode())
+        test.assertEqual(ink(editable), expected, rule)
+
+
 def check_textarea_rows(test):
     # Exercise fractional control origins and non-integral line advances independently.
     for size, step, pad, before in product(
@@ -199,6 +238,7 @@ def check_textarea_rows(test):
 
 
 def exercise(test, pixel_page=None):
+    check_textarea_ink(test)
     check_textarea_rows(test)
     check_serif_fields(test)
     short = short_cases()
@@ -269,6 +309,16 @@ def exercise(test, pixel_page=None):
                     # Check spatial extraction and retain the raw order result too.
                     test.assertEqual(text_order(pdf, spatial=True), text_order(original, spatial=True))
                     print("print-order", name, text_order(pdf) == text_order(original))
+                    with pymupdf.open(stream=pdf, filetype="pdf") as document:
+                        has_fields = any(any(page.widgets()) for page in document)
+                    if has_fields:
+                        for layout in (False, True):
+                            test.assertEqual(
+                                poppler_words(pdf, layout),
+                                poppler_words(original, layout),
+                                (name, layout),
+                            )
+                        print("print-poppler", name, "ok")
                 print("print-bounds", name, mode, edge)
                 test.assertLessEqual(edge, 0.08, (name, mode, marker))
                 if family == "dictionary" and mode == "static":
