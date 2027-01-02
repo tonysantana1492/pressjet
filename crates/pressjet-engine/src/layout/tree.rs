@@ -2791,9 +2791,11 @@ impl<'a> Builder<'a> {
                     node.children.push_back(child);
                 }
                 self.in_columns = outer_columns;
-                // Mark cell text before pagination copies the header. Keep the
-                // column measurements and all line breaks at layout precision.
+                // With an explicit line height, paint precision is independent of
+                // line spacing. Keep normal leading tied to the measured font so
+                // PDF readers group adjacent rows consistently.
                 if node.style.chromium_pagination
+                    && node.style.line_height.is_some()
                     && node.auto_table.is_some()
                     && node.children.front().is_some_and(Node::is_fixed)
                 {
