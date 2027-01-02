@@ -854,8 +854,19 @@ fn paint_borders(surface: &mut Surface, node: &Node, bounds: Bounds, content_top
     // Shared column edges are painted on the CSS pixel grid. Snap
     // endpoints independently so neighbouring cells share the seam.
     let snap = |v: f32| (v / 0.75).round() * 0.75;
-    let bounds = if (node.clips_rows()
-        || (node.clips_line() && corner_radii(node, bounds) != [0.; 4]))
+    let bounds = if node.clips_rows()
+        && style.pixel_metrics
+        && corner_radii(node, bounds) == [0.; 4]
+        && bounds.width > widths[LEFT] + widths[RIGHT] + 0.75
+        && bounds.height > widths[TOP] + widths[BOTTOM] + 0.75
+    {
+        // Snap the far edges independently. Text still wraps at the CSS layout width.
+        let x = snap(bounds.x + 0.75 / 64.);
+        let y = snap(bounds.y);
+        let width = snap(bounds.x + bounds.width) - x;
+        let height = snap(bounds.y + bounds.height) - y;
+        Bounds { x, y, width, height }
+    } else if (node.clips_rows() || (node.clips_line() && corner_radii(node, bounds) != [0.; 4]))
         && style.align_self == Some(super::style::Align::Baseline)
     {
         Bounds { x: snap(bounds.x + 0.75 / 64.), y: snap(bounds.y), ..bounds }
@@ -882,12 +893,8 @@ fn paint_borders(surface: &mut Surface, node: &Node, bounds: Bounds, content_top
 
     // Square corners: each side is its own trapezoid, mitred where it meets a neighbouring border,
     // so nothing is clipped and a side without a border paints nothing at all.
-    // A solid flex outline is one stroke in the browser's print PDF.
-    // Four independent fills can leave antialiased seams at its corners.
-    let flex_outline = radii == [0.; 4]
-        && style.is_row()
-        && node.role.is_none()
-        && node.kind == Kind::View
+    // The browser uses a single stroke for solid flex and textarea outlines.
+    let uniform = radii == [0.; 4]
         && style.pixel_metrics
         && style.chromium_pagination
         && widths[TOP] > 0.
@@ -896,7 +903,18 @@ fn paint_borders(surface: &mut Surface, node: &Node, bounds: Bounds, content_top
         && style.border_color == [style.border_color[TOP]; 4]
         && bounds.width > widths[TOP]
         && bounds.height > widths[TOP];
-    if radii == [0.0; 4] && !flex_outline {
+    // An editable textarea draws this stroke in the widget appearance. Painting
+    // another copy behind it darkens the edges and exposes the unsnapped box.
+    if uniform
+        && let Some(field) = &node.field
+        && field.paints_area_border(widths[TOP], style.border_color[TOP])
+    {
+        return;
+    }
+    let single_outline = uniform
+        && (node.clips_rows()
+            || (style.is_row() && node.role.is_none() && node.kind == Kind::View));
+    if radii == [0.0; 4] && !single_outline {
         paint_square_borders(surface, node, bounds, widths);
 
         return;
@@ -917,10 +935,10 @@ fn paint_borders(surface: &mut Surface, node: &Node, bounds: Bounds, content_top
         // widget appearance. Two filled contours rasterize differently.
         let width = widths[TOP];
         let half = width / 2.;
-        if (flex_outline || node.clips_rows() || node.clips_line())
+        if (single_outline || node.clips_rows() || node.clips_line())
             && width > 0.
             && widths == [width; 4]
-            && (flex_outline || radii.iter().all(|r| *r >= half))
+            && (single_outline || radii.iter().all(|r| *r >= half))
             && bounds.width > width
             && bounds.height > width
             && let Some(path) = rounded_path(
