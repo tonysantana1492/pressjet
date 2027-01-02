@@ -989,7 +989,11 @@ impl<'a> Pass<'a> {
             let min_content = self.min_content;
             let measures = self.measures;
             let tracks = table.as_deref().and_then(|columns| {
-                super::table_auto::print_tracks(node, columns, stated.as_deref().unwrap_or_default())
+                super::table_auto::print_tracks(
+                    node,
+                    columns,
+                    stated.as_deref().unwrap_or_default(),
+                )
             });
             let grid = node.style.display == Flow::Grid;
             if grid || is_row(&node.style) {
@@ -1040,7 +1044,8 @@ impl<'a> Pass<'a> {
                                 && !min_content
                                 && let Some(tracks) = &tracks
                                 && let Some(first) = cell.shared_column.map(usize::from)
-                                && let Some(span) = tracks.get(first..first + usize::from(cell.span))
+                                && let Some(span) =
+                                    tracks.get(first..first + usize::from(cell.span))
                             {
                                 style.flex_basis = length(span.iter().sum::<f32>());
                                 style.flex_grow = 0.;
