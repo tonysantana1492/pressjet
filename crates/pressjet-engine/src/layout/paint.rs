@@ -1015,6 +1015,49 @@ fn paint_borders(surface: &mut Surface, node: &Node, bounds: Bounds, content_top
     }
 }
 
+/// The two diagonal ridges on a resizable textarea are decoration, not text.
+fn paint_grip(surface: &mut Surface, node: &Node, bounds: Bounds, marking: bool) {
+    let [top, right, bottom, left] = node.frame.border;
+    if bounds.width - left - right < 9. || bounds.height - top - bottom < 9. {
+        return;
+    }
+    let snap = |v: f32| (v / 0.75).round() * 0.75;
+    let (x, direction) = if node.style.paragraph_rtl == Some(true) {
+        (snap(bounds.x + left) + 1.5, -1.)
+    } else {
+        (snap(bounds.x + bounds.width - right + 0.75 / 64.) - 1.5, 1.)
+    };
+    let y = snap(bounds.y + bounds.height - bottom) - 1.5;
+    if marking {
+        surface.start_tagged(ContentTag::Artifact(Artifact::with_kind(ArtifactType::Layout)));
+    }
+    surface.set_fill(None);
+    for (shade, offset) in [(0, 0.), (255, 0.75)] {
+        let mut builder = PathBuilder::new();
+        for length in [5.25, 2.25] {
+            let side = length - offset;
+            builder.move_to(x, y - side);
+            builder.line_to(x - direction * side, y);
+        }
+        if let Some(path) = builder.finish() {
+            surface.set_stroke(Some(Stroke {
+                paint: rgb::Color::new(shade, shade, shade).into(),
+                width: 0.75,
+                miter_limit: 10.,
+                line_cap: LineCap::Butt,
+                line_join: LineJoin::Miter,
+                opacity: NormalizedF32::new(0.6).unwrap_or(NormalizedF32::ONE),
+                dash: None,
+            }));
+            surface.draw_path(&path);
+        }
+    }
+    surface.set_stroke(None);
+    if marking {
+        surface.end_tagged();
+    }
+}
+
 fn paint_text(surface: &mut Surface, node: &Node, bounds: Bounds, tags: &mut Tags, marking: bool) {
     let Some(text) = node.text.as_ref() else { return };
 
@@ -2253,6 +2296,9 @@ fn paint_node(
         }
     }
 
+    if node.resize_grip {
+        paint_grip(surface, node, bounds, marking);
+    }
     if transform.is_some() {
         surface.pop();
     }
