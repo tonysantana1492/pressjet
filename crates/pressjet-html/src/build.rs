@@ -5817,6 +5817,16 @@ impl<'a> Context<'a> {
             let baseline = inset + above - (height - line) / 2.;
             look["baseline"] = json!(baseline.clamp(0., line));
         }
+        // A native textarea retains its white canvas behind an authored solid
+        // border unless the author supplied a background (including transparent).
+        if area
+            && computed.get("border-top-style") == Some("solid")
+            && computed.get("background-color").is_none()
+            && computed.get("background-image").is_none()
+            && computed.get("appearance") != Some("none")
+        {
+            style.entry("backgroundColor").or_insert(json!("#ffffff"));
+        }
         if area && !computed.get("resize").is_some_and(|v| v.eq_ignore_ascii_case("none")) {
             properties.insert("resizeGrip".into(), json!(true));
         }

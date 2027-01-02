@@ -462,6 +462,7 @@ def exercise(test, pixel_page=None):
                     actual = textarea_border(pdf)
                     pixels = differing_pixels(test, original, pdf)
                     print("print-area", name, mode, expected, actual, pixels)
+                    test.assertLessEqual(pixels, 64, marker)
                     for a, b in zip(expected, actual, strict=True):
                         test.assertEqual(a, b, marker)
                 if family == "widget" and "font:14pt serif" in html:

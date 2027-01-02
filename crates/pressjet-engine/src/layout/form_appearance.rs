@@ -126,6 +126,7 @@ pub(super) struct Appearance {
     padding_top: f32,
     /// Offset of an unscaled browser textarea within the page's CSS pixel grid.
     pub(super) pixel_phase: Option<f32>,
+    pub(super) white_canvas: bool,
     /// Width for wrapping before a square textarea's right edge was snapped.
     pub(super) layout_width: Option<f32>,
     padding_right: Option<f32>,
@@ -259,6 +260,7 @@ impl Appearance {
                 .then(|| number("paddingLeft", 0.0, 50.0, 3.0))
                 .transpose()?,
             pixel_phase: None,
+            white_canvas: false,
             layout_width: None,
             padding_top: number("paddingTop", 0.0, 50.0, 2.0)?,
             padding_right: properties
@@ -325,6 +327,7 @@ impl Appearance {
             && self.padding_left.is_none()
             && self.padding_top == 2.0
             && self.padding_right.is_none()
+            && !self.white_canvas
             && !self.wrap_text
             && self.tracking == 0.
             && self.date_gap == 0.
@@ -340,6 +343,9 @@ impl Appearance {
         }
         if let Some(padding) = self.padding_left {
             layout.set("PaddingLeft", padding);
+        }
+        if self.white_canvas {
+            layout.set("WhiteCanvas", true);
         }
         if let Some(phase) = self.pixel_phase {
             layout.set("PixelPhase", phase);
@@ -462,6 +468,25 @@ pub(super) fn appearance(
             (style.radius - inset).max(0.0),
         ));
         operations.push(Operation::new("S", vec![]));
+    }
+    // The page already carries the canvas and resize grip. Repaint just the
+    // inside edge of the stroke so the transparent widget leaves the grip visible.
+    let edge = style.border_width;
+    if style.white_canvas && fill.is_none() && edge > 0. && width.min(height) > 2. * edge {
+        let w = width - 2. * edge;
+        let h = height - 2. * edge;
+        let inner = || Operation::new("re", vec![edge.into(), edge.into(), w.into(), h.into()]);
+        operations.extend([
+            Operation::new("q", vec![]),
+            inner(),
+            Operation::new("W", vec![]),
+            Operation::new("n", vec![]),
+            Operation::new("RG", color([1.; 3])),
+            Operation::new("w", vec![edge.min(1.5).into()]),
+            inner(),
+            Operation::new("S", vec![]),
+            Operation::new("Q", vec![]),
+        ]);
     }
     operations.push(Operation::new("BMC", vec![name("Tx")]));
     // Keep an unstyled placeholder as one text-show operation. It is
@@ -1311,6 +1336,10 @@ pub(crate) fn refresh_appearance(
         line,
         padding_left: measure(b"PaddingLeft")?,
         pixel_phase: measure(b"PixelPhase")?.filter(|v| *v < 0.75),
+        white_canvas: layout
+            .and_then(|d| d.get(b"WhiteCanvas").ok())
+            .and_then(|v| v.as_bool().ok())
+            .unwrap_or(false),
         layout_width: layout
             .and_then(|layout| layout.get(b"LayoutWidth").ok())
             .and_then(|value| value.as_float().ok())

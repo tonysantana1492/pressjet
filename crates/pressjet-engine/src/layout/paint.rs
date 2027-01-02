@@ -964,6 +964,26 @@ fn paint_borders(surface: &mut Surface, node: &Node, bounds: Bounds, content_top
             }));
             surface.draw_path(&path);
             surface.set_stroke(None);
+            // Blink paints the scrolling textarea canvas inside a rectangular
+            // clip after the border. Cover the stroke's inner antialiasing only.
+            if node.clips_rows()
+                && single_outline
+                && bounds.width > 2. * width
+                && bounds.height > 2. * width
+                && style.background.is_some_and(|color| paint_opacity(color, node) == 1.)
+            {
+                let inner = Bounds {
+                    x: bounds.x + width,
+                    y: bounds.y + width,
+                    width: bounds.width - 2. * width,
+                    height: bounds.height - 2. * width,
+                };
+                if let Some(clip) = rounded_path(inner, [0.; 4]) {
+                    surface.push_clip_path(&clip, &FillRule::NonZero);
+                    paint_background(surface, node, bounds);
+                    surface.pop();
+                }
+            }
             return;
         }
         let mut ring_fill = fill(color, paint_opacity(color, node));
