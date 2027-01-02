@@ -458,7 +458,7 @@ fn span(text: String, properties: &Properties) -> Span {
         hyphenation: None,
         features: None,
         pixel_metrics: false,
-        print_hyphens: false,
+        print_advances: false,
     }
 }
 

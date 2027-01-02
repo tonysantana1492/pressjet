@@ -162,10 +162,10 @@
       "tree": "c653239a89e64e369b8c248c2fe1c69bd6c8734103c046c656b0e8516c251bed"
     },
     "floats": {
-      "baseline": "33c5b738d578fcc52d721287d0044ecf5e4c38b5",
-      "pdf": "352c95cdf5ee7318bedfe039e5e68189c7df1b9035859980f8f52687efa73f67",
-      "baseline_pdf": "352c95cdf5ee7318bedfe039e5e68189c7df1b9035859980f8f52687efa73f67",
-      "reason": "Use the selected OpenType ascent/descent for PDF text bounds. Identical page rasters at 144 dpi.",
+      "baseline": "955b03bb22897d09e9e7328d9e5264bdcc4af80f",
+      "pdf": "4f73cf0d75acb51974e310dcdbdafc4f4fca1e28ee28a84cf7d8213fef26473c",
+      "baseline_pdf": "4f73cf0d75acb51974e310dcdbdafc4f4fca1e28ee28a84cf7d8213fef26473c",
+      "reason": "Use layout units for justified paragraphs next to floats. Same text. Chromium maximum word error falls from 0.751 to 0.288 pt and tolerant raster difference from 1.2312% to 0.9902%.",
       "tree": "3e4df8a0cf0ca3d2d9bf1f000f53ef669012c7d3747a6dd390a374d75aeb4cd2"
     },
     "margin-boxes": {
@@ -183,10 +183,10 @@
       "tree": "6871d687a3e43b5e947bd9c207ab4e0066b684fd17515a7c4fad38bd09d06ee8"
     },
     "justify-hyphenate": {
-      "baseline": "33c5b738d578fcc52d721287d0044ecf5e4c38b5",
-      "pdf": "fcae9e0e721e4b9d9187bdd1146dd51fbeb20a39d14500365b3ba58d0ec08b7b",
-      "baseline_pdf": "fcae9e0e721e4b9d9187bdd1146dd51fbeb20a39d14500365b3ba58d0ec08b7b",
-      "reason": "Map selected automatic breaks to U+2010, apply US TeX exceptions and correct font bounds. Exact plain text and lower raster difference against Chromium.",
+      "baseline": "955b03bb22897d09e9e7328d9e5264bdcc4af80f",
+      "pdf": "df4d5bf28affaf351cf3b4824dcf89719eb1c66d9f19a40e88b1fc1fa2fea364",
+      "baseline_pdf": "df4d5bf28affaf351cf3b4824dcf89719eb1c66d9f19a40e88b1fc1fa2fea364",
+      "reason": "Snap justified block margins to CSS layout units and align serif advances. Restores the centred line to Chromium's baseline in both dictionary modes and reduces the maximum word error without changing extracted text.",
       "tree": "85f307e3015f32b9a8c8672d5217448a75e7e0b051c6264685b6a2b7e77611b1"
     },
     "rtl-arabic-hebrew": {

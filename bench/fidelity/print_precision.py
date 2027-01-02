@@ -270,6 +270,7 @@ def exercise(test, pixel_page=None):
                     test.assertEqual(text_order(pdf, spatial=True), text_order(original, spatial=True))
                     print("print-order", name, text_order(pdf) == text_order(original))
                 print("print-bounds", name, mode, edge)
+                test.assertLessEqual(edge, 0.08, (name, mode, marker))
                 if family == "dictionary" and mode == "static":
                     # Compare line origins, including any accumulated vertical drift.
                     for (_, expected), (_, actual) in zip(reference, words(pdf), strict=True):
@@ -297,7 +298,7 @@ def exercise(test, pixel_page=None):
                     "bidi": 0.06,
                     "threshold": 0.525,
                     "control": 0.02,
-                    "dictionary": 0.755,
+                    "dictionary": 0.08,
                     "language": 0.125,
                     "rows": 0.4,
                     "memo": 0.3,
