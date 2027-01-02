@@ -1536,11 +1536,8 @@ fn paint_text(surface: &mut Surface, node: &Node, bounds: Bounds, tags: &mut Tag
 
             // Chromium serializes the print font size in hundredths of a CSS
             // pixel. Round only the painted face, never the layout or baseline.
-            let paint_size = if precise_size {
-                (span.size / 0.75 * 100.).floor() * 0.0075
-            } else {
-                span.size
-            };
+            let paint_size =
+                if precise_size { (span.size / 0.75 * 100.).floor() * 0.0075 } else { span.size };
             surface.draw_glyphs(
                 Point::from_xy(run_start, baseline),
                 &drawn,
