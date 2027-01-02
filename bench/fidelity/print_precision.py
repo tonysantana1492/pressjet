@@ -421,7 +421,7 @@ def exercise(test, pixel_page=None):
                     "direction": 0.05,
                     "colspan": 0.125,
                     "strut": 0.375,
-                    "cliparea": 0.08,
+                    "cliparea": 0.025,
                     "spacing": 0.5,
                     "inline": 0.5,
                     "fit": 0.5,
@@ -457,7 +457,7 @@ def exercise(test, pixel_page=None):
                     # Includes the password placeholder and segmented date controls.
                     limit = 0.25 if limit is None else min(0.25, limit)
                 if family == "cliparea":
-                    test.assertLessEqual(edge, 0.08)
+                    test.assertLessEqual(edge, 0.025, marker)
                     expected = textarea_border(original)
                     actual = textarea_border(pdf)
                     pixels = differing_pixels(test, original, pdf)

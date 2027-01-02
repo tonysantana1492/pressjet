@@ -1243,6 +1243,11 @@ fn paint_text(surface: &mut Surface, node: &Node, bounds: Bounds, tags: &mut Tag
             let baseline = baseline - span.baseline_offset(&face, line);
             let mono = (clip_line || clip_rows)
                 && matches!(fonts.family_name(face.family), "Courier" | "DejaVu Sans Mono");
+            let precise_size = (node.repeating_table_text
+                || (clip_rows && mono && corner_radii(node, bounds) == [0.; 4]))
+                && span.pixel_metrics
+                && !span.layout_unit_advances()
+                && span.size >= 0.75 / 64.;
             let mut run_start = pen;
             // At a weight change Blink starts a new fragment on the next layout
             // unit. Keep the exact pen so rounding cannot accumulate along a line.
@@ -1380,12 +1385,7 @@ fn paint_text(surface: &mut Surface, node: &Node, bounds: Bounds, tags: &mut Tag
                 // A line break has no shape of its own; drawing it would show the missing-glyph box.
                 let id = if glyph.control { face.space_glyph() } else { u32::from(glyph.id) };
 
-                let residual = if node.repeating_table_text
-                    && span.pixel_metrics
-                    && !span.layout_unit_advances()
-                    && !glyph.control
-                    && span.size >= 0.75 / 64.
-                {
+                let residual = if precise_size && !glyph.control {
                     // Match the layout-unit advance at the serialized font size.
                     let size = (span.size / 0.75 * 100.).floor() * 0.0075;
                     let layout = (span.size / 0.75 * 64.).floor() * (0.75 / 64.);
@@ -1536,13 +1536,8 @@ fn paint_text(surface: &mut Surface, node: &Node, bounds: Bounds, tags: &mut Tag
 
             // Chromium serializes the print font size in hundredths of a CSS
             // pixel. Round only the painted face, never the layout or baseline.
-            let mut paint_size = span.size;
-            if node.repeating_table_text && span.pixel_metrics && !span.layout_unit_advances() {
-                let hundredths = (span.size / 0.75 * 100.).floor();
-                if hundredths > 0. {
-                    paint_size = hundredths * 0.0075;
-                }
-            }
+            let paint_size =
+                if precise_size { (span.size / 0.75 * 100.).floor() * 0.0075 } else { span.size };
             surface.draw_glyphs(
                 Point::from_xy(run_start, baseline),
                 &drawn,
