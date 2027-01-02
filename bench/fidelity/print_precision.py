@@ -302,6 +302,21 @@ def textarea_border(pdf):
         return tuple(v / 4 for v in (min(xs), min(ys), max(xs) + 1, max(ys) + 1))
 
 
+def check_repeat(test, data, pdf, outside, name, mode):
+    """Ensure a second print preserves word boxes and every pixel at 108 dpi."""
+    repeated = test.post("html", data, expected_layout="error" if outside else "ok")
+    test.assertEqual(words(pdf), words(repeated), (name, mode))
+    # Compare one page at a time. PDF identifiers and stream compression may vary.
+    pages = 0
+    for pages, (before, after) in enumerate(
+        zip(raster(pdf), raster(repeated), strict=True), 1
+    ):
+        test.assertEqual(before[0], after[0], (name, mode, pages))
+        # Avoid constructing a multi-megabyte unittest diff on a changed page.
+        test.assertTrue(before[1] == after[1], (name, mode, pages, "changed pixels"))
+    return pages
+
+
 def exercise(test, pixel_page=None):
     check_resize_grip(test, pixel_page or test.page)
     check_textarea_ink(test)
@@ -327,6 +342,8 @@ def exercise(test, pixel_page=None):
     cases["dictionary-linux"] = (
         Path(__file__).parent / "fixtures/html/justify-hyphenate.html"
     ).read_text(encoding="utf-8")
+    repeated_pages = 0
+    repeated_prints = 0
     for name, html in cases.items():
         family = name.split("-")[0]
         test.page.set_content(html)
@@ -368,6 +385,8 @@ def exercise(test, pixel_page=None):
                     "html", data, expected_layout="error" if outside else "ok"
                 )
                 distance, marker, edge = compare(test, reference, pdf)
+                repeated_pages += check_repeat(test, data, pdf, outside, name, mode)
+                repeated_prints += 1
                 if family in ("position", "widget") and "transform:" in html:
                     test.assertEqual(text_order(pdf), text_order(original))
                 if mode == "fillable" and ("<input" in html or "<textarea" in html or "<select" in html):
@@ -462,7 +481,7 @@ def exercise(test, pixel_page=None):
                     actual = textarea_border(pdf)
                     pixels = differing_pixels(test, original, pdf)
                     print("print-area", name, mode, expected, actual, pixels)
-                    test.assertLessEqual(pixels, 64, marker)
+                    test.assertEqual(pixels, 0, marker)
                     for a, b in zip(expected, actual, strict=True):
                         test.assertEqual(a, b, marker)
                 if family == "widget" and "font:14pt serif" in html:
@@ -593,3 +612,5 @@ def exercise(test, pixel_page=None):
                     ).encode()
                     smart_pdf = test.post("html", smart)
                     test.assertEqual(len(words(smart_pdf)), len(reference))
+    test.assertEqual(repeated_prints, len(cases) * 2)
+    print("print-repeat", repeated_prints, repeated_pages)
