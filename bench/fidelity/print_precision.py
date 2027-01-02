@@ -207,6 +207,9 @@ def check_textarea_ink(test):
         expected = ink(original)
         test.assertTrue(expected)
         test.assertEqual(ink(pdf), expected, rule)
+        request["forms"] = "fillable"
+        editable = test.post("html", json.dumps(request).encode())
+        test.assertEqual(ink(editable), expected, rule)
 
 
 def check_textarea_rows(test):
