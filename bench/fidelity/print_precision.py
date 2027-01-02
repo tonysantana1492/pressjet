@@ -272,6 +272,16 @@ def check_textarea_rows(test):
                 test.assertAlmostEqual(fixed, editable, delta=0.01)
 
 
+def repeated_rules(page):
+    """Find the heights of horizontal rules painted twice at fragment joins."""
+    rules = Counter(
+        tuple(round(v, 2) for v in path["rect"])
+        for path in page.get_drawings()
+        if path["rect"].width > 10 and 0 < path["rect"].height < 4
+    )
+    return {rect[1] for rect, count in rules.items() if count == 2}
+
+
 def exercise(test, pixel_page=None):
     check_resize_grip(test, pixel_page or test.page)
     check_textarea_ink(test)
@@ -497,6 +507,11 @@ def exercise(test, pixel_page=None):
                     with pymupdf.open(stream=pdf, filetype="pdf") as printed:
                         with pymupdf.open(stream=original, filetype="pdf") as chrome:
                             for index in (0, 1):
+                                test.assertEqual(
+                                    repeated_rules(printed[index]),
+                                    repeated_rules(chrome[index]),
+                                    (marker, index),
+                                )
                                 sizes = [
                                     {
                                         round(s["size"], 4)

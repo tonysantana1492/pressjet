@@ -2251,6 +2251,29 @@ fn stretches_cells(node: &Node) -> bool {
     node.style.is_row() && node.style.align_items == Align::Stretch
 }
 
+/// At the join between a repeated table section and the body, Chromium paints the
+/// collapsed rule from both fragments. Keep this paint-only detail off unbroken rows.
+fn repeat_rule(rows: &mut VecDeque<Node>, at: usize) {
+    use super::tree::Role;
+    if at == 0 || at >= rows.len() {
+        return;
+    }
+    let next = &rows[at];
+    if next.role != Some(Role::Row)
+        || next.children.is_empty()
+        || !next.children.iter().all(|cell| cell.style.border_width[TOP] == 0.)
+    {
+        return;
+    }
+    let fixed = next.is_fixed();
+    let row = &mut rows[at - 1];
+    if row.role == Some(Role::Row) && row.is_fixed() != fixed {
+        for cell in &mut row.children {
+            cell.repeat_bottom_rule = true;
+        }
+    }
+}
+
 /// Whether a child repeats at the top of every part of its parent, as a table's header row
 /// does: `fixed`, in the flow, and not a footer.
 fn repeats_at_top(child: &Node) -> bool {
@@ -2768,6 +2791,11 @@ fn cut_view(mut node: Node, available: f32, plan: Plan) -> (Node, Node) {
         }
     }
     if staying.style.chromium_pagination && staying.role == Some(super::tree::Role::Table) {
+        let head = node.children.iter().take_while(|row| repeats_at_top(row)).count();
+        repeat_rule(&mut node.children, head);
+        if let Some(i) = staying.children.iter().position(|row| row.repeat_at_foot) {
+            repeat_rule(&mut staying.children, i);
+        }
         // A footer directly follows a fragmented row without another row gap.
         if let Some(i) = staying.children.iter().position(|c| c.repeat_at_foot)
             && i > 0

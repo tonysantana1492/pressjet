@@ -906,6 +906,8 @@ pub struct Node {
     pub(super) shared_columns: Option<Measured<f32>>,
     /// The shared column a child of such a row sits in.
     pub(super) shared_column: Option<u8>,
+    /// The collapsed bottom edge is shared with a repeated row at a page break.
+    pub(super) repeat_bottom_rule: bool,
     /// Direct cell text in an auto table with a repeating header.
     pub(super) repeating_table_text: bool,
     pub(super) rtl_print_column: bool,
@@ -2474,6 +2476,7 @@ impl<'a> Builder<'a> {
                         })
                 })
                 .transpose()?,
+            repeat_bottom_rule: false,
             repeating_table_text: false,
             rtl_print_column: false,
             resize_grip: flag("resizeGrip").unwrap_or(false),
