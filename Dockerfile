@@ -3,7 +3,7 @@
 #
 # The build stage runs on the build machine's own CPU and compiles for the image's platform, so
 # the ARM64 image builds at native speed on an x86 runner instead of under emulation.
-FROM --platform=$BUILDPLATFORM rust:1.100-slim-trixie@sha256:391b75c3f92c9be38199a8c5b93a4e05394f1b33e288aac99f327706f918a578 AS build
+FROM --platform=$BUILDPLATFORM rust:1.101-slim-trixie@sha256:80ef3a39857119e38e07dec5b547e64e0834a0454a94786fd3b4addf82d18f97 AS build
 ARG TARGETARCH
 WORKDIR /app
 
