@@ -93,6 +93,16 @@ impl Field {
         self.appearance.border_width
     }
 
+    /// A square textarea widget already paints its own matching CSS border.
+    pub(super) fn paints_area_border(&self, width: f32, color: super::style::Color) -> bool {
+        matches!(self.kind, Kind::Text { multiline: true, .. })
+            && self.appearance.radius == 0.
+            && self.appearance.border_width == width
+            && color.alpha == 1.
+            && self.appearance.border.map(|v| (v * 255.).round() as u8)
+                == [color.red, color.green, color.blue]
+    }
+
     /// A field's baseline on a line aligned on baselines, down from its top, as Chromium places
     /// its control: a one-line field's is its text's, a text area's its bottom, a list's
     /// 3 CSS pixels above its bottom, and a checkbox's or radio button's its bottom, its bottom
