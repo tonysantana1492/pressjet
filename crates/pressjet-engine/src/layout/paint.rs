@@ -1029,7 +1029,10 @@ fn paint_grip(surface: &mut Surface, node: &Node, bounds: Bounds, marking: bool)
     } else {
         (snap(bounds.x + bounds.width - right + 0.75 / 64.) - 1.5, 1.)
     };
-    let y = snap(bounds.y + bounds.height - bottom) - 1.5;
+    // Blink's print transform puts device hairlines just inside the
+    // snapped edge. Use the preceding float at a pixel boundary.
+    let x = x.next_down();
+    let y = (snap(bounds.y + bounds.height - bottom) - 1.5).next_down();
     if marking {
         surface.start_tagged(ContentTag::Artifact(Artifact::with_kind(ArtifactType::Layout)));
     }
@@ -1044,11 +1047,11 @@ fn paint_grip(surface: &mut Surface, node: &Node, bounds: Bounds, marking: bool)
         if let Some(path) = builder.finish() {
             surface.set_stroke(Some(Stroke {
                 paint: rgb::Color::new(shade, shade, shade).into(),
-                width: 0.75,
+                width: 0.,
                 miter_limit: 10.,
                 line_cap: LineCap::Butt,
                 line_join: LineJoin::Miter,
-                opacity: NormalizedF32::new(0.6).unwrap_or(NormalizedF32::ONE),
+                opacity: NormalizedF32::new(0.45).unwrap_or(NormalizedF32::ONE),
                 dash: None,
             }));
             surface.draw_path(&path);

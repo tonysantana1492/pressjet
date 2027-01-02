@@ -189,7 +189,7 @@ def check_resize_grip(test, pixel_page):
             return [
                 tuple(round(v, 2) for v in path["rect"])
                 for path in doc[0].get_drawings()
-                if abs((path.get("stroke_opacity") or 0) - 0.6) < 0.001
+                if 0 < (path.get("stroke_opacity") or 0) < 1
             ]
 
     for value, resize, direction in product(
@@ -205,20 +205,12 @@ def check_resize_grip(test, pixel_page):
         test.page.set_content(html)
         original = test.page.pdf(print_background=True, prefer_css_page_size=True)
         expected = strokes(original)
-        with pymupdf.open(stream=original, filetype="pdf") as reference:
-            print("resize-live", value, resize, direction, [
-                (p["type"], p["rect"], p.get("stroke_opacity"))
-                for p in reference[0].get_drawings()
-            ])
         pixel_page.set_content(html)
         pinned = pixel_page.pdf(print_background=True, prefer_css_page_size=True)
-        with pymupdf.open(stream=pinned, filetype="pdf") as reference:
-            print("resize-pinned", value, resize, direction, [
-                (p["type"], p["rect"], p.get("stroke_opacity"))
-                for p in reference[0].get_drawings()
-            ])
-        with test.subTest(value=value, resize=resize, direction=direction):
-            test.assertEqual(len(expected), 0 if resize == "none" else 2)
+        # Linux Chrome uses translucent hairlines. The pinned headless
+        # shell uses thicker ridges at the same coordinates.
+        test.assertEqual(strokes(pinned), expected)
+        test.assertEqual(len(expected), 0 if resize == "none" else 2)
         for mode in ("static", "fillable"):
             with test.subTest(value=value, resize=resize, direction=direction, mode=mode):
                 data = dict(version=1, html=html, forms=mode, pagination="chromium")
