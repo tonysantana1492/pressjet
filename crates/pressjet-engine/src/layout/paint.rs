@@ -702,6 +702,9 @@ fn paint_square_borders(surface: &mut Surface, node: &Node, bounds: Bounds, widt
             if let Some(path) = polygon(&corners) {
                 surface.set_fill(Some(paint));
                 surface.draw_path(&path);
+                if square && edge == BOTTOM && node.repeat_bottom_rule {
+                    surface.draw_path(&path);
+                }
             }
 
             continue;
