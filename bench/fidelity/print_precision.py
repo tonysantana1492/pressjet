@@ -1,6 +1,7 @@
 """Measure page membership and word origins, including changes below the CI margins."""
 
 import json
+import re
 import subprocess
 import unicodedata
 from itertools import product
@@ -279,7 +280,26 @@ def repeated_rules(page):
         for path in page.get_drawings()
         if path["rect"].width > 10 and 0 < path["rect"].height < 4
     )
-    return {rect[1] for rect, count in rules.items() if count == 2}
+    return {(rect[1], count) for rect, count in rules.items() if count > 1}
+
+
+def textarea_border(pdf):
+    """Measure the outer ink of the #245 border separately from the black text."""
+    with pymupdf.open(stream=pdf, filetype="pdf") as doc:
+        image = doc[0].get_pixmap(matrix=pymupdf.Matrix(4, 4), alpha=False)
+        samples = image.samples
+        # A fully covered border pixel has no contribution from the white page.
+        # Ignore antialiasing on the outside edge and the gray resize grip.
+        # Allow two levels of RGB conversion rounding on each channel.
+        ink = [
+            divmod(match.start() // 3, image.width)
+            for match in re.finditer(rb"[\x20-\x24][\x42-\x46][\x53-\x57]", samples)
+            if match.start() % 3 == 0
+        ]
+        if not ink:
+            raise AssertionError("Missing solid textarea border")
+        ys, xs = zip(*ink)
+        return tuple(v / 4 for v in (min(xs), min(ys), max(xs) + 1, max(ys) + 1))
 
 
 def exercise(test, pixel_page=None):
@@ -438,6 +458,12 @@ def exercise(test, pixel_page=None):
                     limit = 0.25 if limit is None else min(0.25, limit)
                 if family == "cliparea":
                     test.assertLessEqual(edge, 0.08)
+                    expected = textarea_border(original)
+                    actual = textarea_border(pdf)
+                    pixels = differing_pixels(test, original, pdf)
+                    print("print-area", name, mode, expected, actual, pixels)
+                    for a, b in zip(expected, actual, strict=True):
+                        test.assertAlmostEqual(a, b, delta=0.75, msg=marker)
                 if family == "widget" and "font:14pt serif" in html:
                     test.assertLessEqual(edge, 0.04)
                 if family in ("hyphens", "language", "copy"):
@@ -506,12 +532,14 @@ def exercise(test, pixel_page=None):
                     # Check the embedded text size, independently of page count.
                     with pymupdf.open(stream=pdf, filetype="pdf") as printed:
                         with pymupdf.open(stream=original, filetype="pdf") as chrome:
-                            for index in (0, 1):
+                            for index in range(len(chrome)):
                                 test.assertEqual(
                                     repeated_rules(printed[index]),
                                     repeated_rules(chrome[index]),
                                     (marker, index),
                                 )
+                                if index >= 2:
+                                    continue
                                 sizes = [
                                     {
                                         round(s["size"], 4)
