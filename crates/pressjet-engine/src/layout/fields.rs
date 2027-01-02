@@ -89,6 +89,10 @@ fn field_label(value: &Value) -> Option<&str> {
 }
 
 impl Field {
+    pub(super) fn border_width(&self) -> f32 {
+        self.appearance.border_width
+    }
+
     /// A field's baseline on a line aligned on baselines, down from its top, as Chromium places
     /// its control: a one-line field's is its text's, a text area's its bottom, a list's
     /// 3 CSS pixels above its bottom, and a checkbox's or radio button's its bottom, its bottom

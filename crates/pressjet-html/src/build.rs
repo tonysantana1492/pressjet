@@ -79,7 +79,8 @@ fn group(name: &str) -> Group {
 }
 
 /// Properties the compiler reads; any other is reported once as ignored.
-const KNOWN: [&str; 128] = [
+const KNOWN: [&str; 129] = [
+    "resize",
     "accent-color",
     "text-indent",
     "word-spacing",
@@ -805,6 +806,7 @@ fn unsupported_value(name: &str, value: &str) -> bool {
         "font-feature-settings" => css::font_feature_settings(value).is_none(),
         // The engine breaks a word too long for its line, as these ask; breaking between any
         // two letters it does not do.
+        "resize" => is(&["none", "both", "horizontal", "vertical", "block", "inline"]),
         "overflow-wrap" => is(&["normal", "break-word", "anywhere"]),
         "word-break" => is(&["normal", "break-word", "break-all", "keep-all"]),
         "grid-auto-flow" => is(&[
@@ -5814,6 +5816,9 @@ impl<'a> Context<'a> {
             let above = ((line / 0.75 + ascent - descent) / 2.).floor() * 0.75;
             let baseline = inset + above - (height - line) / 2.;
             look["baseline"] = json!(baseline.clamp(0., line));
+        }
+        if area && !computed.get("resize").is_some_and(|v| v.eq_ignore_ascii_case("none")) {
+            properties.insert("resizeGrip".into(), json!(true));
         }
         if let Some(look) = look {
             properties.insert("appearance".into(), look);

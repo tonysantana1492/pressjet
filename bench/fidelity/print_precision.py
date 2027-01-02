@@ -183,6 +183,41 @@ def poppler_words(pdf, layout):
     return unicodedata.normalize("NFKC", data.decode("utf-8")).split()
 
 
+def check_resize_grip(test, pixel_page):
+    def strokes(pdf):
+        with pymupdf.open(stream=pdf, filetype="pdf") as doc:
+            return [
+                tuple(round(v, 2) for v in path["rect"])
+                for path in doc[0].get_drawings()
+                if 0 < (path.get("stroke_opacity") or 0) < 1
+            ]
+
+    for value, resize, direction in product(
+        ("", "Ink"), ("both", "none"), ("ltr", "rtl")
+    ):
+        html = (
+            '<!doctype html><style>@page{size:408pt 252pt;margin:18pt}'
+            'body{margin:0}textarea{display:block;box-sizing:border-box;'
+            'width:120px;height:52px;padding:2px;border:1px solid black;'
+            f'resize:{resize};direction:{direction}}}</style>'
+            f'<textarea name="note">{value}</textarea>'
+        )
+        test.page.set_content(html)
+        original = test.page.pdf(print_background=True, prefer_css_page_size=True)
+        expected = strokes(original)
+        pixel_page.set_content(html)
+        pinned = pixel_page.pdf(print_background=True, prefer_css_page_size=True)
+        # Linux Chrome uses translucent hairlines. The pinned headless
+        # shell uses thicker ridges at the same coordinates.
+        test.assertEqual(strokes(pinned), expected)
+        test.assertEqual(len(expected), 0 if resize == "none" else 2)
+        for mode in ("static", "fillable"):
+            with test.subTest(value=value, resize=resize, direction=direction, mode=mode):
+                data = dict(version=1, html=html, forms=mode, pagination="chromium")
+                pdf = test.post("html", json.dumps(data).encode())
+                test.assertEqual(strokes(pdf), expected)
+
+
 def check_textarea_ink(test):
     # Default text uses the control foreground. Author declarations can opt
     # into the parent's foreground or request a different color.
@@ -238,6 +273,7 @@ def check_textarea_rows(test):
 
 
 def exercise(test, pixel_page=None):
+    check_resize_grip(test, pixel_page or test.page)
     check_textarea_ink(test)
     check_textarea_rows(test)
     check_serif_fields(test)

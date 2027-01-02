@@ -601,6 +601,7 @@ pub(crate) fn properties_of(kind: &str) -> Option<&'static [&'static str]> {
             "tabIndex",
             "appearance",
             "break",
+            "resizeGrip",
             "inlineMiddle",
         ],
         "view" => &[
@@ -616,6 +617,7 @@ pub(crate) fn properties_of(kind: &str) -> Option<&'static [&'static str]> {
             "sharedColumn",
             "columnWidth",
             "columnShare",
+            "resizeGrip",
             "autoTableColumns",
             "continueText",
             "repeatAtFoot",
@@ -675,6 +677,7 @@ pub(crate) fn properties_of(kind: &str) -> Option<&'static [&'static str]> {
             "alt",
             "id",
             "href",
+            "resizeGrip",
             "inlineMiddle",
         ],
         "svg" => &[
@@ -906,6 +909,7 @@ pub struct Node {
     /// Direct cell text in an auto table with a repeating header.
     pub(super) repeating_table_text: bool,
     pub(super) rtl_print_column: bool,
+    pub(super) resize_grip: bool,
     /// The width a child of such a row asks for its column in automatic table layout (its
     /// `columnWidth`), as an HTML cell's stated width: the column's widest, and never less than
     /// its narrowest content.
@@ -1963,6 +1967,7 @@ impl<'a> Builder<'a> {
             "keepTogether",
             "keepWithNext",
             "inlineBaseline",
+            "resizeGrip",
             "inlineMiddle",
             "pixelSize",
             "readOnly",
@@ -2471,6 +2476,7 @@ impl<'a> Builder<'a> {
                 .transpose()?,
             repeating_table_text: false,
             rtl_print_column: false,
+            resize_grip: flag("resizeGrip").unwrap_or(false),
             shared_column: properties
                 .get("sharedColumn")
                 .map(|value| {

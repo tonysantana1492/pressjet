@@ -269,6 +269,9 @@ pub(crate) fn printed(mut field: Map<String, Value>) -> Value {
     let mut properties = Map::new();
     properties.insert("style".into(), Value::Object(style));
     properties.insert("wrap".into(), json!(false));
+    if field.get("resizeGrip") == Some(&Value::Bool(true)) {
+        properties.insert("resizeGrip".into(), json!(true));
+    }
     if text.is_empty() {
         node("view", properties, vec![])
     } else if let Some(gap) = look["dateSegmentPadding"].as_f64() {

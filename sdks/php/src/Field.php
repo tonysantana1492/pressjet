@@ -8,6 +8,7 @@ namespace Pressjet;
 final class Field extends Node
 {
     public const PROPERTIES = [
+        'resizeGrip',
         'kind', 'name', 'label', 'style', 'value', 'readOnly', 'required', 'placeholder', 'placeholderColor',
         'defaultValue', 'option', 'optionLabel', 'options', 'multiple', 'tabIndex', 'break', 'appearance',
         'inlineMiddle', 'selectedIndices', 'listRows',

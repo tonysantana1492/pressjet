@@ -81,6 +81,7 @@ const PROPERTIES: Record<Kind, readonly string[]> = {
     "sharedColumn",
     "columnWidth",
     "columnShare",
+    "resizeGrip",
     "autoTableColumns",
     "continueText",
     "repeatAtFoot",
@@ -89,6 +90,7 @@ const PROPERTIES: Record<Kind, readonly string[]> = {
   text: [
     ...BOX_KEYS,
     ...TAGGED_BLOCK_KEYS,
+    "resizeGrip",
     "inlineMiddle",
     "pageNumberText",
     "href",
@@ -143,6 +145,7 @@ const BOOLEAN_KEYS: ReadonlySet<string> = new Set([
   "splitMinHeight",
   "splitFlexMargins",
   "evenColumnShare",
+  "resizeGrip",
   "inlineMiddle",
   "pageMargin",
   "sharedColumns",

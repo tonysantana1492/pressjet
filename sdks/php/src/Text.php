@@ -10,6 +10,7 @@ namespace Pressjet;
 final class Text extends Node
 {
     public const PROPERTIES = [
+        'resizeGrip',
         'style',
         'fixed',
         'hideOnFirstPage',

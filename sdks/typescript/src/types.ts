@@ -552,6 +552,7 @@ export interface Columns {
 
 /** Properties of a {@link ViewNode}. */
 export interface ViewProperties extends TaggedBlockProperties {
+  resizeGrip?: boolean;
   pageMask?: number;
   runningName?: string;
   runningContent?: readonly [name: string, select: PagedSelection];
@@ -582,6 +583,7 @@ export interface ViewProperties extends TaggedBlockProperties {
 
 /** Properties of a {@link TextNode}. */
 export interface TextProperties extends TaggedBlockProperties {
+  resizeGrip?: boolean;
   marginContent?: readonly MarginContentPart[];
   pageTarget?: string;
   textTarget?: string;
@@ -782,6 +784,7 @@ export interface PageNode {
 export interface FieldNode {
   type: "field";
   properties: {
+    resizeGrip?: boolean;
     name: string;
     label: string;
     required?: boolean;

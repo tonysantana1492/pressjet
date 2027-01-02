@@ -106,11 +106,11 @@
       "tree": "3556ad522deb3f405127e7a0c9b73a41d336d0a07deb1ae43b337be89f6f339d"
     },
     "intake": {
-      "baseline": "99a3163e70a44aadfc23ccc2581c541173c72d06",
-      "pdf": "84b07d448fba38112581cbd752fc08a9f43a6a06b0a406db4de3d5a50e706f46",
-      "baseline_pdf": "84b07d448fba38112581cbd752fc08a9f43a6a06b0a406db4de3d5a50e706f46",
-      "reason": "Embed the print fonts used for editable inputs and textareas and retain them on refill. Against the unchanged Chromium reference, 144dpi Poppler tolerant error falls from 1.0657% to 0.9636% and strict error from 1.3485% to 1.2283%. Close words before and after are 12 and 19.",
-      "tree": "391916b648d8db95880d429daae90a043b2cea896822c7a4cf71c5571bfc7827"
+      "baseline": "f48cc4dd9056adef58ef46d72329794458ad1c84",
+      "pdf": "1b11fb8a74ac2366a5dd27d47a0a5d0389234afdc82f52f5987efb334cc32e66",
+      "baseline_pdf": "1b11fb8a74ac2366a5dd27d47a0a5d0389234afdc82f52f5987efb334cc32e66",
+      "reason": "Match the resize grip in the Chromium reference. Poppler 144 dpi strict error falls from 1.2283% to 1.2274% and tolerant error from 0.9636% to 0.9627%. Text and word positions are unchanged.",
+      "tree": "d1a714b25fe61a7c5efa8147da000af4e6209f3ac4fb16f103082a2c7d161ed6"
     },
     "simple-invoice": {
       "baseline": "33c5b738d578fcc52d721287d0044ecf5e4c38b5",
