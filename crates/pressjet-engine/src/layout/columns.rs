@@ -992,6 +992,29 @@ pub(super) fn place(
             } else {
                 left + advance
             };
+            if rtl && width > 0. {
+                // Blink distributes fractional column pitches in layout units.
+                // Snap each line relative to the inline start, then subtract
+                // the cumulative pitch rather than rounding each gap.
+                const UNIT: f32 = 0.75 / 64.;
+                let room = view.width - left - view.padding[RIGHT] - view.border[RIGHT];
+                let count = ((room + gap) / (width + gap)).round().max(1.);
+                let units = (room / UNIT).round() + (gap / UNIT).round();
+                let offset = (units * index as f32 / count).round() * UNIT;
+                for child in &mut piece.children {
+                    if child.style.chromium_pagination
+                        && child.style.pixel_metrics
+                        && child.style.text_align == Some(super::style::TextAlign::Right)
+                        && !child.lines.is_empty()
+                    {
+                        child.rtl_print_column = true;
+                        for line in Rc::make_mut(&mut child.lines) {
+                            let x = room - width + line.x;
+                            line.x += (x / UNIT).floor() * UNIT - x + (advance - offset);
+                        }
+                    }
+                }
+            }
             piece.frame.top = top;
             piece.frame.width = width;
             piece

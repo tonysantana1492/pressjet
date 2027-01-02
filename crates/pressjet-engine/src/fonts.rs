@@ -323,16 +323,19 @@ impl Face {
 
     // A PDF font width is in thousandths of an em. TJ positioning is
     // relative to that rounded width, while the writer uses the font units.
-    pub(crate) fn pdf_advance_residual(&self, id: u16) -> f32 {
+    pub(crate) fn nominal_advance(&self, id: u16) -> f32 {
         use skrifa::prelude::{LocationRef, Size};
-        let width = self
-            .faces
+        self.faces
             .borrow_dependent()
             .metrics
             .glyph_metrics(Size::unscaled(), LocationRef::default())
             .advance_width(skrifa::GlyphId::new(id.into()))
             .unwrap_or_default()
-            / self.units_per_em;
+            / self.units_per_em
+    }
+
+    pub(crate) fn pdf_advance_residual(&self, id: u16) -> f32 {
+        let width = self.nominal_advance(id);
         width - (width * 1000.).round() / 1000.
     }
 

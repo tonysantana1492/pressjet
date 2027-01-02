@@ -398,6 +398,12 @@ def exercise(test, pixel_page=None):
                     # Explicit line heights and unbreakable block padding
                     # must not accumulate a pixel of drift on long pages.
                     limit = 0.055
+                if family == "multicol" and "direction:rtl" in html:
+                    test.assertLessEqual(edge, 0.012, marker)
+                    limit = 0.012
+                    pixels = differing_pixels(test, original, pdf)
+                    print("print-rtl-columns", name, mode, pixels)
+                    test.assertLessEqual(pixels, 64, marker)
                 if family == "ledger":
                     test.assertLessEqual(edge, 0.03, marker)
                     limit = 0.025
