@@ -166,18 +166,25 @@ pub(super) fn columns(table: &Node) -> Rc<[(f32, f32)]> {
             let unit = super::engine::LAYOUT_UNIT;
             // A single untracked run scales linearly. Blink measures it at the
             // layout font size before rounding the intrinsic column contribution.
-            if space == AvailableSpace::MaxContent
-                && on_grid
+            if on_grid
                 && matches!(table.style.width, Some(Length::Points(_)))
                 && cell.children.len() == 1
                 && cell.children[0].repeating_table_text
                 && let Some(text) = &cell.children[0].text
             {
-                let spans = text.spans();
-                if spans.len() == 1 && !spans[0].layout_unit_advances() && spans[0].size >= unit {
-                    let size = spans[0].size;
-                    let edge = edges(cell);
-                    value = edge + (value - edge) * ((size / unit).floor() * unit / size);
+                let shaped = text.shaped();
+                let edge = edges(cell);
+                if let [span] = shaped.spans.as_slice()
+                    && !span.layout_unit_advances()
+                    && span.size >= unit
+                    && !shaped.glyphs.iter().any(|g| g.control)
+                {
+                    // Recover the unrounded width only where this run accounts
+                    // for the entire contribution, including a one-word minimum.
+                    let raw = super::text::line_width(&shaped.glyphs, false);
+                    if (value - edge - raw).abs() < unit {
+                        value = edge + raw * ((span.size / unit).floor() * unit / span.size);
+                    }
                 }
             }
             if on_grid { (value / unit).ceil() * unit } else { value }
