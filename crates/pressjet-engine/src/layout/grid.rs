@@ -497,6 +497,7 @@ pub(super) fn place_holder(item: &Node) -> Node {
         grid_tracks: None,
         shared_columns: None,
         shared_column: None,
+        repeating_table_text: false,
         column_width: None,
         column_share: None,
         shrinks_to_fit: false,

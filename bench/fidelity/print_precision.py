@@ -398,6 +398,23 @@ def exercise(test, pixel_page=None):
                     # Explicit line heights and unbreakable block padding
                     # must not accumulate a pixel of drift on long pages.
                     limit = 0.055
+                if family == "ledger":
+                    test.assertLessEqual(edge, 0.03, marker)
+                    limit = 0.025
+                    # Check the embedded text size, independently of page count.
+                    with pymupdf.open(stream=pdf, filetype="pdf") as printed:
+                        with pymupdf.open(stream=original, filetype="pdf") as chrome:
+                            for index in (0, 1):
+                                sizes = [
+                                    {
+                                        round(s["size"], 4)
+                                        for s in page.get_texttrace()
+                                        if "Bold" in s["font"]
+                                    }
+                                    for page in (printed[index], chrome[index])
+                                ]
+                                test.assertTrue(sizes[1], marker)
+                                test.assertEqual(sizes[0], sizes[1], marker)
                 if family == "paragraphs":
                     # Bold inline runs must not shift the value that follows.
                     test.assertLessEqual(edge, 0.04, marker)

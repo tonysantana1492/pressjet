@@ -903,6 +903,8 @@ pub struct Node {
     pub(super) shared_columns: Option<Measured<f32>>,
     /// The shared column a child of such a row sits in.
     pub(super) shared_column: Option<u8>,
+    /// Direct cell text in an auto table with a repeating header.
+    pub(super) repeating_table_text: bool,
     /// The width a child of such a row asks for its column in automatic table layout (its
     /// `columnWidth`), as an HTML cell's stated width: the column's widest, and never less than
     /// its narrowest content.
@@ -2466,6 +2468,7 @@ impl<'a> Builder<'a> {
                         })
                 })
                 .transpose()?,
+            repeating_table_text: false,
             shared_column: properties
                 .get("sharedColumn")
                 .map(|value| {
@@ -2788,6 +2791,22 @@ impl<'a> Builder<'a> {
                     node.children.push_back(child);
                 }
                 self.in_columns = outer_columns;
+                // With an explicit line height, paint precision is independent of
+                // line spacing. Keep normal leading tied to the measured font so
+                // PDF readers group adjacent rows consistently.
+                if node.style.chromium_pagination
+                    && node.style.line_height.is_some()
+                    && node.auto_table.is_some()
+                    && node.children.front().is_some_and(Node::is_fixed)
+                {
+                    for row in &mut node.children {
+                        for cell in &mut row.children {
+                            for child in &mut cell.children {
+                                child.repeating_table_text = child.text.is_some();
+                            }
+                        }
+                    }
+                }
                 // CSS display:list-item does not require a semantic list parent.
                 if has_items {
                     node.fit_list_markers(self.page_gutter);

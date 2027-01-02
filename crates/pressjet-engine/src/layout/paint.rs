@@ -1430,12 +1430,21 @@ fn paint_text(surface: &mut Surface, node: &Node, bounds: Bounds, tags: &mut Tag
                 ));
             }
 
+            // Chromium serializes the print font size in hundredths of a CSS
+            // pixel. Round only the painted face, never the layout or baseline.
+            let mut paint_size = span.size;
+            if node.repeating_table_text && span.pixel_metrics && !span.layout_unit_advances() {
+                let hundredths = (span.size / 0.75 * 100.).floor();
+                if hundredths > 0. {
+                    paint_size = hundredths * 0.0075;
+                }
+            }
             surface.draw_glyphs(
                 Point::from_xy(run_start, baseline),
                 &drawn,
                 face.font.clone(),
                 hyphen.or(ellipsis).unwrap_or(&shaped.text),
-                span.size,
+                paint_size,
                 false,
             );
 
