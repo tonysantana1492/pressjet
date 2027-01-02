@@ -463,7 +463,7 @@ def exercise(test, pixel_page=None):
                     pixels = differing_pixels(test, original, pdf)
                     print("print-area", name, mode, expected, actual, pixels)
                     for a, b in zip(expected, actual, strict=True):
-                        test.assertAlmostEqual(a, b, delta=0.75, msg=marker)
+                        test.assertEqual(a, b, marker)
                 if family == "widget" and "font:14pt serif" in html:
                     test.assertLessEqual(edge, 0.04)
                 if family in ("hyphens", "language", "copy"):

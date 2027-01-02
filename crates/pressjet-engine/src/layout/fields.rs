@@ -673,6 +673,26 @@ pub(super) fn add_widgets(
                     look_style.padding_left.map(|pad| (pad + x - edge).max(0.));
                 x = edge;
             }
+            // Square textarea borders end on CSS pixels. Keep the unsnapped wrap
+            // width for text and subsequent refills, including after a PDF save.
+            if page.scale == 1.
+                && page.node.style.chromium_pagination
+                && look_style.line.is_some()
+                && look_style.radius == 0.
+                && look_style.border_width > 0.
+                && matches!(field.kind, Kind::Text { multiline: true, .. })
+                && size.width.min(size.height) > 2. * look_style.border_width + 0.75
+            {
+                let snap = |v: f32| (v / 0.75).round() * 0.75;
+                let width = snap(x + size.width) - x;
+                let height = snap(top + size.height) - top;
+                if x + width <= page.width && top + height <= page.height {
+                    if width != size.width {
+                        look_style.layout_width = Some(size.width);
+                    }
+                    size = BoxSize { width, height };
+                }
+            }
             // Match the centered, aspect-preserving static glyph. Use the
             // final widget bounds for both states, including an empty radio.
             if matches!(field.kind, Kind::Checkbox { .. } | Kind::Radio { .. }) {

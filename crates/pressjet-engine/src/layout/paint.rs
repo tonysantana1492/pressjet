@@ -854,7 +854,19 @@ fn paint_borders(surface: &mut Surface, node: &Node, bounds: Bounds, content_top
     // Shared column edges are painted on the CSS pixel grid. Snap
     // endpoints independently so neighbouring cells share the seam.
     let snap = |v: f32| (v / 0.75).round() * 0.75;
-    let bounds = if (node.clips_rows()
+    let bounds = if node.clips_rows()
+        && style.pixel_metrics
+        && corner_radii(node, bounds) == [0.; 4]
+        && bounds.width > widths[LEFT] + widths[RIGHT] + 0.75
+        && bounds.height > widths[TOP] + widths[BOTTOM] + 0.75
+    {
+        // Snap the far edges independently. Text still wraps at the CSS layout width.
+        let x = snap(bounds.x + 0.75 / 64.);
+        let y = snap(bounds.y);
+        let width = snap(bounds.x + bounds.width) - x;
+        let height = snap(bounds.y + bounds.height) - y;
+        Bounds { x, y, width, height }
+    } else if (node.clips_rows()
         || (node.clips_line() && corner_radii(node, bounds) != [0.; 4]))
         && style.align_self == Some(super::style::Align::Baseline)
     {

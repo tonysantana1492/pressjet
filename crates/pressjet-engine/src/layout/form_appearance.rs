@@ -126,6 +126,8 @@ pub(super) struct Appearance {
     padding_top: f32,
     /// Offset of an unscaled browser textarea within the page's CSS pixel grid.
     pub(super) pixel_phase: Option<f32>,
+    /// Width for wrapping before a square textarea's right edge was snapped.
+    pub(super) layout_width: Option<f32>,
     padding_right: Option<f32>,
     wrap_text: bool,
     tracking: f32,
@@ -257,6 +259,7 @@ impl Appearance {
                 .then(|| number("paddingLeft", 0.0, 50.0, 3.0))
                 .transpose()?,
             pixel_phase: None,
+            layout_width: None,
             padding_top: number("paddingTop", 0.0, 50.0, 2.0)?,
             padding_right: properties
                 .contains_key("paddingRight")
@@ -340,6 +343,9 @@ impl Appearance {
         }
         if let Some(phase) = self.pixel_phase {
             layout.set("PixelPhase", phase);
+        }
+        if let Some(width) = self.layout_width {
+            layout.set("LayoutWidth", width);
         }
         if self.wrap_text {
             layout.set("WrapText", true);
@@ -544,7 +550,7 @@ pub(super) fn appearance(
                 .map_or(width, |padding| (width / 0.75).round() * 0.75 - padding);
             // Wrapping uses the layout width before the paint clip snaps.
             let measure = if top && style.wrap_text {
-                width - style.padding_right.unwrap_or(0.)
+                style.layout_width.unwrap_or(width) - style.padding_right.unwrap_or(0.)
             } else {
                 right
             };
@@ -1290,6 +1296,10 @@ pub(crate) fn refresh_appearance(
         line,
         padding_left: measure(b"PaddingLeft")?,
         pixel_phase: measure(b"PixelPhase")?.filter(|v| *v < 0.75),
+        layout_width: layout
+            .and_then(|layout| layout.get(b"LayoutWidth").ok())
+            .and_then(|value| value.as_float().ok())
+            .filter(|v| (*v - width).abs() <= 0.376),
         padding_top: measure(b"PaddingTop")?.unwrap_or(2.0),
         padding_right: measure(b"PaddingRight")?,
         case: layout
