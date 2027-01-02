@@ -475,9 +475,7 @@ pub(super) fn appearance(
     if style.white_canvas && fill.is_none() && edge > 0. && width.min(height) > 2. * edge {
         let w = width - 2. * edge;
         let h = height - 2. * edge;
-        let inner = || {
-            Operation::new("re", vec![edge.into(), edge.into(), w.into(), h.into()])
-        };
+        let inner = || Operation::new("re", vec![edge.into(), edge.into(), w.into(), h.into()]);
         operations.extend([
             Operation::new("q", vec![]),
             inner(),
