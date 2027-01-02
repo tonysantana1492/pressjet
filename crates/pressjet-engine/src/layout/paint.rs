@@ -1017,7 +1017,9 @@ fn paint_borders(surface: &mut Surface, node: &Node, bounds: Bounds, content_top
 
 /// The two diagonal ridges on a resizable textarea are decoration, not text.
 fn paint_grip(surface: &mut Surface, node: &Node, bounds: Bounds, marking: bool) {
-    let [top, right, bottom, left] = node.frame.border;
+    // The default widget border belongs to its appearance, not the CSS box.
+    let border = node.field.as_ref().map_or(0., |field| field.border_width());
+    let [top, right, bottom, left] = node.frame.border.map(|edge| edge.max(border));
     if bounds.width - left - right < 9. || bounds.height - top - bottom < 9. {
         return;
     }

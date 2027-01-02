@@ -183,7 +183,7 @@ def poppler_words(pdf, layout):
     return unicodedata.normalize("NFKC", data.decode("utf-8")).split()
 
 
-def check_resize_grip(test):
+def check_resize_grip(test, pixel_page):
     def strokes(pdf):
         with pymupdf.open(stream=pdf, filetype="pdf") as doc:
             return [
@@ -205,7 +205,20 @@ def check_resize_grip(test):
         test.page.set_content(html)
         original = test.page.pdf(print_background=True, prefer_css_page_size=True)
         expected = strokes(original)
-        test.assertEqual(len(expected), 0 if resize == "none" else 2)
+        with pymupdf.open(stream=original, filetype="pdf") as reference:
+            print("resize-live", value, resize, direction, [
+                (p["type"], p["rect"], p.get("stroke_opacity"))
+                for p in reference[0].get_drawings()
+            ])
+        pixel_page.set_content(html)
+        pinned = pixel_page.pdf(print_background=True, prefer_css_page_size=True)
+        with pymupdf.open(stream=pinned, filetype="pdf") as reference:
+            print("resize-pinned", value, resize, direction, [
+                (p["type"], p["rect"], p.get("stroke_opacity"))
+                for p in reference[0].get_drawings()
+            ])
+        with test.subTest(value=value, resize=resize, direction=direction):
+            test.assertEqual(len(expected), 0 if resize == "none" else 2)
         for mode in ("static", "fillable"):
             with test.subTest(value=value, resize=resize, direction=direction, mode=mode):
                 data = dict(version=1, html=html, forms=mode, pagination="chromium")
@@ -268,7 +281,7 @@ def check_textarea_rows(test):
 
 
 def exercise(test, pixel_page=None):
-    check_resize_grip(test)
+    check_resize_grip(test, pixel_page or test.page)
     check_textarea_ink(test)
     check_textarea_rows(test)
     check_serif_fields(test)
