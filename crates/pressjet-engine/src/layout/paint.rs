@@ -1298,6 +1298,16 @@ fn paint_text(surface: &mut Surface, node: &Node, bounds: Bounds, tags: &mut Tag
 
                 let residual = if span.correct_pdf_advances() && !glyph.control {
                     face.pdf_advance_residual(glyph.id)
+                } else if node.rtl_print_column && !glyph.control && !run.level.is_rtl() {
+                    // Chrome starts a new text offset at a kerned pair. Carry
+                    // the PDF font's width rounding up to that same boundary.
+                    let width = face.nominal_advance(glyph.id);
+                    word_error += width - (width * 1000.).round() / 1000.;
+                    if (advance / span.size - width).abs() > 0.00001 {
+                        std::mem::take(&mut word_error)
+                    } else {
+                        0.
+                    }
                 } else if line.space_stretch > 0. && span.layout_unit_advances() && !glyph.control {
                     word_error += face.pdf_advance_residual(glyph.id);
                     if glyph.whitespace { std::mem::take(&mut word_error) } else { 0. }
