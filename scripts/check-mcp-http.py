@@ -7,6 +7,8 @@ import os
 from pathlib import Path
 import re
 import signal
+import selectors
+import time
 import subprocess
 import sys
 import tempfile
@@ -135,6 +137,28 @@ def verify(url, folder, modern):
     request(endpoint, "GET", status=405)
 
 
+def listening_address(stream):
+    # Key-file reload notifications may precede the listener announcement.
+    # Read chunks directly so buffered lines cannot get stuck behind select().
+    deadline = time.monotonic() + 30
+    started = bytearray()
+    with selectors.DefaultSelector() as selector:
+        selector.register(stream, selectors.EVENT_READ)
+        while (remaining := deadline - time.monotonic()) > 0:
+            if not selector.select(remaining):
+                break
+            chunk = os.read(stream.fileno(), 4096)
+            if not chunk:
+                break
+            started.extend(chunk)
+            address = re.search(rb"listening on (127\.0\.0\.1:\d+)(?=\s)", started)
+            if address:
+                return address[1].decode("ascii")
+            if len(started) > 65536:
+                break
+    raise AssertionError(f"Missing listener announcement: {started[-4096:]!r}")
+
+
 with tempfile.TemporaryDirectory() as temp:
     # Resolved, because on macOS the temporary folder /var/... is a link to /private/var/...
     folder = Path(temp).resolve()
@@ -149,11 +173,9 @@ with tempfile.TemporaryDirectory() as temp:
                PRESSJET_SIGNING_P12_BASE64=base64.b64encode((ROOT/"spec/fixtures/test-signer.p12").read_bytes()).decode())
     with subprocess.Popen([BINARY,"serve"],env=env,stderr=subprocess.PIPE,text=True,start_new_session=True) as server:
         try:
-            started = server.stderr.readline()
-            address = re.search(r"listening on (127\.0\.0\.1:\d+)", started)
-            assert address, started
+            address = listening_address(server.stderr)
             for modern in (True, False):
-                verify("http://" + address[1], folder, modern)
+                verify("http://" + address, folder, modern)
         finally:
             os.killpg(server.pid, signal.SIGTERM)
             try:
