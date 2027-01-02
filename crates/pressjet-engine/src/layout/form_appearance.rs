@@ -1113,10 +1113,25 @@ fn draw_line(
     style: &Appearance,
     text_input: bool,
 ) {
+    // In printed multiline controls the PDF face size and layout advance have
+    // different precision. Correct the rounded width in the embedded font with
+    // character spacing, preserving the original value and wrapping.
+    let mut size = style.font_size;
+    let mut tracking = style.tracking;
+    if style.pixel_phase.is_some()
+        && style.font == FieldFont::PrintMono
+        && style.radius == 0.
+        && tracking == 0.
+    {
+        let layout = (size / 0.75 * 64.).floor() * (0.75 / 64.);
+        size = (size / 0.75 * 100.).floor() * 0.0075;
+        // DejaVu Sans Mono uses 1233 of 2048 units. PDF records 602 per thousand.
+        tracking = layout * (1233. / 2048.) - size * 0.602;
+    }
     operations.extend([
         Operation::new("rg", color(style.text)),
         Operation::new("BT", vec![]),
-        Operation::new("Tf", vec![name(style.font.name()), style.font_size.into()]),
+        Operation::new("Tf", vec![name(style.font.name()), size.into()]),
     ]);
     if style.transparent_text {
         operations.push(Operation::new("Tr", vec![3.into()]));
@@ -1151,8 +1166,8 @@ fn draw_line(
             };
         }
     } else {
-        if style.tracking != 0. {
-            operations.push(Operation::new("Tc", vec![style.tracking.into()]));
+        if tracking != 0. {
+            operations.push(Operation::new("Tc", vec![tracking.into()]));
         }
         operations.push(Operation::new("Tj", vec![Object::string_literal(bytes)]));
     }
