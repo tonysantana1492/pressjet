@@ -2598,6 +2598,20 @@ impl<'a> Builder<'a> {
                     &mut spans,
                 )?;
 
+                // A change of weight splits a line into separately painted runs.
+                // Carry layout-unit advances across those boundaries so that a
+                // following run starts at the same offset as it does in print.
+                if node.style.chromium_pagination
+                    && node.style.pixel_metrics
+                    && spans
+                        .windows(2)
+                        .any(|pair| pair[0].requested_weight != pair[1].requested_weight)
+                {
+                    for span in &mut spans {
+                        span.print_advances = true;
+                    }
+                }
+
                 let template = properties
                     .get("pageNumberText")
                     .and_then(Value::as_str)

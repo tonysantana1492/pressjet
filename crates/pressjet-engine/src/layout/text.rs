@@ -64,7 +64,7 @@ pub struct Span {
     /// Lines of this span take its face's ascent, descent and gap rounded to whole CSS pixels,
     /// as Chromium does: the document's `lineMetrics: "pixel"`.
     pub pixel_metrics: bool,
-    /// Serif alignment and explicit hyphenation use layout-unit widths in print.
+    /// Use layout-unit widths for mixed weights, aligned serif and hyphenated text.
     pub(crate) print_advances: bool,
 }
 
