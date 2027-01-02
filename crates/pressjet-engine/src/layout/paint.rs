@@ -1380,7 +1380,17 @@ fn paint_text(surface: &mut Surface, node: &Node, bounds: Bounds, tags: &mut Tag
                 // A line break has no shape of its own; drawing it would show the missing-glyph box.
                 let id = if glyph.control { face.space_glyph() } else { u32::from(glyph.id) };
 
-                let residual = if span.correct_pdf_advances() && !glyph.control {
+                let residual = if node.repeating_table_text
+                    && span.pixel_metrics
+                    && !span.layout_unit_advances()
+                    && !glyph.control
+                    && span.size >= 0.75 / 64.
+                {
+                    // Match the layout-unit advance at the serialized font size.
+                    let size = (span.size / 0.75 * 100.).floor() * 0.0075;
+                    let layout = (span.size / 0.75 * 64.).floor() * (0.75 / 64.);
+                    face.pdf_advance_residual(glyph.id) + advance / span.size * (layout / size - 1.)
+                } else if span.correct_pdf_advances() && !glyph.control {
                     face.pdf_advance_residual(glyph.id)
                 } else if node.rtl_print_column && !glyph.control && !run.level.is_rtl() {
                     // Chrome starts a new text offset at a kerned pair. Carry

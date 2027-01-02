@@ -988,6 +988,13 @@ impl<'a> Pass<'a> {
 
             let min_content = self.min_content;
             let measures = self.measures;
+            let tracks = table.as_deref().and_then(|columns| {
+                super::table_auto::print_tracks(
+                    node,
+                    columns,
+                    stated.as_deref().unwrap_or_default(),
+                )
+            });
             let grid = node.style.display == Flow::Grid;
             if grid || is_row(&node.style) {
                 self.room = Room::Item;
@@ -1033,6 +1040,16 @@ impl<'a> Pass<'a> {
                                 style,
                             );
                             super::table_auto::cover_gaps(cell, columns, stated, gap, fits, style);
+                            if !measures
+                                && !min_content
+                                && let Some(tracks) = &tracks
+                                && let Some(first) = cell.shared_column.map(usize::from)
+                                && let Some(span) =
+                                    tracks.get(first..first + usize::from(cell.span))
+                            {
+                                style.flex_basis = length(span.iter().sum::<f32>());
+                                style.flex_grow = 0.;
+                            }
                             // Measured at its widest, a table is as wide as its columns' widest
                             // content together, as in a browser, however its rows share that
                             // content out: each cell is as wide as its columns' widest, which no

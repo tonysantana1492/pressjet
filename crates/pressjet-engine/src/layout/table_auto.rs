@@ -162,8 +162,31 @@ pub(super) fn columns(table: &Node) -> Rc<[(f32, f32)]> {
             && edges(cell) > 0.
             && edges(cell) % super::engine::LAYOUT_UNIT == 0.;
         let width = |space| {
-            let value = cell_width(cell, space);
+            let mut value = cell_width(cell, space);
             let unit = super::engine::LAYOUT_UNIT;
+            // A single untracked run scales linearly. Blink measures it at the
+            // layout font size before rounding the intrinsic column contribution.
+            if on_grid
+                && matches!(table.style.width, Some(Length::Points(_)))
+                && cell.children.len() == 1
+                && cell.children[0].repeating_table_text
+                && let Some(text) = &cell.children[0].text
+            {
+                let shaped = text.shaped();
+                let edge = edges(cell);
+                if let [span] = shaped.spans.as_slice()
+                    && !span.layout_unit_advances()
+                    && span.size >= unit
+                    && !shaped.glyphs.iter().any(|g| g.control)
+                {
+                    // Recover the unrounded width only where this run accounts
+                    // for the entire contribution, including a one-word minimum.
+                    let raw = super::text::line_width(&shaped.glyphs, false);
+                    if (value - edge - raw).abs() < unit {
+                        value = edge + raw * ((span.size / unit).floor() * unit / span.size);
+                    }
+                }
+            }
             if on_grid { (value / unit).ceil() * unit } else { value }
         };
         let least = width(AvailableSpace::MinContent);
@@ -286,6 +309,43 @@ pub(super) fn columns(table: &Node) -> Rc<[(f32, f32)]> {
     }
 
     columns.into()
+}
+
+/// Proportional growth of unconstrained collapsed columns in a fixed print box.
+/// Keep the leading frame out of the weights and leave the remainder to the last
+/// column. Spanning cells use the same tracks as the rows above them.
+pub(super) fn print_tracks(
+    table: &Node,
+    columns: &[(f32, f32)],
+    stated: &[Stated],
+) -> Option<Vec<f32>> {
+    let Some(Length::Points(width)) = table.style.width else { return None };
+    if !table.style.chromium_pagination
+        || table.style.line_height.is_none()
+        || !table.children.front().is_some_and(Node::is_fixed)
+        || edges(table) != 0.
+        || stated.iter().any(|s| !matches!(s, Stated::Nothing))
+    {
+        return None;
+    }
+    let frame = leading_frame(table);
+    let unit = super::engine::LAYOUT_UNIT;
+    let room = (width / unit).floor() * unit - frame;
+    let weight = columns.iter().map(|c| c.1).sum::<f32>() - frame;
+    if frame <= 0. || weight <= 0. || room <= weight {
+        return None;
+    }
+    let mut tracks = Vec::with_capacity(columns.len());
+    let mut left = width;
+    for (index, &(_, most)) in columns.iter().enumerate() {
+        let outer = if index == 0 { frame } else { 0. };
+        let share = (most - outer) * room / weight;
+        let track =
+            if index + 1 == columns.len() { left } else { outer + (share / unit).floor() * unit };
+        tracks.push(track);
+        left -= track;
+    }
+    Some(tracks)
 }
 
 fn is_share(stated: &[Stated], column: usize) -> bool {

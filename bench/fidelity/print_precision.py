@@ -538,6 +538,20 @@ def exercise(test, pixel_page=None):
                                     repeated_rules(chrome[index]),
                                     (marker, index),
                                 )
+                                if name not in long and index == 0:
+                                    # Verify the first body row's column starts independently
+                                    # of glyph advances and the centered heading text.
+                                    starts = [
+                                        [
+                                            span["chars"][0][2][0]
+                                            for span in page.get_texttrace()
+                                            if "Bold" not in span["font"] and span["chars"]
+                                        ][:3]
+                                        for page in (printed[index], chrome[index])
+                                    ]
+                                    test.assertEqual(len(starts[1]), 3, marker)
+                                    for x, y in zip(*starts, strict=True):
+                                        test.assertAlmostEqual(x, y, delta=0.001, msg=marker)
                                 if index >= 2:
                                     continue
                                 sizes = [
