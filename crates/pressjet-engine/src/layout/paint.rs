@@ -1189,7 +1189,8 @@ fn paint_text(surface: &mut Surface, node: &Node, bounds: Bounds, tags: &mut Tag
                 top + ((baseline - top) / PIXEL + 0.501).floor() * PIXEL
             };
         }
-        let mut pen = origin_x + line.x;
+        let line_start = origin_x + line.x;
+        let mut pen = line_start;
         let (glyphs, runs, range) = line.content(shaped);
         let glyph_range = &glyphs[range.clone()];
         let order = shaped.reorder_runs(glyphs, runs, &range);
@@ -1243,6 +1244,20 @@ fn paint_text(surface: &mut Surface, node: &Node, bounds: Bounds, tags: &mut Tag
             let mono = (clip_line || clip_rows)
                 && matches!(fonts.family_name(face.family), "Courier" | "DejaVu Sans Mono");
             let mut run_start = pen;
+            // At a weight change Blink starts a new fragment on the next layout
+            // unit. Keep the exact pen so rounding cannot accumulate along a line.
+            if span.print_advances
+                && span.pixel_metrics
+                && node.style.chromium_pagination
+                && visual_runs.is_none()
+                && start > range.start
+                && logical_slot > 0
+                && line.spans(shaped)[runs[logical_slot - 1].span].requested_weight
+                    != span.requested_weight
+            {
+                let unit = 0.75 / 64.;
+                run_start = line_start + ((pen - line_start) / unit).ceil() * unit;
+            }
             // A hanging separator at a soft wrap returns to the paragraph
             // direction (UAX #9 L1). Reversing it with the preceding RTL
             // word adds a leading space to the visual line.

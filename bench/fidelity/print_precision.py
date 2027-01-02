@@ -554,6 +554,15 @@ def exercise(test, pixel_page=None):
                     # Bold inline runs must not shift the value that follows.
                     test.assertLessEqual(edge, 0.04, marker)
                     limit = 0.025
+                    # Rasterize one page to catch subpixel shifts after bold runs.
+                    samples = []
+                    for data in (original, pdf):
+                        with pymupdf.open(stream=data, filetype="pdf") as doc:
+                            doc.select([0])
+                            samples.append(doc.tobytes())
+                    pixels = differing_pixels(test, *samples)
+                    print("print-mixed-weight", name, mode, pixels)
+                    test.assertEqual(pixels, 0, marker)
                 if limit is not None:
                     test.assertLessEqual(distance, limit, marker)
                 if family in ("wrap", "fit", "coupons") or (
